@@ -174,6 +174,17 @@ def test_sources_never_modified(client, library, settings):
     client.post("/api/workspace/undo")
     client.post("/api/workspace/redo")
     client.post("/api/workspace/restore", json={"track_ids": ids})
+    # pipelines: assign, preview, apply (a real change), template preview, undo/redo
+    assert client.post("/api/albums/assign-provider", json={"use_suggestions": True}).status_code == 200
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [a["id"] for a in albums]}).json()
+    assert prev["changed_tracks"] > 0
+    applied = client.post(
+        "/api/pipeline/apply", json={"album_ids": [a["id"] for a in albums], "token": prev["token"]}
+    )
+    assert applied.status_code == 200
+    assert client.post("/api/template/preview", json={"template": "{artist}/{title}"}).status_code == 200
+    client.post("/api/workspace/undo")
+    client.post("/api/workspace/redo")
     client.get("/api/browse", params={"path": "Acquisti"})
     assert client.delete("/api/workspace").status_code == 204
     assert hash_tree(settings.source) == before

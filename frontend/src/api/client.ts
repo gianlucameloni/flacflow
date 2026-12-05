@@ -1,9 +1,21 @@
 import type {
+  AlbumDiff,
   AlbumSummary,
   AlbumTracks,
+  AllTracks,
   BrowseResult,
+  Hints,
+  PipelinePreview,
+  PipelineRequest,
+  ProviderDef,
+  ProvidersResponse,
+  RuleDef,
+  RuleTypeInfo,
+  TemplatePreview,
   WorkspaceInfo,
 } from "./types";
+
+const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 // Relative URLs on purpose: the app may be served behind a reverse proxy / under a path.
 export class ApiError extends Error {
@@ -53,6 +65,37 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ album_id: albumId }),
     }),
+  allTracks: () => request<AllTracks>("api/tracks"),
+  ruleTypes: () => request<RuleTypeInfo[]>("api/rule-types"),
+  providers: () => request<ProvidersResponse>("api/providers"),
+  createProvider: (name: string) =>
+    request<ProviderDef>("api/providers", { method: "POST", ...json({ name }) }),
+  patchProvider: (id: number, patch: { name?: string; use_common?: boolean; hints?: Hints }) =>
+    request<ProviderDef>(`api/providers/${id}`, { method: "PATCH", ...json(patch) }),
+  deleteProvider: (id: number) => request<void>(`api/providers/${id}`, { method: "DELETE" }),
+  duplicateProvider: (id: number) =>
+    request<ProviderDef>(`api/providers/${id}/duplicate`, { method: "POST" }),
+  createRule: (r: { provider_id: number | null; type: string; params?: Record<string, unknown> }) =>
+    request<RuleDef>("api/rules", { method: "POST", ...json(r) }),
+  patchRule: (id: number, patch: { params?: Record<string, unknown>; enabled?: boolean }) =>
+    request<RuleDef>(`api/rules/${id}`, { method: "PATCH", ...json(patch) }),
+  deleteRule: (id: number) => request<void>(`api/rules/${id}`, { method: "DELETE" }),
+  reorderRules: (provider_id: number | null, ids: number[]) =>
+    request<RuleDef[]>("api/rules/order", { method: "PUT", ...json({ provider_id, ids }) }),
+  testPipeline: (body: {
+    album_id: number;
+    rules?: { type: string; params: Record<string, unknown>; enabled?: boolean }[];
+    provider_id?: number;
+    common_only?: boolean;
+  }) => request<AlbumDiff>("api/pipeline/test", { method: "POST", ...json(body) }),
+  previewPipeline: (body: PipelineRequest) =>
+    request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
+  applyPipeline: (body: PipelineRequest & { token: string }) =>
+    request<unknown>("api/pipeline/apply", { method: "POST", ...json(body) }),
+  assignProvider: (body: { album_ids?: number[]; provider_id?: number | null; use_suggestions?: boolean }) =>
+    request<{ changed: number }>("api/albums/assign-provider", { method: "POST", ...json(body) }),
+  templatePreview: (body: { template: string; album_id?: number; track_ids?: number[]; limit?: number; ext?: string }) =>
+    request<TemplatePreview>("api/template/preview", { method: "POST", ...json(body) }),
   coverUrl: (albumId: number, size = 128) =>
     `api/albums/${albumId}/cover?size=${size}`,
 };

@@ -3,7 +3,10 @@
 Self-hosted ETL tool for purchased FLAC albums: open a subfolder of the source volume as a
 workspace, clean tags (rules + tag editor, all kept in a DB overlay; **source files are never
 modified**), then export FLAC + MP3 via path templates. See `docs/DESIGN.md` and `docs/PLAN.md`.
-Status: **Phase 1** (scan/grouping, tag reading, overlay with undo/redo, workspace UI).
+Status: **Phase 2** done (on top of Phase 1: scan/grouping, tag reading, overlay with undo/redo):
+all-tracks view with a shared virtualized grid, template engine (`core/template.py`), rules engine
+(`core/rules/`, 14 rule types), providers + Common pipeline (seeded on first start), provider
+suggestion, pipeline preview/apply (one undoable changeset), Settings -> Provider editor.
 
 ## Development
 

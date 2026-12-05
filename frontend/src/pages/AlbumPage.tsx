@@ -1,94 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  type ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useState } from "react";
 import { api } from "../api/client";
-import type { TrackView } from "../api/types";
+import type { PipelineRequest } from "../api/types";
+import { CheckBadge } from "../components/CheckBadge";
 import { Cover } from "../components/Cover";
+import { PipelineDialog } from "../components/PipelineDialog";
+import { ProviderPicker } from "../components/ProviderPicker";
+import { TrackGrid } from "../components/TrackGrid";
+import { UndoRedo } from "../components/UndoRedo";
 import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
-
-const PREFERRED = ["DISCNUMBER", "TRACKNUMBER", "TITLE", "ARTIST", "ALBUMARTIST", "ALBUM", "DATE"];
-
-/** Union of tag keys across tracks, case-insensitive (first spelling seen wins). */
-function unionKeys(tracks: TrackView[]): string[] {
-  const seen = new Map<string, string>();
-  for (const t of tracks) {
-    for (const k of Object.keys(t.tags)) {
-      const f = k.toUpperCase();
-      if (!seen.has(f)) seen.set(f, k);
-    }
-  }
-  const folded = [...seen.keys()];
-  const first = PREFERRED.filter((p) => seen.has(p));
-  const rest = folded.filter((f) => !PREFERRED.includes(f)).sort();
-  return [...first, ...rest].map((f) => seen.get(f) as string);
-}
-
-function lookup(tags: Record<string, string[]>, key: string): string[] | undefined {
-  const f = key.toUpperCase();
-  for (const [k, v] of Object.entries(tags)) if (k.toUpperCase() === f) return v;
-  return undefined;
-}
 
 export function AlbumPage({ albumId }: { albumId: number }) {
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
+  const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
+  const [request, setRequest] = useState<PipelineRequest | null>(null);
   const tracks = q.data?.tracks;
-
-  const columns = useMemo<ColumnDef<TrackView>[]>(() => {
-    const keys = tracks ? unionKeys(tracks) : [];
-    const cols: ColumnDef<TrackView>[] = [
-      {
-        id: "_file",
-        header: "File",
-        accessorFn: (t) => t.filename,
-        cell: (c) => <span className="font-mono text-xs text-zinc-500">{c.getValue<string>()}</span>,
-      },
-      {
-        id: "_disc",
-        header: "Disco",
-        accessorFn: (t) => t.disc,
-        cell: (c) => {
-          const t = c.row.original;
-          if (t.suggested_disc !== null)
-            return (
-              <span className="text-amber-700 dark:text-amber-400" title={`Proposto dalla cartella "${t.disc_folder}"`}>
-                {t.suggested_disc}*
-              </span>
-            );
-          return <span className="text-zinc-500">{t.disc ?? "—"}</span>;
-        },
-      },
-    ];
-    for (const key of keys) {
-      cols.push({
-        id: `tag:${key}`,
-        header: key,
-        accessorFn: (t) => lookup(t.tags, key)?.join(" ; ") ?? "",
-        cell: (c) => {
-          const t = c.row.original;
-          const modified = t.modified_keys.some((m) => m.toUpperCase() === key.toUpperCase());
-          const orig = lookup(t.original_tags, key)?.join(" ; ");
-          const val = c.getValue<string>();
-          return (
-            <span
-              title={modified ? `Originale: ${orig ?? "(assente)"}` : undefined}
-              className={modified ? "rounded bg-indigo-100 px-1 dark:bg-indigo-900/50" : ""}
-            >
-              {val}
-            </span>
-          );
-        },
-      });
-    }
-    return cols;
-  }, [tracks]);
-
-  const table = useReactTable({ data: tracks ?? [], columns, getCoreRowModel: getCoreRowModel() });
 
   if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
   if (q.error) {
@@ -119,7 +46,8 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             {album.disc_count > 1 ? ` · ${album.disc_count} dischi` : ""} · {album.format} · {formatDuration(album.duration)}
           </p>
           <p className="mt-1 font-mono text-xs text-zinc-500">{album.folder_rel}</p>
-          <div className="mt-2 flex flex-wrap gap-1">
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <CheckBadge album={album} />
             {album.warnings.map((w) => (
               <span key={w} className="badge">
                 {WARNING_LABELS[w] ?? w}
@@ -133,35 +61,47 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             </p>
           )}
         </div>
-        <p className="text-xs text-zinc-500">Vista provvisoria in sola lettura — la tag grid arriva nella fase 3.</p>
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-zinc-500">Provider</span>
+            <ProviderPicker album={album} />
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn btn-primary" onClick={() => setRequest({ album_ids: [album.id] })}>
+              ▶ Esegui pipeline
+            </button>
+            {selection.size > 0 && (
+              <button className="btn" onClick={() => setRequest({ track_ids: [...selection] })}>
+                Esegui su {selection.size} selezionate
+              </button>
+            )}
+            <UndoRedo />
+          </div>
+        </div>
       </div>
 
-      <div className="card overflow-auto">
-        <table className="min-w-full text-left text-sm">
-          <thead className="sticky top-0 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-            {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id}>
-                {hg.headers.map((h) => (
-                  <th key={h.id} className="whitespace-nowrap px-3 py-2 font-medium">
-                    {flexRender(h.column.columnDef.header, h.getContext())}
-                  </th>
-                ))}
-              </tr>
+      {album.check_warnings.length > 0 && (
+        <div className="card p-3">
+          <h2 className="mb-1 text-sm font-semibold">Avvisi (controlli della pipeline)</h2>
+          <ul className="space-y-0.5 text-sm">
+            {album.check_warnings.map((c, i) => (
+              <li
+                key={i}
+                className={c.severity === "error" ? "text-red-700 dark:text-red-400" : c.severity === "info" ? "text-zinc-500" : "text-amber-700 dark:text-amber-400"}
+              >
+                {c.message}
+                {c.count > 1 ? ` (×${c.count})` : ""}
+              </li>
             ))}
-          </thead>
-          <tbody>
-            {table.getRowModel().rows.map((row) => (
-              <tr key={row.id} className="border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="max-w-[28rem] truncate whitespace-nowrap px-3 py-1.5">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        </div>
+      )}
+
+      <TrackGrid tracks={tracks ?? []} mode="album" selection={selection} onSelectionChange={setSelection} />
+      <p className="text-xs text-zinc-500">
+        Griglia in sola lettura (la modifica in cella arriva nella fase 3). Celle evidenziate = diverse dall'originale.
+      </p>
+      <PipelineDialog request={request} title={`Pipeline — ${albumTitle(album)}`} onClose={() => setRequest(null)} />
     </div>
   );
 }

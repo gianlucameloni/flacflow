@@ -2,10 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api/client";
-import type { AlbumSummary, Progress } from "../api/types";
+import type { AlbumSummary, PipelineRequest, Progress } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
+import { CheckBadge } from "../components/CheckBadge";
+import { PipelineDialog } from "../components/PipelineDialog";
+import { ProviderPicker, useProviders } from "../components/ProviderPicker";
+import { UndoRedo } from "../components/UndoRedo";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
+import { AllTracksView } from "./AllTracksView";
 import { FolderBrowser } from "./FolderBrowser";
 
 const STAGE_LABELS: Record<string, string> = {
@@ -55,7 +61,11 @@ function AlbumRow({ a }: { a: AlbumSummary }) {
       </td>
       <td className="px-3 py-2 whitespace-nowrap">{a.format}</td>
       <td className="px-3 py-2">
+        <ProviderPicker album={a} />
+      </td>
+      <td className="px-3 py-2">
         <div className="flex flex-wrap gap-1">
+          <CheckBadge album={a} />
           {a.modified_tracks > 0 && (
             <span className="badge !bg-indigo-100 !text-indigo-800 dark:!bg-indigo-900/40 dark:!text-indigo-300">
               {a.modified_tracks} modificate
@@ -73,13 +83,56 @@ function AlbumRow({ a }: { a: AlbumSummary }) {
 }
 
 function AlbumList() {
+  const qc = useQueryClient();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums });
+  const providers = useProviders();
+  const [request, setRequest] = useState<PipelineRequest | null>(null);
+  const [bulk, setBulk] = useState("");
+  const assign = useMutation({
+    mutationFn: api.assignProvider,
+    onSuccess: () => void qc.invalidateQueries(),
+  });
   if (albums.isLoading) return <p className="text-sm text-zinc-500">Caricamento album…</p>;
   if (albums.error) return <p className="text-sm text-red-600">{albums.error.message}</p>;
   const list = albums.data ?? [];
   if (list.length === 0) return <p className="card p-6 text-center text-sm text-zinc-500">Nessun file FLAC trovato.</p>;
+  const nSuggest = list.filter((a) => a.suggested_provider_id !== null && a.suggested_provider_id !== a.provider_id).length;
   return (
-    <div className="card overflow-x-auto">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          className="btn"
+          disabled={nSuggest === 0 || assign.isPending}
+          onClick={() => assign.mutate({ use_suggestions: true })}
+          title="Assegna a ogni album il provider suggerito"
+        >
+          Accetta tutti i suggerimenti ({nSuggest})
+        </button>
+        <select
+          className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          value={bulk}
+          onChange={(e) => setBulk(e.target.value)}
+          aria-label="Provider per tutti gli album"
+        >
+          <option value="">Provider…</option>
+          {(providers.data?.providers ?? []).map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <button
+          className="btn"
+          disabled={bulk === "" || assign.isPending}
+          onClick={() => assign.mutate({ provider_id: Number(bulk) })}
+        >
+          Assegna a tutti gli album
+        </button>
+        <button className="btn btn-primary ml-auto" onClick={() => setRequest({ album_ids: list.map((a) => a.id) })}>
+          ▶ Esegui pipeline su tutti
+        </button>
+      </div>
+      <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-zinc-500">
           <tr>
@@ -89,6 +142,7 @@ function AlbumList() {
             <th className="px-3 py-2 font-medium">Anno</th>
             <th className="px-3 py-2 font-medium">Tracce</th>
             <th className="px-3 py-2 font-medium">Formato</th>
+            <th className="px-3 py-2 font-medium">Provider</th>
             <th className="px-3 py-2 font-medium">Stato</th>
           </tr>
         </thead>
@@ -98,6 +152,8 @@ function AlbumList() {
           ))}
         </tbody>
       </table>
+      </div>
+      <PipelineDialog request={request} title="Esegui pipeline su tutti gli album" onClose={() => setRequest(null)} />
     </div>
   );
 }
@@ -123,8 +179,7 @@ export function WorkspacePage() {
       refresh();
     },
   });
-  const undo = useMutation({ mutationFn: api.undo, onSuccess: refresh });
-  const redo = useMutation({ mutationFn: api.redo, onSuccess: refresh });
+  const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
 
   if (ws.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
   if (ws.error) return <p className="text-sm text-red-600">Backend non raggiungibile: {ws.error.message}</p>;
@@ -181,12 +236,7 @@ export function WorkspacePage() {
           </p>
         </div>
         <div className="ml-auto flex gap-2">
-          <button className="btn" disabled={!w.can_undo || undo.isPending} onClick={() => undo.mutate()} title={w.undo_label ?? undefined}>
-            ↶ Annulla
-          </button>
-          <button className="btn" disabled={!w.can_redo || redo.isPending} onClick={() => redo.mutate()} title={w.redo_label ?? undefined}>
-            ↷ Ripristina
-          </button>
+          <UndoRedo />
           {closeButton}
         </div>
       </div>
@@ -200,7 +250,27 @@ export function WorkspacePage() {
           </ul>
         </div>
       )}
-      <AlbumList />
+      <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700" role="tablist">
+        {(
+          [
+            ["albums", "Per album"],
+            ["tracks", "Tutte le tracce"],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={`rounded px-3 py-1 text-sm font-medium ${
+              view === v ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "albums" ? <AlbumList /> : <AllTracksView />}
       {dialog}
     </div>
   );

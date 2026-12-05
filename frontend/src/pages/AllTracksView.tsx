@@ -1,0 +1,91 @@
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { PipelineRequest, TrackRow } from "../api/types";
+import { PipelineDialog } from "../components/PipelineDialog";
+import { TrackGrid } from "../components/TrackGrid";
+import { usePersistentState } from "../hooks/usePersistentState";
+
+function matches(t: TrackRow, needle: string): boolean {
+  if (t.rel_path.toLowerCase().includes(needle)) return true;
+  if ((t.album_name ?? "").toLowerCase().includes(needle)) return true;
+  for (const values of Object.values(t.tags)) {
+    for (const v of values) if (v.toLowerCase().includes(needle)) return true;
+  }
+  return false;
+}
+
+/** "Tutte le tracce": one grid with every audio file of the workspace. */
+export function AllTracksView() {
+  const q = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks });
+  const [filter, setFilter] = useState("");
+  const [albumFilter, setAlbumFilter] = useState<number | "all">("all");
+  const [group, setGroup] = usePersistentState("flacflow.groupByAlbum", true);
+  const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
+  const [request, setRequest] = useState<PipelineRequest | null>(null);
+
+  const all = q.data?.tracks;
+  const albums = q.data?.albums ?? [];
+  const filtered = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return (all ?? []).filter(
+      (t) => (albumFilter === "all" || t.album_id === albumFilter) && (needle === "" || matches(t, needle)),
+    );
+  }, [all, filter, albumFilter]);
+
+  if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento tracce…</p>;
+  if (q.error) return <p className="text-sm text-red-600">{q.error.message}</p>;
+
+  // only selected tracks that still exist in the data (undo may change the workspace)
+  const selected = (all ?? []).filter((t) => selection.has(t.id)).map((t) => t.id);
+  const runRequest = (): PipelineRequest =>
+    selected.length > 0 ? { track_ids: selected } : { album_ids: albums.map((a) => a.id) };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className="w-64 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          placeholder="Filtra (tag, percorso, album)…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <select
+          className="max-w-xs rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          value={albumFilter}
+          onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
+          aria-label="Filtra per album"
+        >
+          <option value="all">Tutti gli album</option>
+          {albums.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name ?? a.folder_name}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
+          Raggruppa per album
+        </label>
+        <span className="text-sm text-zinc-500">
+          {filtered.length} / {all?.length ?? 0} tracce · {selected.length} selezionate
+        </span>
+        <div className="ml-auto flex gap-2">
+          {selected.length > 0 && (
+            <button className="btn" onClick={() => setSelection(new Set())}>
+              Deseleziona
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={() => setRequest(runRequest())}>
+            ▶ Esegui pipeline ({selected.length > 0 ? `${selected.length} selezionate` : "tutte le tracce"})
+          </button>
+        </div>
+      </div>
+      <TrackGrid tracks={filtered} mode="all" groupByAlbum={group} selection={selection} onSelectionChange={setSelection} />
+      <p className="text-xs text-zinc-500">
+        Clic = seleziona · Maiusc = intervallo · ⌘/Ctrl = aggiungi. La pipeline di ogni album è quella del suo provider.
+      </p>
+      <PipelineDialog request={request} title="Esegui pipeline" onClose={() => setRequest(null)} />
+    </div>
+  );
+}

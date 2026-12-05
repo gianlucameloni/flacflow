@@ -17,11 +17,13 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
     });
     es.addEventListener("history.changed", () => {
       void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
     });
     // After a reconnect we may have missed events.
     es.addEventListener("hello", () => void qc.invalidateQueries());

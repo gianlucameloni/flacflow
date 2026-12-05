@@ -1,0 +1,253 @@
+"""Pipeline orchestration: build album contexts from the DB, preview, apply (one changeset)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlmodel import Session, col, select
+
+from ..db.models import Album, Track, Workspace
+from . import overlay
+from .providers import PipelineBook, load_book
+from .rules import AlbumContext, RuleWarning, TrackState
+from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
+
+
+class StalePreviewError(Exception):
+    pass
+
+
+def track_state(t: Track) -> TrackState:
+    parts = t.rel_path.rsplit("/", 1)
+    folder = parts[0].rsplit("/", 1)[-1] if len(parts) > 1 else ""
+    return TrackState(
+        id=t.id,  # type: ignore[arg-type]
+        filename=parts[-1],
+        rel_path=t.rel_path,
+        folder_name=folder,
+        disc_folder=t.disc_folder,
+        suggested_disc=t.suggested_disc,
+        tags={k: list(v) for k, v in t.current_tags.items()},
+        pictures=[dict(p) for p in t.current_pictures],
+        sample_rate=t.sample_rate,
+        bit_depth=t.bit_depth,
+    )
+
+
+def album_context(album: Album, tracks: list[Track], book: PipelineBook) -> AlbumContext:
+    prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
+    return AlbumContext(
+        album_id=album.id,  # type: ignore[arg-type]
+        folder_rel=album.folder_rel,
+        folder_name=album.folder_rel.rsplit("/", 1)[-1],
+        provider_name=prov.name if prov else None,
+        tracks=[track_state(t) for t in tracks],
+    )
+
+
+def tracks_by_album(session: Session, ws: Workspace, album_ids: list[int] | None = None) -> dict[int, list[Track]]:
+    q = select(Track).where(Track.workspace_id == ws.id)
+    if album_ids is not None:
+        q = q.where(col(Track.album_id).in_(album_ids))
+    out: dict[int, list[Track]] = {}
+    for t in session.exec(q.order_by(col(Track.album_id), col(Track.position))).all():
+        out.setdefault(t.album_id, []).append(t)
+    return out
+
+
+# ------------------------------------------------------------------ check-only (album badges)
+
+
+def aggregate_warnings(warnings: list[RuleWarning]) -> list[dict[str, Any]]:
+    """Group by (rule, message, severity) with a count (and the track-less ones count 1)."""
+    agg: dict[tuple[str, str, str], int] = {}
+    for w in warnings:
+        key = (w.rule, w.message, w.severity)
+        agg[key] = agg.get(key, 0) + 1
+    return [
+        {"rule": r, "message": m, "severity": sev, "count": c} for (r, m, sev), c in agg.items()
+    ]
+
+
+def album_check_warnings(ctx: AlbumContext, book: PipelineBook, provider_id: int | None) -> list[dict[str, Any]]:
+    res = run_pipeline(ctx, book.pipeline_for(provider_id), only_checks=True)
+    return aggregate_warnings(res.warnings)
+
+
+# ------------------------------------------------------------------ plan / apply
+
+
+@dataclass
+class AlbumPlan:
+    album: Album
+    provider_name: str | None
+    rule_types: list[str]
+    before: list[TrackState]
+    after: list[TrackState]
+    selected: set[int]
+    warnings: list[RuleWarning]
+    diffs: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class Plan:
+    albums: list[AlbumPlan]
+    token: str
+
+    def track_count(self) -> int:
+        return sum(len(a.diffs) for a in self.albums)
+
+
+def _digest(obj: Any) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def make_plan(
+    session: Session,
+    ws: Workspace,
+    album_ids: list[int] | None,
+    track_ids: list[int] | None,
+) -> Plan:
+    """Run each affected album's pipeline; keep only the changes of the selected tracks."""
+    album_ids = album_ids or []
+    track_ids = track_ids or []
+    wanted_albums = set(album_ids)
+    wanted_tracks = set(track_ids)
+    if wanted_tracks:
+        for t in session.exec(
+            select(Track).where(Track.workspace_id == ws.id, col(Track.id).in_(wanted_tracks))
+        ).all():
+            wanted_albums.add(t.album_id)
+    albums = list(
+        session.exec(
+            select(Album)
+            .where(Album.workspace_id == ws.id, col(Album.id).in_(wanted_albums))
+            .order_by(col(Album.position))
+        ).all()
+    )
+    book = load_book(session)
+    by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
+    plans: list[AlbumPlan] = []
+    state: list[Any] = []
+    for album in albums:
+        tracks = by_album.get(album.id, [])  # type: ignore[arg-type]
+        ctx = album_context(album, tracks, book)
+        selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
+        rules = book.pipeline_for(album.provider_id)
+        res = run_pipeline(ctx, rules)
+        warnings = [w for w in res.warnings if w.track_id is None or w.track_id in selected]
+        before = {t.id: t for t in ctx.tracks}
+        plan = AlbumPlan(
+            album=album,
+            provider_name=ctx.provider_name,
+            rule_types=[r.type for r in rules if r.enabled],
+            before=ctx.tracks,
+            after=res.tracks,
+            selected=selected,  # type: ignore[arg-type]
+            warnings=warnings,
+        )
+        for after in res.tracks:
+            if after.id in selected:
+                d = diff_track(before[after.id], after)
+                if d is not None:
+                    plan.diffs.append(d)
+        plans.append(plan)
+        state.append(
+            [
+                album.id,
+                album.provider_id,
+                sorted(selected),  # type: ignore[type-var]
+                [[t.id, t.tags, t.pictures] for t in ctx.tracks],
+                [[r.type, r.params, r.enabled] for r in rules],
+            ]
+        )
+    return Plan(plans, _digest(state))
+
+
+def apply_plan(
+    session: Session, ws: Workspace, plan: Plan, label: str | None = None
+) -> overlay.Changeset | None:
+    changes: list[overlay.TrackChange] = []
+    for ap in plan.albums:
+        before = {t.id: t for t in ap.before}
+        for after in ap.after:
+            if after.id not in ap.selected:
+                continue
+            fb, fa = changed_facets(before[after.id], after)
+            if fa:
+                changes.append(overlay.TrackChange(after.id, fb, fa))
+    if label is None:
+        names = sorted({ap.provider_name or "Comune" for ap in plan.albums})
+        label = f"Pipeline {', '.join(names)}" + (
+            f" ({len(plan.albums)} album)" if len(plan.albums) > 1 else ""
+        )
+    return overlay.record_changeset(session, ws, label, changes, kind="pipeline")
+
+
+def apply_with_token(
+    session: Session, ws: Workspace, album_ids: list[int] | None, track_ids: list[int] | None, token: str
+) -> overlay.Changeset | None:
+    plan = make_plan(session, ws, album_ids, track_ids)
+    if plan.token != token:
+        raise StalePreviewError("Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
+    return apply_plan(session, ws, plan)
+
+
+def dry_run_rules(
+    session: Session,
+    ws: Workspace,
+    album_id: int,
+    rules: list[RuleSpec],
+    provider_name: str | None = None,
+) -> AlbumPlan:
+    """Dry run of arbitrary rules on a whole album (nothing is stored)."""
+    album = session.get(Album, album_id)
+    if album is None or album.workspace_id != ws.id:
+        raise LookupError("Album non trovato")
+    book = load_book(session)
+    tracks = tracks_by_album(session, ws, [album_id]).get(album_id, [])
+    ctx = album_context(album, tracks, book)
+    if provider_name is not None:
+        ctx.provider_name = provider_name
+    res = run_pipeline(ctx, rules)
+    before = {t.id: t for t in ctx.tracks}
+    plan = AlbumPlan(
+        album, ctx.provider_name, [r.type for r in rules if r.enabled], ctx.tracks, res.tracks,
+        {t.id for t in ctx.tracks}, res.warnings,
+    )
+    for after in res.tracks:
+        d = diff_track(before[after.id], after)
+        if d is not None:
+            plan.diffs.append(d)
+    return plan
+
+
+# ------------------------------------------------------------------ album extras (list/detail)
+
+
+def album_extras(
+    session: Session, albums: list[Album], by_album: dict[int, list[Track]]
+) -> dict[int, dict[str, Any]]:
+    """Provider assignment, suggestion and check-warnings badge data for each album."""
+    from .providers import suggest
+
+    book = load_book(session)
+    out: dict[int, dict[str, Any]] = {}
+    for a in albums:
+        ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
+        sid, score = suggest(ctx, book)
+        checks = album_check_warnings(ctx, book, a.provider_id)
+        prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
+        out[a.id] = {  # type: ignore[index]
+            "provider_id": a.provider_id,
+            "provider_name": prov.name if prov else None,
+            "suggested_provider_id": sid,
+            "suggested_provider_name": book.providers[sid].name if sid is not None else None,
+            "suggestion_score": score,
+            "check_warnings": checks,
+            "check_count": sum(c["count"] for c in checks if c["severity"] != "info"),
+        }
+    return out

@@ -17,6 +17,7 @@ from ..core import tags as T
 from ..core.events import EventBus
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
+from ..core.pipeline_service import album_extras
 from ..core.scan import count_flacs, natural_key
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
@@ -244,7 +245,11 @@ def list_albums(
     albums = session.exec(
         select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
     ).all()
-    return [album_summary(a, by_album.get(a.id, [])) for a in albums]  # type: ignore[arg-type]
+    extras = album_extras(session, list(albums), by_album)
+    return [
+        {**album_summary(a, by_album.get(a.id, [])), **extras[a.id]}  # type: ignore[arg-type,index]
+        for a in albums
+    ]
 
 
 @router.get("/albums/{album_id}")
@@ -257,7 +262,10 @@ def get_album(
     tracks = session.exec(
         select(Track).where(Track.album_id == album_id).order_by(col(Track.position))
     ).all()
-    return album_summary(album, list(tracks))
+    return {
+        **album_summary(album, list(tracks)),
+        **album_extras(session, [album], {album_id: list(tracks)})[album_id],
+    }
 
 
 @router.get("/albums/{album_id}/tracks")
@@ -282,9 +290,49 @@ def album_tracks(
         else {}
     )
     return {
-        "album": album_summary(album, tracks),
+        "album": {
+            **album_summary(album, tracks),
+            **album_extras(session, [album], {album_id: tracks})[album_id],
+        },
         "tracks": [track_view(t, pics) for t in tracks],
     }
+
+
+@router.get("/tracks")
+def all_tracks(
+    ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """Every track of the workspace (album order, then track order) for the all-tracks grid."""
+    by_album = _tracks_by_album(session, ws)
+    albums = session.exec(
+        select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
+    ).all()
+    pics = {p.hash: p for p in session.exec(select(Picture)).all()}
+    out = []
+    summaries = []
+    for a in albums:
+        tracks = by_album.get(a.id, [])  # type: ignore[arg-type]
+        summ = album_summary(a, tracks)
+        summaries.append(
+            {
+                "id": a.id,
+                "name": summ["name"],
+                "artist": summ["artist"],
+                "folder_rel": a.folder_rel,
+                "folder_name": summ["folder_name"],
+                "provider_id": a.provider_id,
+            }
+        )
+        for t in tracks:
+            out.append(
+                {
+                    **track_view(t, pics),
+                    "album_name": summ["name"] or summ["folder_name"],
+                    "album_artist": summ["artist"],
+                    "album_folder": a.folder_rel,
+                }
+            )
+    return {"albums": summaries, "tracks": out}
 
 
 def _serve_image(path: Path, size: int, settings: Settings, key: str | None = None) -> FileResponse:

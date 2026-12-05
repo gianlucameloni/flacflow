@@ -1,0 +1,451 @@
+from __future__ import annotations
+
+import pytest
+from conftest import hash_tree, jpeg_bytes, wait_loaded
+from sqlmodel import Session
+
+from flacflow.core.providers import seed_providers
+from flacflow.db.session import make_engine, run_migrations
+
+
+@pytest.fixture
+def store(settings, make_flac):
+    """Sample-like store library: OTOTOY (2 discs in one folder), Bandcamp, HDtracks, Qobuz."""
+    s = settings.source / "Acquisti"
+    cover = jpeg_bytes()
+    for disc, titles in {1: ["Opening", "Harbor"], 2: ["Return", "Fade"]}.items():
+        for n, title in enumerate(titles, 1):
+            make_flac(
+                s / "2026-12 OTOTOY" / "Night Signals" / f"{disc}_{n:02d}_{title}.flac",
+                [
+                    ("Artist", "Yuki Tanaka"),
+                    ("ALBUM", "Night Signals"),
+                    ("TITLE", f"{title} (Album Version)" if n == 2 else title),
+                    ("COMMENT", "junk"),
+                    ("DATE", "2026-11-20"),
+                ],
+                cover=cover,
+            )
+    for n, title in enumerate(["Low Tide", "Lanterns"], 1):
+        make_flac(
+            s / "Bandcamp" / "Glass Harbor - Tidal Maps" / f"Glass Harbor - Tidal Maps - {n:02d} {title}.flac",
+            [("artist", "Glass Harbor"), ("Album", "Tidal Maps"), ("TRACKNUMBER", f"{n}/2")],
+        )
+    for n, title in enumerate(["Prism", "Refraction", "Afterimage"], 1):
+        make_flac(
+            s / "HDtracks" / "Aria Nova - Spectrum" / f"{n:02d} - {title} (192kHz24bit).flac",
+            [("ARTIST", "Aria Nova"), ("ALBUM", "Spectrum"), ("TITLE", f"{title} (192kHz24bit)"), ("TRACKNUMBER", str(n))],
+        )
+    for n in (1, 2):
+        make_flac(
+            s / "Qobuz" / "Marlowe - Live" / f"Set {n}.flac",
+            [("ARTIST", "Marlowe"), ("ALBUM", "Live"), ("TITLE", f"Set {n}"), ("TRACKNUMBER", str(n))],
+        )
+    return s
+
+
+def open_ws(client):
+    assert client.post("/api/workspace/open", json={"path": "Acquisti"}).status_code == 202
+    return wait_loaded(client)
+
+
+def albums_by_name(client):
+    return {a["folder_name"]: a for a in client.get("/api/albums").json()}
+
+
+def providers_by_name(client):
+    return {p["name"]: p for p in client.get("/api/providers").json()["providers"]}
+
+
+def tracks_of(client, album_id):
+    return client.get(f"/api/albums/{album_id}/tracks").json()["tracks"]
+
+
+# ---------------------------------------------------------------- seeds
+
+
+def test_seeds(client):
+    data = client.get("/api/providers").json()
+    assert [p["name"] for p in data["providers"]] == ["OTOTOY", "Bandcamp", "HDtracks", "Qobuz"]
+    by = {p["name"]: p for p in data["providers"]}
+    assert [r["type"] for r in by["Qobuz"]["rules"]] == []
+    assert by["OTOTOY"]["rules"][0]["params"]["pattern"] == r"^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$"
+    assert by["OTOTOY"]["rules"][0]["params"]["mode"] == "only_if_empty"
+    assert all(p["use_common"] for p in data["providers"])
+    common = data["common"]
+    assert [r["type"] for r in common] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
+    assert " (Album Version (With Interlude))" in common[2]["params"]["patterns"]
+    assert common[2]["params"]["tags"] == ["TITLE"]
+    assert "TRACKTOTAL" in common[3]["params"]["tags"]
+
+
+def test_seed_only_when_empty(settings):
+    engine = make_engine(settings.db_path)
+    run_migrations(engine)
+    assert seed_providers(engine) is True
+    assert seed_providers(engine) is False
+    with Session(engine) as s:
+        from sqlmodel import select
+
+        from flacflow.db.models import Provider
+
+        assert len(s.exec(select(Provider)).all()) == 4
+    engine.dispose()
+
+
+def test_rule_types_endpoint(client):
+    types = client.get("/api/rule-types").json()
+    assert len(types) == 14 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
+    assert all("fields" in t for t in types)
+
+
+# ---------------------------------------------------------------- suggestions / assignment
+
+
+def test_suggestions_on_store_samples(client, store):
+    open_ws(client)
+    albums = albums_by_name(client)
+    assert albums["Night Signals"]["suggested_provider_name"] == "OTOTOY"
+    assert albums["Glass Harbor - Tidal Maps"]["suggested_provider_name"] == "Bandcamp"
+    assert albums["Aria Nova - Spectrum"]["suggested_provider_name"] == "HDtracks"
+    assert albums["Marlowe - Live"]["suggested_provider_id"] is None
+    assert albums["Night Signals"]["suggestion_score"] == 1.0
+    assert all(a["provider_id"] is None for a in albums.values())  # never auto-assigned
+
+    ids = [albums["Night Signals"]["id"]]
+    r = client.post("/api/albums/assign-provider", json={"use_suggestions": True, "album_ids": ids})
+    assert r.json() == {"changed": 1}
+    albums = albums_by_name(client)
+    assert albums["Night Signals"]["provider_name"] == "OTOTOY"
+    assert albums["Aria Nova - Spectrum"]["provider_id"] is None
+    r = client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    assert r.json() == {"changed": 2}
+    pid = providers_by_name(client)["Qobuz"]["id"]
+    assert client.post("/api/albums/assign-provider", json={"provider_id": pid}).json() == {"changed": 4}
+    assert all(a["provider_name"] == "Qobuz" for a in albums_by_name(client).values())
+    assert client.post("/api/albums/assign-provider", json={"provider_id": 9999}).status_code == 404
+
+
+def test_tie_gives_no_suggestion(client, store):
+    pb = providers_by_name(client)
+    client.post(f"/api/providers/{pb['OTOTOY']['id']}/duplicate")
+    open_ws(client)
+    assert albums_by_name(client)["Night Signals"]["suggested_provider_id"] is None
+
+
+def test_hint_suggestion(client, store):
+    pb = providers_by_name(client)
+    r = client.patch(
+        f"/api/providers/{pb['Qobuz']['id']}", json={"hints": {"path_regex": "qobuz", "tag_key": "", "tag_regex": ""}}
+    )
+    assert r.status_code == 200
+    open_ws(client)
+    assert albums_by_name(client)["Marlowe - Live"]["suggested_provider_name"] == "Qobuz"
+
+
+# ---------------------------------------------------------------- run pipeline
+
+
+def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, settings):
+    before_tree = hash_tree(settings.source)
+    open_ws(client)
+    albums = albums_by_name(client)
+    night = albums["Night Signals"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    orig = tracks_of(client, night["id"])
+    assert all("DISCNUMBER" not in t["tags"] for t in orig)
+
+    r = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]})
+    assert r.status_code == 200, r.text
+    prev = r.json()
+    assert prev["changed_tracks"] == 4 and len(prev["albums"]) == 1
+    a = prev["albums"][0]
+    assert a["provider_name"] == "OTOTOY"
+    diff = {t["filename"]: {e["key"]: e for e in t["tags"]} for t in a["tracks"]}
+    first = diff["1_01_Opening.flac"]
+    assert first["ARTIST"]["old_key"] == "Artist" and first["ARTIST"]["kind"] == "changed"
+    assert first["DISCNUMBER"]["kind"] == "added" and first["DISCNUMBER"]["new"] == ["1"]
+    assert first["COMMENT"]["kind"] == "removed"
+    assert diff["2_02_Fade.flac"]["TITLE"]["new"] == ["Fade"]  # (Album Version) stripped
+    assert diff["2_01_Return.flac"]["TRACKNUMBER"]["new"] == ["1"]
+    assert {"TRACKTOTAL"} & set(first) == set()
+    # missing tags reported by check_required (TRACKTOTAL etc. aren't computed by the seed)
+    assert any(w["rule"] == "check_required" for w in a["warnings"])
+
+    # preview has no side effect
+    assert tracks_of(client, night["id"]) == orig
+    ap = client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
+    assert ap.status_code == 200, ap.text
+    assert ap.json()["changeset"]["label"].startswith("Pipeline OTOTOY")
+    assert ap.json()["workspace"]["undo_label"].startswith("Pipeline")
+    new = tracks_of(client, night["id"])
+    assert {t["disc"] for t in new} == {1, 2}
+    assert albums_by_name(client)["Night Signals"]["disc_count"] == 2
+    assert sorted(new[0]["tags"]) == ["ALBUM", "ARTIST", "DATE", "DISCNUMBER", "TITLE", "TRACKNUMBER"]
+    assert all("Artist" not in t["tags"] for t in new)
+
+    # idempotent: second preview has no changes
+    again = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    assert again["changed_tracks"] == 0
+
+    hist = client.get("/api/history").json()["items"]
+    assert [h["kind"] for h in hist] == ["pipeline"]
+    assert client.post("/api/workspace/undo").status_code == 200
+    assert tracks_of(client, night["id"]) == orig
+    assert client.post("/api/workspace/redo").status_code == 200
+    assert {t["disc"] for t in tracks_of(client, night["id"])} == {1, 2}
+
+    assert hash_tree(settings.source) == before_tree
+
+
+def test_stale_preview_returns_409(client, store):
+    open_ws(client)
+    night = albums_by_name(client)["Night Signals"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    tid = tracks_of(client, night["id"])[0]["id"]
+    r = client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [{"op": "set", "key": "GENRE", "values": ["x"]}]})
+    assert r.status_code == 200
+    ap = client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
+    assert ap.status_code == 409
+    fresh = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    assert client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": fresh["token"]}).status_code == 200
+
+
+def test_stale_when_pipeline_or_provider_changes(client, store):
+    open_ws(client)
+    night = albums_by_name(client)["Night Signals"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    common = client.get("/api/providers").json()["common"]
+    client.patch(f"/api/rules/{common[0]['id']}", json={"enabled": False})
+    body = {"album_ids": [night["id"]], "token": prev["token"]}
+    assert client.post("/api/pipeline/apply", json=body).status_code == 409
+    assert client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": "bogus"}).status_code == 409
+
+
+def test_cross_album_selection_only_changes_selected(client, store):
+    open_ws(client)
+    albums = albums_by_name(client)
+    night, hd = albums["Night Signals"], albums["Aria Nova - Spectrum"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    n_tracks = tracks_of(client, night["id"])
+    h_tracks = tracks_of(client, hd["id"])
+    sel = [n_tracks[0]["id"], n_tracks[1]["id"], h_tracks[0]["id"]]
+    prev = client.post("/api/pipeline/preview", json={"track_ids": sel}).json()
+    assert {a["album_id"] for a in prev["albums"]} == {night["id"], hd["id"]}
+    assert sum(len(a["tracks"]) for a in prev["albums"]) == 3
+    # album-level warnings for non-selected tracks are not reported
+    for a in prev["albums"]:
+        for w in a["warnings"]:
+            assert w["track_id"] is None or w["track_id"] in sel
+    assert client.post("/api/pipeline/apply", json={"track_ids": sel, "token": prev["token"]}).status_code == 200
+    assert len(client.get("/api/history").json()["items"]) == 1  # ONE changeset for both albums
+    n2 = tracks_of(client, night["id"])
+    assert "DISCNUMBER" in n2[0]["tags"] and "DISCNUMBER" in n2[1]["tags"]
+    assert "DISCNUMBER" not in n2[2]["tags"] and "Artist" in n2[2]["tags"]  # untouched
+    h2 = tracks_of(client, hd["id"])
+    assert h2[0]["tags"]["TITLE"] == ["Prism"] and h2[1]["tags"]["TITLE"] == ["Refraction (192kHz24bit)"]
+    client.post("/api/workspace/undo")
+    assert tracks_of(client, night["id"]) == n_tracks and tracks_of(client, hd["id"]) == h_tracks
+
+
+def test_rule_sees_whole_album_context_for_selected_subset(client, store):
+    """compute_totals on a subset still counts the whole album."""
+    open_ws(client)
+    hd = albums_by_name(client)["Aria Nova - Spectrum"]
+    tracks = tracks_of(client, hd["id"])
+    pid = client.post("/api/providers", json={"name": "Totals", "use_common": False}).json()["id"]
+    client.post("/api/rules", json={"provider_id": pid, "type": "compute_totals", "params": {}})
+    client.post("/api/albums/assign-provider", json={"provider_id": pid, "album_ids": [hd["id"]]})
+    prev = client.post("/api/pipeline/preview", json={"track_ids": [tracks[0]["id"]]}).json()
+    t = prev["albums"][0]["tracks"][0]
+    totals = {e["key"]: e["new"] for e in t["tags"]}
+    assert totals == {"TRACKTOTAL": ["3"], "DISCTOTAL": ["1"]}
+
+
+def test_use_common_toggle_and_no_provider(client, store):
+    open_ws(client)
+    hd = albums_by_name(client)["Aria Nova - Spectrum"]
+    pb = providers_by_name(client)
+    # no provider: Common only
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()
+    assert prev["albums"][0]["provider_name"] is None
+    assert prev["albums"][0]["rule_types"][0] == "normalize_keys"
+    client.post("/api/albums/assign-provider", json={"provider_id": pb["HDtracks"]["id"], "album_ids": [hd["id"]]})
+    on = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
+    assert on["rule_types"] == ["tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
+    client.patch(f"/api/providers/{pb['HDtracks']['id']}", json={"use_common": False})
+    off = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
+    assert off["rule_types"] == ["tag_from_path"]
+    assert off["tracks"] == []  # titles/tracks already present: nothing to do
+
+
+def test_preview_requires_selection_and_workspace(client, store):
+    assert client.post("/api/pipeline/preview", json={"album_ids": [1]}).status_code == 404
+    open_ws(client)
+    assert client.post("/api/pipeline/preview", json={}).status_code == 422
+
+
+def test_pipeline_test_endpoint(client, store):
+    open_ws(client)
+    night = albums_by_name(client)["Night Signals"]
+    pb = providers_by_name(client)
+    r = client.post(
+        "/api/pipeline/test",
+        json={
+            "album_id": night["id"],
+            "rules": [{"type": "tag_from_path", "params": {"pattern": r"^(?P<disc>\d+)_(?P<track>\d+)_"}}],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert len(r.json()["tracks"]) == 4
+    r = client.post("/api/pipeline/test", json={"album_id": night["id"], "rules": [{"type": "tag_from_path", "params": {"pattern": "("}}]})
+    assert r.json()["warnings"][0]["severity"] == "error"
+    r = client.post("/api/pipeline/test", json={"album_id": night["id"], "provider_id": pb["OTOTOY"]["id"]}).json()
+    assert r["provider_name"] == "OTOTOY" and len(r["tracks"]) == 4
+    r = client.post("/api/pipeline/test", json={"album_id": night["id"], "common_only": True}).json()
+    assert "tag_from_path" not in r["rule_types"]
+    assert client.post("/api/pipeline/test", json={"album_id": night["id"]}).status_code == 422
+    assert client.post("/api/pipeline/test", json={"album_id": 999, "common_only": True}).status_code == 404
+    # nothing applied
+    assert client.get("/api/history").json()["items"] == []
+
+
+def test_album_check_warnings_badge(client, store):
+    open_ws(client)
+    albums = albums_by_name(client)
+    night = albums["Night Signals"]
+    msgs = {(c["rule"], c["message"]) for c in night["check_warnings"]}
+    assert ("check_required", "Tag mancante: TRACKNUMBER") in msgs
+    assert night["check_count"] > 0
+    assert albums["Marlowe - Live"]["check_count"] > 0  # missing DATE, DISCNUMBER, ...
+    detail = client.get(f"/api/albums/{night['id']}").json()
+    assert detail["check_warnings"] == night["check_warnings"]
+    # after the pipeline the numbering is complete -> badge shrinks
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
+    after = albums_by_name(client)["Night Signals"]
+    assert ("check_required", "Tag mancante: TRACKNUMBER") not in {(c["rule"], c["message"]) for c in after["check_warnings"]}
+
+
+# ---------------------------------------------------------------- providers / rules CRUD
+
+
+def test_provider_crud(client):
+    r = client.post("/api/providers", json={"name": "Mine"})
+    assert r.status_code == 201
+    pid = r.json()["id"]
+    assert client.post("/api/providers", json={"name": "Mine"}).status_code == 409
+    assert client.post("/api/providers", json={"name": "  "}).status_code == 422
+    r = client.patch(f"/api/providers/{pid}", json={"name": "Renamed", "use_common": False, "hints": {"path_regex": "x+"}})
+    assert r.json()["name"] == "Renamed" and r.json()["use_common"] is False and r.json()["hints"]["path_regex"] == "x+"
+    assert client.patch(f"/api/providers/{pid}", json={"hints": {"path_regex": "("}}).status_code == 422
+    assert client.patch(f"/api/providers/{pid}", json={"name": "OTOTOY"}).status_code == 409
+    d = client.post(f"/api/providers/{providers_by_name(client)['OTOTOY']['id']}/duplicate").json()
+    assert d["name"] == "OTOTOY (copia)" and len(d["rules"]) == 1 and d["rules"][0]["id"]
+    d2 = client.post(f"/api/providers/{providers_by_name(client)['OTOTOY']['id']}/duplicate").json()
+    assert d2["name"] == "OTOTOY (copia) 2"
+    assert client.delete(f"/api/providers/{d['id']}").status_code == 204
+    assert client.delete(f"/api/providers/{d['id']}").status_code == 404
+    assert d["name"] not in providers_by_name(client)
+
+
+def test_delete_provider_unassigns_albums(client, store):
+    open_ws(client)
+    pid = providers_by_name(client)["OTOTOY"]["id"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    assert albums_by_name(client)["Night Signals"]["provider_id"] == pid
+    assert client.delete(f"/api/providers/{pid}").status_code == 204
+    assert albums_by_name(client)["Night Signals"]["provider_id"] is None
+
+
+def test_rule_crud_and_reorder(client):
+    pid = client.post("/api/providers", json={"name": "P"}).json()["id"]
+    ids = []
+    for t, p in [("normalize_keys", {}), ("tag_blacklist", {"tags": ["X"]}), ("pad_numbers", {"digits": "2"})]:
+        r = client.post("/api/rules", json={"provider_id": pid, "type": t, "params": p})
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+    assert client.post("/api/rules", json={"provider_id": pid, "type": "nope"}).status_code == 422
+    bad = client.post("/api/rules", json={"provider_id": pid, "type": "pad_numbers", "params": {"digits": "5"}})
+    assert bad.status_code == 422 and "digits" in bad.json()["detail"]
+    assert client.post("/api/rules", json={"provider_id": 999, "type": "normalize_keys"}).status_code == 404
+    r = client.put("/api/rules/order", json={"provider_id": pid, "ids": [ids[2], ids[0], ids[1]]})
+    assert [x["id"] for x in r.json()] == [ids[2], ids[0], ids[1]]
+    assert [x["id"] for x in providers_by_name(client)["P"]["rules"]] == [ids[2], ids[0], ids[1]]
+    assert client.put("/api/rules/order", json={"provider_id": pid, "ids": [ids[0]]}).status_code == 422
+    r = client.patch(f"/api/rules/{ids[1]}", json={"enabled": False, "params": {"tags": ["A", "B"]}})
+    assert r.json()["enabled"] is False and r.json()["params"] == {"tags": ["A", "B"]}
+    assert client.patch(f"/api/rules/{ids[2]}", json={"params": {"digits": "9"}}).status_code == 422
+    assert client.delete(f"/api/rules/{ids[0]}").status_code == 204
+    assert client.patch(f"/api/rules/{ids[0]}", json={"enabled": True}).status_code == 404
+    # common pipeline
+    before = len(client.get("/api/providers").json()["common"])
+    c = client.post("/api/rules", json={"provider_id": None, "type": "tag_case", "params": {"mode": "lower"}}).json()
+    assert c["pipeline"] == "common" and c["position"] == before
+    common_ids = [r["id"] for r in client.get("/api/providers").json()["common"]]
+    rev = list(reversed(common_ids))
+    assert client.put("/api/rules/order", json={"provider_id": None, "ids": rev}).status_code == 200
+    assert [r["id"] for r in client.get("/api/providers").json()["common"]] == rev
+
+
+# ---------------------------------------------------------------- all tracks / template
+
+
+def test_all_tracks_endpoint(client, store):
+    assert client.get("/api/tracks").status_code == 404
+    open_ws(client)
+    data = client.get("/api/tracks").json()
+    assert len(data["tracks"]) == 11 and len(data["albums"]) == 4
+    t = data["tracks"][0]
+    assert {"album_id", "album_name", "album_folder", "rel_path", "tags", "original_tags", "modified_keys"} <= set(t)
+    assert t["album_folder"].endswith("Night Signals") and t["album_name"] == "Night Signals"
+    assert [x["album_id"] for x in data["tracks"]] == sorted(x["album_id"] for x in data["tracks"])
+
+
+DESIGN_TPL = "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}"
+
+
+def test_template_preview_after_pipeline(client, store):
+    open_ws(client)
+    night = albums_by_name(client)["Night Signals"]
+    client.post("/api/albums/assign-provider", json={"use_suggestions": True})
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
+    client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
+    r = client.post("/api/template/preview", json={"template": DESIGN_TPL, "album_id": night["id"], "ext": "mp3"}).json()
+    assert r["ok"] and r["warnings"] == []
+    paths = [i["path"] for i in r["items"]]
+    assert paths == [
+        "Yuki Tanaka/[2026] Night Signals/Disc 1/01. Opening.mp3",
+        "Yuki Tanaka/[2026] Night Signals/Disc 1/02. Harbor.mp3",
+        "Yuki Tanaka/[2026] Night Signals/Disc 2/01. Return.mp3",
+        "Yuki Tanaka/[2026] Night Signals/Disc 2/02. Fade.mp3",
+    ]
+    # single-disc album: no Disc segment
+    hd = albums_by_name(client)["Aria Nova - Spectrum"]
+    r = client.post("/api/template/preview", json={"template": DESIGN_TPL, "album_id": hd["id"]}).json()
+    assert r["items"][0]["path"] == "Aria Nova/Spectrum/01. Prism (192kHz24bit).flac"
+
+
+def test_template_preview_errors_warnings_and_limit(client, store):
+    open_ws(client)
+    r = client.post("/api/template/preview", json={"template": "{title"}).json()
+    assert r["ok"] is False and r["error"]["position"] == 0 and "non chiusa" in r["error"]["message"]
+    r = client.post("/api/template/preview", json={"template": "{nonexistent}/{title}", "limit": 3}).json()
+    assert len(r["items"]) == 3 and r["warnings"] == ["Variabile sconosciuta: {nonexistent}"]
+    r = client.post("/api/template/preview", json={"template": "{album}/{title}", "track_ids": [1]}).json()
+    assert len(r["items"]) == 1
+    # Qobuz tracks have no DATE: year empty reported per item
+    r = client.post("/api/template/preview", json={"template": "{year}/{title}", "limit": 100}).json()
+    assert any("year" in i["empty_vars"] for i in r["items"])
+
+
+def test_template_preview_custom_replacements(client, store):
+    open_ws(client)
+    r = client.post(
+        "/api/template/preview",
+        json={"template": "{title}", "limit": 1, "replacements": {"(": "[", ")": "]"}},
+    ).json()
+    assert r["items"][0]["path"].endswith(".flac")

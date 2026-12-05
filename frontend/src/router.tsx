@@ -7,6 +7,7 @@ import {
 import { Layout } from "./components/Layout";
 import { AlbumPage } from "./pages/AlbumPage";
 import { Placeholder } from "./pages/Placeholder";
+import { SettingsPage } from "./pages/SettingsPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
 const rootRoute = createRootRoute({ component: Layout });
@@ -28,7 +29,7 @@ const exportRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  component: () => <Placeholder title="Impostazioni" phase="fase 2" />,
+  component: SettingsPage,
 });
 
 const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, settingsRoute]);

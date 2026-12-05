@@ -37,6 +37,7 @@ class Album(SQLModel, table=True):
     folder_rel: str  # relative to FLACFLOW_SOURCE
     position: int = 0
     cover_file: str | None = None  # folder image (cover.jpg...) relative to FLACFLOW_SOURCE
+    provider_id: int | None = Field(default=None, foreign_key="provider.id")
 
 
 class Picture(SQLModel, table=True):
@@ -96,3 +97,26 @@ class Change(SQLModel, table=True):
     track_id: int = Field(foreign_key="track.id", index=True)
     before: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     after: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+
+
+class Provider(SQLModel, table=True):
+    """A store/source (OTOTOY, Bandcamp...) owning an ordered pipeline of rules."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    use_common: bool = True
+    # optional suggestion hints: {"path_regex": "", "tag_key": "", "tag_regex": ""}
+    hints: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    position: int = 0
+
+
+class Rule(SQLModel, table=True):
+    """A pipeline step. ``provider_id`` NULL + ``pipeline == 'common'`` = the Common pipeline."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    provider_id: int | None = Field(default=None, foreign_key="provider.id", index=True)
+    pipeline: str = "provider"  # provider | common
+    position: int = 0
+    type: str
+    params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    enabled: bool = True

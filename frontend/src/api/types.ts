@@ -53,7 +53,23 @@ export interface AlbumSummary {
   cover: "embedded" | "file" | null;
   modified_tracks: number;
   warnings: string[];
+  provider_id: number | null;
+  provider_name: string | null;
+  suggested_provider_id: number | null;
+  suggested_provider_name: string | null;
+  suggestion_score: number;
+  check_warnings: CheckWarning[];
+  check_count: number;
 }
+
+export interface CheckWarning {
+  rule: string;
+  message: string;
+  severity: Severity;
+  count: number;
+}
+
+export type Severity = "info" | "warning" | "error";
 
 export type Tags = Record<string, string[]>;
 
@@ -93,4 +109,131 @@ export interface TrackView {
 export interface AlbumTracks {
   album: AlbumSummary;
   tracks: TrackView[];
+}
+
+/** A track row in the all-tracks view (album info is denormalised by the backend). */
+export interface TrackRow extends TrackView {
+  album_name?: string;
+  album_artist?: string | null;
+  album_folder?: string;
+}
+
+export interface AllTracks {
+  albums: {
+    id: number;
+    name: string | null;
+    artist: string | null;
+    folder_rel: string;
+    folder_name: string;
+    provider_id: number | null;
+  }[];
+  tracks: TrackRow[];
+}
+
+// ---- providers / rules
+
+export interface RuleField {
+  name: string;
+  kind: "string" | "bool" | "enum" | "list[string]" | "regex" | "template";
+  label: string;
+  help: string;
+  default: unknown;
+  options: { value: string; label: string }[] | null;
+}
+
+export interface RuleTypeInfo {
+  type: string;
+  label: string;
+  description: string;
+  is_check: boolean;
+  fields: RuleField[];
+}
+
+export interface RuleDef {
+  id: number;
+  provider_id: number | null;
+  pipeline: "provider" | "common";
+  position: number;
+  type: string;
+  params: Record<string, unknown>;
+  enabled: boolean;
+}
+
+export interface Hints {
+  path_regex: string;
+  tag_key: string;
+  tag_regex: string;
+}
+
+export interface ProviderDef {
+  id: number;
+  name: string;
+  use_common: boolean;
+  hints: Hints;
+  position: number;
+  rules: RuleDef[];
+}
+
+export interface ProvidersResponse {
+  providers: ProviderDef[];
+  common: RuleDef[];
+}
+
+// ---- pipeline preview
+
+export interface TagDiffEntry {
+  kind: "added" | "changed" | "removed";
+  key: string;
+  old_key: string | null;
+  old: string[];
+  new: string[];
+}
+
+export interface TrackDiff {
+  track_id: number;
+  filename: string;
+  rel_path: string;
+  title: string | null;
+  tracknumber: string | null;
+  tags: TagDiffEntry[];
+  pictures: { before: { hash: string; type: number }[]; after: { hash: string; type: number }[] } | null;
+}
+
+export interface PlanWarning {
+  track_id: number | null;
+  rule: string;
+  message: string;
+  severity: Severity;
+}
+
+export interface AlbumDiff {
+  album_id: number;
+  album_name: string;
+  folder_rel: string;
+  provider_id: number | null;
+  provider_name: string | null;
+  rule_types: string[];
+  track_count: number;
+  track_names: Record<string, string>;
+  tracks: TrackDiff[];
+  warnings: PlanWarning[];
+}
+
+export interface PipelinePreview {
+  token: string;
+  albums: AlbumDiff[];
+  changed_tracks: number;
+  warning_count: number;
+}
+
+export interface PipelineRequest {
+  album_ids?: number[];
+  track_ids?: number[];
+}
+
+export interface TemplatePreview {
+  ok: boolean;
+  error: { message: string; position: number } | null;
+  items: { track_id: number; rel_path: string; path: string; segments: string[]; empty_vars: string[] }[];
+  warnings: string[];
 }

@@ -10,8 +10,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .core.events import EventBus
+from .core.providers import seed_providers
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .settings import REPO_ROOT, Settings, get_settings
@@ -32,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.ensure_dirs()
         engine = make_engine(settings.db_path)
         run_migrations(engine)
+        seed_providers(engine)
         bus = EventBus()
         manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
         manager.recover()
@@ -47,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan
     )
     app.include_router(router)
+    app.include_router(pipeline_router)
 
     static = _static_dir(settings)
     if static is not None:
