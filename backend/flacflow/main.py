@@ -1,0 +1,72 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.routes import router
+from .core.events import EventBus
+from .core.workspace import WorkspaceManager
+from .db.session import make_engine, run_migrations
+from .settings import REPO_ROOT, Settings, get_settings
+
+
+def _static_dir(settings: Settings) -> Path | None:
+    for cand in (settings.static_dir, Path("/app/static"), REPO_ROOT / "frontend" / "dist"):
+        if cand is not None and (cand / "index.html").is_file():
+            return cand
+    return None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings.ensure_dirs()
+        engine = make_engine(settings.db_path)
+        run_migrations(engine)
+        bus = EventBus()
+        manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
+        manager.recover()
+        app.state.settings = settings
+        app.state.engine = engine
+        app.state.bus = bus
+        app.state.manager = manager
+        yield
+        manager._cancel.set()
+        engine.dispose()
+
+    app = FastAPI(
+        title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan
+    )
+    app.include_router(router)
+
+    static = _static_dir(settings)
+    if static is not None:
+        if (static / "assets").is_dir():
+            app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def spa(full_path: str) -> FileResponse:
+            if full_path.startswith("api/") or full_path == "api":
+                raise HTTPException(404)
+            candidate = (static / full_path).resolve()
+            if full_path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
+                return FileResponse(candidate)
+            return FileResponse(static / "index.html")
+
+    return app
+
+
+def app_factory() -> FastAPI:  # for `uvicorn flacflow.main:app`
+    return create_app()
+
+
+app = app_factory()

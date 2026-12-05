@@ -1,0 +1,242 @@
+"""Overlay: current track state on top of immutable originals, with changesets + undo/redo.
+
+A changeset is a list of per-track changes with before/after. The history is linear:
+``Workspace.undo_cursor`` is the ``seq`` of the last applied changeset; creating a new
+changeset after undo discards the redo tail. Nothing here touches the source files.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from sqlmodel import Session, col, delete, select
+
+from ..db.models import Change, Changeset, Track, Workspace
+from . import tags as T
+
+
+class OverlayError(ValueError):
+    pass
+
+
+@dataclass
+class TrackChange:
+    track_id: int
+    before: dict[str, Any]  # facets: "tags" and/or "pictures"
+    after: dict[str, Any]
+
+
+@dataclass
+class TagOp:
+    op: Literal["set", "remove", "rename"]
+    key: str
+    values: list[str] | None = None
+    new_key: str | None = None
+
+
+# ------------------------------------------------------------------ pure helpers
+
+
+def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
+    out = copy.deepcopy(tags)
+    for op in ops:
+        if not op.key.strip():
+            raise OverlayError("empty tag key")
+        if op.op == "set":
+            values = [v for v in (op.values or [])]
+            out = T.set_values(out, op.key.strip(), values)
+        elif op.op == "remove":
+            out = T.remove_key(out, op.key)
+        elif op.op == "rename":
+            if not op.new_key or not op.new_key.strip():
+                raise OverlayError("rename needs new_key")
+            out = T.rename_key(out, op.key, op.new_key.strip())
+        else:  # pragma: no cover
+            raise OverlayError(f"unknown op {op.op}")
+    return out
+
+
+def tags_equal(a: T.Tags, b: T.Tags) -> bool:
+    """Equal if same keys (exact spelling) with the same values; key order is ignored."""
+    return {k: list(v) for k, v in a.items()} == {k: list(v) for k, v in b.items()}
+
+
+def modified_keys(original: T.Tags, current: T.Tags) -> list[str]:
+    """Keys (current spelling, or original when removed) whose value/spelling differs."""
+    out: list[str] = []
+    orig_by_fold = {k.casefold(): (k, v) for k, v in original.items()}
+    cur_by_fold = {k.casefold(): (k, v) for k, v in current.items()}
+    for fold, (k, v) in cur_by_fold.items():
+        o = orig_by_fold.get(fold)
+        if o is None or o[0] != k or list(o[1]) != list(v):
+            out.append(k)
+    for fold, (k, _) in orig_by_fold.items():
+        if fold not in cur_by_fold:
+            out.append(k)
+    return out
+
+
+# ------------------------------------------------------------------ history operations
+
+
+def _tracks(session: Session, ws: Workspace, track_ids: list[int]) -> list[Track]:
+    ids = list(dict.fromkeys(track_ids))
+    if not ids:
+        return []
+    rows = session.exec(
+        select(Track).where(Track.workspace_id == ws.id, col(Track.id).in_(ids))
+    ).all()
+    by_id = {t.id: t for t in rows}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise OverlayError(f"unknown tracks: {missing}")
+    return [by_id[i] for i in ids]
+
+
+def _set_facets(track: Track, facets: dict[str, Any]) -> None:
+    if "tags" in facets:
+        track.current_tags = copy.deepcopy(facets["tags"])
+    if "pictures" in facets:
+        track.current_pictures = copy.deepcopy(facets["pictures"])
+
+
+def record_changeset(
+    session: Session, ws: Workspace, label: str, changes: list[TrackChange], kind: str = "edit"
+) -> Changeset | None:
+    """Apply ``changes`` to the tracks and push them as a new changeset (discarding redo tail)."""
+    if not changes:
+        return None
+    tracks = {t.id: t for t in _tracks(session, ws, [c.track_id for c in changes])}
+    # discard redo tail
+    stale = session.exec(
+        select(Changeset).where(Changeset.workspace_id == ws.id, Changeset.seq > ws.undo_cursor)
+    ).all()
+    if stale:
+        stale_ids = [c.id for c in stale]
+        session.exec(delete(Change).where(col(Change.changeset_id).in_(stale_ids)))  # type: ignore[call-overload]
+        session.exec(delete(Changeset).where(col(Changeset.id).in_(stale_ids)))  # type: ignore[call-overload]
+    cs = Changeset(workspace_id=ws.id, seq=ws.undo_cursor + 1, label=label, kind=kind)
+    session.add(cs)
+    session.flush()
+    for c in changes:
+        session.add(Change(changeset_id=cs.id, track_id=c.track_id, before=c.before, after=c.after))
+        _set_facets(tracks[c.track_id], c.after)
+        session.add(tracks[c.track_id])
+    ws.undo_cursor = cs.seq
+    session.add(ws)
+    session.commit()
+    session.refresh(cs)
+    return cs
+
+
+def edit_tags(
+    session: Session,
+    ws: Workspace,
+    track_ids: list[int],
+    ops: list[TagOp],
+    label: str | None = None,
+) -> Changeset | None:
+    """Apply tag ops to several tracks as ONE changeset. Returns None if nothing changed."""
+    if not ops:
+        raise OverlayError("no operations")
+    changes: list[TrackChange] = []
+    for track in _tracks(session, ws, track_ids):
+        new = apply_ops(track.current_tags, ops)
+        if not tags_equal(new, track.current_tags):
+            changes.append(
+                TrackChange(
+                    track.id,  # type: ignore[arg-type]
+                    {"tags": copy.deepcopy(track.current_tags)},
+                    {"tags": new},
+                )
+            )
+    return record_changeset(session, ws, label or _label_for(ops), changes)
+
+
+def _label_for(ops: list[TagOp]) -> str:
+    parts = []
+    for op in ops:
+        parts.append(
+            {"set": "Imposta", "remove": "Rimuovi", "rename": "Rinomina"}[op.op] + f" {op.key}"
+        )
+    return "; ".join(parts)
+
+
+def restore_original(
+    session: Session, ws: Workspace, track_ids: list[int], label: str | None = None
+) -> Changeset | None:
+    """Restore tracks to their original tags+pictures, as an (undoable) changeset."""
+    changes: list[TrackChange] = []
+    for track in _tracks(session, ws, track_ids):
+        before: dict[str, Any] = {}
+        after: dict[str, Any] = {}
+        if not tags_equal(track.current_tags, track.original_tags):
+            before["tags"] = copy.deepcopy(track.current_tags)
+            after["tags"] = copy.deepcopy(track.original_tags)
+        if track.current_pictures != track.original_pictures:
+            before["pictures"] = copy.deepcopy(track.current_pictures)
+            after["pictures"] = copy.deepcopy(track.original_pictures)
+        if after:
+            changes.append(TrackChange(track.id, before, after))  # type: ignore[arg-type]
+    return record_changeset(session, ws, label or "Ripristina originale", changes, kind="restore")
+
+
+def _changeset_at(session: Session, ws: Workspace, seq: int) -> Changeset | None:
+    return session.exec(
+        select(Changeset).where(Changeset.workspace_id == ws.id, Changeset.seq == seq)
+    ).first()
+
+
+def can_undo(ws: Workspace) -> bool:
+    return ws.undo_cursor > 0
+
+
+def can_redo(session: Session, ws: Workspace) -> bool:
+    return _changeset_at(session, ws, ws.undo_cursor + 1) is not None
+
+
+def undo(session: Session, ws: Workspace) -> Changeset | None:
+    cs = _changeset_at(session, ws, ws.undo_cursor) if ws.undo_cursor > 0 else None
+    if cs is None:
+        return None
+    _apply(session, cs, "before")
+    ws.undo_cursor = cs.seq - 1
+    session.add(ws)
+    session.commit()
+    return cs
+
+
+def redo(session: Session, ws: Workspace) -> Changeset | None:
+    cs = _changeset_at(session, ws, ws.undo_cursor + 1)
+    if cs is None:
+        return None
+    _apply(session, cs, "after")
+    ws.undo_cursor = cs.seq
+    session.add(ws)
+    session.commit()
+    return cs
+
+
+def _apply(session: Session, cs: Changeset, side: Literal["before", "after"]) -> None:
+    changes = session.exec(select(Change).where(Change.changeset_id == cs.id)).all()
+    tracks = {
+        t.id: t
+        for t in session.exec(
+            select(Track).where(col(Track.id).in_([c.track_id for c in changes]))
+        ).all()
+    }
+    for c in changes:
+        t = tracks.get(c.track_id)
+        if t is not None:
+            _set_facets(t, c.before if side == "before" else c.after)
+            session.add(t)
+
+
+def history(session: Session, ws: Workspace) -> list[Changeset]:
+    return list(
+        session.exec(
+            select(Changeset).where(Changeset.workspace_id == ws.id).order_by(col(Changeset.seq))
+        ).all()
+    )

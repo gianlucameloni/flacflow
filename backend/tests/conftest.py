@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from mutagen.flac import FLAC, Picture
+from PIL import Image
+
+from flacflow.main import create_app
+from flacflow.settings import Settings
+
+
+@pytest.fixture(scope="session")
+def base_flac(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    out = tmp_path_factory.mktemp("tpl") / "base.flac"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.3:sample_rate=44100",
+            "-ac",
+            "2",
+            "-c:a",
+            "flac",
+            str(out),
+        ],
+        check=True,
+    )
+    return out
+
+
+def jpeg_bytes(color=(200, 30, 30), size=(64, 64)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def make_flac(base_flac: Path):
+    def _make(
+        path: Path, tags: list[tuple[str, str]] | None = None, cover: bytes | None = None
+    ) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(base_flac, path)
+        f = FLAC(path)
+        if f.tags is None:
+            f.add_tags()
+        del f.tags[:]
+        for k, v in tags or []:
+            f.tags.append((k, v))
+        if cover:
+            p = Picture()
+            p.type, p.mime, p.data, p.width, p.height, p.depth = 3, "image/jpeg", cover, 64, 64, 24
+            f.add_picture(p)
+        f.save()
+        return path
+
+    return _make
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    src = tmp_path / "source"
+    src.mkdir()
+    return Settings(
+        source=src,
+        export_flac=tmp_path / "export" / "flac",
+        export_mp3=tmp_path / "export" / "mp3",
+        config=tmp_path / "config",
+    )
+
+
+@pytest.fixture
+def library(settings: Settings, make_flac) -> Path:
+    """A source tree: OTOTOY multi-disc folder, CD1/CD2 album, nested artist/album, cover file."""
+    s = settings.source / "Acquisti"
+    cover = jpeg_bytes()
+    for disc in (1, 2):
+        for n in (1, 2):
+            make_flac(
+                s / "OTOTOY" / "Night" / f"{disc}_{n:02d}_T{disc}{n}.flac",
+                [
+                    ("Artist", "Yuki"),
+                    ("ALBUM", "Night"),
+                    ("TITLE", f"T{disc}{n}"),
+                    ("DISCNUMBER", str(disc)),
+                    ("TRACKNUMBER", f"{n}/2"),
+                ],
+                cover=cover,
+            )
+    for disc in (1, 2):
+        for n in (1, 2, 3):
+            make_flac(
+                s / "Qobuz" / "Live" / f"CD{disc}" / f"{n:02d} x.flac",
+                [
+                    ("ARTIST", "Quartet"),
+                    ("ALBUM", "Live"),
+                    ("TITLE", f"x{disc}{n}"),
+                    ("TRACKNUMBER", str(n)),
+                ],
+            )
+    make_flac(
+        s / "Nested" / "Rina" / "Blue" / "01 a.flac",
+        [("artist", "Rina"), ("album", "Blue"), ("title", "E=mc2"), ("TRACKNUMBER", "1/1")],
+    )
+    make_flac(s / "Nested" / "Rina" / "Blue" / "._01 a.flac")  # AppleDouble junk, must be ignored
+    (s / "Nested" / "Rina" / "Blue" / "cover.jpg").write_bytes(jpeg_bytes((0, 200, 0)))
+    (s / "Nested" / "Rina" / "Blue" / "notes.pdf").write_bytes(b"%PDF")
+    return s
+
+
+@pytest.fixture
+def client(settings: Settings):
+    app = create_app(settings)
+    with TestClient(app) as c:
+        yield c
+
+
+def hash_tree(root: Path) -> dict[str, tuple[str, int]]:
+    out: dict[str, tuple[str, int]] = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            out[str(p.relative_to(root))] = (
+                hashlib.sha256(p.read_bytes()).hexdigest(),
+                p.stat().st_mtime_ns,
+            )
+        else:
+            out[str(p.relative_to(root)) + "/"] = ("dir", 0)
+    return out
+
+
+def wait_loaded(client: TestClient, timeout: float = 20) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        ws = client.get("/api/workspace").json()
+        if ws["status"] in ("loaded", "error"):
+            return ws
+        time.sleep(0.05)
+    raise TimeoutError("workspace did not load")

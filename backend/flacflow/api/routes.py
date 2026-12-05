@@ -1,0 +1,410 @@
+"""REST + SSE routes (all under /api)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlmodel import Session, col, select
+
+from ..core import overlay
+from ..core import tags as T
+from ..core.events import EventBus
+from ..core.paths import UnsafePathError, resolve_inside, to_rel
+from ..core.pictures import clamp_size, thumbnail
+from ..core.scan import count_flacs, natural_key
+from ..core.summary import album_summary, track_view
+from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
+from ..db.models import Album, Picture, Track, Workspace
+from ..settings import Settings
+from .deps import (
+    get_bus,
+    get_manager,
+    get_session,
+    get_settings_dep,
+    require_workspace,
+)
+from .schemas import EditTagsRequest, OpenWorkspaceRequest, RestoreRequest
+
+router = APIRouter(prefix="/api")
+
+
+def _safe(root: Path, rel: str) -> Path:
+    try:
+        return resolve_inside(root, rel)
+    except UnsafePathError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# ------------------------------------------------------------------ misc
+
+
+@router.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/config")
+def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    return {
+        "source_name": settings.source.name or "source",
+        "source_exists": settings.source.is_dir(),
+        "max_encoders": settings.max_encoders,
+        "disc_regex": settings.disc_regex,
+    }
+
+
+@router.get("/browse")
+def browse(
+    path: str = Query("", description="folder relative to the source root"),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    root = settings.source
+    target = _safe(root, path)
+    if not target.is_dir():
+        raise HTTPException(404, "Cartella non trovata")
+    entries = []
+    for e in sorted(os.scandir(target), key=lambda e: natural_key(e.name)):
+        if e.name.startswith(".") or not e.is_dir(follow_symlinks=True):
+            continue
+        p = Path(e.path)
+        try:
+            p_rel = to_rel(root, p)
+        except ValueError:
+            continue
+        if not p.resolve().is_relative_to(root.resolve()):
+            continue  # symlink escaping the source root
+        count, capped = count_flacs(p)
+        has_sub = any(
+            c.is_dir(follow_symlinks=False) and not c.name.startswith(".") for c in os.scandir(p)
+        )
+        entries.append(
+            {
+                "name": e.name,
+                "path": p_rel,
+                "flac_count": count,
+                "capped": capped,
+                "has_subdirs": has_sub,
+            }
+        )
+    rel = to_rel(root, target)
+    direct = sum(
+        1
+        for f in os.scandir(target)
+        if f.name.lower().endswith(".flac") and not f.name.startswith(".")
+    )
+    return {
+        "path": rel,
+        "parent": None if rel == "" else (rel.rsplit("/", 1)[0] if "/" in rel else ""),
+        "name": target.name if rel else (root.name or "source"),
+        "direct_flac_count": direct,
+        "entries": entries,
+    }
+
+
+# ------------------------------------------------------------------ workspace
+
+
+def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) -> dict[str, Any]:
+    if ws is None:
+        return {"status": "empty"}
+    hist = overlay.history(session, ws)
+    undo_label = next((c.label for c in hist if c.seq == ws.undo_cursor), None)
+    redo_label = next((c.label for c in hist if c.seq == ws.undo_cursor + 1), None)
+    return {
+        "status": ws.status,
+        "id": ws.id,
+        "root_rel": ws.root_rel,
+        "name": ws.name,
+        "error": ws.error,
+        "warnings": ws.warnings,
+        "album_count": ws.album_count,
+        "track_count": ws.track_count,
+        "created_at": ws.created_at.isoformat(),
+        "loaded_at": ws.loaded_at.isoformat() if ws.loaded_at else None,
+        "progress": manager.progress.as_dict() if ws.status == "loading" else None,
+        "can_undo": overlay.can_undo(ws),
+        "can_redo": overlay.can_redo(session, ws),
+        "undo_label": undo_label,
+        "redo_label": redo_label,
+    }
+
+
+@router.get("/workspace")
+def get_workspace(
+    session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
+) -> dict[str, Any]:
+    return _ws_view(session, manager.current(session), manager)
+
+
+@router.post("/workspace/open", status_code=202)
+def open_workspace(
+    body: OpenWorkspaceRequest,
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    try:
+        _safe(manager.settings.source, body.path)
+        ws = manager.open(body.path)
+    except WorkspaceBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except UnsafePathError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except WorkspaceError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return _ws_view(session, ws, manager)
+
+
+@router.delete("/workspace", status_code=204)
+def close_workspace(manager: WorkspaceManager = Depends(get_manager)) -> None:
+    manager.close()
+
+
+@router.get("/history")
+def get_history(
+    ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    return {
+        "cursor": ws.undo_cursor,
+        "items": [
+            {"seq": c.seq, "label": c.label, "kind": c.kind, "created_at": c.created_at.isoformat()}
+            for c in overlay.history(session, ws)
+        ],
+    }
+
+
+def _history_result(
+    cs: Any, session: Session, ws: Workspace, bus: EventBus, manager: WorkspaceManager
+) -> dict[str, Any]:
+    session.refresh(ws)
+    bus.publish("history.changed", {})
+    return {
+        "changeset": {"seq": cs.seq, "label": cs.label} if cs else None,
+        "workspace": _ws_view(session, ws, manager),
+    }
+
+
+@router.post("/workspace/undo")
+def undo(
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    cs = overlay.undo(session, ws)
+    if cs is None:
+        raise HTTPException(409, "Niente da annullare")
+    return _history_result(cs, session, ws, bus, manager)
+
+
+@router.post("/workspace/redo")
+def redo(
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    cs = overlay.redo(session, ws)
+    if cs is None:
+        raise HTTPException(409, "Niente da ripristinare")
+    return _history_result(cs, session, ws, bus, manager)
+
+
+# ------------------------------------------------------------------ albums / tracks
+
+
+def _tracks_by_album(session: Session, ws: Workspace) -> dict[int, list[Track]]:
+    out: dict[int, list[Track]] = {}
+    for t in session.exec(
+        select(Track)
+        .where(Track.workspace_id == ws.id)
+        .order_by(col(Track.album_id), col(Track.position))
+    ).all():
+        out.setdefault(t.album_id, []).append(t)
+    return out
+
+
+def _get_album(session: Session, ws: Workspace, album_id: int) -> Album:
+    album = session.get(Album, album_id)
+    if album is None or album.workspace_id != ws.id:
+        raise HTTPException(404, "Album non trovato")
+    return album
+
+
+@router.get("/albums")
+def list_albums(
+    ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session)
+) -> list[dict[str, Any]]:
+    by_album = _tracks_by_album(session, ws)
+    albums = session.exec(
+        select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
+    ).all()
+    return [album_summary(a, by_album.get(a.id, [])) for a in albums]  # type: ignore[arg-type]
+
+
+@router.get("/albums/{album_id}")
+def get_album(
+    album_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    album = _get_album(session, ws, album_id)
+    tracks = session.exec(
+        select(Track).where(Track.album_id == album_id).order_by(col(Track.position))
+    ).all()
+    return album_summary(album, list(tracks))
+
+
+@router.get("/albums/{album_id}/tracks")
+def album_tracks(
+    album_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    album = _get_album(session, ws, album_id)
+    tracks = list(
+        session.exec(
+            select(Track).where(Track.album_id == album_id).order_by(col(Track.position))
+        ).all()
+    )
+    hashes = {r["hash"] for t in tracks for r in (*t.current_pictures, *t.original_pictures)}
+    pics = (
+        {
+            p.hash: p
+            for p in session.exec(select(Picture).where(col(Picture.hash).in_(hashes))).all()
+        }
+        if hashes
+        else {}
+    )
+    return {
+        "album": album_summary(album, tracks),
+        "tracks": [track_view(t, pics) for t in tracks],
+    }
+
+
+def _serve_image(path: Path, size: int, settings: Settings, key: str | None = None) -> FileResponse:
+    headers = {"Cache-Control": "private, max-age=3600"}
+    if size == 0:
+        return FileResponse(path, headers=headers)
+    return FileResponse(
+        thumbnail(path, settings.thumbs_dir, clamp_size(size), key),
+        media_type="image/jpeg",
+        headers=headers,
+    )
+
+
+@router.get("/albums/{album_id}/cover")
+def album_cover(
+    album_id: int,
+    size: int = 128,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> FileResponse:
+    album = _get_album(session, ws, album_id)
+    tracks = session.exec(
+        select(Track).where(Track.album_id == album_id).order_by(col(Track.position))
+    ).all()
+    refs = [r for t in tracks for r in t.current_pictures]
+    ref = next((r for r in refs if r.get("type") == T.FRONT_COVER), refs[0] if refs else None)
+    if ref is not None:
+        return picture(ref["hash"], size, session, settings)
+    if album.cover_file:
+        path = _safe(settings.source, album.cover_file)
+        if path.is_file():
+            return _serve_image(path, size, settings)
+    raise HTTPException(404, "Nessuna copertina")
+
+
+@router.get("/pictures/{pic_hash}")
+def picture(
+    pic_hash: str,
+    size: int = 0,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> FileResponse:
+    pic = session.get(Picture, pic_hash)
+    if pic is None:
+        raise HTTPException(404, "Immagine non trovata")
+    path = settings.pictures_dir / f"{pic.hash}.{pic.ext}"
+    if not path.is_file():
+        raise HTTPException(404, "Immagine non trovata")
+    return _serve_image(path, size, settings, key=pic.hash)
+
+
+# ------------------------------------------------------------------ edits
+
+
+@router.patch("/tracks/tags")
+def edit_tags(
+    body: EditTagsRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    ops = [overlay.TagOp(o.op, o.key, o.values, o.new_key) for o in body.ops]
+    try:
+        cs = overlay.edit_tags(session, ws, body.track_ids, ops, body.label)
+    except overlay.OverlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+@router.post("/workspace/restore")
+def restore(
+    body: RestoreRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    ids = list(body.track_ids or [])
+    label = "Ripristina originale"
+    if body.album_id is not None:
+        _get_album(session, ws, body.album_id)
+        ids += [
+            t.id for t in session.exec(select(Track).where(Track.album_id == body.album_id)).all()
+        ]  # type: ignore[misc]
+        label = "Ripristina originale (album)"
+    if not ids:
+        raise HTTPException(400, "Specificare track_ids o album_id")
+    try:
+        cs = overlay.restore_original(session, ws, ids, label)
+    except overlay.OverlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+# ------------------------------------------------------------------ SSE
+
+
+@router.get("/events")
+async def events(request: Request, bus: EventBus = Depends(get_bus)) -> StreamingResponse:
+    queue = bus.subscribe()
+
+    async def gen():  # noqa: ANN202
+        try:
+            yield "retry: 2000\n\n"
+            yield f"event: hello\ndata: {json.dumps({})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    ev = await asyncio.wait_for(queue.get(), timeout=15)
+                    yield f"event: {ev['type']}\ndata: {json.dumps(ev['data'])}\n\n"
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            bus.unsubscribe(queue)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

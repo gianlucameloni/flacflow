@@ -1,0 +1,19 @@
+# Deploy (Unraid / Portainer). Put a reverse proxy (e.g. Caddy) in front; no built-in auth.
+services:
+  flacflow:
+    image: flacflow:latest        # build with: podman build -f Containerfile -t flacflow:latest .
+    container_name: flacflow
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUID: "99"
+      PGID: "100"
+      UMASK: "002"
+      MAX_ENCODERS: "2"
+      # ROOT_PATH: ""             # only if served under a sub-path
+    volumes:
+      - /mnt/user/media/Acquisti:/source                  # purchased albums (read; written only by cleanup)
+      - /mnt/user/media/export/flac:/export/flac
+      - /mnt/user/media/export/mp3:/export/mp3
+      - /mnt/user/appdata/flacflow:/config                # SQLite db, pictures, thumbnails

@@ -1,0 +1,19 @@
+# Local integration test with podman:  podman compose -f compose.dev.yaml up -d --build
+services:
+  flacflow:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: flacflow:dev
+    ports:
+      - "8080:8080"
+    environment:
+      PUID: "0"
+      PGID: "0"
+      UMASK: "022"
+      MAX_ENCODERS: "2"
+    volumes:
+      - ./dev/source:/source
+      - ./dev/export/flac:/export/flac
+      - ./dev/export/mp3:/export/mp3
+      - ./dev/config:/config

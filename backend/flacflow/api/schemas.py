@@ -1,0 +1,25 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class OpenWorkspaceRequest(BaseModel):
+    path: str = ""
+
+
+class TagOpModel(BaseModel):
+    op: Literal["set", "remove", "rename"]
+    key: str
+    values: list[str] | None = Field(default=None, description="for 'set'; empty removes the tag")
+    new_key: str | None = Field(default=None, description="for 'rename'")
+
+
+class EditTagsRequest(BaseModel):
+    track_ids: list[int] = Field(min_length=1)
+    ops: list[TagOpModel] = Field(min_length=1)
+    label: str | None = None
+
+
+class RestoreRequest(BaseModel):
+    track_ids: list[int] | None = None
+    album_id: int | None = None

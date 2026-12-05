@@ -1,0 +1,12 @@
+dev/
+node_modules/
+.venv/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store
+.env
+*.tsbuildinfo
