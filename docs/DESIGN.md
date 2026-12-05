@@ -1,0 +1,257 @@
+# FlacFlow — Design
+
+> Stato: **v1.0** — approvato, base per l'implementazione (vedi `docs/PLAN.md`).
+
+## 1. Obiettivo
+
+FlacFlow è uno strumento **ETL** per album FLAC acquistati, non un gestore di libreria:
+
+```
+ EXTRACT                     TRANSFORM                          LOAD
+ scelgo una sottocartella →  regole del provider + modifiche →  export FLAC  (template)
+ di /source = workspace      manuali nella tag grid             export MP3   (template + encoder)
+                                                                 → pulizia workspace, si ricomincia
+```
+
+Sostituisce il flusso attuale:
+
+| Oggi | FlacFlow |
+|---|---|
+| `rename_FLACs.sh --from <STORE>` | Template di export (i nomi file derivano dai tag) + regole di parsing del **Provider** se i tag mancano |
+| Tag Editor 2 | **Tag grid** (editor tipo foglio di calcolo) |
+| `sanitize_FLACs.sh` | Regole di pulizia del **Provider** / pipeline **Comune** |
+| To MP3 Converter 2 | **Export MP3** con profilo encoder |
+
+Principi:
+
+1. **Gli originali non vengono mai modificati.** Tutte le trasformazioni vivono in un *overlay* (DB). I file nuovi vengono scritti solo all'export, nelle destinazioni.
+2. **Anteprima sempre.** Regole ed export calcolano un piano (diff / elenco file da scrivere) visibile prima di applicarlo.
+3. **Nessuna sovrascrittura silenziosa.** Conflitti di percorso (tra file dello stesso export o con file già presenti a destinazione) vengono mostrati e richiedono una scelta esplicita.
+4. **Tutto annullabile** nel workspace (undo/redo).
+5. **Nessun tag perso per errore**: nomi tag case-insensitive; `X/Y` diviso salva `Y` in `*TOTAL`.
+
+## 2. Volumi
+
+```
+/source      (rw)  es. "Acquisti". Letto per caricare un workspace; scritto SOLO dalla pulizia
+                   (sposta in "Processati" / elimina), sempre dopo conferma.
+/export/flac (rw)  radice di export FLAC
+/export/mp3  (rw)  radice di export MP3
+/config      (rw)  SQLite, impostazioni, copertine dell'overlay, file temporanei
+```
+
+## 3. Workspace
+
+### 3.1 Ciclo di vita
+
+```
+ [vuoto] ──Apri──► CARICATO ──► (regole / modifiche, undo/redo) ──Export──► ESPORTATO ──Pulisci──► [vuoto]
+```
+
+- **Apri**: browser di cartelle su `/source`; scelgo una sottocartella (es. `Acquisti/2026-12 OTOTOY`). Le altre cartelle non vengono toccate né lette.
+- **Caricamento**: scansione ricorsiva di tutti i `.flac` sotto la cartella scelta. Per ogni traccia salvo nel DB: percorso, dimensione/mtime, info stream (sample rate, bit depth, canali, durata), **tag originali** e **copertine originali** (blob per hash in `/config/pictures/`). Lo stato corrente parte uguale all'originale.
+- Un solo workspace attivo alla volta, **persistente**: se il container si riavvia ritrovo il lavoro com'era.
+- **Pulisci**: dopo l'export compare un dialog: *lascia i file sorgente* / *sposta in cartella Processati* (configurabile, es. `/source/_processati`) / *elimina* (seconda conferma con il numero di file). In tutti i casi il workspace nel DB viene svuotato.
+
+### 3.2 Raggruppamento in album
+
+La sottocartella può contenere artisti, album o file sparsi a qualunque profondità. Regole:
+
+- Un **album** è una cartella che contiene direttamente `.flac`, oppure una cartella le cui sottocartelle con audio hanno nomi da disco (`CD1`, `Disc 2`, `Disk 02`… regex configurabile): in quel caso le sottocartelle sono **dischi** dello stesso album e, se `DISCNUMBER` manca, lo si propone dal nome.
+- Nella GUI si possono **unire** due album o **spostare** tracce tra album (correzione manuale del raggruppamento).
+
+### 3.3 Overlay e storico
+
+- Ogni modifica (regola applicata, edit manuale, copertina) è un **changeset** con valori prima/dopo per traccia → undo/redo illimitato nel workspace.
+- Pulsante "Ripristina originale" per traccia/album.
+- All'export si verifica che i file sorgente non siano cambiati (size/mtime) dal caricamento.
+
+## 4. Provider e regole
+
+### 4.1 Modello
+
+- **Provider** (OTOTOY, Bandcamp, HDtracks, Qobuz, …): creato/modificato in GUI, ha una **pipeline** = lista ordinata di regole, anche vuota.
+- **Pipeline Comune**: eseguita *dopo* quella del provider; ogni provider ha uno switch "usa pipeline Comune" (default on).
+- Il provider si assegna **per album**, con suggerimento automatico (§4.4); "applica a tutti gli album del workspace" per il caso comune (cartella di acquisti di un solo store).
+
+### 4.2 Tipi di regola (v1)
+
+Le regole lavorano solo sui **tag** dell'overlay: i nomi dei file di output sono decisi dai template di export (§6).
+
+| Tipo | Parametri | Note |
+|---|---|---|
+| `tag_from_path` | regex con gruppi nominati applicata a nome file e/o nome cartella; modalità *solo se vuoto* / *sovrascrivi* | Gruppi = nomi tag (`disc`→DISCNUMBER, `track`→TRACKNUMBER, `title`, …). Sostituisce le logiche di `rename_FLACs.sh` quando i tag mancano o sono sbagliati. |
+| `normalize_keys` | — | Chiavi in maiuscolo (`Artist`→`ARTIST`), fusione duplicati. |
+| `split_total` | TRACK, DISC | `3/12` → `3` + `TRACKTOTAL=12`. Se `*TOTAL` esiste ed è diverso: avviso, non sovrascrive. |
+| `strip_patterns` | lista pattern (letterali o regex), tag su cui agire (default TITLE) | Ex lista suffissi `(192kHz24bit)`, `(Album Version)`… |
+| `tag_whitelist` | lista tag da tenere | Case-insensitive. Le copertine non sono tag: regola separata. |
+| `tag_blacklist` | lista tag da rimuovere | |
+| `tag_replace` | tag (o `*`), regex find, replace | |
+| `tag_case` | tag, modalità (Title Case, lower, UPPER, Sentence), eccezioni | |
+| `tag_set` | tag, valore (template §6.1 ammesso), *solo se vuoto* / *sovrascrivi* | Es. `ALBUMARTIST={artist}` se mancante. |
+| `compute_totals` | — | Calcola TRACKTOTAL per disco e DISCTOTAL dall'album se mancanti. |
+| `pad_numbers` | 0 / 2 cifre | Valore dei tag TRACKNUMBER/DISCNUMBER (non dei nomi file). |
+| `picture_policy` | tieni solo front cover / rimuovi tutte / tieni tutte | |
+| `check_required` | lista tag obbligatori | Solo avvisi. |
+| `check_numbering` | — | Tracce mancanti/duplicate per disco, totali incoerenti. Solo avvisi. |
+
+**Seed iniziale**:
+- Provider **OTOTOY**: `tag_from_path` sul nome file `^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$` (solo se vuoto).
+- Provider **Bandcamp**: `tag_from_path` `^.+? - .+? - (?P<track>\d+) (?P<title>.+)$` (solo se vuoto).
+- Provider **HDtracks**: `tag_from_path` `^(?P<track>\d+) - (?P<title>.+)$` (solo se vuoto).
+- Provider **Qobuz**: pipeline vuota.
+- **Comune** (= `sanitize` corretto): `normalize_keys`, `split_total`, `strip_patterns` con la lista attuale, `tag_whitelist` (ALBUM, ALBUMARTIST, ARTIST, DATE, DISCNUMBER, DISCTOTAL, TITLE, TRACKNUMBER, TRACKTOTAL), `check_required` (stessa lista).
+
+### 4.3 Esecuzione
+
+`Esegui pipeline` (su album selezionati o tutto il workspace) → anteprima diff per traccia (tag aggiunti/modificati/rimossi + avvisi) → *Applica* crea un changeset. Le regole sono funzioni pure `(album) → modifiche`: niente I/O, facili da testare.
+
+### 4.4 Suggerimento provider
+
+Per ogni provider: percentuale di file dell'album che corrispondono alle regex `tag_from_path` + indizi opzionali (regex sul percorso, valore di un tag, es. `COMMENT ~ bandcamp`). Si propone il punteggio più alto; l'utente conferma.
+
+## 5. Tag grid (sostituto di Tag Editor 2)
+
+Vista principale; mostra un album alla volta o tutto il workspace (filtro).
+
+- **Righe** = tracce, raggruppate per album/disco. **Colonne** = nome file originale (sola lettura) + unione dei tag presenti + copertina. Colonne fisse: disco, traccia, titolo, artista. Colonne mostrabili/nascondibili e riordinabili.
+- **Selezione multipla** (click, shift, cmd/ctrl, tutto).
+- **Pannello laterale** della selezione: un campo per tag; `‹valori diversi›` se differiscono; scrivere imposta il valore su tutte le righe selezionate; cestino per rimuovere il tag dalle selezionate.
+- **Menu intestazione colonna**: *Cancella tag* (tutte / selezionate), *Rinomina tag*, *Imposta valore*, *Maiuscole/minuscole*, *Cerca e sostituisci*.
+- **Modifica in cella** (doppio click/Invio, Tab/frecce), copia/incolla di colonne.
+- **+ Colonna** per tag custom, con autocompletamento (GENRE, COMPOSER, LABEL, ISRC, …).
+- **Strumenti**: rinumera tracce (per disco, ordine della griglia), tag da nome file (pattern), maiuscole/minuscole su più campi, calcola totali.
+- **Copertina**: miniatura per traccia; pannello con dimensioni/peso/formato/tipo; aggiungi (upload o `cover.jpg`/`folder.jpg` trovati nella cartella sorgente), sostituisci, rimuovi, applica a tutte le tracce dell'album.
+- **Evidenziazione**: celle diverse dall'originale colorate; tooltip con il valore originale.
+- Ogni modifica è subito un changeset (undo/redo `⌘Z`/`⇧⌘Z`): non serve "Salva" perché gli originali non vengono toccati.
+
+## 6. Export
+
+Due **destinazioni**, attivabili indipendentemente a ogni export:
+
+| | FLAC | MP3 |
+|---|---|---|
+| Radice | `/export/flac` | `/export/mp3` |
+| Template percorso | configurabile | configurabile |
+| Copertina | come sorgente / max N px | come sorgente / max N px |
+| Audio | stream copiato byte per byte (solo metadati riscritti) | encoder con profilo (§6.3) |
+
+Preset per la dimensione massima della copertina: **500, 600, 800, 1000, 1200, 1400, 1600, 3000 px** (lato maggiore, proporzioni mantenute, mai ingrandita), JPEG qualità 90 (configurabile). Opzione per destinazione: scrivere anche `cover.jpg` nella cartella dell'album (default off).
+
+### 6.1 Template
+
+Sintassi:
+
+| Elemento | Esempio | Significato |
+|---|---|---|
+| Variabile | `{album}` | Valore del tag (case-insensitive) o di una variabile derivata |
+| Formato numerico | `{track:02}` | Zero-padding |
+| Fallback | `{albumartist\|artist}` | Primo valore non vuoto |
+| Condizionale | `{multidisc?Disc {disc}/}` | Testo incluso solo se la condizione è vera/non vuota; può contenere variabili |
+| Negazione | `{!multidisc?…}` | |
+| Letterali | `[`, `]`, `(`, `-`… | Testo normale; `{{` e `}}` per graffe letterali |
+
+Variabili derivate: `year` (prime 4 cifre di DATE), `disc`, `disctotal`, `track`, `tracktotal` (numeri, anche se il tag era `3/12`), `multidisc` (vero se l'album ha più di un disco: DISCTOTAL > 1 o più valori distinti di DISCNUMBER), `ext`, `provider`, `samplerate`, `bitdepth`.
+
+Esempi:
+
+```
+{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}
+→ Ryuichi Sakamoto/[1983] Coda/01. Coda.mp3
+→ Pink Floyd/[1979] The Wall/Disc 2/01. Hey You.mp3
+```
+
+L'estensione viene aggiunta automaticamente. Sanificazione per segmento (compatibile SMB/Windows): caratteri `/ \ : * ? " < > |` sostituiti secondo una tabella configurabile (default `:`→` -`, `/`→`-`, altri rimossi), niente punti/spazi finali, massimo 255 byte. I segmenti vuoti vengono eliminati.
+
+Nella GUI l'editor del template mostra un'**anteprima dal vivo** su tracce reali del workspace.
+
+### 6.2 Piano di export
+
+`Anteprima export` → elenco dei file da scrivere (sorgente → destinazione FLAC / MP3). Errori bloccanti:
+- due tracce verso lo stesso percorso;
+- tag necessari al template mancanti (es. `{title}` vuoto) → segnalati per traccia.
+
+File già esistenti a destinazione: segnalati, con scelta esplicita per l'esecuzione: *salta* / *sovrascrivi* / *annulla*.
+
+### 6.3 Encoder MP3
+
+Profilo di default (= impostazioni attuali di To MP3 Converter 2):
+
+| Parametro | Valore |
+|---|---|
+| Pipeline | `ffmpeg` (decodifica) → `lame` (codifica), in pipe |
+| Modalità | VBR `-V 0`, min 64 kbps (`-b 64`), max 320 kbps (`-B 320`) |
+| CRC | off |
+| Canali | come sorgente |
+| Sample rate | come sorgente fino a 48 kHz; 88.2/176.4 kHz → 44.1 kHz, 96/192 kHz → 48 kHz |
+| Bit depth | 24 → 16 bit con dither |
+| Tag | ID3v2.4 UTF-8, niente ID3v1 |
+
+Altri profili si possono creare (es. CBR 320). Mappatura dei tag: `TRACKNUMBER`+`TRACKTOTAL` → `TRCK` `3/12`, `DISCNUMBER`+`DISCTOTAL` → `TPOS`, `DATE` → `TDRC`, `ALBUMARTIST` → `TPE2`, ecc. I tag non standard vanno in `TXXX`.
+
+### 6.4 Esecuzione
+
+- Job in background, `MAX_ENCODERS` encoder in parallelo, avanzamento in tempo reale (SSE): per file, per album, totale; annullabile.
+- Ogni file viene scritto in un file temporaneo nella stessa cartella di destinazione e poi rinominato in modo atomico. Un export interrotto non lascia file a metà.
+- FLAC: copia → riscrittura completa dei Vorbis comment e delle immagini secondo l'overlay (mutagen) → rename.
+- Report finale: file scritti / saltati / in errore. Poi si offre la pulizia del workspace (§3.1).
+
+### 6.5 Profili di export
+
+Il profilo salva template, opzioni copertina ed encoder per entrambe le destinazioni (es. "Standard", "Auto"). All'export si sceglie il profilo e quali destinazioni attivare.
+
+## 7. Schermate
+
+1. **Workspace**: vuoto → browser cartelle di `/source` → *Apri*. Se caricato: lista album (copertina, artista, album, anno, n. tracce/dischi, formato, provider, avvisi).
+2. **Album / tag grid** (§5), con barra: provider, *Esegui pipeline*, undo/redo, avvisi.
+3. **Export**: scelta profilo e destinazioni → anteprima → esecuzione con avanzamento → report → pulizia.
+4. **Impostazioni**:
+   - Provider e pipeline (editor regole con test su tracce del workspace);
+   - Profili di export (editor template con anteprima);
+   - Profili encoder;
+   - Generali: regex dischi, cartella Processati, tabella di sanificazione dei caratteri.
+   - Import/export delle impostazioni in JSON (backup, versioning).
+
+## 8. Architettura
+
+```
+backend/   Python 3.12, FastAPI, uv
+  flacflow/
+    api/            router REST + SSE
+    core/
+      scan.py       scansione + raggruppamento album/dischi
+      tags.py       wrapper mutagen: FLAC/Vorbis in lettura e scrittura, MP3/ID3 in scrittura
+      overlay.py    stato corrente, changeset, undo/redo
+      rules/        un modulo per tipo di regola, funzioni pure
+      template.py   parser/renderer dei template + sanificazione
+      export/       planner, writer FLAC, encoder MP3, copertine (Pillow)
+      jobs.py       coda job, ProcessPoolExecutor, eventi
+    db/             SQLModel + SQLite (WAL), migrazioni Alembic
+  tests/            pytest; FLAC sintetici generati con ffmpeg in fixture
+frontend/  React 19, Vite, TypeScript, TanStack Table + Query, Tailwind
+Containerfile   multi-stage: node:22 build → python:3.12-slim + ffmpeg + lame
+compose.yaml    deploy (Portainer/Unraid); compose.dev.yaml per lo sviluppo con podman
+```
+
+- `core/` non dipende da FastAPI.
+- Entrypoint del container: applica `PUID`/`PGID`/`UMASK` (default 99/100/002) e poi lancia uvicorn come quell'utente.
+- **Dietro Caddy**: nessuna autenticazione; l'app usa URL relativi e funziona alla radice di un (sotto)dominio (`flacflow.lan { reverse_proxy unraid:8080 }`). SSE è compatibile con il reverse proxy di Caddy senza configurazione aggiuntiva. Variabile `ROOT_PATH` opzionale per servirla sotto un path.
+
+## 9. Sviluppo locale (Mac + Podman)
+
+- Backend: `uv run uvicorn flacflow.main:app --reload` con variabili d'ambiente che puntano a cartelle locali (`./dev/source`, `./dev/export/...`, `./dev/config`).
+- Frontend: `npm run dev` (Vite con proxy verso il backend).
+- Integrazione: `podman build -f Containerfile` + `podman compose -f compose.dev.yaml up`.
+- `scripts/make_samples.py`: genera un finto "Acquisti" con album di test (OTOTOY multi-disco con nomi `1_01_…`, Bandcamp, HDtracks hi-res 96/24, struttura mista, tag sporchi tipo `Artist=`, `3/12`, suffissi `(Album Version)`).
+
+## 10. Fuori ambito (v1)
+
+Libreria/gestione collezione, MusicBrainz/AcoustID, download dagli store, autenticazione, formati sorgente diversi da FLAC, export in formati diversi da FLAC/MP3.
+
+## 11. Assunzioni (confermate)
+
+1. Un solo workspace attivo alla volta (persistente ai riavvii).
+2. Si esporta tutto il workspace o un sottoinsieme di album selezionati; la pulizia riguarda solo gli album esportati.
+3. I file non FLAC nella cartella sorgente (`.jpg`, `.pdf` booklet, `.cue`, `.log`) vengono ignorati, tranne le immagini proposte come copertina. La copia dei "file extra" nell'export è rimandata a una versione futura.
+4. Nell'export FLAC l'audio non viene mai ricodificato (niente conversione 24→16 o di sample rate).
+5. Interfaccia in italiano; codice, commenti, nomi API e messaggi di commit in inglese.
