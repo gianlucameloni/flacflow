@@ -1,6 +1,6 @@
 # FlacFlow — Piano di implementazione
 
-Riferimento funzionale: `docs/DESIGN.md` (v1.0). Ogni fase è implementata da un agente (Sonnet) e revisionata prima della successiva. Ogni fase deve terminare con: test verdi, `ruff` pulito, `tsc` + build frontend senza errori, app avviabile.
+Riferimento funzionale: `docs/DESIGN.md` (v1.0). Ogni fase è implementata da un agente (Sonnet), revisionata e poi committata (Conventional Commits) prima della successiva. Ogni fase deve terminare con: test verdi, `ruff` pulito, `tsc` + build frontend senza errori, app avviabile.
 
 ## Convenzioni
 
@@ -32,7 +32,9 @@ Frontend
 Container
 - `Containerfile` multi-stage, `compose.yaml` (deploy), `compose.dev.yaml`, entrypoint con PUID/PGID/UMASK (gosu o `setpriv`), `.containerignore`.
 
-## Fase 2 — Template, provider e regole
+## Fase 2 — Vista "Tutte le tracce", template, provider e regole
+
+- Vista **Tutte le tracce** (DESIGN §5/§7): endpoint per le tracce dell'intero workspace, interruttore *Per album / Tutte le tracce* nella schermata Workspace (scelta ricordata), griglia in sola lettura con colonne album/percorso, raggruppamento per album, filtro. Griglia virtualizzata e componente condiviso con la vista album, perché la fase 3 la renda editabile in entrambe le modalità.
 
 - `core/template.py`: parser + renderer (DESIGN §6.1), sanificazione percorsi, errori con posizione; test esaustivi.
 - `core/rules/`: tutti i tipi di regola §4.2 come funzioni pure, registro dei tipi con schema parametri (per generare i form in UI).

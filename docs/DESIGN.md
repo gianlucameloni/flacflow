@@ -112,7 +112,12 @@ Per ogni provider: percentuale di file dell'album che corrispondono alle regex `
 
 ## 5. Tag grid (sostituto di Tag Editor 2)
 
-Vista principale; mostra un album alla volta o tutto il workspace (filtro).
+Vista principale. Due modalità, commutabili in qualunque momento dalla schermata Workspace:
+
+- **Per album**: lista album → griglia delle tracce dell'album scelto.
+- **Tutte le tracce**: un'unica griglia con tutti i file audio del workspace (colonne album/percorso incluse, raggruppamento per album attivabile, filtro testuale e per album). Selezione, modifica in blocco, menu colonna, strumenti ed esecuzione della pipeline funzionano su qualunque selezione, anche trasversale a più album. Le operazioni "per disco/per album" (rinumera, calcola totali) vengono eseguite separatamente per ciascun album coinvolto.
+
+Le funzionalità della griglia sono identiche nelle due modalità:
 
 - **Righe** = tracce, raggruppate per album/disco. **Colonne** = nome file originale (sola lettura) + unione dei tag presenti + copertina. Colonne fisse: disco, traccia, titolo, artista. Colonne mostrabili/nascondibili e riordinabili.
 - **Selezione multipla** (click, shift, cmd/ctrl, tutto).
@@ -202,7 +207,7 @@ Il profilo salva template, opzioni copertina ed encoder per entrambe le destinaz
 
 ## 7. Schermate
 
-1. **Workspace**: vuoto → browser cartelle di `/source` → *Apri*. Se caricato: lista album (copertina, artista, album, anno, n. tracce/dischi, formato, provider, avvisi).
+1. **Workspace**: vuoto → browser cartelle di `/source` → *Apri*. Se caricato: interruttore **Per album / Tutte le tracce**. *Per album*: lista album (copertina, artista, album, anno, n. tracce/dischi, formato, provider, avvisi). *Tutte le tracce*: griglia unica (§5). La scelta è ricordata.
 2. **Album / tag grid** (§5), con barra: provider, *Esegui pipeline*, undo/redo, avvisi.
 3. **Export**: scelta profilo e destinazioni → anteprima → esecuzione con avanzamento → report → pulizia.
 4. **Impostazioni**:
