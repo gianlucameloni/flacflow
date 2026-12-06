@@ -14,6 +14,7 @@ services:
       PGID: "0"
       UMASK: "022"
       MAX_ENCODERS: "2"
+      FLACFLOW_ALLOWED_HOSTS: "localhost,127.0.0.1"   # exercises the Host check
     volumes:
       - ./dev/source:/source
       - ./dev/export/flac:/export/flac

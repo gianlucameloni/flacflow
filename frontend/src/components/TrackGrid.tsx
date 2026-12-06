@@ -647,7 +647,9 @@ export function TrackGrid({
       for (let c = 0; c < row.length; c++) {
         const meta = metaById.get(colIds[col0 + c] ?? "");
         if (!meta || meta.kind !== "tag") continue;
-        const values = parseValues(row[c] as string);
+        // a pasted cell is ONE value: "a; b" is not split into a multi-value tag
+        const cell = (row[c] as string).trim();
+        const values = cell === "" ? [] : [cell];
         ops.push(values.length ? { op: "set", key: meta.tagKey as string, values } : { op: "remove", key: meta.tagKey as string });
         cells++;
       }

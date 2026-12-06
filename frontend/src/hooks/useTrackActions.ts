@@ -35,6 +35,17 @@ function invalidateAll(qc: QueryClient) {
     void qc.invalidateQueries({ queryKey: [key] });
 }
 
+/**
+ * Edits are sent one at a time, in the order they were made: two cell commits in quick
+ * succession must not race on the server (the optimistic local patch is still immediate).
+ */
+let editQueue: Promise<unknown> = Promise.resolve();
+function enqueueEdit<T>(job: () => Promise<T>): Promise<T> {
+  const run = editQueue.then(job, job);
+  editQueue = run.catch(() => undefined);
+  return run;
+}
+
 /** Mutations of the tag grid. Every call is one changeset on the backend (one undo step). */
 export function useTrackActions(): TrackActions {
   const qc = useQueryClient();
@@ -61,15 +72,17 @@ export function useTrackActions(): TrackActions {
           const mk = modifiedKeys(t.original_tags, tags);
           return { ...t, tags, modified_keys: mk, modified: mk.length > 0 || t.pictures_modified };
         });
-        try {
-          const res = await api.editTracks(items, label);
-          done(res);
-          return true;
-        } catch (e) {
-          fail(e);
-          invalidateAll(qc); // roll back to the server state
-          return false;
-        }
+        return enqueueEdit(async () => {
+          try {
+            const res = await api.editTracks(items, label);
+            done(res);
+            return true;
+          } catch (e) {
+            fail(e);
+            invalidateAll(qc); // roll back to the server state
+            return false;
+          }
+        });
       },
       async bulk(action, ids, params) {
         try {

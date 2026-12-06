@@ -37,10 +37,27 @@ def alembic_config(db_url: str) -> Config:
 
 
 def run_migrations(engine: Engine) -> None:
+    """``alembic upgrade head``.
+
+    SQLite foreign-key enforcement is switched off for the duration (it cannot be changed inside
+    a transaction, so it happens before the first statement): table rebuilds - the only way to
+    alter some SQLite schema, e.g. adding AUTOINCREMENT - would otherwise trip over child rows.
+    The result is verified with ``PRAGMA foreign_key_check`` before the commit.
+    """
     cfg = alembic_config(engine.url.render_as_string(hide_password=False))
-    with engine.begin() as conn:
-        cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.commit()  # ends SQLAlchemy's autobegun txn (pysqlite itself has no BEGIN open)
+        try:
+            with conn.begin():
+                cfg.attributes["connection"] = conn
+                command.upgrade(cfg, "head")
+                bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                if bad:
+                    raise RuntimeError(f"foreign key violations after migration: {bad[:5]}")
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            conn.commit()
 
 
 def session_scope(engine: Engine) -> Iterator[Session]:

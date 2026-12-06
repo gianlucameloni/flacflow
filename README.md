@@ -107,7 +107,9 @@ Template predefinito e risultato:
 
 Ogni segmento di percorso viene **sanificato** (compatibile SMB/Windows): `/ \ : * ? " < > |` sono
 sostituiti secondo una tabella configurabile, niente punti o spazi finali, massimo 255 byte; i segmenti
-vuoti vengono eliminati. In Impostazioni → *Prova template* si può sperimentare con tracce reali.
+vuoti vengono eliminati. Un segmento che inizia con `.` (cartella/file nascosti) ha i punti iniziali
+sostituiti da `_`. Se il valore di una variabile non vuota diventa vuoto dopo la sanificazione (per
+esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere il segmento in silenzio. In Impostazioni → *Prova template* si può sperimentare con tracce reali.
 
 ### Profili di export e profili encoder
 
@@ -121,14 +123,21 @@ vuoti vengono eliminati. In Impostazioni → *Prova template* si può sperimenta
 Come vengono scritti i file: FLAC = copia con riscrittura dei Vorbis comment e delle immagini (i
 frame audio restano identici, MD5 di STREAMINFO invariato); MP3 = `ffmpeg | lame` (96/192 kHz → 48 kHz,
 88,2/176,4 kHz → 44,1 kHz, 24 → 16 bit con dither), tag ID3 con mutagen. Ogni file è scritto in un
-temporaneo e rinominato in modo atomico: un export interrotto non lascia file a metà.
+temporaneo (`.fftmp-<uuid>.<ext>`, nome corto fisso: anche i nomi finali vicini ai 255 byte funzionano;
+i vecchi `.<nome>.flacflow-tmp-*` residui vengono comunque ripuliti all'avvio) e rinominato in modo atomico: un export interrotto non lascia file a metà.
+Eventuali tag ID3v2/ID3v1 presenti nei FLAC sorgente non vengono copiati nei FLAC esportati.
+`cover.jpg` è sempre un vero JPEG (un PNG trovato nella cartella viene convertito).
 
 ### Avvisi e errori dell'anteprima di export
 
 - **Errori bloccanti**: due tracce verso lo stesso file (confronto senza distinzione maiuscole/minuscole,
   come su SMB), tag obbligatori o segmenti di percorso vuoti, file sorgente cambiato o scomparso dopo il
   caricamento, radici di export non scrivibili o sovrapposte alla sorgente.
-- **File già esistenti** a destinazione: si sceglie *salta* o *sovrascrivi* (con conferma).
+- Nomi di tag non validi (caratteri non ASCII o `=`) sono errori bloccanti per quella traccia; le
+  regole `tag_set` / `tag_from_path` li saltano con un avviso di errore.
+- **File già esistenti** a destinazione (confronto senza distinzione maiuscole/minuscole, anche sulle
+  cartelle: l'anteprima mostra il percorso reale su disco e i nuovi file vanno nelle cartelle già esistenti,
+  senza creare gemelle con maiuscole diverse): si sceglie *salta* o *sovrascrivi* (con conferma).
 - **Album scritto in più cartelle** (avviso non bloccante, in evidenza): succede per esempio quando una
   traccia ha un `ARTIST` con più valori e manca `ALBUMARTIST`, e `{albumartist|artist}` produce una
   cartella diversa. L'avviso elenca le cartelle e le tracce responsabili. Il rimedio è impostare
@@ -137,16 +146,35 @@ temporaneo e rinominato in modo atomico: un export interrotto non lascia file a 
 
 ### Pulizia del workspace
 
-Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati con successo:
+Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati **con successo e verificati**:
 
 | Modo | Effetto |
 |---|---|
-| **Lascia** | I file sorgente restano dove sono; il workspace viene svuotato |
+| **Lascia** | I file sorgente restano dove sono; gli album esportati vengono tolti dal workspace |
 | **Sposta in Processati** | Le cartelle degli album vengono spostate nella cartella Processati (default `_processati` dentro la sorgente), mantenendo la struttura relativa al workspace |
 | **Elimina** | Cancellazione definitiva, con seconda conferma digitando il numero di file |
 
-Una cartella viene spostata/eliminata per intero solo se ogni file audio al suo interno è stato
-esportato (immagini, PDF, cue viaggiano con la cartella); altrimenti si toccano solo le tracce esportate.
+Regole di sicurezza (sposta / elimina):
+
+- Un file conta come esportato solo se è stato **scritto** da quell'export. I file *saltati* perché già
+  presenti a destinazione valgono solo per il FLAC, e solo se il FLAC esistente ha lo stesso MD5
+  dell'audio (STREAMINFO, non nullo) della sorgente; i file MP3 saltati non sono verificabili.
+  Gli album con file saltati non verificati compaiono in un elenco separato con avviso e sono
+  ammessi solo a «Lascia», a meno di spuntare *Includi comunque questi album* (opt-in esplicito).
+- Se dopo l'export sono stati modificati tag, copertine, raggruppamento dell'album o il file
+  sorgente, l'album è bloccato per sposta / elimina («modificato dopo l'export: riesporta»); «Lascia»
+  resta sempre possibile.
+- Se l'export non conteneva una destinazione FLAC (solo MP3), «Elimina» richiede una conferma
+  esplicita in più: i FLAC sorgente sarebbero gli unici.
+- La cartella Processati non può stare dentro il workspace né dentro una cartella da spostare. Con
+  workspace = radice della sorgente il default `_processati` finirebbe dentro il workspace: scegli
+  un sotto-workspace oppure cambia l'impostazione Processati. Un'impostazione non valida blocca solo
+  «Sposta», mai «Lascia».
+- Una cartella viene spostata/eliminata per intero solo se ogni file audio al suo interno è stato
+  esportato; l'elenco dei file non FLAC che viaggiano con la cartella (immagini, PDF, cue…) è mostrato
+  per nome (fino a 200). Altrimenti si toccano solo le tracce esportate.
+- Dal workspace vengono dimenticate solo le tracce i cui file sono stati davvero spostati/eliminati:
+  se un'operazione fallisce, quelle tracce restano.
 
 ### Impostazioni
 
@@ -189,6 +217,7 @@ Variabili d'ambiente:
 | `TZ` | — | Fuso orario, es. `Europe/Rome` |
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
+| `FLACFLOW_ALLOWED_HOSTS` | `*` | Elenco (separato da virgole) di header `Host` accettati: protezione da DNS rebinding. **Imposta sempre**, es. `flacflow.home.lan,192.168.1.10` (nome sul proxy Caddy + IP/nome LAN con cui apri la UI); `*` = nessun controllo |
 
 ### Costruire l'immagine
 
@@ -234,6 +263,10 @@ flacflow.example.lan {
 }
 ```
 
+Imposta anche `FLACFLOW_ALLOWED_HOSTS` con il nome del proxy e l'IP LAN (vedi sopra): senza, una pagina
+web ostile potrebbe raggiungere l'app tramite DNS rebinding. Il caricamento di copertine oltre 25 MB
+viene respinto in anticipo dal `Content-Length`.
+
 Se Caddy serve l'app sotto un sotto-percorso, imposta `ROOT_PATH`. Lo streaming degli eventi
 (avanzamento) usa Server-Sent Events: `reverse_proxy` di Caddy li gestisce senza opzioni particolari.
 
@@ -271,6 +304,7 @@ cd frontend && mise exec -- npm run build     # tsc -b && vite build
 
 Variabili d'ambiente (i default puntano a `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
 `FLACFLOW_EXPORT_MP3`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
+`FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
 `FLACFLOW_STATIC` (frontend compilato; rilevato in automatico in `frontend/dist`).
 Documentazione interattiva delle API: `/docs`.
 
@@ -285,7 +319,11 @@ podman compose -f compose.dev.yaml down
 `compose.dev.yaml` monta `./dev/source`, `./dev/export/*` e `./dev/config` e gira come root (`PUID=0`);
 attenzione: la pulizia «sposta in Processati» modifica davvero `dev/source`.
 Il container parte come root solo per applicare `PUID`/`PGID`/`UMASK` e subito dopo abbandona i
-privilegi (`setpriv`).
+privilegi (`setpriv`): `/config` viene riassegnato a `PUID:PGID` (ricorsivamente, solo se la proprietà
+del database o della cartella è diversa); i gruppi supplementari di root vengono scartati e, se
+`PUID` corrisponde a un utente noto dell'immagine, ne vengono inizializzati i gruppi, altrimenti resta
+il solo gruppo `PGID`. Le immagini base sono fissate per digest (`@sha256`, vedi `Containerfile`).
+All'arresto uvicorn attende al massimo 5 s (`--timeout-graceful-shutdown 5`).
 
 ### Note sulla tag grid
 
@@ -295,5 +333,5 @@ privilegi (`setpriv`).
   I valori vuoti non vengono mai salvati: un commit vuoto rimuove il tag.
 - Gli album svuotati da un'unione / spostamento sono nascosti, non eliminati (l'annullamento li
   riporta).
-- Incolla: un valore su più righe selezionate le riempie tutte; N valori scorrono dall'alto in basso
+- Incolla: ogni cella incollata è **un solo valore** (non viene spezzata su `; `). Un valore su più righe selezionate le riempie tutte; N valori scorrono dall'alto in basso
   sulle righe selezionate (o dalla riga attiva se ne è selezionata una).

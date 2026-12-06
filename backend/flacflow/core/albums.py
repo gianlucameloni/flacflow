@@ -59,6 +59,7 @@ def _resort_changes(
     return out
 
 
+@overlay.locked
 def move_tracks(
     session: Session,
     ws: Workspace,
@@ -110,6 +111,7 @@ def move_tracks(
     return cs, target.id
 
 
+@overlay.locked
 def merge_albums(
     session: Session,
     ws: Workspace,

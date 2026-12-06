@@ -320,6 +320,7 @@ def make_plan(
     return Plan(action, label, before, after, {t.id: _name(t) for t in tracks}, warnings, matches)  # type: ignore[misc]
 
 
+@overlay.locked
 def apply_plan(session: Session, ws: Workspace, plan: Plan) -> Changeset | None:
     changes = [
         overlay.TrackChange(

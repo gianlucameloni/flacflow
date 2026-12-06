@@ -20,6 +20,9 @@ services:
       UMASK: "002"                 # files 664 / folders 775
       MAX_ENCODERS: "2"            # parallel MP3 encodes (number of CPU cores to spend)
       TZ: "Europe/Rome"
+      # Host-header allow-list against DNS rebinding (comma-separated). STRONGLY recommended: the
+      # proxy hostname + the LAN IP/name you type in the browser. Default "*" = no check.
+      # FLACFLOW_ALLOWED_HOSTS: "flacflow.home.lan,192.168.1.10"
       # ROOT_PATH: ""              # only if served under a sub-path by the proxy
       # FLACFLOW_DISC_REGEX: ""    # initial default only; edit it in Impostazioni -> Generali
     volumes:

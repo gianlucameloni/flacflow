@@ -172,6 +172,7 @@ def _ref(pic_hash: str, pic_type: int, description: str) -> dict[str, Any]:
     return {"hash": pic_hash, "type": pic_type, "description": description}
 
 
+@overlay.locked
 def edit_pictures(
     session: Session,
     ws: Workspace,

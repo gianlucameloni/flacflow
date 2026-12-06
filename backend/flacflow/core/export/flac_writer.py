@@ -17,7 +17,8 @@ from mutagen.flac import FLAC, Picture
 from .. import tags as T
 from .images import CoverOptions, prepare
 
-TMP_MARK = ".flacflow-tmp-"
+TMP_MARK = ".fftmp-"  # temp files: ".fftmp-<32 hex><ext>" (fixed, short: long names must still fit)
+LEGACY_TMP_MARK = ".flacflow-tmp-"  # older pattern ".<name>.flacflow-tmp-<12 hex>": still purged
 
 
 class Cancelled(Exception):
@@ -34,7 +35,10 @@ class PictureSpec:
 
 
 def tmp_path_for(dest: Path) -> Path:
-    return dest.with_name(f".{dest.name}{TMP_MARK}{uuid.uuid4().hex[:12]}")
+    """Temp file next to ``dest`` (same filesystem -> atomic rename) with a fixed-length name, so
+    a destination name close to the 255-byte limit still works."""
+    ext = dest.suffix if len(dest.suffix.encode()) <= 8 else ""
+    return dest.with_name(f"{TMP_MARK}{uuid.uuid4().hex}{ext}")
 
 
 def _padding(info) -> int:  # noqa: ANN001
@@ -83,7 +87,7 @@ def write_flac(
             pic.data = prepared.data
             pic.width, pic.height, pic.depth = prepared.width, prepared.height, prepared.depth
             f.add_picture(pic)
-        f.save(padding=_padding)
+        f.save(padding=_padding, deleteid3=True)  # also drops source ID3v2/ID3v1
         if check_cancel:
             check_cancel()
         os.replace(tmp, dest)

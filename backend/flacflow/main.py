@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
+from .core.covers import MAX_IMAGE_BYTES
 from .core.events import EventBus
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
@@ -23,6 +25,33 @@ from .core.providers import seed_providers
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .settings import REPO_ROOT, Settings, get_settings
+
+
+class UploadCapMiddleware:
+    """Pure ASGI (SSE-safe): rejects an oversized picture upload from its declared
+    Content-Length, before the multipart body is spooled to disk."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["method"] == "POST"
+            and scope["path"].endswith("/pictures/upload")
+        ):
+            length = 0
+            for k, v in scope["headers"]:
+                if k == b"content-length":
+                    try:
+                        length = int(v)
+                    except ValueError:
+                        length = 0
+            if length > MAX_IMAGE_BYTES + 64 * 1024:
+                resp = JSONResponse({"detail": "Immagine troppo grande"}, status_code=413)
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _static_dir(settings: Settings) -> Path | None:
@@ -47,7 +76,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager.recover()
         exporter = ExportManager(settings=settings, engine=engine, bus=bus)
         exporter.recover()
-        threading.Thread(target=exporter.purge_stale_temps, name='tmp-purge', daemon=True).start()
+        # synchronous, before the first request: no export can be running yet, so the purge can
+        # never race with (or delete the temp files of) a new run
+        exporter.purge_stale_temps()
         app.state.settings = settings
         app.state.engine = engine
         app.state.bus = bus
@@ -61,6 +92,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan
     )
+    app.add_middleware(UploadCapMiddleware)
+    hosts = settings.allowed_host_list
+    if hosts != ["*"]:  # added last = outermost: the Host check runs first
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
     app.include_router(router)
     app.include_router(pipeline_router)
     app.include_router(edit_router)

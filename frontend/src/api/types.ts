@@ -450,7 +450,16 @@ export interface ExportRun {
 }
 export interface CleanupPreview {
   album_ids: number[];
-  blocked: { album_id: number; name: string; reason: string }[];
+  /** exported albums with already-present (unverifiable) files: keep only, unless opted in */
+  unverified: { album_id: number; name: string; reason: string; files: string[] }[];
+  /** albums "keep" forgets (everything exported, even modified/unverified ones) */
+  keep_album_count: number;
+  /** why move is impossible (Processati invalid / inside the workspace); keep is unaffected */
+  processed_error: string | null;
+  has_flac: boolean;
+  extra_files: string[];
+  extra_files_more: number;
+  blocked: { album_id: number; name: string; reason: string; kind: "failed" | "modified" }[];
   whole_folders: string[];
   files: string[];
   left: string[];

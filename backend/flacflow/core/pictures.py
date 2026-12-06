@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import uuid
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -20,9 +22,15 @@ def thumbnail(src: Path, thumbs_dir: Path, size: int, key: str | None = None) ->
     dest = thumbs_dir / f"{key}_{size}.jpg"
     if dest.exists():
         return dest
-    with Image.open(src) as im:
-        im = ImageOps.exif_transpose(im)
-        im.thumbnail((size, size))
-        im.convert("RGB").save(dest.with_suffix(".tmp.jpg"), "JPEG", quality=85)
-    dest.with_suffix(".tmp.jpg").replace(dest)
+    # unique temp name + atomic replace: concurrent requests for the same thumbnail never
+    # write to (or read) the same half-written file
+    tmp = thumbs_dir / f".{key}_{size}.{uuid.uuid4().hex}.tmp"
+    try:
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((size, size))
+            im.convert("RGB").save(tmp, "JPEG", quality=85)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
     return dest

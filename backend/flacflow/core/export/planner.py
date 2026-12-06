@@ -18,6 +18,7 @@ from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
 from .. import tags as T
 from .. import template as tpl
+from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
 from ..summary import album_summary
@@ -204,21 +205,32 @@ class _DirCache:
                 self._dirs[rel_dir] = {}
         return self._dirs[rel_dir]
 
-    def lookup(self, rel: str) -> str | None:
-        """Actual name of an existing entry matching ``rel`` (case-insensitively) or None.
+    def canonical(self, rel: str) -> tuple[str, bool]:
+        """``(real_rel, exists)`` for a planned path.
 
-        Intermediate components are matched case-insensitively too.
+        Components that exist on disk (matched case-insensitively, like SMB would) are replaced by
+        their actual spelling - so files are written into the existing directories instead of
+        creating case-variant twins on a case-sensitive filesystem - and the remaining,
+        not-yet-existing tail keeps the planned spelling. ``exists`` is True when the whole path
+        exists (as an entry of any kind).
         """
         parts = rel.split("/")
         cur = ""
         for i, part in enumerate(parts):
             actual = self._listing(cur).get(_norm_key(part))
             if actual is None:
-                return None
+                tail = "/".join(parts[i:])
+                return (posixpath.join(cur, tail) if cur else tail), False
             cur = posixpath.join(cur, actual) if cur else actual
             if i < len(parts) - 1 and not (self.root / cur).is_dir():
-                return None
-        return cur
+                tail = "/".join(parts[i + 1 :])
+                return posixpath.join(cur, tail), False
+        return cur, True
+
+    def lookup(self, rel: str) -> str | None:
+        """Actual path of an existing entry matching ``rel`` (case-insensitively) or None."""
+        real, exists = self.canonical(rel)
+        return real if exists else None
 
     def is_dir(self, rel: str) -> bool:
         return (self.root / rel).is_dir()
@@ -252,6 +264,8 @@ def render_output(
     required = [v for v in res.empty_vars if {n.strip().casefold() for n in v.split("|")} & REQUIRED_VARS]
     for v in required:
         errors.append(f"Tag obbligatorio mancante per il template: {{{v}}}")
+    for v in res.sanitized_empty:
+        errors.append(f"Il valore di {{{v}}} diventa vuoto dopo la sanificazione del nome")
     others = [v for v in res.empty_vars if v not in required]
     if res.dropped and others:
         errors.append(
@@ -430,6 +444,11 @@ def make_plan(
                     src_errors.append("Il file sorgente è cambiato dopo il caricamento")
             except (OSError, UnsafePathError):
                 src_errors.append("Il file sorgente non è più disponibile")
+            for key in t.current_tags:
+                try:
+                    validate_key(key)
+                except OverlayError:
+                    src_errors.append(f"Nome tag non valido: «{key}»")
             state.append([t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures, src_errors])
             for d in destinations:
                 ext = EXT[d]
@@ -444,9 +463,11 @@ def make_plan(
                         item.errors.append(f"Percorso di destinazione non sicuro: {exc}")
                 if path:
                     seen.setdefault((d, _norm_key(path)), []).append(item)
-                    existing = caches[d].lookup(path)
-                    if existing is not None:
-                        if caches[d].is_dir(existing):
+                    # the item carries the path as it really is on disk (existing casing)
+                    real, there = caches[d].canonical(path)
+                    item.path = real
+                    if there:
+                        if caches[d].is_dir(real):
                             item.errors.append("A destinazione esiste una cartella con questo nome")
                         else:
                             item.exists = True
@@ -469,9 +490,9 @@ def make_plan(
             if not common:
                 ci.errors.append("Impossibile determinare la cartella dell'album per cover.jpg")
             else:
-                ex = caches[d].lookup(ci.path)
-                if ex is not None:
-                    ci.exists = not caches[d].is_dir(ex)
+                ci.path, there = caches[d].canonical(ci.path)
+                if there:
+                    ci.exists = not caches[d].is_dir(ci.path)
                     if not ci.exists:
                         ci.errors.append("A destinazione esiste una cartella chiamata cover.jpg")
             covers.append(ci)

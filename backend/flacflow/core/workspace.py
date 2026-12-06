@@ -25,7 +25,7 @@ from ..db.models import (
     utcnow,
 )
 from ..settings import Settings
-from . import general
+from . import general, overlay
 from . import tags as T
 from .events import EventBus
 from .paths import resolve_inside, to_rel
@@ -110,10 +110,17 @@ class WorkspaceManager:
                 s.commit()
                 s.refresh(ws)
                 ws_id = ws.id
-            self._cancel.clear()
-            self.progress = Progress(stage="scanning", message="Scansione cartelle")
+            # every load owns its cancel token and progress object: a stuck old loader can never
+            # observe (or write into) a newer workspace
+            cancel = threading.Event()
+            progress = Progress(stage="scanning", message="Scansione cartelle")
+            self._cancel = cancel
+            self.progress = progress
             self._thread = threading.Thread(
-                target=self._run_load, args=(ws_id, root), name="workspace-load", daemon=True
+                target=self._run_load,
+                args=(ws_id, root, cancel, progress),
+                name="workspace-load",
+                daemon=True,
             )
             self._thread.start()
         self.bus.publish("workspace.changed", {"status": "loading"})
@@ -127,7 +134,7 @@ class WorkspaceManager:
         t = self._thread
         if t is not None and t.is_alive():
             t.join(timeout=30)
-        with self._lock, Session(self.engine) as s:
+        with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
             for model in (ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, Workspace):
                 for row in s.exec(select(model)).all():
                     s.delete(row)
@@ -145,39 +152,46 @@ class WorkspaceManager:
 
     # -------------------------------------------------------------- background job
 
-    def _emit_progress(self, force: bool = False) -> None:
+    def _emit_progress(self, p: Progress, force: bool = False) -> None:
+        if p is not self.progress:  # superseded load: stay silent
+            return
         now = time.monotonic()
         if force or now - getattr(self, "_last_emit", 0.0) > 0.1:
             self._last_emit = now
-            self.bus.publish("workspace.progress", self.progress.as_dict())
+            self.bus.publish("workspace.progress", p.as_dict())
 
-    def _run_load(self, ws_id: int, root: Path) -> None:
+    def _run_load(
+        self, ws_id: int, root: Path, cancel: threading.Event, progress: Progress
+    ) -> None:
         try:
-            self._load(ws_id, root)
+            self._load(ws_id, root, cancel, progress)
         except _Cancelled:
             return
         except Exception as exc:  # noqa: BLE001 - surfaced to the UI
-            with Session(self.engine) as s:
+            if cancel.is_set():
+                return
+            with self._lock, Session(self.engine) as s:
                 ws = s.get(Workspace, ws_id)
-                if ws is not None:
+                if ws is not None and not cancel.is_set():
                     ws.status = "error"
                     ws.error = f"{type(exc).__name__}: {exc}"
                     s.add(ws)
                     s.commit()
-            self.progress = Progress(stage="error", message=str(exc))
-            self.bus.publish("workspace.changed", {"status": "error"})
+                    self.progress = Progress(stage="error", message=str(exc))
+                    self.bus.publish("workspace.changed", {"status": "error"})
 
-    def _load(self, ws_id: int, root: Path) -> None:
+    def _load(
+        self, ws_id: int, root: Path, cancel: threading.Event, p: Progress
+    ) -> None:
         settings = self.settings
         settings.ensure_dirs()
-        p = self.progress
 
         def check() -> bool:
-            return self._cancel.is_set()
+            return cancel.is_set()
 
         def on_found(n: int) -> None:
             p.done = n
-            self._emit_progress()
+            self._emit_progress(p)
 
         with Session(self.engine) as s:
             disc_regex = general.get_disc_regex(s, settings)
@@ -191,7 +205,7 @@ class WorkspaceManager:
             ((ai, ti), t.path) for ai, a in enumerate(scanned) for ti, t in enumerate(a.tracks)
         ]
         p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), "Lettura tag"
-        self._emit_progress(force=True)
+        self._emit_progress(p, force=True)
 
         warnings: list[str] = []
         results: dict[tuple[int, int], LoadedTrack] = {}
@@ -216,15 +230,16 @@ class WorkspaceManager:
                 elif isinstance(res, str):
                     warnings.append(res)
                 p.done += 1
-                self._emit_progress()
+                self._emit_progress(p)
         if check():
             raise _Cancelled
 
         p.stage, p.message = "saving", "Salvataggio"
-        self._emit_progress(force=True)
-        self._persist(ws_id, root, scanned, results, warnings)
+        self._emit_progress(p, force=True)
+        self._persist(ws_id, root, scanned, results, warnings, cancel)
         p.stage, p.message = "done", ""
-        self.bus.publish("workspace.changed", {"status": "loaded"})
+        if not cancel.is_set():
+            self.bus.publish("workspace.changed", {"status": "loaded"})
 
     def _persist(
         self,
@@ -233,12 +248,15 @@ class WorkspaceManager:
         scanned: list[ScannedAlbum],
         results: dict[tuple[int, int], LoadedTrack],
         warnings: list[str],
+        cancel: threading.Event,
     ) -> None:
         src = self.settings.source
         n_albums = n_tracks = 0
-        with Session(self.engine) as s:
+        # the token is checked inside the same lock that ``close`` takes to delete: a cancelled
+        # (stale) loader can never persist anything, and the ws id is never reused (AUTOINCREMENT)
+        with self._lock, Session(self.engine) as s:
             ws = s.get(Workspace, ws_id)
-            if ws is None:
+            if ws is None or cancel.is_set() or ws.status != "loading":
                 raise _Cancelled
             known_pics = {pic.hash for pic in s.exec(select(Picture)).all()}
             for ai, sa in enumerate(scanned):

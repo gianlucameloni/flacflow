@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, field_validator
 
 from .. import tags as T
+from ..overlay import OverlayError, validate_key
 from ..template import TemplateError, parse, render_text
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks, param
 
@@ -48,6 +49,12 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
     tracks = clone_tracks(ctx)
     warnings: list[RuleWarning] = []
     multidisc = ctx.multidisc()
+    try:
+        validate_key(params.tag)
+    except OverlayError as exc:
+        return RuleResult(
+            tracks, [RuleWarning(None, "tag_set", f"Nome tag non valido, regola saltata: {exc}", "error")]
+        )
     for t in tracks:
         if params.mode == "only_if_empty" and any(
             v.strip() for v in T.get_values(t.tags, params.tag)

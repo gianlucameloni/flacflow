@@ -328,6 +328,9 @@ def truncate_bytes(value: str, max_bytes: int) -> str:
     return raw[:max_bytes].decode("utf-8", errors="ignore")
 
 
+_HIDDEN = re.compile(r"^\.+")
+
+
 def _clean(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip().rstrip(" .")
 
@@ -359,6 +362,7 @@ class _Renderer:
         self.cfg = cfg  # None = plain text mode (no sanitizing, "/" is ordinary)
         self.empty: list[str] = []
         self.unknown: list[str] = []
+        self.sanitized_empty: list[str] = []  # non-empty values that vanish when sanitized
 
     def chain(self, names: tuple[str, ...]) -> str:
         unknown: list[str] = []
@@ -389,6 +393,10 @@ class _Renderer:
                     v = v.strip().zfill(node.width)
                 if self.cfg:
                     v = _apply_table(v, self.cfg.replacements)
+                    if not _clean(v):
+                        label = "|".join(node.names)
+                        if label not in self.sanitized_empty:
+                            self.sanitized_empty.append(label)
                 out.append(v)
             else:
                 truth = _truthy(self.chain(node.names))
@@ -410,6 +418,7 @@ class PathResult:
     empty_vars: list[str]
     unknown_vars: list[str]
     dropped: int = 0  # path segments that rendered empty and were removed
+    sanitized_empty: list[str] = field(default_factory=list)  # {vars} whose value sanitized to ""
 
     @property
     def path(self) -> str:
@@ -442,5 +451,6 @@ def render_path(
     segments = [_clean(truncate_bytes(s, cfg.max_bytes)) for s in segments]
     if segments and reserve_last:
         segments[-1] = _clean(truncate_bytes(segments[-1], cfg.max_bytes - reserve_last))
-    segments = [s for s in segments if s]
-    return PathResult(segments, r.empty, r.unknown, dropped)
+    # a leading dot would create a hidden file/folder: each leading dot becomes "_"
+    segments = [_HIDDEN.sub(lambda m: "_" * len(m.group()), s) for s in segments if s]
+    return PathResult(segments, r.empty, r.unknown, dropped, r.sanitized_empty)

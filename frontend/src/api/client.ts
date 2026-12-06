@@ -215,7 +215,11 @@ export const api = {
       `api/export/runs/${id}/items?limit=500${status ? `&status=${status}` : ""}`,
     ),
   cancelExport: (id: number) => request<unknown>(`api/export/runs/${id}/cancel`, { method: "POST" }),
-  cleanupPreview: (id: number) => request<CleanupPreview>(`api/export/runs/${id}/cleanup`),
-  cleanup: (id: number, mode: "keep" | "move" | "delete", confirm_count?: number) =>
-    request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, confirm_count }) }),
+  cleanupPreview: (id: number, include_unverified = false) =>
+    request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
+  cleanup: (
+    id: number,
+    mode: "keep" | "move" | "delete",
+    opts: { confirm_count?: number; include_unverified?: boolean; allow_delete_without_flac?: boolean } = {},
+  ) => request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
 };

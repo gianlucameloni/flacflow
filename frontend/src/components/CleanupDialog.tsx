@@ -21,6 +21,8 @@ export function CleanupDialog({
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("keep");
   const [confirm, setConfirm] = useState("");
+  const [includeUnverified, setIncludeUnverified] = useState(false);
+  const [allowNoFlac, setAllowNoFlac] = useState(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -28,22 +30,36 @@ export function CleanupDialog({
       d.showModal();
       setMode("keep");
       setConfirm("");
+      setIncludeUnverified(false);
+      setAllowNoFlac(false);
     }
     if (!open && d.open) d.close();
   }, [open]);
-  const preview = useQuery({ queryKey: ["cleanup-preview", runId], queryFn: () => api.cleanupPreview(runId), enabled: open });
+  const preview = useQuery({
+    queryKey: ["cleanup-preview", runId, includeUnverified],
+    queryFn: () => api.cleanupPreview(runId, includeUnverified),
+    enabled: open,
+  });
   const settings = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings, enabled: open });
   const p = preview.data;
   const run = useMutation({
-    mutationFn: () => api.cleanup(runId, mode, mode === "delete" ? Number(confirm) : undefined),
+    mutationFn: () =>
+      api.cleanup(runId, mode, {
+        confirm_count: mode === "delete" ? Number(confirm) : undefined,
+        include_unverified: includeUnverified,
+        allow_delete_without_flac: allowNoFlac,
+      }),
     onSuccess: (r) => {
       void qc.invalidateQueries();
       onDone(r);
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),
   });
-  const confirmOk = mode !== "delete" || (p !== undefined && confirm.trim() === String(p.file_count));
-  const nothing = !p || p.album_ids.length === 0;
+  const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
+  const confirmOk =
+    mode !== "delete" || (p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac));
+  const moveBlocked = mode === "move" && !!p?.processed_error;
+  const nothing = !p || (mode === "keep" ? p.keep_album_count === 0 : p.album_ids.length === 0) || moveBlocked;
   const opt = (v: Mode, title: string, desc: string) => (
     <label className={`flex cursor-pointer gap-3 rounded-md border p-3 text-sm ${mode === v ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40" : "border-zinc-200 dark:border-zinc-700"}`}>
       <input type="radio" name="cleanup-mode" checked={mode === v} onChange={() => setMode(v)} />
@@ -67,9 +83,40 @@ export function CleanupDialog({
         ) : (
           <>
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {p.album_ids.length} album ({p.track_count} tracce) esportati con successo verranno tolti dal workspace.
-              {p.blocked.length > 0 && ` ${p.blocked.length} album con file non esportati restano nel workspace e non vengono toccati.`}
+              {mode === "keep"
+                ? `${p.keep_album_count} album esportati verranno tolti dal workspace.`
+                : `${p.album_ids.length} album (${p.track_count} tracce) esportati e verificati verranno tolti dal workspace.`}
             </p>
+            {p.blocked.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
+                <div className="font-medium">Non toccati da sposta / elimina:</div>
+                <ul className="list-disc pl-4">
+                  {p.blocked.map((b) => (
+                    <li key={b.album_id}>
+                      {b.name}: {b.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {p.unverified.length > 0 && (
+              <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs dark:border-red-900 dark:bg-red-950/40" data-testid="cleanup-unverified">
+                <div className="font-medium">
+                  File già presenti a destinazione (saltati) e non verificabili: gli album possono solo essere lasciati.
+                </div>
+                <ul className="list-disc pl-4">
+                  {p.unverified.map((u) => (
+                    <li key={u.album_id}>
+                      {u.name}: {u.reason}
+                    </li>
+                  ))}
+                </ul>
+                <label className="mt-1 flex items-center gap-2">
+                  <input type="checkbox" checked={includeUnverified} onChange={(e) => setIncludeUnverified(e.target.checked)} />
+                  Includi comunque questi album in sposta / elimina (me ne assumo il rischio)
+                </label>
+              </div>
+            )}
             {p.errors.map((e) => (
               <p key={e} className="text-sm text-red-600">
                 {e}
@@ -78,6 +125,7 @@ export function CleanupDialog({
             <div className="space-y-2">
               {opt("keep", "Lascia i file sorgente", "Gli album vengono solo dimenticati dal workspace; /source non viene modificato.")}
               {opt("move", `Sposta in «${p.processed_dir}»`, `Struttura relativa al workspace mantenuta in ${settings.data?.source_name ?? "source"}/${p.processed_dir}; nessuna sovrascrittura.`)}
+              {mode === "move" && p.processed_error && <p className="text-sm text-red-600">{p.processed_error}</p>}
               {opt("delete", "Elimina", "Elimina definitivamente i file sorgente degli album esportati.")}
             </div>
             {mode !== "keep" && (
@@ -91,6 +139,13 @@ export function CleanupDialog({
                 {p.left.length > 0 && (
                   <div className="text-amber-700 dark:text-amber-400">
                     Restano {p.left.length} file audio non esportati: <span className="font-mono">{p.left.join(", ")}</span>
+                  </div>
+                )}
+                {p.extra_files.length > 0 && (
+                  <div data-testid="cleanup-extra">
+                    Altri file (non FLAC) che verranno {mode === "move" ? "spostati" : "eliminati"} con le cartelle:{" "}
+                    <span className="font-mono">{p.extra_files.join(", ")}</span>
+                    {p.extra_files_more > 0 && ` +${p.extra_files_more}`}
                   </div>
                 )}
                 <div>
@@ -110,6 +165,14 @@ export function CleanupDialog({
                     onChange={(e) => setConfirm(e.target.value)}
                   />
                 </label>
+                {!p.has_flac && (
+                  <label className="mt-3 flex items-start gap-2" data-testid="cleanup-noflac">
+                    <input type="checkbox" checked={allowNoFlac} onChange={(e) => setAllowNoFlac(e.target.checked)} className="mt-1" />
+                    <span className="font-medium text-red-700 dark:text-red-400">
+                      Questo export contiene solo MP3: eliminando i sorgenti perdi gli unici FLAC. Confermo di voler eliminare comunque.
+                    </span>
+                  </label>
+                )}
               </div>
             )}
           </>

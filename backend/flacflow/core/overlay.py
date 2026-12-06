@@ -8,7 +8,13 @@ changeset after undo discards the redo tail. Nothing here touches the source fil
 from __future__ import annotations
 
 import copy
+import functools
+import hashlib
+import json
 import re
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -20,6 +26,42 @@ from . import tags as T
 
 class OverlayError(ValueError):
     pass
+
+
+# ------------------------------------------------------------------ mutation lock
+#
+# Every operation that changes the overlay (tags, pictures, album grouping, history pointer,
+# workspace close/cleanup) runs entirely under this ONE process-wide re-entrant lock:
+# read state -> compute -> write -> commit. Without it two parallel edits read the same
+# ``undo_cursor`` and produce duplicate ``seq`` values / a corrupt linear history.
+MUTATION_LOCK = threading.RLock()
+_local = threading.local()
+
+
+@contextmanager
+def mutation(session: Session | None = None) -> Iterator[None]:
+    """Hold ``MUTATION_LOCK``. At the outermost level the session is expired so the workspace
+    row (``undo_cursor``) and the tracks are re-read from the database inside the lock."""
+    with MUTATION_LOCK:
+        depth = getattr(_local, "depth", 0)
+        if depth == 0 and session is not None:
+            session.expire_all()
+        _local.depth = depth + 1
+        try:
+            yield
+        finally:
+            _local.depth = depth
+
+
+def locked(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Decorator for functions whose first argument is the ``Session``."""
+
+    @functools.wraps(fn)
+    def wrapper(session: Session, *args: Any, **kwargs: Any) -> Any:
+        with mutation(session):
+            return fn(session, *args, **kwargs)
+
+    return wrapper
 
 
 @dataclass
@@ -51,6 +93,15 @@ def validate_key(key: str) -> str:
             f"invalid tag name {key!r}: only printable ASCII characters other than '=' are allowed"
         )
     return key
+
+
+def track_digest(track: Track) -> str:
+    """Digest of everything an export reads from a track's overlay: tags, pictures, grouping."""
+    blob = json.dumps(
+        [track.current_tags, track.current_pictures, track.album_id, track.position],
+        sort_keys=True, default=str, ensure_ascii=False,
+    )
+    return hashlib.sha256(blob.encode()).hexdigest()
 
 
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
@@ -119,6 +170,7 @@ def _set_facets(track: Track, facets: dict[str, Any]) -> None:
         track.position = int(facets["album"]["position"])
 
 
+@locked
 def record_changeset(
     session: Session, ws: Workspace, label: str, changes: list[TrackChange], kind: str = "edit"
 ) -> Changeset | None:
@@ -148,6 +200,7 @@ def record_changeset(
     return cs
 
 
+@locked
 def edit_tracks(
     session: Session,
     ws: Workspace,
@@ -180,6 +233,7 @@ def edit_tracks(
     return record_changeset(session, ws, label or _label_for(all_ops), changes)
 
 
+@locked
 def edit_tags(
     session: Session,
     ws: Workspace,
@@ -202,6 +256,7 @@ def _label_for(ops: list[TagOp]) -> str:
     return "; ".join(parts[:3]) + ("…" if len(parts) > 3 else "")
 
 
+@locked
 def restore_original(
     session: Session, ws: Workspace, track_ids: list[int], label: str | None = None
 ) -> Changeset | None:
@@ -235,6 +290,7 @@ def can_redo(session: Session, ws: Workspace) -> bool:
     return _changeset_at(session, ws, ws.undo_cursor + 1) is not None
 
 
+@locked
 def undo(session: Session, ws: Workspace) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor) if ws.undo_cursor > 0 else None
     if cs is None:
@@ -246,6 +302,7 @@ def undo(session: Session, ws: Workspace) -> Changeset | None:
     return cs
 
 
+@locked
 def redo(session: Session, ws: Workspace) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor + 1)
     if cs is None:

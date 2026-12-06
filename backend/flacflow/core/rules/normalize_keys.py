@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from .. import tags as T
+from ..overlay import OverlayError, validate_key
 from .base import AlbumContext, RuleResult, RuleType, clone_tracks
 
 
@@ -15,7 +16,12 @@ class Params(BaseModel):
 def normalize(tags: T.Tags) -> T.Tags:
     out: T.Tags = {}
     for k, values in tags.items():
-        bucket = out.setdefault(k.upper(), [])
+        up = k.upper()
+        try:
+            validate_key(up)
+        except OverlayError:  # e.g. a non-ASCII name: upper-casing would make an invalid key
+            up = k
+        bucket = out.setdefault(up, [])
         for v in values:
             if v not in bucket:  # identical duplicates from merged keys are collapsed
                 bucket.append(v)

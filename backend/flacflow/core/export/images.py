@@ -60,15 +60,24 @@ def prepare(data: bytes, mime: str, opts: CoverOptions, cache_key: str | None = 
             hit = _cache.get(ck)
         if hit is not None:
             return hit
-    with Image.open(io.BytesIO(data)) as im:
-        im.load()
-        w, h = im.size
-        if opts.mode == "max" and max(w, h) > opts.max_px:
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((opts.max_px, opts.max_px), Image.Resampling.LANCZOS)
-            out = PreparedImage(_to_jpeg(im, opts.jpeg_quality), "image/jpeg", *im.size, depth=24)
-        else:
-            out = PreparedImage(data, mime or "image/jpeg", w, h, _depth(im))
+    if opts.mode != "max":
+        # pass-through: the bytes are embedded untouched; Pillow only reads the header (no pixel
+        # decoding) for the dimensions, and a picture it cannot parse is still passed through
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                out = PreparedImage(data, mime or "image/jpeg", *im.size, depth=_depth(im))
+        except Exception:  # noqa: BLE001
+            out = PreparedImage(data, mime or "image/jpeg", 0, 0, 24)
+    else:
+        with Image.open(io.BytesIO(data)) as im:
+            w, h = im.size
+            if max(w, h) > opts.max_px:
+                im.load()
+                im = ImageOps.exif_transpose(im)
+                im.thumbnail((opts.max_px, opts.max_px), Image.Resampling.LANCZOS)
+                out = PreparedImage(_to_jpeg(im, opts.jpeg_quality), "image/jpeg", *im.size, depth=24)
+            else:
+                out = PreparedImage(data, mime or "image/jpeg", w, h, _depth(im))
     if ck is not None:
         with _cache_lock:
             if len(_cache) > 64:
@@ -78,11 +87,15 @@ def prepare(data: bytes, mime: str, opts: CoverOptions, cache_key: str | None = 
 
 
 def prepare_cover_jpg(data: bytes, mime: str, opts: CoverOptions) -> bytes:
-    """Bytes for a ``cover.jpg`` file: always a JPEG (re-encoded when the source is not one)."""
+    """Bytes for a ``cover.jpg`` file: always a real JPEG.
+
+    The format is detected from the bytes (the declared mime may be wrong, e.g. a PNG found in
+    the folder); anything that is not a JPEG is converted.
+    """
     img = prepare(data, mime, opts)
-    if img.mime in ("image/jpeg", "image/jpg"):
-        return img.data
     with Image.open(io.BytesIO(img.data)) as im:
+        if im.format == "JPEG":
+            return img.data
         im.load()
         return _to_jpeg(im, opts.jpeg_quality)
 

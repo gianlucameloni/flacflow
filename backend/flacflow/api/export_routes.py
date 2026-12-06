@@ -414,17 +414,24 @@ def cancel_run(
 class CleanupRequest(BaseModel):
     mode: Literal["keep", "move", "delete"]
     confirm_count: int | None = None
+    # albums with "skipped" (already present, unverifiable) files take part in move/delete
+    include_unverified: bool = False
+    # delete although the run wrote no FLAC destination (the FLAC sources would be the only copy)
+    allow_delete_without_flac: bool = False
 
 
 @router.get("/export/runs/{run_id}/cleanup")
 def cleanup_preview(
     run_id: int,
+    include_unverified: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     run = _run(session, run_id)
-    return cleanup_mod.plan_cleanup(session, settings, ws, run, prof.get_processed_dir(session)).view()
+    return cleanup_mod.plan_cleanup(
+        session, settings, ws, run, prof.get_processed_dir(session), include_unverified
+    ).view()
 
 
 @router.post("/export/runs/{run_id}/cleanup")
@@ -445,7 +452,8 @@ def cleanup_run(
         raise HTTPException(409, "Export in corso")
     try:
         report = cleanup_mod.execute_cleanup(
-            session, settings, ws, run, body.mode, prof.get_processed_dir(session), body.confirm_count
+            session, settings, ws, run, body.mode, prof.get_processed_dir(session),
+            body.confirm_count, body.include_unverified, body.allow_delete_without_flac,
         )
     except cleanup_mod.ConfirmationError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -481,13 +489,14 @@ def fix_albumartist(
     from ..core import overlay
     from .routes import _get_album, _history_result
 
-    album = _get_album(session, ws, body.album_id)
-    tracks = list(session.exec(select(Track).where(Track.album_id == album.id)).all())
-    values = planner.majority_albumartist(tracks)
-    if not tracks or not values:
-        raise HTTPException(400, "Nessun valore ARTIST/ALBUMARTIST da cui partire")
-    cs = overlay.edit_tags(
-        session, ws, [t.id for t in tracks if t.id is not None],
-        [overlay.TagOp("set", "ALBUMARTIST", values)], "Imposta ALBUMARTIST sull'album",
-    )
+    with overlay.mutation(session):
+        album = _get_album(session, ws, body.album_id)
+        tracks = list(session.exec(select(Track).where(Track.album_id == album.id)).all())
+        values = planner.majority_albumartist(tracks)
+        if not tracks or not values:
+            raise HTTPException(400, "Nessun valore ARTIST/ALBUMARTIST da cui partire")
+        cs = overlay.edit_tags(
+            session, ws, [t.id for t in tracks if t.id is not None],
+            [overlay.TagOp("set", "ALBUMARTIST", values)], "Imposta ALBUMARTIST sull'album",
+        )
     return _history_result(cs, session, ws, bus, manager)

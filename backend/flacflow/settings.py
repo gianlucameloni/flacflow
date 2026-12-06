@@ -33,12 +33,21 @@ class Settings(BaseSettings):
     )
     max_encoders: int = Field(2, validation_alias=AliasChoices("MAX_ENCODERS", "max_encoders"))
     root_path: str = Field("", validation_alias=AliasChoices("ROOT_PATH", "root_path"))
+    # comma-separated Host header allow-list (DNS-rebinding protection); "*" = no check
+    allowed_hosts: str = Field(
+        "*", validation_alias=AliasChoices("FLACFLOW_ALLOWED_HOSTS", "allowed_hosts")
+    )
     static_dir: Path | None = Field(
         None, validation_alias=AliasChoices("FLACFLOW_STATIC", "static_dir")
     )
     disc_regex: str = Field(
         DEFAULT_DISC_REGEX, validation_alias=AliasChoices("FLACFLOW_DISC_REGEX", "disc_regex")
     )
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        hosts = [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+        return hosts or ["*"]
 
     @property
     def db_path(self) -> Path:

@@ -27,10 +27,11 @@ from ...db.models import (
     utcnow,
 )
 from ...settings import Settings
+from .. import overlay
 from .. import tags as T
 from ..events import EventBus
 from ..paths import UnsafePathError, resolve_inside
-from .flac_writer import TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
+from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
 from .images import CoverOptions, prepare, prepare_cover_jpg
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan, dest_root
@@ -132,6 +133,7 @@ class ExportManager:
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _start_lock: threading.Lock = field(default_factory=threading.Lock)
     _tmps: set[Path] = field(default_factory=set)
     _rows: dict[int, tuple[int | None, str, str, str, str]] = field(default_factory=dict)
     _running: dict[int, tuple[str, str]] = field(default_factory=dict)
@@ -180,7 +182,10 @@ class ExportManager:
             s.commit()
 
     def purge_stale_temps(self) -> int:
-        return purge_temp_files([self.settings.export_flac, self.settings.export_mp3])
+        """Delete temp files of interrupted exports (never those of an active run)."""
+        with self._lock:
+            active = set(self._tmps)
+        return purge_temp_files([self.settings.export_flac, self.settings.export_mp3], active)
 
     # -------------------------------------------------------------- start / cancel
 
@@ -193,8 +198,22 @@ class ExportManager:
         policy: str,
         encoder: EncoderProfile | None,
     ) -> ExportRun:
-        if self.is_running():
-            raise ExportBusy("Un export è già in corso.")
+        # the check and the thread start are one critical section: two parallel POSTs cannot
+        # both pass ``is_running()``
+        with self._start_lock:
+            if self.is_running():
+                raise ExportBusy("Un export è già in corso.")
+            return self._start(session, ws, plan, profile, policy, encoder)
+
+    def _start(
+        self,
+        session: Session,
+        ws: Workspace,
+        plan: ExportPlan,
+        profile: ExportProfile,
+        policy: str,
+        encoder: EncoderProfile | None,
+    ) -> ExportRun:
         cfgs = {"flac": DestinationConfig(**profile.flac), "mp3": Mp3Config(**profile.mp3)}
         if encoder is not None:  # plain copy: the ORM instance expires with the session
             encoder = EncoderProfile(
@@ -243,6 +262,13 @@ class ExportManager:
                 src_rel=it.src_rel,
                 path=it.path,
             )
+            src_path = resolve_inside(self.settings.source, t.rel_path)
+            row.track_digest = overlay.track_digest(t)
+            try:
+                st = src_path.stat()
+                row.src_size, row.src_mtime_ns = st.st_size, st.st_mtime_ns
+            except OSError:
+                row.src_size, row.src_mtime_ns = t.size, t.mtime_ns
             session.add(row)
             session.flush()
             root = dest_root(self.settings, it.destination)
@@ -251,7 +277,7 @@ class ExportManager:
                     row.id,  # type: ignore[arg-type]
                     it.album_id,
                     it.destination,
-                    resolve_inside(self.settings.source, t.rel_path),
+                    src_path,
                     resolve_inside(root, it.path),
                     it.path,
                     {k: list(v) for k, v in t.current_tags.items()},
@@ -473,7 +499,7 @@ class ExportManager:
             data, mime = front.data, front.mime
         elif job.fallback_file is not None and job.fallback_file.is_file():
             data = job.fallback_file.read_bytes()
-            mime = "image/jpeg"
+            mime = None  # unknown: prepare_cover_jpg detects the real format from the bytes
         if data is None:
             return "skipped", "Nessuna copertina disponibile"
         out = prepare_cover_jpg(data, mime or "image/jpeg", opts)
@@ -492,14 +518,16 @@ class ExportManager:
         return "written", None
 
 
-def purge_temp_files(roots: list[Path]) -> int:
-    """Delete leftover ``.<name>.flacflow-tmp-*`` files (interrupted exports) under ``roots``."""
+def purge_temp_files(roots: list[Path], keep: set[Path] | None = None) -> int:
+    """Delete leftover temp files of interrupted exports under ``roots``: ``.fftmp-*`` and the
+    older ``.<name>.flacflow-tmp-*`` pattern. Paths in ``keep`` (active run) are never touched."""
     n = 0
+    keep = {k.resolve() for k in keep or ()}
     for root in roots:
         if not root.is_dir():
             continue
-        for p in root.rglob(f".*{TMP_MARK}*"):
-            if p.is_file() and not p.is_symlink():
+        for p in (*root.rglob(f"{TMP_MARK}*"), *root.rglob(f".*{LEGACY_TMP_MARK}*")):
+            if p.is_file() and not p.is_symlink() and p.resolve() not in keep:
                 try:
                     p.unlink()
                     n += 1

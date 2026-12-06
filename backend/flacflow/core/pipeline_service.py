@@ -167,6 +167,7 @@ def make_plan(
     return Plan(plans, _digest(state))
 
 
+@overlay.locked
 def apply_plan(
     session: Session, ws: Workspace, plan: Plan, label: str | None = None
 ) -> overlay.Changeset | None:
@@ -187,6 +188,7 @@ def apply_plan(
     return overlay.record_changeset(session, ws, label, changes, kind="pipeline")
 
 
+@overlay.locked
 def apply_with_token(
     session: Session, ws: Workspace, album_ids: list[int] | None, track_ids: list[int] | None, token: str
 ) -> overlay.Changeset | None:

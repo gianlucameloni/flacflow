@@ -83,10 +83,11 @@ def bulk_action(
     ``preview: true`` only computes the diff; otherwise it is applied as ONE changeset.
     """
     try:
-        plan = bulk.make_plan(session, ws, body.action, body.track_ids, body.params)
-        if body.preview:
-            return {"preview": plan.preview()}
-        cs = bulk.apply_plan(session, ws, plan)
+        with overlay.mutation(session if not body.preview else None):
+            plan = bulk.make_plan(session, ws, body.action, body.track_ids, body.params)
+            if body.preview:
+                return {"preview": plan.preview()}
+            cs = bulk.apply_plan(session, ws, plan)
     except (bulk.BulkError, overlay.OverlayError) as exc:
         raise _bad_request(exc) from exc
     return {**_history_result(cs, session, ws, bus, manager), "changed_tracks": len(plan.after)}
@@ -189,10 +190,15 @@ def edit_pictures(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     try:
-        ids = covers.expand_to_albums(session, ws, body.track_ids) if body.whole_album else body.track_ids
-        cs = covers.edit_pictures(
-            session, ws, ids, body.action, body.hash, body.pic_type, body.description
-        )
+        with overlay.mutation(session):
+            ids = (
+                covers.expand_to_albums(session, ws, body.track_ids)
+                if body.whole_album
+                else body.track_ids
+            )
+            cs = covers.edit_pictures(
+                session, ws, ids, body.action, body.hash, body.pic_type, body.description
+            )
     except (covers.CoverError, overlay.OverlayError) as exc:
         raise _bad_request(exc) from exc
     return _history_result(cs, session, ws, bus, manager)

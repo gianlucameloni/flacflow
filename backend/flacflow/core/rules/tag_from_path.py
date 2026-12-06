@@ -7,6 +7,7 @@ import re
 from pydantic import BaseModel, field_validator
 
 from .. import tags as T
+from ..overlay import OverlayError, validate_key
 from .base import (
     AlbumContext,
     RuleResult,
@@ -105,6 +106,13 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             continue
         for g, value in groups.items():
             name = tag_name(g)
+            try:
+                validate_key(name)
+            except OverlayError as exc:
+                warnings.append(
+                    RuleWarning(t.id, "tag_from_path", f"Gruppo «{g}» ignorato: {exc}", "error")
+                )
+                continue
             value = value.strip()
             if name in NUMERIC_TAGS and value.isdigit():
                 value = str(int(value))

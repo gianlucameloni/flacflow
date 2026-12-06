@@ -13,8 +13,20 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 # Only /config is ours to own; /source and /export keep their host ownership.
-mkdir -p "${FLACFLOW_CONFIG:-/config}"
-chown "$PUID:$PGID" "${FLACFLOW_CONFIG:-/config}" 2>/dev/null || true
+CFG="${FLACFLOW_CONFIG:-/config}"
+mkdir -p "$CFG"
+# Cheap ownership check on one representative file (the DB, else the directory itself): the
+# recursive chown (pictures, thumbnails, WAL files...) only runs when PUID/PGID changed.
+probe="$CFG"
+[ -e "$CFG/flacflow.db" ] && probe="$CFG/flacflow.db"
+if [ "$(stat -c '%u:%g' "$probe")" != "$PUID:$PGID" ] || [ "$(stat -c '%u:%g' "$CFG")" != "$PUID:$PGID" ]; then
+    chown -R "$PUID:$PGID" "$CFG" 2>/dev/null || echo "entrypoint: warning: could not chown $CFG" >&2
+fi
 
 umask "$UMASK"
-exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
+# Supplementary groups: root's own are always dropped. When PUID is a known user, its groups are
+# initialised from /etc/group (initgroups); otherwise only the primary group PGID is kept.
+if getent passwd "$PUID" >/dev/null 2>&1; then
+    exec setpriv --reuid="$PUID" --regid="$PGID" --init-groups "$@"
+fi
+exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$PGID" "$@"

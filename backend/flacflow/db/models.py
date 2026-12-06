@@ -8,7 +8,7 @@ Each track has both an ``original_*`` snapshot (immutable) and ``current_*`` sta
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, Index
+from sqlalchemy import JSON, BigInteger, Column, Index
 from sqlmodel import Field, SQLModel
 
 
@@ -17,6 +17,10 @@ def utcnow() -> datetime:
 
 
 class Workspace(SQLModel, table=True):
+    # AUTOINCREMENT: an id is never reused after the workspace is closed, so a stale background
+    # job can never write into a newer workspace
+    __table_args__ = {"sqlite_autoincrement": True}
+
     id: int | None = Field(default=None, primary_key=True)
     root_rel: str  # relative to FLACFLOW_SOURCE ('' = the source root itself)
     name: str
@@ -156,6 +160,8 @@ class ExportProfile(SQLModel, table=True):
 
 
 class ExportRun(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+
     id: int | None = Field(default=None, primary_key=True)
     workspace_id: int  # plain int on purpose: rows go away together with the workspace
     profile_name: str = ""
@@ -182,3 +188,7 @@ class ExportItem(SQLModel, table=True):
     path: str = ""  # relative to the destination root
     status: str = "pending"  # pending | running | written | skipped | error
     message: str | None = None
+    # state captured when the run started (track items): lets cleanup detect later edits
+    track_digest: str | None = None
+    src_size: int | None = None
+    src_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
