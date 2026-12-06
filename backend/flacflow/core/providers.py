@@ -62,6 +62,7 @@ SEED_COMMON: list[dict[str, Any]] = [
     {"type": "split_total", "params": {"track": True, "disc": True}},
     {"type": "strip_patterns", "params": {"patterns": TITLE_SUFFIXES, "tags": ["TITLE"]}},
     {"type": "tag_whitelist", "params": {"tags": REQUIRED_TAGS}},
+    {"type": "compute_totals", "params": {}},
     {"type": "check_required", "params": {"tags": REQUIRED_TAGS}},
 ]
 

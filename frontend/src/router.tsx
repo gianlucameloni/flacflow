@@ -4,11 +4,15 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { type ReactNode, Suspense, lazy } from "react";
 import { Layout } from "./components/Layout";
-import { AlbumPage } from "./pages/AlbumPage";
 import { Placeholder } from "./pages/Placeholder";
-import { SettingsPage } from "./pages/SettingsPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
+
+// route-level code splitting: the album page (tag grid) and settings load on demand
+const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const lazyPage = (node: ReactNode) => <Suspense fallback={<p className="text-sm text-zinc-500">Caricamento…</p>}>{node}</Suspense>;
 
 const rootRoute = createRootRoute({ component: Layout });
 
@@ -18,7 +22,7 @@ const albumRoute = createRoute({
   path: "/album/$albumId",
   component: function AlbumRoute() {
     const { albumId } = albumRoute.useParams();
-    return <AlbumPage albumId={Number(albumId)} />;
+    return lazyPage(<AlbumPage albumId={Number(albumId)} />);
   },
 });
 const exportRoute = createRoute({
@@ -29,7 +33,7 @@ const exportRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  component: SettingsPage,
+  component: () => lazyPage(<SettingsPage />),
 });
 
 const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, settingsRoute]);

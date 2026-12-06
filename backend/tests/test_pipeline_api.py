@@ -73,7 +73,7 @@ def test_seeds(client):
     assert by["OTOTOY"]["rules"][0]["params"]["mode"] == "only_if_empty"
     assert all(p["use_common"] for p in data["providers"])
     common = data["common"]
-    assert [r["type"] for r in common] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
+    assert [r["type"] for r in common] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_required"]
     assert " (Album Version (With Interlude))" in common[2]["params"]["patterns"]
     assert common[2]["params"]["tags"] == ["TITLE"]
     assert "TRACKTOTAL" in common[3]["params"]["tags"]
@@ -168,8 +168,10 @@ def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, setting
     assert first["COMMENT"]["kind"] == "removed"
     assert diff["2_02_Fade.flac"]["TITLE"]["new"] == ["Fade"]  # (Album Version) stripped
     assert diff["2_01_Return.flac"]["TRACKNUMBER"]["new"] == ["1"]
-    assert {"TRACKTOTAL"} & set(first) == set()
-    # missing tags reported by check_required (TRACKTOTAL etc. aren't computed by the seed)
+    # compute_totals (Common) fills the missing totals: 2 tracks per disc, 2 discs
+    assert first["TRACKTOTAL"]["kind"] == "added" and first["TRACKTOTAL"]["new"] == ["2"]
+    assert first["DISCTOTAL"]["kind"] == "added" and first["DISCTOTAL"]["new"] == ["2"]
+    # the remaining missing tags are still reported by check_required (e.g. ALBUMARTIST)
     assert any(w["rule"] == "check_required" for w in a["warnings"])
 
     # preview has no side effect
@@ -181,7 +183,9 @@ def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, setting
     new = tracks_of(client, night["id"])
     assert {t["disc"] for t in new} == {1, 2}
     assert albums_by_name(client)["Night Signals"]["disc_count"] == 2
-    assert sorted(new[0]["tags"]) == ["ALBUM", "ARTIST", "DATE", "DISCNUMBER", "TITLE", "TRACKNUMBER"]
+    assert sorted(new[0]["tags"]) == [
+        "ALBUM", "ARTIST", "DATE", "DISCNUMBER", "DISCTOTAL", "TITLE", "TRACKNUMBER", "TRACKTOTAL",
+    ]
     assert all("Artist" not in t["tags"] for t in new)
 
     # idempotent: second preview has no changes
@@ -274,7 +278,7 @@ def test_use_common_toggle_and_no_provider(client, store):
     assert prev["albums"][0]["rule_types"][0] == "normalize_keys"
     client.post("/api/albums/assign-provider", json={"provider_id": pb["HDtracks"]["id"], "album_ids": [hd["id"]]})
     on = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
-    assert on["rule_types"] == ["tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
+    assert on["rule_types"] == ["tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_required"]
     client.patch(f"/api/providers/{pb['HDtracks']['id']}", json={"use_common": False})
     off = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
     assert off["rule_types"] == ["tag_from_path"]

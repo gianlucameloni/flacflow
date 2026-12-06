@@ -3,10 +3,23 @@
 Self-hosted ETL tool for purchased FLAC albums: open a subfolder of the source volume as a
 workspace, clean tags (rules + tag editor, all kept in a DB overlay; **source files are never
 modified**), then export FLAC + MP3 via path templates. See `docs/DESIGN.md` and `docs/PLAN.md`.
-Status: **Phase 2** done (on top of Phase 1: scan/grouping, tag reading, overlay with undo/redo):
-all-tracks view with a shared virtualized grid, template engine (`core/template.py`), rules engine
-(`core/rules/`, 14 rule types), providers + Common pipeline (seeded on first start), provider
-suggestion, pipeline preview/apply (one undoable changeset), Settings -> Provider editor.
+Status: **Phase 3** done (on top of Phase 2: all-tracks view, template engine, rules/providers/
+pipelines, and Phase 1: scan/grouping, tag reading, overlay with undo/redo).
+Phase 3 = the tag grid, identical in both modes (per album / "Tutte le tracce"): in-cell editing,
+selection side panel (`‹valori diversi›`), column header menu (clear / rename / set value with
+template / case / find & replace), tools (renumber, tags from filename, case, totals), copy/paste
+of columns as TSV, sortable / hideable / reorderable columns (persisted per mode), covers (upload,
+folder image, remove, apply to album, drag & drop), merge albums / move tracks, and undo/redo
+(`⌘Z` / `⇧⌘Z`) over every one of these.
+
+Grid notes:
+- Multi-value tags are shown and typed as `a; b` (separator `; `). A value that itself contains
+  `; ` (or leading/trailing spaces) cannot round-trip through that text form, so such cells open a
+  list editor (one input per value); the same editor is available from the context menu and the
+  side panel (`...`). Empty values are never stored; an empty commit removes the tag.
+- Albums emptied by a merge/move are hidden, not deleted (undo brings them back).
+- Pasting: one value onto several selected rows fills them all; N values go top to bottom over
+  the selected rows (or from the active row down when only one is selected), in grid order.
 
 ## Development
 

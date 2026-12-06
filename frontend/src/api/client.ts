@@ -4,6 +4,13 @@ import type {
   AlbumTracks,
   AllTracks,
   BrowseResult,
+  BulkAction,
+  BulkPreview,
+  EditItem,
+  FolderImage,
+  HistoryResult,
+  PictureAction,
+  UploadedPicture,
   Hints,
   PipelinePreview,
   PipelineRequest,
@@ -98,4 +105,50 @@ export const api = {
     request<TemplatePreview>("api/template/preview", { method: "POST", ...json(body) }),
   coverUrl: (albumId: number, size = 128) =>
     `api/albums/${albumId}/cover?size=${size}`,
+  pictureUrl: (hash: string, size = 64) => `api/pictures/${hash}?size=${size}`,
+  sourceImageUrl: (path: string, size = 128) =>
+    `api/source-image?path=${encodeURIComponent(path)}&size=${size}`,
+
+  // --- grid edits
+  editTracks: (items: EditItem[], label?: string) =>
+    request<HistoryResult>("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
+  bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
+    request<HistoryResult>("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
+  bulkPreview: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
+    request<{ preview: BulkPreview }>("api/tracks/bulk", {
+      method: "POST",
+      ...json({ action, track_ids, params, preview: true }),
+    }).then((r) => r.preview),
+  uploadPicture: async (file: File): Promise<UploadedPicture> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("api/pictures/upload", { method: "POST", body: fd });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const b = (await res.json()) as { detail?: unknown };
+        if (typeof b.detail === "string") msg = b.detail;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return (await res.json()) as UploadedPicture;
+  },
+  importPicture: (path: string) =>
+    request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
+  albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),
+  editPictures: (body: {
+    track_ids: number[];
+    action: PictureAction;
+    hash?: string;
+    pic_type?: number;
+    whole_album?: boolean;
+  }) => request<HistoryResult>("api/tracks/pictures", { method: "POST", ...json(body) }),
+  mergeAlbums: (album_ids: number[], target_id: number) =>
+    request<HistoryResult>("api/albums/merge", { method: "POST", ...json({ album_ids, target_id }) }),
+  moveTracks: (track_ids: number[], target_album_id: number | null) =>
+    request<HistoryResult>("api/tracks/move", { method: "POST", ...json({ track_ids, target_album_id }) }),
+  restoreTracks: (track_ids: number[]) =>
+    request<HistoryResult>("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
 };

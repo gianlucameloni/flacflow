@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress } from "../api/types";
+import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { CheckBadge } from "../components/CheckBadge";
@@ -10,9 +11,11 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { usePersistentState } from "../hooks/usePersistentState";
+import { useTrackActions } from "../hooks/useTrackActions";
 import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
-import { AllTracksView } from "./AllTracksView";
 import { FolderBrowser } from "./FolderBrowser";
+
+const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
 
 const STAGE_LABELS: Record<string, string> = {
   scanning: "Scansione delle cartelle",
@@ -40,9 +43,12 @@ function LoadingView({ progress }: { progress?: Progress | null }) {
   );
 }
 
-function AlbumRow({ a }: { a: AlbumSummary }) {
+function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   return (
-    <tr className="border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
+    <tr className="border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" data-album-id={a.id}>
+      <td className="px-3 py-2">
+        <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Seleziona ${albumTitle(a)}`} />
+      </td>
       <td className="px-3 py-2">
         <Cover albumId={a.id} has={a.cover !== null} />
       </td>
@@ -88,6 +94,9 @@ function AlbumList() {
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const [bulk, setBulk] = useState("");
+  const actions = useTrackActions();
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [merge, setMerge] = useState(false);
   const assign = useMutation({
     mutationFn: api.assignProvider,
     onSuccess: () => void qc.invalidateQueries(),
@@ -128,6 +137,9 @@ function AlbumList() {
         >
           Assegna a tutti gli album
         </button>
+        <button className="btn" disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
+          Unisci album selezionati ({picked.size})…
+        </button>
         <button className="btn btn-primary ml-auto" onClick={() => setRequest({ album_ids: list.map((a) => a.id) })}>
           ▶ Esegui pipeline su tutti
         </button>
@@ -136,6 +148,7 @@ function AlbumList() {
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-zinc-500">
           <tr>
+            <th className="px-3 py-2 font-medium" />
             <th className="px-3 py-2 font-medium" />
             <th className="px-3 py-2 font-medium">Album</th>
             <th className="px-3 py-2 font-medium">Artista</th>
@@ -148,12 +161,29 @@ function AlbumList() {
         </thead>
         <tbody>
           {list.map((a) => (
-            <AlbumRow key={a.id} a={a} />
+            <AlbumRow
+              key={a.id}
+              a={a}
+              checked={picked.has(a.id)}
+              onToggle={() => {
+                const next = new Set(picked);
+                if (next.has(a.id)) next.delete(a.id);
+                else next.add(a.id);
+                setPicked(next);
+              }}
+            />
           ))}
         </tbody>
       </table>
       </div>
       <PipelineDialog request={request} title="Esegui pipeline su tutti gli album" onClose={() => setRequest(null)} />
+      <MergeDialog
+        open={merge}
+        initialIds={[...picked]}
+        actions={actions}
+        onClose={() => setMerge(false)}
+        onDone={() => setPicked(new Set())}
+      />
     </div>
   );
 }
@@ -270,7 +300,13 @@ export function WorkspacePage() {
           </button>
         ))}
       </div>
-      {view === "albums" ? <AlbumList /> : <AllTracksView />}
+      {view === "albums" ? (
+        <AlbumList />
+      ) : (
+        <Suspense fallback={<p className="text-sm text-zinc-500">Caricamento…</p>}>
+          <AllTracksView />
+        </Suspense>
+      )}
       {dialog}
     </div>
   );

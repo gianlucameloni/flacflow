@@ -1,220 +1,425 @@
-import { type ColumnDef, flexRender, getCoreRowModel, type Row, useReactTable } from "@tanstack/react-table";
+import {
+  type ColumnDef,
+  type Row,
+  type SortingState,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type MouseEvent, useMemo, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
+import type { TrackActions } from "../hooks/useTrackActions";
+import {
+  FIXED_LABELS,
+  FIXED_TAGS,
+  formatValues,
+  isTextEntry,
+  lookup,
+  naturalCompare,
+  needsListEditor,
+  parseTsv,
+  parseValues,
+  toTsv,
+  unionKeys,
+} from "../grid/tags";
+import { MultiValueEditor } from "./MultiValueEditor";
+import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "./Popover";
+import { toast } from "./Toast";
 
 /**
- * Shared, virtualized track grid (album view and all-tracks view).
+ * Shared, virtualized, editable track grid (album view and all-tracks view).
  *
- * Read-only for now (Phase 3 makes it editable). Editing hooks are planned through the column
- * `meta` (`tagKey`, `editable`), the controlled `selection`, and the per-cell `TagCell`.
+ * Selection is controlled by the page. Edits go through `TrackActions` (backend changesets);
+ * dialogs (set value, find/replace, ...) are opened through `onColumnAction` / `onRowAction`.
  */
 
-export interface GridColMeta {
-  tagKey?: string;
-  editable?: boolean;
+export interface GridLayout {
+  /** saved column order (ids); unknown/new columns are appended in default order */
+  order: string[];
+  hidden: string[];
+  /** custom tag columns added with "+ Colonna" (shown even when no track has the tag) */
+  custom: string[];
 }
+export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
+
+export type ColumnAction = "set_value" | "find_replace" | "case" | "rename_tag";
+export type RowAction = "move";
+
+export type GridMode = "album" | "all";
 
 export interface TrackGridProps {
   tracks: TrackRow[];
-  mode: "album" | "all";
+  mode: GridMode;
   groupByAlbum?: boolean;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>) => void;
+  actions: TrackActions;
+  layout: GridLayout;
+  onLayoutChange: (next: GridLayout) => void;
+  onColumnAction: (action: ColumnAction, tagKey: string) => void;
+  onRowAction: (action: RowAction) => void;
+  /** reports the ids in displayed order (sorted/filtered/grouped): bulk operations use it */
+  onOrder?: (ids: number[]) => void;
 }
 
-const FIXED_TAGS = ["DISCNUMBER", "TRACKNUMBER", "TITLE", "ARTIST"];
-const PREFERRED = ["ALBUMARTIST", "ALBUM", "DATE"];
+interface ColMeta {
+  kind: "tag" | "file" | "album" | "path" | "cover";
+  tagKey?: string;
+  label: string;
+}
+
 const ROW_H = 32;
 const GROUP_H = 34;
+const HEADER_H = 36;
+const CHECK_W = 36;
 
-export function lookup(tags: Record<string, string[]>, key: string): string[] | undefined {
-  const f = key.toUpperCase();
-  for (const [k, v] of Object.entries(tags)) if (k.toUpperCase() === f) return v;
-  return undefined;
+export const tagColId = (key: string) => `tag:${key.toUpperCase()}`;
+
+function widthFor(key: string): number {
+  const k = key.toUpperCase();
+  if (k === "TITLE") return 260;
+  if (k === "ARTIST" || k === "ALBUMARTIST" || k === "ALBUM") return 190;
+  if (k === "DISCNUMBER" || k === "TRACKNUMBER") return 84;
+  if (k === "COMMENT") return 220;
+  return 150;
 }
 
-/** Union of tag keys across tracks, case-insensitive (first spelling seen wins). */
-export function unionKeys(tracks: TrackRow[]): string[] {
-  const seen = new Map<string, string>();
-  for (const t of tracks) {
-    for (const k of Object.keys(t.tags)) {
-      const f = k.toUpperCase();
-      if (!seen.has(f)) seen.set(f, k);
-    }
-  }
-  const folded = [...seen.keys()].filter((f) => !FIXED_TAGS.includes(f));
-  const first = PREFERRED.filter((p) => seen.has(p));
-  const rest = folded.filter((f) => !PREFERRED.includes(f)).sort();
-  return [...first, ...rest].map((f) => seen.get(f) as string);
+/** Column ids available for the data, in default order. */
+export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[]): { id: string; key?: string }[] {
+  const out: { id: string; key?: string }[] = [{ id: "_cover" }];
+  if (mode === "all") out.push({ id: "_album" }, { id: "_path" });
+  else out.push({ id: "_file" });
+  const seen = new Set<string>();
+  const add = (k: string) => {
+    const f = k.toUpperCase();
+    if (seen.has(f)) return;
+    seen.add(f);
+    out.push({ id: tagColId(k), key: k });
+  };
+  for (const k of FIXED_TAGS) add(k);
+  for (const k of keys) add(k);
+  for (const k of custom) add(k);
+  return out;
 }
+
+export function orderedColumnIds(layout: GridLayout, available: string[]): string[] {
+  const avail = new Set(available);
+  const saved = layout.order.filter((id) => avail.has(id));
+  const savedSet = new Set(saved);
+  return [...saved, ...available.filter((id) => !savedSet.has(id))];
+}
+
+// ---------------------------------------------------------------- cells
 
 function isModified(t: TrackRow, key: string): boolean {
   const f = key.toUpperCase();
   return t.modified_keys.some((m) => m.toUpperCase() === f);
 }
 
-/** A tag cell: highlighted when different from the original, tooltip = original value. */
+/** A tag cell: highlighted when different from the original (tooltip = original), ghost when removed. */
 export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) {
-  const val = lookup(track.tags, tagKey)?.join(" ; ") ?? "";
+  const cur = lookup(track.tags, tagKey);
+  const orig = lookup(track.original_tags, tagKey);
   const modified = isModified(track, tagKey);
-  const orig = lookup(track.original_tags, tagKey)?.join(" ; ");
+  const val = formatValues(cur);
+  const isDisc = tagKey.toUpperCase() === "DISCNUMBER";
+  if (!val && !modified && isDisc && track.suggested_disc !== null) {
+    return (
+      <span className="text-amber-700 dark:text-amber-400" title={`Proposto dalla cartella "${track.disc_folder}"`}>
+        {track.suggested_disc}*
+      </span>
+    );
+  }
+  const title = modified ? `Originale: ${orig ? formatValues(orig) : "(assente)"}` : undefined;
+  if (!val && modified && orig) {
+    return (
+      <span title={title} className="block truncate rounded bg-red-50 px-1 text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
+        {formatValues(orig)}
+      </span>
+    );
+  }
   return (
     <span
-      title={modified ? `Originale: ${orig ?? "(assente)"}` : undefined}
+      title={title}
+      data-modified={modified ? "1" : undefined}
       className={`block truncate ${modified ? "rounded bg-indigo-100 px-1 dark:bg-indigo-900/50" : ""}`}
     >
-      {val || (modified ? <span className="italic text-zinc-400">(vuoto)</span> : "")}
+      {val}
     </span>
   );
 }
 
-function widthFor(key: string): number {
-  const k = key.toUpperCase();
-  if (k === "TITLE") return 260;
-  if (k === "ARTIST" || k === "ALBUMARTIST" || k === "ALBUM") return 190;
-  if (k === "DISCNUMBER" || k === "TRACKNUMBER") return 70;
-  if (k === "COMMENT") return 220;
-  return 140;
+function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) {
+  const pic = track.pictures.find((p) => p.type === 3) ?? track.pictures[0];
+  const changed = track.pictures_modified;
+  return (
+    <span
+      className="flex items-center gap-1"
+      title={
+        mismatch
+          ? "Le tracce di questo album hanno copertine diverse"
+          : changed
+            ? "Copertina modificata rispetto all'originale"
+            : undefined
+      }
+    >
+      {pic ? (
+        <img
+          src={api.pictureUrl(pic.hash, 64)}
+          alt=""
+          loading="lazy"
+          className={`h-6 w-6 rounded object-cover ${changed ? "ring-2 ring-indigo-400" : ""}`}
+          data-cover-hash={pic.hash}
+        />
+      ) : (
+        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-xs text-zinc-400 dark:bg-zinc-800">–</span>
+      )}
+      {track.pictures.length > 1 && <span className="text-xs text-zinc-500">+{track.pictures.length - 1}</span>}
+      {mismatch && (
+        <span className="text-amber-600" data-testid="cover-mismatch">
+          ⚠
+        </span>
+      )}
+    </span>
+  );
 }
 
-export function buildColumns(tracks: TrackRow[], mode: "album" | "all"): ColumnDef<TrackRow>[] {
-  const cols: ColumnDef<TrackRow>[] = [];
-  const meta = (m: GridColMeta) => m as unknown as ColumnDef<TrackRow>["meta"];
-  if (mode === "all") {
-    cols.push({
-      id: "_album",
-      header: "Album",
-      size: 200,
-      accessorFn: (t) => t.album_name ?? "",
-      cell: (c) => <span className="block truncate">{c.getValue<string>()}</span>,
-    });
-    cols.push({
-      id: "_path",
-      header: "Percorso",
-      size: 320,
-      accessorFn: (t) => t.rel_path,
-      cell: (c) => (
-        <span className="block truncate font-mono text-xs text-zinc-500" title={c.getValue<string>()}>
-          {c.getValue<string>()}
-        </span>
-      ),
-    });
-  } else {
-    cols.push({
-      id: "_file",
-      header: "File",
-      size: 260,
-      accessorFn: (t) => t.filename,
-      cell: (c) => (
-        <span className="block truncate font-mono text-xs text-zinc-500" title={c.getValue<string>()}>
-          {c.getValue<string>()}
-        </span>
-      ),
-    });
-  }
-  cols.push({
-    id: "_disc",
-    header: "Disco",
-    size: 70,
-    accessorFn: (t) => t.disc,
-    meta: meta({ tagKey: "DISCNUMBER", editable: true }),
-    cell: (c) => {
-      const t = c.row.original;
-      if (t.suggested_disc !== null)
-        return (
-          <span className="text-amber-700 dark:text-amber-400" title={`Proposto dalla cartella "${t.disc_folder}"`}>
-            {t.suggested_disc}*
-          </span>
-        );
-      const modified = isModified(t, "DISCNUMBER");
-      const orig = lookup(t.original_tags, "DISCNUMBER")?.join(" ; ");
-      return (
-        <span
-          title={modified ? `Originale: ${orig ?? "(assente)"}` : undefined}
-          className={modified ? "rounded bg-indigo-100 px-1 dark:bg-indigo-900/50" : "text-zinc-500"}
-        >
-          {t.disc ?? "—"}
-        </span>
-      );
-    },
-  });
-  const tagCol = (key: string, header: string): ColumnDef<TrackRow> => ({
-    id: `tag:${key.toUpperCase()}`,
-    header,
-    size: widthFor(key),
-    accessorFn: (t) => lookup(t.tags, key)?.join(" ; ") ?? "",
-    meta: meta({ tagKey: key, editable: true }),
-    cell: (c) => <TagCell track={c.row.original} tagKey={key} />,
-  });
-  cols.push(tagCol("TRACKNUMBER", "Traccia"));
-  cols.push(tagCol("TITLE", "Titolo"));
-  cols.push(tagCol("ARTIST", "Artista"));
-  for (const key of unionKeys(tracks)) cols.push(tagCol(key, key));
-  return cols;
+type Move = "down" | "right" | "left" | "none";
+
+function CellEditor({
+  initial,
+  onDone,
+}: {
+  initial: string;
+  onDone: (text: string | null, move: Move) => void;
+}) {
+  const done = useRef(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const finish = (text: string | null, move: Move) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(text, move);
+  };
+  return (
+    <input
+      ref={ref}
+      defaultValue={initial}
+      data-testid="cell-editor"
+      className="h-6 w-full rounded border border-indigo-500 bg-white px-1 text-sm outline-none dark:bg-zinc-950"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        const val = (e.target as HTMLInputElement).value;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(val, "down");
+        } else if (e.key === "Tab") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(val, e.shiftKey ? "left" : "right");
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(null, "none");
+        } else e.stopPropagation();
+      }}
+      onBlur={(e) => finish(e.target.value, "none")}
+    />
+  );
 }
 
-type Item =
-  | { kind: "group"; albumId: number; name: string; ids: number[] }
-  | { kind: "row"; row: Row<TrackRow> };
+// ---------------------------------------------------------------- grid
 
-export function TrackGrid({ tracks, mode, groupByAlbum, selection, onSelectionChange }: TrackGridProps) {
-  const columns = useMemo(() => buildColumns(tracks, mode), [tracks, mode]);
+type Item = { kind: "group"; albumId: number; name: string; ids: number[] } | { kind: "row"; row: Row<TrackRow> };
+
+interface CellPos {
+  id: number;
+  col: string;
+}
+
+export function TrackGrid({
+  tracks,
+  mode,
+  groupByAlbum,
+  selection,
+  onSelectionChange,
+  actions,
+  layout,
+  onLayoutChange,
+  onColumnAction,
+  onRowAction,
+  onOrder,
+}: TrackGridProps) {
+  const keysSig = unionKeys(tracks).join("\u0001");
+  const customSig = layout.custom.join("\u0001");
+  const defs = useMemo(
+    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], customSig ? customSig.split("\u0001") : []),
+    [mode, keysSig, customSig],
+  );
+  const metaById = useMemo(() => {
+    const m = new Map<string, ColMeta>();
+    for (const d of defs) {
+      if (d.key !== undefined)
+        m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
+      else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: "Cover" });
+      else if (d.id === "_file") m.set(d.id, { kind: "file", label: "File" });
+      else if (d.id === "_album") m.set(d.id, { kind: "album", label: "Album" });
+      else m.set(d.id, { kind: "path", label: "Percorso" });
+    }
+    return m;
+  }, [defs]);
+
+  const columns = useMemo<ColumnDef<TrackRow>[]>(
+    () =>
+      defs.map((d) => {
+        const meta = metaById.get(d.id) as ColMeta;
+        const accessor = (t: TrackRow): string => {
+          switch (meta.kind) {
+            case "tag": {
+              const v = formatValues(lookup(t.tags, meta.tagKey as string));
+              if (v === "" && (meta.tagKey as string).toUpperCase() === "DISCNUMBER" && t.suggested_disc !== null)
+                return String(t.suggested_disc);
+              return v;
+            }
+            case "file":
+              return t.filename;
+            case "album":
+              return t.album_name ?? "";
+            case "path":
+              return t.rel_path;
+            default:
+              return t.pictures[0]?.hash ?? "";
+          }
+        };
+        return {
+          id: d.id,
+          header: meta.label,
+          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
+          accessorFn: accessor,
+          sortingFn: (a, b, id) => naturalCompare(String(a.getValue(id)), String(b.getValue(id))),
+          sortUndefined: "last",
+          meta,
+        } satisfies ColumnDef<TrackRow>;
+      }),
+    [defs, metaById],
+  );
+
+  const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
+  const hiddenSet = useMemo(() => new Set(layout.hidden), [layout.hidden]);
+  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !hiddenSet.has(d.id)])), [defs, hiddenSet]);
+  const [sorting, setSorting] = useState<SortingState>([]);
+
   const table = useReactTable({
     data: tracks,
     columns,
+    state: { sorting, columnOrder, columnVisibility },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     getRowId: (t) => String(t.id),
+    enableSortingRemoval: true,
+    sortDescFirst: false,
   });
   const rows = table.getRowModel().rows;
+  const leafCols = table.getVisibleLeafColumns();
+  const colIds = useMemo(() => leafCols.map((c) => c.id), [leafCols]);
+
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<CellPos | null>(null);
+  const [editing, setEditing] = useState<{ pos: CellPos; seed: string } | null>(null);
+  const [multi, setMulti] = useState<{ pos: CellPos; anchor: Anchor; values: string[] } | null>(null);
+  const [colMenu, setColMenu] = useState<{ colId: string; anchor: Anchor } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ anchor: Anchor; id: number } | null>(null);
+  const [dragCol, setDragCol] = useState<string | null>(null);
 
   const grouped = mode === "all" && !!groupByAlbum;
   const items = useMemo<Item[]>(() => {
     if (!grouped) return rows.map((row) => ({ kind: "row", row }));
+    // sort within each album: bucket the (possibly sorted) rows, albums in data order
+    const order: number[] = [];
+    const buckets = new Map<number, Row<TrackRow>[]>();
+    for (const t of tracks) if (!buckets.has(t.album_id)) (buckets.set(t.album_id, []), order.push(t.album_id));
+    for (const row of rows) buckets.get(row.original.album_id)?.push(row);
     const out: Item[] = [];
-    let current: Extract<Item, { kind: "group" }> | null = null;
-    for (const row of rows) {
-      const t = row.original;
-      if (!current || current.albumId !== t.album_id) {
-        current = { kind: "group", albumId: t.album_id, name: t.album_name ?? t.album_folder ?? "", ids: [] };
-        out.push(current);
-      }
-      current.ids.push(t.id);
-      if (!collapsed.has(t.album_id)) out.push({ kind: "row", row });
+    for (const aid of order) {
+      const list = buckets.get(aid) ?? [];
+      const first = list[0]?.original;
+      out.push({ kind: "group", albumId: aid, name: first?.album_name ?? first?.album_folder ?? "", ids: list.map((r) => r.original.id) });
+      if (!collapsed.has(aid)) for (const row of list) out.push({ kind: "row", row });
     }
     return out;
-  }, [rows, grouped, collapsed]);
+  }, [rows, tracks, grouped, collapsed]);
 
-  const visibleIds = useMemo(
-    () => items.flatMap((i) => (i.kind === "row" ? [i.row.original.id] : [])),
-    [items],
-  );
+  const visibleIds = useMemo(() => items.flatMap((i) => (i.kind === "row" ? [i.row.original.id] : [])), [items]);
+  const rowById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const onOrderRef = useRef(onOrder);
+  onOrderRef.current = onOrder;
+  const idsSig = visibleIds.join(",");
+  useEffect(() => {
+    onOrderRef.current?.(visibleIds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsSig]);
+
+  // albums whose tracks do not all share the same cover
+  const coverMismatch = useMemo(() => {
+    const sigs = new Map<number, Set<string>>();
+    for (const t of tracks) {
+      const p = t.pictures.find((x) => x.type === 3) ?? t.pictures[0];
+      const s = sigs.get(t.album_id) ?? new Set<string>();
+      s.add(p?.hash ?? "");
+      sigs.set(t.album_id, s);
+    }
+    return new Set([...sigs].filter(([, s]) => s.size > 1).map(([a]) => a));
+  }, [tracks]);
 
   const virt = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (i) => (items[i]?.kind === "group" ? GROUP_H : ROW_H),
     overscan: 14,
+    scrollPaddingStart: HEADER_H,
   });
 
-  const totalWidth = 36 + table.getVisibleLeafColumns().reduce((n, c) => n + c.getSize(), 0);
+  const totalWidth = CHECK_W + leafCols.reduce((n, c) => n + c.getSize(), 0);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selection.has(id));
+  const selectedOrdered = useMemo(() => visibleIds.filter((id) => selection.has(id)), [visibleIds, selection]);
 
-  const toggleAll = () => onSelectionChange(allSelected ? new Set() : new Set(visibleIds));
+  // ---------------------------------------------------------------- selection
 
-  const clickRow = (e: MouseEvent, id: number) => {
+  const selectRange = (from: number, to: number, base?: ReadonlySet<number>) => {
+    const a = visibleIds.indexOf(from);
+    const b = visibleIds.indexOf(to);
+    if (a < 0 || b < 0) return false;
+    const range = visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1);
+    onSelectionChange(new Set([...(base ?? []), ...range]));
+    return true;
+  };
+
+  const cellClick = (e: MouseEvent, id: number, col: string) => {
+    setActive({ id, col });
     const additive = e.metaKey || e.ctrlKey;
     if (e.shiftKey && anchor.current !== null) {
-      const a = visibleIds.indexOf(anchor.current);
-      const b = visibleIds.indexOf(id);
-      if (a >= 0 && b >= 0) {
-        const range = visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1);
-        onSelectionChange(new Set(additive ? [...selection, ...range] : range));
-        return;
-      }
+      if (selectRange(anchor.current, id, additive ? selection : undefined)) return;
     }
     anchor.current = id;
     if (additive) {
@@ -222,9 +427,7 @@ export function TrackGrid({ tracks, mode, groupByAlbum, selection, onSelectionCh
       if (next.has(id)) next.delete(id);
       else next.add(id);
       onSelectionChange(next);
-    } else {
-      onSelectionChange(new Set([id]));
-    }
+    } else onSelectionChange(new Set([id]));
   };
 
   const toggleOne = (id: number) => {
@@ -245,24 +448,340 @@ export function TrackGrid({ tracks, mode, groupByAlbum, selection, onSelectionCh
     onSelectionChange(next);
   };
 
+  const toggleAll = () => onSelectionChange(allSelected ? new Set() : new Set(visibleIds));
+
+  // ---------------------------------------------------------------- navigation
+
+  const focusGrid = () => scrollRef.current?.focus({ preventScroll: true });
+
+  const reveal = useCallback(
+    (pos: CellPos) => {
+      const idx = items.findIndex((i) => i.kind === "row" && i.row.original.id === pos.id);
+      if (idx >= 0) virt.scrollToIndex(idx);
+      const sc = scrollRef.current;
+      const head = sc?.querySelector<HTMLElement>(`[data-col-head="${CSS.escape(pos.col)}"]`);
+      if (sc && head) {
+        const left = head.offsetLeft;
+        const right = left + head.offsetWidth;
+        if (left < sc.scrollLeft) sc.scrollLeft = left - CHECK_W;
+        else if (right > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = right - sc.clientWidth + 8;
+      }
+    },
+    [items, virt],
+  );
+
+  const moveActive = (dr: number, dc: number, extend: boolean) => {
+    if (visibleIds.length === 0 || colIds.length === 0) return;
+    const cur = active ?? { id: visibleIds[0] as number, col: colIds[0] as string };
+    const ri = Math.max(0, visibleIds.indexOf(cur.id));
+    const ci = Math.max(0, colIds.indexOf(cur.col));
+    const nr = Math.min(visibleIds.length - 1, Math.max(0, ri + dr));
+    const nc = Math.min(colIds.length - 1, Math.max(0, ci + dc));
+    const pos = { id: visibleIds[nr] as number, col: colIds[nc] as string };
+    setActive(pos);
+    if (dr !== 0 || !active) {
+      if (extend) {
+        const from = anchor.current ?? cur.id;
+        anchor.current = from;
+        selectRange(from, pos.id);
+      } else {
+        anchor.current = pos.id;
+        onSelectionChange(new Set([pos.id]));
+      }
+    }
+    reveal(pos);
+  };
+
+  // ---------------------------------------------------------------- editing
+
+  const isEditable = (col: string) => metaById.get(col)?.kind === "tag";
+
+  const startEdit = (pos: CellPos, seed?: string, anchorEl?: Element | null) => {
+    const meta = metaById.get(pos.col);
+    const t = rowById.get(pos.id);
+    if (!meta || meta.kind !== "tag" || !t) return;
+    const values = lookup(t.tags, meta.tagKey as string);
+    if (seed === undefined && needsListEditor(values)) {
+      const el = anchorEl ?? scrollRef.current?.querySelector(`[data-cell="${pos.id}:${CSS.escape(pos.col)}"]`);
+      setMulti({ pos, anchor: el ? anchorOf(el) : { x: 200, y: 200 }, values: values ?? [] });
+      return;
+    }
+    setActive(pos);
+    setEditing({ pos, seed: seed ?? formatValues(values) });
+  };
+
+  const commitValues = async (pos: CellPos, values: string[]) => {
+    const meta = metaById.get(pos.col);
+    const t = rowById.get(pos.id);
+    if (!meta || meta.kind !== "tag" || !t) return;
+    const key = meta.tagKey as string;
+    const cur = lookup(t.tags, key) ?? [];
+    if (cur.join("\u0000") === values.join("\u0000")) return;
+    await actions.edit(
+      [{ track_id: pos.id, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
+      values.length ? `Modifica ${key}` : `Rimuovi ${key}`,
+    );
+  };
+
+  const finishEdit = (pos: CellPos, text: string | null, move: Move) => {
+    setEditing(null);
+    focusGrid();
+    if (text !== null) {
+      const t = rowById.get(pos.id);
+      const meta = metaById.get(pos.col);
+      const before = t && meta?.tagKey ? formatValues(lookup(t.tags, meta.tagKey)) : "";
+      if (text !== before) void commitValues(pos, parseValues(text));
+    }
+    if (move === "down") moveActive(1, 0, false);
+    else if (move === "right") moveActive(0, 1, false);
+    else if (move === "left") moveActive(0, -1, false);
+  };
+
+  // ---------------------------------------------------------------- keyboard / clipboard
+
+  const targetIds = (): number[] =>
+    selectedOrdered.length > 0 ? selectedOrdered : active ? [active.id] : [];
+
+  const clearActiveColumn = () => {
+    const col = active?.col;
+    const meta = col ? metaById.get(col) : undefined;
+    if (!meta || meta.kind !== "tag") return;
+    const key = meta.tagKey as string;
+    const ids = targetIds().filter((id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined);
+    if (ids.length === 0) return;
+    void actions.edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (editing || multi || isTextEntry(e.target)) return;
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta) {
+      if (e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        onSelectionChange(new Set(visibleIds));
+      }
+      return;
+    }
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        moveActive(1, 0, e.shiftKey);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        moveActive(-1, 0, e.shiftKey);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        moveActive(0, 1, false);
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        moveActive(0, -1, false);
+        break;
+      case "Tab":
+        e.preventDefault();
+        moveActive(0, e.shiftKey ? -1 : 1, false);
+        break;
+      case "Enter":
+      case "F2":
+        e.preventDefault();
+        if (active) startEdit(active);
+        break;
+      case "Delete":
+      case "Backspace":
+        e.preventDefault();
+        clearActiveColumn();
+        break;
+      case "Escape":
+        if (selection.size > 0) onSelectionChange(new Set());
+        break;
+      default:
+        if (e.key.length === 1 && !e.altKey && active && isEditable(active.col)) {
+          e.preventDefault();
+          startEdit(active, e.key);
+        }
+    }
+  };
+
+  const cellText = (t: TrackRow, col: string): string => {
+    const meta = metaById.get(col);
+    if (!meta) return "";
+    if (meta.kind === "tag") return formatValues(lookup(t.tags, meta.tagKey as string));
+    if (meta.kind === "file") return t.filename;
+    if (meta.kind === "album") return t.album_name ?? "";
+    if (meta.kind === "path") return t.rel_path;
+    return "";
+  };
+
+  const onCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+    if (editing || multi || isTextEntry(e.target)) return;
+    const col = active?.col ?? colIds[0];
+    const ids = targetIds();
+    if (!col || ids.length === 0) return;
+    e.preventDefault();
+    const text = toTsv(ids.map((id) => [cellText(rowById.get(id) as TrackRow, col)]));
+    e.clipboardData.setData("text/plain", text);
+    toast(`Copiati ${ids.length} valori (${metaById.get(col)?.label ?? col})`);
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
+    if (editing || multi || isTextEntry(e.target)) return;
+    const text = e.clipboardData.getData("text/plain");
+    if (!text) return;
+    e.preventDefault();
+    const data = parseTsv(text);
+    if (data.length === 0) return;
+    const col0 = Math.max(0, colIds.indexOf(active?.col ?? (colIds.find(isEditable) as string)));
+    const multiSel = selectedOrdered.length > 1;
+    const startId = selectedOrdered[0] ?? active?.id ?? visibleIds[0];
+    if (startId === undefined) return;
+    const targets = multiSel ? selectedOrdered : visibleIds.slice(Math.max(0, visibleIds.indexOf(startId)));
+    const fill = multiSel && data.length === 1;
+    const n = fill ? targets.length : Math.min(data.length, targets.length);
+    const edits: { track_id: number; ops: { op: "set" | "remove"; key: string; values?: string[] }[] }[] = [];
+    let cells = 0;
+    for (let r = 0; r < n; r++) {
+      const row = data[fill ? 0 : r] as string[];
+      const ops: { op: "set" | "remove"; key: string; values?: string[] }[] = [];
+      for (let c = 0; c < row.length; c++) {
+        const meta = metaById.get(colIds[col0 + c] ?? "");
+        if (!meta || meta.kind !== "tag") continue;
+        const values = parseValues(row[c] as string);
+        ops.push(values.length ? { op: "set", key: meta.tagKey as string, values } : { op: "remove", key: meta.tagKey as string });
+        cells++;
+      }
+      if (ops.length) edits.push({ track_id: targets[r] as number, ops });
+    }
+    if (edits.length === 0) {
+      toast("Niente da incollare in questa colonna", "error");
+      return;
+    }
+    if (multiSel && !fill && data.length !== targets.length)
+      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`);
+    void actions.edit(edits, `Incolla (${cells} valori)`);
+  };
+
+  // ---------------------------------------------------------------- columns UI
+
+  const sortState = (id: string) => sorting.find((s) => s.id === id);
+  const toggleSort = (id: string) => {
+    const s = sortState(id);
+    setSorting(!s ? [{ id, desc: false }] : !s.desc ? [{ id, desc: true }] : []);
+  };
+  const setHidden = (id: string) => onLayoutChange({ ...layout, order: columnOrder, hidden: [...new Set([...layout.hidden, id])] });
+  const moveColumn = (id: string, dir: -1 | 1) => {
+    const visible = colIds;
+    const i = visible.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= visible.length) return;
+    const order = [...columnOrder];
+    const a = order.indexOf(id);
+    const b = order.indexOf(visible[j] as string);
+    order.splice(a, 1);
+    order.splice(b, 0, id);
+    onLayoutChange({ ...layout, order });
+  };
+  const dropColumn = (target: string) => {
+    if (!dragCol || dragCol === target) return;
+    const order = columnOrder.filter((c) => c !== dragCol);
+    const at = order.indexOf(target);
+    const from = columnOrder.indexOf(dragCol);
+    const to = columnOrder.indexOf(target);
+    order.splice(from < to ? at + 1 : at, 0, dragCol);
+    onLayoutChange({ ...layout, order });
+    setDragCol(null);
+  };
+
+  const clearColumn = (key: string, scope: "all" | "selected") => {
+    const ids = (scope === "all" ? visibleIds : selectedOrdered).filter(
+      (id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined,
+    );
+    if (ids.length === 0) {
+      toast(`Nessuna traccia ha il tag ${key}`);
+      return;
+    }
+    void actions.edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Cancella tag ${key}`);
+  };
+
+  const menuMeta = colMenu ? metaById.get(colMenu.colId) : undefined;
+  const menuKey = menuMeta?.tagKey;
+
+  const ctxIds = ctxMenu ? (selection.has(ctxMenu.id) ? selectedOrdered : [ctxMenu.id]) : [];
+  const copyRows = async () => {
+    const cols = colIds.filter((c) => metaById.get(c)?.kind !== "cover");
+    const text = toTsv(ctxIds.map((id) => cols.map((c) => cellText(rowById.get(id) as TrackRow, c))));
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`Copiate ${ctxIds.length} righe`);
+    } catch {
+      toast("Copia negli appunti non disponibile", "error");
+    }
+  };
+
+  // ---------------------------------------------------------------- render
+
   return (
-    <div ref={scrollRef} className="card max-h-[68vh] min-h-[200px] overflow-auto" data-testid="track-grid">
+    <div
+      ref={scrollRef}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onCopy={onCopy}
+      onPaste={onPaste}
+      className="card max-h-[70vh] min-h-[200px] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+      data-testid="track-grid"
+    >
       <div style={{ width: totalWidth, minWidth: "100%" }}>
-        <div className="sticky top-0 z-10 flex border-b border-zinc-200 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
-          <div className="flex w-9 shrink-0 items-center justify-center py-2">
+        <div
+          className="sticky top-0 z-10 flex border-b border-zinc-200 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
+          style={{ height: HEADER_H }}
+        >
+          <div className="flex shrink-0 items-center justify-center" style={{ width: CHECK_W }}>
             <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Seleziona tutte" />
           </div>
-          {table.getHeaderGroups()[0]?.headers.map((h) => (
-            <div key={h.id} style={{ width: h.getSize() }} className="shrink-0 truncate px-3 py-2 font-medium">
-              {flexRender(h.column.columnDef.header, h.getContext())}
-            </div>
-          ))}
+          {leafCols.map((c) => {
+            const meta = c.columnDef.meta as ColMeta;
+            const s = sortState(c.id);
+            return (
+              <div
+                key={c.id}
+                data-col-head={c.id}
+                draggable
+                onDragStart={() => setDragCol(c.id)}
+                onDragOver={(e) => dragCol && e.preventDefault()}
+                onDrop={() => dropColumn(c.id)}
+                onDragEnd={() => setDragCol(null)}
+                style={{ width: c.getSize() }}
+                className={`flex shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""}`}
+              >
+                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title="Ordina">
+                  {meta.label}
+                  {s && <span className="ml-1">{s.desc ? "▼" : "▲"}</span>}
+                </button>
+                <button
+                  className="rounded px-1 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  aria-label={`Menu colonna ${meta.label}`}
+                  data-testid={`colmenu-${c.id}`}
+                  onClick={(e) => setColMenu({ colId: c.id, anchor: anchorOf(e.currentTarget) })}
+                >
+                  ▾
+                </button>
+              </div>
+            );
+          })}
         </div>
         <div style={{ height: virt.getTotalSize(), position: "relative" }}>
           {virt.getVirtualItems().map((v) => {
             const item = items[v.index];
             if (!item) return null;
-            const style = { position: "absolute" as const, top: 0, left: 0, width: "100%", height: v.size, transform: `translateY(${v.start}px)` };
+            const style = {
+              position: "absolute" as const,
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: v.size,
+              transform: `translateY(${v.start}px)`,
+            };
             if (item.kind === "group") {
               const isCollapsed = collapsed.has(item.albumId);
               const nSel = item.ids.filter((i) => selection.has(i)).length;
@@ -270,6 +789,7 @@ export function TrackGrid({ tracks, mode, groupByAlbum, selection, onSelectionCh
                 <div
                   key={`g${item.albumId}`}
                   style={style}
+                  data-group-id={item.albumId}
                   className="flex items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-2 text-sm font-medium dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   <input
@@ -297,37 +817,196 @@ export function TrackGrid({ tracks, mode, groupByAlbum, selection, onSelectionCh
               );
             }
             const row = item.row;
-            const sel = selection.has(row.original.id);
+            const t = row.original;
+            const sel = selection.has(t.id);
             return (
               <div
                 key={row.id}
                 style={style}
-                onClick={(e) => clickRow(e, row.original.id)}
-                className={`flex cursor-default select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
+                data-row-id={t.id}
+                data-selected={sel ? "1" : undefined}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (!selection.has(t.id)) {
+                    anchor.current = t.id;
+                    onSelectionChange(new Set([t.id]));
+                  }
+                  setCtxMenu({ anchor: { x: e.clientX, y: e.clientY }, id: t.id });
+                }}
+                className={`flex select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
                   sel ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
                 }`}
               >
                 <div
-                  className="flex w-9 shrink-0 items-center justify-center"
+                  className="flex shrink-0 items-center justify-center"
+                  style={{ width: CHECK_W }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (e.shiftKey) clickRow(e, row.original.id);
-                    else toggleOne(row.original.id);
+                    if (e.shiftKey && anchor.current !== null) selectRange(anchor.current, t.id, selection);
+                    else toggleOne(t.id);
                   }}
                 >
                   <input type="checkbox" checked={sel} onChange={() => undefined} aria-label="Seleziona traccia" />
                 </div>
-                {row.getVisibleCells().map((cell) => (
-                  <div key={cell.id} style={{ width: cell.column.getSize() }} className="shrink-0 overflow-hidden px-3">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </div>
-                ))}
+                {row.getVisibleCells().map((cell) => {
+                  const meta = cell.column.columnDef.meta as ColMeta;
+                  const colId = cell.column.id;
+                  const isActive = active?.id === t.id && active.col === colId;
+                  const isEditing = editing?.pos.id === t.id && editing.pos.col === colId;
+                  let content: React.ReactNode;
+                  if (isEditing && editing) {
+                    content = (
+                      <CellEditor
+                        initial={editing.seed}
+                        onDone={(text, move) => finishEdit(editing.pos, text, move)}
+                      />
+                    );
+                  } else if (meta.kind === "tag") content = <TagCell track={t} tagKey={meta.tagKey as string} />;
+                  else if (meta.kind === "cover") content = <CoverCell track={t} mismatch={coverMismatch.has(t.album_id)} />;
+                  else {
+                    const val = cellText(t, colId);
+                    content = (
+                      <span
+                        className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500"}`}
+                        title={val}
+                      >
+                        {val}
+                      </span>
+                    );
+                  }
+                  return (
+                    <div
+                      key={cell.id}
+                      data-cell={`${t.id}:${colId}`}
+                      data-active={isActive ? "1" : undefined}
+                      style={{ width: cell.column.getSize() }}
+                      className={`h-full shrink-0 overflow-hidden px-2 leading-8 ${
+                        isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
+                      }`}
+                      onClick={(e) => cellClick(e, t.id, colId)}
+                      onDoubleClick={(e) => {
+                        if (meta.kind === "tag") startEdit({ id: t.id, col: colId }, undefined, e.currentTarget);
+                      }}
+                    >
+                      {content}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
         </div>
       </div>
       {tracks.length === 0 && <p className="p-6 text-center text-sm text-zinc-500">Nessuna traccia.</p>}
+
+      {multi && (
+        <MultiValueEditor
+          anchor={multi.anchor}
+          initial={multi.values}
+          title={`Valori di ${metaById.get(multi.pos.col)?.label ?? ""}`}
+          onCancel={() => {
+            setMulti(null);
+            focusGrid();
+          }}
+          onSave={(values) => {
+            const pos = multi.pos;
+            setMulti(null);
+            focusGrid();
+            void commitValues(pos, values);
+          }}
+        />
+      )}
+
+      {colMenu && menuMeta && (
+        <Popover anchor={colMenu.anchor} onClose={() => setColMenu(null)} className="min-w-56 py-1" label="Menu colonna">
+          {(() => {
+            const close = () => setColMenu(null);
+            const id = colMenu.colId;
+            const common = (
+              <>
+                <MenuSep />
+                <MenuItem onClick={() => (moveColumn(id, -1), close())}>Sposta a sinistra</MenuItem>
+                <MenuItem onClick={() => (moveColumn(id, 1), close())}>Sposta a destra</MenuItem>
+                <MenuItem onClick={() => (setHidden(id), close())}>Nascondi colonna</MenuItem>
+              </>
+            );
+            const sort = (
+              <>
+                <MenuItem onClick={() => (setSorting([{ id, desc: false }]), close())}>Ordina A → Z</MenuItem>
+                <MenuItem onClick={() => (setSorting([{ id, desc: true }]), close())}>Ordina Z → A</MenuItem>
+                {sortState(id) && <MenuItem onClick={() => (setSorting([]), close())}>Rimuovi ordinamento</MenuItem>}
+              </>
+            );
+            if (menuKey === undefined) {
+              return (
+                <>
+                  {sort}
+                  {common}
+                </>
+              );
+            }
+            return (
+              <>
+                {sort}
+                <MenuSep />
+                <MenuHeading>Cancella tag {menuKey}</MenuHeading>
+                <MenuItem onClick={() => (clearColumn(menuKey, "all"), close())}>Tutte le righe ({visibleIds.length})</MenuItem>
+                <MenuItem disabled={selectedOrdered.length === 0} onClick={() => (clearColumn(menuKey, "selected"), close())}>
+                  Solo selezionate ({selectedOrdered.length})
+                </MenuItem>
+                <MenuSep />
+                <MenuItem onClick={() => (close(), onColumnAction("rename_tag", menuKey))}>Rinomina tag…</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("set_value", menuKey))}>Imposta valore…</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("case", menuKey))}>Maiuscole/minuscole…</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("find_replace", menuKey))}>Cerca e sostituisci…</MenuItem>
+                {common}
+              </>
+            );
+          })()}
+        </Popover>
+      )}
+
+      {ctxMenu && (
+        <Popover anchor={ctxMenu.anchor} onClose={() => setCtxMenu(null)} className="min-w-56 py-1" label="Menu riga">
+          <MenuItem
+            onClick={() => {
+              setCtxMenu(null);
+              void actions.restore(ctxIds);
+            }}
+          >
+            Ripristina originale ({ctxIds.length})
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              setCtxMenu(null);
+              onRowAction("move");
+            }}
+          >
+            Sposta in un altro album…
+          </MenuItem>
+          {active && isEditable(active.col) && (
+            <MenuItem
+              onClick={() => {
+                setCtxMenu(null);
+                const t = rowById.get(ctxMenu.id);
+                const meta = metaById.get(active.col);
+                if (t && meta?.tagKey) {
+                  const el = scrollRef.current?.querySelector(`[data-cell="${ctxMenu.id}:${CSS.escape(active.col)}"]`);
+                  setMulti({
+                    pos: { id: ctxMenu.id, col: active.col },
+                    anchor: el ? anchorOf(el) : ctxMenu.anchor,
+                    values: lookup(t.tags, meta.tagKey) ?? [],
+                  });
+                }
+              }}
+            >
+              Modifica valori multipli…
+            </MenuItem>
+          )}
+          <MenuSep />
+          <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>Copia righe (TSV)</MenuItem>
+        </Popover>
+      )}
     </div>
   );
 }

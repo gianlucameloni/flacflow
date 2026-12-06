@@ -237,3 +237,61 @@ export interface TemplatePreview {
   items: { track_id: number; rel_path: string; path: string; segments: string[]; empty_vars: string[] }[];
   warnings: string[];
 }
+
+// ---- grid edits (Phase 3)
+
+export interface TagOp {
+  op: "set" | "remove" | "rename";
+  key: string;
+  values?: string[];
+  new_key?: string;
+}
+
+export interface EditItem {
+  track_id: number;
+  ops: TagOp[];
+}
+
+export type BulkAction =
+  | "set_value"
+  | "find_replace"
+  | "case"
+  | "rename_tag"
+  | "renumber"
+  | "from_filename"
+  | "totals";
+
+export interface BulkPreview {
+  changed_tracks: number;
+  changed_values: number;
+  matches: number;
+  items: { track_id: number; name: string; changes: { key: string; old: string[]; new: string[] }[] }[];
+  warnings: string[];
+}
+
+export interface HistoryResult {
+  changeset: { seq: number; label: string } | null;
+  workspace: WorkspaceInfo;
+  album_id?: number;
+  changed_tracks?: number;
+}
+
+export interface UploadedPicture {
+  hash: string;
+  mime: string;
+  width: number;
+  height: number;
+  size: number;
+}
+
+export interface FolderImage {
+  path: string;
+  name: string;
+  folder: string;
+  size: number;
+  width: number;
+  height: number;
+  preferred: boolean;
+}
+
+export type PictureAction = "set_front" | "add" | "remove" | "remove_all";

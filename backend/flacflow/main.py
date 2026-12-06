@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .api.edit_routes import router as edit_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .core.events import EventBus
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(router)
     app.include_router(pipeline_router)
+    app.include_router(edit_router)
 
     static = _static_dir(settings)
     if static is not None:

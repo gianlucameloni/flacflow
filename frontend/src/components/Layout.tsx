@@ -1,5 +1,7 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { useServerEvents } from "../api/events";
+import { useUndoShortcuts } from "../hooks/useHistory";
+import { Toaster } from "./Toast";
 
 const navItems = [
   { to: "/", label: "Workspace" },
@@ -9,6 +11,7 @@ const navItems = [
 
 export function Layout() {
   useServerEvents();
+  useUndoShortcuts();
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
@@ -38,6 +41,7 @@ export function Layout() {
       <main className="mx-auto max-w-[1600px] px-4 py-6">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   );
 }

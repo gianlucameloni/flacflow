@@ -115,6 +115,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
     if ws is None:
         return {"status": "empty"}
     hist = overlay.history(session, ws)
+    album_count = len(set(session.exec(select(Track.album_id).where(Track.workspace_id == ws.id)).all()))
     undo_label = next((c.label for c in hist if c.seq == ws.undo_cursor), None)
     redo_label = next((c.label for c in hist if c.seq == ws.undo_cursor + 1), None)
     return {
@@ -124,7 +125,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "name": ws.name,
         "error": ws.error,
         "warnings": ws.warnings,
-        "album_count": ws.album_count,
+        "album_count": album_count if ws.status == "loaded" else ws.album_count,
         "track_count": ws.track_count,
         "created_at": ws.created_at.isoformat(),
         "loaded_at": ws.loaded_at.isoformat() if ws.loaded_at else None,
@@ -245,6 +246,7 @@ def list_albums(
     albums = session.exec(
         select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
     ).all()
+    albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]  # empty = hidden
     extras = album_extras(session, list(albums), by_album)
     return [
         {**album_summary(a, by_album.get(a.id, [])), **extras[a.id]}  # type: ignore[arg-type,index]
@@ -312,6 +314,8 @@ def all_tracks(
     summaries = []
     for a in albums:
         tracks = by_album.get(a.id, [])  # type: ignore[arg-type]
+        if not tracks:
+            continue  # albums emptied by a merge/move are hidden
         summ = album_summary(a, tracks)
         summaries.append(
             {
@@ -335,8 +339,11 @@ def all_tracks(
     return {"albums": summaries, "tracks": out}
 
 
-def _serve_image(path: Path, size: int, settings: Settings, key: str | None = None) -> FileResponse:
-    headers = {"Cache-Control": "private, max-age=3600"}
+def _serve_image(
+    path: Path, size: int, settings: Settings, key: str | None = None, immutable: bool = True
+) -> FileResponse:
+    # content-addressed blobs never change; an album cover URL does (covers are editable)
+    headers = {"Cache-Control": "private, max-age=3600" if immutable else "private, no-cache"}
     if size == 0:
         return FileResponse(path, headers=headers)
     return FileResponse(
@@ -361,11 +368,14 @@ def album_cover(
     refs = [r for t in tracks for r in t.current_pictures]
     ref = next((r for r in refs if r.get("type") == T.FRONT_COVER), refs[0] if refs else None)
     if ref is not None:
-        return picture(ref["hash"], size, session, settings)
+        pic = session.get(Picture, ref["hash"])
+        path = settings.pictures_dir / f"{pic.hash}.{pic.ext}" if pic else None
+        if pic is not None and path is not None and path.is_file():
+            return _serve_image(path, size, settings, key=pic.hash, immutable=False)
     if album.cover_file:
         path = _safe(settings.source, album.cover_file)
         if path.is_file():
-            return _serve_image(path, size, settings)
+            return _serve_image(path, size, settings, immutable=False)
     raise HTTPException(404, "Nessuna copertina")
 
 

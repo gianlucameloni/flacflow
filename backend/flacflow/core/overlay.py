@@ -8,6 +8,7 @@ changeset after undo discards the redo tail. Nothing here touches the source fil
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -24,7 +25,9 @@ class OverlayError(ValueError):
 @dataclass
 class TrackChange:
     track_id: int
-    before: dict[str, Any]  # facets: "tags" and/or "pictures"
+    # facets: "tags" ({key: [values]}), "pictures" ([refs]) and/or "album"
+    # ({"album_id": int, "position": int}: grouping corrections, DESIGN 3.2)
+    before: dict[str, Any]
     after: dict[str, Any]
 
 
@@ -38,6 +41,17 @@ class TagOp:
 
 # ------------------------------------------------------------------ pure helpers
 
+_KEY_RE = re.compile(r"^[\x20-\x3c\x3e-\x7d]+$")
+
+
+def validate_key(key: str) -> str:
+    """Vorbis comment field names: printable ASCII 0x20-0x7D excluding '='. Returns the key."""
+    if not key or not _KEY_RE.match(key):
+        raise OverlayError(
+            f"invalid tag name {key!r}: only printable ASCII characters other than '=' are allowed"
+        )
+    return key
+
 
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
     out = copy.deepcopy(tags)
@@ -45,14 +59,14 @@ def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
         if not op.key.strip():
             raise OverlayError("empty tag key")
         if op.op == "set":
-            values = [v for v in (op.values or [])]
-            out = T.set_values(out, op.key.strip(), values)
+            values = [v for v in (op.values or []) if v != ""]  # empty values never persist
+            out = T.set_values(out, validate_key(op.key.strip()), values)
         elif op.op == "remove":
             out = T.remove_key(out, op.key)
         elif op.op == "rename":
             if not op.new_key or not op.new_key.strip():
                 raise OverlayError("rename needs new_key")
-            out = T.rename_key(out, op.key, op.new_key.strip())
+            out = T.rename_key(out, op.key, validate_key(op.new_key.strip()))
         else:  # pragma: no cover
             raise OverlayError(f"unknown op {op.op}")
     return out
@@ -81,7 +95,7 @@ def modified_keys(original: T.Tags, current: T.Tags) -> list[str]:
 # ------------------------------------------------------------------ history operations
 
 
-def _tracks(session: Session, ws: Workspace, track_ids: list[int]) -> list[Track]:
+def load_tracks(session: Session, ws: Workspace, track_ids: list[int]) -> list[Track]:
     ids = list(dict.fromkeys(track_ids))
     if not ids:
         return []
@@ -100,6 +114,9 @@ def _set_facets(track: Track, facets: dict[str, Any]) -> None:
         track.current_tags = copy.deepcopy(facets["tags"])
     if "pictures" in facets:
         track.current_pictures = copy.deepcopy(facets["pictures"])
+    if "album" in facets:
+        track.album_id = int(facets["album"]["album_id"])
+        track.position = int(facets["album"]["position"])
 
 
 def record_changeset(
@@ -108,7 +125,7 @@ def record_changeset(
     """Apply ``changes`` to the tracks and push them as a new changeset (discarding redo tail)."""
     if not changes:
         return None
-    tracks = {t.id: t for t in _tracks(session, ws, [c.track_id for c in changes])}
+    tracks = {t.id: t for t in load_tracks(session, ws, [c.track_id for c in changes])}
     # discard redo tail
     stale = session.exec(
         select(Changeset).where(Changeset.workspace_id == ws.id, Changeset.seq > ws.undo_cursor)
@@ -131,19 +148,26 @@ def record_changeset(
     return cs
 
 
-def edit_tags(
+def edit_tracks(
     session: Session,
     ws: Workspace,
-    track_ids: list[int],
-    ops: list[TagOp],
+    items: list[tuple[int, list[TagOp]]],
     label: str | None = None,
 ) -> Changeset | None:
-    """Apply tag ops to several tracks as ONE changeset. Returns None if nothing changed."""
-    if not ops:
+    """Apply per-track tag ops (``[(track_id, ops)]``) as ONE changeset.
+
+    Returns None if nothing changed. A track listed twice has its ops applied in order.
+    """
+    if not items:
+        raise OverlayError("no operations")
+    per_track: dict[int, list[TagOp]] = {}
+    for tid, ops in items:
+        per_track.setdefault(tid, []).extend(ops)
+    if not any(per_track.values()):
         raise OverlayError("no operations")
     changes: list[TrackChange] = []
-    for track in _tracks(session, ws, track_ids):
-        new = apply_ops(track.current_tags, ops)
+    for track in load_tracks(session, ws, list(per_track)):
+        new = apply_ops(track.current_tags, per_track[track.id])  # type: ignore[index]
         if not tags_equal(new, track.current_tags):
             changes.append(
                 TrackChange(
@@ -152,16 +176,30 @@ def edit_tags(
                     {"tags": new},
                 )
             )
-    return record_changeset(session, ws, label or _label_for(ops), changes)
+    all_ops = [op for ops in per_track.values() for op in ops]
+    return record_changeset(session, ws, label or _label_for(all_ops), changes)
+
+
+def edit_tags(
+    session: Session,
+    ws: Workspace,
+    track_ids: list[int],
+    ops: list[TagOp],
+    label: str | None = None,
+) -> Changeset | None:
+    """Apply the same tag ops to several tracks as ONE changeset."""
+    if not ops:
+        raise OverlayError("no operations")
+    return edit_tracks(session, ws, [(tid, ops) for tid in dict.fromkeys(track_ids)], label)
 
 
 def _label_for(ops: list[TagOp]) -> str:
-    parts = []
+    parts: list[str] = []
     for op in ops:
-        parts.append(
-            {"set": "Imposta", "remove": "Rimuovi", "rename": "Rinomina"}[op.op] + f" {op.key}"
-        )
-    return "; ".join(parts)
+        text = {"set": "Imposta", "remove": "Rimuovi", "rename": "Rinomina"}[op.op] + f" {op.key}"
+        if text not in parts:
+            parts.append(text)
+    return "; ".join(parts[:3]) + ("…" if len(parts) > 3 else "")
 
 
 def restore_original(
@@ -169,7 +207,7 @@ def restore_original(
 ) -> Changeset | None:
     """Restore tracks to their original tags+pictures, as an (undoable) changeset."""
     changes: list[TrackChange] = []
-    for track in _tracks(session, ws, track_ids):
+    for track in load_tracks(session, ws, track_ids):
         before: dict[str, Any] = {}
         after: dict[str, Any] = {}
         if not tags_equal(track.current_tags, track.original_tags):

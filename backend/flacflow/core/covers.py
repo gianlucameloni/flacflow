@@ -1,0 +1,226 @@
+"""Covers: image ingestion (upload / folder import) and the ``pictures`` facet edits.
+
+Blobs live in ``<config>/pictures/<sha256>.<ext>`` (content-addressed, shared with the pictures
+embedded in the source files); the ``Picture`` table holds their metadata. Source images found
+next to the audio files are only ever *read*.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import io
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from PIL import Image, UnidentifiedImageError
+from sqlmodel import Session, col, select
+
+from ..db.models import Album, Changeset, Picture, Track, Workspace
+from . import overlay
+from . import tags as T
+from .paths import UnsafePathError, resolve_inside, to_rel
+from .scan import natural_key
+
+MAX_IMAGE_BYTES = 25 * 1024 * 1024
+IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
+_FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
+_PREFERRED_STEMS = ["cover", "folder", "front", "album", "artwork", "albumart"]
+
+PictureAction = Literal["set_front", "add", "remove", "remove_all"]
+
+
+class CoverError(ValueError):
+    pass
+
+
+@dataclass
+class ImageInfo:
+    mime: str
+    ext: str
+    width: int
+    height: int
+
+
+def inspect_image(data: bytes) -> ImageInfo:
+    """Validate with Pillow; only JPEG and PNG are accepted."""
+    if not data:
+        raise CoverError("empty file")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise CoverError("image too large (max 25 MB)")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt = im.format or ""
+            if fmt not in _FORMATS:
+                raise CoverError("only JPEG and PNG images are supported")
+            im.load()  # decode fully: catches truncated files
+            width, height = im.size
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise CoverError("not a valid image") from exc
+    mime, ext = _FORMATS[fmt]
+    return ImageInfo(mime, ext, width, height)
+
+
+def ingest_image(session: Session, pictures_dir: Path, data: bytes) -> Picture:
+    """Store the blob (idempotent, by sha256) and make sure a ``Picture`` row exists."""
+    info = inspect_image(data)
+    digest = hashlib.sha256(data).hexdigest()
+    pictures_dir.mkdir(parents=True, exist_ok=True)
+    dest = pictures_dir / f"{digest}.{info.ext}"
+    if not dest.exists():
+        tmp = dest.with_name(f"{dest.name}.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(dest)
+    pic = session.get(Picture, digest)
+    if pic is None:
+        pic = Picture(
+            hash=digest,
+            mime=info.mime,
+            ext=info.ext,
+            width=info.width,
+            height=info.height,
+            size=len(data),
+        )
+        session.add(pic)
+        session.commit()
+        session.refresh(pic)
+    return pic
+
+
+# ------------------------------------------------------------------ source folder images
+
+
+def workspace_root(source: Path, ws: Workspace) -> Path:
+    return resolve_inside(source, ws.root_rel)
+
+
+def safe_source_image(source: Path, ws: Workspace, rel: str) -> Path:
+    """Resolve an image path of the source tree, which must be inside the workspace folder."""
+    try:
+        path = resolve_inside(source, rel)
+    except UnsafePathError as exc:
+        raise CoverError(str(exc)) from exc
+    root = workspace_root(source, ws)
+    if not (path == root or path.is_relative_to(root)):
+        raise CoverError("path outside the workspace")
+    if path.suffix.lower() not in IMAGE_EXTS or not path.is_file():
+        raise CoverError("not an image file")
+    if path.name.startswith("."):
+        raise CoverError("not an image file")
+    return path
+
+
+def album_folders(session: Session, album: Album) -> list[str]:
+    """The album folder plus the folders of its tracks (CD1/CD2...), relative to the source."""
+    folders = [album.folder_rel]
+    for rel in session.exec(select(Track.rel_path).where(Track.album_id == album.id)).all():
+        parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        if parent not in folders:
+            folders.append(parent)
+    return folders
+
+
+def list_folder_images(
+    session: Session, source: Path, ws: Workspace, album: Album
+) -> list[dict[str, Any]]:
+    root = workspace_root(source, ws)
+    out: list[dict[str, Any]] = []
+    for folder in album_folders(session, album):
+        try:
+            d = resolve_inside(source, folder)
+        except UnsafePathError:
+            continue
+        if not d.is_dir() or not (d == root or d.is_relative_to(root)):
+            continue
+        for e in os.scandir(d):
+            p = Path(e.path)
+            if e.name.startswith(".") or p.suffix.lower() not in IMAGE_EXTS:
+                continue
+            if not e.is_file() or not p.resolve().is_relative_to(root):
+                continue
+            width = height = 0
+            try:
+                with Image.open(p) as im:
+                    width, height = im.size
+            except Exception:  # noqa: BLE001 - unreadable images are listed without size
+                pass
+            stem = p.stem.casefold()
+            rank = _PREFERRED_STEMS.index(stem) if stem in _PREFERRED_STEMS else len(_PREFERRED_STEMS)
+            out.append(
+                {
+                    "path": to_rel(source, p),
+                    "name": p.name,
+                    "folder": folder,
+                    "size": e.stat().st_size,
+                    "width": width,
+                    "height": height,
+                    "_rank": rank,
+                }
+            )
+    out.sort(key=lambda x: (x["_rank"], natural_key(x["path"])))
+    for x in out:
+        x["preferred"] = x.pop("_rank") < len(_PREFERRED_STEMS)
+    return out
+
+
+# ------------------------------------------------------------------ pictures facet
+
+
+def _ref(pic_hash: str, pic_type: int, description: str) -> dict[str, Any]:
+    return {"hash": pic_hash, "type": pic_type, "description": description}
+
+
+def edit_pictures(
+    session: Session,
+    ws: Workspace,
+    track_ids: list[int],
+    action: PictureAction,
+    pic_hash: str | None = None,
+    pic_type: int = T.FRONT_COVER,
+    description: str = "",
+    label: str | None = None,
+) -> Changeset | None:
+    """Apply a picture action to the tracks as ONE changeset (``pictures`` facet)."""
+    if action in ("set_front", "add") and (not pic_hash or session.get(Picture, pic_hash) is None):
+        raise CoverError("unknown picture")
+    if action == "remove" and not pic_hash:
+        raise CoverError("picture hash required")
+    changes: list[overlay.TrackChange] = []
+    for track in overlay.load_tracks(session, ws, track_ids):
+        cur = copy.deepcopy(track.current_pictures)
+        if action == "set_front":
+            others = [r for r in cur if r.get("type") != T.FRONT_COVER]
+            new = [_ref(pic_hash, T.FRONT_COVER, description), *others]  # type: ignore[arg-type]
+        elif action == "add":
+            exists = any(r["hash"] == pic_hash and r.get("type") == pic_type for r in cur)
+            new = cur if exists else [*cur, _ref(pic_hash, pic_type, description)]  # type: ignore[arg-type]
+        elif action == "remove":
+            new = [r for r in cur if r["hash"] != pic_hash]
+        else:
+            new = []
+        if new != cur:
+            changes.append(
+                overlay.TrackChange(track.id, {"pictures": cur}, {"pictures": new})  # type: ignore[arg-type]
+            )
+    names = {
+        "set_front": "Imposta copertina",
+        "add": "Aggiungi immagine",
+        "remove": "Rimuovi immagine",
+        "remove_all": "Rimuovi tutte le immagini",
+    }
+    return overlay.record_changeset(session, ws, label or names[action], changes, kind="pictures")
+
+
+def expand_to_albums(session: Session, ws: Workspace, track_ids: list[int]) -> list[int]:
+    """All track ids of the albums the given tracks belong to (album order, then position)."""
+    album_ids = {t.album_id for t in overlay.load_tracks(session, ws, track_ids)}
+    if not album_ids:
+        return []
+    rows = session.exec(
+        select(Track.id)
+        .where(Track.workspace_id == ws.id, col(Track.album_id).in_(album_ids))
+        .order_by(col(Track.album_id), col(Track.position))
+    ).all()
+    return [i for i in rows if i is not None]

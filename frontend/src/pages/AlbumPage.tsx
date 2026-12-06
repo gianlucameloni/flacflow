@@ -7,8 +7,7 @@ import { CheckBadge } from "../components/CheckBadge";
 import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
-import { TrackGrid } from "../components/TrackGrid";
-import { UndoRedo } from "../components/UndoRedo";
+import { TrackWorkbench } from "../components/TrackWorkbench";
 import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
 
 export function AlbumPage({ albumId }: { albumId: number }) {
@@ -70,12 +69,9 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             <button className="btn btn-primary" onClick={() => setRequest({ album_ids: [album.id] })}>
               ▶ Esegui pipeline
             </button>
-            {selection.size > 0 && (
-              <button className="btn" onClick={() => setRequest({ track_ids: [...selection] })}>
-                Esegui su {selection.size} selezionate
-              </button>
-            )}
-            <UndoRedo />
+            <button className="btn" disabled={selection.size === 0} onClick={() => setRequest({ track_ids: [...selection] })}>
+              Esegui sulle selezionate{selection.size > 0 ? ` (${selection.size})` : ""}
+            </button>
           </div>
         </div>
       </div>
@@ -97,9 +93,25 @@ export function AlbumPage({ albumId }: { albumId: number }) {
         </div>
       )}
 
-      <TrackGrid tracks={tracks ?? []} mode="album" selection={selection} onSelectionChange={setSelection} />
+      {album.track_count === 0 ? (
+        <div className="card p-6 text-center text-sm text-zinc-500">
+          Questo album è vuoto (le tracce sono state unite o spostate). Annulla (⌘Z) per ripristinarlo.{" "}
+          <Link to="/" className="text-indigo-700 hover:underline dark:text-indigo-300">
+            Torna agli album
+          </Link>
+        </div>
+      ) : (
+        <TrackWorkbench
+          tracks={tracks ?? []}
+          allTracks={tracks ?? []}
+          mode="album"
+          selection={selection}
+          onSelectionChange={setSelection}
+        />
+      )}
       <p className="text-xs text-zinc-500">
-        Griglia in sola lettura (la modifica in cella arriva nella fase 3). Celle evidenziate = diverse dall'originale.
+        Doppio clic / Invio / F2 = modifica · ⌘C / ⌘V copia e incolla colonne · celle evidenziate = diverse dall'originale (tooltip =
+        originale) · ⌘Z / ⇧⌘Z annulla e ripristina. Valori multipli separati da «; ».
       </p>
       <PipelineDialog request={request} title={`Pipeline — ${albumTitle(album)}`} onClose={() => setRequest(null)} />
     </div>

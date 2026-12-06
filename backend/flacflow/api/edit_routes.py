@@ -1,0 +1,242 @@
+"""Phase 3 routes: grid edits (per-track ops, bulk actions), covers, album grouping."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from ..core import albums as album_ops
+from ..core import bulk, covers, overlay
+from ..core.events import EventBus
+from ..core.pictures import clamp_size, thumbnail
+from ..core.workspace import WorkspaceManager
+from ..db.models import Workspace
+from ..settings import Settings
+from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
+from .routes import _get_album, _history_result
+from .schemas import TagOpModel
+
+router = APIRouter(prefix="/api")
+
+
+def _bad_request(exc: Exception) -> HTTPException:
+    return HTTPException(400, str(exc))
+
+
+# ------------------------------------------------------------------ per-track ops
+
+
+class TrackOps(BaseModel):
+    track_id: int
+    ops: list[TagOpModel] = Field(min_length=1)
+
+
+class EditTracksRequest(BaseModel):
+    items: list[TrackOps] = Field(min_length=1)
+    label: str | None = None
+
+
+@router.post("/tracks/edit")
+def edit_tracks(
+    body: EditTracksRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Per-track tag ops (``[{track_id, ops}]``) recorded as ONE changeset."""
+    items = [
+        (it.track_id, [overlay.TagOp(o.op, o.key, o.values, o.new_key) for o in it.ops])
+        for it in body.items
+    ]
+    try:
+        cs = overlay.edit_tracks(session, ws, items, body.label)
+    except overlay.OverlayError as exc:
+        raise _bad_request(exc) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+# ------------------------------------------------------------------ bulk actions
+
+
+class BulkRequest(BaseModel):
+    action: bulk.Action
+    track_ids: list[int] = Field(min_length=1, description="in grid order")
+    params: dict[str, Any] = Field(default_factory=dict)
+    preview: bool = False
+
+
+@router.post("/tracks/bulk")
+def bulk_action(
+    body: BulkRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Set value / find-replace / case / rename tag / renumber / tags from filename / totals.
+
+    ``preview: true`` only computes the diff; otherwise it is applied as ONE changeset.
+    """
+    try:
+        plan = bulk.make_plan(session, ws, body.action, body.track_ids, body.params)
+        if body.preview:
+            return {"preview": plan.preview()}
+        cs = bulk.apply_plan(session, ws, plan)
+    except (bulk.BulkError, overlay.OverlayError) as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "changed_tracks": len(plan.after)}
+
+
+# ------------------------------------------------------------------ covers
+
+
+@router.post("/pictures/upload", status_code=201)
+def upload_picture(
+    file: UploadFile,
+    ws: Workspace = Depends(require_workspace),  # noqa: ARG001 - a workspace must be open
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    """Validate (Pillow; JPEG/PNG only) and store an image. Applying it is a separate call."""
+    data = file.file.read(covers.MAX_IMAGE_BYTES + 1)
+    try:
+        pic = covers.ingest_image(session, settings.pictures_dir, data)
+    except covers.CoverError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _picture_view(pic)
+
+
+def _picture_view(pic: Any) -> dict[str, Any]:
+    return {
+        "hash": pic.hash,
+        "mime": pic.mime,
+        "width": pic.width,
+        "height": pic.height,
+        "size": pic.size,
+    }
+
+
+class ImportRequest(BaseModel):
+    path: str
+
+
+@router.post("/pictures/import", status_code=201)
+def import_picture(
+    body: ImportRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    """Import an image found in the album's source folder (read-only access to the source)."""
+    try:
+        path = covers.safe_source_image(settings.source, ws, body.path)
+        pic = covers.ingest_image(session, settings.pictures_dir, path.read_bytes())
+    except covers.CoverError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _picture_view(pic)
+
+
+@router.get("/albums/{album_id}/images")
+def album_images(
+    album_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> list[dict[str, Any]]:
+    album = _get_album(session, ws, album_id)
+    return covers.list_folder_images(session, settings.source, ws, album)
+
+
+@router.get("/source-image")
+def source_image(
+    path: str,
+    size: int = 128,
+    ws: Workspace = Depends(require_workspace),
+    settings: Settings = Depends(get_settings_dep),
+) -> FileResponse:
+    try:
+        p = covers.safe_source_image(settings.source, ws, path)
+    except covers.CoverError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    headers = {"Cache-Control": "private, max-age=60"}
+    if size == 0:
+        return FileResponse(p, headers=headers)
+    return FileResponse(
+        thumbnail(p, settings.thumbs_dir, clamp_size(size)), media_type="image/jpeg", headers=headers
+    )
+
+
+class PicturesRequest(BaseModel):
+    track_ids: list[int] = Field(min_length=1)
+    action: covers.PictureAction
+    hash: str | None = None
+    pic_type: int = Field(3, ge=0, le=20)
+    description: str = ""
+    whole_album: bool = Field(False, description="expand to every track of the tracks' albums")
+
+
+@router.post("/tracks/pictures")
+def edit_pictures(
+    body: PicturesRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    try:
+        ids = covers.expand_to_albums(session, ws, body.track_ids) if body.whole_album else body.track_ids
+        cs = covers.edit_pictures(
+            session, ws, ids, body.action, body.hash, body.pic_type, body.description
+        )
+    except (covers.CoverError, overlay.OverlayError) as exc:
+        raise _bad_request(exc) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+# ------------------------------------------------------------------ album grouping
+
+
+class MergeRequest(BaseModel):
+    album_ids: list[int] = Field(min_length=1)
+    target_id: int
+
+
+@router.post("/albums/merge")
+def merge_albums(
+    body: MergeRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    try:
+        cs = album_ops.merge_albums(session, ws, body.album_ids, body.target_id)
+    except (album_ops.AlbumError, overlay.OverlayError) as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "album_id": body.target_id}
+
+
+class MoveRequest(BaseModel):
+    track_ids: list[int] = Field(min_length=1)
+    target_album_id: int | None = Field(None, description="null creates a new album")
+
+
+@router.post("/tracks/move")
+def move_tracks(
+    body: MoveRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    try:
+        cs, album_id = album_ops.move_tracks(session, ws, body.track_ids, body.target_album_id)
+    except (album_ops.AlbumError, overlay.OverlayError) as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "album_id": album_id}
+

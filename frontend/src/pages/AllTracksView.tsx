@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
 import { PipelineDialog } from "../components/PipelineDialog";
-import { TrackGrid } from "../components/TrackGrid";
+import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
 
 function matches(t: TrackRow, needle: string): boolean {
@@ -41,49 +41,63 @@ export function AllTracksView() {
   const runRequest = (): PipelineRequest =>
     selected.length > 0 ? { track_ids: selected } : { album_ids: albums.map((a) => a.id) };
 
+  const toolbar = (
+    <>
+      <input
+        className="w-64 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        placeholder="Filtra (tag, percorso, album)…"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        aria-label="Filtra"
+      />
+      <select
+        className="max-w-xs rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        value={albumFilter}
+        onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
+        aria-label="Filtra per album"
+      >
+        <option value="all">Tutti gli album</option>
+        {albums.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name ?? a.folder_name}
+          </option>
+        ))}
+      </select>
+      <label className="flex items-center gap-1.5 text-sm">
+        <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
+        Raggruppa per album
+      </label>
+      <span className="text-sm text-zinc-500" data-testid="track-count">
+        {filtered.length} / {all?.length ?? 0} tracce · {selected.length} sel.
+      </span>
+      {/* constant width on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
+      <button className="btn" disabled={selected.length === 0} onClick={() => setSelection(new Set())}>
+        Deseleziona
+      </button>
+      <button
+        className="btn btn-primary"
+        onClick={() => setRequest(runRequest())}
+        title={selected.length > 0 ? `Esegui la pipeline su ${selected.length} tracce selezionate` : "Esegui la pipeline su tutte le tracce"}
+      >
+        ▶ Esegui pipeline
+      </button>
+    </>
+  );
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className="w-64 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-          placeholder="Filtra (tag, percorso, album)…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <select
-          className="max-w-xs rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-          value={albumFilter}
-          onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
-          aria-label="Filtra per album"
-        >
-          <option value="all">Tutti gli album</option>
-          {albums.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name ?? a.folder_name}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
-          Raggruppa per album
-        </label>
-        <span className="text-sm text-zinc-500">
-          {filtered.length} / {all?.length ?? 0} tracce · {selected.length} selezionate
-        </span>
-        <div className="ml-auto flex gap-2">
-          {selected.length > 0 && (
-            <button className="btn" onClick={() => setSelection(new Set())}>
-              Deseleziona
-            </button>
-          )}
-          <button className="btn btn-primary" onClick={() => setRequest(runRequest())}>
-            ▶ Esegui pipeline ({selected.length > 0 ? `${selected.length} selezionate` : "tutte le tracce"})
-          </button>
-        </div>
-      </div>
-      <TrackGrid tracks={filtered} mode="all" groupByAlbum={group} selection={selection} onSelectionChange={setSelection} />
+      <TrackWorkbench
+        tracks={filtered}
+        allTracks={all ?? []}
+        mode="all"
+        groupByAlbum={group}
+        selection={selection}
+        onSelectionChange={setSelection}
+        toolbar={toolbar}
+      />
       <p className="text-xs text-zinc-500">
-        Clic = seleziona · Maiusc = intervallo · ⌘/Ctrl = aggiungi. La pipeline di ogni album è quella del suo provider.
+        Clic = seleziona · Maiusc = intervallo · ⌘/Ctrl = aggiungi · doppio clic / Invio / F2 = modifica · ⌘C / ⌘V copia e incolla colonne ·
+        ⌘Z / ⇧⌘Z annulla e ripristina. Valori multipli separati da «; ».
       </p>
       <PipelineDialog request={request} title="Esegui pipeline" onClose={() => setRequest(null)} />
     </div>

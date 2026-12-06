@@ -401,7 +401,8 @@ def test_seed_definitions_valid():
     for r in SEED_COMMON:
         REGISTRY[r["type"]].params_model(**r["params"])
     assert [r["type"] for r in SEED_COMMON] == [
-        "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required",
+        "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals",
+        "check_required",
     ]  # fmt: skip
 
 
