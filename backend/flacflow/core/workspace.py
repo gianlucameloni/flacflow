@@ -13,7 +13,17 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
-from ..db.models import Album, Change, Changeset, Picture, Track, Workspace, utcnow
+from ..db.models import (
+    Album,
+    Change,
+    Changeset,
+    ExportItem,
+    ExportRun,
+    Picture,
+    Track,
+    Workspace,
+    utcnow,
+)
 from ..settings import Settings
 from . import tags as T
 from .events import EventBus
@@ -117,7 +127,7 @@ class WorkspaceManager:
         if t is not None and t.is_alive():
             t.join(timeout=30)
         with self._lock, Session(self.engine) as s:
-            for model in (Change, Changeset, Track, Album, Picture, Workspace):
+            for model in (ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, Workspace):
                 for row in s.exec(select(model)).all():
                     s.delete(row)
                 s.flush()

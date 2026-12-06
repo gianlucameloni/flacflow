@@ -500,7 +500,9 @@ def template_preview(
     book = load_book(session)
     albums = {a.id: a for a in session.exec(select(Album).where(Album.workspace_id == ws.id)).all()}
     all_by_album = tracks_by_album(session, ws, sorted({t.album_id for t in tracks}))
-    cfg = tpl.SanitizeConfig()
+    from ..core.export.profiles import sanitize_config
+
+    cfg = sanitize_config(session)
     if body.replacements is not None:
         cfg.replacements = dict(body.replacements)
     ext = body.ext.lstrip(".")

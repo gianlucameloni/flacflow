@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,9 +12,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api.edit_routes import router as edit_router
+from .api.export_routes import router as export_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .core.events import EventBus
+from .core.export.profiles import seed_export
+from .core.export.runner import ExportManager
 from .core.providers import seed_providers
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
@@ -36,14 +40,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = make_engine(settings.db_path)
         run_migrations(engine)
         seed_providers(engine)
+        seed_export(engine)
         bus = EventBus()
         manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
         manager.recover()
+        exporter = ExportManager(settings=settings, engine=engine, bus=bus)
+        exporter.recover()
+        threading.Thread(target=exporter.purge_stale_temps, name='tmp-purge', daemon=True).start()
         app.state.settings = settings
         app.state.engine = engine
         app.state.bus = bus
         app.state.manager = manager
+        app.state.exporter = exporter
         yield
+        exporter.shutdown()
         manager._cancel.set()
         engine.dispose()
 
@@ -53,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(pipeline_router)
     app.include_router(edit_router)
+    app.include_router(export_router)
 
     static = _static_dir(settings)
     if static is not None:

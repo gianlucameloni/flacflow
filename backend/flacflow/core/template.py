@@ -409,6 +409,7 @@ class PathResult:
     segments: list[str]
     empty_vars: list[str]
     unknown_vars: list[str]
+    dropped: int = 0  # path segments that rendered empty and were removed
 
     @property
     def path(self) -> str:
@@ -431,12 +432,15 @@ def render_path(
     r = _Renderer(ctx, cfg)
     raw = r.render(parse(template))
     segments: list[str] = []
+    dropped = 0
     for part in raw.split(SEP):
         seg = _clean(_apply_table(part, cfg.replacements))
         if seg:
             segments.append(seg)
+        else:
+            dropped += 1
     segments = [_clean(truncate_bytes(s, cfg.max_bytes)) for s in segments]
     if segments and reserve_last:
         segments[-1] = _clean(truncate_bytes(segments[-1], cfg.max_bytes - reserve_last))
     segments = [s for s in segments if s]
-    return PathResult(segments, r.empty, r.unknown)
+    return PathResult(segments, r.empty, r.unknown, dropped)

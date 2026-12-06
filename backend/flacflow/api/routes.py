@@ -163,7 +163,9 @@ def open_workspace(
 
 
 @router.delete("/workspace", status_code=204)
-def close_workspace(manager: WorkspaceManager = Depends(get_manager)) -> None:
+def close_workspace(request: Request, manager: WorkspaceManager = Depends(get_manager)) -> None:
+    if request.app.state.exporter.is_running():
+        raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
     manager.close()
 
 

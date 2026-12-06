@@ -1,0 +1,65 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+
+/** Debounced live preview of a path template on real workspace tracks. */
+export function TemplatePreviewList({
+  template,
+  ext,
+  albumId,
+  limit = 8,
+}: {
+  template: string;
+  ext: string;
+  albumId?: number;
+  limit?: number;
+}) {
+  const [debounced, setDebounced] = useState(template);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(template), 250);
+    return () => clearTimeout(t);
+  }, [template]);
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const loaded = ws.data?.status === "loaded";
+  const preview = useQuery({
+    queryKey: ["template-preview", debounced, ext, albumId ?? null, limit],
+    queryFn: () => api.templatePreview({ template: debounced, ext, limit, album_id: albumId }),
+    enabled: loaded,
+    retry: false,
+  });
+  const data = preview.data;
+  return (
+    <div className="space-y-1">
+      {!loaded && <p className="text-sm text-zinc-500">Apri un workspace per vedere l'anteprima su tracce reali.</p>}
+      {data && !data.ok && data.error && (
+        <div className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <div>
+            {data.error.message} (posizione {data.error.position})
+          </div>
+          <pre className="font-mono text-xs">
+            {debounced}
+            {"\n"}
+            {" ".repeat(data.error.position)}^
+          </pre>
+        </div>
+      )}
+      {data?.warnings.map((w) => (
+        <p key={w} className="text-sm text-amber-700 dark:text-amber-400">
+          ⚠ {w}
+        </p>
+      ))}
+      {data?.ok && (
+        <ul className="space-y-1 font-mono text-xs" data-testid="template-preview">
+          {data.items.map((i) => (
+            <li key={i.track_id}>
+              {i.path || <span className="text-red-600">(percorso vuoto)</span>}
+              {i.empty_vars.length > 0 && (
+                <span className="ml-2 text-amber-700 dark:text-amber-400">vuote: {i.empty_vars.join(", ")}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

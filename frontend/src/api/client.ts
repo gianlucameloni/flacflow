@@ -6,6 +6,16 @@ import type {
   BrowseResult,
   BulkAction,
   BulkPreview,
+  CleanupPreview,
+  CleanupReport,
+  EncoderProfile,
+  EncoderProfileInput,
+  ExportPlan,
+  ExportProfile,
+  ExportProfileInput,
+  ExportRun,
+  ExportSettings,
+  RunItem,
   EditItem,
   FolderImage,
   HistoryResult,
@@ -151,4 +161,44 @@ export const api = {
     request<HistoryResult>("api/tracks/move", { method: "POST", ...json({ track_ids, target_album_id }) }),
   restoreTracks: (track_ids: number[]) =>
     request<HistoryResult>("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
+
+  // --- export (Phase 4)
+  encoderProfiles: () => request<EncoderProfile[]>("api/encoder-profiles"),
+  createEncoderProfile: (b: EncoderProfileInput) =>
+    request<EncoderProfile>("api/encoder-profiles", { method: "POST", ...json(b) }),
+  updateEncoderProfile: (id: number, b: EncoderProfileInput) =>
+    request<EncoderProfile>(`api/encoder-profiles/${id}`, { method: "PUT", ...json(b) }),
+  duplicateEncoderProfile: (id: number) =>
+    request<EncoderProfile>(`api/encoder-profiles/${id}/duplicate`, { method: "POST" }),
+  deleteEncoderProfile: (id: number) => request<void>(`api/encoder-profiles/${id}`, { method: "DELETE" }),
+  exportProfiles: () => request<ExportProfile[]>("api/export-profiles"),
+  createExportProfile: (b: ExportProfileInput) =>
+    request<ExportProfile>("api/export-profiles", { method: "POST", ...json(b) }),
+  updateExportProfile: (id: number, b: ExportProfileInput) =>
+    request<ExportProfile>(`api/export-profiles/${id}`, { method: "PUT", ...json(b) }),
+  duplicateExportProfile: (id: number) =>
+    request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
+  deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
+  exportSettings: () => request<ExportSettings>("api/settings/export"),
+  putExportSettings: (b: { replacements?: Record<string, string>; processed_dir?: string }) =>
+    request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
+  exportPlan: (b: { profile_id: number; destinations: string[]; album_ids: number[] | null }) =>
+    request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
+  startExport: (b: {
+    profile_id: number;
+    destinations: string[];
+    album_ids: number[] | null;
+    token: string;
+    conflict: "skip" | "overwrite" | null;
+  }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
+  exportRuns: () => request<ExportRun[]>("api/export/runs"),
+  exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),
+  exportRunItems: (id: number, status?: string) =>
+    request<{ total: number; items: RunItem[] }>(
+      `api/export/runs/${id}/items?limit=500${status ? `&status=${status}` : ""}`,
+    ),
+  cancelExport: (id: number) => request<unknown>(`api/export/runs/${id}/cancel`, { method: "POST" }),
+  cleanupPreview: (id: number) => request<CleanupPreview>(`api/export/runs/${id}/cleanup`),
+  cleanup: (id: number, mode: "keep" | "move" | "delete", confirm_count?: number) =>
+    request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, confirm_count }) }),
 };

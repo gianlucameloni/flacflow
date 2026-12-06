@@ -1,0 +1,508 @@
+"""Background export job: thread pool + subprocess encoders, SSE events, cancel, DB report."""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine
+from sqlmodel import Session, select
+
+from ...db.models import (
+    Album,
+    EncoderProfile,
+    ExportItem,
+    ExportProfile,
+    ExportRun,
+    Picture,
+    Track,
+    Workspace,
+    utcnow,
+)
+from ...settings import Settings
+from .. import tags as T
+from ..events import EventBus
+from ..paths import UnsafePathError, resolve_inside
+from .flac_writer import TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
+from .images import CoverOptions, prepare, prepare_cover_jpg
+from .mp3_encoder import ProcessRegistry, write_mp3
+from .planner import ExportPlan, dest_root
+from .profiles import DestinationConfig, Mp3Config
+
+TERMINAL = ("written", "skipped", "error", "cancelled")
+
+
+class ExportBusy(Exception):
+    pass
+
+
+class ExportError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ jobs (immutable snapshots)
+
+
+@dataclass
+class PicRef:
+    hash: str
+    ext: str
+    mime: str
+    pic_type: int
+    description: str
+
+
+@dataclass
+class TrackJob:
+    item_id: int
+    album_id: int
+    destination: str
+    src: Path
+    dest: Path
+    path: str
+    tags: T.Tags
+    pictures: list[PicRef]
+    sample_rate: int
+    channels: int
+
+
+@dataclass
+class CoverJob:
+    item_id: int
+    album_id: int
+    destination: str
+    dest: Path
+    path: str
+    pictures: list[PicRef]
+    fallback_file: Path | None
+
+
+@dataclass
+class RunConfig:
+    policy: str
+    cfgs: dict[str, DestinationConfig]
+    encoder: EncoderProfile | None
+    pictures_dir: Path
+    max_workers: int
+
+
+def summarize(
+    rows: Iterable[tuple[int | None, str, str, str, str]],
+) -> dict[str, Any]:
+    """Counters from ``(album_id, album_name, destination, kind, status)`` rows."""
+    totals: dict[str, int] = defaultdict(int)
+    by_dest: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    albums: dict[int | None, dict[str, Any]] = {}
+    for album_id, name, dest, _kind, status in rows:
+        totals["total"] += 1
+        totals[status] += 1
+        by_dest[dest]["total"] += 1
+        by_dest[dest][status] += 1
+        a = albums.setdefault(
+            album_id,
+            {"album_id": album_id, "name": name, "total": 0, "done": 0, "written": 0,
+             "skipped": 0, "error": 0, "cancelled": 0},
+        )
+        a["total"] += 1
+        if status in TERMINAL:
+            a["done"] += 1
+            a[status] += 1
+    done = sum(totals[s] for s in TERMINAL)
+    return {
+        "totals": {**{s: totals[s] for s in ("pending", "running", *TERMINAL)},
+                   "total": totals["total"], "done": done},
+        "by_destination": {d: dict(v) for d, v in by_dest.items()},
+        "albums": list(albums.values()),
+    }
+
+
+@dataclass
+class ExportManager:
+    settings: Settings
+    engine: Engine
+    bus: EventBus
+    registry: ProcessRegistry = field(default_factory=ProcessRegistry)
+    _thread: threading.Thread | None = None
+    _cancel: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _tmps: set[Path] = field(default_factory=set)
+    _rows: dict[int, tuple[int | None, str, str, str, str]] = field(default_factory=dict)
+    _running: dict[int, tuple[str, str]] = field(default_factory=dict)
+    _run_id: int | None = None
+    _started: float = 0.0
+    _last_emit: float = 0.0
+
+    # -------------------------------------------------------------- queries
+
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def active_run_id(self) -> int | None:
+        return self._run_id if self.is_running() else None
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            rows = list(self._rows.values())
+            current = [{"destination": d, "path": p} for d, p in self._running.values()]
+            started = self._started
+        snap = summarize(rows)
+        done = snap["totals"]["done"]
+        total = snap["totals"]["total"]
+        elapsed = time.monotonic() - started if started else 0.0
+        snap["current"] = current
+        snap["eta_seconds"] = round(elapsed / done * (total - done)) if done and elapsed else None
+        return snap
+
+    # -------------------------------------------------------------- startup
+
+    def recover(self) -> None:
+        with Session(self.engine) as s:
+            for run in s.exec(select(ExportRun).where(ExportRun.status == "running")).all():
+                run.status = "interrupted"
+                run.finished_at = utcnow()
+                run.error = "Export interrotto da un riavvio."
+                s.add(run)
+                for it in s.exec(
+                    select(ExportItem).where(ExportItem.run_id == run.id)
+                ).all():
+                    if it.status in ("pending", "running"):
+                        it.status = "cancelled"
+                        it.message = "Interrotto"
+                        s.add(it)
+            s.commit()
+
+    def purge_stale_temps(self) -> int:
+        return purge_temp_files([self.settings.export_flac, self.settings.export_mp3])
+
+    # -------------------------------------------------------------- start / cancel
+
+    def start(
+        self,
+        session: Session,
+        ws: Workspace,
+        plan: ExportPlan,
+        profile: ExportProfile,
+        policy: str,
+        encoder: EncoderProfile | None,
+    ) -> ExportRun:
+        if self.is_running():
+            raise ExportBusy("Un export è già in corso.")
+        cfgs = {"flac": DestinationConfig(**profile.flac), "mp3": Mp3Config(**profile.mp3)}
+        if encoder is not None:  # plain copy: the ORM instance expires with the session
+            encoder = EncoderProfile(
+                name=encoder.name, mode=encoder.mode, vbr_quality=encoder.vbr_quality,
+                min_bitrate=encoder.min_bitrate, max_bitrate=encoder.max_bitrate,
+                bitrate=encoder.bitrate, crc=encoder.crc, id3_version=encoder.id3_version,
+                id3v1=encoder.id3v1,
+            )
+        tracks = {
+            t.id: t
+            for t in session.exec(select(Track).where(Track.workspace_id == ws.id)).all()
+        }
+        albums = {
+            a.id: a for a in session.exec(select(Album).where(Album.workspace_id == ws.id)).all()
+        }
+        pics = {p.hash: p for p in session.exec(select(Picture)).all()}
+
+        def refs(t: Track) -> list[PicRef]:
+            out = []
+            for r in t.current_pictures:
+                p = pics.get(r["hash"])
+                if p is not None:
+                    out.append(PicRef(p.hash, p.ext, p.mime, int(r.get("type", 3)), r.get("description", "")))
+            return out
+
+        run = ExportRun(
+            workspace_id=ws.id,  # type: ignore[arg-type]
+            profile_name=plan.profile_name,
+            destinations=list(plan.destinations),
+            policy=policy,
+        )
+        session.add(run)
+        session.flush()
+
+        jobs: list[TrackJob | CoverJob] = []
+        rows: dict[int, tuple[int | None, str, str, str, str]] = {}
+        for it in plan.items:
+            t = tracks[it.track_id]
+            name = plan.albums.get(it.album_id, "")
+            row = ExportItem(
+                run_id=run.id,  # type: ignore[arg-type]
+                album_id=it.album_id,
+                album_name=name,
+                track_id=it.track_id,
+                destination=it.destination,
+                src_rel=it.src_rel,
+                path=it.path,
+            )
+            session.add(row)
+            session.flush()
+            root = dest_root(self.settings, it.destination)
+            jobs.append(
+                TrackJob(
+                    row.id,  # type: ignore[arg-type]
+                    it.album_id,
+                    it.destination,
+                    resolve_inside(self.settings.source, t.rel_path),
+                    resolve_inside(root, it.path),
+                    it.path,
+                    {k: list(v) for k, v in t.current_tags.items()},
+                    refs(t),
+                    t.sample_rate,
+                    t.channels,
+                )
+            )
+            rows[row.id] = (it.album_id, name, it.destination, "track", "pending")  # type: ignore[index]
+        by_album_tracks: dict[int, list[Track]] = defaultdict(list)
+        for t in tracks.values():
+            by_album_tracks[t.album_id].append(t)
+        for c in plan.covers:
+            name = plan.albums.get(c.album_id, "")
+            row = ExportItem(
+                run_id=run.id,  # type: ignore[arg-type]
+                album_id=c.album_id,
+                album_name=name,
+                track_id=None,
+                kind="cover",
+                destination=c.destination,
+                src_rel="",
+                path=c.path,
+            )
+            session.add(row)
+            session.flush()
+            album = albums[c.album_id]
+            cand = sorted(by_album_tracks[c.album_id], key=lambda t: t.position)
+            front: list[PicRef] = []
+            for t in cand:
+                r = refs(t)
+                if r:
+                    front = r
+                    break
+            fb = None
+            if album.cover_file:
+                try:
+                    fb = resolve_inside(self.settings.source, album.cover_file)
+                except UnsafePathError:
+                    fb = None
+            jobs.append(
+                CoverJob(
+                    row.id,  # type: ignore[arg-type]
+                    c.album_id,
+                    c.destination,
+                    resolve_inside(dest_root(self.settings, c.destination), c.path),
+                    c.path,
+                    front,
+                    fb,
+                )
+            )
+            rows[row.id] = (c.album_id, name, c.destination, "cover", "pending")  # type: ignore[index]
+        session.commit()
+        session.refresh(run)
+
+        cfg = RunConfig(policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders))
+        with self._lock:
+            self._rows = rows
+            self._running = {}
+            self._run_id = run.id
+            self._started = time.monotonic()
+        self._cancel.clear()
+        self._thread = threading.Thread(
+            target=self._run, args=(run.id, jobs, cfg), name="export-run", daemon=True
+        )
+        self._thread.start()
+        self.bus.publish("export.started", {"run_id": run.id})
+        return run
+
+    def cancel(self) -> bool:
+        if not self.is_running():
+            return False
+        self._cancel.set()
+        self.registry.kill_all()
+        return True
+
+    def shutdown(self) -> None:
+        if self.is_running():
+            self.cancel()
+            if self._thread:
+                self._thread.join(timeout=10)
+
+    # -------------------------------------------------------------- job
+
+    def _check_cancel(self) -> None:
+        if self._cancel.is_set():
+            raise Cancelled
+
+    def _set_status(
+        self, run_id: int, item_id: int, status: str, message: str | None = None
+    ) -> None:
+        with self._lock:
+            row = self._rows.get(item_id)
+            if row is not None:
+                self._rows[item_id] = (*row[:4], status)  # type: ignore[assignment]
+        with Session(self.engine) as s:
+            it = s.get(ExportItem, item_id)
+            if it is not None:
+                it.status = status
+                it.message = message
+                s.add(it)
+                s.commit()
+
+    def _emit(self, run_id: int, force: bool = False) -> None:
+        now = time.monotonic()
+        if force or now - self._last_emit > 0.15:
+            self._last_emit = now
+            self.bus.publish("export.progress", {"run_id": run_id, **self.snapshot()})
+
+    def _run(self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig) -> None:
+        error: str | None = None
+        try:
+            # tracks first (album order), cover.jpg last: it needs no ordering with the tracks
+            ordered = sorted(jobs, key=lambda j: isinstance(j, CoverJob))
+            with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
+                list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
+        except Exception as exc:  # noqa: BLE001 - never leave the run in 'running'
+            error = f"{type(exc).__name__}: {exc}"
+        finally:
+            cancelled = self._cancel.is_set()
+            with self._lock:
+                pending = [i for i, r in self._rows.items() if r[4] in ("pending", "running")]
+            for item_id in pending:
+                self._set_status(run_id, item_id, "cancelled", "Annullato")
+            self._remove_tmps()
+            with Session(self.engine) as s:
+                run = s.get(ExportRun, run_id)
+                if run is not None:
+                    run.status = "error" if error else ("cancelled" if cancelled else "done")
+                    run.error = error
+                    run.finished_at = utcnow()
+                    s.add(run)
+                    s.commit()
+            self._emit(run_id, force=True)
+            self.bus.publish("export.finished", {"run_id": run_id})
+
+    def _remove_tmps(self) -> None:
+        with self._lock:
+            tmps = list(self._tmps)
+            self._tmps.clear()
+        for t in tmps:
+            t.unlink(missing_ok=True)
+
+    def _reg(self, p: Path) -> None:
+        with self._lock:
+            self._tmps.add(p)
+
+    def _unreg(self, p: Path) -> None:
+        with self._lock:
+            self._tmps.discard(p)
+
+    def _do(self, run_id: int, job: TrackJob | CoverJob, cfg: RunConfig) -> None:
+        if self._cancel.is_set():
+            return  # left 'pending' -> marked cancelled at the end
+        self._set_status(run_id, job.item_id, "running")
+        with self._lock:
+            self._running[job.item_id] = (job.destination, job.path)
+        self.bus.publish(
+            "export.file",
+            {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
+             "path": job.path, "status": "running"},
+        )
+        status, message = "written", None
+        try:
+            if job.dest.exists() and cfg.policy != "overwrite":
+                status, message = "skipped", "Già presente"
+            elif isinstance(job, TrackJob):
+                self._export_track(job, cfg)
+            else:
+                status, message = self._export_cover(job, cfg)
+        except Cancelled:
+            status, message = "cancelled", "Annullato"
+        except Exception as exc:  # noqa: BLE001
+            status, message = "error", f"{type(exc).__name__}: {exc}"
+        finally:
+            with self._lock:
+                self._running.pop(job.item_id, None)
+        self._set_status(run_id, job.item_id, status, message)
+        self.bus.publish(
+            "export.file",
+            {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
+             "path": job.path, "status": status, "message": message},
+        )
+        self._emit(run_id)
+
+    def _specs(self, refs: list[PicRef], cfg: RunConfig) -> list[PictureSpec]:
+        out = []
+        for r in refs:
+            data = (cfg.pictures_dir / f"{r.hash}.{r.ext}").read_bytes()
+            out.append(PictureSpec(data, r.mime, r.pic_type, r.description, r.hash))
+        return out
+
+    def _export_track(self, job: TrackJob, cfg: RunConfig) -> None:
+        dcfg = cfg.cfgs[job.destination]
+        opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        if job.destination == "flac":
+            write_flac(
+                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
+                register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
+            )
+            return
+        assert cfg.encoder is not None
+        specs = self._specs(job.pictures, cfg)
+        front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
+        prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
+        write_mp3(
+            job.src, job.dest, job.tags, prepared, cfg.encoder, job.sample_rate, job.channels,
+            registry=self.registry, register_tmp=self._reg, unregister_tmp=self._unreg,
+            check_cancel=self._check_cancel,
+        )
+
+    def _export_cover(self, job: CoverJob, cfg: RunConfig) -> tuple[str, str | None]:
+        dcfg = cfg.cfgs[job.destination]
+        opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        data = mime = None
+        specs = self._specs(job.pictures, cfg)
+        if specs:
+            front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0])
+            data, mime = front.data, front.mime
+        elif job.fallback_file is not None and job.fallback_file.is_file():
+            data = job.fallback_file.read_bytes()
+            mime = "image/jpeg"
+        if data is None:
+            return "skipped", "Nessuna copertina disponibile"
+        out = prepare_cover_jpg(data, mime or "image/jpeg", opts)
+        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_path_for(job.dest)
+        self._reg(tmp)
+        try:
+            tmp.write_bytes(out)
+            self._check_cancel()
+            os.replace(tmp, job.dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            self._unreg(tmp)
+        return "written", None
+
+
+def purge_temp_files(roots: list[Path]) -> int:
+    """Delete leftover ``.<name>.flacflow-tmp-*`` files (interrupted exports) under ``roots``."""
+    n = 0
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for p in root.rglob(f".*{TMP_MARK}*"):
+            if p.is_file() and not p.is_symlink():
+                try:
+                    p.unlink()
+                    n += 1
+                except OSError:
+                    pass
+    return n

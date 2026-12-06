@@ -1,0 +1,526 @@
+from __future__ import annotations
+
+import hashlib
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from conftest import hash_tree, jpeg_bytes, wait_loaded
+from fastapi.testclient import TestClient
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3
+from mutagen.mp3 import MP3, BitrateMode
+from PIL import Image
+from sqlmodel import Session
+
+from flacflow.core.export import flac_writer, planner, runner
+from flacflow.core.export.flac_writer import PictureSpec, write_flac
+from flacflow.core.export.id3 import build_id3
+from flacflow.core.export.images import CoverOptions, prepare
+from flacflow.core.export.mp3_encoder import ProcessRegistry, target_sample_rate, write_mp3
+from flacflow.core.export.profiles import (
+    EncoderProfileIn,
+    lame_args,
+    set_setting,
+    validate_replacements,
+)
+from flacflow.core.template import SanitizeConfig, TemplateContext
+from flacflow.db.models import EncoderProfile
+from flacflow.main import create_app
+
+
+def open_ws(client: TestClient) -> None:
+    assert client.post("/api/workspace/open", json={"path": "Acquisti"}).status_code == 202
+    wait_loaded(client)
+
+
+def std_profile(client: TestClient) -> dict:
+    return next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
+
+
+def plan(client: TestClient, dests=("flac", "mp3"), album_ids=None, profile=None) -> dict:
+    p = profile or std_profile(client)
+    r = client.post(
+        "/api/export/plan",
+        json={"profile_id": p["id"], "destinations": list(dests), "album_ids": album_ids},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def run_export(client: TestClient, pl: dict, conflict=None, wait=True, **extra) -> dict:
+    body = {
+        "profile_id": pl["profile_id"],
+        "destinations": pl["destinations"],
+        "album_ids": pl["album_ids"],
+        "token": pl["token"],
+        "conflict": conflict,
+        **extra,
+    }
+    r = client.post("/api/export/runs", json=body)
+    assert r.status_code == 202, r.text
+    run = r.json()
+    return wait_run(client, run["id"]) if wait else run
+
+
+def wait_run(client: TestClient, run_id: int, timeout: float = 60) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        run = client.get(f"/api/export/runs/{run_id}").json()
+        if run["status"] != "running":
+            return run
+        time.sleep(0.05)
+    raise TimeoutError
+
+
+def paths(pl: dict, dest: str) -> list[str]:
+    return sorted(i["path"] for i in pl["items"] if i["destination"] == dest)
+
+
+def pcm_md5(path: Path) -> str:
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a", "-f", "s32le", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return hashlib.md5(out).hexdigest()
+
+
+# ------------------------------------------------------------------ profiles / settings
+
+
+def test_seeds_and_profile_crud(client):
+    enc = client.get("/api/encoder-profiles").json()
+    assert [e["name"] for e in enc] == ["V0 (default)", "CBR 320"]
+    v0 = enc[0]
+    assert (v0["mode"], v0["vbr_quality"], v0["min_bitrate"], v0["max_bitrate"]) == ("vbr", 0, 64, 320)
+    assert v0["crc"] is False and v0["id3_version"] == "2.4" and v0["id3v1"] is False
+    assert lame_args(EncoderProfileIn(**{k: v for k, v in v0.items() if k != "id"})) == [
+        "-V", "0", "-b", "64", "-B", "320",
+    ]
+    std = std_profile(client)
+    assert std["flac"]["cover_mode"] == "source" and std["mp3"]["cover_mode"] == "max"
+    assert std["mp3"]["cover_max_px"] == 1000 and std["mp3"]["jpeg_quality"] == 90
+    assert std["mp3"]["cover_jpg"] is False and std["mp3"]["encoder_profile_id"] == v0["id"]
+    # validation
+    bad = {**std, "name": "X", "flac": {**std["flac"], "template": "{album"}}
+    assert client.post("/api/export-profiles", json=bad).status_code == 422
+    assert client.post("/api/encoder-profiles", json={"name": "b", "mode": "cbr", "bitrate": 321}).status_code == 422
+    # duplicate name, in-use deletion
+    assert client.post("/api/export-profiles", json={**std, "name": "Standard"}).status_code == 409
+    assert client.delete(f"/api/encoder-profiles/{v0['id']}").status_code == 409
+    copy = client.post(f"/api/export-profiles/{std['id']}/duplicate").json()
+    assert copy["name"] == "Standard (copia)"
+    assert client.delete(f"/api/export-profiles/{copy['id']}").status_code == 204
+
+
+def test_settings_replacements(client):
+    s = client.get("/api/settings/export").json()
+    assert s["replacements"][":"] == " -" and s["processed_dir"] == "_processati"
+    r = client.put("/api/settings/export", json={"replacements": {":": "_", "é": "e"}}).json()
+    assert r["replacements"][":"] == "_" and r["replacements"]["é"] == "e" and "|" in r["replacements"]
+    assert client.put("/api/settings/export", json={"replacements": {":": "/"}}).status_code == 400
+    assert client.put("/api/settings/export", json={"processed_dir": "../x"}).status_code == 400
+    assert validate_replacements({"a": "b"})["a"] == "b"
+
+
+# ------------------------------------------------------------------ planner
+
+
+def test_plan_paths_per_template(client, library):
+    open_ws(client)
+    pl = plan(client)
+    assert pl["ok"], pl["errors"]
+    flac = paths(pl, "flac")
+    assert "Yuki/Night/Disc 1/01. T11.flac" in flac and "Yuki/Night/Disc 2/02. T22.flac" in flac
+    assert "Quartet/Live/Disc 2/03. x23.flac" in flac
+    assert "Rina/Blue/01. E=mc2.flac" in flac  # single disc: no "Disc N"
+    assert paths(pl, "mp3")[0].endswith(".mp3")
+    assert pl["existing_count"] == 0 and pl["token"]
+
+
+def test_plan_collisions_case_insensitive(client, library):
+    open_ws(client)
+    prof = std_profile(client)
+    tpl = {**prof["flac"], "template": "{album}/{title}"}
+    r = client.post("/api/export-profiles", json={**prof, "name": "Flat", "flac": tpl})
+    flat = r.json()
+    albums = client.get("/api/albums").json()
+    night = next(a for a in albums if a["name"] == "Night")
+    tracks = client.get(f"/api/albums/{night['id']}/tracks").json()["tracks"]
+    a, b = tracks[0]["id"], tracks[1]["id"]
+    client.patch("/api/tracks/tags", json={"track_ids": [a], "ops": [{"op": "set", "key": "TITLE", "values": ["Same"]}]})
+    client.patch("/api/tracks/tags", json={"track_ids": [b], "ops": [{"op": "set", "key": "TITLE", "values": ["SAME"]}]})
+    pl = plan(client, ("flac",), [night["id"]], profile=flat)
+    bad = [i for i in pl["items"] if i["errors"]]
+    assert {i["track_id"] for i in bad} == {a, b}
+    assert not pl["ok"]
+    r = client.post("/api/export/runs", json={"profile_id": flat["id"], "destinations": ["flac"],
+                                               "album_ids": [night["id"]], "token": pl["token"]})
+    assert r.status_code == 400
+
+
+def test_plan_empty_vars_and_required(client, library):
+    open_ws(client)
+    albums = client.get("/api/albums").json()
+    blue = next(a for a in albums if a["name"] == "Blue")
+    tid = client.get(f"/api/albums/{blue['id']}/tracks").json()["tracks"][0]["id"]
+    # missing title (required) -> error
+    client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [{"op": "remove", "key": "title"}]})
+    pl = plan(client, ("flac",), [blue["id"]])
+    assert any("{title}" in e for e in pl["items"][0]["errors"])
+    # missing album -> empty segment -> error
+    client.post("/api/workspace/undo")
+    client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [{"op": "remove", "key": "album"}]})
+    pl = plan(client, ("flac",), [blue["id"]])
+    assert any("vuoto" in e for e in pl["items"][0]["errors"])
+    # missing disc/year (optional, conditional) -> fine
+    client.post("/api/workspace/undo")
+    assert plan(client, ("flac",), [blue["id"]])["ok"]
+
+
+def test_plan_path_escape_via_tags(client, library, settings):
+    open_ws(client)
+    albums = client.get("/api/albums").json()
+    blue = next(a for a in albums if a["name"] == "Blue")
+    tid = client.get(f"/api/albums/{blue['id']}/tracks").json()["tracks"][0]["id"]
+    for key, val in (("ALBUM", "../../etc"), ("ARTIST", ".."), ("TITLE", "/etc/passwd")):
+        client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [{"op": "set", "key": key, "values": [val]}]})
+    pl = plan(client, ("flac", "mp3"), [blue["id"]])
+    root = settings.export_flac.resolve()
+    for i in pl["items"]:
+        if i["path"]:
+            assert ".." not in i["path"].split("/")
+            assert not i["path"].startswith("/")
+            assert (root / i["path"]).resolve().is_relative_to(root)
+    # a hostile replacement table is caught by the planner itself
+    cfg = SanitizeConfig(replacements={":": "/x"})
+    ctx = TemplateContext(tags={"TITLE": ["a:b"], "TRACKNUMBER": ["1"]})
+    path, errors, _ = planner.render_output("{title}", ctx, cfg, "flac")
+    assert errors and "non valido" in errors[0]
+
+
+def test_root_overlapping_source_is_blocked(tmp_path, make_flac, library):
+    from flacflow.settings import Settings
+
+    s = Settings(source=tmp_path / "source", export_flac=tmp_path / "source" / "out",
+                 export_mp3=tmp_path / "mp3", config=tmp_path / "config")
+    with TestClient(create_app(s)) as c:
+        open_ws(c)
+        pl = plan(c, ("flac",))
+        assert not pl["ok"] and "sovrappone" in pl["errors"][0]
+
+
+def test_source_changed_detected(client, library):
+    open_ws(client)
+    f = next(library.rglob("01 a.flac"))
+    f.write_bytes(f.read_bytes() + b"\0")
+    pl = plan(client, ("flac",))
+    errs = [e for i in pl["items"] for e in i["errors"]]
+    assert any("cambiato" in e for e in errs)
+    f.unlink()
+    pl = plan(client, ("flac",))
+    assert any("disponibile" in e for i in pl["items"] for e in i["errors"])
+
+
+# ------------------------------------------------------------------ runs end to end
+
+
+def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings):
+    open_ws(client)
+    before = hash_tree(settings.source)
+    pl = plan(client)
+    run = run_export(client, pl)
+    assert run["status"] == "done"
+    assert run["totals"]["written"] == pl["item_count"] and run["totals"]["error"] == 0
+    flac = settings.export_flac / "Yuki/Night/Disc 1/01. T11.flac"
+    mp3 = settings.export_mp3 / "Yuki/Night/Disc 1/01. T11.mp3"
+    assert flac.is_file() and mp3.is_file()
+    assert not list(settings.export_flac.rglob("*.flacflow-tmp-*"))
+    assert not list(settings.export_mp3.rglob("*.flacflow-tmp-*"))
+    assert hash_tree(settings.source) == before  # sources untouched
+    # report persists across a restart
+    with TestClient(create_app(settings)) as c2:
+        again = c2.get(f"/api/export/runs/{run['id']}").json()
+        assert again["totals"]["written"] == run["totals"]["written"]
+        assert c2.get(f"/api/export/runs/{run['id']}/items?destination=mp3&limit=3").json()["total"] > 0
+
+    # re-plan: everything exists
+    pl2 = plan(client)
+    assert pl2["existing_count"] == pl2["item_count"]
+    r = client.post("/api/export/runs", json={"profile_id": pl2["profile_id"], "destinations": pl2["destinations"],
+                                               "album_ids": pl2["album_ids"], "token": pl2["token"]})
+    assert r.status_code == 400  # needs an explicit choice
+    h = hashlib.sha256(flac.read_bytes()).hexdigest()
+    skipped = run_export(client, pl2, "skip")
+    assert skipped["totals"]["skipped"] == pl2["item_count"] and skipped["totals"]["written"] == 0
+    assert hashlib.sha256(flac.read_bytes()).hexdigest() == h
+    # overwrite rewrites; stale token is refused
+    client.patch("/api/tracks/tags", json={"track_ids": [pl2["items"][0]["track_id"]],
+                                           "ops": [{"op": "set", "key": "GENRE", "values": ["Jazz"]}]})
+    stale = client.post("/api/export/runs", json={"profile_id": pl2["profile_id"], "destinations": pl2["destinations"],
+                                                  "album_ids": pl2["album_ids"], "token": pl2["token"], "conflict": "overwrite"})
+    assert stale.status_code == 409
+    pl3 = plan(client)
+    ow = run_export(client, pl3, "overwrite")
+    assert ow["totals"]["written"] == pl3["item_count"]
+    tid = pl3["items"][0]["track_id"]
+    item = next(i for i in pl3["items"] if i["track_id"] == tid and i["destination"] == "flac")
+    assert FLAC(settings.export_flac / item["path"]).tags["GENRE"] == ["Jazz"]
+
+
+def test_cover_jpg_option(client, library, settings):
+    open_ws(client)
+    prof = std_profile(client)
+    on = {**prof, "name": "WithCover", "flac": {**prof["flac"], "cover_jpg": True}, "mp3": {**prof["mp3"], "cover_jpg": True, "cover_max_px": 500}}
+    p = client.post("/api/export-profiles", json=on).json()
+    pl = plan(client, profile=p)
+    assert pl["ok"]
+    assert {c["path"] for c in pl["covers"] if c["destination"] == "flac"} >= {"Yuki/Night/cover.jpg", "Rina/Blue/cover.jpg"}
+    run = run_export(client, pl)
+    assert run["totals"]["error"] == 0
+    assert (settings.export_flac / "Yuki/Night/cover.jpg").is_file()
+    with Image.open(settings.export_flac / "Rina/Blue/cover.jpg") as im:
+        assert im.format == "JPEG"
+    # Live has no cover at all -> skipped, not an error
+    assert not (settings.export_flac / "Quartet/Live/cover.jpg").exists()
+    assert run["totals"]["skipped"] >= 2
+
+
+def test_cancel_cleans_temp_files_and_reports(client, library, settings, monkeypatch):
+    open_ws(client)
+    started = []
+
+    def slow_flac(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel):
+        tmp = flac_writer.tmp_path_for(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        register_tmp(tmp)
+        tmp.write_bytes(b"partial")
+        started.append(dest)
+        for _ in range(200):
+            check_cancel()
+            time.sleep(0.02)
+        unregister_tmp(tmp)
+
+    monkeypatch.setattr(runner, "write_flac", slow_flac)
+    pl = plan(client, ("flac",))
+    run = run_export(client, pl, wait=False)
+    end = time.time() + 10
+    while not started and time.time() < end:
+        time.sleep(0.02)
+    assert client.post(f"/api/export/runs/{run['id']}/cancel").status_code == 200
+    final = wait_run(client, run["id"])
+    assert final["status"] == "cancelled"
+    assert final["totals"]["cancelled"] > 0 and final["totals"]["pending"] == 0 and final["totals"]["running"] == 0
+    assert not list(settings.export_flac.rglob("*.flacflow-tmp-*"))
+    assert not list(settings.export_flac.rglob("*.flac"))
+    # nothing counts as exported: cleanup is not allowed to pick those albums
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert pv["album_ids"] == []
+
+
+def test_workspace_close_blocked_while_running(client, library, monkeypatch):
+    open_ws(client)
+
+    def slow(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel):
+        for _ in range(100):
+            check_cancel()
+            time.sleep(0.02)
+
+    monkeypatch.setattr(runner, "write_flac", slow)
+    run = run_export(client, plan(client, ("flac",)), wait=False)
+    assert client.delete("/api/workspace").status_code == 409
+    client.post(f"/api/export/runs/{run['id']}/cancel")
+    wait_run(client, run["id"])
+    assert client.delete("/api/workspace").status_code == 204
+
+
+def test_recover_marks_running_as_interrupted_and_purges_tmp(settings, library):
+    with TestClient(create_app(settings)) as c:
+        open_ws(c)
+        eng = c.app.state.engine
+        from flacflow.db.models import ExportItem, ExportRun
+
+        with Session(eng) as s:
+            r = ExportRun(workspace_id=1, status="running")
+            s.add(r)
+            s.commit()
+            s.add(ExportItem(run_id=r.id, destination="flac", status="running"))
+            s.commit()
+    stale = settings.export_flac / "A" / ".x.flac.flacflow-tmp-abc123"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"x")
+    keep = settings.export_flac / "A" / "x.flac"
+    keep.write_bytes(b"x")
+    with TestClient(create_app(settings)) as c:
+        runs = c.get("/api/export/runs").json()
+        assert runs[0]["status"] == "interrupted"
+        end = time.time() + 5
+        while stale.exists() and time.time() < end:
+            time.sleep(0.05)
+        assert not stale.exists() and keep.exists()
+
+
+# ------------------------------------------------------------------ writers
+
+
+def tags_of(f: FLAC) -> dict:
+    return {k: list(v) for k, v in f.tags.as_dict().items()} if f.tags else {}
+
+
+def test_flac_writer_replaces_tags_and_pictures_keeps_audio(tmp_path, make_flac, base_flac):
+    src = make_flac(
+        tmp_path / "src" / "a.flac",
+        [("ARTIST", "Old"), ("Old", "x"), ("TITLE", "t")],
+        cover=jpeg_bytes((1, 2, 3)),
+    )
+    dest = tmp_path / "out" / "deep" / "a.flac"
+    tags = {"Artist": ["A", "B"], "TITLE": ["New"], "Custom": ["1"]}
+    pics = [PictureSpec(jpeg_bytes((9, 9, 9), (300, 200)), "image/jpeg", 3, "front"),
+            PictureSpec(jpeg_bytes((5, 5, 5), (50, 50)), "image/jpeg", 4, "back")]
+    write_flac(src, dest, tags, pics, CoverOptions("source"))
+    out = FLAC(dest)
+    got = [(k.upper(), v) for k, v in out.tags]
+    assert got == [("ARTIST", "A"), ("ARTIST", "B"), ("TITLE", "New"), ("CUSTOM", "1")]
+    assert [k for k, _ in out.tags] == ["Artist", "Artist", "TITLE", "Custom"]  # spelling kept
+    assert [(p.type, p.desc, p.width, p.height) for p in out.pictures] == [(3, "front", 300, 200), (4, "back", 50, 50)]
+    # audio identical, source untouched
+    assert FLAC(src).info.md5_signature == out.info.md5_signature != 0
+    assert pcm_md5(src) == pcm_md5(dest)
+    if shutil.which("flac"):
+        assert subprocess.run(["flac", "-t", "-s", str(dest)], capture_output=True).returncode == 0
+    assert [p.name for p in dest.parent.iterdir()] == ["a.flac"]  # no temp left
+    assert {k: v for k, v in FLAC(src).tags} .get("Old") == "x"
+    # no tags / no pictures
+    write_flac(src, tmp_path / "out" / "b.flac", {}, [], CoverOptions("source"))
+    b = FLAC(tmp_path / "out" / "b.flac")
+    assert not list(b.tags or []) and not b.pictures
+
+
+def test_flac_writer_resizes_front_cover_only(tmp_path, make_flac):
+    src = make_flac(tmp_path / "a.flac", [("TITLE", "t")])
+    big = jpeg_bytes((10, 20, 30), (3000, 1500))
+    small = jpeg_bytes((10, 20, 30), (400, 300))
+    pics = [PictureSpec(big, "image/jpeg", 3, ""), PictureSpec(big, "image/jpeg", 4, ""),
+            PictureSpec(small, "image/jpeg", 3, "")]
+    write_flac(src, tmp_path / "o.flac", {}, pics, CoverOptions("max", 1000, 80))
+    ps = FLAC(tmp_path / "o.flac").pictures
+    assert (ps[0].width, ps[0].height) == (1000, 500)  # aspect kept
+    assert (ps[1].width, ps[1].height) == (3000, 1500)  # non-front kept as is
+    assert (ps[2].width, ps[2].height) == (400, 300) and ps[2].data == small  # never upscaled
+
+
+def test_prepare_png_and_modes():
+    buf = __import__("io").BytesIO()
+    Image.new("RGBA", (2000, 2000), (1, 2, 3, 128)).save(buf, "PNG")
+    out = prepare(buf.getvalue(), "image/png", CoverOptions("max", 500, 85))
+    assert out.mime == "image/jpeg" and (out.width, out.height) == (500, 500)
+    same = prepare(buf.getvalue(), "image/png", CoverOptions("source"))
+    assert same.data == buf.getvalue()
+
+
+def test_failed_write_leaves_no_temp(tmp_path, make_flac):
+    src = tmp_path / "bad.flac"
+    src.write_bytes(b"not flac")
+    dest = tmp_path / "out" / "bad.flac"
+    with pytest.raises(Exception):  # noqa: B017
+        write_flac(src, dest, {}, [], CoverOptions("source"))
+    assert list(dest.parent.iterdir()) == []
+
+
+def test_target_sample_rate():
+    assert [target_sample_rate(x) for x in (44100, 48000, 32000, 88200, 96000, 176400, 192000, 64000)] == [
+        44100, 48000, 32000, 44100, 48000, 44100, 48000, 48000]
+
+
+@pytest.fixture(scope="module")
+def hires_flac(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("hires") / "hi.flac"
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5:sample_rate=96000",
+         "-ac", "2", "-sample_fmt", "s32", "-c:a", "flac", "-bits_per_raw_sample", "24", str(out)],
+        check=True,
+    )
+    return out
+
+
+def vbr_profile(**kw) -> EncoderProfile:
+    return EncoderProfile(name="t", mode=kw.pop("mode", "vbr"), **kw)
+
+
+def test_mp3_encoding_rates_vbr_and_id3(tmp_path, make_flac, hires_flac):
+    assert FLAC(hires_flac).info.bits_per_sample == 24
+    tags = {
+        "TITLE": ["Song"], "ARTIST": ["A", "B"], "ALBUM": ["Alb"], "ALBUMARTIST": ["AA"],
+        "DATE": ["2020-05-04"], "TRACKNUMBER": ["3"], "TRACKTOTAL": ["12"],
+        "DISCNUMBER": ["1/2"], "GENRE": ["Jazz"], "COMMENT": ["hi"], "LYRICS": ["la"], "ISRC": ["X1"],
+        "LABEL": ["Lab"], "ORGANIZATION": ["Org"], "COPYRIGHT": ["c"], "MOOD": ["calm"],
+    }
+    cover = prepare(jpeg_bytes((1, 2, 3), (800, 800)), "image/jpeg", CoverOptions("source"))
+    out = tmp_path / "hi.mp3"
+    write_mp3(hires_flac, out, tags, cover, vbr_profile(vbr_quality=0), 96000, 2)
+    m = MP3(out)
+    assert m.info.sample_rate == 48000 and m.info.channels == 2
+    assert m.info.bitrate_mode == BitrateMode.VBR
+    raw = out.read_bytes()
+    assert raw[:3] == b"ID3" and raw[3] == 4  # ID3v2.4
+    assert raw[-128:-125] != b"TAG"  # no ID3v1
+    t = ID3(out)
+    assert t["TIT2"].text == ["Song"] and t["TPE1"].text == ["A", "B"] and t["TPE2"].text == ["AA"]
+    assert t["TRCK"].text == ["3/12"] and t["TPOS"].text == ["1/2"] and str(t["TDRC"].text[0]) == "2020-05-04"
+    assert t["TCON"].text == ["Jazz"] and t["TPUB"].text == ["Lab"] and t["TSRC"].text == ["X1"]
+    assert t["TXXX:MOOD"].text == ["calm"] and t["TXXX:ORGANIZATION"].text == ["Org"]
+    assert t.getall("COMM")[0].text == ["hi"] and t.getall("USLT")[0].text == "la"
+    apic = t.getall("APIC")[0]
+    assert apic.type == 3 and apic.mime == "image/jpeg" and apic.data == cover.data
+
+    # 44.1 kHz stays 44.1 kHz; CBR 320; v2.3 + id3v1
+    src = make_flac(tmp_path / "s.flac", [("TITLE", "x")])
+    out2 = tmp_path / "s.mp3"
+    write_mp3(src, out2, {"TITLE": ["x", "y"], "TRACKNUMBER": ["1"]}, None,
+              vbr_profile(mode="cbr", bitrate=320, id3_version="2.3", id3v1=True), 44100, 2)
+    m2 = MP3(out2)
+    assert m2.info.sample_rate == 44100 and abs(m2.info.bitrate - 320000) < 100
+    assert m2.info.bitrate_mode == BitrateMode.CBR
+    raw2 = out2.read_bytes()
+    assert raw2[3] == 3 and raw2[-128:-125] == b"TAG"
+    assert ID3(out2)["TIT2"].text == ["x/y"]
+
+
+def test_id3_date_fallbacks_and_track_pairs():
+    t = build_id3({"DATE": ["1999"], "TRACKNUMBER": ["3/12"], "DISCNUMBER": ["2"]}, None)
+    assert str(t["TDRC"].text[0]) == "1999" and t["TRCK"].text == ["3/12"] and t["TPOS"].text == ["2"]
+    t = build_id3({"DATE": ["May 1999"], "TRACKNUMBER": ["x"]}, None)
+    assert str(t["TDRC"].text[0]) == "1999" and t["TXXX:DATE"].text == ["May 1999"] and t["TRCK"].text == ["x"]
+
+
+def test_process_registry_kills():
+    reg = ProcessRegistry()
+    p = subprocess.Popen(["sleep", "30"])
+    reg.add(p)
+    reg.kill_all()
+    assert p.wait(timeout=5) != 0
+
+
+def test_mp3_cancel_removes_temp(tmp_path, make_flac):
+    from flacflow.core.export.flac_writer import Cancelled
+
+    src = make_flac(tmp_path / "s.flac", [("TITLE", "x")])
+    dest = tmp_path / "o" / "s.mp3"
+
+    def stop():
+        raise Cancelled
+
+    with pytest.raises(Cancelled):
+        write_mp3(src, dest, {}, None, vbr_profile(), 44100, 2, check_cancel=stop)
+    assert list(dest.parent.iterdir()) == []
+    assert not dest.exists()
+
+
+def test_set_setting_roundtrip(client):
+    with Session(client.app.state.engine) as s:
+        set_setting(s, "x", {"a": 1})
+        from flacflow.core.export.profiles import get_setting
+
+        assert get_setting(s, "x") == {"a": 1}

@@ -120,3 +120,65 @@ class Rule(SQLModel, table=True):
     type: str
     params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     enabled: bool = True
+
+
+class AppSetting(SQLModel, table=True):
+    """Small key/value store for global settings (sanitization table, Processati folder...)."""
+
+    key: str = Field(primary_key=True)
+    value: Any = Field(default=None, sa_column=Column(JSON, nullable=True))
+
+
+class EncoderProfile(SQLModel, table=True):
+    """MP3 encoder profile (DESIGN 6.3), translated into ``lame`` arguments."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    mode: str = "vbr"  # vbr | cbr | abr
+    vbr_quality: int = 0  # lame -V 0..9 (vbr)
+    min_bitrate: int = 64  # -b (vbr)
+    max_bitrate: int = 320  # -B (vbr)
+    bitrate: int = 320  # cbr / abr
+    crc: bool = False
+    id3_version: str = "2.4"  # 2.3 | 2.4
+    id3v1: bool = False
+
+
+class ExportProfile(SQLModel, table=True):
+    """Per-destination options live in two JSON blobs (``flac`` / ``mp3``), validated by
+    ``core.export.profiles``."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    position: int = 0
+    flac: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    mp3: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+
+
+class ExportRun(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    workspace_id: int  # plain int on purpose: rows go away together with the workspace
+    profile_name: str = ""
+    destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    policy: str = "skip"  # skip | overwrite (what to do with existing files)
+    status: str = "running"  # running | done | cancelled | error | interrupted
+    error: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+    cleanup: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+
+
+class ExportItem(SQLModel, table=True):
+    __table_args__ = (Index("ix_exportitem_run_status", "run_id", "status"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="exportrun.id", index=True)
+    album_id: int | None = None
+    album_name: str = ""
+    track_id: int | None = None  # None for cover.jpg items
+    kind: str = "track"  # track | cover
+    destination: str  # flac | mp3
+    src_rel: str = ""
+    path: str = ""  # relative to the destination root
+    status: str = "pending"  # pending | running | written | skipped | error
+    message: str | None = None

@@ -295,3 +295,157 @@ export interface FolderImage {
 }
 
 export type PictureAction = "set_front" | "add" | "remove" | "remove_all";
+
+// ---- export (Phase 4)
+
+export interface EncoderProfile {
+  id: number;
+  name: string;
+  mode: "vbr" | "cbr" | "abr";
+  vbr_quality: number;
+  min_bitrate: number;
+  max_bitrate: number;
+  bitrate: number;
+  crc: boolean;
+  id3_version: "2.3" | "2.4";
+  id3v1: boolean;
+}
+export type EncoderProfileInput = Omit<EncoderProfile, "id">;
+
+export interface DestinationConfig {
+  enabled: boolean;
+  template: string;
+  cover_mode: "source" | "max";
+  cover_max_px: number;
+  jpeg_quality: number;
+  cover_jpg: boolean;
+}
+export interface Mp3Config extends DestinationConfig {
+  encoder_profile_id: number | null;
+}
+export interface ExportProfile {
+  id: number;
+  name: string;
+  position: number;
+  flac: DestinationConfig;
+  mp3: Mp3Config;
+}
+export type ExportProfileInput = { name: string; flac: DestinationConfig; mp3: Mp3Config };
+
+export interface ExportSettings {
+  replacements: Record<string, string>;
+  default_replacements: Record<string, string>;
+  processed_dir: string;
+  source_name: string;
+  roots: { flac: string; mp3: string };
+  cover_presets: number[];
+  lame_bitrates: number[];
+}
+
+export type Destination = "flac" | "mp3";
+
+export interface PlanItem {
+  track_id: number;
+  album_id: number;
+  destination: Destination;
+  src_rel: string;
+  path: string;
+  errors: string[];
+  warnings: string[];
+  exists: boolean;
+}
+export interface PlanCover {
+  album_id: number;
+  destination: Destination;
+  path: string;
+  errors: string[];
+  exists: boolean;
+}
+export interface ExportPlan {
+  token: string;
+  profile_id: number;
+  profile_name: string;
+  destinations: Destination[];
+  album_ids: number[];
+  albums: Record<string, string>;
+  errors: string[];
+  warnings: string[];
+  error_count: number;
+  existing_count: number;
+  item_count: number;
+  items: PlanItem[];
+  covers: PlanCover[];
+  ok: boolean;
+}
+
+export type ItemStatus = "pending" | "running" | "written" | "skipped" | "error" | "cancelled";
+export interface RunAlbum {
+  album_id: number | null;
+  name: string;
+  total: number;
+  done: number;
+  written: number;
+  skipped: number;
+  error: number;
+  cancelled: number;
+}
+export interface RunItem {
+  id: number;
+  album_id: number | null;
+  album_name: string;
+  track_id: number | null;
+  kind: "track" | "cover";
+  destination: Destination;
+  src_rel: string;
+  path: string;
+  status: ItemStatus;
+  message: string | null;
+}
+export interface RunTotals {
+  total: number;
+  done: number;
+  pending: number;
+  running: number;
+  written: number;
+  skipped: number;
+  error: number;
+  cancelled: number;
+}
+export interface CleanupReport {
+  mode: "keep" | "move" | "delete";
+  moved: { from: string; to: string }[];
+  deleted: string[];
+  left: string[];
+  errors: string[];
+  albums: number;
+  tracks: number;
+  workspace_closed?: boolean;
+}
+export interface ExportRun {
+  id: number;
+  status: "running" | "done" | "cancelled" | "error" | "interrupted";
+  error: string | null;
+  profile_name: string;
+  destinations: Destination[];
+  policy: string;
+  created_at: string;
+  finished_at: string | null;
+  cleanup: CleanupReport | null;
+  totals: RunTotals;
+  by_destination: Record<string, Record<string, number>>;
+  albums: RunAlbum[];
+  current: { destination: Destination; path: string }[];
+  eta_seconds: number | null;
+  errors?: RunItem[];
+}
+export interface CleanupPreview {
+  album_ids: number[];
+  blocked: { album_id: number; name: string; reason: string }[];
+  whole_folders: string[];
+  files: string[];
+  left: string[];
+  file_count: number;
+  track_count: number;
+  processed_dir: string;
+  errors: string[];
+}

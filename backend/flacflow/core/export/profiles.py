@@ -1,0 +1,217 @@
+"""Encoder/export profiles: validation, seeding and global export settings."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import Engine
+from sqlmodel import Session, select
+
+from ...db.models import AppSetting, EncoderProfile, ExportProfile
+from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
+
+COVER_PRESETS = (500, 600, 800, 1000, 1200, 1400, 1600, 3000)
+LAME_BITRATES = (8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320)
+DEFAULT_TEMPLATE = (
+    "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}"
+)
+DEFAULT_PROCESSED_DIR = "_processati"
+
+SETTING_REPLACEMENTS = "sanitize_replacements"
+SETTING_PROCESSED = "processed_dir"
+
+
+class EncoderProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    mode: Literal["vbr", "cbr", "abr"] = "vbr"
+    vbr_quality: int = Field(0, ge=0, le=9)
+    min_bitrate: int = 64
+    max_bitrate: int = 320
+    bitrate: int = 320
+    crc: bool = False
+    id3_version: Literal["2.3", "2.4"] = "2.4"
+    id3v1: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("nome vuoto")
+        return v
+
+    @model_validator(mode="after")
+    def _check(self) -> EncoderProfileIn:
+        if self.mode == "vbr":
+            for label, v in (("minimo", self.min_bitrate), ("massimo", self.max_bitrate)):
+                if v not in LAME_BITRATES:
+                    raise ValueError(f"bitrate {label} non valido: {v}")
+            if self.min_bitrate > self.max_bitrate:
+                raise ValueError("il bitrate minimo supera il massimo")
+        elif self.mode == "cbr":
+            if self.bitrate not in LAME_BITRATES:
+                raise ValueError(f"bitrate CBR non valido: {self.bitrate}")
+        elif not 8 <= self.bitrate <= 320:
+            raise ValueError("bitrate ABR fuori intervallo (8-320)")
+        return self
+
+
+class DestinationConfig(BaseModel):
+    enabled: bool = True
+    template: str = DEFAULT_TEMPLATE
+    cover_mode: Literal["source", "max"] = "source"
+    cover_max_px: int = 1000
+    jpeg_quality: int = Field(90, ge=1, le=100)
+    cover_jpg: bool = False
+
+    @field_validator("template")
+    @classmethod
+    def _tpl(cls, v: str) -> str:
+        from ..template import validate
+
+        if not v.strip():
+            raise ValueError("template vuoto")
+        err = validate(v)
+        if err is not None:
+            raise ValueError(f"template non valido: {err}")
+        return v
+
+    @field_validator("cover_max_px")
+    @classmethod
+    def _px(cls, v: int) -> int:
+        if not 100 <= v <= 10000:
+            raise ValueError("dimensione copertina fuori intervallo (100-10000)")
+        return v
+
+
+class Mp3Config(DestinationConfig):
+    cover_mode: Literal["source", "max"] = "max"
+    encoder_profile_id: int | None = None
+
+
+class ExportProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    flac: DestinationConfig = Field(default_factory=DestinationConfig)
+    mp3: Mp3Config = Field(default_factory=Mp3Config)
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("nome vuoto")
+        return v
+
+
+def encoder_view(p: EncoderProfile) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "name": p.name,
+        "mode": p.mode,
+        "vbr_quality": p.vbr_quality,
+        "min_bitrate": p.min_bitrate,
+        "max_bitrate": p.max_bitrate,
+        "bitrate": p.bitrate,
+        "crc": p.crc,
+        "id3_version": p.id3_version,
+        "id3v1": p.id3v1,
+    }
+
+
+def export_profile_view(p: ExportProfile) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "name": p.name,
+        "position": p.position,
+        "flac": DestinationConfig(**p.flac).model_dump(),
+        "mp3": Mp3Config(**p.mp3).model_dump(),
+    }
+
+
+def lame_args(p: EncoderProfile | EncoderProfileIn) -> list[str]:
+    """``lame`` arguments for the profile (input/output and quiet flags excluded)."""
+    if p.mode == "vbr":
+        args = ["-V", str(p.vbr_quality), "-b", str(p.min_bitrate), "-B", str(p.max_bitrate)]
+    elif p.mode == "cbr":
+        args = ["--cbr", "-b", str(p.bitrate)]
+    else:
+        args = ["--abr", str(p.bitrate)]
+    if p.crc:
+        args.append("-p")
+    return args
+
+
+# ------------------------------------------------------------------ seed
+
+
+def seed_export(engine: Engine) -> None:
+    with Session(engine) as s:
+        if s.exec(select(EncoderProfile)).first() is None:
+            s.add(EncoderProfile(name="V0 (default)", mode="vbr", vbr_quality=0,
+                                 min_bitrate=64, max_bitrate=320, crc=False,
+                                 id3_version="2.4", id3v1=False))
+            s.add(EncoderProfile(name="CBR 320", mode="cbr", bitrate=320, crc=False,
+                                 id3_version="2.4", id3v1=False))
+            s.commit()
+        if s.exec(select(ExportProfile)).first() is None:
+            default_enc = s.exec(select(EncoderProfile).order_by("id")).first()  # type: ignore[arg-type]
+            s.add(
+                ExportProfile(
+                    name="Standard",
+                    flac=DestinationConfig(cover_mode="source").model_dump(),
+                    mp3=Mp3Config(
+                        cover_mode="max",
+                        cover_max_px=1000,
+                        encoder_profile_id=default_enc.id if default_enc else None,
+                    ).model_dump(),
+                )
+            )
+            s.commit()
+
+
+# ------------------------------------------------------------------ global settings
+
+
+def get_setting(session: Session, key: str, default: Any = None) -> Any:
+    row = session.get(AppSetting, key)
+    return default if row is None or row.value is None else row.value
+
+
+def set_setting(session: Session, key: str, value: Any) -> None:
+    row = session.get(AppSetting, key)
+    if row is None:
+        row = AppSetting(key=key)
+    row.value = value
+    session.add(row)
+    session.commit()
+
+
+def get_replacements(session: Session) -> dict[str, str]:
+    val = get_setting(session, SETTING_REPLACEMENTS)
+    return dict(val) if isinstance(val, dict) else dict(DEFAULT_REPLACEMENTS)
+
+
+def sanitize_config(session: Session) -> SanitizeConfig:
+    return SanitizeConfig(replacements=get_replacements(session))
+
+
+def validate_replacements(table: dict[str, str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for k, v in table.items():
+        if len(k) != 1:
+            raise ValueError(f"la chiave «{k}» deve essere un solo carattere")
+        if not isinstance(v, str):
+            raise ValueError("i valori devono essere testo")
+        if any(c in v for c in ("/", "\\", "\x00")):
+            raise ValueError(f"il valore per «{k}» non può contenere / \\")
+        out[k] = v
+    for ch in '/\\:*?"<>|':
+        if ch not in out:  # the illegal ones must always be handled
+            out[ch] = DEFAULT_REPLACEMENTS.get(ch, "")
+    return out
+
+
+def get_processed_dir(session: Session) -> str:
+    val = get_setting(session, SETTING_PROCESSED, DEFAULT_PROCESSED_DIR)
+    return str(val).strip().strip("/") or DEFAULT_PROCESSED_DIR
