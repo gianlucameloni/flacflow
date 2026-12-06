@@ -1,6 +1,6 @@
 # FlacFlow — Piano di implementazione
 
-Riferimento funzionale: `docs/DESIGN.md` (v1.0). Ogni fase è implementata da un agente (Sonnet), revisionata e poi committata (Conventional Commits) prima della successiva. Ogni fase deve terminare con: test verdi, `ruff` pulito, `tsc` + build frontend senza errori, app avviabile.
+Riferimento funzionale: `docs/DESIGN.md` (v1.0). Ogni fase è implementata da un agente (Sonnet), revisionata e poi integrata su `main` (Conventional Commits) prima della successiva. Dalla v0.1.0 si usa GitHub Flow: ogni fase su un branch breve (`feat/…`, `fix/…`) con pull request; la CI deve essere verde e il merge su `main` produce la release (semantic-release, serie 0.x, immagine su GHCR). Ogni fase deve terminare con: test verdi, `ruff` pulito, `tsc` + build frontend senza errori, app avviabile.
 
 ## Convenzioni
 

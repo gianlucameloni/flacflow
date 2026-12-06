@@ -193,3 +193,9 @@ def test_sources_never_modified(client, library, settings):
 def test_sse_stream_endpoint_registered(client):
     schema = client.get("/openapi.json").json()
     assert "/api/events" in schema["paths"]
+
+
+def test_version_endpoint(client):
+    r = client.get("/api/version")
+    assert r.status_code == 200 and r.json()["version"]
+    assert client.get("/api/config").json()["version"] == r.json()["version"]

@@ -60,9 +60,15 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/version")
+def version(settings: Settings = Depends(get_settings_dep)) -> dict[str, str]:
+    return {"version": settings.version}
+
+
 @router.get("/config")
 def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
     return {
+        "version": settings.version,
         "source_name": settings.source.name or "source",
         "source_exists": settings.source.is_dir(),
         "max_encoders": settings.max_encoders,

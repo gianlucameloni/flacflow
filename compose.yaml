@@ -1,12 +1,11 @@
 # FlacFlow - deploy on Unraid / Portainer (stack from this file).
 # There is NO built-in authentication: keep it on the LAN and/or behind a reverse proxy (see README).
 #
-# The image must exist on the host first (see README, "Costruire l'immagine"):
-#   podman build -f Containerfile -t flacflow:latest .      (or docker build ...)
-# or point `image:` at your registry (e.g. registry.example.lan/flacflow:latest).
+# Images are published to GHCR on every release (see README, "Immagine e versioni").
+# Pin an exact version and update it deliberately after reading the release notes.
 services:
   flacflow:
-    image: flacflow:latest
+    image: ghcr.io/gianlucameloni/flacflow:0.2.0   # pin an exact release
     # build:                       # alternative: let compose build it (stack from a Git repository)
     #   context: .
     #   dockerfile: Containerfile

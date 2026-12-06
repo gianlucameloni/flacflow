@@ -561,34 +561,50 @@ Variabili d'ambiente:
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Elenco (separato da virgole) di header `Host` accettati: protezione da DNS rebinding. **Imposta sempre**, es. `flacflow.home.lan,192.168.1.10` (nome sul proxy Caddy + IP/nome LAN con cui apri la UI); `*` = nessun controllo |
 
-### Costruire l'immagine
+### Immagine e versioni
 
-L'immagine si chiama `flacflow:latest` e va costruita (non c'è un'immagine pubblica). Il contesto è la
-radice del repository.
+Le immagini ufficiali sono pubblicate su **GHCR** da GitHub Actions a ogni release:
 
-**Direttamente su Unraid** (terminale, con Docker):
-
-```sh
-git clone <url-del-repo> /mnt/user/appdata/flacflow-src && cd /mnt/user/appdata/flacflow-src
-docker build -f Containerfile -t flacflow:latest .
+```
+ghcr.io/gianlucameloni/flacflow:<versione>     # es. 0.4.2 — da usare nei deploy (versione esatta)
+ghcr.io/gianlucameloni/flacflow:0.4            # ultima patch della serie 0.4
+ghcr.io/gianlucameloni/flacflow:0              # ultima 0.x
+ghcr.io/gianlucameloni/flacflow:latest
 ```
 
-**Su un altro computer + registry** (es. un registry locale o GHCR):
+Le immagini sono multi-architettura (`linux/amd64` per Unraid, `linux/arm64`). Nei deploy conviene
+**fissare sempre la versione esatta** e aggiornarla consapevolmente leggendo le note della release.
+La versione in esecuzione è visibile accanto al logo e su `/api/version`.
+
+**Come nascono le versioni.** Il progetto segue GitHub Flow: `main` è sempre rilasciabile e ogni
+modifica arriva tramite pull request (la CI esegue ruff + pytest, la build del frontend e la build del
+container). A ogni merge su `main`, [semantic-release](https://semantic-release.gitbook.io/) legge i
+messaggi di commit ([Conventional Commits](https://www.conventionalcommits.org/)) e decide la versione:
+
+| Commit | Effetto |
+|---|---|
+| `fix: …` | patch (0.4.1 → 0.4.2) |
+| `feat: …` | minor (0.4.2 → 0.5.0) |
+| `BREAKING CHANGE:` nel corpo o `feat!:` | major (→ 1.0.0) |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:` | nessuna release |
+
+Poi crea il tag `vX.Y.Z`, la GitHub Release con le note generate e pubblica l'immagine. Fino alla 1.0
+il progetto resta nella serie **0.x** (la base è `v0.1.0`).
+
+**Costruire l'immagine in locale** (sviluppo o registry privato):
 
 ```sh
-podman build -f Containerfile -t registry.example.lan/flacflow:latest .
-podman push registry.example.lan/flacflow:latest
-# su Unraid: in compose.yaml usare  image: registry.example.lan/flacflow:latest
+podman build -f Containerfile -t flacflow:dev --build-arg FLACFLOW_VERSION=0.0.0-dev .
+# per un'altra architettura (Mac ARM → Unraid x86): --platform linux/amd64
 ```
 
-(Per costruire per un'architettura diversa dalla macchina di build, es. Mac ARM → Unraid x86:
-`--platform linux/amd64`.) L'immagine finale pesa circa 360 MB: Python 3.12, `lame`, `flac`, `ffmpeg`
-statico, nessun compilatore né `uv`.
+L'immagine finale pesa circa 360 MB: Python 3.12, `lame`, `flac`, `ffmpeg` statico, nessun
+compilatore né `uv`.
 
 ### Stack in Portainer
 
-1. In Portainer: *Stacks → Add stack*, incolla il contenuto di `compose.yaml` (oppure scegli
-   *Repository* e punta a questo repository, decommentando la sezione `build:`).
+1. In Portainer: *Stacks → Add stack*, incolla il contenuto di `compose.yaml` e imposta in `image:` la
+   versione da usare (es. `ghcr.io/gianlucameloni/flacflow:0.4.2`).
 2. Adatta i quattro volumi ai tuoi percorsi e, se serve, `PUID` / `PGID` (Unraid: `99` / `100`).
 3. *Deploy the stack*; l'interfaccia è su `http://<ip-unraid>:8080`.
 
