@@ -1,61 +1,68 @@
+import { Loader2 } from "lucide-react";
 import type { ReactElement } from "react";
 import type { AlbumIntegrity, TrackIntegrity } from "../api/types";
-import { INTEGRITY_ICON, INTEGRITY_LABEL } from "../lib";
+import { INTEGRITY_LABEL, flacSummary, hasTechnicalDetail } from "../lib";
+import { IntegrityIcon } from "./StatusIcons";
+import { Badge } from "./ui/Badge";
 
-/** Album-list badge: corrupt / unverifiable / in progress / ok. */
+/** Album-list badge: corrupt / failed / unverifiable / in progress / ok. Icon + text, never colour alone. */
 export function IntegrityBadge({ integrity }: { integrity: AlbumIntegrity }) {
   const busy = integrity.pending + integrity.running;
   const bits: ReactElement[] = [];
   if (integrity.corrupt > 0)
     bits.push(
-      <span key="c" className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300" data-integrity="corrupt" title="File sorgente corrotti: l'export è bloccato (si può forzare per singola traccia)">
+      <Badge key="c" tone="error" data-integrity="corrupt" title="File sorgente corrotti: l'export è bloccato (si può forzare per singola traccia)">
+        <IntegrityIcon status="corrupt" />
         {integrity.corrupt} {integrity.corrupt === 1 ? "corrotta" : "corrotte"}
-      </span>,
+      </Badge>,
     );
   if (integrity.error > 0)
     bits.push(
-      <span key="e" className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300" data-integrity="error" title="Il controllo non è riuscito per alcune tracce">
-        {integrity.error} controlli falliti
-      </span>,
+      <Badge key="e" tone="error" data-integrity="error" title="Il controllo non è riuscito per alcune tracce">
+        <IntegrityIcon status="error" />
+        {integrity.error} {integrity.error === 1 ? "controllo fallito" : "controlli falliti"}
+      </Badge>,
     );
   if (integrity.unverifiable > 0)
     bits.push(
-      <span key="u" className="badge !bg-amber-100 !text-amber-800 dark:!bg-amber-900/40 dark:!text-amber-300" data-integrity="unverifiable" title="MD5 dello STREAMINFO assente: il file si decodifica ma non si può confrontare l'audio">
-        {integrity.unverifiable} non verificabili
-      </span>,
+      <Badge key="u" tone="warn" data-integrity="unverifiable" title="MD5 dello STREAMINFO assente: il file si decodifica ma non si può confrontare l'audio">
+        <IntegrityIcon status="unverifiable" />
+        {integrity.unverifiable} {integrity.unverifiable === 1 ? "non verificabile" : "non verificabili"}
+      </Badge>,
     );
   if (busy > 0)
     bits.push(
-      <span key="b" className="badge" data-integrity="busy" title="Controllo di integrità in corso">
-        ⟳ verifica {integrity.total - busy}/{integrity.total}
-      </span>,
+      <Badge key="b" tone="info" data-integrity="busy" title="Verifica di integrità in corso">
+        <Loader2 size={12} aria-hidden className="animate-spin" />
+        verifica {integrity.total - busy}/{integrity.total}
+      </Badge>,
     );
   if (bits.length === 0 && integrity.total > 0 && integrity.ok === integrity.total)
     bits.push(
-      <span key="o" className="badge !bg-green-100 !text-green-800 dark:!bg-green-900/40 dark:!text-green-300" data-integrity="ok" title="Tutti i file superano flac -t">
-        ✓ integro
-      </span>,
+      <Badge key="o" tone="ok" data-integrity="ok" title="Tutti i file superano flac -t">
+        <IntegrityIcon status="ok" />
+        integro
+      </Badge>,
     );
   return <>{bits}</>;
 }
 
-const TONE: Record<string, string> = {
-  ok: "text-green-600 dark:text-green-400",
-  corrupt: "font-bold text-red-600 dark:text-red-400",
-  error: "font-bold text-red-600 dark:text-red-400",
-  unverifiable: "font-bold text-amber-600 dark:text-amber-400",
-  running: "text-indigo-600 dark:text-indigo-400",
-  pending: "text-zinc-400",
-};
-
-/** Grid cell: icon + label, tooltip = the flac message. */
+/** Grid cell: icon + label, tooltip = Italian summary of the flac message + the technical text. */
 export function IntegrityCell({ integrity }: { integrity: TrackIntegrity }) {
   const s = integrity.status;
-  const title = [INTEGRITY_LABEL[s], integrity.message].filter(Boolean).join(": ");
+  const title = integrityTitle(integrity);
   return (
     <span className="flex items-center gap-1.5 truncate text-xs" title={title} data-integrity={s}>
-      <span className={`w-4 text-center ${TONE[s] ?? ""}`}>{INTEGRITY_ICON[s]}</span>
+      <IntegrityIcon status={s} />
       <span className="truncate">{INTEGRITY_LABEL[s]}</span>
     </span>
   );
+}
+
+/** Tooltip text: status, Italian summary and (when translated) the raw technical message. */
+export function integrityTitle(integrity: TrackIntegrity): string {
+  const head = INTEGRITY_LABEL[integrity.status] ?? integrity.status;
+  const sum = flacSummary(integrity.message);
+  if (!sum) return head;
+  return hasTechnicalDetail(integrity.message) ? `${head}: ${sum}\nDettaglio tecnico: ${integrity.message}` : `${head}: ${sum}`;
 }

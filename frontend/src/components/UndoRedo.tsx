@@ -1,27 +1,29 @@
+import { Redo2, Undo2 } from "lucide-react";
 import { useHistory } from "../hooks/useHistory";
+import { Button } from "./ui/Button";
 
-/** Undo/Redo buttons (tooltips show the history label). The ⌘Z / ⇧⌘Z shortcuts live in the layout. */
+/** Annulla modifica / Ripeti buttons (tooltips show the history label). The ⌘Z / ⇧⌘Z shortcuts live in the layout. */
 export function UndoRedo() {
   const h = useHistory();
   const w = h.workspace;
   return (
     <>
-      <button
-        className="btn"
+      <Button
+        icon={Undo2}
         disabled={!h.canUndo}
         onClick={h.undo}
-        title={w?.undo_label ? `Annulla: ${w.undo_label} (⌘Z)` : "Niente da annullare"}
+        title={w?.undo_label ? `Annulla modifica: ${w.undo_label} (⌘Z)` : "Niente da annullare (⌘Z)"}
       >
-        ↶ Annulla
-      </button>
-      <button
-        className="btn"
+        Annulla modifica
+      </Button>
+      <Button
+        icon={Redo2}
         disabled={!h.canRedo}
         onClick={h.redo}
-        title={w?.redo_label ? `Ripristina: ${w.redo_label} (⇧⌘Z)` : "Niente da ripristinare"}
+        title={w?.redo_label ? `Ripeti: ${w.redo_label} (⇧⌘Z)` : "Niente da ripetere (⇧⌘Z)"}
       >
-        ↷ Ripristina
-      </button>
+        Ripeti
+      </Button>
     </>
   );
 }

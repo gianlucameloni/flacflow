@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Hints, ProviderDef } from "../api/types";
@@ -10,10 +11,13 @@ import { GeneralSettingsPanel } from "../components/GeneralSettings";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { TemplateTester } from "../components/TemplateTester";
+import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Spinner } from "../components/ui/Spinner";
+import { TabPanel, Tabs } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
-
-const inputCls =
-  "w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950";
 
 function HintField({
   label,
@@ -28,11 +32,9 @@ function HintField({
 }) {
   const err = regex ? regexError(value) : null;
   return (
-    <div>
-      <label className="mb-0.5 block text-xs font-medium">{label}</label>
-      <input className={`${inputCls} font-mono ${err ? "!border-red-500" : ""}`} value={value} onChange={(e) => onChange(e.target.value)} />
-      {err && <p className="text-xs text-red-600">Regex non valida: {err}</p>}
-    </div>
+    <Field label={label} error={err ? `Regex non valida: ${err}` : undefined}>
+      <input className={`input font-mono ${err ? "!border-red-500" : ""}`} value={value} onChange={(e) => onChange(e.target.value)} />
+    </Field>
   );
 }
 
@@ -65,52 +67,51 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-48 flex-1">
-            <label className="mb-0.5 block text-xs font-medium">Nome</label>
+          <Field label="Nome" className="min-w-48 flex-1">
             <input
-              className={inputCls}
+              className="input"
               value={name}
               onChange={(e) => setName(e.target.value)}
               onBlur={() => name.trim() && name !== provider.name && patch.mutate({ name })}
               onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             />
-          </div>
+          </Field>
           <label className="flex items-center gap-2 pb-1 text-sm">
             <input type="checkbox" checked={provider.use_common} onChange={(e) => patch.mutate({ use_common: e.target.checked })} />
             Usa pipeline Comune (dopo questa)
           </label>
-          <button className="btn" onClick={() => dup.mutate()}>
+          <Button icon={Copy} onClick={() => dup.mutate()}>
             Duplica
-          </button>
-          <button className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
-            Elimina
-          </button>
+          </Button>
+          <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
+            Elimina provider
+          </Button>
         </div>
         <details>
-          <summary className="cursor-pointer text-sm font-medium">Indizi per il suggerimento automatico</summary>
+          <summary className="cursor-pointer rounded text-sm font-medium">Indizi per il suggerimento automatico</summary>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">
             <HintField label="Percorso album (regex)" regex value={hints.path_regex} onChange={(v) => setHints({ ...hints, path_regex: v })} />
             <HintField label="Tag (nome, es. COMMENT)" value={hints.tag_key} onChange={(v) => setHints({ ...hints, tag_key: v })} />
             <HintField label="Valore del tag (regex)" regex value={hints.tag_regex} onChange={(v) => setHints({ ...hints, tag_regex: v })} />
           </div>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             Punteggio = percentuale di file che corrispondono alle regex «Tag da percorso» + 0,25 per ogni indizio soddisfatto.
           </p>
-          <button className="btn mt-2" disabled={!hintsDirty || hintsInvalid || patch.isPending} onClick={() => patch.mutate({ hints })}>
+          <Button className="mt-2" disabled={!hintsDirty || hintsInvalid || patch.isPending} onClick={() => patch.mutate({ hints })}>
             Salva indizi
-          </button>
+          </Button>
         </details>
         {(patch.error || dup.error || del.error) && (
-          <p className="text-sm text-red-600">{(patch.error ?? dup.error ?? del.error)?.message}</p>
+          <Alert tone="error">{(patch.error ?? dup.error ?? del.error)?.message}</Alert>
         )}
       </div>
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Pipeline di {provider.name}</h2>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Pipeline di {provider.name}</h2>
       <PipelineEditor providerId={provider.id} rules={provider.rules} />
       <ConfirmDialog
         open={confirmDelete}
         title={`Eliminare «${provider.name}»?`}
         message="Le regole del provider vengono eliminate e gli album che lo usano restano senza provider."
-        confirmLabel="Elimina"
+        confirmLabel="Elimina provider"
         danger
         onConfirm={() => del.mutate()}
         onCancel={() => setConfirmDelete(false)}
@@ -132,8 +133,13 @@ function ProviderSettings() {
       void qc.invalidateQueries({ queryKey: ["providers"] });
     },
   });
-  if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
-  if (q.error) return <p className="text-sm text-red-600">{q.error.message}</p>;
+  if (q.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
+  if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
   const data = q.data!;
   const current = selected === "common" ? null : data.providers.find((p) => p.id === selected);
   const item = (active: boolean) =>
@@ -145,12 +151,12 @@ function ProviderSettings() {
       <aside className="card h-fit space-y-1 p-2">
         {data.providers.map((p) => (
           <button key={p.id} className={item(selected === p.id)} onClick={() => setSelected(p.id)}>
-            {p.name} <span className="text-xs text-zinc-500">({p.rules.length})</span>
+            {p.name} <span className="text-xs text-zinc-500 dark:text-zinc-400">({p.rules.length})</span>
           </button>
         ))}
         <div className="my-1 border-t border-zinc-200 dark:border-zinc-700" />
         <button className={item(selected === "common")} onClick={() => setSelected("common")}>
-          Pipeline Comune <span className="text-xs text-zinc-500">({data.common.length})</span>
+          Pipeline Comune <span className="text-xs text-zinc-500 dark:text-zinc-400">({data.common.length})</span>
         </button>
         <form
           className="flex gap-1 pt-2"
@@ -159,62 +165,62 @@ function ProviderSettings() {
             if (newName.trim()) create.mutate();
           }}
         >
-          <input className={inputCls} placeholder="Nuovo provider" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <button className="btn !px-2" type="submit" disabled={!newName.trim() || create.isPending} title="Aggiungi provider">
-            +
-          </button>
+          <input className="input" placeholder="Nuovo provider" aria-label="Nome del nuovo provider" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <Button type="submit" iconOnly icon={Plus} label="Aggiungi provider" disabled={!newName.trim() || create.isPending} />
         </form>
-        {create.error && <p className="px-1 text-xs text-red-600">{create.error.message}</p>}
+        {create.error && <p className="px-1 text-xs text-red-700 dark:text-red-400">{create.error.message}</p>}
       </aside>
       <section className="min-w-0">
         {selected === "common" ? (
           <div className="space-y-3">
             <div className="card p-4">
               <h2 className="text-lg font-semibold">Pipeline Comune</h2>
-              <p className="text-sm text-zinc-500">Eseguita dopo la pipeline del provider (se «usa pipeline Comune» è attivo) e per gli album senza provider.</p>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Eseguita dopo la pipeline del provider (se «usa pipeline Comune» è attivo) e per gli album senza provider.</p>
             </div>
             <PipelineEditor providerId={null} rules={data.common} />
           </div>
         ) : current ? (
           <ProviderEditor provider={current} />
         ) : (
-          <p className="text-sm text-zinc-500">Provider non trovato.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">Provider non trovato.</p>
         )}
       </section>
     </div>
   );
 }
 
+type SettingsTab = "providers" | "export" | "general" | "history" | "file" | "template";
+
 export function SettingsPage() {
-  const [tab, setTab] = usePersistentState<"providers" | "export" | "general" | "history" | "file" | "template">("flacflow.settingsTab", "providers");
+  const [tab, setTab] = usePersistentState<SettingsTab>("flacflow.settingsTab", "providers");
+  const panel = (v: SettingsTab, node: React.ReactNode) => (
+    <TabPanel idPrefix="settings" value={v} active={tab === v}>
+      {node}
+    </TabPanel>
+  );
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Impostazioni</h1>
-      <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700" role="tablist">
-        {(
-          [
-            ["providers", "Provider"],
-            ["export", "Export"],
-            ["general", "Generali"],
-            ["history", "Storico export"],
-            ["file", "Importa / esporta"],
-            ["template", "Prova template"],
-          ] as const
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={tab === v}
-            onClick={() => setTab(v)}
-            className={`rounded px-3 py-1 text-sm font-medium ${
-              tab === v ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {tab === "providers" ? <ProviderSettings /> : tab === "export" ? <ExportSettingsPanel /> : tab === "general" ? <GeneralSettingsPanel /> : tab === "history" ? <HistoryPanel /> : tab === "file" ? <SettingsFilePanel /> : <TemplateTester />}
+      <PageHeader title="Impostazioni" subtitle="Provider e pipeline, profili di export, preferenze generali e strumenti di prova." />
+      <Tabs
+        label="Sezioni delle impostazioni"
+        idPrefix="settings"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "providers", label: "Provider" },
+          { value: "export", label: "Export" },
+          { value: "general", label: "Generali" },
+          { value: "history", label: "Storico export" },
+          { value: "file", label: "Importa / esporta" },
+          { value: "template", label: "Prova template" },
+        ]}
+      />
+      {panel("providers", <ProviderSettings />)}
+      {panel("export", <ExportSettingsPanel />)}
+      {panel("general", <GeneralSettingsPanel />)}
+      {panel("history", <HistoryPanel />)}
+      {panel("file", <SettingsFilePanel />)}
+      {panel("template", <TemplateTester />)}
     </div>
   );
 }

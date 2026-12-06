@@ -18,6 +18,7 @@ import {
   useState,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
@@ -46,6 +47,8 @@ import {
 } from "../grid/clipboard";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "./Popover";
+import { toastUndoable } from "../hooks/useHistory";
+import { plural } from "../lib";
 import { toast } from "./Toast";
 
 /**
@@ -175,7 +178,7 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
   const title = modified ? `Originale: ${orig ? formatValues(orig) : "(assente)"}` : undefined;
   if (!val && modified && orig) {
     return (
-      <span title={title} className="block truncate rounded bg-red-50 px-1 text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
+      <span title={title} className="block truncate rounded bg-red-50 px-1 text-zinc-500 dark:text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
         {formatValues(orig)}
       </span>
     );
@@ -214,12 +217,14 @@ function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) 
           data-cover-hash={pic.hash}
         />
       ) : (
-        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-xs text-zinc-400 dark:bg-zinc-800">–</span>
+        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-800" title="Nessuna copertina">
+          <ImageIcon size={14} aria-hidden />
+        </span>
       )}
-      {track.pictures.length > 1 && <span className="text-xs text-zinc-500">+{track.pictures.length - 1}</span>}
+      {track.pictures.length > 1 && <span className="text-xs text-zinc-500 dark:text-zinc-400">+{track.pictures.length - 1}</span>}
       {mismatch && (
-        <span className="text-amber-600" data-testid="cover-mismatch">
-          ⚠
+        <span className="text-amber-700 dark:text-amber-400" data-testid="cover-mismatch" role="img" aria-label="Copertine diverse nell'album">
+          <AlertTriangle size={14} aria-hidden />
         </span>
       )}
     </span>
@@ -312,7 +317,7 @@ export function TrackGrid({
     for (const d of defs) {
       if (d.key !== undefined)
         m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
-      else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: "Cover" });
+      else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: "Copertina" });
       else if (d.id === "_file") m.set(d.id, { kind: "file", label: "File" });
       else if (d.id === "_album") m.set(d.id, { kind: "album", label: "Album" });
       else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: "Integrità" });
@@ -599,7 +604,13 @@ export function TrackGrid({
     const key = meta.tagKey as string;
     const ids = targetIds().filter((id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined);
     if (ids.length === 0) return;
-    void edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
+    void removeTag(ids, key);
+  };
+
+  /** Remove a tag from the given tracks as one undo step, with a toast offering "Annulla modifica". */
+  const removeTag = async (ids: number[], key: string) => {
+    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
+    if (ok) toastUndoable(qc, `«${key}» rimosso da ${plural(ids.length, "traccia", "tracce")}`);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -707,7 +718,7 @@ export function TrackGrid({
     const text = toTsv(texts);
     setClipboardPayload({ text, cells });
     setCopied({ ids: new Set(ids), col });
-    toast(`Copiati ${ids.length} valori (${meta?.label ?? col})`);
+    toast(`${ids.length === 1 ? "Copiato 1 valore" : `Copiati ${ids.length} valori`} (${meta?.label ?? col})`);
     return text;
   };
 
@@ -795,8 +806,8 @@ export function TrackGrid({
     if (skippedReadOnly) toast("Colonne di sola lettura saltate");
     else if (inSel && !fill && cells.length !== targets.length)
       toast(`Incollati ${n} valori su ${targets.length} righe selezionate`);
-    const ok = await actions.edit(items, `Incolla (${items.length} ${items.length === 1 ? "riga" : "righe"})`);
-    if (ok) toast(`Incollato in ${items.length} ${items.length === 1 ? "riga" : "righe"}`, "info", { label: "Annulla", onClick: undoLast });
+    const ok = await actions.edit(items, `Incolla (${plural(items.length, "riga", "righe")})`);
+    if (ok) toast(`Incollato in ${plural(items.length, "riga", "righe")}`, "info", { label: "Annulla modifica", onClick: undoLast });
   };
 
   /** Pasting an image from the system clipboard into the cover column: upload, then apply. */
@@ -881,7 +892,7 @@ export function TrackGrid({
       toast(`Nessuna traccia ha il tag ${key}`);
       return;
     }
-    void edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Cancella tag ${key}`);
+    void removeTag(ids, key);
   };
 
   const menuMeta = colMenu ? metaById.get(colMenu.colId) : undefined;
@@ -908,7 +919,7 @@ export function TrackGrid({
       onKeyDown={onKeyDown}
       onCopy={onCopy}
       onPaste={onPaste}
-      className="card max-h-[70vh] min-h-[200px] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+      className="card max-h-[70vh] min-h-[200px] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       data-testid="track-grid"
     >
       <div style={{ width: totalWidth, minWidth: "100%" }}>
@@ -934,17 +945,18 @@ export function TrackGrid({
                 style={{ width: c.getSize() }}
                 className={`flex shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""}`}
               >
-                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title="Ordina">
-                  {meta.label}
-                  {s && <span className="ml-1">{s.desc ? "▼" : "▲"}</span>}
+                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={`Ordina per ${meta.label}`}>
+                  {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : meta.label}
+                  {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>
                 <button
-                  className="rounded px-1 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  className="rounded px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  aria-haspopup="menu"
                   aria-label={`Menu colonna ${meta.label}`}
                   data-testid={`colmenu-${c.id}`}
                   onClick={(e) => setColMenu({ colId: c.id, anchor: anchorOf(e.currentTarget) })}
                 >
-                  ▾
+                  <ChevronDown size={14} aria-hidden />
                 </button>
               </div>
             );
@@ -987,10 +999,10 @@ export function TrackGrid({
                       setCollapsed(next);
                     }}
                   >
-                    <span className="inline-block w-3 text-zinc-500">{isCollapsed ? "▸" : "▾"}</span>
+                    <span className="inline-block w-3 text-zinc-500 dark:text-zinc-400">{isCollapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}</span>
                     <span>{item.name}</span>
-                    <span className="text-xs font-normal text-zinc-500">
-                      {item.ids.length} tracce{nSel > 0 ? ` · ${nSel} selezionate` : ""}
+                    <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                      {plural(item.ids.length, "traccia", "tracce")}{nSel > 0 ? ` · ${plural(nSel, "selezionata", "selezionate")}` : ""}
                     </span>
                   </button>
                 </div>
@@ -1052,7 +1064,7 @@ export function TrackGrid({
                     const val = cellText(t, colId);
                     content = (
                       <span
-                        className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500"}`}
+                        className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
                         title={val}
                       >
                         {val}
@@ -1082,7 +1094,7 @@ export function TrackGrid({
           })}
         </div>
       </div>
-      {tracks.length === 0 && <p className="p-6 text-center text-sm text-zinc-500">Nessuna traccia.</p>}
+      {tracks.length === 0 && <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">Nessuna traccia.</p>}
 
       {multi && (
         <MultiValueEditor
@@ -1134,7 +1146,7 @@ export function TrackGrid({
               <>
                 {sort}
                 <MenuSep />
-                <MenuHeading>Cancella tag {menuKey}</MenuHeading>
+                <MenuHeading>Rimuovi tag {menuKey}</MenuHeading>
                 <MenuItem onClick={() => (clearColumn(menuKey, "all"), close())}>Tutte le righe ({visibleIds.length})</MenuItem>
                 <MenuItem disabled={selectedOrdered.length === 0} onClick={() => (clearColumn(menuKey, "selected"), close())}>
                   Solo selezionate ({selectedOrdered.length})
@@ -1159,7 +1171,7 @@ export function TrackGrid({
               void actions.restore(ctxIds);
             }}
           >
-            Ripristina originale ({ctxIds.length})
+            Torna all\'originale ({ctxIds.length})
           </MenuItem>
           <MenuItem
             onClick={() => {

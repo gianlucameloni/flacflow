@@ -13,7 +13,7 @@ const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default:
 const ExportPage = lazy(() => import("./pages/ExportPage").then((m) => ({ default: m.ExportPage })));
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const lazyPage = (node: ReactNode) => <Suspense fallback={<p className="text-sm text-zinc-500">Caricamento…</p>}>{node}</Suspense>;
+const lazyPage = (node: ReactNode) => <Suspense fallback={<p className="text-sm text-zinc-500 dark:text-zinc-400">Caricamento…</p>}>{node}</Suspense>;
 
 const rootRoute = createRootRoute({ component: Layout });
 

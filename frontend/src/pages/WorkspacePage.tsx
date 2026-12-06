@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Check, GitMerge, Play, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress } from "../api/types";
@@ -16,7 +17,14 @@ import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { WARNING_LABELS, albumTitle, fmtDateTime, fmtDay, formatDuration } from "../lib";
+import { WARNING_LABELS, WARNING_TONE, albumTitle, fmtDateTime, fmtDay, formatDuration, plural } from "../lib";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Spinner } from "../components/ui/Spinner";
+import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
 
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
@@ -32,7 +40,7 @@ function LoadingView({ progress }: { progress?: Progress | null }) {
   return (
     <div className="card mx-auto max-w-xl space-y-3 p-6">
       <h1 className="text-lg font-semibold">Caricamento del workspace…</h1>
-      <p className="text-sm text-zinc-500">
+      <p className="text-sm text-zinc-500 dark:text-zinc-400">
         {progress ? (STAGE_LABELS[progress.stage] ?? progress.message) : "Avvio"}
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${progress.done} file trovati` : ""}
         {progress && progress.stage === "reading" ? ` — ${progress.done} / ${progress.total}` : ""}
@@ -57,17 +65,17 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         <Cover albumId={a.id} has={a.cover !== null} />
       </td>
       <td className="px-3 py-2">
-        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
           {albumTitle(a)}
         </Link>
-        <div className="text-xs text-zinc-500">{a.folder_rel}</div>
+        <div className="text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</div>
       </td>
-      <td className="px-3 py-2">{a.artist ?? <span className="text-zinc-400">—</span>}</td>
-      <td className="px-3 py-2">{a.year ?? <span className="text-zinc-400">—</span>}</td>
+      <td className="px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
+      <td className="px-3 py-2">{a.year ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
       <td className="px-3 py-2 whitespace-nowrap">
-        {a.track_count} {a.track_count === 1 ? "traccia" : "tracce"}
-        {a.disc_count > 1 && <span className="text-zinc-500"> · {a.disc_count} dischi</span>}
-        <div className="text-xs text-zinc-500">{formatDuration(a.duration)}</div>
+        {plural(a.track_count, "traccia", "tracce")}
+        {a.disc_count > 1 && <span className="text-zinc-500 dark:text-zinc-400"> · {a.disc_count} dischi</span>}
+        <div className="text-xs text-zinc-500 dark:text-zinc-400">{formatDuration(a.duration)}</div>
       </td>
       <td className="px-3 py-2 whitespace-nowrap">{a.format}</td>
       <td className="px-3 py-2">
@@ -79,24 +87,23 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
           <AnalysisBadge analysis={a.analysis} />
           <CheckBadge album={a} />
           {a.exported && (
-            <span
-              className="badge !bg-emerald-100 !text-emerald-800 dark:!bg-emerald-950 dark:!text-emerald-300"
+            <Badge
+              tone="ok"
               title={`Ultimo export: ${fmtDateTime(a.exported.at)} (${a.exported.tracks}/${a.track_count} tracce)`}
               data-testid="album-exported"
             >
+              <Check size={12} aria-hidden />
               già esportato il {fmtDay(a.exported.at)}
               {a.exported.tracks < a.track_count && ` (${a.exported.tracks}/${a.track_count})`}
-            </span>
+            </Badge>
           )}
           {a.modified_tracks > 0 && (
-            <span className="badge !bg-indigo-100 !text-indigo-800 dark:!bg-indigo-900/40 dark:!text-indigo-300">
-              {a.modified_tracks} modificate
-            </span>
+            <Badge tone="accent">{a.modified_tracks} {a.modified_tracks === 1 ? "modificata" : "modificate"}</Badge>
           )}
           {a.warnings.map((w) => (
-            <span key={w} className="badge">
+            <Badge key={w} tone={WARNING_TONE[w] ?? "neutral"}>
               {WARNING_LABELS[w] ?? w}
-            </span>
+            </Badge>
           ))}
         </div>
       </td>
@@ -117,24 +124,28 @@ function AlbumList() {
     mutationFn: api.assignProvider,
     onSuccess: () => void qc.invalidateQueries(),
   });
-  if (albums.isLoading) return <p className="text-sm text-zinc-500">Caricamento album…</p>;
-  if (albums.error) return <p className="text-sm text-red-600">{albums.error.message}</p>;
+  if (albums.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento album…
+      </p>
+    );
+  if (albums.error) return <Alert tone="error">{albums.error.message}</Alert>;
   const list = albums.data ?? [];
-  if (list.length === 0) return <p className="card p-6 text-center text-sm text-zinc-500">Nessun file FLAC trovato.</p>;
+  if (list.length === 0) return <EmptyState title="Nessun file FLAC trovato." />;
   const nSuggest = list.filter((a) => a.suggested_provider_id !== null && a.suggested_provider_id !== a.provider_id).length;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          className="btn"
+        <Button
           disabled={nSuggest === 0 || assign.isPending}
           onClick={() => assign.mutate({ use_suggestions: true })}
           title="Assegna a ogni album il provider suggerito"
         >
           Accetta tutti i suggerimenti ({nSuggest})
-        </button>
+        </Button>
         <select
-          className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          className="select w-auto"
           value={bulk}
           onChange={(e) => setBulk(e.target.value)}
           aria-label="Provider per tutti gli album"
@@ -146,34 +157,30 @@ function AlbumList() {
             </option>
           ))}
         </select>
-        <button
-          className="btn"
-          disabled={bulk === "" || assign.isPending}
-          onClick={() => assign.mutate({ provider_id: Number(bulk) })}
-        >
+        <Button disabled={bulk === "" || assign.isPending} onClick={() => assign.mutate({ provider_id: Number(bulk) })}>
           Assegna a tutti gli album
-        </button>
+        </Button>
         <IntegrityButton
           request={picked.size > 0 ? { album_ids: [...picked] } : { all: true }}
-          label={picked.size > 0 ? `Verifica integrità (${picked.size})` : "Verifica integrità (tutti)"}
+          label={picked.size > 0 ? `Avvia verifica integrità (${picked.size})` : "Avvia verifica integrità (tutti)"}
           title="Esegue flac -t sui file sorgente (solo lettura)"
         />
         <AnalysisButton
           request={picked.size > 0 ? { album_ids: [...picked] } : { all: true }}
-          label={picked.size > 0 ? `Analizza (${picked.size})` : "Analizza (tutti)"}
+          label={picked.size > 0 ? `Avvia analisi (${picked.size})` : "Avvia analisi (tutti)"}
         />
-        <button className="btn" disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
+        <Button icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
           Unisci album selezionati ({picked.size})…
-        </button>
-        <button className="btn btn-primary ml-auto" onClick={() => setRequest({ album_ids: list.map((a) => a.id) })}>
-          ▶ Esegui pipeline su tutti
-        </button>
+        </Button>
+        <Button variant="primary" icon={Play} className="ml-auto" onClick={() => setRequest({ album_ids: list.map((a) => a.id) })}>
+          Esegui pipeline su tutti…
+        </Button>
       </div>
       <IntegrityProgress />
       <AnalysisProgress />
       <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wide text-zinc-500">
+        <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
           <tr>
             <th className="px-3 py-2 font-medium" />
             <th className="px-3 py-2 font-medium" />
@@ -238,15 +245,20 @@ export function WorkspacePage() {
   });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
 
-  if (ws.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
-  if (ws.error) return <p className="text-sm text-red-600">Backend non raggiungibile: {ws.error.message}</p>;
+  if (ws.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
+  if (ws.error) return <Alert tone="error">Backend non raggiungibile: {ws.error.message}</Alert>;
   const w = ws.data;
   if (!w || w.status === "empty") return <FolderBrowser />;
 
   const closeButton = (
-    <button className="btn" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
+    <Button icon={X} variant="danger-ghost" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
       Chiudi workspace
-    </button>
+    </Button>
   );
   const dialog = (
     <ConfirmDialog
@@ -273,7 +285,7 @@ export function WorkspacePage() {
   if (w.status === "error") {
     return (
       <div className="card mx-auto max-w-xl space-y-3 p-6">
-        <h1 className="text-lg font-semibold text-red-600">Errore nel caricamento</h1>
+        <h1 className="text-lg font-semibold text-red-700 dark:text-red-400">Errore nel caricamento</h1>
         <p className="text-sm">{w.error}</p>
         {closeButton}
         {dialog}
@@ -283,57 +295,53 @@ export function WorkspacePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">
-            Workspace: <span className="font-mono text-base">{w.root_rel || w.name}</span>
-          </h1>
-          <p className="text-sm text-zinc-500">
-            {w.album_count} album · {w.track_count} tracce
-          </p>
-        </div>
-        <div className="ml-auto flex gap-2">
-          <UndoRedo />
-          {closeButton}
-        </div>
-      </div>
+      <PageHeader
+        title="Workspace"
+        subtitle={
+          <>
+            Area di lavoro: <span className="font-mono text-xs">{w.root_rel || w.name}</span> · {plural(w.album_count, "album", "album")} · {plural(w.track_count, "traccia", "tracce")}
+          </>
+        }
+        actions={
+          <>
+            <UndoRedo />
+            {closeButton}
+          </>
+        }
+      />
       {w.warnings && w.warnings.length > 0 && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          <b>{w.warnings.length} file non leggibili:</b>
+        <Alert tone="warn" title={`${plural(w.warnings.length, "file non leggibile", "file non leggibili")}:`}>
           <ul className="mt-1 list-disc pl-5">
             {w.warnings.slice(0, 5).map((m, i) => (
               <li key={i}>{m}</li>
             ))}
           </ul>
-        </div>
+        </Alert>
       )}
-      <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700" role="tablist">
-        {(
-          [
-            ["albums", "Per album"],
-            ["tracks", "Tutte le tracce"],
-          ] as const
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={view === v}
-            onClick={() => setView(v)}
-            className={`rounded px-3 py-1 text-sm font-medium ${
-              view === v ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {view === "albums" ? (
+      <Segmented
+        label="Vista del workspace"
+        idPrefix="ws-view"
+        value={view}
+        onChange={setView}
+        items={[
+          { value: "albums", label: "Per album" },
+          { value: "tracks", label: "Tutte le tracce" },
+        ]}
+      />
+      <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
         <AlbumList />
-      ) : (
-        <Suspense fallback={<p className="text-sm text-zinc-500">Caricamento…</p>}>
+      </TabPanel>
+      <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
+        <Suspense
+          fallback={
+            <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+              <Spinner /> Caricamento…
+            </p>
+          }
+        >
           <AllTracksView />
         </Suspense>
-      )}
+      </TabPanel>
       {dialog}
     </div>
   );

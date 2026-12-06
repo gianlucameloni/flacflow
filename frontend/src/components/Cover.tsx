@@ -1,3 +1,4 @@
+import { Music } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 
@@ -8,10 +9,11 @@ export function Cover({ albumId, has, size = 64, px = 48 }: { albumId: number; h
     return (
       <div
         style={style}
-        className="flex shrink-0 items-center justify-center rounded bg-zinc-200 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600"
+        className="flex shrink-0 items-center justify-center rounded bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500"
+        role="img"
         aria-label="Nessuna copertina"
       >
-        ♪
+        <Music size={Math.round(px / 3)} aria-hidden />
       </div>
     );
   }

@@ -1,13 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Segmented } from "../components/ui/Tabs";
+import { Spinner } from "../components/ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { fmtDateTime } from "../lib";
+import { fmtDateTime, plural } from "../lib";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -24,7 +32,7 @@ function Bar({ done, total, tone = "indigo" }: { done: number; total: number; to
 const STATUS_LABEL: Record<string, string> = {
   running: "In corso",
   done: "Completato",
-  cancelled: "Annullato",
+  cancelled: "Interrotto",
   error: "Errore",
   interrupted: "Interrotto",
 };
@@ -77,27 +85,34 @@ function PlanTable({
         (!needle || r.path.toLowerCase().includes(needle) || r.src_rel.toLowerCase().includes(needle)),
     );
   }, [plan, filter, dest, q]);
-  const seg = (v: string, label: string, active: boolean, set: () => void) => (
-    <button key={v} onClick={set} className={`rounded px-2 py-0.5 text-xs font-medium ${active ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"}`}>
-      {label}
-    </button>
-  );
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700">
-          {seg("all", `Tutti (${plan.item_count})`, filter === "all", () => setFilter("all"))}
-          {seg("errors", `Errori (${plan.error_count})`, filter === "errors", () => setFilter("errors"))}
-          {seg("existing", `Esistenti (${plan.existing_count})`, filter === "existing", () => setFilter("existing"))}
-        </div>
+        <Segmented
+          size="sm"
+          label="Filtro righe"
+          value={filter}
+          onChange={setFilter}
+          items={[
+            { value: "all", label: `Tutti (${plan.item_count})` },
+            { value: "errors", label: `Errori (${plan.error_count})` },
+            { value: "existing", label: `Esistenti (${plan.existing_count})` },
+          ]}
+        />
         {plan.destinations.length > 1 && (
-          <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700">
-            {seg("all", "FLAC + MP3", dest === "all", () => setDest("all"))}
-            {seg("flac", "FLAC", dest === "flac", () => setDest("flac"))}
-            {seg("mp3", "MP3", dest === "mp3", () => setDest("mp3"))}
-          </div>
+          <Segmented
+            size="sm"
+            label="Destinazione"
+            value={dest}
+            onChange={setDest}
+            items={[
+              { value: "all", label: "FLAC + MP3" },
+              { value: "flac", label: "FLAC" },
+              { value: "mp3", label: "MP3" },
+            ]}
+          />
         )}
-        <input className="w-56 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950" placeholder="Filtra…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input w-56" placeholder="Filtra…" aria-label="Filtra le righe" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
@@ -112,36 +127,36 @@ function PlanTable({
           <tbody>
             {rows.slice(0, limit).map((r, idx) => (
               <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-middle dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
-                <td className="px-2 py-1 font-mono text-zinc-500" title={albumNames[String(r.album_id)]}>
+                <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
                   {r.src_rel}
                 </td>
                 <td className="px-2 py-1 font-mono">
                   <span className="mr-1 rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{r.destination}</span>
                   {r.path ? (
                     <span data-testid="plan-path">
-                      <span className="text-zinc-400">{(plan.bases[r.destination] ?? "").replace(/\/+$/, "")}/</span>
+                      <span className="text-zinc-500 dark:text-zinc-400">{(plan.bases[r.destination] ?? "").replace(/\/+$/, "")}/</span>
                       {r.path}
                     </span>
                   ) : (
-                    <em className="text-red-600">(nessun percorso)</em>
+                    <em className="text-red-700 dark:text-red-400">(nessun percorso)</em>
                   )}
                   {r.errors.map((e) => (
-                    <div key={e} className="font-sans text-red-700 dark:text-red-400">
-                      ✕ {e}
+                    <div key={e} className="flex items-center gap-1 font-sans text-red-700 dark:text-red-400">
+                      <X size={12} aria-hidden className="shrink-0" /> {e}
                     </div>
                   ))}
                   {r.warnings.map((e) => (
-                    <div key={e} className="font-sans text-amber-700 dark:text-amber-400">
-                      ⚠ {e}
+                    <div key={e} className="flex items-center gap-1 font-sans text-amber-700 dark:text-amber-400">
+                      <AlertTriangle size={12} aria-hidden className="shrink-0" /> {e}
                     </div>
                   ))}
                 </td>
                 <td className="whitespace-nowrap px-2 py-1">
-                  {r.exists && <span className="badge">esiste</span>}
+                  {r.exists && <Badge>esiste</Badge>}
                   {r.shared && (
-                    <span className="badge" title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">
+                    <Badge title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">
                       condiviso
-                    </span>
+                    </Badge>
                   )}
                 </td>
                 <td className="whitespace-nowrap px-2 py-1">
@@ -159,7 +174,7 @@ function PlanTable({
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-2 py-4 text-center text-zinc-500">
+                <td colSpan={4} className="px-2 py-4 text-center text-zinc-500 dark:text-zinc-400">
                   Nessuna riga.
                 </td>
               </tr>
@@ -167,9 +182,9 @@ function PlanTable({
           </tbody>
         </table>
         {rows.length > limit && (
-          <button className="btn m-2" onClick={() => setLimit(limit + 500)}>
+          <Button className="m-2" onClick={() => setLimit(limit + 500)}>
             Mostra altre {Math.min(500, rows.length - limit)} righe ({rows.length - limit} nascoste)
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -248,9 +263,10 @@ function PreviousSection({
                 aria-label={`Elimina i vecchi ${d.toUpperCase()} in percorsi diversi`}
               />
               Elimina i vecchi {d.toUpperCase()} in percorsi diversi
-              <span className="badge">
-                {list.length} file{deletable !== list.length ? `, ${deletable} eliminabili` : ""}
-              </span>
+              <Badge>
+                {plural(list.length, "file", "file")}
+                {deletable !== list.length ? `, ${plural(deletable, "eliminabile", "eliminabili")}` : ""}
+              </Badge>
             </label>
             <div className="max-h-64 overflow-auto rounded border border-sky-200 bg-white dark:border-sky-900 dark:bg-zinc-900">
               {[...byAlbum.entries()].map(([album, rows]) => (
@@ -275,22 +291,22 @@ function PreviousSection({
                           )}
                           <div className="min-w-0 flex-1 font-mono">
                             <div className="break-all">
-                              {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500">(copertina)</span>}
+                              {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
                               {p.old_path}
                             </div>
-                            <div className="break-all text-zinc-500">→ {p.new_path}</div>
+                            <div className="break-all text-zinc-500 dark:text-zinc-400">→ {p.new_path}</div>
                           </div>
                           {isProbable(p) && (
-                            <span title={PROBABLE_TIP} data-testid="prev-probable" className="badge whitespace-nowrap !bg-violet-100 !text-violet-800 dark:!bg-violet-950 dark:!text-violet-300">
+                            <Badge title={PROBABLE_TIP} data-testid="prev-probable" tone="info">
                               probabile
-                            </span>
+                            </Badge>
                           )}
-                          <span
+                          <Badge
                             title={`${st.tip}${p.exported_at ? ` Esportato il ${fmtDateTime(p.exported_at)}.` : ""}`}
-                            className={`badge whitespace-nowrap ${p.state === "modified" ? "!bg-amber-100 !text-amber-800 dark:!bg-amber-950 dark:!text-amber-300" : ""}`}
+                            tone={p.state === "modified" ? "warn" : "neutral"}
                           >
                             {st.label}
-                          </span>
+                          </Badge>
                         </li>
                       );
                     })}
@@ -298,9 +314,9 @@ function PreviousSection({
                 </div>
               ))}
               {list.length > limit && (
-                <button className="btn m-2" onClick={() => setLimit(limit + 200)}>
+                <Button className="m-2" onClick={() => setLimit(limit + 200)}>
                   Mostra altri {Math.min(200, list.length - limit)} ({list.length - limit} nascosti)
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -316,8 +332,8 @@ function PreviousReportCard({ rep }: { rep: PreviousReport }) {
   const tone: Record<string, string> = {
     deleted: "text-green-700 dark:text-green-400",
     kept: "text-zinc-600 dark:text-zinc-400",
-    failed: "text-red-600",
-    gone: "text-zinc-500",
+    failed: "text-red-700 dark:text-red-400",
+    gone: "text-zinc-500 dark:text-zinc-400",
   };
   return (
     <div className="card space-y-2 p-4" data-testid="run-previous">
@@ -325,8 +341,8 @@ function PreviousReportCard({ rep }: { rep: PreviousReport }) {
       <div className="flex flex-wrap gap-x-6 text-sm">
         <span className="text-green-700 dark:text-green-400">{c.deleted} eliminati</span>
         <span>{c.kept} lasciati dove sono</span>
-        {c.failed > 0 && <span className="font-medium text-red-600">{c.failed} non riusciti</span>}
-        {c.gone > 0 && <span className="text-zinc-500">{c.gone} già rimossi</span>}
+        {c.failed > 0 && <span className="font-medium text-red-700 dark:text-red-400">{c.failed} non riusciti</span>}
+        {c.gone > 0 && <span className="text-zinc-500 dark:text-zinc-400">{c.gone} già rimossi</span>}
       </div>
       <ul className="max-h-72 space-y-0.5 overflow-auto text-xs">
         {rep.items.map((i) => (
@@ -340,7 +356,7 @@ function PreviousReportCard({ rep }: { rep: PreviousReport }) {
           </li>
         ))}
       </ul>
-      {rep.truncated > 0 && <p className="text-xs text-zinc-500">…e altri {rep.truncated}.</p>}
+      {rep.truncated > 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">…e altri {rep.truncated}.</p>}
     </div>
   );
 }
@@ -466,8 +482,13 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     },
   });
 
-  if (profiles.isLoading || albums.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
-  if (!profile) return <p className="text-sm text-zinc-500">Nessun profilo di export: creane uno in Impostazioni.</p>;
+  if (profiles.isLoading || albums.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
+  if (!profile) return <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun profilo di export: creane uno in Impostazioni.</p>;
   const toggleAlbum = (id: number) => {
     const n = new Set(sel);
     if (n.has(id)) n.delete(id);
@@ -489,21 +510,15 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     <div className="space-y-4">
       <div className="card space-y-4 p-4">
         <div className="flex flex-wrap items-end gap-4">
-          <label className="block">
-            <span className="mb-0.5 block text-xs font-medium">Profilo di export</span>
-            <select
-              className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-              value={profile.id}
-              onChange={(e) => setProfileId(Number(e.target.value))}
-              aria-label="Profilo di export"
-            >
+          <Field label="Profilo di export">
+            <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
               {profiles.data!.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
           {(["flac", "mp3"] as Destination[]).map((d) => (
             <label key={d} className="flex items-center gap-2 pb-1.5 text-sm font-medium">
               <input
@@ -517,7 +532,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               {d.toUpperCase()}
             </label>
           ))}
-          <Link to="/settings" className="pb-1.5 text-sm text-indigo-600 hover:underline">
+          <Link to="/settings" className="link pb-1.5 text-sm">
             Modifica profili
           </Link>
         </div>
@@ -526,10 +541,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             <span className="font-medium">
               Album ({sel.size}/{allIds.length})
             </span>
-            <button className="text-indigo-600 hover:underline" onClick={() => (setSelected(new Set(allIds)), invalidate())}>
+            <button className="link" onClick={() => (setSelected(new Set(allIds)), invalidate())}>
               Tutti
             </button>
-            <button className="text-indigo-600 hover:underline" onClick={() => (setSelected(new Set()), invalidate())}>
+            <button className="link" onClick={() => (setSelected(new Set()), invalidate())}>
               Nessuno
             </button>
           </div>
@@ -539,13 +554,14 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                 <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
                   <input type="checkbox" checked={sel.has(a.id)} onChange={() => toggleAlbum(a.id)} />
                   <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium">{a.name ?? a.folder_name}</span> <span className="text-zinc-500">— {a.artist ?? "?"}</span>
+                    <span className="font-medium">{a.name ?? a.folder_name}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
                   </span>
-                  <span className="text-xs text-zinc-500">{a.track_count} tracce</span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
                   {a.check_count > 0 && (
-                    <span className="badge" title={a.check_warnings.map((w) => w.message).join("\n")}>
-                      ⚠ {a.check_count}
-                    </span>
+                    <Badge tone="warn" title={a.check_warnings.map((w) => w.message).join("\n")}>
+                      <AlertTriangle size={12} aria-hidden />
+                      {plural(a.check_count, "avviso", "avvisi")}
+                    </Badge>
                   )}
                 </label>
               </li>
@@ -553,9 +569,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
           </ul>
         </div>
         <div>
-          <button className="btn btn-primary" disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
-            {preview.isPending ? "Calcolo…" : "Anteprima"}
-          </button>
+          <Button variant="primary" disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
+            {preview.isPending ? "Calcolo…" : "Calcola anteprima"}
+          </Button>
         </div>
       </div>
 
@@ -566,19 +582,19 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               <strong>{plan.item_count}</strong> file da scrivere
             </span>
             {plan.error_count > 0 ? (
-              <span className="font-medium text-red-600" data-testid="plan-errors">
+              <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
                 {plan.error_count} errori bloccanti
               </span>
             ) : (
               <span className="text-green-700 dark:text-green-400">Nessun errore</span>
             )}
-            {plan.existing_count > 0 && <span className="badge">{plan.existing_count} già esistenti</span>}
+            {plan.existing_count > 0 && <Badge>{plan.existing_count} già esistenti</Badge>}
           </div>
           <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
             {plan.destinations.map((d) => (
               <li key={d}>
                 <span className="mr-2 rounded bg-zinc-200 px-1 text-xs uppercase dark:bg-zinc-700">{d}</span>
-                <span className="text-zinc-500">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
+                <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
               </li>
             ))}
           </ul>
@@ -587,18 +603,18 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"
               data-testid="plan-splits"
             >
-              <p className="font-semibold text-amber-800 dark:text-amber-300">
-                ⚠ {plan.splits.length === 1 ? "Un album verrebbe scritto" : `${plan.splits.length} album verrebbero scritti`} in più cartelle
+              <p className="flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300">
+                <AlertTriangle size={16} aria-hidden /> {plan.splits.length === 1 ? "Un album verrebbe scritto" : `${plan.splits.length} album verrebbero scritti`} in più cartelle
               </p>
               {plan.splits.map((sp) => (
                 <div key={`${sp.album_id}-${sp.destination}`} className="space-y-1">
                   <div>
-                    <strong>{sp.album_name}</strong> <span className="badge">{sp.destination.toUpperCase()}</span>
+                    <strong>{sp.album_name}</strong> <Badge>{sp.destination.toUpperCase()}</Badge>
                   </div>
                   <ul className="list-disc pl-5">
                     {sp.folders.map((f) => (
                       <li key={f.folder}>
-                        <code>{f.folder || "(radice)"}</code> — {f.count} tracce{f.main ? "" : " (anomala)"}
+                        <code>{f.folder || "(radice)"}</code> — {plural(f.count, "traccia", "tracce")}{f.main ? "" : " (anomala)"}
                       </li>
                     ))}
                   </ul>
@@ -608,27 +624,29 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                   <div className="text-xs">
                     Suggerimento: imposta ALBUMARTIST sull'album.{" "}
                     {sp.fixable ? (
-                      <button className="btn !px-2 !py-0.5 !text-xs" disabled={fix.isPending} onClick={() => fix.mutate(sp.album_id)}>
+                      <Button size="sm" disabled={fix.isPending} onClick={() => fix.mutate(sp.album_id)}>
                         Imposta ALBUMARTIST su tutto l'album
-                      </button>
+                      </Button>
                     ) : (
-                      <span className="text-zinc-500">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
+                      <span className="text-zinc-500 dark:text-zinc-400">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
                     )}
                   </div>
                 </div>
               ))}
-              <p className="text-xs text-zinc-500">Avviso non bloccante: puoi esportare comunque.</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Avviso non bloccante: puoi esportare comunque.</p>
             </div>
           )}
           {plan.errors.map((e) => (
-            <p key={e} className="text-sm text-red-600">
-              ✕ {e}
+            <p key={e} className="flex items-center gap-1 text-sm text-red-700 dark:text-red-400">
+              <X size={14} aria-hidden className="shrink-0" /> {e}
             </p>
           ))}
           {plan.warnings.length > 0 && (
             <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
               {plan.warnings.map((w) => (
-                <li key={w}>⚠ {w}</li>
+                <li key={w} className="flex items-center gap-1">
+                  <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
+                </li>
               ))}
             </ul>
           )}
@@ -640,21 +658,21 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
           <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} md5In={md5In} setMd5In={setMd5In} />
           {plan.existing_count > 0 && (
             <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
-              <legend className="px-1 font-medium">{plan.existing_count} file esistono già a destinazione</legend>
+              <legend className="px-1 font-medium">{plural(plan.existing_count, "file esiste già", "file esistono già")} a destinazione</legend>
               <label className="mr-6 inline-flex items-center gap-2">
                 <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> Salta i file esistenti
               </label>
               <label className="inline-flex items-center gap-2">
                 <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> Sovrascrivi
               </label>
-              <p className="mt-1 text-xs text-zinc-500">Per annullare basta non avviare l'export.</p>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Per rinunciare basta non avviare l'export.</p>
             </fieldset>
           )}
           <div>
-            <button className="btn btn-primary" disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
-              {start.isPending ? "Avvio…" : "Esporta"}
-            </button>
-            {!plan.ok && <span className="ml-3 text-sm text-red-600">Correggi gli errori per esportare.</span>}
+            <Button variant="primary" icon={Play} disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
+              {start.isPending ? "Avvio…" : "Avvia export"}
+            </Button>
+            {!plan.ok && <span className="ml-3 text-sm text-red-700 dark:text-red-400">Correggi gli errori per esportare.</span>}
           </div>
         </div>
       )}
@@ -673,7 +691,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       <ConfirmDialog
         open={confirmOverwrite}
         title="Sovrascrivere i file esistenti?"
-        message={`${plan?.existing_count ?? 0} file a destinazione verranno sostituiti.`}
+        message={`${plural(plan?.existing_count ?? 0, "file a destinazione verrà sostituito", "file a destinazione verranno sostituiti")}.`}
         confirmLabel="Sovrascrivi ed esporta"
         danger
         onConfirm={() => {
@@ -693,11 +711,11 @@ function AlbumRow({ a }: { a: RunAlbum }) {
     <li className="space-y-0.5 py-1.5">
       <div className="flex items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate">{a.name || "(album)"}</span>
-        <span className="text-xs text-zinc-500">
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">
           {a.done}/{a.total}
         </span>
-        {a.verify_failed > 0 && <span className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300">{a.verify_failed} verifica fallita</span>}
-        {a.error > 0 && <span className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300">{a.error} errori</span>}
+        {a.verify_failed > 0 && <Badge tone="error">{plural(a.verify_failed, "verifica fallita", "verifiche fallite")}</Badge>}
+        {a.error > 0 && <Badge tone="error">{plural(a.error, "errore", "errori")}</Badge>}
       </div>
       <Bar done={a.done} total={a.total} tone={a.error || a.verify_failed ? "red" : "indigo"} />
     </li>
@@ -715,11 +733,21 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const [report, setReport] = useState<CleanupReport | null>(null);
   const cancel = useMutation({
     mutationFn: () => api.cancelExport(runId),
-    onError: (e) => toast(errMsg(e), "error"),
+    onSuccess: () => setConfirmStop(false),
+    onError: (e) => {
+      setConfirmStop(false);
+      toast(errMsg(e), "error");
+    },
   });
   const [showErrors, setShowErrors] = useState(true);
+  const [confirmStop, setConfirmStop] = useState(false);
   const r = run.data;
-  if (!r) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (!r)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   const t = r.totals;
   const running = r.status === "running";
   const cleaned = r.cleanup ?? report;
@@ -727,19 +755,20 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
       <div className="card space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold">
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {r.status === "done" && t.error === 0 && t.verify_failed === 0 && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
             Export «{r.profile_name}» — {STATUS_LABEL[r.status] ?? r.status}
           </h2>
-          <span className="text-sm text-zinc-500">{r.destinations.map((d) => d.toUpperCase()).join(" + ")}</span>
+          <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.destinations.map((d) => d.toUpperCase()).join(" + ")}</span>
           {running && (
-            <button className="btn btn-danger ml-auto" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-              Annulla
-            </button>
+            <Button variant="danger-ghost" icon={Square} className="ml-auto" onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
+              Interrompi export…
+            </Button>
           )}
           {!running && (
-            <button className="btn ml-auto" onClick={onNew}>
+            <Button className="ml-auto" onClick={onNew}>
               Nuovo export
-            </button>
+            </Button>
           )}
         </div>
         <Bar done={t.done} total={t.total} tone={t.error || t.verify_failed ? "amber" : "indigo"} />
@@ -752,27 +781,27 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           </span>
           {t.written > 0 && <span data-testid="count-written">{t.written} scritti (non verificati)</span>}
           {(t.verify_failed > 0 || t.verified > 0) && (
-            <span className={t.verify_failed ? "font-medium text-red-600" : ""} data-testid="count-verify-failed">
+            <span className={t.verify_failed ? "font-medium text-red-700 dark:text-red-400" : ""} data-testid="count-verify-failed">
               {t.verify_failed} verifiche fallite
             </span>
           )}
           <span>{t.skipped} saltati</span>
-          <span className={t.error ? "font-medium text-red-600" : ""}>{t.error} errori</span>
-          {t.cancelled > 0 && <span className="text-amber-700 dark:text-amber-400">{t.cancelled} annullati</span>}
+          <span className={t.error ? "font-medium text-red-700 dark:text-red-400" : ""}>{plural(t.error, "errore", "errori")}</span>
+          {t.cancelled > 0 && <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span>}
         </div>
-        {r.error && <p className="text-sm text-red-600">{r.error}</p>}
+        {r.error && <Alert tone="error">{r.error}</Alert>}
         {running && r.rg_progress?.active && r.rg_progress.total > 0 && (
           <p className="text-sm text-indigo-700 dark:text-indigo-300" data-testid="rg-stage">
-            <span className="mr-1 rounded bg-indigo-100 px-1 dark:bg-indigo-900/40">ReplayGain</span>
+            <Badge tone="accent" className="mr-1">ReplayGain</Badge>
             calcolo della loudness: {r.rg_progress.done}/{r.rg_progress.total}
           </p>
         )}
         {running && r.current.length > 0 && (
-          <ul className="space-y-0.5 font-mono text-xs text-zinc-500" data-testid="current-files">
+          <ul className="space-y-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="current-files">
             {r.current.slice(0, 6).map((c) => (
               <li key={`${c.destination}${c.path}`} className="truncate">
                 <span className="mr-1 uppercase">{c.destination}</span>
-                {c.stage === "verify" && <span className="mr-1 rounded bg-indigo-100 px-1 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">verifica</span>}
+                {c.stage === "verify" && <Badge tone="info" className="mr-1">verifica</Badge>}
                 {c.path}
               </li>
             ))}
@@ -781,7 +810,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       </div>
 
       <div className="card p-4">
-        <h3 className="mb-1 text-sm font-semibold uppercase tracking-wide text-zinc-500">Album</h3>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Album</h3>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {r.albums.map((a) => (
             <AlbumRow key={a.album_id ?? a.name} a={a} />
@@ -791,8 +820,8 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
 
       {(r.errors?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-errors">
-          <button className="text-left text-sm font-semibold text-red-700 dark:text-red-400" onClick={() => setShowErrors(!showErrors)}>
-            {showErrors ? "▾" : "▸"} Errori e verifiche fallite ({t.error + t.verify_failed})
+          <button className="flex items-center gap-1 text-left text-sm font-semibold text-red-700 dark:text-red-400" onClick={() => setShowErrors(!showErrors)} aria-expanded={showErrors}>
+            {showErrors ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Errori e verifiche fallite ({t.error + t.verify_failed})
           </button>
           {showErrors && (
             <ul className="space-y-1 text-xs">
@@ -801,7 +830,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
                   <div className="font-mono">
                     <span className="mr-1 uppercase">{e.destination}</span>
                     {e.path || e.src_rel}
-                    {e.status === "verify_failed" && <span className="ml-2 rounded bg-red-200 px-1 font-sans text-red-900 dark:bg-red-900/60 dark:text-red-200">verifica fallita</span>}
+                    {e.status === "verify_failed" && <Badge tone="error" className="ml-2">verifica fallita</Badge>}
                   </div>
                   <div className="text-red-700 dark:text-red-400">{e.message}</div>
                 </li>
@@ -823,7 +852,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
               <li key={e.id} className="rounded bg-amber-50 p-2 dark:bg-amber-950/30">
                 <div className="font-mono">
                   <span className="mr-1 uppercase">{e.destination}</span>
-                  {e.path || e.src_rel} <span className="font-sans text-zinc-500">({e.status === "verified" ? "verificato" : e.status === "verify_failed" ? "verifica fallita" : e.status})</span>
+                  {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? "verificato" : e.status === "verify_failed" ? "verifica fallita" : e.status})</span>
                 </div>
                 {e.message && <div className="text-amber-800 dark:text-amber-300">{e.message}</div>}
               </li>
@@ -836,22 +865,33 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         <div className="card flex flex-wrap items-center gap-3 p-4">
           {cleaned ? (
             <p className="text-sm" data-testid="cleanup-done">
-              Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${cleaned.deleted.length} elementi eliminati`}
+              Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${plural(cleaned.deleted.length, "elemento eliminato", "elementi eliminati")}`}
               {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
               {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
             </p>
           ) : t.written + t.verified + t.skipped > 0 ? (
             <>
-              <button className="btn btn-primary" onClick={() => setCleanupOpen(true)}>
+              <Button variant="primary" onClick={() => setCleanupOpen(true)}>
                 Pulisci workspace…
-              </button>
-              <span className="text-sm text-zinc-500">Solo gli album esportati con successo vengono presi in considerazione.</span>
+              </Button>
+              <span className="text-sm text-zinc-500 dark:text-zinc-400">Solo gli album esportati con successo vengono presi in considerazione.</span>
             </>
           ) : (
-            <span className="text-sm text-zinc-500">Nessun file esportato: niente da pulire.</span>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</span>
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmStop}
+        title="Interrompere l'export?"
+        message="I file già scritti restano nella cartella di destinazione (non vengono eliminati) e il report indicherà quali tracce sono state interrotte. Per completare l'export dovrai avviarne uno nuovo: i file esistenti si possono saltare."
+        confirmLabel="Interrompi export"
+        cancelLabel="Continua l'export"
+        danger
+        busy={cancel.isPending}
+        onConfirm={() => cancel.mutate()}
+        onCancel={() => setConfirmStop(false)}
+      />
       <CleanupDialog
         runId={runId}
         open={cleanupOpen}
@@ -872,13 +912,18 @@ export function ExportPage() {
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
-  if (ws.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (ws.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   if (ws.data?.status !== "loaded") {
     return (
       <div className="card mx-auto max-w-xl p-8 text-center">
         <h1 className="text-xl font-semibold">Export</h1>
-        <p className="mt-2 text-sm text-zinc-500">
-          Nessun workspace caricato. <Link to="/" className="text-indigo-600 hover:underline">Apri una cartella</Link> per esportare.
+        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+          Nessun workspace caricato. <Link to="/" className="link">Apri una cartella</Link> per esportare.
         </p>
       </div>
     );
@@ -887,7 +932,7 @@ export function ExportPage() {
   const shown = runId ?? (latest && latest.id !== dismissed ? latest.id : null);
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Export</h1>
+      <PageHeader title="Export" subtitle="Scrivi gli album del workspace nelle cartelle di destinazione, poi pulisci il workspace." />
       {shown !== null ? (
         <RunView
           runId={shown}

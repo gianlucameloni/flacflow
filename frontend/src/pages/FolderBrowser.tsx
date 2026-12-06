@@ -1,19 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp, Check, Folder } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Spinner } from "../components/ui/Spinner";
 import { fmtDateTime, fmtDay } from "../lib";
 
 function ExportedBadge({ info }: { info: { last_at: string; exported: number; total: number } | null }) {
   if (!info) return null;
   const full = info.exported >= info.total;
   return (
-    <span
-      data-testid="exported-badge"
-      title={`Ultimo export: ${fmtDateTime(info.last_at)}`}
-      className={`inline-flex items-center rounded-full px-2 py-0.5 align-middle text-xs leading-4 whitespace-nowrap ${full ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
-    >
+    <Badge data-testid="exported-badge" tone={full ? "ok" : "warn"} title={`Ultimo export: ${fmtDateTime(info.last_at)}`}>
+      {full && <Check size={12} aria-hidden />}
       {full ? `esportato il ${fmtDay(info.last_at)}` : `parzialmente (${info.exported}/${info.total})`}
-    </span>
+    </Badge>
   );
 }
 
@@ -31,12 +34,10 @@ export function FolderBrowser() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold">Apri un workspace</h1>
-        <p className="text-sm text-zinc-500">
-          Scegli una sottocartella della sorgente: tutti i FLAC al suo interno verranno caricati. I file originali non vengono mai modificati.
-        </p>
-      </div>
+      <PageHeader
+        title="Workspace"
+        subtitle="Scegli una sottocartella della sorgente: tutti i FLAC al suo interno verranno caricati. I file originali non vengono mai modificati."
+      />
 
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
@@ -45,7 +46,7 @@ export function FolderBrowser() {
           </button>
           {crumbs.map((c, i) => (
             <span key={i} className="flex items-center gap-1">
-              <span className="text-zinc-400">/</span>
+              <span className="text-zinc-500 dark:text-zinc-400">/</span>
               <button
                 className="rounded px-1.5 py-0.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                 onClick={() => setPath(crumbs.slice(0, i + 1).join("/"))}
@@ -55,19 +56,23 @@ export function FolderBrowser() {
             </span>
           ))}
           <div className="ml-auto">
-            <button
-              className="btn btn-primary"
+            <Button
+              variant="primary"
               disabled={open.isPending || !data || (data.entries.length === 0 && data.direct_flac_count === 0)}
               onClick={() => open.mutate(path)}
             >
               Apri come workspace
-            </button>
+            </Button>
           </div>
         </div>
 
-        {browse.isLoading && <p className="p-4 text-sm text-zinc-500">Caricamento…</p>}
-        {browse.error && <p className="p-4 text-sm text-red-600">{browse.error.message}</p>}
-        {open.error && <p className="px-4 pt-3 text-sm text-red-600">{open.error.message}</p>}
+        {browse.isLoading && (
+          <p className="flex items-center gap-2 p-4 text-sm text-zinc-500 dark:text-zinc-400">
+            <Spinner /> Caricamento…
+          </p>
+        )}
+        {browse.error && <Alert tone="error" className="m-4">{browse.error.message}</Alert>}
+        {open.error && <Alert tone="error" className="m-4">{open.error.message}</Alert>}
 
         {data && (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -77,36 +82,32 @@ export function FolderBrowser() {
                   className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
                   onClick={() => setPath(data.parent ?? "")}
                 >
-                  <span aria-hidden>↩</span> Su di un livello
+                  <ArrowUp size={14} aria-hidden /> Su di un livello
                 </button>
               </li>
             )}
             {data.direct_flac_count > 0 && (
-              <li className="px-4 py-2 text-sm text-zinc-500">
+              <li className="px-4 py-2 text-sm text-zinc-500 dark:text-zinc-400">
                 Questa cartella contiene direttamente {data.direct_flac_count} file FLAC.
               </li>
             )}
             {data.entries.length === 0 && (
-              <li className="px-4 py-6 text-center text-sm text-zinc-500">Nessuna sottocartella.</li>
+              <li className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">Nessuna sottocartella.</li>
             )}
             {data.entries.map((e) => (
               <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
                 <button className="flex flex-1 items-center gap-2 py-1 text-left text-sm" onClick={() => setPath(e.path)}>
-                  <span aria-hidden>📁</span>
+                  <Folder size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
                   <span className="font-medium">{e.name}</span>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
                     {e.flac_count}
                     {e.capped ? "+" : ""} FLAC
                   </span>
                   <ExportedBadge info={e.exported} />
                 </button>
-                <button
-                  className="btn"
-                  disabled={open.isPending || e.flac_count === 0}
-                  onClick={() => open.mutate(e.path)}
-                >
+                <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
                   Apri come workspace
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

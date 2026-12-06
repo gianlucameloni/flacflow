@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { ApiError, api } from "../api/client";
 import type { AlbumTracks, AllTracks, BulkAction, EditItem, HistoryResult, PictureAction, TrackRow, WorkspaceInfo } from "../api/types";
 import { toast } from "../components/Toast";
+import { plural } from "../lib";
 import { applyOpsLocal, modifiedKeys } from "../grid/tags";
 
 export interface TrackActions {
@@ -87,7 +88,7 @@ export function useTrackActions(): TrackActions {
       async bulk(action, ids, params) {
         try {
           const res = await api.bulk(action, ids, params);
-          done(res, `${res.changeset?.label ?? "Nessuna modifica"}${res.changeset ? ` — ${res.changed_tracks} tracce` : ""}`);
+          done(res, `${res.changeset?.label ?? "Nessuna modifica"}${res.changeset ? ` — ${plural(res.changed_tracks, "traccia", "tracce")}` : ""}`);
           return res;
         } catch (e) {
           fail(e);
@@ -105,7 +106,7 @@ export function useTrackActions(): TrackActions {
       },
       async restore(ids) {
         try {
-          done(await api.restoreTracks(ids), "Originale ripristinato");
+          done(await api.restoreTracks(ids), "Tornato all'originale");
           return true;
         } catch (e) {
           fail(e);

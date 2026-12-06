@@ -280,7 +280,7 @@ def restore_original(
             after["pictures"] = copy.deepcopy(track.original_pictures)
         if after:
             changes.append(TrackChange(track.id, before, after))  # type: ignore[arg-type]
-    return record_changeset(session, ws, label or "Ripristina originale", changes, kind="restore")
+    return record_changeset(session, ws, label or "Torna all'originale", changes, kind="restore")
 
 
 def _changeset_at(session: Session, ws: Workspace, seq: int) -> Changeset | None:

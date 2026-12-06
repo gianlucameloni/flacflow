@@ -111,7 +111,7 @@ def test_edit_undo_redo_restore_via_api(client, library):
     assert client.post("/api/workspace/redo").status_code == 409
 
     r = client.post("/api/workspace/restore", json={"album_id": live["id"]})
-    assert r.status_code == 200 and r.json()["changeset"]["label"].startswith("Ripristina")
+    assert r.status_code == 200 and r.json()["changeset"]["label"].startswith("Torna all")
     assert not any(
         t["modified"] for t in client.get(f"/api/albums/{live['id']}/tracks").json()["tracks"]
     )

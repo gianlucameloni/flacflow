@@ -1,3 +1,4 @@
+import { CircleAlert, Loader2 } from "lucide-react";
 import type { ReactElement } from "react";
 import type { AlbumAnalysis, TrackAnalysis, Verdict } from "../api/types";
 import {
@@ -5,15 +6,13 @@ import {
   CONFIDENCE_LABEL,
   HEURISTIC_NOTE,
   VERDICT_BADGE,
-  VERDICT_ICON,
   VERDICT_LABEL,
+  VERDICT_TONE,
   formatKhz,
-  isSuspectVerdict,
 } from "../lib";
+import { VerdictIcon } from "./StatusIcons";
+import { Badge } from "./ui/Badge";
 
-const AMBER = "!bg-amber-100 !text-amber-800 dark:!bg-amber-900/40 dark:!text-amber-300";
-const GREEN = "!bg-green-100 !text-green-800 dark:!bg-green-900/40 dark:!text-green-300";
-const NEUTRAL = "!bg-zinc-200 !text-zinc-700 dark:!bg-zinc-800 dark:!text-zinc-300";
 const SUSPECTS: Verdict[] = ["lossy_source", "upsampled", "fake_24bit"];
 const TIPS: Record<string, string> = {
   hires_ok: "Contenuto spettrale oltre i 22–24 kHz: coerente con un vero hi-res.",
@@ -33,27 +32,29 @@ export function AnalysisBadge({ analysis }: { analysis: AlbumAnalysis }) {
     const c = analysis.by_finding[v] ?? 0;
     if (c > 0)
       bits.push(
-        <span key={v} className={`badge ${AMBER}`} data-analysis={v} title={`${TIPS[v]} (${c} tracce su ${analysis.total}). ${HEURISTIC_NOTE}`}>
+        <Badge key={v} tone={VERDICT_TONE[v]} data-analysis={v} title={`${TIPS[v]} (${c} tracce su ${analysis.total}). ${HEURISTIC_NOTE}`}>
+          <VerdictIcon verdict={v} />
           {VERDICT_BADGE[v]} {c < analysis.total ? `${c}/${analysis.total}` : ""}
-        </span>,
+        </Badge>,
       );
   }
   if (bits.length === 0 && n > 0 && analysis.majority) {
     const v = analysis.majority;
     const partial = n < analysis.total ? ` (${n}/${analysis.total})` : "";
-    const cls = v === "hires_ok" || v === "cd_ok" ? GREEN : NEUTRAL;
     bits.push(
-      <span key="m" className={`badge ${cls}`} data-analysis={v} title={`${TIPS[v]} ${HEURISTIC_NOTE}`}>
+      <Badge key="m" tone={VERDICT_TONE[v]} data-analysis={v} title={`${TIPS[v]} ${HEURISTIC_NOTE}`}>
+        <VerdictIcon verdict={v} />
         {VERDICT_BADGE[v]}
         {partial}
-      </span>,
+      </Badge>,
     );
   }
   if (busy > 0)
     bits.push(
-      <span key="b" className="badge" data-analysis="busy" title="Analisi spettrale in corso">
-        ⟳ analisi
-      </span>,
+      <Badge key="b" tone="info" data-analysis="busy" title="Analisi spettrale in corso">
+        <Loader2 size={12} aria-hidden className="animate-spin" />
+        analisi
+      </Badge>,
     );
   return <>{bits}</>;
 }
@@ -62,19 +63,18 @@ export function AnalysisBadge({ analysis }: { analysis: AlbumAnalysis }) {
 export function AnalysisCell({ analysis }: { analysis: TrackAnalysis }) {
   if (analysis.status !== "done" || !analysis.data) {
     return (
-      <span className="truncate text-xs text-zinc-400" title={analysis.message ?? ANALYSIS_STATUS_LABEL[analysis.status]} data-analysis={analysis.status}>
-        {analysis.status === "running" ? "⟳ " : analysis.status === "error" ? "! " : ""}
-        {ANALYSIS_STATUS_LABEL[analysis.status]}
+      <span className="flex items-center gap-1.5 truncate text-xs text-zinc-500 dark:text-zinc-400" title={analysis.message ?? ANALYSIS_STATUS_LABEL[analysis.status]} data-analysis={analysis.status}>
+        {analysis.status === "running" && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin" />}
+        {analysis.status === "error" && <CircleAlert size={14} aria-hidden className="shrink-0 text-red-700 dark:text-red-400" />}
+        <span className="truncate">{ANALYSIS_STATUS_LABEL[analysis.status]}</span>
       </span>
     );
   }
   const d = analysis.data;
-  const suspect = isSuspectVerdict(d.verdict);
-  const tone = suspect ? "font-bold text-amber-600 dark:text-amber-400" : d.verdict === "inconclusive" ? "text-zinc-400" : "text-green-600 dark:text-green-400";
   const title = `${VERDICT_LABEL[d.verdict]} (confidenza ${CONFIDENCE_LABEL[d.confidence]})\n${d.explanation}`;
   return (
     <span className="flex items-center gap-1.5 truncate text-xs" title={title} data-analysis={d.verdict}>
-      <span className={`w-4 text-center ${tone}`}>{VERDICT_ICON[d.verdict]}</span>
+      <VerdictIcon verdict={d.verdict} />
       <span className="truncate">
         {d.cutoff_hz != null ? formatKhz(d.cutoff_hz) : VERDICT_LABEL[d.verdict]}
         {d.findings.includes("fake_24bit") && d.verdict !== "fake_24bit" ? " · 24b?" : ""}

@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Download, FileUp } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ImportMode, ImportPreview, NameDiff } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
+import { Alert } from "./ui/Alert";
+import { Button } from "./ui/Button";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -19,12 +22,12 @@ function DiffRow({ label, d }: { label: string; d?: NameDiff }) {
     <div className="space-y-0.5 text-sm">
       <h3 className="font-semibold">
         {label}
-        {d.rules != null && <span className="font-normal text-zinc-500"> · {d.rules} regole nel file</span>}
+        {d.rules != null && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {d.rules} regole nel file</span>}
       </h3>
       {part("text-green-700 dark:text-green-400", "Aggiunti", d.added)}
       {part("text-amber-700 dark:text-amber-400", "Sostituiti", d.replaced)}
-      {part("text-red-600", "Rimossi", d.removed)}
-      {!d.added.length && !d.replaced.length && !d.removed.length && <div className="text-zinc-500">Nessuna voce.</div>}
+      {part("text-red-700 dark:text-red-400", "Rimossi", d.removed)}
+      {!d.added.length && !d.replaced.length && !d.removed.length && <div className="text-zinc-500 dark:text-zinc-400">Nessuna voce.</div>}
     </div>
   );
 }
@@ -34,15 +37,15 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
   return (
     <div className="space-y-3" data-testid="import-preview">
       {(pv.warnings?.length ?? 0) > 0 && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="import-warnings">
+        <Alert tone="warn" data-testid="import-warnings">
           {pv.warnings!.map((w) => (
-            <p key={w}>⚠ {w}</p>
+            <p key={w}>{w}</p>
           ))}
-        </div>
+        </Alert>
       )}
       <DiffRow label="Provider" d={s.providers} />
       {pv.albums_losing_provider ? (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-red-700 dark:text-red-400">
           {pv.albums_losing_provider} album del workspace aperto resteranno senza provider.
         </p>
       ) : null}
@@ -129,24 +132,30 @@ export function SettingsFilePanel() {
     <div className="space-y-4">
       <div className="card space-y-2 p-4">
         <h2 className="text-lg font-semibold">Esporta impostazioni</h2>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione e impostazioni generali.
           Utile come backup o per trasferire la configurazione.
         </p>
-        <a className="btn btn-primary" href="api/settings/file" download data-testid="export-settings">
-          Scarica impostazioni (JSON)
+        <a className="btn btn-primary self-start" href="api/settings/file" download data-testid="export-settings">
+          <Download size={16} aria-hidden /> Scarica impostazioni (JSON)
         </a>
       </div>
       <div className="card space-y-3 p-4">
         <h2 className="text-lg font-semibold">Importa impostazioni</h2>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          aria-label="File impostazioni"
-          className="text-sm"
-          onChange={(e) => void onFile(e.target.files?.[0])}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="File impostazioni"
+            className="hidden"
+            onChange={(e) => void onFile(e.target.files?.[0])}
+          />
+          <Button icon={FileUp} onClick={() => fileRef.current?.click()}>
+            Scegli file…
+          </Button>
+          <span className="text-sm text-zinc-500 dark:text-zinc-400">{fileName || "Nessun file scelto"}</span>
+        </div>
         <fieldset className="space-y-1 text-sm">
           <label className="flex items-center gap-2">
             <input type="radio" name="imode" checked={mode === "merge"} onChange={() => changeMode("merge")} />
@@ -161,25 +170,24 @@ export function SettingsFilePanel() {
             </span>
           </label>
         </fieldset>
-        {readError && <p className="text-sm text-red-600">{readError}</p>}
-        {preview.error && <p className="text-sm text-red-600">{errMsg(preview.error)}</p>}
+        {readError && <Alert tone="error">{readError}</Alert>}
+        {preview.error && <Alert tone="error">{errMsg(preview.error)}</Alert>}
         {pv && !pv.valid && (
-          <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="import-errors">
-            <p className="font-medium text-red-700 dark:text-red-400">Il file non è valido ({pv.errors.length}):</p>
+          <Alert tone="error" title={`Il file non è valido (${pv.errors.length}):`} data-testid="import-errors">
             <ul className="list-disc pl-5">
               {pv.errors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
             </ul>
-          </div>
+          </Alert>
         )}
         {pv?.valid && (
           <>
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Anteprima — {fileName}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Anteprima — {fileName}</h3>
             <PreviewView pv={pv} />
-            <button className={`btn ${mode === "replace" ? "btn-danger" : "btn-primary"}`} onClick={() => setConfirm(true)} data-testid="import-confirm">
+            <Button variant={mode === "replace" ? "danger-ghost" : "primary"} className="self-start" onClick={() => setConfirm(true)} data-testid="import-confirm">
               {mode === "replace" ? "Sostituisci tutto…" : "Importa…"}
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -191,7 +199,7 @@ export function SettingsFilePanel() {
             ? "Provider, regole e profili non presenti nel file verranno eliminati. L'operazione è atomica ma non annullabile: esporta prima le impostazioni attuali se vuoi un backup."
             : "Le voci con lo stesso nome verranno sostituite. L'operazione non è annullabile."
         }
-        confirmLabel="Importa"
+        confirmLabel={mode === "replace" ? "Sostituisci tutto" : "Importa"}
         danger={mode === "replace"}
         onConfirm={() => run.mutate()}
         onCancel={() => setConfirm(false)}

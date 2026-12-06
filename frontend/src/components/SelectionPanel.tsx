@@ -1,6 +1,9 @@
+import { AudioLines, ChevronDown, List, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
+import { toastUndoable } from "../hooks/useHistory";
 import {
   COMMON_KEYS,
   findKey,
@@ -11,12 +14,13 @@ import {
   needsListEditor,
   parseValues,
 } from "../grid/tags";
-import { formatDuration } from "../lib";
+import { formatDuration, plural } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuItem, Popover, anchorOf } from "./Popover";
 import { toast } from "./Toast";
+import { Button } from "./ui/Button";
 
 const FIELD_ORDER = [
   "TITLE",
@@ -81,15 +85,20 @@ function FieldRow({
   const [list, setList] = useState<Anchor | null>(null);
   const complex = field.uniform !== null && needsListEditor(field.uniform);
   const ids = selected.map((t) => t.id);
+  const qc = useQueryClient();
 
   const setAll = (values: string[]) =>
-    void actions.edit(
-      ids.map((id) => ({
-        track_id: id,
-        ops: [values.length ? { op: "set" as const, key: field.key, values } : { op: "remove" as const, key: field.key }],
-      })),
-      values.length ? `Imposta ${field.key}` : `Rimuovi ${field.key}`,
-    );
+    void actions
+      .edit(
+        ids.map((id) => ({
+          track_id: id,
+          ops: [values.length ? { op: "set" as const, key: field.key, values } : { op: "remove" as const, key: field.key }],
+        })),
+        values.length ? `Imposta ${field.key}` : `Rimuovi ${field.key}`,
+      )
+      .then((ok) => {
+        if (ok && values.length === 0) toastUndoable(qc, `«${field.key}» rimosso da ${plural(ids.length, "traccia", "tracce")}`);
+      });
 
   const commit = () => {
     if (!touched || complex) return;
@@ -100,35 +109,40 @@ function FieldRow({
 
   return (
     <div className="space-y-0.5" data-testid={`field-${field.key.toUpperCase()}`}>
-      <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-zinc-500">
-        <span>{field.key}</span>
-        <span className="flex gap-1">
+      <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        <span className="font-mono">{field.key}</span>
+        <span className="flex gap-0.5">
           {field.uniform !== null && (
-            <button
-              className="rounded px-1 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-              title="Editor valori multipli"
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              icon={List}
+              label="Più valori"
+              title={`Più valori: editor dei valori di ${field.key}`}
               aria-label={`Valori multipli ${field.key}`}
+              aria-haspopup="dialog"
               onClick={(e) => setList(anchorOf(e.currentTarget))}
-            >
-              ⋯
-            </button>
+            />
           )}
-          <button
-            className="rounded px-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            icon={Trash2}
+            className="btn-remove"
+            label={`Rimuovi tag ${field.key}`}
             title={`Rimuovi ${field.key} dalle tracce selezionate`}
-            aria-label={`Rimuovi tag ${field.key}`}
             onClick={() => setAll([])}
-          >
-            🗑
-          </button>
+          />
         </span>
       </div>
       <div className="flex gap-1">
         <input
-          className="min-w-0 flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-sm disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950"
+          className="input min-w-0 flex-1"
           value={text}
           readOnly={complex}
-          title={complex ? "Valore con «; » al suo interno: usa l'editor valori (⋯)" : undefined}
+          title={complex ? "Valore con «; » al suo interno: usa l'editor valori (Più valori)" : undefined}
           placeholder={mixed ? "‹valori diversi›" : ""}
           aria-label={field.key}
           onChange={(e) => {
@@ -146,13 +160,14 @@ function FieldRow({
           }}
         />
         {mixed && (
-          <button
-            className="rounded border border-zinc-300 px-1.5 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-            aria-label={`Valori distinti ${field.key}`}
+          <Button
+            size="sm"
+            iconOnly
+            icon={ChevronDown}
+            label={`Valori distinti ${field.key}`}
+            aria-haspopup="menu"
             onClick={(e) => setMenu(anchorOf(e.currentTarget))}
-          >
-            ▾
-          </button>
+          />
         )}
       </div>
       {menu && (
@@ -166,7 +181,7 @@ function FieldRow({
                 setAll(parseValues(v));
               }}
             >
-              {v === "" ? <i className="text-zinc-400">(vuoto)</i> : v}
+              {v === "" ? <i className="text-zinc-500 dark:text-zinc-400">(vuoto)</i> : v}
             </MenuItem>
           ))}
         </Popover>
@@ -210,15 +225,15 @@ function StreamInfo({ selected }: { selected: TrackRow[] }) {
       {[...formats].map(([f, n]) => (
         <div key={f}>
           {f}
-          {selected.length > 1 && <span className="text-zinc-500"> ×{n}</span>}
+          {selected.length > 1 && <span className="text-zinc-500 dark:text-zinc-400"> ×{n}</span>}
         </div>
       ))}
-      <div className="text-zinc-500">
+      <div className="text-zinc-500 dark:text-zinc-400">
         {formatDuration(dur)}
         {selected.length > 1 ? " totali" : ""} · {formatBytes(size)}
       </div>
       {selected.length === 1 && (
-        <div className="break-all font-mono text-xs text-zinc-500" title={selected[0]?.rel_path}>
+        <div className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" title={selected[0]?.rel_path}>
           {selected[0]?.filename}
         </div>
       )}
@@ -247,7 +262,7 @@ export function SelectionPanel({
 
   if (selected.length === 0) {
     return (
-      <div className="card p-4 text-sm text-zinc-500" data-testid="side-panel">
+      <div className="card p-4 text-sm text-zinc-500 dark:text-zinc-400" data-testid="side-panel">
         Seleziona una o più tracce per modificarne i tag, vedere le informazioni sullo stream e gestire le copertine.
       </div>
     );
@@ -275,7 +290,7 @@ export function SelectionPanel({
         if (ok) {
           setNewKey("");
           setNewValue("");
-          if (!exists) toast(`Tag ${key} aggiunto a ${ids.length} tracce`);
+          if (!exists) toast(`Tag ${key} aggiunto a ${plural(ids.length, "traccia", "tracce")}`);
         }
       });
   };
@@ -283,7 +298,7 @@ export function SelectionPanel({
   return (
     <div className="card space-y-4 p-4" data-testid="side-panel">
       <div className="text-sm font-medium">
-        {selected.length === 1 ? "1 traccia selezionata" : `${selected.length} tracce selezionate`}
+        {plural(selected.length, "traccia selezionata", "tracce selezionate")}
       </div>
       <div className="space-y-3" key={sig}>
         {fields.map((f) => (
@@ -291,27 +306,25 @@ export function SelectionPanel({
         ))}
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">+ tag</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Aggiungi tag</div>
         <div className="flex gap-1">
           <input
             list="side-tag-options"
-            className="w-2/5 min-w-0 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+            className="input w-2/5 min-w-0"
             placeholder="TAG"
             aria-label="Nuovo tag"
             value={newKey}
             onChange={(e) => setNewKey(e.target.value)}
           />
           <input
-            className="min-w-0 flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+            className="input min-w-0 flex-1"
             placeholder="valore"
             aria-label="Valore del nuovo tag"
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addTag()}
           />
-          <button className="btn !px-2" onClick={addTag} aria-label="Aggiungi tag">
-            +
-          </button>
+          <Button iconOnly icon={Plus} label="Aggiungi tag" onClick={addTag} />
         </div>
         <datalist id="side-tag-options">
           {options.map((k) => (
@@ -320,19 +333,19 @@ export function SelectionPanel({
         </datalist>
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Stream</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Stream</div>
         <StreamInfo selected={selected} />
         {selected.length === 1 && onSpectrogram && (
           <>
             <AnalysisSummary track={selected[0] as TrackRow} />
-            <button className="btn mt-1" data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
+            <Button className="mt-1" icon={AudioLines} data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
               Spettrogramma
-            </button>
+            </Button>
           </>
         )}
       </div>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Copertine</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Copertine</div>
         <CoverPanel selected={selected} actions={actions} />
       </div>
     </div>

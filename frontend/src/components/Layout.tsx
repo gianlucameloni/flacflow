@@ -21,7 +21,7 @@ export function Layout() {
             <span className="inline-block h-6 w-6 rounded-md bg-indigo-600" aria-hidden />
             FlacFlow
           </div>
-          <nav className="flex gap-1">
+          <nav aria-label="Principale" className="flex gap-1">
             {navItems.map((n) => (
               <Link
                 key={n.to}

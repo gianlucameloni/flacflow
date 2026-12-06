@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { BulkAction, BulkPreview } from "../api/types";
 import { COMMON_KEYS, formatValues, isValidKey } from "../grid/tags";
 import type { TrackActions } from "../hooks/useTrackActions";
+import { plural } from "../lib";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Field } from "./ui/Field";
 
 export interface BulkSpec {
   action: BulkAction;
@@ -19,8 +23,6 @@ const TITLES: Record<BulkAction, string> = {
   totals: "Calcola totali",
 };
 
-const inputCls =
-  "w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950";
 
 type P = Record<string, unknown>;
 
@@ -76,7 +78,6 @@ export function BulkDialog({
   actions: TrackActions;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [p, setP] = useState<P>({});
   const [scope, setScope] = useState<"selected" | "visible">("selected");
   const [preview, setPreview] = useState<BulkPreview | null>(null);
@@ -84,16 +85,12 @@ export function BulkDialog({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (spec && !d.open) {
+    if (spec) {
       setP(initial(spec));
       setScope(selectedIds.length > 0 ? "selected" : "visible");
       setPreview(null);
       setError(null);
-      d.showModal();
     }
-    if (!spec && d.open) d.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec]);
 
@@ -142,11 +139,11 @@ export function BulkDialog({
     form = (
       <>
         <Field label="Tag">
-          <input className={inputCls} list="bulk-keys" value={String(p.tag ?? "")} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag" />
+          <input className="input" list="bulk-keys" value={String(p.tag ?? "")} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag" />
         </Field>
         <Field label="Valore (template)">
           <input
-            className={inputCls}
+            className="input"
             value={String(p.value ?? "")}
             onChange={(e) => set({ value: e.target.value })}
             placeholder="{artist} - {title}"
@@ -157,7 +154,7 @@ export function BulkDialog({
           </Hint>
         </Field>
         <Field label="Modalità">
-          <select className={inputCls} value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
+          <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
             <option value="overwrite">Sovrascrivi</option>
             <option value="only_if_empty">Solo se vuoto</option>
           </select>
@@ -168,7 +165,7 @@ export function BulkDialog({
     form = (
       <>
         <Field label="Tag">
-          <select className={inputCls} value={String(p.tag)} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag">
+          <select className="input" value={String(p.tag)} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag">
             <option value="*">Tutti i tag</option>
             {keys.map((k) => (
               <option key={k} value={k}>
@@ -178,10 +175,10 @@ export function BulkDialog({
           </select>
         </Field>
         <Field label="Cerca">
-          <input className={inputCls} value={String(p.find ?? "")} onChange={(e) => set({ find: e.target.value })} aria-label="Cerca" />
+          <input className="input" value={String(p.find ?? "")} onChange={(e) => set({ find: e.target.value })} aria-label="Cerca" />
         </Field>
         <Field label="Sostituisci con">
-          <input className={inputCls} value={String(p.replace ?? "")} onChange={(e) => set({ replace: e.target.value })} aria-label="Sostituisci con" />
+          <input className="input" value={String(p.replace ?? "")} onChange={(e) => set({ replace: e.target.value })} aria-label="Sostituisci con" />
           {Boolean(p.regex) && <Hint>Gruppi: $1 oppure \1 (sintassi Python).</Hint>}
         </Field>
         <div className="flex gap-4 text-sm">
@@ -201,7 +198,10 @@ export function BulkDialog({
     const options = [...new Set([...(spec?.tagKey ? [spec.tagKey] : []), "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", ...keys])];
     form = (
       <>
-        <Field label="Campi">
+        <div role="group" aria-labelledby="bulk-case-fields">
+          <div id="bulk-case-fields" className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            Campi
+          </div>
           <div className="flex max-h-32 flex-wrap gap-x-4 gap-y-1 overflow-auto text-sm">
             {options.map((k) => (
               <label key={k} className="flex items-center gap-1.5">
@@ -214,9 +214,9 @@ export function BulkDialog({
               </label>
             ))}
           </div>
-        </Field>
+        </div>
         <Field label="Modalità">
-          <select className={inputCls} value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })} aria-label="Modalità">
+          <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })} aria-label="Modalità">
             <option value="title">Title Case</option>
             <option value="lower">minuscolo</option>
             <option value="upper">MAIUSCOLO</option>
@@ -229,10 +229,10 @@ export function BulkDialog({
     form = (
       <>
         <Field label="Tag attuale">
-          <input className={inputCls} value={String(p.key ?? "")} readOnly />
+          <input className="input" value={String(p.key ?? "")} readOnly />
         </Field>
         <Field label="Nuovo nome">
-          <input className={inputCls} list="bulk-keys" value={String(p.new_key ?? "")} onChange={(e) => set({ new_key: e.target.value })} aria-label="Nuovo nome" />
+          <input className="input" list="bulk-keys" value={String(p.new_key ?? "")} onChange={(e) => set({ new_key: e.target.value })} aria-label="Nuovo nome" />
           <Hint>Se esiste già un tag con quel nome i valori vengono uniti.</Hint>
         </Field>
       </>
@@ -242,10 +242,10 @@ export function BulkDialog({
       <>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Numero iniziale">
-            <input type="number" min={0} className={inputCls} value={Number(p.start)} onChange={(e) => set({ start: Number(e.target.value) })} aria-label="Numero iniziale" />
+            <input type="number" min={0} className="input" value={Number(p.start)} onChange={(e) => set({ start: Number(e.target.value) })} aria-label="Numero iniziale" />
           </Field>
           <Field label="Cifre (zero-padding)">
-            <select className={inputCls} value={Number(p.pad)} onChange={(e) => set({ pad: Number(e.target.value) })} aria-label="Cifre">
+            <select className="input" value={Number(p.pad)} onChange={(e) => set({ pad: Number(e.target.value) })} aria-label="Cifre">
               <option value={0}>Nessuno (1, 2, 3)</option>
               <option value={2}>2 cifre (01, 02)</option>
               <option value={3}>3 cifre (001, 002)</option>
@@ -267,21 +267,21 @@ export function BulkDialog({
     form = (
       <>
         <Field label="Pattern (gruppi nominati)">
-          <input className={`${inputCls} font-mono`} value={String(p.pattern ?? "")} onChange={(e) => set({ pattern: e.target.value })} aria-label="Pattern" />
+          <input className={`input font-mono`} value={String(p.pattern ?? "")} onChange={(e) => set({ pattern: e.target.value })} aria-label="Pattern" />
           <Hint>
             Es. {"^(?P<track>\\d+) - (?P<title>.+)$"} — gruppi: disc, track, title, artist, album, albumartist, year; altri nomi diventano tag.
           </Hint>
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Applica a">
-            <select className={inputCls} value={String(p.source)} onChange={(e) => set({ source: e.target.value })}>
+            <select className="input" value={String(p.source)} onChange={(e) => set({ source: e.target.value })}>
               <option value="filename">Nome file</option>
               <option value="folder">Nome cartella</option>
               <option value="path">Percorso relativo</option>
             </select>
           </Field>
           <Field label="Modalità">
-            <select className={inputCls} value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
+            <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
               <option value="only_if_empty">Solo se vuoto</option>
               <option value="overwrite">Sovrascrivi</option>
             </select>
@@ -303,92 +303,86 @@ export function BulkDialog({
 
   const canApply = !busy && !error && ids.length > 0 && (preview?.changed_tracks ?? 0) > 0;
 
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      className="m-auto w-full max-w-xl rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-      data-testid="bulk-dialog"
-    >
-      {spec && (
-        <div className="space-y-3 p-5">
-          <h2 className="text-lg font-semibold">
-            {TITLES[spec.action]}
-            {spec.tagKey && spec.action !== "renumber" ? <span className="font-mono text-base text-zinc-500"> · {spec.tagKey}</span> : null}
-          </h2>
-          <fieldset className="flex flex-wrap gap-4 text-sm" aria-label="Righe">
-            <label className="flex items-center gap-1.5">
-              <input type="radio" checked={scope === "selected"} disabled={selectedIds.length === 0} onChange={() => setScope("selected")} />
-              Righe selezionate ({selectedIds.length})
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input type="radio" checked={scope === "visible"} onChange={() => setScope("visible")} />
-              Tutte le righe visibili ({visibleIds.length})
-            </label>
-          </fieldset>
-          {form}
-          <datalist id="bulk-keys">
-            {tagOptions.map((k) => (
-              <option key={k} value={k} />
-            ))}
-          </datalist>
-          <div className="min-h-16 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid="bulk-preview">
-            {error ? (
-              <span className="text-red-600">{error}</span>
-            ) : !preview ? (
-              <span className="text-zinc-400">Anteprima: compila i campi.</span>
-            ) : (
-              <>
-                <div className="font-medium">
-                  {preview.changed_tracks} {preview.changed_tracks === 1 ? "traccia" : "tracce"} da modificare
-                  {action === "find_replace" ? ` · ${preview.matches} occorrenze` : ""}
-                </div>
-                <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto text-xs">
-                  {preview.items.slice(0, 40).map((it) => (
-                    <li key={it.track_id}>
-                      <span className="text-zinc-500">{it.name}</span>
-                      {it.changes.slice(0, 4).map((c) => (
-                        <div key={c.key} className="pl-3 font-mono">
-                          {c.key}: <span className="text-red-700 line-through dark:text-red-400">{formatValues(c.old) || "∅"}</span>{" "}
-                          → <span className="text-green-700 dark:text-green-400">{formatValues(c.new) || "∅"}</span>
-                        </div>
-                      ))}
-                    </li>
-                  ))}
-                </ul>
-                {preview.warnings.length > 0 && (
-                  <ul className="mt-1 list-disc pl-5 text-xs text-amber-700 dark:text-amber-400">
-                    {preview.warnings.slice(0, 5).map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </div>
-          <div className="flex justify-end gap-2">
-            <button className="btn" onClick={onClose}>
-              Annulla
-            </button>
-            <button className="btn btn-primary" disabled={!canApply} onClick={() => void apply()}>
-              Applica
-            </button>
-          </div>
-        </div>
-      )}
-    </dialog>
+  const title = (
+    <>
+      {TITLES[spec?.action ?? "set_value"]}
+      {spec?.tagKey && spec.action !== "renumber" ? <span className="font-mono text-base text-zinc-500 dark:text-zinc-400"> · {spec.tagKey}</span> : null}
+    </>
   );
-}
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">{label}</div>
-      {children}
-    </div>
+    <Dialog
+      open={spec !== null}
+      onClose={onClose}
+      title={title}
+      size="md"
+      busy={busy}
+      testId="bulk-dialog"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            Annulla
+          </Button>
+          <Button variant="primary" disabled={!canApply} onClick={() => void apply()}>
+            Applica
+          </Button>
+        </>
+      }
+    >
+      <fieldset className="flex flex-wrap gap-4 text-sm" aria-label="Righe">
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={scope === "selected"} disabled={selectedIds.length === 0} onChange={() => setScope("selected")} />
+          Righe selezionate ({selectedIds.length})
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={scope === "visible"} onChange={() => setScope("visible")} />
+          Tutte le righe visibili ({visibleIds.length})
+        </label>
+      </fieldset>
+      {form}
+      <datalist id="bulk-keys">
+        {tagOptions.map((k) => (
+          <option key={k} value={k} />
+        ))}
+      </datalist>
+      <div className="min-h-16 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid="bulk-preview">
+        {error ? (
+          <span className="text-red-700 dark:text-red-400">{error}</span>
+        ) : !preview ? (
+          <span className="text-zinc-500 dark:text-zinc-400">Anteprima: compila i campi.</span>
+        ) : (
+          <>
+            <div className="font-medium">
+              {plural(preview.changed_tracks, "traccia", "tracce")} da modificare
+              {action === "find_replace" ? ` · ${preview.matches} occorrenze` : ""}
+            </div>
+            <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto text-xs">
+              {preview.items.slice(0, 40).map((it) => (
+                <li key={it.track_id}>
+                  <span className="text-zinc-500 dark:text-zinc-400">{it.name}</span>
+                  {it.changes.slice(0, 4).map((c) => (
+                    <div key={c.key} className="pl-3 font-mono">
+                      {c.key}: <span className="text-red-700 line-through dark:text-red-400">{formatValues(c.old) || "∅"}</span>{" "}
+                      → <span className="text-green-700 dark:text-green-400">{formatValues(c.new) || "∅"}</span>
+                    </div>
+                  ))}
+                </li>
+              ))}
+            </ul>
+            {preview.warnings.length > 0 && (
+              <ul className="mt-1 list-disc pl-5 text-xs text-amber-700 dark:text-amber-400">
+                {preview.warnings.slice(0, 5).map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
 function Hint({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs text-zinc-500">{children}</p>;
+  return <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{children}</span>;
 }

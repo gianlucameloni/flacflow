@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AudioLines } from "lucide-react";
 import { api } from "../api/client";
 import { useAnalysisRun, useAnalysisState } from "../hooks/useAnalysis";
 import { JobProgress } from "./IntegrityBar";
+import { Button } from "./ui/Button";
 
 /** Live progress of the spectral analysis job (hidden when idle). */
 export function AnalysisProgress() {
@@ -18,9 +20,9 @@ export function AnalysisProgress() {
   );
 }
 
-/** "Analizza" button: spectral analysis of the given tracks / albums / the whole workspace. */
+/** "Avvia analisi" button: spectral analysis of the given tracks / albums / the whole workspace. */
 export function AnalysisButton({
-  label = "Analizza",
+  label = "Avvia analisi",
   request,
 }: {
   label?: string;
@@ -28,14 +30,14 @@ export function AnalysisButton({
 }) {
   const run = useAnalysisRun();
   return (
-    <button
-      className="btn"
+    <Button
+      icon={AudioLines}
       data-testid="analysis-run"
       disabled={run.isPending}
       title="Taglio in frequenza, bit effettivi e autenticità hi-res (euristica, solo lettura)"
       onClick={() => run.mutate(request)}
     >
       {label}
-    </button>
+    </Button>
   );
 }

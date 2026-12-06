@@ -38,6 +38,31 @@ export function Popover({
     const top = Math.max(4, Math.min(anchor.y, window.innerHeight - h - 4));
     setPos({ left, top });
   }, [anchor.x, anchor.y]);
+  // keyboard: focus moves into the menu and back to the trigger on close; arrows rove between menu items
+  useEffect(() => {
+    const el = ref.current;
+    const prev = document.activeElement as HTMLElement | null;
+    if (el && !el.contains(document.activeElement)) {
+      const first = el.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled), input:not(:disabled), button:not(:disabled), select:not(:disabled)');
+      (first ?? el).focus({ preventScroll: true });
+    }
+    return () => {
+      if (prev && prev.isConnected) prev.focus({ preventScroll: true });
+    };
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    if (items.length === 0) return;
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    let next = i;
+    if (e.key === "ArrowDown") next = i < 0 ? 0 : (i + 1) % items.length;
+    else if (e.key === "ArrowUp") next = i < 0 ? items.length - 1 : (i - 1 + items.length) % items.length;
+    else if (e.key === "Home") next = 0;
+    else next = items.length - 1;
+    e.preventDefault();
+    items[next]?.focus();
+  };
   useEffect(() => {
     const down = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
@@ -59,9 +84,11 @@ export function Popover({
     <div
       ref={ref}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       aria-label={label}
       style={{ position: "fixed", left: pos.left, top: pos.top }}
-      className={`z-40 max-h-[80vh] overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900 ${className}`}
+      className={`z-40 max-h-[80vh] outline-none overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900 ${className}`}
     >
       {children}
     </div>,
@@ -85,14 +112,15 @@ export function MenuItem({
   return (
     <button
       role="menuitem"
+      tabIndex={-1}
       disabled={disabled}
       onClick={onClick}
-      className={`flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-800 ${
+      className={`flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-800 dark:focus:bg-zinc-800 ${
         danger ? "text-red-700 dark:text-red-400" : ""
       }`}
     >
-      <span>{children}</span>
-      {hint && <span className="text-xs text-zinc-400">{hint}</span>}
+      <span className="flex items-center gap-2">{children}</span>
+      {hint && <span className="text-xs text-zinc-500 dark:text-zinc-400">{hint}</span>}
     </button>
   );
 }
@@ -102,5 +130,5 @@ export function MenuSep() {
 }
 
 export function MenuHeading({ children }: { children: ReactNode }) {
-  return <div className="px-3 pb-0.5 pt-1.5 text-xs font-medium uppercase tracking-wide text-zinc-400">{children}</div>;
+  return <div className="px-3 pb-0.5 pt-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{children}</div>;
 }

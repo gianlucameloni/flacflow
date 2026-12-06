@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { Field, inputCls } from "./SelectField";
 import { toast } from "./Toast";
+import { Alert } from "./ui/Alert";
+import { Button } from "./ui/Button";
+import { Field } from "./ui/Field";
+import { Spinner } from "./ui/Spinner";
+
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
@@ -43,16 +47,19 @@ export function GeneralSettingsPanel() {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
-  if (!q.data) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (!q.data)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   const d = q.data;
   const dirty =
     regex !== d.disc_regex || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names);
 
   return (
     <div className="space-y-4" data-testid="general-settings">
-      <p className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/30">
-        Le modifiche valgono dal prossimo caricamento di un workspace: un workspace già aperto non viene riscansionato.
-      </p>
+      <Alert tone="info">Le modifiche valgono dal prossimo caricamento di un workspace: un workspace già aperto non viene riscansionato.</Alert>
       <div className="card space-y-3 p-4">
         <h2 className="text-lg font-semibold">Scansione</h2>
         <Field
@@ -61,23 +68,23 @@ export function GeneralSettingsPanel() {
         >
           <div className="flex gap-2">
             <input
-              className={`${inputCls} font-mono ${test && !test.ok ? "!border-red-500" : ""}`}
+              className={`input font-mono ${test && !test.ok ? "!border-red-500" : ""}`}
               value={regex}
               aria-label="Regex disco"
               onChange={(e) => setRegex(e.target.value)}
             />
-            <button className="btn" onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex}>
-              Predefinita
-            </button>
+            <Button onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex}>
+              Valori predefiniti
+            </Button>
           </div>
-          {test && !test.ok && <p className="mt-1 text-xs text-red-600">{test.error}</p>}
+          {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{test.error}</span>}
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Nomi di esempio (uno per riga)">
-            <textarea className={`${inputCls} h-40 font-mono`} value={examples} onChange={(e) => setExamples(e.target.value)} />
+            <textarea className={`input h-40 font-mono`} value={examples} onChange={(e) => setExamples(e.target.value)} />
           </Field>
           <div>
-            <div className="mb-0.5 text-xs font-medium">Risultato</div>
+            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">Risultato</div>
             <ul className="space-y-0.5 text-sm" data-testid="regex-results">
               {(test?.results ?? []).map((r, i) => (
                 <li key={i} className="flex gap-2">
@@ -85,7 +92,7 @@ export function GeneralSettingsPanel() {
                   {r.disc != null ? (
                     <span className="text-green-700 dark:text-green-400">→ disco {r.disc}</span>
                   ) : (
-                    <span className="text-zinc-500">non è un disco</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">non è un disco</span>
                   )}
                 </li>
               ))}
@@ -97,10 +104,8 @@ export function GeneralSettingsPanel() {
           hint="Nomi file senza estensione (jpg, jpeg, png), separati da virgola, in ordine di priorità. Usate quando i file non hanno una copertina incorporata."
         >
           <div className="flex gap-2">
-            <input className={`${inputCls} font-mono`} value={covers} aria-label="Nomi copertina" onChange={(e) => setCovers(e.target.value)} />
-            <button className="btn" onClick={() => setCovers(d.default_cover_names.join(", "))}>
-              Predefiniti
-            </button>
+            <input className={`input font-mono`} value={covers} aria-label="Nomi copertina" onChange={(e) => setCovers(e.target.value)} />
+            <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>Valori predefiniti</Button>
           </div>
         </Field>
       </div>
@@ -110,14 +115,14 @@ export function GeneralSettingsPanel() {
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} data-testid="auto-analyze" />
           Analizza automaticamente dopo il caricamento
         </label>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
           L&apos;analisi spettrale (taglio in frequenza, bit effettivi, autenticità hi-res) legge alcune finestre di ogni brano ed è più pesante
           del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
         </p>
       </div>
-      <button className="btn btn-primary" disabled={save.isPending || !dirty || (test !== null && !test.ok)} onClick={() => save.mutate()}>
+      <Button variant="primary" disabled={save.isPending || !dirty || (test !== null && !test.ok)} onClick={() => save.mutate()}>
         Salva
-      </button>
+      </Button>
     </div>
   );
 }

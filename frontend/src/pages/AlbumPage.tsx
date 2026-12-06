@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Play } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
@@ -12,21 +13,33 @@ import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
 import { TrackWorkbench } from "../components/TrackWorkbench";
-import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Spinner } from "../components/ui/Spinner";
+import { WARNING_LABELS, WARNING_TONE, albumTitle, formatDuration, plural } from "../lib";
 
 export function AlbumPage({ albumId }: { albumId: number }) {
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const tracks = q.data?.tracks;
 
-  if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (q.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   if (q.error) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-red-600">{q.error.message}</p>
+        <Alert tone="error">{q.error.message}</Alert>
         <Link to="/" className="btn">
-          ← Workspace
+          Workspace
         </Link>
       </div>
     );
@@ -36,31 +49,31 @@ export function AlbumPage({ albumId }: { albumId: number }) {
 
   return (
     <div className="space-y-4">
-      <Link to="/" className="text-sm text-indigo-700 hover:underline dark:text-indigo-300">
-        ← Torna agli album
-      </Link>
+      <PageHeader
+        title={albumTitle(album)}
+        breadcrumb={[
+          { label: "Workspace", to: "/" },
+          { label: ws.data?.root_rel || ws.data?.name || album.folder_rel.split("/")[0] || "Cartella", to: "/" },
+          { label: albumTitle(album) },
+        ]}
+        subtitle={`${album.artist ?? "Artista sconosciuto"}${album.year ? ` · ${album.year}` : ""} · ${plural(album.track_count, "traccia", "tracce")}${album.disc_count > 1 ? ` · ${album.disc_count} dischi` : ""} · ${album.format} · ${formatDuration(album.duration)}`}
+      />
       <div className="card flex flex-wrap items-center gap-4 p-4">
         <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl font-semibold">{albumTitle(album)}</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {album.artist ?? "Artista sconosciuto"}
-            {album.year ? ` · ${album.year}` : ""} · {album.track_count} tracce
-            {album.disc_count > 1 ? ` · ${album.disc_count} dischi` : ""} · {album.format} · {formatDuration(album.duration)}
-          </p>
-          <p className="mt-1 font-mono text-xs text-zinc-500">{album.folder_rel}</p>
+          <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{album.folder_rel}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1">
             <IntegrityBadge integrity={album.integrity} />
             <AnalysisBadge analysis={album.analysis} />
             <CheckBadge album={album} />
             {album.warnings.map((w) => (
-              <span key={w} className="badge">
+              <Badge key={w} tone={WARNING_TONE[w] ?? "neutral"}>
                 {WARNING_LABELS[w] ?? w}
-              </span>
+              </Badge>
             ))}
           </div>
           {first && first.pictures[0] && (
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               Copertina incorporata: {first.pictures[0].width}×{first.pictures[0].height} · {first.pictures[0].mime} ·{" "}
               {Math.round(first.pictures[0].size / 1024)} KB
             </p>
@@ -68,23 +81,23 @@ export function AlbumPage({ albumId }: { albumId: number }) {
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-zinc-500">Provider</span>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">Provider</span>
             <ProviderPicker album={album} />
           </div>
           <div className="flex flex-wrap justify-end gap-2">
-            <button className="btn btn-primary" onClick={() => setRequest({ album_ids: [album.id] })}>
-              ▶ Esegui pipeline
-            </button>
-            <button className="btn" disabled={selection.size === 0} onClick={() => setRequest({ track_ids: [...selection] })}>
-              Esegui sulle selezionate{selection.size > 0 ? ` (${selection.size})` : ""}
-            </button>
+            <Button variant="primary" icon={Play} onClick={() => setRequest({ album_ids: [album.id] })}>
+              Esegui pipeline…
+            </Button>
+            <Button disabled={selection.size === 0} onClick={() => setRequest({ track_ids: [...selection] })}>
+              Esegui sulle selezionate{selection.size > 0 ? ` (${selection.size})` : ""}…
+            </Button>
             <IntegrityButton
               request={selection.size > 0 ? { track_ids: [...selection] } : { album_ids: [album.id] }}
-              label={selection.size > 0 ? `Verifica integrità (${selection.size})` : "Verifica integrità"}
+              label={selection.size > 0 ? `Avvia verifica integrità (${selection.size})` : "Avvia verifica integrità"}
             />
             <AnalysisButton
               request={selection.size > 0 ? { track_ids: [...selection] } : { album_ids: [album.id] }}
-              label={selection.size > 0 ? `Analizza (${selection.size})` : "Analizza"}
+              label={selection.size > 0 ? `Avvia analisi (${selection.size})` : "Avvia analisi"}
             />
           </div>
         </div>
@@ -99,7 +112,7 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             {album.check_warnings.map((c, i) => (
               <li
                 key={i}
-                className={c.severity === "error" ? "text-red-700 dark:text-red-400" : c.severity === "info" ? "text-zinc-500" : "text-amber-700 dark:text-amber-400"}
+                className={c.severity === "error" ? "text-red-700 dark:text-red-400" : c.severity === "info" ? "text-zinc-500 dark:text-zinc-400" : "text-amber-700 dark:text-amber-400"}
               >
                 {c.message}
                 {c.count > 1 ? ` (×${c.count})` : ""}
@@ -110,12 +123,12 @@ export function AlbumPage({ albumId }: { albumId: number }) {
       )}
 
       {album.track_count === 0 ? (
-        <div className="card p-6 text-center text-sm text-zinc-500">
-          Questo album è vuoto (le tracce sono state unite o spostate). Annulla (⌘Z) per ripristinarlo.{" "}
-          <Link to="/" className="text-indigo-700 hover:underline dark:text-indigo-300">
-            Torna agli album
+        <EmptyState title="Questo album è vuoto">
+          Le tracce sono state unite o spostate: Annulla modifica (⌘Z) per riportarle qui.{" "}
+          <Link to="/" className="link">
+            Torna al Workspace
           </Link>
-        </div>
+        </EmptyState>
       ) : (
         <TrackWorkbench
           tracks={tracks ?? []}
@@ -125,11 +138,11 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           onSelectionChange={setSelection}
         />
       )}
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
         Doppio clic / Invio / F2 = modifica · ⌘C / ⌘V copia e incolla colonne · celle evidenziate = diverse dall'originale (tooltip =
-        originale) · ⌘Z / ⇧⌘Z annulla e ripristina. Valori multipli separati da «; ».
+        originale) · ⌘Z / ⇧⌘Z = Annulla modifica / Ripeti. Valori multipli separati da «; ».
       </p>
-      <PipelineDialog request={request} title={`Pipeline — ${albumTitle(album)}`} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={`Esegui pipeline — ${albumTitle(album)}`} onClose={() => setRequest(null)} />
     </div>
   );
 }

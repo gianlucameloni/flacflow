@@ -1,5 +1,7 @@
+import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { RuleField } from "../api/types";
+import { Button } from "./ui/Button";
 
 /** Best-effort client-side check of a Python regex (named groups / inline flags translated). */
 export function regexError(src: string): string | null {
@@ -16,8 +18,6 @@ export function regexError(src: string): string | null {
   }
 }
 
-const inputCls =
-  "w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950";
 
 function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [asText, setAsText] = useState(false);
@@ -25,13 +25,14 @@ function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string
     return (
       <div className="space-y-1">
         <textarea
-          className={`${inputCls} font-mono`}
+          className={`input font-mono`}
+          aria-label="Elenco, uno per riga"
           rows={Math.min(12, Math.max(3, value.length + 1))}
           value={value.join("\n")}
           onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))}
           spellCheck={false}
         />
-        <button className="text-xs text-indigo-700 underline dark:text-indigo-300" onClick={() => setAsText(false)}>
+        <button className="link text-xs underline" onClick={() => setAsText(false)}>
           Modifica come elenco
         </button>
       </div>
@@ -42,21 +43,20 @@ function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string
       {value.map((v, i) => (
         <div key={i} className="flex gap-1">
           <input
-            className={`${inputCls} font-mono`}
+            className={`input font-mono`}
+            aria-label={`Valore ${i + 1}`}
             value={v}
             spellCheck={false}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
           />
-          <button className="btn !px-2" title="Rimuovi" onClick={() => onChange(value.filter((_, j) => j !== i))}>
-            ✕
-          </button>
+          <Button iconOnly icon={X} className="btn-remove" label="Rimuovi" onClick={() => onChange(value.filter((_, j) => j !== i))} />
         </div>
       ))}
       <div className="flex gap-3">
-        <button className="btn !py-0.5" onClick={() => onChange([...value, ""])}>
-          + Aggiungi
-        </button>
-        <button className="text-xs text-indigo-700 underline dark:text-indigo-300" onClick={() => setAsText(true)}>
+        <Button size="sm" icon={Plus} onClick={() => onChange([...value, ""])}>
+          Aggiungi
+        </Button>
+        <button className="link text-xs underline" onClick={() => setAsText(true)}>
           Modifica come testo (uno per riga)
         </button>
       </div>
@@ -64,13 +64,13 @@ function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string
   );
 }
 
-function FieldInput({ f, value, onChange }: { f: RuleField; value: unknown; onChange: (v: unknown) => void }) {
+function FieldInput({ f, value, onChange, label }: { f: RuleField; value: unknown; onChange: (v: unknown) => void; label: string }) {
   switch (f.kind) {
     case "bool":
-      return <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />;
+      return <input type="checkbox" checked={Boolean(value)} aria-label={label} onChange={(e) => onChange(e.target.checked)} />;
     case "enum":
       return (
-        <select className={inputCls} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
+        <select className="select" aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
           {(f.options ?? []).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -86,26 +86,28 @@ function FieldInput({ f, value, onChange }: { f: RuleField; value: unknown; onCh
       return (
         <div>
           <input
-            className={`${inputCls} font-mono ${err ? "!border-red-500" : ""}`}
+            className={`input font-mono ${err ? "!border-red-500" : ""}`}
+            aria-label={label}
             value={v}
             spellCheck={false}
             onChange={(e) => onChange(e.target.value)}
           />
-          {err && <p className="mt-0.5 text-xs text-red-600">Regex non valida: {err}</p>}
+          {err && <p className="mt-0.5 text-xs text-red-700 dark:text-red-400">Regex non valida: {err}</p>}
         </div>
       );
     }
     case "template":
       return (
         <input
-          className={`${inputCls} font-mono`}
+          className={`input font-mono`}
+          aria-label={label}
           value={String(value ?? "")}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
         />
       );
     default:
-      return <input className={inputCls} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
+      return <input className="input" aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
   }
 }
 
@@ -119,14 +121,14 @@ export function RuleForm({
   params: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
 }) {
-  if (fields.length === 0) return <p className="text-sm text-zinc-500">Nessun parametro.</p>;
+  if (fields.length === 0) return <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun parametro.</p>;
   return (
     <div className="space-y-3">
       {fields.map((f) => (
         <div key={f.name}>
-          <label className="mb-0.5 block text-sm font-medium">{f.label}</label>
-          <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} />
-          {f.help && <p className="mt-0.5 text-xs text-zinc-500">{f.help}</p>}
+          <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{f.label}</div>
+          <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} label={f.label} />
+          {f.help && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{f.help}</p>}
         </div>
       ))}
     </div>

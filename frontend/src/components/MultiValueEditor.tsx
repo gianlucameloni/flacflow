@@ -1,5 +1,7 @@
+import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { type Anchor, Popover } from "./Popover";
+import { Button } from "./ui/Button";
 
 /**
  * List editor for multi-value tags: one input per value, so a value that legitimately contains
@@ -32,38 +34,38 @@ export function MultiValueEditor({
           }
         }}
       >
-        <div className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">{title}</div>
+        <div className="mb-2 text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{title}</div>
         <div className="space-y-1.5">
           {values.map((v, i) => (
             <div key={i} className="flex gap-1">
               <input
                 autoFocus={i === values.length - 1 && i > 0}
-                className="min-w-0 flex-1 rounded border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-600 dark:bg-zinc-950"
+                className="input min-w-0 flex-1"
                 value={v}
                 onChange={(e) => set(i, e.target.value)}
                 aria-label={`Valore ${i + 1}`}
               />
-              <button
-                className="rounded px-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                icon={X}
+                className="btn-remove"
                 onClick={() => setValues(values.filter((_, j) => j !== i))}
-                aria-label="Rimuovi valore"
-              >
-                ✕
-              </button>
+                label="Rimuovi valore"
+              />
             </div>
           ))}
         </div>
-        <button className="mt-2 text-xs text-indigo-600 hover:underline" onClick={() => setValues([...values, ""])}>
-          + valore
+        <button className="link mt-2 inline-flex items-center gap-1 text-xs" onClick={() => setValues([...values, ""])}>
+          <Plus size={12} aria-hidden /> Aggiungi valore
         </button>
-        <p className="mt-2 text-xs text-zinc-500">Nessun valore = il tag viene rimosso. ⌘Invio per salvare.</p>
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Nessun valore = il tag viene rimosso. ⌘Invio per salvare.</p>
         <div className="mt-2 flex justify-end gap-2">
-          <button className="btn" onClick={onCancel}>
-            Annulla
-          </button>
-          <button className="btn btn-primary" onClick={save}>
+          <Button onClick={onCancel}>Annulla</Button>
+          <Button variant="primary" onClick={save}>
             Salva
-          </button>
+          </Button>
         </div>
       </div>
     </Popover>

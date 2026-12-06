@@ -1,43 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
-import { albumTitle } from "../lib";
-
-function Modal({
-  open,
-  title,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-    >
-      {open && (
-        <div className="space-y-3 p-5">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          {children}
-        </div>
-      )}
-    </dialog>
-  );
-}
+import { albumTitle, plural } from "../lib";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Field } from "./ui/Field";
 
 function label(a: AlbumSummary) {
   return `${albumTitle(a)}${a.artist ? ` — ${a.artist}` : ""} (${a.track_count})`;
@@ -61,11 +30,31 @@ export function MoveDialog({
   const [target, setTarget] = useState<string>("new");
   const list = albums.data ?? [];
   return (
-    <Modal open={open} title={`Sposta ${trackIds.length} ${trackIds.length === 1 ? "traccia" : "tracce"}`} onClose={onClose}>
-      <label className="block space-y-1 text-sm">
-        <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">Album di destinazione</span>
+    <Dialog
+      open={open}
+      title={`Sposta ${plural(trackIds.length, "traccia", "tracce")}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Annulla</Button>
+          <Button
+            variant="primary"
+            onClick={async () => {
+              const res = await actions.move(trackIds, target === "new" ? null : Number(target));
+              if (res) {
+                onClose();
+                onDone?.(res.album_id);
+              }
+            }}
+          >
+            Sposta {plural(trackIds.length, "traccia", "tracce")}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Album di destinazione">
         <select
-          className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+          className="select"
           value={target}
           onChange={(e) => setTarget(e.target.value)}
           aria-label="Album di destinazione"
@@ -77,28 +66,11 @@ export function MoveDialog({
             </option>
           ))}
         </select>
-      </label>
-      <p className="text-xs text-zinc-500">
-        I tag non vengono modificati; il provider è quello dell'album di destinazione. Annullabile con ⌘Z.
+      </Field>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        I tag non vengono modificati; il provider è quello dell'album di destinazione. Si può annullare con ⌘Z (Annulla modifica).
       </p>
-      <div className="flex justify-end gap-2">
-        <button className="btn" onClick={onClose}>
-          Annulla
-        </button>
-        <button
-          className="btn btn-primary"
-          onClick={async () => {
-            const res = await actions.move(trackIds, target === "new" ? null : Number(target));
-            if (res) {
-              onClose();
-              onDone?.(res.album_id);
-            }
-          }}
-        >
-          Sposta
-        </button>
-      </div>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -130,9 +102,31 @@ export function MergeDialog({
   const chosen = list.filter((a) => picked.has(a.id));
   const valid = chosen.length >= 2 && target !== null && picked.has(target);
   return (
-    <Modal open={open} title="Unisci album" onClose={onClose}>
+    <Dialog
+      open={open}
+      title="Unisci album"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Annulla</Button>
+          <Button
+            variant="primary"
+            disabled={!valid}
+            onClick={async () => {
+              const res = await actions.merge([...picked], target as number);
+              if (res) {
+                onClose();
+                onDone?.(res.album_id);
+              }
+            }}
+          >
+            Unisci {chosen.length > 1 ? `${chosen.length} album` : "album"}
+          </Button>
+        </>
+      }
+    >
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Scegli gli album da unire e quello di destinazione (●): ne mantiene provider e impostazioni.
+        Scegli gli album da unire e quello di destinazione (il pulsante tondo): ne mantiene provider e impostazioni.
       </p>
       <ul className="max-h-72 space-y-1 overflow-auto text-sm" data-testid="merge-list">
         {list.map((a) => (
@@ -162,24 +156,6 @@ export function MergeDialog({
           </li>
         ))}
       </ul>
-      <div className="flex justify-end gap-2">
-        <button className="btn" onClick={onClose}>
-          Annulla
-        </button>
-        <button
-          className="btn btn-primary"
-          disabled={!valid}
-          onClick={async () => {
-            const res = await actions.merge([...picked], target as number);
-            if (res) {
-              onClose();
-              onDone?.(res.album_id);
-            }
-          }}
-        >
-          Unisci {chosen.length > 1 ? `${chosen.length} album` : ""}
-        </button>
-      </div>
-    </Modal>
+    </Dialog>
   );
 }

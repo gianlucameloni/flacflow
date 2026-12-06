@@ -18,7 +18,7 @@ Principi:
   sorgente è la pulizia finale (sposta / elimina), sempre dopo conferma.
 - **Anteprima sempre**: regole ed export mostrano cosa cambierà prima di applicarlo.
 - **Nessuna sovrascrittura silenziosa**: conflitti di percorso e file già presenti vanno confermati.
-- **Tutto annullabile** nel workspace (`⌘Z` / `⇧⌘Z`, oppure `Ctrl`).
+- **Tutto annullabile** nel workspace: *Annulla modifica* (`⌘Z`) e *Ripeti* (`⇧⌘Z`, oppure `Ctrl`).
 
 Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di sviluppo).
 
@@ -28,17 +28,17 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
    tutti i `.flac` al suo interno vengono letti e raggruppati in album. Un workspace alla volta; resta
    salvato anche dopo un riavvio del container.
 2. **Provider e pipeline** — a ogni album si assegna il provider (c'è un suggerimento automatico) e si
-   preme *Esegui pipeline*: compare il diff per traccia (tag aggiunti / modificati / rimossi, avvisi) e
-   si applica.
+   preme *Esegui pipeline…*: compare il diff per traccia (tag aggiunti / modificati / rimossi, avvisi) e
+   si applica con *Applica*.
 3. **Tag grid** — editor tipo foglio di calcolo, per album oppure su «Tutte le tracce»: modifica in
    cella, selezione multipla con pannello laterale (`‹valori diversi›`), menu di colonna, strumenti
    (rinumera, tag da nome file, maiuscole/minuscole, totali), copertine, unione album / spostamento
    tracce. Le celle modificate sono evidenziate e il tooltip mostra il valore originale.
-4. **Export** — si sceglie il profilo, le destinazioni (FLAC, MP3) e gli album, poi *Anteprima*: elenco
-   sorgente → destinazione con errori bloccanti e avvisi. Poi *Esporta*, con avanzamento in tempo
-   reale e report finale.
-5. **Pulisci workspace** — lascia i file sorgente oppure li elimina (doppia conferma con il numero di
-   file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
+4. **Export** — si sceglie il profilo, le destinazioni (FLAC, MP3) e gli album, poi *Calcola anteprima*: elenco
+   sorgente → destinazione con errori bloccanti e avvisi. Poi *Avvia export*, con avanzamento in tempo
+   reale (*Interrompi export…* chiede conferma e lascia su disco i file già scritti) e report finale.
+5. **Pulisci workspace** — *Rimuovi dal workspace* (i file sorgente restano) oppure *Elimina sorgenti e rimuovi*
+   (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
    segno «già esportato» (vedi *Storico degli export*).
 
 ## Concetti
@@ -146,8 +146,8 @@ traccia, legato a size e mtime del sorgente: se il file cambia viene ricontrolla
 
 La UI mostra un badge nella lista album (*N corrotte*, *non verificabili*, *verifica n/m*, *integro*),
 la colonna **Integrità** nella griglia (nascosta di default: attivala da *Colonne*), il filtro
-*Solo problemi* nella vista «Tutte le tracce» e il pulsante *Verifica integrità* (tutti gli album, gli
-album spuntati, la selezione di tracce) con indicatore di avanzamento e *Annulla*. Il job usa al
+*Solo problemi* nella vista «Tutte le tracce» e il pulsante *Avvia verifica integrità* (tutti gli album, gli
+album spuntati, la selezione di tracce) con indicatore di avanzamento e *Interrompi*. Il job usa al
 massimo `MAX_ENCODERS` processi, condivisi con l'export e con la verifica post-export.
 
 Nell'export: una traccia **corrotta** è un errore bloccante, a meno che nell'anteprima si attivi
@@ -157,7 +157,7 @@ avviso; se il controllo non è finito, l'anteprima avvisa «controllo non ancora
 
 ### Analisi spettrale e autenticità hi-res
 
-Su richiesta (pulsante **Analizza** su tutti gli album, sugli album spuntati o sulle tracce selezionate;
+Su richiesta (pulsante **Avvia analisi** su tutti gli album, sugli album spuntati o sulle tracce selezionate;
 oppure automaticamente dopo il caricamento se in *Impostazioni → Generali* attivi «Analizza
 automaticamente dopo il caricamento», di default spento perché è più pesante del controllo di
 integrità) FlacFlow legge in sola lettura 5 finestre da circa 4 s distribuite sul brano (si salta il
@@ -179,9 +179,9 @@ integrità) FlacFlow legge in sola lettura 5 finestre da circa 4 s distribuite s
   (un sinusoide grave, silenzio) dà sempre *non conclusivo*: si preferisce non accusare.
 
 Il risultato (JSON) è in cache per traccia, legato a size e mtime del sorgente. Nella UI: badge nella
-lista album (*Hi-Res ✓*, *Upsampled?*, *Lossy?*, *Falso 24 bit?* con tooltip), colonna **Analisi**
+lista album (*Hi-Res autentico*, *Upsampling?*, *Possibile lossy*, *Falso 24 bit?*, *Non conclusivo*, con tooltip; stesso colore e stessa icona ovunque), colonna **Analisi**
 (nascosta di default) con icona e frequenza di taglio, filtro *Solo sospetti* in «Tutte le tracce»,
-barra di avanzamento con *Annulla*. Lo **spettrogramma** (`ffmpeg showspectrumpic`, scala log,
+barra di avanzamento con *Interrompi*. Lo **spettrogramma** (`ffmpeg showspectrumpic`, scala log,
 0 Hz a Nyquist, in cache in `/config/cache/spectrograms`, limitata a 500 MB: i file meno
 usati vengono eliminati per primi) si apre dal menu contestuale di una riga
 (*Spettrogramma…*) o dal pannello laterale con una sola traccia selezionata: mostra anche le linee
@@ -241,7 +241,7 @@ Opzione per destinazione nel profilo di export (*Impostazioni → Export*): **Di
   album (insieme delle tracce con dimensione/mtime e formato del concat); se un file cambia, si
   rimisura. Ogni traccia e ogni album si misurano una volta sola anche se servono a entrambe le
   destinazioni. Il calcolo avviene all'inizio dell'export (fase «ReplayGain», con avanzamento),
-  occupa gli stessi slot di `MAX_ENCODERS` degli encoder e si annulla con *Annulla*.
+  occupa gli stessi slot di `MAX_ENCODERS` degli encoder e si interrompe con *Interrompi export…*.
 - **Report**: per album, guadagno minimo e massimo delle tracce, guadagno e picco d'album, avvisi.
 
 ### Radici e cartelle base di export
@@ -309,8 +309,8 @@ La voce **Confronto** del menu serve a validare FlacFlow rispetto a quello che s
 
 1. **Riferimenti**: si trascinano uno o più file `.mp3`/`.flac` (caricati in streaming in `/config/tmp/compare/<sessione>/`, max 300 MB per file; il limite di 25 MB delle immagini non cambia), oppure si scelgono file o intere cartelle nel browser in sola lettura delle radici di `FLACFLOW_EXPORT_ROOTS`. Il formato è verificato dal contenuto, non dall'estensione.
 2. **Abbinamento** alle tracce del workspace: per tag (album + disco + traccia), poi titolo simile (somiglianza ≥ 0,85 dopo aver tolto maiuscole, punteggiatura e suffissi come «(Album Version)»), infine durata (±1,5 s). Ogni riga mostra confidenza e motivo; si può correggere con il menu a tendina con ricerca o escludere. Le coppie con confidenza sotto il 50 % partono escluse.
-3. **Confronto**: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, copertina e ReplayGain compresi). FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e Annulla.
-4. **Risultati**: riepilogo per album e una riga per traccia con il verdetto; espandendo si vedono le schede *Formato*, *Tag*, *Copertina* e *Audio* (con il grafico dello spettro medio di riferimento, FlacFlow e sorgente). **Scarica report JSON** salva tutto; **Scarta sessione** cancella i file temporanei (le sessioni scadono comunque dopo 24 ore e all'avvio i residui vengono eliminati).
+3. **Confronto**: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, copertina e ReplayGain compresi). FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e *Interrompi confronto*.
+4. **Risultati**: riepilogo per album e una riga per traccia con il verdetto; espandendo si vedono le schede *Formato*, *Tag*, *Copertina* e *Audio* (con il grafico dello spettro medio di riferimento, FlacFlow e sorgente). **Scarica report JSON** salva tutto; **Scarta sessione** (con conferma) elimina i file temporanei (le sessioni scadono comunque dopo 24 ore e all'avvio i residui vengono eliminati).
 
 Cosa si confronta:
 
@@ -357,13 +357,13 @@ profilo); i file saltati o con verifica fallita non entrano nello storico. Non c
 
 ### Pulizia del workspace
 
-Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati **con successo e verificati**.
+Dopo l'export, *Pulisci workspace…* agisce solo sugli album esportati **con successo e verificati**.
 Le modalità sono due:
 
 | Modo | Effetto |
 |---|---|
-| **Lascia** | I file sorgente restano dove sono; gli album esportati vengono tolti dal workspace |
-| **Elimina** | Cancellazione definitiva, con seconda conferma digitando il numero di file |
+| **Rimuovi dal workspace** | I file sorgente restano dove sono; gli album esportati vengono tolti dal workspace |
+| **Elimina sorgenti e rimuovi** | Cancellazione definitiva, con seconda conferma digitando il numero di file |
 
 (La cartella *Processati* e la modalità «Sposta» non esistono più. Un file di impostazioni importato
 che contiene ancora `processed_dir` viene accettato, ma la voce è ignorata con un avviso
@@ -372,18 +372,18 @@ nell'anteprima.)
 Regole di sicurezza:
 
 - Gli album con **tracce forzate** (sorgente corrotta esportata su richiesta) si possono solo lasciare:
-  per loro «Elimina» è disattivato, con spiegazione nel dialog.
+  per loro «Elimina sorgenti e rimuovi» è disattivato, con spiegazione nel dialog.
 - Un file conta come esportato solo se è stato **scritto e verificato** da quell'export (*scritto* basta
   solo se la verifica era disattivata per quella destinazione in quel run; *verifica fallita* non conta
-  mai, e blocca l'album anche per «Lascia»). I file *saltati* perché già
+  mai, e blocca l'album anche per «Rimuovi dal workspace»). I file *saltati* perché già
   presenti a destinazione valgono solo per il FLAC, e solo se il FLAC esistente ha lo stesso MD5
   dell'audio (STREAMINFO, non nullo) della sorgente; i file MP3 saltati non sono verificabili.
   Gli album con file saltati non verificati compaiono in un elenco separato con avviso e sono
-  ammessi solo a «Lascia», a meno di spuntare *Includi comunque questi album* (opt-in esplicito).
+  ammessi solo a «Rimuovi dal workspace», a meno di spuntare *Includi comunque questi album* (opt-in esplicito).
 - Se dopo l'export sono stati modificati tag, copertine, raggruppamento dell'album o il file
-  sorgente, l'album è bloccato per «Elimina» («modificato dopo l'export: riesporta»); «Lascia»
+  sorgente, l'album è bloccato per «Elimina sorgenti e rimuovi» («modificato dopo l'export: riesporta»); «Rimuovi dal workspace»
   resta sempre possibile.
-- Se l'export non conteneva una destinazione FLAC (solo MP3), «Elimina» richiede una conferma
+- Se l'export non conteneva una destinazione FLAC (solo MP3), «Elimina sorgenti e rimuovi» richiede una conferma
   esplicita in più: i FLAC sorgente sarebbero gli unici.
 - Una cartella viene eliminata per intero solo se ogni file audio al suo interno è stato
   esportato; l'elenco dei file non FLAC che vengono eliminati con la cartella (immagini, PDF, cue…) è
@@ -538,7 +538,7 @@ podman compose -f compose.dev.yaml down
 ```
 
 `compose.dev.yaml` monta `./dev/source`, `./dev/export/*` e `./dev/config` e gira come root (`PUID=0`);
-attenzione: la pulizia «Elimina» modifica davvero `dev/source`.
+attenzione: la pulizia «Elimina sorgenti e rimuovi» modifica davvero `dev/source`.
 Il container parte come root solo per applicare `PUID`/`PGID`/`UMASK` e subito dopo abbandona i
 privilegi (`setpriv`): `/config` viene riassegnato a `PUID:PGID` (ricorsivamente, solo se la proprietà
 del database o della cartella è diversa); i gruppi supplementari di root vengono scartati e, se

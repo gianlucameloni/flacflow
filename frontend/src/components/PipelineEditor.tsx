@@ -1,10 +1,13 @@
 import { DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FlaskConical, Plus } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { AlbumDiff, RuleDef } from "../api/types";
 import { DiffView } from "./DiffView";
+import { Alert } from "./ui/Alert";
+import { Button } from "./ui/Button";
 import { RuleCard } from "./RuleCard";
 import { defaultParams } from "./RuleForm";
 
@@ -89,15 +92,15 @@ export function PipelineEditor({ providerId, rules }: Props) {
           </div>
         </SortableContext>
       </DndContext>
-      {rules.length === 0 && <p className="text-sm text-zinc-500">Pipeline vuota.</p>}
+      {rules.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">Pipeline vuota.</p>}
 
       {picker ? (
         <div className="card space-y-2 p-3">
           <div className="flex items-center">
             <h3 className="text-sm font-semibold">Scegli il tipo di regola</h3>
-            <button className="btn ml-auto !py-0.5" onClick={() => setPicker(false)}>
+            <Button size="sm" className="ml-auto" onClick={() => setPicker(false)}>
               Chiudi
-            </button>
+            </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {(types.data ?? []).map((t) => (
@@ -108,27 +111,27 @@ export function PipelineEditor({ providerId, rules }: Props) {
                 onClick={() => add.mutate(t.type)}
               >
                 <div className="text-sm font-medium">{t.label}</div>
-                <div className="text-xs text-zinc-500">{t.description}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t.description}</div>
               </button>
             ))}
           </div>
-          {add.error && <p className="text-sm text-red-600">{add.error.message}</p>}
+          {add.error && <Alert tone="error">{add.error.message}</Alert>}
         </div>
       ) : (
-        <button className="btn" onClick={() => setPicker(true)}>
-          + Aggiungi regola
-        </button>
+        <Button icon={Plus} onClick={() => setPicker(true)}>
+          Aggiungi regola
+        </Button>
       )}
-      {reorder.error && <p className="text-sm text-red-600">{reorder.error.message}</p>}
+      {reorder.error && <Alert tone="error">{reorder.error.message}</Alert>}
 
       <div className="card space-y-3 p-3">
         <h3 className="text-sm font-semibold">Prova (anteprima su un album del workspace aperto)</h3>
         {albums.error ? (
-          <p className="text-sm text-zinc-500">Apri un workspace per provare le regole.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">Apri un workspace per provare le regole.</p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <select
-              className="max-w-sm rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              className="select w-auto max-w-sm"
               value={albumId}
               onChange={(e) => setAlbumId(e.target.value === "" ? "" : Number(e.target.value))}
               aria-label="Album di prova"
@@ -140,13 +143,13 @@ export function PipelineEditor({ providerId, rules }: Props) {
                 </option>
               ))}
             </select>
-            <button className="btn" disabled={!hasAlbum || test.isPending} onClick={runPipeline}>
+            <Button icon={FlaskConical} disabled={!hasAlbum || test.isPending} onClick={runPipeline}>
               Prova pipeline completa
-            </button>
-            <span className="text-xs text-zinc-500">«Prova» su una regola usa i parametri non ancora salvati.</span>
+            </Button>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">«Prova» su una regola usa i parametri non ancora salvati.</span>
           </div>
         )}
-        {test.error && <p className="text-sm text-red-600">{test.error.message}</p>}
+        {test.error && <Alert tone="error">{test.error.message}</Alert>}
         {result && (
           <div>
             <p className="mb-2 text-sm font-medium">{result.label}</p>

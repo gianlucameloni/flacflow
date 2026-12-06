@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Play } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
@@ -7,7 +8,10 @@ import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { isIntegrityProblem, isSuspectVerdict } from "../lib";
+import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
+import { Spinner } from "../components/ui/Spinner";
+import { isIntegrityProblem, isSuspectVerdict, plural } from "../lib";
 
 function matches(t: TrackRow, needle: string): boolean {
   if (t.rel_path.toLowerCase().includes(needle)) return true;
@@ -45,8 +49,13 @@ export function AllTracksView() {
   const nSuspects = (all ?? []).filter((t) => isSuspectVerdict(t.analysis.data?.verdict)).length;
   const nProblems = (all ?? []).filter((t) => isIntegrityProblem(t.integrity.status)).length;
 
-  if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento tracce…</p>;
-  if (q.error) return <p className="text-sm text-red-600">{q.error.message}</p>;
+  if (q.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento tracce…
+      </p>
+    );
+  if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
 
   // only selected tracks that still exist in the data (undo may change the workspace)
   const selected = (all ?? []).filter((t) => selection.has(t.id)).map((t) => t.id);
@@ -56,14 +65,14 @@ export function AllTracksView() {
   const toolbar = (
     <>
       <input
-        className="w-64 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        className="input w-64 !py-1.5"
         placeholder="Filtra (tag, percorso, album)…"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
         aria-label="Filtra"
       />
       <select
-        className="max-w-xs rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        className="select w-auto max-w-xs !py-1.5"
         value={albumFilter}
         onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
         aria-label="Filtra per album"
@@ -91,27 +100,28 @@ export function AllTracksView() {
         <input type="checkbox" checked={headers} disabled={!group} onChange={(e) => setHeaders(e.target.checked)} />
         Mostra intestazioni album
       </label>
-      <span className="text-sm text-zinc-500" data-testid="track-count">
-        {filtered.length} / {all?.length ?? 0} tracce · {selected.length} sel.
+      <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="track-count">
+        {filtered.length} / {plural(all?.length ?? 0, "traccia", "tracce")} · {plural(selected.length, "selezionata", "selezionate")}
       </span>
       {/* constant width on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
-      <button className="btn" disabled={selected.length === 0} onClick={() => setSelection(new Set())}>
+      <Button disabled={selected.length === 0} onClick={() => setSelection(new Set())}>
         Deseleziona
-      </button>
-      <button
-        className="btn btn-primary"
+      </Button>
+      <Button
+        variant="primary"
+        icon={Play}
         onClick={() => setRequest(runRequest())}
-        title={selected.length > 0 ? `Esegui la pipeline su ${selected.length} tracce selezionate` : "Esegui la pipeline su tutte le tracce"}
+        title={selected.length > 0 ? `Esegui la pipeline su ${plural(selected.length, "traccia selezionata", "tracce selezionate")}` : "Esegui la pipeline su tutte le tracce"}
       >
-        ▶ Esegui pipeline
-      </button>
+        Esegui pipeline…
+      </Button>
       <IntegrityButton
         request={selected.length > 0 ? { track_ids: selected } : { all: true }}
-        label={selected.length > 0 ? `Verifica integrità (${selected.length})` : "Verifica integrità (tutte)"}
+        label={selected.length > 0 ? `Avvia verifica integrità (${selected.length})` : "Avvia verifica integrità (tutte)"}
       />
       <AnalysisButton
         request={selected.length > 0 ? { track_ids: selected } : { all: true }}
-        label={selected.length > 0 ? `Analizza (${selected.length})` : "Analizza (tutte)"}
+        label={selected.length > 0 ? `Avvia analisi (${selected.length})` : "Avvia analisi (tutte)"}
       />
     </>
   );
@@ -130,9 +140,9 @@ export function AllTracksView() {
         onSelectionChange={setSelection}
         toolbar={toolbar}
       />
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
         Clic = seleziona · Maiusc = intervallo · ⌘/Ctrl = aggiungi · doppio clic / Invio / F2 = modifica · ⌘C / ⌘V copia e incolla colonne ·
-        ⌘Z / ⇧⌘Z annulla e ripristina. Valori multipli separati da «; ».
+        ⌘Z / ⇧⌘Z = Annulla modifica / Ripeti. Valori multipli separati da «; ».
       </p>
       <PipelineDialog request={request} title="Esegui pipeline" onClose={() => setRequest(null)} />
     </div>

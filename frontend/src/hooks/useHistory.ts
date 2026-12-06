@@ -1,8 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "../api/client";
 import { toast } from "../components/Toast";
 import { isTextEntry } from "../grid/tags";
+
+/** Toast with an "Annulla modifica" action that undoes the last changeset (mass removals, paste). */
+export function toastUndoable(qc: QueryClient, text: string, undoneText = "Modifica annullata") {
+  toast(text, "info", {
+    label: "Annulla modifica",
+    onClick: () => {
+      void api.undo().then(
+        () => {
+          toast(undoneText);
+          void qc.invalidateQueries();
+        },
+        (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
+      );
+    },
+  });
+}
 
 /** Undo / redo mutations + current history state (labels for tooltips). */
 export function useHistory() {
@@ -21,7 +37,7 @@ export function useHistory() {
   const redo = useMutation({
     mutationFn: api.redo,
     onSuccess: () => {
-      toast(`Ripristinato: ${ws.data?.redo_label ?? ""}`);
+      toast(`Ripetuto: ${ws.data?.redo_label ?? ""}`);
       refresh();
     },
     onError,

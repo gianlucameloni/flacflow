@@ -51,7 +51,7 @@ export function Toaster() {
           <span>{t.text}</span>
           {t.action && (
             <button
-              className="ml-3 font-medium text-indigo-600 underline dark:text-indigo-400"
+              className="link ml-3 font-medium underline"
               data-testid="toast-action"
               onClick={() => {
                 t.action?.onClick();

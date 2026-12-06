@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ShieldCheck, Square } from "lucide-react";
 import { api } from "../api/client";
 import { useIntegrityCheck, useIntegrityState } from "../hooks/useIntegrity";
+import { Button } from "./ui/Button";
 
-/** A job progress bar with a cancel button (shared by the integrity and analysis jobs). */
+/** A job progress bar with an Interrompi button (shared by the integrity and analysis jobs). */
 export function JobProgress({
   label,
   done,
@@ -24,12 +26,12 @@ export function JobProgress({
       <span className="whitespace-nowrap">
         {label}: {done}/{total}
       </span>
-      <div className="h-2 w-40 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-2 w-40 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full bg-indigo-600 transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <button className="btn !px-2 !py-0.5 !text-xs" onClick={onCancel} disabled={cancelling}>
-        Annulla
-      </button>
+      <Button size="sm" icon={Square} onClick={onCancel} disabled={cancelling} title="Interrompe il lavoro in corso: i risultati già calcolati restano">
+        Interrompi
+      </Button>
     </div>
   );
 }
@@ -49,9 +51,9 @@ export function IntegrityProgress() {
   );
 }
 
-/** "Verifica integrità" button: the selection when there is one, else ``fallback``. */
+/** "Avvia verifica integrità" button: the selection when there is one, else the scope given by the caller. */
 export function IntegrityButton({
-  label = "Verifica integrità",
+  label = "Avvia verifica integrità",
   request,
   title,
 }: {
@@ -61,8 +63,8 @@ export function IntegrityButton({
 }) {
   const check = useIntegrityCheck();
   return (
-    <button className="btn" data-testid="integrity-check" disabled={check.isPending} title={title} onClick={() => check.mutate(request)}>
+    <Button icon={ShieldCheck} data-testid="integrity-check" disabled={check.isPending} title={title} onClick={() => check.mutate(request)}>
       {label}
-    </button>
+    </Button>
   );
 }

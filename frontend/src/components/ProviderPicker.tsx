@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 
@@ -20,7 +21,7 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <select
-        className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        className="select w-auto"
         value={album.provider_id ?? ""}
         disabled={assign.isPending}
         onChange={(e) => assign.mutate(e.target.value === "" ? null : Number(e.target.value))}
@@ -35,11 +36,11 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       </select>
       {showSuggestion && (
         <button
-          className="badge !bg-sky-100 !text-sky-800 hover:!bg-sky-200 dark:!bg-sky-900/40 dark:!text-sky-300"
+          className="badge badge-info hover:bg-sky-200 dark:hover:bg-sky-900/70"
           title={`Punteggio ${Math.round(album.suggestion_score * 100)}% — clic per accettare`}
           onClick={() => assign.mutate(album.suggested_provider_id)}
         >
-          Suggerito: {album.suggested_provider_name} ✓
+          Suggerito: {album.suggested_provider_name} <Check size={12} aria-hidden />
         </button>
       )}
     </div>

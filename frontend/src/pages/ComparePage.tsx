@@ -1,26 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ArrowUp, ChevronDown, ChevronRight, Download, Folder, Music, Square, Trash2, Upload } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CompareRef, CompareWsTrack } from "../api/types";
 import { CompareDetail, VerdictBadge } from "../components/CompareDetail";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { inputCls } from "../components/SelectField";
 import { toast } from "../components/Toast";
+import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Section } from "../components/ui/Section";
+import { Spinner } from "../components/ui/Spinner";
+import { plural } from "../lib";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const mb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const trackLabel = (t: { title: string; album: string; disc: string; track: string }) => `${t.album || "?"} · ${t.disc ? `${t.disc}-` : ""}${t.track || "?"} · ${t.title || "(senza titolo)"}`;
 
-function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="card p-4" data-testid={`cmp-step-${n}`}>
-      <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs text-white">{n}</span>
-        {title}
-      </h2>
-      {children}
-    </section>
+    <Section step={n} title={title} testId={`cmp-step-${n}`} className="!space-y-0">
+      <div className="pt-1">{children}</div>
+    </Section>
   );
 }
 
@@ -41,15 +44,15 @@ function ExportBrowser({ onAdd, busy }: { onAdd: (paths: string[]) => void; busy
     });
   return (
     <div className="space-y-2" data-testid="cmp-browser">
-      <p className="break-all font-mono text-xs text-zinc-500" data-testid="cmp-browser-path">
+      <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="cmp-browser-path">
         {path === "" ? "Radici di export (sola lettura)" : d?.path ?? path}
       </p>
-      {q.error && <p className="text-sm text-red-600">{q.error.message}</p>}
+      {q.error && <Alert tone="error">{q.error.message}</Alert>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {path !== "" && (
           <li>
             <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(d?.parent ?? "")}>
-              <span aria-hidden>↩</span> {d?.is_root ? "Tutte le radici" : "Su di un livello"}
+              <ArrowUp size={14} aria-hidden className="mr-1 inline" /> {d?.is_root ? "Tutte le radici" : "Su di un livello"}
             </button>
           </li>
         )}
@@ -58,26 +61,26 @@ function ExportBrowser({ onAdd, busy }: { onAdd: (paths: string[]) => void; busy
             {path !== "" && <input type="checkbox" aria-label={`Seleziona ${e.name}`} checked={sel.has(e.path)} onChange={() => toggle(e.path)} />}
             {e.dir ? (
               <button className="min-w-0 flex-1 truncate text-left" onClick={() => setPath(e.path)}>
-                <span aria-hidden>📁</span> {e.name}
+                <Folder size={14} aria-hidden className="mr-1 inline" /> {e.name}
               </button>
             ) : (
               <span className="min-w-0 flex-1 truncate">
-                <span aria-hidden>🎵</span> {e.name}
+                <Music size={14} aria-hidden className="mr-1 inline" /> {e.name}
               </span>
             )}
-            {!e.dir && <span className="text-xs text-zinc-500">{mb(e.size)}</span>}
+            {!e.dir && <span className="text-xs text-zinc-500 dark:text-zinc-400">{mb(e.size)}</span>}
           </li>
         ))}
-        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500">Nessun file .mp3/.flac né sottocartelle.</li>}
+        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessun file .mp3/.flac né sottocartelle.</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <button className="btn" disabled={busy || sel.size === 0} onClick={() => onAdd([...sel])} data-testid="cmp-add-selected">
+        <Button disabled={busy || sel.size === 0} onClick={() => onAdd([...sel])} data-testid="cmp-add-selected">
           Aggiungi selezionati ({sel.size})
-        </button>
+        </Button>
         {path !== "" && d && !d.is_root && (
-          <button className="btn" disabled={busy} onClick={() => onAdd([d.path])} data-testid="cmp-add-folder">
+          <Button disabled={busy || !d.entries.some((x) => !x.dir)} title={d.entries.some((x) => !x.dir) ? undefined : "La cartella non contiene file audio"} onClick={() => onAdd([d.path])} data-testid="cmp-add-folder">
             Aggiungi tutta questa cartella
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -103,12 +106,12 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
       className={`flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-4 text-center text-sm ${over ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30" : "border-zinc-300 dark:border-zinc-700"}`}
     >
       <p>Trascina qui file .mp3 o .flac</p>
-      <p className="text-xs text-zinc-500">oppure</p>
-      <button className="btn" disabled={busy} onClick={() => input.current?.click()}>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">oppure</p>
+      <Button icon={Upload} disabled={busy} onClick={() => input.current?.click()}>
         Scegli file…
-      </button>
+      </Button>
       <input ref={input} type="file" multiple accept=".mp3,.flac,audio/mpeg,audio/flac" className="hidden" data-testid="cmp-file-input" onChange={(e) => onFiles([...(e.target.files ?? [])])} />
-      <p className="text-xs text-zinc-500">Max 300 MB per file. I file caricati restano nella sessione per al massimo 24 ore.</p>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">Max 300 MB per file. I file caricati restano nella sessione per al massimo 24 ore.</p>
     </div>
   );
 }
@@ -126,7 +129,7 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
   return (
     <div className="relative min-w-64">
       <input
-        className={inputCls}
+        className="input"
         data-testid="cmp-track-search"
         placeholder="Cerca traccia…"
         value={open ? text : value ? trackLabel(value) : ""}
@@ -140,18 +143,18 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
       {open && (
         <ul className="absolute z-30 mt-1 max-h-64 w-[28rem] max-w-[80vw] overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           <li>
-            <button className="w-full px-3 py-1.5 text-left text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" onMouseDown={() => onPick(null)}>
+            <button className="w-full px-3 py-1.5 text-left text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800" onMouseDown={() => onPick(null)}>
               — nessun abbinamento —
             </button>
           </li>
           {shown.map((t) => (
             <li key={t.id}>
               <button className="w-full px-3 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800" onMouseDown={() => onPick(t.id)} data-track-option={t.id}>
-                {trackLabel(t)} <span className="text-xs text-zinc-500">{t.artist}</span>
+                {trackLabel(t)} <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.artist}</span>
               </button>
             </li>
           ))}
-          {shown.length === 0 && <li className="px-3 py-2 text-zinc-500">Nessun risultato.</li>}
+          {shown.length === 0 && <li className="px-3 py-2 text-zinc-500 dark:text-zinc-400">Nessun risultato.</li>}
         </ul>
       )}
     </div>
@@ -181,7 +184,7 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm" data-testid="cmp-match-table">
-        <thead className="text-left text-xs uppercase tracking-wide text-zinc-500">
+        <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
           <tr>
             <th className="px-2 py-1">Includi</th>
             <th className="px-2 py-1">Riferimento</th>
@@ -200,14 +203,14 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
               </td>
               <td className="px-2 py-1.5">
                 <div className="font-medium">{r.name}</div>
-                <div className="text-xs text-zinc-500">
-                  <span className="badge !bg-zinc-200 !text-zinc-700 dark:!bg-zinc-800 dark:!text-zinc-300">{r.format.toUpperCase()}</span> {mb(r.size)} · {r.kind === "upload" ? "caricato" : r.display}
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <Badge>{r.format.toUpperCase()}</Badge> {mb(r.size)} · {r.kind === "upload" ? "caricato" : r.display}
                 </div>
               </td>
               <td className="px-2 py-1.5 text-xs">
                 {r.info.album || "—"} · {r.info.disc ? `${r.info.disc}-` : ""}
                 {r.info.track || "?"} · {r.info.title || "(senza titolo)"}
-                <div className="text-zinc-500">{r.duration.toFixed(1)} s</div>
+                <div className="text-zinc-500 dark:text-zinc-400">{r.duration.toFixed(1)} s</div>
               </td>
               <td className="px-2 py-1.5">
                 <TrackPicker
@@ -221,12 +224,12 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
               </td>
               <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">
                 {r.reason}
-                {r.manual && <span className="badge ml-1">manuale</span>}
+                {r.manual && <Badge className="ml-1">manuale</Badge>}
               </td>
               <td className="px-2 py-1.5">
-                <button className="btn" disabled={disabled} onClick={() => rm.mutate(r.id)} aria-label={`Rimuovi ${r.name}`}>
+                <Button size="sm" icon={Trash2} disabled={disabled} onClick={() => rm.mutate(r.id)} aria-label={`Rimuovi ${r.name}`}>
                   Rimuovi
-                </button>
+                </Button>
               </td>
             </tr>
           ))}
@@ -241,9 +244,9 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
 function Card({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
   return (
     <div className="card px-4 py-3">
-      <div className="text-xs uppercase tracking-wide text-zinc-500">{label}</div>
+      <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{label}</div>
       <div className={`text-2xl font-semibold tabular-nums ${tone ?? ""}`}>{value}</div>
-      {sub && <div className="text-xs text-zinc-500">{sub}</div>}
+      {sub && <div className="text-xs text-zinc-500 dark:text-zinc-400">{sub}</div>}
     </div>
   );
 }
@@ -251,26 +254,31 @@ function Card({ label, value, sub, tone }: { label: string; value: string; sub?:
 function Results() {
   const q = useQuery({ queryKey: ["compare-report"], queryFn: api.compareReport });
   const [open, setOpen] = useState<string | null>(null);
-  if (q.error) return <p className="text-sm text-red-600">{q.error.message}</p>;
+  if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
   const r = q.data;
-  if (!r) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (!r)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   const s = r.summary;
   const sgn = (v: number | null, u: string) => (v === null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} ${u}`);
   return (
     <div className="space-y-4" data-testid="cmp-results">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card label="Tracce confrontate" value={String(s.tracks)} sub={`profilo «${r.profile.name}»`} />
-        <Card label="Equivalenti" value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone="text-green-700 dark:text-green-400" />
-        <Card label="Differenze metadati" value={`${s.counts.metadata_differences}`} tone="text-amber-700 dark:text-amber-400" />
-        <Card label="Differenze audio" value={`${s.counts.audio_differences + s.counts.error}`} tone="text-red-700 dark:text-red-400" />
+        <Card label="Equivalenti" value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone={s.counts.equivalent > 0 ? "text-green-700 dark:text-green-400" : undefined} />
+        <Card label="Differenze metadati" value={`${s.counts.metadata_differences}`} tone={s.counts.metadata_differences > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
+        <Card label="Differenze audio" value={`${s.counts.audio_differences + s.counts.error}`} tone={s.counts.audio_differences + s.counts.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
         <Card label="Fedeltà (ΔSNR medio)" value={sgn(s.mean_delta_snr_db, "dB")} sub={`SNR medio: rif. ${s.mean_snr_ref_db ?? "—"} dB · FlacFlow ${s.mean_snr_ours_db ?? "—"} dB · Δ loudness medio ${sgn(s.mean_delta_lufs, "LU")}`} />
       </div>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
         Soglie: ΔSNR ≤ {r.thresholds.snr_tolerance_db} dB, Δ loudness ≤ {r.thresholds.lufs_tolerance} LU.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="cmp-result-table">
-          <thead className="text-left text-xs uppercase tracking-wide text-zinc-500">
+          <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
               <th className="px-2 py-1" />
               <th className="px-2 py-1">Traccia</th>
@@ -287,10 +295,10 @@ function Results() {
               return (
                 <Fragment key={it.ref_id}>
                   <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict}>
-                    <td className="px-2 py-1.5">{open === it.ref_id ? "▾" : "▸"}</td>
+                    <td className="px-2 py-1.5">{open === it.ref_id ? <ChevronDown size={14} aria-label="Comprimi" /> : <ChevronRight size={14} aria-label="Espandi" />}</td>
                     <td className="px-2 py-1.5">
                       <div className="font-medium">{it.match.track?.title || it.name}</div>
-                      <div className="text-xs text-zinc-500">{it.name}</div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400">{it.name}</div>
                     </td>
                     <td className="px-2 py-1.5">{it.kind.toUpperCase()}</td>
                     <td className="px-2 py-1.5">
@@ -341,7 +349,7 @@ export function ComparePage() {
     setBusy(true);
     try {
       const r = await api.compareAdd(paths);
-      toast(`${r.added} file aggiunti${r.skipped.length ? `, ${r.skipped.length} scartati` : ""}`, r.skipped.length ? "error" : "info");
+      toast(`${plural(r.added, "file aggiunto", "file aggiunti")}${r.skipped.length ? `, ${plural(r.skipped.length, "scartato", "scartati")}` : ""}`, r.skipped.length ? "error" : "info");
     } catch (e) {
       toast(errMsg(e), "error");
     } finally {
@@ -362,7 +370,7 @@ export function ComparePage() {
       }
     }
     setBusy(false);
-    if (added) toast(`${added} file caricati`);
+    if (added) toast(plural(added, "file caricato", "file caricati"));
     refresh();
   };
   const run = useMutation({ mutationFn: () => api.compareRun(profile), onSuccess: refresh, onError: (e) => toast(errMsg(e), "error") });
@@ -383,7 +391,12 @@ export function ComparePage() {
   });
   const rematch = useMutation({ mutationFn: api.compareRematch, onSuccess: refresh });
 
-  if (!s) return <p className="text-sm text-zinc-500">Caricamento…</p>;
+  if (!s)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    );
   const running = s.status === "running";
   const refs = s.refs;
   const included = refs.filter((r) => r.included).length;
@@ -391,46 +404,43 @@ export function ComparePage() {
 
   return (
     <div className="space-y-4" data-testid="compare-page">
-      <div>
-        <h1 className="text-xl font-semibold">Confronto con il flusso precedente</h1>
-        <p className="mt-1 max-w-4xl text-sm text-zinc-600 dark:text-zinc-400">
-          Confronta file MP3/FLAC prodotti con altri strumenti con quello che produrrebbe FlacFlow dalla stessa sorgente. Due MP3 della stessa sorgente non sono mai identici byte per byte (dither, versione di lame):
-          la metrica chiave è la <b>fedeltà rispetto alla sorgente FLAC</b> (SNR del residuo), non l'uguaglianza dei file. I riferimenti non vengono mai modificati.
-        </p>
-      </div>
+      <PageHeader title="Confronto" subtitle="Confronta gli export di altri strumenti con quello che produrrebbe FlacFlow dalla stessa sorgente." />
+      <p className="max-w-4xl text-sm text-zinc-600 dark:text-zinc-400">
+        Due MP3 della stessa sorgente non sono mai identici byte per byte (dither, versione di lame): la metrica chiave è la <b>fedeltà rispetto alla sorgente FLAC</b> (SNR del residuo), non l'uguaglianza dei file. I riferimenti non vengono mai modificati.
+      </p>
       {!wsOpen ? (
         <div className="card p-4 text-sm" data-testid="cmp-no-workspace">
           Il confronto richiede un workspace aperto: i riferimenti vengono abbinati alle sue tracce.{" "}
-          <Link to="/" className="text-indigo-700 underline dark:text-indigo-300">
+          <Link to="/" className="link underline">
             Apri un workspace
           </Link>
           .
         </div>
       ) : (
         <>
-          <Section n={1} title="Riferimenti">
+          <Step n={1} title="Riferimenti">
             <div className="grid gap-4 md:grid-cols-2">
               <DropZone onFiles={(f) => void upload(f)} busy={busy || running} />
               <ExportBrowser onAdd={(paths) => void addPaths(paths)} busy={busy || running} />
             </div>
-          </Section>
-          <Section n={2} title="Abbinamento alle tracce del workspace">
+          </Step>
+          <Step n={2} title="Abbinamento alle tracce del workspace">
             {refs.length === 0 ? (
-              <p className="text-sm text-zinc-500">Nessun riferimento aggiunto.</p>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun riferimento aggiunto.</p>
             ) : (
               <div className="space-y-2">
                 <MatchTable refs={refs} tracks={tracks.data ?? []} disabled={running} onChange={refresh} />
-                <button className="btn" disabled={running} onClick={() => rematch.mutate()}>
+                <Button disabled={running} onClick={() => rematch.mutate()}>
                   Ricalcola abbinamenti
-                </button>
+                </Button>
               </div>
             )}
-          </Section>
-          <Section n={3} title="Profilo e confronto">
+          </Step>
+          <Step n={3} title="Profilo e confronto">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm">
                 Profilo di export
-                <select className={`${inputCls} !w-auto`} value={profile ?? ""} onChange={(e) => setProfile(Number(e.target.value))} disabled={running} data-testid="cmp-profile">
+                <select className="select !w-auto" value={profile ?? ""} onChange={(e) => setProfile(Number(e.target.value))} disabled={running} data-testid="cmp-profile">
                   {(s.profiles ?? []).map((pr) => (
                     <option key={pr.id} value={pr.id}>
                       {pr.name}
@@ -438,15 +448,15 @@ export function ComparePage() {
                   ))}
                 </select>
               </label>
-              <span className="text-xs text-zinc-500">Per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC (copertina, ReplayGain).</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC (copertina, ReplayGain).</span>
               {running ? (
-                <button className="btn btn-danger" onClick={() => cancel.mutate()} data-testid="cmp-cancel">
-                  Annulla
-                </button>
+                <Button variant="danger-ghost" icon={Square} onClick={() => cancel.mutate()} data-testid="cmp-cancel">
+                  Interrompi confronto
+                </Button>
               ) : (
-                <button className="btn btn-primary" disabled={included === 0 || profile === null} onClick={() => run.mutate()} data-testid="cmp-run">
-                  Confronta {included} {included === 1 ? "coppia" : "coppie"}
-                </button>
+                <Button variant="primary" disabled={included === 0 || profile === null} onClick={() => run.mutate()} data-testid="cmp-run">
+                  Confronta {plural(included, "coppia", "coppie")}
+                </Button>
               )}
             </div>
             {running && p && (
@@ -459,34 +469,34 @@ export function ComparePage() {
                 </p>
               </div>
             )}
-            {s.status === "error" && <p className="mt-2 text-sm text-red-600">{s.message}</p>}
-            {s.status === "cancelled" && <p className="mt-2 text-sm text-amber-700">Confronto annullato.</p>}
-          </Section>
+            {s.status === "error" && <Alert tone="error" className="mt-2">{s.message}</Alert>}
+            {s.status === "cancelled" && <Alert tone="warn" className="mt-2">Confronto interrotto.</Alert>}
+          </Step>
           {s.has_results && !discarding && (
-            <Section n={4} title="Risultati">
+            <Step n={4} title="Risultati">
               <div className="mb-3 flex flex-wrap gap-2">
                 <a className="btn" href={api.compareReportDownloadUrl} download data-testid="cmp-download">
-                  Scarica report JSON
+                  <Download size={16} aria-hidden /> Scarica report JSON
                 </a>
-                <button className="btn" onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
+                <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
                   Scarta sessione
-                </button>
+                </Button>
               </div>
               <Results />
-            </Section>
+            </Step>
           )}
           {!s.has_results && s.exists && refs.length > 0 && (
-            <button className="btn" onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
+            <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
               Scarta sessione
-            </button>
+            </Button>
           )}
         </>
       )}
       <ConfirmDialog
         open={confirmDiscard}
-        title="Scartare la sessione?"
+        title="Scartare la sessione di confronto?"
         message="I file caricati e gli export temporanei di FlacFlow vengono eliminati. I file nelle cartelle di export non vengono toccati."
-        confirmLabel="Scarta"
+        confirmLabel="Scarta sessione"
         danger
         onConfirm={() => {
           setConfirmDiscard(false);

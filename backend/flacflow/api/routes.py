@@ -441,13 +441,13 @@ def restore(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     ids = list(body.track_ids or [])
-    label = "Ripristina originale"
+    label = "Torna all'originale"
     if body.album_id is not None:
         _get_album(session, ws, body.album_id)
         ids += [
             t.id for t in session.exec(select(Track).where(Track.album_id == body.album_id)).all()
         ]  # type: ignore[misc]
-        label = "Ripristina originale (album)"
+        label = "Torna all'originale (album)"
     if not ids:
         raise HTTPException(400, "Specificare track_ids o album_id")
     try:

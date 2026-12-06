@@ -1,8 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { HistoryRunInfo } from "../api/types";
-import { fmtDateTime } from "../lib";
+import { fmtDateTime, plural } from "../lib";
+import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
+import { Spinner } from "./ui/Spinner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 
@@ -12,8 +18,13 @@ const fmtSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", 
 function RunFiles({ run }: { run: HistoryRunInfo }) {
   const [offset, setOffset] = useState(0);
   const q = useQuery({ queryKey: ["history-files", run.id, offset], queryFn: () => api.exportHistoryFiles(run.id, offset) });
-  if (q.isLoading) return <p className="px-3 py-2 text-xs text-zinc-500">Caricamento…</p>;
-  if (q.error) return <p className="px-3 py-2 text-xs text-red-600">{errMsg(q.error)}</p>;
+  if (q.isLoading)
+    return (
+      <p className="flex items-center gap-2 px-3 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <Spinner size={14} /> Caricamento…
+      </p>
+    );
+  if (q.error) return <Alert tone="error" className="m-3">{errMsg(q.error)}</Alert>;
   const d = q.data!;
   return (
     <div className="space-y-1 px-3 pb-3" data-testid="history-files">
@@ -22,19 +33,22 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
           <li key={f.id} className="flex flex-wrap items-center gap-2 px-2 py-1">
             <span className="rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{f.destination}</span>
             <span className="min-w-0 flex-1 break-all font-mono">
-              {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500">(copertina)</span>}
+              {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
               {f.dest_path}
             </span>
-            <span className="text-zinc-500">{fmtSize(f.size)}</span>
-            {f.status === "written" && <span className="badge" title="Verifica disattivata nel profilo">non verificato</span>}
+            <span className="text-zinc-500 dark:text-zinc-400">{fmtSize(f.size)}</span>
+            {f.status === "written" && <Badge title="Verifica disattivata nel profilo">non verificato</Badge>}
             {f.removed_at ? (
-              <span className="badge" title={`${fmtDateTime(f.removed_at)}`}>
+              <Badge title={`${fmtDateTime(f.removed_at)}`}>
                 rimosso{f.removed_reason ? `: ${f.removed_reason}` : ""}
-              </span>
+              </Badge>
             ) : (
-              <span className="badge !bg-emerald-100 !text-emerald-800 dark:!bg-emerald-950 dark:!text-emerald-300">presente</span>
+              <Badge tone="ok">
+                <Check size={12} aria-hidden />
+                presente
+              </Badge>
             )}
-            <div className="w-full text-zinc-500">
+            <div className="w-full text-zinc-500 dark:text-zinc-400">
               {f.album_artist && `${f.album_artist} — `}
               {f.album_title}
               {f.src_rel && <span className="ml-2 font-mono">{f.src_rel}</span>}
@@ -44,13 +58,9 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
       </ul>
       {d.total > 200 && (
         <div className="flex items-center gap-2 text-xs">
-          <button className="btn !px-2 !py-0.5" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 200))}>
-            ←
-          </button>
+          <Button size="sm" iconOnly icon={ChevronLeft} label="Pagina precedente" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 200))} />
           {offset + 1}–{Math.min(offset + 200, d.total)} di {d.total}
-          <button className="btn !px-2 !py-0.5" disabled={offset + 200 >= d.total} onClick={() => setOffset(offset + 200)}>
-            →
-          </button>
+          <Button size="sm" iconOnly icon={ChevronRight} label="Pagina successiva" disabled={offset + 200 >= d.total} onClick={() => setOffset(offset + 200)} />
         </div>
       )}
     </div>
@@ -75,7 +85,7 @@ export function HistoryPanel() {
   });
   const forgetAll = useMutation({
     mutationFn: () => api.forgetHistoryAll(),
-    onSuccess: () => (toast("Storico cancellato"), done()),
+    onSuccess: () => (toast("Storico dimenticato"), done()),
     onError: (e) => toast(errMsg(e), "error"),
   });
   const runs = q.data?.runs ?? [];
@@ -84,42 +94,46 @@ export function HistoryPanel() {
       <div className="card space-y-2 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-semibold">Storico export</h2>
-          <button className="btn btn-danger ml-auto" disabled={runs.length === 0} onClick={() => setForget("all")}>
+          <Button variant="danger-ghost" icon={Trash2} className="ml-auto" disabled={runs.length === 0} onClick={() => setForget("all")}>
             Dimentica tutto
-          </button>
+          </Button>
         </div>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           FlacFlow ricorda i file che ha scritto (e verificato) anche dopo la chiusura del workspace: serve per il segno «già esportato» e per
           riconoscere gli export precedenti quando un album cambia percorso. Dimenticare lo storico cancella solo queste voci: i file
           esportati non vengono mai toccati.
         </p>
       </div>
-      {q.isLoading && <p className="text-sm text-zinc-500">Caricamento…</p>}
-      {q.data && runs.length === 0 && <p className="card p-4 text-sm text-zinc-500">Nessun export registrato.</p>}
+      {q.isLoading && (
+        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+          <Spinner /> Caricamento…
+        </p>
+      )}
+      {q.data && runs.length === 0 && <EmptyState title="Nessun export registrato." />}
       {runs.length > 0 && (
         <ul className="card divide-y divide-zinc-100 dark:divide-zinc-800">
           {runs.map((r) => (
             <li key={r.id} data-testid="history-run">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm">
-                <button className="font-medium hover:underline" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
-                  {open === r.id ? "▾" : "▸"} {fmtDateTime(r.finished_at)}
+                <button className="inline-flex items-center gap-1 font-medium hover:underline" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
+                  {open === r.id ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {fmtDateTime(r.finished_at)}
                 </button>
-                <span className="font-mono text-xs text-zinc-500">{r.workspace_rel || "(radice sorgente)"}</span>
-                <span className="text-zinc-500">Profilo «{r.profile_name}»</span>
+                <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{r.workspace_rel || "(radice sorgente)"}</span>
+                <span className="text-zinc-500 dark:text-zinc-400">Profilo «{r.profile_name}»</span>
                 {(["flac", "mp3"] as const).map((d) => {
                   const c = r.counts[d];
                   return (
                     c && (
                       <span key={d} className="text-xs">
-                        <strong className="uppercase">{d}</strong> {c.present} presenti
-                        {c.removed > 0 && <span className="text-zinc-500"> · {c.removed} rimossi</span>}
+                        <strong className="uppercase">{d}</strong> {plural(c.present, "presente", "presenti")}
+                        {c.removed > 0 && <span className="text-zinc-500 dark:text-zinc-400"> · {plural(c.removed, "rimosso", "rimossi")}</span>}
                       </span>
                     )
                   );
                 })}
-                <button className="btn ml-auto !px-2 !py-0.5 !text-xs" onClick={() => setForget(r)}>
+                <Button size="sm" variant="danger-ghost" className="ml-auto" onClick={() => setForget(r)}>
                   Dimentica questa esecuzione
-                </button>
+                </Button>
               </div>
               {open === r.id && <RunFiles run={r} />}
             </li>
@@ -134,7 +148,7 @@ export function HistoryPanel() {
             ? "Verranno cancellate tutte le voci dello storico e i segni «già esportato». I file esportati non vengono toccati."
             : "Verranno cancellate le voci di questa esecuzione. I file esportati non vengono toccati."
         }
-        confirmLabel="Dimentica"
+        confirmLabel={forget === "all" ? "Dimentica tutto" : "Dimentica esecuzione"}
         danger
         onConfirm={() => (forget === "all" ? forgetAll.mutate() : forget && forgetRun.mutate(forget.id))}
         onCancel={() => setForget(null)}

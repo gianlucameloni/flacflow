@@ -1,0 +1,129 @@
+import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
+
+export interface TabItem<T extends string> {
+  value: T;
+  label: ReactNode;
+  disabled?: boolean;
+}
+
+function useArrowKeys<T extends string>(items: TabItem<T>[], value: T, onChange: (v: T) => void, orientation: "horizontal" = "horizontal") {
+  const refs = useRef(new Map<T, HTMLButtonElement>());
+  const onKeyDown = (e: KeyboardEvent) => {
+    const enabled = items.filter((i) => !i.disabled);
+    const idx = enabled.findIndex((i) => i.value === value);
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % enabled.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + enabled.length) % enabled.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = enabled.length - 1;
+    if (next < 0 || orientation !== "horizontal") return;
+    e.preventDefault();
+    const target = enabled[next];
+    if (!target) return;
+    onChange(target.value);
+    refs.current.get(target.value)?.focus();
+  };
+  return { refs, onKeyDown };
+}
+
+interface BaseProps<T extends string> {
+  items: TabItem<T>[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+  className?: string;
+}
+
+/**
+ * Accessible tablist (role tablist/tab, roving tabindex, arrow keys). Use <TabPanel> for the content.
+ * Style "underline" for sub-tabs / page sections.
+ */
+export function Tabs<T extends string>({ items, value, onChange, label, idPrefix, className = "" }: BaseProps<T> & { idPrefix: string }) {
+  const { refs, onKeyDown } = useArrowKeys(items, value, onChange);
+  return (
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={`flex gap-1 border-b border-zinc-200 dark:border-zinc-800 ${className}`}>
+      {items.map((it) => {
+        const active = it.value === value;
+        return (
+          <button
+            key={it.value}
+            ref={(el) => {
+              if (el) refs.current.set(it.value, el);
+              else refs.current.delete(it.value);
+            }}
+            type="button"
+            role="tab"
+            id={`${idPrefix}-tab-${it.value}`}
+            aria-selected={active}
+            aria-controls={`${idPrefix}-panel-${it.value}`}
+            tabIndex={active ? 0 : -1}
+            disabled={it.disabled}
+            onClick={() => onChange(it.value)}
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-1.5 text-sm font-medium transition-colors ${
+              active
+                ? "border-indigo-600 text-indigo-700 dark:border-indigo-400 dark:text-indigo-300"
+                : "border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-100"
+            }`}
+          >
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Panel for a <Tabs>/<Segmented> tab (pass the same idPrefix). */
+export function TabPanel({ idPrefix, value, active, children, className = "" }: { idPrefix: string; value: string; active: boolean; children: ReactNode; className?: string }) {
+  if (!active) return null;
+  return (
+    <div role="tabpanel" id={`${idPrefix}-panel-${value}`} aria-labelledby={`${idPrefix}-tab-${value}`} className={className}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Pill-style tab switcher (view modes). With `idPrefix` it is a real tablist (tabpanel linked via
+ * aria-controls); without it, a radio-like group of toggle buttons (role radiogroup) for filters.
+ */
+export function Segmented<T extends string>({ items, value, onChange, label, idPrefix, className = "", size = "md" }: BaseProps<T> & { idPrefix?: string; size?: "sm" | "md" }) {
+  const { refs, onKeyDown } = useArrowKeys(items, value, onChange);
+  const asTabs = idPrefix !== undefined;
+  const useId_ = useId();
+  return (
+    <div
+      role={asTabs ? "tablist" : "radiogroup"}
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      className={`inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700 ${className}`}
+    >
+      {items.map((it) => {
+        const active = it.value === value;
+        return (
+          <button
+            key={it.value}
+            ref={(el) => {
+              if (el) refs.current.set(it.value, el);
+              else refs.current.delete(it.value);
+            }}
+            type="button"
+            role={asTabs ? "tab" : "radio"}
+            id={asTabs ? `${idPrefix}-tab-${it.value}` : `${useId_}-${it.value}`}
+            aria-selected={asTabs ? active : undefined}
+            aria-checked={asTabs ? undefined : active}
+            aria-controls={asTabs ? `${idPrefix}-panel-${it.value}` : undefined}
+            tabIndex={active ? 0 : -1}
+            disabled={it.disabled}
+            onClick={() => onChange(it.value)}
+            className={`inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-50 ${size === "sm" ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-sm"} ${
+              active ? "bg-indigo-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            }`}
+          >
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

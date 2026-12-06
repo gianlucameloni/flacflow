@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Plus, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isValidKey, unionKeys } from "../grid/tags";
@@ -8,7 +9,9 @@ import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { SelectionPanel } from "./SelectionPanel";
 import { SpectrogramDialog } from "./SpectrogramDialog";
+import { plural } from "../lib";
 import { toast } from "./Toast";
+import { Button } from "./ui/Button";
 import {
   EMPTY_LAYOUT,
   type GridLayout,
@@ -24,7 +27,7 @@ import { UndoRedo } from "./UndoRedo";
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
-  return { _cover: "Cover", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità", _analysis: "Analisi" }[id] ?? id;
+  return { _cover: "Copertina", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità", _analysis: "Analisi" }[id] ?? id;
 }
 
 /**
@@ -123,15 +126,15 @@ export function TrackWorkbench({
       <div className="flex flex-wrap items-center gap-2">
         {toolbar}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button className="btn" data-testid="tools-button" onClick={(e) => setMenu({ kind: "tools", anchor: anchorOf(e.currentTarget) })}>
-            Strumenti ▾
-          </button>
-          <button className="btn" data-testid="add-column-button" onClick={(e) => setMenu({ kind: "add", anchor: anchorOf(e.currentTarget) })}>
-            + Colonna
-          </button>
-          <button className="btn" data-testid="columns-button" onClick={(e) => setMenu({ kind: "columns", anchor: anchorOf(e.currentTarget) })}>
-            Colonne ▾
-          </button>
+          <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "tools", anchor: anchorOf(e.currentTarget) })}>
+            Strumenti <ChevronDown size={14} aria-hidden />
+          </Button>
+          <Button icon={Plus} data-testid="add-column-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "add", anchor: anchorOf(e.currentTarget) })}>
+            Colonna
+          </Button>
+          <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "columns", anchor: anchorOf(e.currentTarget) })}>
+            Colonne <ChevronDown size={14} aria-hidden />
+          </Button>
           <UndoRedo />
         </div>
       </div>
@@ -165,7 +168,7 @@ export function TrackWorkbench({
 
       {menu?.kind === "tools" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label="Strumenti">
-          <MenuHeading>{nSel > 0 ? `Su ${nSel} tracce selezionate` : "Su tutte le righe visibili"}</MenuHeading>
+          <MenuHeading>{nSel > 0 ? `Su ${plural(nSel, "traccia selezionata", "tracce selezionate")}` : "Su tutte le righe visibili"}</MenuHeading>
           {(
             [
               ["renumber", "Rinumera tracce…"],
@@ -217,28 +220,24 @@ export function TrackWorkbench({
                   <input type="checkbox" checked={!hidden} onChange={(e) => setHidden(id, !e.target.checked)} />
                   <span className="truncate">{columnLabel(id, d?.key)}</span>
                 </label>
-                <button className="rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Su" onClick={() => shift(id, -1)}>
-                  ↑
-                </button>
-                <button className="rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Giù" onClick={() => shift(id, 1)}>
-                  ↓
-                </button>
+                <Button variant="ghost" size="sm" iconOnly icon={ArrowUp} label={`Sposta ${columnLabel(id, d?.key)} a sinistra`} onClick={() => shift(id, -1)} />
+                <Button variant="ghost" size="sm" iconOnly icon={ArrowDown} label={`Sposta ${columnLabel(id, d?.key)} a destra`} onClick={() => shift(id, 1)} />
               </div>
             );
           })}
           <MenuSep />
-          <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>Ripristina colonne predefinite</MenuItem>
+          <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>Valori predefiniti</MenuItem>
         </Popover>
       )}
 
       {menu?.kind === "add" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 p-3" label="Aggiungi colonna">
           <div className="space-y-2">
-            <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Nuova colonna tag</div>
+            <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Nuova colonna tag</div>
             <input
               autoFocus
               list="col-key-options"
-              className="w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+              className="input"
               placeholder="es. GENRE"
               aria-label="Nome del tag"
               value={newCol}
@@ -250,9 +249,9 @@ export function TrackWorkbench({
                 <option key={k} value={k} />
               ))}
             </datalist>
-            <button className="btn btn-primary w-full justify-center" onClick={addColumn}>
+            <Button variant="primary" className="w-full" onClick={addColumn}>
               Aggiungi
-            </button>
+            </Button>
           </div>
         </Popover>
       )}
