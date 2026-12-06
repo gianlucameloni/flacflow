@@ -361,6 +361,15 @@ export interface PlanCover {
   errors: string[];
   exists: boolean;
 }
+export interface PlanSplit {
+  album_id: number;
+  album_name: string;
+  destination: Destination;
+  folders: { folder: string; count: number; main: boolean }[];
+  culprits: { track_id: number; src_rel: string; title: string; folder: string }[];
+  fixable: boolean;
+  hint: string;
+}
 export interface ExportPlan {
   token: string;
   profile_id: number;
@@ -370,6 +379,7 @@ export interface ExportPlan {
   albums: Record<string, string>;
   errors: string[];
   warnings: string[];
+  splits: PlanSplit[];
   error_count: number;
   existing_count: number;
   item_count: number;
@@ -448,4 +458,42 @@ export interface CleanupPreview {
   track_count: number;
   processed_dir: string;
   errors: string[];
+}
+
+export interface GeneralSettings {
+  disc_regex: string;
+  default_disc_regex: string;
+  cover_names: string[];
+  default_cover_names: string[];
+  processed_dir: string;
+  default_processed_dir: string;
+  source_name: string;
+}
+
+export interface RegexTestResult {
+  ok: boolean;
+  error?: string;
+  results: { name: string; disc: number | null }[];
+}
+
+export type ImportMode = "replace" | "merge";
+export interface NameDiff {
+  added: string[];
+  replaced: string[];
+  removed: string[];
+  rules?: number;
+}
+export interface ImportPreview {
+  valid: boolean;
+  errors: string[];
+  mode?: ImportMode;
+  albums_losing_provider?: number;
+  sections?: {
+    providers?: NameDiff;
+    common?: { current: number; incoming: number; action: "kept" | "replaced" };
+    encoder_profiles?: NameDiff;
+    export_profiles?: NameDiff;
+    sanitize_replacements?: { changed: string[] };
+    general?: { changes: { key: string; old: unknown; new: unknown }[] };
+  };
 }

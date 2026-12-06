@@ -16,7 +16,7 @@ from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
-from ..db.models import EncoderProfile, ExportItem, ExportProfile, ExportRun, Workspace
+from ..db.models import EncoderProfile, ExportItem, ExportProfile, ExportRun, Track, Workspace
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 
@@ -459,3 +459,35 @@ def cleanup_run(
         report["workspace_closed"] = False
         bus.publish("workspace.changed", {"status": "loaded"})
     return report
+
+
+# ------------------------------------------------------------------ plan fixes
+
+
+class FixAlbumArtist(BaseModel):
+    album_id: int
+
+
+@router.post("/export/fix-albumartist")
+def fix_albumartist(
+    body: FixAlbumArtist,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """One-click fix for an album split across folders: set ALBUMARTIST on every track of the
+    album to the most common ``ALBUMARTIST or ARTIST`` value (one undoable changeset)."""
+    from ..core import overlay
+    from .routes import _get_album, _history_result
+
+    album = _get_album(session, ws, body.album_id)
+    tracks = list(session.exec(select(Track).where(Track.album_id == album.id)).all())
+    values = planner.majority_albumartist(tracks)
+    if not tracks or not values:
+        raise HTTPException(400, "Nessun valore ARTIST/ALBUMARTIST da cui partire")
+    cs = overlay.edit_tags(
+        session, ws, [t.id for t in tracks if t.id is not None],
+        [overlay.TagOp("set", "ALBUMARTIST", values)], "Imposta ALBUMARTIST sull'album",
+    )
+    return _history_result(cs, session, ws, bus, manager)

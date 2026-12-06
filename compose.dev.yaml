@@ -1,4 +1,6 @@
-# Local integration test with podman:  podman compose -f compose.dev.yaml up -d --build
+# Local integration test with podman:
+#   podman compose -f compose.dev.yaml up -d --build      (UI + API on http://localhost:8080)
+#   podman compose -f compose.dev.yaml down
 services:
   flacflow:
     build:
@@ -17,3 +19,9 @@ services:
       - ./dev/export/flac:/export/flac
       - ./dev/export/mp3:/export/mp3
       - ./dev/config:/config
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

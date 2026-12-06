@@ -415,15 +415,13 @@ function GeneralSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
   const [rows, setRows] = useState<[string, string][]>([]);
-  const [processed, setProcessed] = useState("");
   useEffect(() => {
     if (q.data) {
       setRows(Object.entries(q.data.replacements));
-      setProcessed(q.data.processed_dir);
     }
   }, [q.data]);
   const save = useMutation({
-    mutationFn: () => api.putExportSettings({ replacements: Object.fromEntries(rows.filter(([k]) => k !== "")), processed_dir: processed }),
+    mutationFn: () => api.putExportSettings({ replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
     onSuccess: () => {
       toast("Impostazioni salvate");
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
@@ -475,12 +473,6 @@ function GeneralSettings() {
           </button>
         </div>
       </div>
-      <div className="card space-y-2 p-4">
-        <h2 className="text-lg font-semibold">Pulizia</h2>
-        <Field label={`Cartella Processati (dentro «${q.data.source_name}»)`} hint="Gli album esportati vengono spostati qui, mantenendo la struttura relativa al workspace.">
-          <input className={`${inputCls} max-w-md font-mono`} value={processed} onChange={(e) => setProcessed(e.target.value)} />
-        </Field>
-      </div>
       <button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
         Salva
       </button>
@@ -497,7 +489,7 @@ export function ExportSettingsPanel() {
           [
             ["profiles", "Profili di export"],
             ["encoders", "Profili encoder MP3"],
-            ["general", "Sanificazione e pulizia"],
+            ["general", "Sanificazione nomi"],
           ] as const
         ).map(([v, label]) => (
           <button

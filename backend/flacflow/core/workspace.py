@@ -25,6 +25,7 @@ from ..db.models import (
     utcnow,
 )
 from ..settings import Settings
+from . import general
 from . import tags as T
 from .events import EventBus
 from .paths import resolve_inside, to_rel
@@ -178,7 +179,12 @@ class WorkspaceManager:
             p.done = n
             self._emit_progress()
 
-        scanned = scan_tree(root, settings.disc_regex, on_progress=on_found, cancelled=check)
+        with Session(self.engine) as s:
+            disc_regex = general.get_disc_regex(s, settings)
+            cover_names = general.get_cover_names(s)
+        scanned = scan_tree(
+            root, disc_regex, on_progress=on_found, cancelled=check, cover_names=cover_names
+        )
         if check():
             raise _Cancelled
         jobs: list[tuple[tuple[int, int], Path]] = [

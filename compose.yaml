@@ -1,19 +1,35 @@
-# Deploy (Unraid / Portainer). Put a reverse proxy (e.g. Caddy) in front; no built-in auth.
+# FlacFlow - deploy on Unraid / Portainer (stack from this file).
+# There is NO built-in authentication: keep it on the LAN and/or behind a reverse proxy (see README).
+#
+# The image must exist on the host first (see README, "Costruire l'immagine"):
+#   podman build -f Containerfile -t flacflow:latest .      (or docker build ...)
+# or point `image:` at your registry (e.g. registry.example.lan/flacflow:latest).
 services:
   flacflow:
-    image: flacflow:latest        # build with: podman build -f Containerfile -t flacflow:latest .
+    image: flacflow:latest
+    # build:                       # alternative: let compose build it (stack from a Git repository)
+    #   context: .
+    #   dockerfile: Containerfile
     container_name: flacflow
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
-      PUID: "99"
-      PGID: "100"
-      UMASK: "002"
-      MAX_ENCODERS: "2"
-      # ROOT_PATH: ""             # only if served under a sub-path
+      PUID: "99"                   # Unraid: nobody
+      PGID: "100"                  # Unraid: users
+      UMASK: "002"                 # files 664 / folders 775
+      MAX_ENCODERS: "2"            # parallel MP3 encodes (number of CPU cores to spend)
+      TZ: "Europe/Rome"
+      # ROOT_PATH: ""              # only if served under a sub-path by the proxy
+      # FLACFLOW_DISC_REGEX: ""    # initial default only; edit it in Impostazioni -> Generali
     volumes:
-      - /mnt/user/media/Acquisti:/source                  # purchased albums (read; written only by cleanup)
-      - /mnt/user/media/export/flac:/export/flac
-      - /mnt/user/media/export/mp3:/export/mp3
-      - /mnt/user/appdata/flacflow:/config                # SQLite db, pictures, thumbnails
+      - /mnt/user/Music/Acquisti:/source          # purchased albums (written only by "Pulisci workspace")
+      - /mnt/user/Music/FLAC:/export/flac         # FLAC destination
+      - /mnt/user/Music/MP3:/export/mp3           # MP3 destination
+      - /mnt/user/appdata/flacflow:/config        # SQLite db, pictures, thumbnails
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

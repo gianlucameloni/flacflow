@@ -7,6 +7,7 @@ import json
 import os
 import posixpath
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from sqlmodel import Session, col, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
+from .. import tags as T
 from .. import template as tpl
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
@@ -73,6 +75,29 @@ class CoverItem:
 
 
 @dataclass
+class AlbumSplit:
+    """One album that would be written to more than one folder for a destination."""
+
+    album_id: int
+    album_name: str
+    destination: str
+    folders: list[dict[str, Any]]  # [{"folder", "count", "main"}]
+    culprits: list[dict[str, Any]]  # tracks outside the main folder(s)
+    fixable: bool  # a one-click ALBUMARTIST fix applies
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album_id,
+            "album_name": self.album_name,
+            "destination": self.destination,
+            "folders": self.folders,
+            "culprits": self.culprits,
+            "fixable": self.fixable,
+            "hint": "Imposta ALBUMARTIST sull'album per scrivere tutte le tracce nella stessa cartella.",
+        }
+
+
+@dataclass
 class ExportPlan:
     profile_id: int
     profile_name: str
@@ -84,6 +109,7 @@ class ExportPlan:
     warnings: list[str]
     token: str
     albums: dict[int, str] = field(default_factory=dict)
+    splits: list[AlbumSplit] = field(default_factory=list)
 
     @property
     def error_count(self) -> int:
@@ -109,6 +135,7 @@ class ExportPlan:
             "warnings": self.warnings,
             "error_count": self.error_count,
             "existing_count": self.existing_count,
+            "splits": [x.view() for x in self.splits],
             "item_count": len(self.items),
             "items": [i.view() for i in self.items],
             "covers": [c.view() for c in self.covers],
@@ -125,6 +152,23 @@ def _norm_key(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
+def _root_problem(root: Path) -> str | None:
+    """Why files cannot be written under ``root`` (None if they can).
+
+    A missing root is fine when its nearest existing ancestor is writable (it gets created).
+    """
+    cur = root
+    while not cur.exists():
+        if cur.parent == cur:
+            return "non esiste"
+        cur = cur.parent
+    if not cur.is_dir():
+        return "non è una cartella"
+    if not os.access(cur, os.W_OK | os.X_OK):
+        return "non è scrivibile (controlla permessi, PUID/PGID e il montaggio del volume)"
+    return None
+
+
 def check_roots(settings: Settings, destinations: list[str]) -> list[str]:
     """Export roots must be separate from the source tree (and each other)."""
     errors: list[str] = []
@@ -133,6 +177,10 @@ def check_roots(settings: Settings, destinations: list[str]) -> list[str]:
     for d, r in roots.items():
         if r == src or r.is_relative_to(src) or src.is_relative_to(r):
             errors.append(f"La radice di export {d.upper()} si sovrappone alla cartella sorgente.")
+    for d, r in roots.items():
+        problem = _root_problem(r)
+        if problem:
+            errors.append(f"La radice di export {d.upper()} ({r}) {problem}.")
     if len(roots) == 2:
         a, b = roots["flac"], roots["mp3"]
         if a == b or a.is_relative_to(b) or b.is_relative_to(a):
@@ -218,6 +266,89 @@ def render_output(
     return "/".join(segments), errors, warnings
 
 
+def disc_of(t: Track) -> int:
+    return T.leading_int(T.get_first(t.current_tags, "DISCNUMBER")) or t.suggested_disc or 1
+
+
+FIX_VARS = {"albumartist", "artist"}
+
+
+def first_segment_vars(template: str) -> set[str] | None:
+    """Variable names used by the first path segment of ``template`` (None if not simple)."""
+    names: set[str] = set()
+    for node in tpl.parse(template):
+        if isinstance(node, tpl.Text):
+            if "/" in node.text:
+                return names
+        elif isinstance(node, tpl.Var):
+            names.update(n.casefold() for n in node.names)
+        else:  # a conditional before the first "/" is too complex for the one-click fix
+            return None
+    return None  # no "/" at all: a single segment, nothing to split
+
+
+def detect_split(
+    album: Album,
+    name: str,
+    destination: str,
+    template: str,
+    tracks: list[Track],
+    paths: dict[int, str],
+) -> AlbumSplit | None:
+    """Tracks of one disc must share a folder, and the disc folders must share their parent."""
+    dirs = {tid: posixpath.dirname(p) for tid, p in paths.items() if p}
+    if len({*dirs.values()}) <= 1:
+        return None
+    by_id = {t.id: t for t in tracks}
+    by_disc: dict[int, list[int]] = {}
+    for tid in dirs:
+        by_disc.setdefault(disc_of(by_id[tid]), []).append(tid)
+    culprit_ids: set[int] = set()
+    main_dirs: dict[int, str] = {}
+    for disc, tids in by_disc.items():
+        counts = Counter(dirs[t] for t in tids)
+        main = counts.most_common(1)[0][0]
+        main_dirs[disc] = main
+        culprit_ids.update(t for t in tids if dirs[t] != main)
+    if len(by_disc) > 1:
+        parents = Counter(posixpath.dirname(d) for d in main_dirs.values())
+        if len(parents) > 1:
+            main_parent = parents.most_common(1)[0][0]
+            for disc, tids in by_disc.items():
+                if posixpath.dirname(main_dirs[disc]) != main_parent:
+                    culprit_ids.update(tids)
+    if not culprit_ids:
+        return None
+    counts = Counter(dirs.values())
+    folders = [
+        {"folder": d, "count": n, "main": any(dirs[t] == d and t not in culprit_ids for t in dirs)}
+        for d, n in sorted(counts.items())
+    ]
+    culprits = [
+        {
+            "track_id": tid,
+            "src_rel": by_id[tid].rel_path,
+            "title": T.get_first(by_id[tid].current_tags, "TITLE") or "",
+            "folder": dirs[tid],
+        }
+        for tid in sorted(culprit_ids, key=lambda i: by_id[i].position)
+    ]
+    first_segs = {d.split("/")[0] for d in dirs.values()}
+    vars_ = first_segment_vars(template)
+    fixable = bool(vars_) and vars_ <= FIX_VARS and len(first_segs) > 1
+    return AlbumSplit(album.id, name, destination, folders, culprits, fixable)  # type: ignore[arg-type]
+
+
+def majority_albumartist(tracks: list[Track]) -> list[str]:
+    """Most common effective ``ALBUMARTIST or ARTIST`` value list among the tracks."""
+    counts: Counter[tuple[str, ...]] = Counter()
+    for t in tracks:
+        vals = T.get_values(t.current_tags, "ALBUMARTIST") or T.get_values(t.current_tags, "ARTIST")
+        if vals:
+            counts[tuple(vals)] += 1
+    return list(counts.most_common(1)[0][0]) if counts else []
+
+
 def _digest(obj: Any) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -276,6 +407,7 @@ def make_plan(
     items: list[PlanItem] = []
     covers: list[CoverItem] = []
     album_names: dict[int, str] = {}
+    splits: list[AlbumSplit] = []
     state: list[Any] = []
     caches = {d: _DirCache(dest_root(settings, d)) for d in destinations}
     seen: dict[tuple[str, str], list[PlanItem]] = {}
@@ -288,6 +420,7 @@ def make_plan(
         )
         multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
         prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
+        first_item = len(items)
         for t in tracks:
             # the source must be unchanged since it was loaded
             src_errors: list[str] = []
@@ -318,11 +451,18 @@ def make_plan(
                         else:
                             item.exists = True
                 items.append(item)
+        for d in destinations:
+            sp = detect_split(
+                album, album_names[album.id], d, cfgs[d].template, tracks,  # type: ignore[index]
+                {i.track_id: i.path for i in items[first_item:] if i.destination == d},
+            )
+            if sp is not None:
+                splits.append(sp)
         # cover.jpg per album folder (common parent of its track folders)
         for d in destinations:
             if not cfgs[d].cover_jpg:
                 continue
-            paths = [i.path for i in items if i.album_id == album.id and i.destination == d and i.path]
+            paths = [i.path for i in items[first_item:] if i.destination == d and i.path]
             folders = [posixpath.dirname(p) for p in paths]
             common = posixpath.commonpath(folders) if folders else ""
             ci = CoverItem(album.id, d, posixpath.join(common, "cover.jpg") if common else "")  # type: ignore[arg-type]
@@ -384,4 +524,5 @@ def make_plan(
         plan_warnings,
         token,
         album_names,
+        splits,
     )

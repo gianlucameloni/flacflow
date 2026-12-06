@@ -6,6 +6,8 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PipelineEditor } from "../components/PipelineEditor";
 import { regexError } from "../components/RuleForm";
 import { ExportSettingsPanel } from "../components/ExportSettings";
+import { GeneralSettingsPanel } from "../components/GeneralSettings";
+import { SettingsFilePanel } from "../components/SettingsFile";
 import { TemplateTester } from "../components/TemplateTester";
 import { usePersistentState } from "../hooks/usePersistentState";
 
@@ -183,7 +185,7 @@ function ProviderSettings() {
 }
 
 export function SettingsPage() {
-  const [tab, setTab] = usePersistentState<"providers" | "export" | "template">("flacflow.settingsTab", "providers");
+  const [tab, setTab] = usePersistentState<"providers" | "export" | "general" | "file" | "template">("flacflow.settingsTab", "providers");
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Impostazioni</h1>
@@ -192,6 +194,8 @@ export function SettingsPage() {
           [
             ["providers", "Provider"],
             ["export", "Export"],
+            ["general", "Generali"],
+            ["file", "Importa / esporta"],
             ["template", "Prova template"],
           ] as const
         ).map(([v, label]) => (
@@ -208,7 +212,7 @@ export function SettingsPage() {
           </button>
         ))}
       </div>
-      {tab === "providers" ? <ProviderSettings /> : tab === "export" ? <ExportSettingsPanel /> : <TemplateTester />}
+      {tab === "providers" ? <ProviderSettings /> : tab === "export" ? <ExportSettingsPanel /> : tab === "general" ? <GeneralSettingsPanel /> : tab === "file" ? <SettingsFilePanel /> : <TemplateTester />}
     </div>
   );
 }

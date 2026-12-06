@@ -1,0 +1,194 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { api } from "../api/client";
+import type { ImportMode, ImportPreview, NameDiff } from "../api/types";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { toast } from "./Toast";
+
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function DiffRow({ label, d }: { label: string; d?: NameDiff }) {
+  if (!d) return null;
+  const part = (cls: string, title: string, names: string[]) =>
+    names.length > 0 && (
+      <div>
+        <span className={`font-medium ${cls}`}>{title}</span> ({names.length}): {names.join(", ")}
+      </div>
+    );
+  return (
+    <div className="space-y-0.5 text-sm">
+      <h3 className="font-semibold">
+        {label}
+        {d.rules != null && <span className="font-normal text-zinc-500"> · {d.rules} regole nel file</span>}
+      </h3>
+      {part("text-green-700 dark:text-green-400", "Aggiunti", d.added)}
+      {part("text-amber-700 dark:text-amber-400", "Sostituiti", d.replaced)}
+      {part("text-red-600", "Rimossi", d.removed)}
+      {!d.added.length && !d.replaced.length && !d.removed.length && <div className="text-zinc-500">Nessuna voce.</div>}
+    </div>
+  );
+}
+
+function PreviewView({ pv }: { pv: ImportPreview }) {
+  const s = pv.sections ?? {};
+  return (
+    <div className="space-y-3" data-testid="import-preview">
+      <DiffRow label="Provider" d={s.providers} />
+      {pv.albums_losing_provider ? (
+        <p className="text-sm text-red-600">
+          {pv.albums_losing_provider} album del workspace aperto resteranno senza provider.
+        </p>
+      ) : null}
+      {s.common && (
+        <div className="text-sm">
+          <h3 className="font-semibold">Pipeline Comune</h3>
+          {s.common.action === "replaced"
+            ? `Sostituita: ${s.common.current} → ${s.common.incoming} regole.`
+            : "Il file non contiene regole Comuni: quella attuale resta invariata."}
+        </div>
+      )}
+      <DiffRow label="Profili encoder" d={s.encoder_profiles} />
+      <DiffRow label="Profili di export" d={s.export_profiles} />
+      {s.sanitize_replacements && (
+        <div className="text-sm">
+          <h3 className="font-semibold">Sanificazione nomi</h3>
+          {s.sanitize_replacements.changed.length
+            ? `Caratteri modificati: ${s.sanitize_replacements.changed.join(" ")}`
+            : "Nessuna modifica."}
+        </div>
+      )}
+      {s.general && (
+        <div className="text-sm">
+          <h3 className="font-semibold">Generali</h3>
+          {s.general.changes.length === 0 && "Nessuna modifica."}
+          {s.general.changes.map((c) => (
+            <div key={c.key}>
+              <code>{c.key}</code>: <code>{JSON.stringify(c.old)}</code> → <code>{JSON.stringify(c.new)}</code>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SettingsFilePanel() {
+  const qc = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [doc, setDoc] = useState<unknown>(null);
+  const [fileName, setFileName] = useState("");
+  const [mode, setMode] = useState<ImportMode>("merge");
+  const [readError, setReadError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+
+  const preview = useMutation({ mutationFn: (v: { d: unknown; m: ImportMode }) => api.previewSettingsImport(v.d, v.m) });
+  const run = useMutation({
+    mutationFn: () => api.importSettings(doc, mode),
+    onSuccess: () => {
+      toast("Impostazioni importate");
+      setConfirm(false);
+      setDoc(null);
+      setFileName("");
+      preview.reset();
+      void qc.invalidateQueries();
+    },
+    onError: (e) => {
+      setConfirm(false);
+      toast(errMsg(e), "error");
+    },
+  });
+
+  const onFile = async (f: File | undefined) => {
+    setReadError(null);
+    preview.reset();
+    setDoc(null);
+    if (!f) return;
+    setFileName(f.name);
+    try {
+      const parsed: unknown = JSON.parse(await f.text());
+      setDoc(parsed);
+      preview.mutate({ d: parsed, m: mode });
+    } catch (e) {
+      setReadError(`File non leggibile come JSON: ${errMsg(e)}`);
+    }
+  };
+  const changeMode = (m: ImportMode) => {
+    setMode(m);
+    if (doc !== null) preview.mutate({ d: doc, m });
+  };
+  const pv = preview.data;
+
+  return (
+    <div className="space-y-4">
+      <div className="card space-y-2 p-4">
+        <h2 className="text-lg font-semibold">Esporta impostazioni</h2>
+        <p className="text-sm text-zinc-500">
+          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione e impostazioni generali.
+          Utile come backup o per trasferire la configurazione.
+        </p>
+        <a className="btn btn-primary" href="api/settings/file" download data-testid="export-settings">
+          Scarica impostazioni (JSON)
+        </a>
+      </div>
+      <div className="card space-y-3 p-4">
+        <h2 className="text-lg font-semibold">Importa impostazioni</h2>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          aria-label="File impostazioni"
+          className="text-sm"
+          onChange={(e) => void onFile(e.target.files?.[0])}
+        />
+        <fieldset className="space-y-1 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="radio" name="imode" checked={mode === "merge"} onChange={() => changeMode("merge")} />
+            <span>
+              <strong>Unisci</strong>: aggiunge le voci nuove e sostituisce quelle con lo stesso nome; il resto resta com'è.
+            </span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="imode" checked={mode === "replace"} onChange={() => changeMode("replace")} />
+            <span>
+              <strong>Sostituisci tutto</strong>: provider, profili e regole non presenti nel file vengono eliminati.
+            </span>
+          </label>
+        </fieldset>
+        {readError && <p className="text-sm text-red-600">{readError}</p>}
+        {preview.error && <p className="text-sm text-red-600">{errMsg(preview.error)}</p>}
+        {pv && !pv.valid && (
+          <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="import-errors">
+            <p className="font-medium text-red-700 dark:text-red-400">Il file non è valido ({pv.errors.length}):</p>
+            <ul className="list-disc pl-5">
+              {pv.errors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {pv?.valid && (
+          <>
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Anteprima — {fileName}</h3>
+            <PreviewView pv={pv} />
+            <button className={`btn ${mode === "replace" ? "btn-danger" : "btn-primary"}`} onClick={() => setConfirm(true)} data-testid="import-confirm">
+              {mode === "replace" ? "Sostituisci tutto…" : "Importa…"}
+            </button>
+          </>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        title={mode === "replace" ? "Sostituire tutte le impostazioni?" : "Importare le impostazioni?"}
+        message={
+          mode === "replace"
+            ? "Provider, regole e profili non presenti nel file verranno eliminati. L'operazione è atomica ma non annullabile: esporta prima le impostazioni attuali se vuoi un backup."
+            : "Le voci con lo stesso nome verranno sostituite. L'operazione non è annullabile."
+        }
+        confirmLabel="Importa"
+        danger={mode === "replace"}
+        onConfirm={() => run.mutate()}
+        onCancel={() => setConfirm(false)}
+      />
+    </div>
+  );
+}

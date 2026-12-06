@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,9 +65,11 @@ def _listdir(path: Path) -> tuple[list[Path], list[Path]]:
     return dirs, files
 
 
-def find_cover_file(folder: Path, files: list[Path]) -> Path | None:
+def find_cover_file(
+    folder: Path, files: list[Path], names: Sequence[str] = COVER_NAMES
+) -> Path | None:
     candidates = [f for f in files if f.suffix.lower() in COVER_EXTS]
-    for name in COVER_NAMES:
+    for name in names:
         for f in candidates:
             if f.stem.casefold() == name:
                 return f
@@ -79,6 +81,7 @@ def scan_tree(
     disc_regex: str,
     on_progress: Callable[[int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    cover_names: Sequence[str] = COVER_NAMES,
 ) -> list[ScannedAlbum]:
     """Scan ``root`` and group FLAC files into albums.
 
@@ -114,7 +117,7 @@ def scan_tree(
             sd, sf = _listdir(d)
             fl = flacs_in(sf)
             if fl:
-                sub_info.append((d, fl, find_cover_file(d, sf)))
+                sub_info.append((d, fl, find_cover_file(d, sf, cover_names)))
         disc_subs = [
             (d, fl, c) for d, fl, c in sub_info if disc_number(d.name, disc_re) is not None
         ]
@@ -122,7 +125,7 @@ def scan_tree(
 
         if is_multi_disc:
             album = ScannedAlbum(folder=folder)
-            album.cover_file = find_cover_file(folder, files)
+            album.cover_file = find_cover_file(folder, files, cover_names)
             for f in direct:
                 album.tracks.append(ScannedTrack(path=f))
             for d, fl, c in disc_subs:
@@ -146,7 +149,7 @@ def scan_tree(
             return
 
         if direct:
-            album = ScannedAlbum(folder=folder, cover_file=find_cover_file(folder, files))
+            album = ScannedAlbum(folder=folder, cover_file=find_cover_file(folder, files, cover_names))
             album.tracks = [ScannedTrack(path=f) for f in direct]
             albums.append(album)
             found += len(direct)

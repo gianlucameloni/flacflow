@@ -6,6 +6,8 @@ dev/
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache
+**/*.tsbuildinfo
 docs/
+scripts/
 *.md
-!README.md
+compose*.yaml

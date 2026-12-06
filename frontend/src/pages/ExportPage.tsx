@@ -164,6 +164,15 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  const fix = useMutation({
+    mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
+    onSuccess: () => {
+      toast("ALBUMARTIST impostato (annullabile con ⌘Z)");
+      void qc.invalidateQueries();
+      preview.mutate();
+    },
+    onError: (e) => toast(errMsg(e), "error"),
+  });
   const start = useMutation({
     mutationFn: () =>
       api.startExport({
@@ -284,6 +293,44 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             )}
             {plan.existing_count > 0 && <span className="badge">{plan.existing_count} già esistenti</span>}
           </div>
+          {plan.splits.length > 0 && (
+            <div
+              className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"
+              data-testid="plan-splits"
+            >
+              <p className="font-semibold text-amber-800 dark:text-amber-300">
+                ⚠ {plan.splits.length === 1 ? "Un album verrebbe scritto" : `${plan.splits.length} album verrebbero scritti`} in più cartelle
+              </p>
+              {plan.splits.map((sp) => (
+                <div key={`${sp.album_id}-${sp.destination}`} className="space-y-1">
+                  <div>
+                    <strong>{sp.album_name}</strong> <span className="badge">{sp.destination.toUpperCase()}</span>
+                  </div>
+                  <ul className="list-disc pl-5">
+                    {sp.folders.map((f) => (
+                      <li key={f.folder}>
+                        <code>{f.folder || "(radice)"}</code> — {f.count} tracce{f.main ? "" : " (anomala)"}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                    Tracce responsabili: {sp.culprits.map((c) => `${c.title || c.src_rel}`).join(", ")}
+                  </div>
+                  <div className="text-xs">
+                    Suggerimento: imposta ALBUMARTIST sull'album.{" "}
+                    {sp.fixable ? (
+                      <button className="btn !px-2 !py-0.5 !text-xs" disabled={fix.isPending} onClick={() => fix.mutate(sp.album_id)}>
+                        Imposta ALBUMARTIST su tutto l'album
+                      </button>
+                    ) : (
+                      <span className="text-zinc-500">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-zinc-500">Avviso non bloccante: puoi esportare comunque.</p>
+            </div>
+          )}
           {plan.errors.map((e) => (
             <p key={e} className="text-sm text-red-600">
               ✕ {e}

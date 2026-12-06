@@ -9,6 +9,10 @@ import type {
   CleanupPreview,
   CleanupReport,
   EncoderProfile,
+  GeneralSettings,
+  ImportMode,
+  ImportPreview,
+  RegexTestResult,
   EncoderProfileInput,
   ExportPlan,
   ExportProfile,
@@ -52,8 +56,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     let msg = res.statusText;
     try {
       const body = (await res.json()) as { detail?: unknown };
-      if (typeof body.detail === "string") msg = body.detail;
-      else if (body.detail) msg = JSON.stringify(body.detail);
+      const d = body.detail as { message?: string; errors?: string[] } | string | undefined;
+      if (typeof d === "string") msg = d;
+      else if (d && Array.isArray(d.errors)) msg = [d.message, ...d.errors].filter(Boolean).join("\n");
+      else if (d) msg = JSON.stringify(d);
     } catch {
       /* not JSON */
     }
@@ -182,6 +188,17 @@ export const api = {
   exportSettings: () => request<ExportSettings>("api/settings/export"),
   putExportSettings: (b: { replacements?: Record<string, string>; processed_dir?: string }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
+  generalSettings: () => request<GeneralSettings>("api/settings/general"),
+  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; processed_dir?: string }) =>
+    request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
+  testDiscRegex: (disc_regex: string, names: string[]) =>
+    request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
+  previewSettingsImport: (document: unknown, mode: ImportMode) =>
+    request<ImportPreview>("api/settings/file/preview", { method: "POST", ...json({ document, mode }) }),
+  importSettings: (document: unknown, mode: ImportMode) =>
+    request<ImportPreview>("api/settings/file/import", { method: "POST", ...json({ document, mode }) }),
+  fixAlbumArtist: (album_id: number) =>
+    request<unknown>("api/export/fix-albumartist", { method: "POST", ...json({ album_id }) }),
   exportPlan: (b: { profile_id: number; destinations: string[]; album_ids: number[] | null }) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   startExport: (b: {

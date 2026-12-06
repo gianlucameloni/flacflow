@@ -15,6 +15,7 @@ from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
+from .api.settings_routes import router as settings_router
 from .core.events import EventBus
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pipeline_router)
     app.include_router(edit_router)
     app.include_router(export_router)
+    app.include_router(settings_router)
 
     static = _static_dir(settings)
     if static is not None:

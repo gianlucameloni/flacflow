@@ -1,0 +1,463 @@
+"""Settings import/export as one versioned JSON document (providers, rules, profiles, ...)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import ValidationError
+from sqlalchemy import update
+from sqlmodel import Session, col, select
+
+from ..db.models import Album, AppSetting, EncoderProfile, ExportProfile, Provider, Rule
+from ..settings import Settings
+from . import general
+from .export import profiles as prof
+from .providers import COMMON, EMPTY_HINTS
+from .rules import get_rule_type
+from .rules.pipeline import format_validation_error
+
+FORMAT = "flacflow-settings"
+VERSION = 1
+Mode = Literal["replace", "merge"]
+
+
+class ImportInvalid(ValueError):
+    def __init__(self, errors: list[str]) -> None:
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+# ------------------------------------------------------------------ export
+
+
+def _rule_doc(r: Rule) -> dict[str, Any]:
+    return {"type": r.type, "params": r.params, "enabled": r.enabled}
+
+
+def export_document(session: Session, settings: Settings) -> dict[str, Any]:
+    providers = session.exec(
+        select(Provider).order_by(col(Provider.position), col(Provider.id))
+    ).all()
+    rules = session.exec(select(Rule).order_by(col(Rule.position), col(Rule.id))).all()
+    by_prov: dict[int, list[Rule]] = {}
+    common: list[Rule] = []
+    for r in rules:
+        if r.pipeline == COMMON:
+            common.append(r)
+        elif r.provider_id is not None:
+            by_prov.setdefault(r.provider_id, []).append(r)
+    encoders = session.exec(select(EncoderProfile).order_by(col(EncoderProfile.id))).all()
+    enc_names = {e.id: e.name for e in encoders}
+    exports = session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).all()
+    out_exports = []
+    for p in exports:
+        mp3 = prof.Mp3Config(**p.mp3).model_dump()
+        enc_id = mp3.pop("encoder_profile_id", None)
+        mp3["encoder_profile"] = enc_names.get(enc_id)
+        out_exports.append(
+            {"name": p.name, "flac": prof.DestinationConfig(**p.flac).model_dump(), "mp3": mp3}
+        )
+    enc_docs = []
+    for e in encoders:
+        d = prof.encoder_view(e)
+        d.pop("id")
+        enc_docs.append(d)
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "general": {
+            "disc_regex": general.get_disc_regex(session, settings),
+            "cover_names": general.get_cover_names(session),
+            "processed_dir": prof.get_processed_dir(session),
+        },
+        "sanitize_replacements": prof.get_replacements(session),
+        "providers": [
+            {
+                "name": p.name,
+                "use_common": p.use_common,
+                "hints": {**EMPTY_HINTS, **(p.hints or {})},
+                "rules": [_rule_doc(r) for r in by_prov.get(p.id, [])],  # type: ignore[arg-type]
+            }
+            for p in providers
+        ],
+        "common_rules": [_rule_doc(r) for r in common],
+        "encoder_profiles": enc_docs,
+        "export_profiles": out_exports,
+    }
+
+
+# ------------------------------------------------------------------ validation
+
+
+@dataclass
+class Parsed:
+    general: dict[str, Any] | None = None
+    replacements: dict[str, str] | None = None
+    providers: list[dict[str, Any]] | None = None
+    common: list[dict[str, Any]] | None = None
+    encoders: list[dict[str, Any]] | None = None
+    exports: list[dict[str, Any]] | None = None
+    errors: list[str] = field(default_factory=list)
+
+
+def _rules(raw: Any, where: str, errors: list[str]) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        errors.append(f"{where}: deve essere una lista di regole")
+        return []
+    out = []
+    for i, r in enumerate(raw):
+        w = f"{where}[{i}]"
+        if not isinstance(r, dict):
+            errors.append(f"{w}: regola non valida")
+            continue
+        rt = get_rule_type(str(r.get("type")))
+        if rt is None:
+            errors.append(f"{w}: tipo di regola sconosciuto «{r.get('type')}»")
+            continue
+        params = r.get("params", {})
+        if not isinstance(params, dict):
+            errors.append(f"{w} ({rt.type}): «params» deve essere un oggetto")
+            continue
+        try:
+            norm = rt.params_model(**params).model_dump()
+        except ValidationError as exc:
+            errors.append(f"{w} ({rt.type}): {format_validation_error(exc)}")
+            continue
+        enabled = r.get("enabled", True)
+        if not isinstance(enabled, bool):
+            errors.append(f"{w}: «enabled» deve essere true/false")
+            continue
+        out.append({"type": rt.type, "params": norm, "enabled": enabled})
+    return out
+
+
+def _names(items: list[Any], where: str, errors: list[str]) -> None:
+    seen: set[str] = set()
+    for i, it in enumerate(items):
+        n = it.get("name") if isinstance(it, dict) else None
+        if not isinstance(n, str) or not n.strip():
+            errors.append(f"{where}[{i}]: nome mancante")
+            continue
+        key = n.strip().casefold()
+        if key in seen:
+            errors.append(f"{where}: nome duplicato «{n.strip()}»")
+        seen.add(key)
+
+
+def parse_document(doc: Any, settings: Settings) -> Parsed:
+    """Validate a settings document; ``Parsed.errors`` lists every problem found."""
+    p = Parsed()
+    e = p.errors
+    if not isinstance(doc, dict):
+        e.append("Il documento deve essere un oggetto JSON")
+        return p
+    if doc.get("format") != FORMAT:
+        e.append(f"Formato sconosciuto: atteso «{FORMAT}»")
+        return p
+    if doc.get("version") != VERSION:
+        e.append(f"Versione non supportata: {doc.get('version')!r} (supportata: {VERSION})")
+        return p
+
+    g = doc.get("general")
+    if g is not None:
+        if not isinstance(g, dict):
+            e.append("general: deve essere un oggetto")
+        else:
+            out: dict[str, Any] = {}
+            try:
+                if "disc_regex" in g:
+                    out["disc_regex"] = general.validate_disc_regex(g["disc_regex"])
+                if "cover_names" in g:
+                    out["cover_names"] = general.validate_cover_names(g["cover_names"])
+                if "processed_dir" in g:
+                    out["processed_dir"] = general.validate_processed_dir(
+                        settings, g["processed_dir"]
+                    )
+            except ValueError as exc:
+                e.append(f"general: {exc}")
+            p.general = out
+
+    rep = doc.get("sanitize_replacements")
+    if rep is not None:
+        try:
+            if not isinstance(rep, dict):
+                raise ValueError("deve essere un oggetto {carattere: sostituto}")
+            p.replacements = prof.validate_replacements(rep)
+        except ValueError as exc:
+            e.append(f"sanitize_replacements: {exc}")
+
+    provs = doc.get("providers")
+    if provs is not None:
+        if not isinstance(provs, list):
+            e.append("providers: deve essere una lista")
+        else:
+            _names(provs, "providers", e)
+            p.providers = []
+            for i, pr in enumerate(provs):
+                if not isinstance(pr, dict):
+                    e.append(f"providers[{i}]: non valido")
+                    continue
+                w = f"providers[{i}] «{pr.get('name')}»"
+                hints_raw = pr.get("hints") or {}
+                hints = {**EMPTY_HINTS}
+                if not isinstance(hints_raw, dict):
+                    e.append(f"{w}.hints: deve essere un oggetto")
+                    hints_raw = {}
+                for k in EMPTY_HINTS:
+                    hints[k] = str(hints_raw.get(k) or "")
+                for k in ("path_regex", "tag_regex"):
+                    if hints[k]:
+                        try:
+                            re.compile(hints[k])
+                        except re.error as exc:
+                            e.append(f"{w}.hints.{k}: regex non valida ({exc})")
+                use_common = pr.get("use_common", True)
+                if not isinstance(use_common, bool):
+                    e.append(f"{w}.use_common: deve essere true/false")
+                    use_common = True
+                p.providers.append(
+                    {
+                        "name": str(pr.get("name", "")).strip(),
+                        "use_common": use_common,
+                        "hints": hints,
+                        "rules": _rules(pr.get("rules", []), f"{w}.rules", e),
+                    }
+                )
+
+    if doc.get("common_rules") is not None:
+        p.common = _rules(doc["common_rules"], "common_rules", e)
+
+    encs = doc.get("encoder_profiles")
+    if encs is not None:
+        if not isinstance(encs, list):
+            e.append("encoder_profiles: deve essere una lista")
+        else:
+            _names(encs, "encoder_profiles", e)
+            p.encoders = []
+            for i, ep in enumerate(encs):
+                try:
+                    p.encoders.append(prof.EncoderProfileIn(**(ep if isinstance(ep, dict) else {})).model_dump())
+                except ValidationError as exc:
+                    e.append(f"encoder_profiles[{i}]: {format_validation_error(exc)}")
+
+    exps = doc.get("export_profiles")
+    if exps is not None:
+        if not isinstance(exps, list):
+            e.append("export_profiles: deve essere una lista")
+        else:
+            _names(exps, "export_profiles", e)
+            p.exports = []
+            for i, xp in enumerate(exps):
+                xp = xp if isinstance(xp, dict) else {}
+                mp3 = dict(xp.get("mp3") or {})
+                enc_name = mp3.pop("encoder_profile", None)
+                mp3.pop("encoder_profile_id", None)
+                if enc_name is not None and not isinstance(enc_name, str):
+                    e.append(f"export_profiles[{i}].mp3.encoder_profile: deve essere un nome")
+                    enc_name = None
+                try:
+                    m = prof.ExportProfileIn(name=xp.get("name", ""), flac=xp.get("flac") or {}, mp3=mp3)
+                except ValidationError as exc:
+                    e.append(f"export_profiles[{i}] «{xp.get('name')}»: {format_validation_error(exc)}")
+                    continue
+                d = m.model_dump()
+                d["mp3"].pop("encoder_profile_id", None)
+                d["encoder_profile"] = enc_name
+                p.exports.append(d)
+    return p
+
+
+def validate_against(session: Session, p: Parsed, mode: Mode) -> None:
+    """Cross-checks that need the current DB (encoder references, minimum content)."""
+    e = p.errors
+    if mode == "replace":
+        if p.encoders is not None and not p.encoders:
+            e.append("encoder_profiles: serve almeno un profilo encoder")
+        if p.exports is not None and not p.exports:
+            e.append("export_profiles: serve almeno un profilo di export")
+    if p.exports:
+        if mode == "replace" and p.encoders is not None:
+            known = {x["name"] for x in p.encoders}
+        else:
+            known = {x.name for x in session.exec(select(EncoderProfile)).all()}
+            known |= {x["name"] for x in (p.encoders or [])}
+        for x in p.exports:
+            if x["encoder_profile"] is not None and x["encoder_profile"] not in known:
+                e.append(
+                    f"export_profiles «{x['name']}»: profilo encoder «{x['encoder_profile']}» inesistente"
+                )
+
+
+# ------------------------------------------------------------------ preview / apply
+
+
+def _diff(existing: list[str], incoming: list[str], mode: Mode) -> dict[str, list[str]]:
+    ex = set(existing)
+    return {
+        "added": [n for n in incoming if n not in ex],
+        "replaced": [n for n in incoming if n in ex],
+        "removed": [n for n in existing if n not in set(incoming)] if mode == "replace" else [],
+    }
+
+
+def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict[str, Any]:
+    out: dict[str, Any] = {"mode": mode, "sections": {}}
+    sec = out["sections"]
+    if p.providers is not None:
+        existing = session.exec(select(Provider).order_by(col(Provider.position))).all()
+        d = _diff([x.name for x in existing], [x["name"] for x in p.providers], mode)
+        sec["providers"] = d
+        gone = {x.id for x in existing if x.name in d["removed"]}
+        n = 0
+        if gone:
+            n = len(
+                session.exec(select(Album.id).where(col(Album.provider_id).in_(gone))).all()
+            )
+        out["albums_losing_provider"] = n
+        d["rules"] = sum(len(x["rules"]) for x in p.providers)
+    if p.common is not None:
+        cur = len(session.exec(select(Rule).where(Rule.pipeline == COMMON)).all())
+        keep = mode == "merge" and not p.common
+        sec["common"] = {"current": cur, "incoming": len(p.common), "action": "kept" if keep else "replaced"}
+    if p.encoders is not None:
+        sec["encoder_profiles"] = _diff(
+            [x.name for x in session.exec(select(EncoderProfile).order_by(col(EncoderProfile.id))).all()],
+            [x["name"] for x in p.encoders],
+            mode,
+        )
+    if p.exports is not None:
+        sec["export_profiles"] = _diff(
+            [x.name for x in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).all()],
+            [x["name"] for x in p.exports],
+            mode,
+        )
+    if p.replacements is not None:
+        cur = prof.get_replacements(session)
+        new = {**cur, **p.replacements} if mode == "merge" else p.replacements
+        sec["sanitize_replacements"] = {
+            "changed": sorted(k for k in set(cur) | set(new) if cur.get(k) != new.get(k))
+        }
+    if p.general is not None:
+        cur_g = general.view(session, settings)
+        sec["general"] = {
+            "changes": [
+                {"key": k, "old": cur_g.get(k), "new": v}
+                for k, v in p.general.items()
+                if cur_g.get(k) != v
+            ]
+        }
+    return out
+
+
+def _put(session: Session, key: str, value: Any) -> None:
+    row = session.get(AppSetting, key) or AppSetting(key=key)
+    row.value = value
+    session.add(row)
+
+
+def _replace_rules(session: Session, provider_id: int | None, pipeline: str, rules: list[dict[str, Any]]) -> None:
+    q = select(Rule).where(Rule.pipeline == pipeline)
+    q = q.where(Rule.provider_id == provider_id) if provider_id is not None else q.where(col(Rule.provider_id).is_(None))
+    for r in session.exec(q).all():
+        session.delete(r)
+    session.flush()
+    for pos, r in enumerate(rules):
+        session.add(
+            Rule(provider_id=provider_id, pipeline=pipeline, position=pos, type=r["type"],
+                 params=r["params"], enabled=r["enabled"])
+        )
+
+
+def apply(session: Session, p: Parsed, mode: Mode) -> None:
+    """Apply a validated document. Does NOT commit: the caller owns the transaction."""
+    if p.providers is not None:
+        existing = {x.name: x for x in session.exec(select(Provider)).all()}
+        incoming = {x["name"] for x in p.providers}
+        if mode == "replace":
+            for name, row in existing.items():
+                if name not in incoming:
+                    session.exec(update(Album).where(Album.provider_id == row.id).values(provider_id=None))  # type: ignore[call-overload]
+                    _replace_rules(session, row.id, "provider", [])
+                    session.delete(row)
+            session.flush()
+        next_pos = max((x.position for x in existing.values()), default=-1) + 1
+        for i, d in enumerate(p.providers):
+            row = existing.get(d["name"])
+            if row is None:
+                row = Provider(name=d["name"], position=i if mode == "replace" else next_pos)
+                if mode == "merge":
+                    next_pos += 1
+            elif mode == "replace":
+                row.position = i
+            row.use_common = d["use_common"]
+            row.hints = d["hints"]
+            session.add(row)
+            session.flush()
+            _replace_rules(session, row.id, "provider", d["rules"])
+    if p.common is not None and not (mode == "merge" and not p.common):
+        _replace_rules(session, None, COMMON, p.common)
+
+    enc_ids: dict[str, int] = {}
+    if p.encoders is not None:
+        if mode == "replace":
+            for row in session.exec(select(EncoderProfile)).all():
+                session.delete(row)
+            session.flush()
+        existing_e = {x.name: x for x in session.exec(select(EncoderProfile)).all()}
+        for d in p.encoders:
+            row = existing_e.get(d["name"]) or EncoderProfile(name=d["name"])
+            for k, v in d.items():
+                setattr(row, k, v)
+            session.add(row)
+            session.flush()
+            enc_ids[row.name] = row.id  # type: ignore[assignment]
+    for x in session.exec(select(EncoderProfile)).all():
+        enc_ids.setdefault(x.name, x.id)  # type: ignore[arg-type]
+
+    if p.exports is not None:
+        if mode == "replace":
+            for row in session.exec(select(ExportProfile)).all():
+                session.delete(row)
+            session.flush()
+        existing_x = {x.name: x for x in session.exec(select(ExportProfile)).all()}
+        for i, d in enumerate(p.exports):
+            row = existing_x.get(d["name"]) or ExportProfile(name=d["name"], position=i)
+            row.flac = d["flac"]
+            row.mp3 = {**d["mp3"], "encoder_profile_id": enc_ids.get(d["encoder_profile"] or "")}
+            session.add(row)
+    # untouched export profiles must not point to encoders that no longer exist
+    valid = set(enc_ids.values())
+    for row in session.exec(select(ExportProfile)).all():
+        if row.mp3.get("encoder_profile_id") not in valid and row.mp3.get("encoder_profile_id") is not None:
+            row.mp3 = {**row.mp3, "encoder_profile_id": None}
+            session.add(row)
+
+    if p.replacements is not None:
+        table = {**prof.get_replacements(session), **p.replacements} if mode == "merge" else p.replacements
+        _put(session, prof.SETTING_REPLACEMENTS, table)
+    if p.general:
+        keys = {
+            "disc_regex": general.SETTING_DISC_REGEX,
+            "cover_names": general.SETTING_COVER_NAMES,
+            "processed_dir": prof.SETTING_PROCESSED,
+        }
+        for k, v in p.general.items():
+            _put(session, keys[k], v)
+
+
+def import_document(session: Session, doc: Any, mode: Mode, settings: Settings) -> dict[str, Any]:
+    p = parse_document(doc, settings)
+    if not p.errors:
+        validate_against(session, p, mode)
+    if p.errors:
+        raise ImportInvalid(p.errors)
+    try:
+        pv = preview(session, p, mode, settings)
+        apply(session, p, mode)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return pv
