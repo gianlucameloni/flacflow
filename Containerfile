@@ -45,6 +45,12 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     PUID=99 PGID=100 UMASK=002
 
+# release version (set by the release workflow: --build-arg FLACFLOW_VERSION=x.y.z)
+ARG FLACFLOW_VERSION=0.0.0-dev
+ENV FLACFLOW_VERSION=${FLACFLOW_VERSION}
+LABEL org.opencontainers.image.source="https://github.com/gianlucameloni/flacflow" \
+      org.opencontainers.image.version="${FLACFLOW_VERSION}"
+
 # util-linux provides setpriv (privilege drop in the entrypoint)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends flac lame util-linux ca-certificates \

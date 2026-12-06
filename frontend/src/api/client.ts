@@ -86,6 +86,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  version: () => request<{ version: string }>("api/version"),
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
   workspace: () => request<WorkspaceInfo>("api/workspace"),

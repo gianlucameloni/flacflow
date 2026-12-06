@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { api } from "../api/client";
 import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
@@ -20,6 +22,7 @@ export function Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   useUndoShortcuts(isHistoryRoute(path));
   const [sheet, setSheet] = useState(false);
+  const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: Infinity });
   // "?" opens the shortcut sheet (never while typing or with another dialog open)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -38,6 +41,14 @@ export function Layout() {
           <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
             <span className="inline-block h-6 w-6 rounded-md bg-indigo-600" aria-hidden />
             FlacFlow
+            {version.data && (
+              <span
+                className="text-xs font-normal tabular-nums text-zinc-500 dark:text-zinc-400"
+                title="Versione di FlacFlow"
+              >
+                v{version.data.version}
+              </span>
+            )}
           </div>
           <nav aria-label="Principale" className="flex gap-1">
             {navItems.map((n) => (

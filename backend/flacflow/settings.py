@@ -18,6 +18,8 @@ DEFAULT_DISC_REGEX = r"^(?:cd|dis[ck])\s*[._-]?\s*(?P<disc>\d+)(?:\W.*)?$"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(populate_by_name=True, extra="ignore")
 
+    # release version, injected at image build time (semantic-release); "dev" when run from source
+    version: str = Field("0.0.0-dev", validation_alias=AliasChoices("FLACFLOW_VERSION", "version"))
     source: Path = Field(
         DEV_DIR / "source", validation_alias=AliasChoices("FLACFLOW_SOURCE", "source")
     )
