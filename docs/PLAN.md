@@ -91,3 +91,15 @@ Container
 ## Fase 9 — Schermata Confronto (DESIGN §12.4-B)
 
 - Riferimenti da upload o dal browser in sola lettura di `/export/*`, abbinamento automatico e manuale, export in memoria, confronto di formato, tag, copertina e audio (allineamento, null test, SNR rispetto alla sorgente, spettro), verdetto, riepilogo JSON.
+
+## Fase UX-A — Fondamenta del design system (docs/UX_REVIEW.md §1, §2, V*, T*, D*, A*)
+
+- Componenti e classi condivisi: Button, Badge, Dialog, input, Field, Segmented/Tabs, PageHeader, Section, Alert, EmptyState, Spinner, link, focus.
+- Icone lucide-react, glossario applicato ovunque, migrazione di tutte le finestre e di tutti i badge, conferme e varianti danger, accessibilità.
+
+## Fase UX-B — Flusso, griglia e feedback (docs/UX_REVIEW.md F*, G*, S*)
+
+- Indicatore di fase, Export a sezioni numerate con errori azionabili e riepilogo, Storico nella pagina Export.
+- Griglia con colonne sticky, pannello richiudibile, toolbar a tre zone.
+- Avanzamento unificato in una barra di stato globale.
+- Salvataggio nelle Impostazioni, gestione degli errori, scorciatoie.
