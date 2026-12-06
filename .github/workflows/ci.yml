@@ -20,7 +20,33 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository)
+        # actions/checkout initialises a SHA-1 repository and cannot fetch from this repository,
+        # which uses the SHA-256 object format: same job with plain git.
+        shell: bash
+        working-directory: .
+        env:
+          REF: ${{ github.sha }}
+          FULL: "false"
+          PERSIST: "false"
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if [ "$FULL" = "true" ]; then
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            git fetch -q origin "$REF"
+          else
+            git fetch -q --no-tags --depth=1 origin "$REF"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          if [ "$FULL" = "true" ]; then git checkout -q -B "$GITHUB_REF_NAME"; fi
+          if [ "$PERSIST" != "true" ]; then git config --local --unset-all http.https://github.com/.extraheader; fi
+          git log -1 --format='Checked out %H (%s)'
       - name: System tools (ffmpeg, lame, flac)
         working-directory: .
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg lame flac
@@ -40,7 +66,33 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository)
+        # actions/checkout initialises a SHA-1 repository and cannot fetch from this repository,
+        # which uses the SHA-256 object format: same job with plain git.
+        shell: bash
+        working-directory: .
+        env:
+          REF: ${{ github.sha }}
+          FULL: "false"
+          PERSIST: "false"
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if [ "$FULL" = "true" ]; then
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            git fetch -q origin "$REF"
+          else
+            git fetch -q --no-tags --depth=1 origin "$REF"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          if [ "$FULL" = "true" ]; then git checkout -q -B "$GITHUB_REF_NAME"; fi
+          if [ "$PERSIST" != "true" ]; then git config --local --unset-all http.https://github.com/.extraheader; fi
+          git log -1 --format='Checked out %H (%s)'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -53,7 +105,33 @@ jobs:
     name: Container build (amd64, no push)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository)
+        # actions/checkout initialises a SHA-1 repository and cannot fetch from this repository,
+        # which uses the SHA-256 object format: same job with plain git.
+        shell: bash
+        working-directory: .
+        env:
+          REF: ${{ github.sha }}
+          FULL: "false"
+          PERSIST: "false"
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if [ "$FULL" = "true" ]; then
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            git fetch -q origin "$REF"
+          else
+            git fetch -q --no-tags --depth=1 origin "$REF"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          if [ "$FULL" = "true" ]; then git checkout -q -B "$GITHUB_REF_NAME"; fi
+          if [ "$PERSIST" != "true" ]; then git config --local --unset-all http.https://github.com/.extraheader; fi
+          git log -1 --format='Checked out %H (%s)'
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -77,10 +155,33 @@ jobs:
       published: ${{ steps.semrel.outputs.new_release_published }}
       version: ${{ steps.semrel.outputs.new_release_version }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Checkout (SHA-256 repository)
+        # actions/checkout initialises a SHA-1 repository and cannot fetch from this repository,
+        # which uses the SHA-256 object format: same job with plain git.
+        shell: bash
+        working-directory: .
+        env:
+          REF: ${{ github.sha }}
+          FULL: "true"
+          PERSIST: "true"
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if [ "$FULL" = "true" ]; then
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            git fetch -q origin "$REF"
+          else
+            git fetch -q --no-tags --depth=1 origin "$REF"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          if [ "$FULL" = "true" ]; then git checkout -q -B "$GITHUB_REF_NAME"; fi
+          if [ "$PERSIST" != "true" ]; then git config --local --unset-all http.https://github.com/.extraheader; fi
+          git log -1 --format='Checked out %H (%s)'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -98,9 +199,33 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: v${{ needs.release.outputs.version }}
+      - name: Checkout (SHA-256 repository)
+        # actions/checkout initialises a SHA-1 repository and cannot fetch from this repository,
+        # which uses the SHA-256 object format: same job with plain git.
+        shell: bash
+        working-directory: .
+        env:
+          REF: refs/tags/v${{ needs.release.outputs.version }}
+          FULL: "false"
+          PERSIST: "false"
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          if [ "$FULL" = "true" ]; then
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+            git fetch -q origin "$REF"
+          else
+            git fetch -q --no-tags --depth=1 origin "$REF"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          if [ "$FULL" = "true" ]; then git checkout -q -B "$GITHUB_REF_NAME"; fi
+          if [ "$PERSIST" != "true" ]; then git config --local --unset-all http.https://github.com/.extraheader; fi
+          git log -1 --format='Checked out %H (%s)'
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
