@@ -16,6 +16,7 @@ import type {
   CleanupReport,
   DeletePrevious,
   HistoryFileInfo,
+  AuditStatus,
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
@@ -307,8 +308,21 @@ export const api = {
   cleanupPreview: (id: number, include_unverified = false) =>
     request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
   exportHistory: () => request<{ runs: HistoryRunInfo[]; archive: ArchiveMoveInfo[] }>("api/export-history"),
-  exportHistoryFiles: (id: number, offset = 0) =>
-    request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
+  exportHistoryFiles: (id: number, offset = 0, state = "") =>
+    request<{ total: number; files: HistoryFileInfo[] }>(
+      `api/export-history/${id}/files?limit=200&offset=${offset}${state ? `&state=${state}` : ""}`,
+    ),
+  /** the whole history filtered by last audit state, source album or path text */
+  exportHistorySearch: (p: { state?: string; q?: string; offset?: number }) => {
+    const sp = new URLSearchParams({ limit: "200", offset: String(p.offset ?? 0) });
+    if (p.state) sp.set("state", p.state);
+    if (p.q) sp.set("q", p.q);
+    return request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/files?${sp}`);
+  },
+  auditState: () => request<AuditStatus>("api/export-history/audit"),
+  auditStart: (b: { mode: "quick" | "full"; run_id?: number | null; album_folder_rel?: string | null }) =>
+    request<{ started: boolean; total: number }>("api/export-history/audit", { method: "POST", ...json(b) }),
+  auditCancel: () => request<{ cancelling: boolean }>("api/export-history/audit/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
   cleanup: (

@@ -51,6 +51,8 @@ RG_KEYS = (
     "REPLAYGAIN_REFERENCE_LOUDNESS",
 )
 _RG_FOLDED = {k.casefold() for k in RG_KEYS}
+R128_KEYS = ("R128_TRACK_GAIN", "R128_ALBUM_GAIN")
+R128_OFFSET_DB = -23.0 - REFERENCE_LUFS  # RG 2.0 gain (-18 LUFS) -> RFC 7845 gain (-23 LUFS): -5 dB
 
 LAYOUTS = {1: "mono", 2: "stereo", 3: "3.0", 4: "quad", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 
@@ -101,6 +103,30 @@ def apply_replaygain(
         if mode == "album" and album is not None:
             out["REPLAYGAIN_ALBUM_GAIN"] = [format_gain(album[0])]
             out["REPLAYGAIN_ALBUM_PEAK"] = [format_peak(album[1])]
+    return out
+
+
+def format_r128(gain: float) -> str:
+    """RFC 7845 value: signed integer, Q7.8 dB relative to -23 LUFS (``-23 - I``)."""
+    return str(round((gain + R128_OFFSET_DB) * 256))
+
+
+def apply_r128(
+    tags: T.Tags,
+    mode: str,
+    track: tuple[float, float] | None,
+    album: tuple[float, float] | None,
+) -> T.Tags:
+    """Opus: ``R128_TRACK_GAIN`` (and ``R128_ALBUM_GAIN`` in album mode) instead of ``REPLAYGAIN_*``.
+
+    Opus has no peak tag, and the header output gain is left at 0: players apply these tags
+    themselves. Stale ReplayGain and R128 keys of the overlay are dropped.
+    """
+    out = {k: v for k, v in strip_replaygain(tags).items() if k.casefold() not in {r.casefold() for r in R128_KEYS}}
+    if track is not None:
+        out["R128_TRACK_GAIN"] = [format_r128(track[0])]
+        if mode == "album" and album is not None:
+            out["R128_ALBUM_GAIN"] = [format_r128(album[0])]
     return out
 
 

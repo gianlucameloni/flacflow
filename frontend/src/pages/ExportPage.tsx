@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Play, Square, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { AlbumSummary, CleanupReport, Destination, ExportPlan, PlanItem, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
+import { DESTINATIONS, destLabel, type Destination } from "../api/types";
+import type { AlbumSummary, CleanupReport, ExportPlan, PlanItem, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -40,13 +41,23 @@ const STATUS_LABEL: Record<string, string> = {
   interrupted: "Interrotto",
 };
 
-const DestChips = ({ dests }: { dests: Destination[] }) => (
-  <>
-    {dests.map((d) => (
-      <Badge key={d}>{d.toUpperCase()}</Badge>
-    ))}
-  </>
-);
+/** FLAC / MP3 / Opus / AAC of the plan or run on screen (the third destination depends on the codec). */
+const DestLabelCtx = createContext<Partial<Record<Destination, string>>>({});
+const useDestLabel = () => {
+  const labels = useContext(DestLabelCtx);
+  return (d: Destination) => destLabel(d, labels);
+};
+
+const DestChips = ({ dests }: { dests: Destination[] }) => {
+  const label = useDestLabel();
+  return (
+    <>
+      {dests.map((d) => (
+        <Badge key={d}>{label(d)}</Badge>
+      ))}
+    </>
+  );
+};
 
 /** A plan message; the technical part (raw flac text) goes into <details>. */
 function PlanMessage({ msg, tone }: { msg: string; tone: "error" | "warn" }) {
@@ -176,7 +187,7 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
               ? folderList(first)
               : sps.map((sp) => (
                   <div key={sp.destination}>
-                    <Badge>{sp.destination.toUpperCase()}</Badge>
+                    <DestChips dests={[sp.destination]} />
                     {folderList(sp)}
                   </div>
                 ))}
@@ -203,33 +214,40 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
 // ------------------------------------------------------------------ plan: extra files and manifest (one block per album)
 
 function ExtrasSummary({ plan }: { plan: ExportPlan }) {
+  const label = useDestLabel();
   const extras = plan.extras ?? [];
   const manifests = plan.manifests ?? [];
-  if (extras.length === 0 && manifests.length === 0) return null;
-  const ids = [...new Set([...extras, ...manifests].map((x) => x.album_id))];
+  const playlists = plan.playlists ?? [];
+  if (extras.length === 0 && manifests.length === 0 && playlists.length === 0) return null;
+  const ids = [...new Set([...extras, ...manifests, ...playlists].map((x) => x.album_id))];
+  const parts = [
+    extras.length > 0 && plural(extras.length, "file extra", "file extra"),
+    manifests.length > 0 && `${plural(manifests.length, "manifest", "manifest")} (flacflow.json)`,
+    playlists.length > 0 && plural(playlists.length, "playlist", "playlist"),
+  ].filter(Boolean);
   return (
     <div className="space-y-1 text-sm" data-testid="plan-extras">
-      <div className="font-medium">
-        File extra e manifest: {plural(extras.length, "file extra", "file extra")}
-        {manifests.length > 0 && `, ${plural(manifests.length, "manifest", "manifest")} (flacflow.json)`}
-      </div>
+      <div className="font-medium">File extra, manifest e playlist: {parts.join(", ")}</div>
       <ul className="space-y-0.5">
         {ids.map((id) => {
           const ex = extras.filter((x) => x.album_id === id);
           const mf = manifests.filter((x) => x.album_id === id);
+          const pl = playlists.filter((x) => x.album_id === id);
           return (
             <li key={id} data-testid="plan-extras-album">
               <details>
                 <summary className="cursor-pointer">
                   <span className="font-medium">{plan.albums[String(id)] ?? "Album"}</span>{" "}
                   <span className="text-zinc-500 dark:text-zinc-400">
-                    {plural(ex.length, "file extra", "file extra")}
-                    {mf.length > 0 ? " + manifest" : ""}
+                    {[ex.length > 0 && plural(ex.length, "file extra", "file extra"), mf.length > 0 && "manifest", pl.length > 0 && plural(pl.length, "playlist", "playlist")]
+                      .filter(Boolean)
+                      .join(" + ")}
                   </span>
                 </summary>
                 <ul className="ml-5 list-disc font-mono text-xs">
-                  {[...ex, ...mf].map((x, i) => (
+                  {[...ex, ...mf, ...pl].map((x, i) => (
                     <li key={`${x.path}-${i}`} className={x.errors.length ? "text-red-700 dark:text-red-400" : ""}>
+                      <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{label(x.destination)}</span>
                       {x.path || "(nessun percorso)"}
                       {x.exists && " (esiste)"}
                       {x.errors.map((e) => (
@@ -246,6 +264,45 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
         })}
       </ul>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ plan: possible repeated purchases (13.10)
+
+function DuplicateWarnings({ plan }: { plan: ExportPlan }) {
+  const dups = plan.duplicates ?? [];
+  if (dups.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-duplicates">
+      {dups.map((d) => (
+        <li key={`${d.album_id}-${d.folder}`} data-testid="plan-duplicate">
+          <details>
+            <summary className="cursor-pointer">
+              <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
+              {d.warning}
+            </summary>
+            <div className="ml-5 mt-1 space-y-0.5 text-xs text-zinc-700 dark:text-zinc-300">
+              <div>
+                Album nel workspace: <strong>{d.album_name}</strong> ({d.tracks}/{d.total} tracce con lo stesso audio).
+              </div>
+              <div>
+                Sorgente precedente: <code className="break-all">{d.folder || "(radice)"}</code>
+                {d.at && ` · esportato il ${fmtDateTime(d.at)}`}
+              </div>
+              <ul className="list-disc font-mono">
+                {d.files.map((f) => (
+                  <li key={f.path} className="break-all">
+                    <span className="mr-1 font-sans">{f.label}</span>
+                    {f.path} <span className="font-sans text-zinc-500 dark:text-zinc-400">({f.status})</span>
+                  </li>
+                ))}
+              </ul>
+              {d.files_total > d.files.length && <div>… e altri {d.files_total - d.files.length} file.</div>}
+            </div>
+          </details>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -274,7 +331,7 @@ function PlanTable({
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
-    const aux = <K extends "cover" | "extra" | "manifest">(
+    const aux = <K extends "cover" | "extra" | "manifest" | "playlist">(
       kind: K,
       list: { album_id: number; destination: Destination; path: string; errors: string[]; exists: boolean; src_rel?: string; shared?: boolean }[],
       label: string,
@@ -296,7 +353,8 @@ function PlanTable({
     const covers = aux("cover", plan.covers, "(copertina)");
     const extras = aux("extra", plan.extras ?? [], "(extra)");
     const manifests = aux("manifest", plan.manifests ?? [], "(manifest)");
-    return [...items, ...covers, ...extras, ...manifests].filter(
+    const playlists = aux("playlist", plan.playlists ?? [], "(playlist)");
+    return [...items, ...covers, ...extras, ...manifests, ...playlists].filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
         (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
@@ -304,7 +362,8 @@ function PlanTable({
     );
   }, [plan, filter, dest, q]);
   const shown = rows.slice(0, limit);
-  const dests = (["flac", "mp3"] as Destination[]).filter((d) => plan.destinations.includes(d));
+  const label = useDestLabel();
+  const dests = DESTINATIONS.filter((d) => plan.destinations.includes(d));
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -314,7 +373,7 @@ function PlanTable({
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: `Tutti (${plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0)})` },
+            { value: "all", label: `Tutti (${plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0)})` },
             { value: "errors", label: `Errori (${plan.error_count})` },
             { value: "existing", label: `Esistenti (${plan.existing_count})` },
           ]}
@@ -326,9 +385,8 @@ function PlanTable({
             value={dest}
             onChange={setDest}
             items={[
-              { value: "all", label: "FLAC + MP3" },
-              { value: "flac", label: "FLAC" },
-              { value: "mp3", label: "MP3" },
+              { value: "all" as const, label: dests.map(label).join(" + ") },
+              ...dests.map((d) => ({ value: d, label: label(d) })),
             ]}
           />
         )}
@@ -351,7 +409,7 @@ function PlanTable({
               <tbody key={d}>
                 <tr className="bg-zinc-50 dark:bg-zinc-900">
                   <td colSpan={4} className="px-2 py-1">
-                    <Badge>{d.toUpperCase()}</Badge> <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span>{" "}
+                    <Badge>{label(d)}</Badge> <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span>{" "}
                     <code className="break-all" data-testid="plan-base">
                       {(plan.bases[d] ?? "").replace(/\/+$/, "")}/
                     </code>
@@ -440,6 +498,7 @@ function PreviousSection({
   md5In: Set<string>;
   setMd5In: (s: Set<string>) => void;
 }) {
+  const label = useDestLabel();
   const dests = plan.destinations.filter((d) => (plan.previous_exports[d] ?? []).length > 0);
   const [limit, setLimit] = useState(100);
   if (dests.length === 0) return null;
@@ -482,9 +541,9 @@ function PreviousSection({
                 checked={del[d]}
                 onChange={(e) => setDel({ ...del, [d]: e.target.checked })}
                 data-testid={`delete-previous-${d}`}
-                aria-label={`Elimina i vecchi ${d.toUpperCase()} in percorsi diversi`}
+                aria-label={`Elimina i vecchi ${label(d)} in percorsi diversi`}
               />
-              Elimina i vecchi {d.toUpperCase()} in percorsi diversi
+              Elimina i vecchi {label(d)} in percorsi diversi
               <Badge>
                 {plural(list.length, "file", "file")}
                 {deletable !== list.length ? `, ${plural(deletable, "eliminabile", "eliminabili")}` : ""}
@@ -516,6 +575,7 @@ function PreviousSection({
                               {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
                               {p.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(extra)</span>}
                               {p.kind === "manifest" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(manifest)</span>}
+                              {p.kind === "playlist" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(playlist)</span>}
                               {p.old_path}
                             </div>
                             <div className="break-all text-zinc-500 dark:text-zinc-400">→ {p.new_path}</div>
@@ -551,6 +611,7 @@ function PreviousSection({
 }
 
 function PreviousReportCard({ rep }: { rep: PreviousReport }) {
+  const dl = useDestLabel();
   const c = rep.counts;
   const label: Record<string, string> = { deleted: "eliminato", kept: "lasciato", failed: "non riuscito", gone: "già rimosso" };
   const tone: Record<string, string> = {
@@ -571,7 +632,7 @@ function PreviousReportCard({ rep }: { rep: PreviousReport }) {
       <ul className="max-h-72 space-y-0.5 overflow-auto text-xs">
         {rep.items.map((i) => (
           <li key={`${i.destination}${i.old_path}${i.id}`} className="font-mono">
-            <span className="mr-1 uppercase">{i.destination}</span>
+            <span className="mr-1 uppercase">{dl(i.destination)}</span>
             <span className="break-all">{i.old_path}</span>{" "}
             <span className={`font-sans ${tone[i.outcome]}`}>
               — {label[i.outcome]}
@@ -692,7 +753,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
   const [rowsOpen, setRowsOpen] = useState(false);
   // previous exports in other paths: delete switches (default off) and per-file opt-outs
-  const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false });
+  const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false, opus: false });
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   // probable (md5) matches the user explicitly ticked: never pre-selected
   const [md5In, setMd5In] = useState<Set<string>>(new Set());
@@ -701,7 +762,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
-    if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled });
+    if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // an undo / redo changes the tags the plan was computed from: drop it
@@ -719,7 +780,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   }, []);
   const allIds = useMemo(() => (albums.data ?? []).map((a) => a.id), [albums.data]);
   const sel = selected ?? new Set(allIds);
-  const activeDests = (["flac", "mp3"] as Destination[]).filter((d) => dests?.[d]);
+  const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   const invalidate = () => setPlan(null);
 
   const preview = useMutation({
@@ -737,7 +798,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       // A new plan must never silently widen the deletion set: keep the choices that still map
       // onto the new list, and switch a destination off when files appeared that were not there.
       const keys = new Set<string>();
-      const fresh: Record<Destination, boolean> = { flac: false, mp3: false };
+      const fresh: Record<Destination, boolean> = { flac: false, mp3: false, opus: false };
       for (const d of p.destinations)
         for (const x of p.previous_exports[d] ?? []) {
           const k = prevKey(x);
@@ -747,7 +808,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       prevKeys.current = keys;
       setExcluded((s) => new Set([...s].filter((k) => keys.has(k))));
       setMd5In((s) => new Set([...s].filter((k) => keys.has(k))));
-      setDelPrev((d) => ({ flac: d.flac && !fresh.flac, mp3: d.mp3 && !fresh.mp3 }));
+      setDelPrev((d) => ({ flac: d.flac && !fresh.flac, mp3: d.mp3 && !fresh.mp3, opus: d.opus && !fresh.opus }));
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -772,6 +833,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         delete_previous: {
           flac: delPrev.flac,
           mp3: delPrev.mp3,
+          opus: delPrev.opus,
           exclude: [...excluded],
           include_md5: [...md5In],
         },
@@ -836,6 +898,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const warnBlocks = plan ? new Set(plan.splits.map((s) => s.album_id)).size + plan.warnings.length : 0;
 
   return (
+    <DestLabelCtx.Provider value={plan?.labels ?? { opus: destLabel("opus", undefined, profile.opus) }}>
     <div className="space-y-4">
       <Section step={1} title="Profilo e album" subtitle="Scegli il profilo di export, le destinazioni e gli album da scrivere." testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
@@ -848,7 +911,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               ))}
             </select>
           </Field>
-          {(["flac", "mp3"] as Destination[]).map((d) => (
+          {DESTINATIONS.map((d) => (
             <label key={d} className="flex items-center gap-2 pb-1.5 text-sm font-medium">
               <input
                 type="checkbox"
@@ -858,7 +921,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                   invalidate();
                 }}
               />
-              {d.toUpperCase()}
+              {destLabel(d, undefined, profile.opus)}
             </label>
           ))}
           <Link to="/settings" className="link pb-1.5 text-sm">
@@ -922,7 +985,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
               {plan.destinations.map((d) => (
                 <li key={d}>
-                  <Badge className="mr-2">{d.toUpperCase()}</Badge>
+                  <Badge className="mr-2">{destLabel(d, plan.labels)}</Badge>
                   <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
                 </li>
               ))}
@@ -966,9 +1029,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                 </summary>
                 <div className="mt-2 space-y-3">
                   <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
-                  {plan.warnings.length > 0 && (
+                  <DuplicateWarnings plan={plan} />
+                  {plan.warnings.filter((w) => !plan.duplicates?.some((d) => d.warning === w)).length > 0 && (
                     <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-                      {plan.warnings.map((w) => (
+                      {plan.warnings.filter((w) => !plan.duplicates?.some((d) => d.warning === w)).map((w) => (
                         <li key={w} className="flex items-center gap-1">
                           <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
                         </li>
@@ -1055,6 +1119,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         onCancel={() => setConfirmOverwrite(false)}
       />
     </div>
+    </DestLabelCtx.Provider>
   );
 }
 
@@ -1139,6 +1204,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   if (t.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span> });
 
   return (
+    <DestLabelCtx.Provider value={r.labels ?? {}}>
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
       {!running && (
         <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="run-actions">
@@ -1171,7 +1237,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             Esecuzione — «{r.profile_name}»: {STATUS_LABEL[r.status] ?? r.status}
           </span>
         }
-        subtitle={r.destinations.map((d) => d.toUpperCase()).join(" + ")}
+        subtitle={r.destinations.map((d) => destLabel(d, r.labels)).join(" + ")}
         actions={
           running && (
             <Button variant="danger-ghost" icon={Square} onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
@@ -1197,7 +1263,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           <ul className="space-y-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="current-files">
             {r.current.slice(0, 6).map((c) => (
               <li key={`${c.destination}${c.path}`} className="truncate">
-                <span className="mr-1 uppercase">{c.destination}</span>
+                <span className="mr-1 uppercase">{destLabel(c.destination, r.labels)}</span>
                 {c.stage === "verify" && <Badge tone="info" className="mr-1">verifica</Badge>}
                 {c.path}
               </li>
@@ -1228,7 +1294,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
               {r.errors!.map((e) => (
                 <li key={e.id} className="rounded bg-red-50 p-2 dark:bg-red-950/30">
                   <div className="font-mono">
-                    <span className="mr-1 uppercase">{e.destination}</span>
+                    <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                     {e.path || e.src_rel}
                     {e.status === "verify_failed" && <Badge tone="error" className="ml-2">verifica fallita</Badge>}
                   </div>
@@ -1251,7 +1317,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             {r.forced!.map((e) => (
               <li key={e.id} className="rounded bg-amber-50 p-2 dark:bg-amber-950/30">
                 <div className="font-mono">
-                  <span className="mr-1 uppercase">{e.destination}</span>
+                  <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                   {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? "verificato" : e.status === "verify_failed" ? "verifica fallita" : e.status})</span>
                 </div>
                 {e.message && <div className="text-amber-800 dark:text-amber-300">{e.message}</div>}
@@ -1298,6 +1364,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         }}
       />
     </div>
+    </DestLabelCtx.Provider>
   );
 }
 

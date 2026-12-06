@@ -407,6 +407,7 @@ class WorkspaceManager:
                             bit_depth=lt.info.bit_depth,
                             channels=lt.info.channels,
                             duration=lt.info.duration,
+                            audio_md5=lt.info.audio_md5,
                             original_tags=lt.info.tags,
                             current_tags=_clone(lt.info.tags),
                             original_pictures=refs,

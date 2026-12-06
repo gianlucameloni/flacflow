@@ -1,0 +1,271 @@
+"""Opus / AAC export (DESIGN 13.11): ``ffmpeg`` encodes straight to the output file, mutagen writes
+the tags and the cover afterwards.
+
+* Opus: ``libopus``, VBR (or CBR) at the requested bitrate, ``-compression_level 10``, always at
+  48 kHz (the only rate the codec really runs at). Tags are Vorbis comments, exactly like FLAC;
+  the cover goes into ``METADATA_BLOCK_PICTURE``. ReplayGain is written as ``R128_TRACK_GAIN`` /
+  ``R128_ALBUM_GAIN`` (RFC 7845, Q7.8 dB relative to -23 LUFS); the Opus header gain stays 0.
+* AAC: the native ffmpeg ``aac`` encoder in an ``.m4a`` (MP4) container, CBR at the requested rate
+  or VBR (``-q:a``). Tags are MP4 atoms (``trkn``/``disk`` tuples, ``aART``, ``©day``...; whatever
+  has no atom becomes ``----:com.apple.iTunes:<NAME>``); the cover is ``covr``. ReplayGain goes to
+  ``----:com.apple.iTunes:replaygain_*`` like Picard and foobar2000 do.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from mutagen.flac import Picture
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
+from mutagen.oggopus import OggOpus
+
+from .. import tags as T
+from .flac_writer import Cancelled, tmp_path_for
+from .images import PreparedImage
+from .mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
+from .profiles import OPUS_SAMPLE_RATE, OpusConfig
+
+ITUNES = "com.apple.iTunes"
+
+
+class EncodeError(RuntimeError):
+    pass
+
+
+@lru_cache(maxsize=1)
+def _encoder_names() -> frozenset[str]:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return frozenset()
+    r = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True)
+    return frozenset(
+        parts[1] for line in r.stdout.splitlines()
+        if len(parts := line.split()) > 1 and parts[0].startswith(("A", "V", "S")) and len(parts[0]) == 6
+    )
+
+
+def encoder_missing(codec: str) -> str | None:
+    """A plan error when the local ffmpeg lacks the encoder of ``codec`` (None when it is there)."""
+    if shutil.which("ffmpeg") is None:
+        return "ffmpeg non trovato nel PATH."
+    want = "libopus" if codec == "opus" else "aac"
+    if want not in _encoder_names():
+        return f"Questo ffmpeg non include l'encoder {want} (destinazione {'Opus' if codec == 'opus' else 'AAC'})."
+    return None
+
+
+def output_rate(cfg: OpusConfig, sample_rate: int) -> int:
+    """Opus: always 48 kHz. AAC: the source rate up to 48 kHz; 88.2/176.4 -> 44.1, 96/192 -> 48."""
+    return OPUS_SAMPLE_RATE if cfg.codec == "opus" else target_sample_rate(sample_rate)
+
+
+def ffmpeg_args(src: Path, out: Path, cfg: OpusConfig, sample_rate: int, channels: int) -> list[str]:
+    rate = output_rate(cfg, sample_rate)
+    af = [f"osr={rate}"] if rate != sample_rate else []
+    if af and has_soxr():
+        af.append("resampler=soxr")
+    args = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src),
+        "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-fflags", "+bitexact", "-flags:a", "+bitexact",
+    ]
+    if af:
+        args += ["-af", "aresample=" + ":".join(af)]
+    if channels > 2:
+        args += ["-ac", "2"]
+    if cfg.codec == "opus":
+        args += ["-c:a", "libopus", "-b:a", f"{cfg.bitrate}k",
+                 "-vbr", "on" if cfg.mode == "vbr" else "off", "-compression_level", "10",
+                 "-ar", str(OPUS_SAMPLE_RATE), "-f", "opus"]
+    else:
+        args += ["-c:a", "aac"]
+        args += ["-q:a", f"{cfg.aac_quality:g}"] if cfg.mode == "vbr" else ["-b:a", f"{cfg.bitrate}k"]
+        args += ["-f", "ipod"]
+    return [*args, str(out)]
+
+
+def encode(
+    src: Path,
+    out: Path,
+    cfg: OpusConfig,
+    sample_rate: int,
+    channels: int,
+    registry: ProcessRegistry | None = None,
+    check_cancel: Callable[[], None] | None = None,
+) -> None:
+    if shutil.which("ffmpeg") is None:
+        raise EncodeError("ffmpeg non trovato nel PATH")
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
+            ffmpeg_args(src, out, cfg, sample_rate, channels),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
+        )
+        if registry:
+            registry.add(proc)
+        try:
+            rc = proc.wait()
+        finally:
+            if registry:
+                registry.remove(proc)
+        if check_cancel:
+            check_cancel()
+        if rc != 0:
+            err.seek(0)
+            msg = err.read().decode(errors="replace").strip()
+            raise EncodeError(f"codifica {cfg.label} fallita (ffmpeg={rc}): {msg[-300:]}")
+
+
+# ------------------------------------------------------------------ Opus tags
+
+
+def picture_block(cover: PreparedImage) -> str:
+    """``METADATA_BLOCK_PICTURE`` value: base64 of a FLAC picture block (front cover)."""
+    pic = Picture()
+    pic.type, pic.mime, pic.desc, pic.data = T.FRONT_COVER, cover.mime, "", cover.data
+    pic.width, pic.height, pic.depth = cover.width, cover.height, cover.depth
+    return base64.b64encode(pic.write()).decode("ascii")
+
+
+def write_opus_tags(path: Path, tags: T.Tags, cover: PreparedImage | None) -> None:
+    f = OggOpus(path)
+    f.tags.clear()
+    for key, values in tags.items():
+        for v in values:
+            f.tags.append((key, v))
+    if cover is not None:
+        f.tags.append(("METADATA_BLOCK_PICTURE", picture_block(cover)))
+    f.save()
+
+
+# ------------------------------------------------------------------ AAC (MP4) tags
+
+_MP4_TEXT = {
+    "TITLE": "\xa9nam", "ARTIST": "\xa9ART", "ALBUM": "\xa9alb", "ALBUMARTIST": "aART",
+    "GENRE": "\xa9gen", "COMPOSER": "\xa9wrt", "COPYRIGHT": "cprt", "COMMENT": "\xa9cmt",
+    "LYRICS": "\xa9lyr", "DATE": "\xa9day",
+}
+_MP4_CONSUMED = {
+    *_MP4_TEXT, "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS",
+}
+_RG_LOWER = {"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN",
+             "REPLAYGAIN_ALBUM_PEAK", "REPLAYGAIN_REFERENCE_LOUDNESS"}
+
+
+def _pair(tags: T.Tags, num_key: str, total_keys: tuple[str, ...]) -> tuple[int, int] | str | None:
+    raw = T.get_first(tags, num_key)
+    if raw is None or not raw.strip():
+        return None
+    m = re.match(r"\s*(\d+)\s*(?:/\s*(\d+))?\s*$", raw)
+    if not m:
+        return raw.strip()
+    total = int(m.group(2) or 0)
+    for k in total_keys:
+        v = T.leading_int(T.get_first(tags, k))
+        if v is not None:
+            total = v
+            break
+    return int(m.group(1)), total
+
+
+def build_mp4_atoms(tags: T.Tags) -> dict[str, list[Any]]:
+    """The MP4 atoms to write for the overlay tags: ``{atom: [values]}`` (see module docstring)."""
+    out: dict[str, list[Any]] = {}
+    for key, atom in _MP4_TEXT.items():
+        vals = [v for v in T.get_values(tags, key) if v]
+        if vals:
+            out[atom] = list(vals)
+    extra: dict[str, list[str]] = {}
+    for atom, num, totals in (("trkn", "TRACKNUMBER", ("TRACKTOTAL", "TOTALTRACKS")),
+                              ("disk", "DISCNUMBER", ("DISCTOTAL", "TOTALDISCS"))):
+        p = _pair(tags, num, totals)
+        if isinstance(p, tuple):
+            out[atom] = [p]
+        elif isinstance(p, str):  # not a number: keep the text
+            extra[num] = [p]
+    for key, vals in tags.items():
+        if key.upper() in _MP4_CONSUMED:
+            continue
+        vals = [v for v in vals if v != ""]
+        if vals:
+            extra[key] = vals
+    for key, vals in extra.items():
+        name = key.lower() if key.upper() in _RG_LOWER else key
+        out[f"----:{ITUNES}:{name}"] = [MP4FreeForm(v.encode("utf-8")) for v in vals]
+    return out
+
+
+def normalize_atoms(atoms: Any) -> dict[str, list[Any]]:
+    """Comparable form of atoms (a dict of ``build_mp4_atoms`` or a mutagen ``MP4Tags``): freeform
+    values as text, ``covr`` left out; freeform names compared case-insensitively."""
+    out: dict[str, list[Any]] = {}
+    for k, vals in atoms.items():
+        if k == "covr":
+            continue
+        key = k if not k.startswith("----:") else k.casefold()
+        out[key] = [bytes(v).decode("utf-8", "replace") if isinstance(v, MP4FreeForm | bytes) else v
+                    for v in vals]
+    return out
+
+
+def write_mp4_tags(path: Path, tags: T.Tags, cover: PreparedImage | None) -> None:
+    f = MP4(path)
+    if f.tags is None:
+        f.add_tags()
+    assert f.tags is not None
+    f.tags.clear()
+    for atom, vals in build_mp4_atoms(tags).items():
+        f.tags[atom] = vals
+    if cover is not None:
+        fmt = MP4Cover.FORMAT_PNG if cover.mime.lower() == "image/png" else MP4Cover.FORMAT_JPEG
+        f.tags["covr"] = [MP4Cover(cover.data, imageformat=fmt)]
+    f.save()
+
+
+# ------------------------------------------------------------------ write
+
+
+def write_lossy(
+    src: Path,
+    dest: Path,
+    tags: T.Tags,
+    cover: PreparedImage | None,
+    cfg: OpusConfig,
+    sample_rate: int,
+    channels: int,
+    *,
+    registry: ProcessRegistry | None = None,
+    register_tmp: Callable[[Path], None] | None = None,
+    unregister_tmp: Callable[[Path], None] | None = None,
+    check_cancel: Callable[[], None] | None = None,
+) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tmp_path_for(dest)
+    if register_tmp:
+        register_tmp(tmp)
+    try:
+        encode(src, tmp, cfg, sample_rate, channels, registry, check_cancel)
+        if cfg.codec == "opus":
+            write_opus_tags(tmp, tags, cover)
+        else:
+            write_mp4_tags(tmp, tags, cover)
+        if check_cancel:
+            check_cancel()
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    finally:
+        if unregister_tmp:
+            unregister_tmp(tmp)
+
+
+__all__ = ["Cancelled", "EncodeError", "write_lossy"]

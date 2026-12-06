@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { EXTRA_EXTENSIONS, type ExtraExtension } from "../api/types";
-import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config } from "../api/types";
+import { AAC_DEFAULT_BITRATE, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE } from "../api/types";
+import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplatePreviewList } from "./TemplatePreviewList";
@@ -40,7 +40,7 @@ function DestinationEditor<T extends DestinationConfig>({
   extra,
 }: {
   title: string;
-  ext: "flac" | "mp3";
+  ext: "flac" | "mp3" | "opus" | "m4a";
   value: T;
   onChange: (v: T) => void;
   presets: number[];
@@ -155,8 +155,58 @@ function DestinationEditor<T extends DestinationConfig>({
         <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
         Verifica ogni file dopo la scrittura
       </label>
+      <label className="flex items-center gap-2 text-sm" title="Un file .m3u8 per album con le tracce in ordine disco/traccia, scritto dopo la verifica dei file dell'album">
+        <input type="checkbox" data-testid={`playlist-toggle-${ext}`} checked={value.playlist ?? false} onChange={(e) => set({ playlist: e.target.checked })} />
+        Scrivi una playlist <code>.m3u8</code> per album
+      </label>
       {extra}
     </fieldset>
+  );
+}
+
+/** Opus / AAC for the phone: codec and bitrate live here (no shared encoder profile). */
+function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
+  const aac = value.codec === "aac";
+  const setCodec = (codec: "opus" | "aac") =>
+    onChange({
+      ...value,
+      codec,
+      // the default of each codec follows the switch while the value is still the other one's default
+      mode: codec === "opus" ? "vbr" : "cbr",
+      bitrate: value.bitrate === (codec === "opus" ? AAC_DEFAULT_BITRATE : OPUS_DEFAULT_BITRATE) ? (codec === "opus" ? OPUS_DEFAULT_BITRATE : AAC_DEFAULT_BITRATE) : value.bitrate,
+    });
+  return (
+    <div className="space-y-2" data-testid="opus-extras">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Codec">
+          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac")}>
+            <option value="opus">Opus (.opus)</option>
+            <option value="aac">AAC (.m4a)</option>
+          </select>
+        </Field>
+        <Field label="Modalità">
+          <select className="input" data-testid="opus-mode" value={value.mode} onChange={(e) => onChange({ ...value, mode: e.target.value as "vbr" | "cbr" })}>
+            <option value="vbr">VBR</option>
+            <option value="cbr">CBR</option>
+          </select>
+        </Field>
+        {aac && value.mode === "vbr" ? (
+          <Field label="Qualità VBR (0,1-2)">
+            <input type="number" step={0.1} min={0.1} max={2} className="input" value={value.aac_quality} onChange={(e) => onChange({ ...value, aac_quality: Math.max(0.1, Math.min(2, Number(e.target.value) || 1)) })} />
+          </Field>
+        ) : (
+          <Field label="Bitrate (kbps)">
+            <input type="number" min={aac ? 32 : 6} max={aac ? 512 : 510} className="input" data-testid="opus-bitrate" value={value.bitrate} onChange={(e) => onChange({ ...value, bitrate: Number(e.target.value) || (aac ? AAC_DEFAULT_BITRATE : OPUS_DEFAULT_BITRATE) })} />
+          </Field>
+        )}
+      </div>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        {aac
+          ? "Encoder AAC nativo di ffmpeg (CBR 256 kbps di default), file .m4a con atomi MP4 e copertina «covr». ReplayGain in ----:com.apple.iTunes:replaygain_*."
+          : "libopus (VBR 160 kbps di default, compression_level 10), sempre a 48 kHz. Tag come i Vorbis comment del FLAC, copertina in METADATA_BLOCK_PICTURE. Con il ReplayGain vengono scritti R128_TRACK_GAIN e R128_ALBUM_GAIN (RFC 7845, rispetto a −23 LUFS) e non i tag REPLAYGAIN_*."}{" "}
+        I file extra non vengono copiati su questa destinazione.
+      </p>
+    </div>
   );
 }
 
@@ -196,10 +246,11 @@ function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: Flac
 
 function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile; encoders: EncoderProfile[]; settings: Settings }) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<ExportProfileInput>({ name: profile.name, flac: profile.flac, mp3: profile.mp3 });
+  const input = (): ExportProfileInput => ({ name: profile.name, flac: profile.flac, mp3: profile.mp3, opus: profile.opus });
+  const [draft, setDraft] = useState<ExportProfileInput>(input);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => setDraft({ name: profile.name, flac: profile.flac, mp3: profile.mp3 }), [profile]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify({ name: profile.name, flac: profile.flac, mp3: profile.mp3 });
+  useEffect(() => setDraft(input()), [profile]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = JSON.stringify(draft) !== JSON.stringify(input());
   const inv = () => void qc.invalidateQueries({ queryKey: ["export-profiles"] });
   const save = useMutation({
     mutationFn: () => api.updateExportProfile(profile.id, draft),
@@ -216,7 +267,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
     saving: save.isPending,
     valid: !!draft.name.trim(),
     save: () => save.mutateAsync(),
-    discard: () => setDraft({ name: profile.name, flac: profile.flac, mp3: profile.mp3 }),
+    discard: () => setDraft(input()),
   });
   const dup = useMutation({ mutationFn: () => api.duplicateExportProfile(profile.id), onSuccess: inv });
   const del = useMutation({
@@ -291,6 +342,15 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
           </Field>
         }
       />
+      <DestinationEditor<OpusConfig>
+        title={draft.opus.codec === "aac" ? "AAC (telefono)" : "Opus (telefono)"}
+        ext={draft.opus.codec === "aac" ? "m4a" : "opus"}
+        value={draft.opus}
+        onChange={(opus) => setDraft({ ...draft, opus })}
+        presets={settings.cover_presets}
+        roots={rootPaths}
+        extra={<OpusExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
+      />
       <ConfirmDialog
         open={confirmDelete}
         title={`Eliminare «${profile.name}»?`}
@@ -362,8 +422,9 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, extra_files: true, extra_exts: ["pdf"], manifest: false } as FlacConfig),
-        mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: ["pdf"], manifest: false } as FlacConfig),
+        mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
+        opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1 } as OpusConfig),
       });
     },
     onSuccess: (p) => {

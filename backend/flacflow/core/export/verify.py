@@ -256,3 +256,84 @@ def _verify_id3(
     if (cover is None) != (not any(k.startswith("APIC") for k in got)):
         return False, "Copertina ID3 presente/assente in modo inatteso"
     return True, None
+
+
+# ------------------------------------------------------------------ Opus / AAC (DESIGN 13.11)
+
+LOSSY_TOLERANCE_S = 0.15  # encoder delay/padding, pre-skip and frame rounding
+_DECODE_RATE = 48000
+
+
+def verify_lossy(
+    src_duration: float,
+    dest: Path,
+    tags: T.Tags,
+    cover: PreparedImage | None,
+    codec: str,
+    *,
+    registry: ProcessRegistry | None = None,
+    cancel: threading.Event | None = None,
+) -> tuple[bool, str | None]:
+    """Opus / AAC: a full decode without complaints, the decoded duration within tolerance of the
+    source, the tags and the cover read back equal to what was meant to be written."""
+    from mutagen.mp4 import MP4
+    from mutagen.oggopus import OggOpus
+
+    from .lossy_encoder import build_mp4_atoms, normalize_atoms, picture_block
+
+    try:
+        audio = OggOpus(dest) if codec == "opus" else MP4(dest)
+        ch = max(1, int(audio.info.channels))
+        rc, err, _, nbytes = _run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(dest),
+             "-vn", "-ar", str(_DECODE_RATE), "-ac", str(ch), "-f", "s16le", "-acodec", "pcm_s16le", "-"],
+            registry, cancel,
+        )
+        label = "Opus" if codec == "opus" else "AAC"
+        if rc != 0 or err:
+            return False, f"Decodifica {label} con errori: {err[-250:] or rc}"
+        decoded = nbytes / (2 * ch * _DECODE_RATE)
+        if abs(decoded - src_duration) > LOSSY_TOLERANCE_S:
+            return False, (
+                f"Durata {decoded:.2f}s diversa dalla sorgente ({src_duration:.2f}s, "
+                f"tolleranza {LOSSY_TOLERANCE_S:.2f}s)"
+            )
+        if codec == "opus":
+            pairs = [(str(k), str(v)) for k, v in (audio.tags or [])]
+            want_pic = [picture_block(cover)] if cover is not None else []
+            got_pic = [v for k, v in pairs if k.upper() == "METADATA_BLOCK_PICTURE"]
+            got = _tag_pairs(T.merge_duplicate_keys(
+                [(k, v) for k, v in pairs if k.upper() != "METADATA_BLOCK_PICTURE"]
+            ))
+            want = _tag_pairs(tags)
+            if got != want:
+                return False, _tag_diff(want, got)
+            if got_pic != want_pic:
+                return False, "Copertina riletta diversa dall'attesa" if got_pic else "Copertina assente"
+            return True, None
+        atoms = normalize_atoms(audio.tags or {})
+        expected = normalize_atoms(build_mp4_atoms(tags))
+        if atoms != expected:
+            missing = sorted(k for k in expected if k not in atoms)
+            extra = sorted(k for k in atoms if k not in expected)
+            diff = sorted(k for k in expected if k in atoms and atoms[k] != expected[k])
+            bits = []
+            if missing:
+                bits.append("mancanti: " + ", ".join(missing[:6]))
+            if extra:
+                bits.append("inattesi: " + ", ".join(extra[:6]))
+            if diff:
+                bits.append("valori diversi: " + ", ".join(diff[:6]))
+            return False, "Tag MP4 diversi dall'atteso (" + "; ".join(bits) + ")"
+        covr = (audio.tags or {}).get("covr") or []
+        if cover is None and covr:
+            return False, "Copertina presente ma non attesa"
+        if cover is not None and (len(covr) != 1 or bytes(covr[0]) != cover.data):
+            return False, "Copertina riletta diversa dall'attesa" if covr else "Copertina assente"
+        return True, None
+    except VerifyCancelled:
+        raise
+    except VerifyError as exc:
+        return False, str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"

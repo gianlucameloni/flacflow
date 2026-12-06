@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, select
 
-from ..core import general, history, overlay, sources, zipimport
+from ..core import duplicates, general, history, overlay, sources, zipimport
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.export import destinations as dst
@@ -301,7 +301,9 @@ def _get_album(session: Session, ws: Workspace, album_id: int) -> Album:
 
 @router.get("/albums")
 def list_albums(
-    ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session)
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
 ) -> list[dict[str, Any]]:
     by_album = _tracks_by_album(session, ws)
     albums = session.exec(
@@ -315,12 +317,16 @@ def list_albums(
     since = history.modified_since_export(
         session, ws.id, ws.undo_cursor, by_album, exported  # type: ignore[arg-type]
     )
+    dups = duplicates.duplicate_albums(
+        session, settings, {a.id: by_album[a.id] for a in albums}  # type: ignore[misc]
+    )
     return [
         {
             **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
             **extras[a.id],  # type: ignore[index]
             "exported": exported.get(a.id),  # type: ignore[arg-type]
             "modified_since_export": since.get(a.id, 0),  # type: ignore[arg-type]
+            "duplicate": dups.get(a.id),  # type: ignore[arg-type]
         }
         for a in albums
     ]

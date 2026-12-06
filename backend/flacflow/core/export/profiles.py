@@ -24,6 +24,13 @@ SETTING_REPLACEMENTS = "sanitize_replacements"
 EXTRA_EXTENSIONS = ("pdf", "cue", "log", "txt", "jpg", "png")
 DEFAULT_EXTRA_EXTENSIONS = ["pdf"]
 MANIFEST_NAME = "flacflow.json"
+PLAYLIST_EXT = "m3u8"
+
+# destination ids (DESIGN 13.11): the third one, ``opus``, covers Opus or AAC by its ``codec``
+DESTINATIONS = ("flac", "mp3", "opus")
+OPUS_DEFAULT_BITRATE = 160
+AAC_DEFAULT_BITRATE = 256
+OPUS_SAMPLE_RATE = 48000  # Opus always runs at 48 kHz
 
 
 class EncoderProfileIn(BaseModel):
@@ -72,6 +79,7 @@ class DestinationConfig(BaseModel):
     cover_jpg: bool = False
     replaygain: Literal["off", "track", "album"] = "off"  # DESIGN 12.3 ("album" = track + album)
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
+    playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
 
     @field_validator("base_path")
     @classmethod
@@ -137,10 +145,68 @@ class Mp3Config(DestinationConfig):
     encoder_profile_id: int | None = None
 
 
+class OpusConfig(DestinationConfig):
+    """Third destination for phones (DESIGN 13.11): Opus (libopus) or AAC (native ffmpeg ``aac``).
+
+    The encoder settings live here, in the destination, and not in a shared encoder profile: this
+    destination has one codec at a time and a handful of options, so profiles are not worth it.
+    ``None`` for ``mode`` / ``bitrate`` means the codec default (Opus VBR 160 kbps, AAC CBR 256 kbps);
+    after validation both are always concrete.
+    """
+
+    enabled: bool = False
+    codec: Literal["opus", "aac"] = "opus"
+    mode: Literal["vbr", "cbr"] | None = None
+    bitrate: int | None = None  # kbps (Opus: target of the VBR; AAC: CBR rate)
+    aac_quality: float = Field(1.0, ge=0.1, le=2.0)  # native aac -q:a, used by AAC VBR only
+
+    @model_validator(mode="after")
+    def _defaults(self) -> OpusConfig:
+        if self.mode is None:
+            self.mode = "vbr" if self.codec == "opus" else "cbr"
+        if self.bitrate is None:
+            self.bitrate = OPUS_DEFAULT_BITRATE if self.codec == "opus" else AAC_DEFAULT_BITRATE
+        lo, hi = (6, 510) if self.codec == "opus" else (32, 512)
+        if not lo <= self.bitrate <= hi:
+            raise ValueError(f"bitrate {self.codec.upper()} fuori intervallo ({lo}-{hi} kbps)")
+        return self
+
+    @property
+    def ext(self) -> str:
+        return "opus" if self.codec == "opus" else "m4a"
+
+    @property
+    def label(self) -> str:
+        return "Opus" if self.codec == "opus" else "AAC"
+
+
+def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> str:
+    """Human label of a destination: FLAC / MP3, and for the third one Opus or AAC (from the
+    profile's codec, or - history, reports - from the extension of the file)."""
+    if destination == "flac":
+        return "FLAC"
+    if destination == "mp3":
+        return "MP3"
+    if isinstance(cfg, OpusConfig):
+        return cfg.label
+    if path:
+        low = path.lower()
+        if low.endswith((".m4a", ".mp4", ".aac")):
+            return "AAC"
+        if low.endswith((".opus", ".ogg")):
+            return "Opus"
+    return "Opus/AAC"
+
+
+def load_configs(p: ExportProfile) -> dict[str, DestinationConfig]:
+    return {"flac": FlacConfig(**p.flac), "mp3": Mp3Config(**p.mp3), "opus": OpusConfig(**(p.opus or {}))}
+
+
 class ExportProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     flac: FlacConfig = Field(default_factory=FlacConfig)
     mp3: Mp3Config = Field(default_factory=Mp3Config)
+    opus: OpusConfig = Field(default_factory=OpusConfig)
 
     @field_validator("name")
     @classmethod
@@ -169,10 +235,12 @@ def encoder_view(p: EncoderProfile) -> dict[str, Any]:
 def export_profile_view(p: ExportProfile, settings: Settings | None = None) -> dict[str, Any]:
     flac = FlacConfig(**p.flac).model_dump()
     mp3 = Mp3Config(**p.mp3).model_dump()
+    opus = OpusConfig(**(p.opus or {})).model_dump()
     if settings is not None:  # an empty base path means the destination default
         flac["base_path"] = flac["base_path"] or str(settings.default_base("flac"))
         mp3["base_path"] = mp3["base_path"] or str(settings.default_base("mp3"))
-    return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3}
+        opus["base_path"] = opus["base_path"] or str(settings.default_base("opus"))
+    return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3, "opus": opus}
 
 
 def lame_args(p: EncoderProfile | EncoderProfileIn) -> list[str]:
@@ -213,14 +281,17 @@ def seed_export(engine: Engine, settings: Settings | None = None) -> None:
                         base_path=str(settings.default_base("mp3")) if settings else "",
                         encoder_profile_id=default_enc.id if default_enc else None,
                     ).model_dump(),
+                    opus=OpusConfig(
+                        base_path=str(settings.default_base("opus")) if settings else ""
+                    ).model_dump(),
                 )
             )
             s.commit()
         if settings is not None:  # profiles written before base paths existed (or without one)
             for row in s.exec(select(ExportProfile)).all():
                 changed = False
-                for d in ("flac", "mp3"):
-                    cfg = dict(getattr(row, d))
+                for d in DESTINATIONS:
+                    cfg = dict(getattr(row, d) or {})
                     if not cfg.get("base_path"):
                         cfg["base_path"] = str(settings.default_base(d))
                         setattr(row, d, cfg)

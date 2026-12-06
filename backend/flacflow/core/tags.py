@@ -142,6 +142,7 @@ class FlacInfo:
     bit_depth: int
     channels: int
     duration: float
+    audio_md5: str = ""  # STREAMINFO MD5 (hex), "" when absent (all zero)
 
 
 def read_flac(path: Path) -> FlacInfo:
@@ -180,6 +181,7 @@ def read_flac(path: Path) -> FlacInfo:
         bit_depth=int(audio.info.bits_per_sample),
         channels=int(audio.info.channels),
         duration=float(audio.info.length),
+        audio_md5=f"{int(audio.info.md5_signature or 0):032x}" if audio.info.md5_signature else "",
     )
 
 

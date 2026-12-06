@@ -204,7 +204,7 @@ def validate_base(
     An empty value means the destination default. The returned path is resolved (symlinks
     followed), inside an allowed root and clear of the source / config / workspace folders.
     """
-    label = destination.upper()
+    label = {"opus": "Opus/AAC"}.get(destination, destination.upper())
     raw = (raw or "").strip()
     base = settings.default_base(destination) if not raw else Path(raw)
     if raw and not _is_posix_abs(raw):
@@ -258,7 +258,7 @@ def export_base_paths(session: Session) -> list[str]:
 
     out: list[str] = []
     for p in session.exec(select(ExportProfile)).all():
-        for cfg in (p.flac, p.mp3):
+        for cfg in (p.flac, p.mp3, p.opus):
             bp = (cfg or {}).get("base_path")
             if isinstance(bp, str) and bp and bp not in out:
                 out.append(bp)

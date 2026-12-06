@@ -149,6 +149,8 @@ export interface AlbumSummary {
   exported: { at: string; tracks: number } | null;
   /** tracks with an overlay change newer than the album's latest export (0 when never exported) */
   modified_since_export: number;
+  /** tracks whose audio MD5 was already exported from another source path (possible repeated purchase) */
+  duplicate: { tracks: number; from: { folder: string; album: string; at: string | null }[] } | null;
 }
 
 export interface CheckWarning {
@@ -424,6 +426,8 @@ export interface DestinationConfig {
   cover_jpg: boolean;
   replaygain: "off" | "track" | "album";
   verify: boolean;
+  /** write <album>.m3u8 in each album folder */
+  playlist: boolean;
 }
 export const EXTRA_EXTENSIONS = ["pdf", "cue", "log", "txt", "jpg", "png"] as const;
 export type ExtraExtension = (typeof EXTRA_EXTENSIONS)[number];
@@ -437,14 +441,26 @@ export interface FlacConfig extends DestinationConfig {
 export interface Mp3Config extends DestinationConfig {
   encoder_profile_id: number | null;
 }
+/** Third destination for phones: Opus or AAC (the encoder settings live here). */
+export interface OpusConfig extends DestinationConfig {
+  codec: "opus" | "aac";
+  /** Opus: VBR or CBR; AAC: CBR (default) or VBR */
+  mode: "vbr" | "cbr";
+  bitrate: number;
+  /** native ffmpeg aac -q:a, AAC VBR only */
+  aac_quality: number;
+}
+export const OPUS_DEFAULT_BITRATE = 160;
+export const AAC_DEFAULT_BITRATE = 256;
 export interface ExportProfile {
   id: number;
   name: string;
   position: number;
   flac: FlacConfig;
   mp3: Mp3Config;
+  opus: OpusConfig;
 }
-export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config };
+export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config; opus: OpusConfig };
 
 export interface ExportSettings {
   replacements: Record<string, string>;
@@ -456,7 +472,14 @@ export interface ExportSettings {
   lame_bitrates: number[];
 }
 
-export type Destination = "flac" | "mp3";
+export type Destination = "flac" | "mp3" | "opus";
+export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus"];
+/** Label of a destination: the third one is Opus or AAC by the profile's codec (or the plan's labels). */
+export function destLabel(d: Destination, labels?: Partial<Record<Destination, string>>, cfg?: { codec?: string }): string {
+  if (labels?.[d]) return labels[d]!;
+  if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC";
+  return d.toUpperCase();
+}
 
 export interface ExportRoot {
   path: string;
@@ -515,6 +538,26 @@ export interface PlanManifest {
   errors: string[];
   exists: boolean;
 }
+export interface PlanPlaylist {
+  album_id: number;
+  destination: Destination;
+  path: string;
+  errors: string[];
+  exists: boolean;
+}
+export interface PlanDuplicate {
+  album_id: number;
+  album_name: string;
+  folder: string;
+  album_title: string;
+  album_artist: string;
+  at: string | null;
+  tracks: number;
+  total: number;
+  files_total: number;
+  files: { destination: Destination; label: string; path: string; status: "presente" | "rimosso" | "mancante" }[];
+  warning: string;
+}
 export interface PlanSplit {
   album_id: number;
   album_name: string;
@@ -543,6 +586,11 @@ export interface ExportPlan {
   covers: PlanCover[];
   extras: PlanExtra[];
   manifests: PlanManifest[];
+  playlists: PlanPlaylist[];
+  /** FLAC / MP3 / Opus / AAC per destination */
+  labels: Partial<Record<Destination, string>>;
+  /** possible repeated purchases (audio already exported from another source path) */
+  duplicates: PlanDuplicate[];
   ok: boolean;
   previous_exports: Record<Destination, PreviousExport[]>;
 }
@@ -552,7 +600,7 @@ export interface PreviousExport {
   id: number;
   destination: Destination;
   base_path: string;
-  kind: "track" | "cover" | "extra" | "manifest";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
   album_id: number;
   album_name: string;
   track_id: number | null;
@@ -579,6 +627,7 @@ export interface PreviousReport {
 export interface DeletePrevious {
   flac: boolean;
   mp3: boolean;
+  opus: boolean;
   /** "dest:old path" entries to keep */
   exclude: string[];
   /** "dest:old path" of the probable (md5) matches the user explicitly opted in to delete */
@@ -611,7 +660,7 @@ export interface RunItem {
   album_id: number | null;
   album_name: string;
   track_id: number | null;
-  kind: "track" | "cover" | "extra" | "manifest";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
   destination: Destination;
   src_rel: string;
   path: string;
@@ -673,6 +722,8 @@ export interface ExportRun {
   error: string | null;
   profile_name: string;
   destinations: Destination[];
+  /** FLAC / MP3 / Opus / AAC per destination */
+  labels?: Partial<Record<Destination, string>>;
   policy: string;
   created_at: string;
   finished_at: string | null;
@@ -788,6 +839,28 @@ export interface HistoryCounts {
   files: number;
   removed: number;
   present: number;
+  /** Opus or AAC (third destination only) */
+  label?: string;
+}
+export type AuditState = "intact" | "modified" | "missing" | "outside";
+export const AUDIT_LABEL: Record<AuditState, string> = { intact: "integro", modified: "modificato", missing: "mancante", outside: "fuori radice" };
+export interface AuditSummary {
+  at: string;
+  mode: "quick" | "full";
+  scope: { run_id: number | null; album_folder_rel: string | null };
+  total: number;
+  checked: number;
+  counts: Partial<Record<AuditState, number>>;
+  cancelled: boolean;
+  error: string | null;
+}
+export interface AuditStatus {
+  running: boolean;
+  done: number;
+  total: number;
+  counts: Partial<Record<AuditState, number>>;
+  mode: "quick" | "full";
+  last: AuditSummary | null;
 }
 export interface HistoryRunInfo {
   id: number;
@@ -797,6 +870,8 @@ export interface HistoryRunInfo {
   destinations: Destination[];
   counts: Partial<Record<Destination, HistoryCounts>>;
   archived?: number;
+  /** last audit result of the run's live files, per state */
+  audit?: Partial<Record<AuditState, number>>;
 }
 export interface ArchiveMoveInfo {
   id: number;
@@ -810,8 +885,10 @@ export interface ArchiveMoveInfo {
 }
 export interface HistoryFileInfo {
   id: number;
-  kind: "track" | "cover" | "extra" | "manifest";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
   destination: Destination;
+  /** FLAC / MP3 / Opus / AAC */
+  label: string;
   dest_path: string;
   size: number;
   sha256: string;
@@ -821,6 +898,9 @@ export interface HistoryFileInfo {
   status: "verified" | "written";
   removed_at: string | null;
   removed_reason: string | null;
+  audit_state: AuditState | null;
+  audit_at: string | null;
+  audit_detail: string | null;
 }
 
 // ---------------------------------------------------------------- compare (Confronto, DESIGN 12.4-B)

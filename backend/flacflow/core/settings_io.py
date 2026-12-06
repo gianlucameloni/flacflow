@@ -87,7 +87,8 @@ def export_document(
         enc_id = mp3.pop("encoder_profile_id", None)
         mp3["encoder_profile"] = enc_names.get(enc_id)
         out_exports.append(
-            {"name": p.name, "flac": prof.FlacConfig(**p.flac).model_dump(), "mp3": mp3}
+            {"name": p.name, "flac": prof.FlacConfig(**p.flac).model_dump(), "mp3": mp3,
+             "opus": prof.OpusConfig(**(p.opus or {})).model_dump()}
         )
     enc_docs = []
     for e in encoders:
@@ -348,12 +349,13 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     e.append(f"export_profiles[{i}].mp3.encoder_profile: deve essere un nome")
                     enc_name = None
                 try:
-                    m = prof.ExportProfileIn(name=xp.get("name", ""), flac=xp.get("flac") or {}, mp3=mp3)
+                    m = prof.ExportProfileIn(name=xp.get("name", ""), flac=xp.get("flac") or {}, mp3=mp3,
+                                         opus=xp.get("opus") or {})
                 except ValidationError as exc:
                     e.append(f"export_profiles[{i}] «{xp.get('name')}»: {format_validation_error(exc)}")
                     continue
                 d = m.model_dump()
-                for dest in ("flac", "mp3"):
+                for dest in prof.DESTINATIONS:
                     # base paths are machine specific: an unusable one falls back to the default
                     # of this installation, with a warning (the document stays portable)
                     base, err = dst.validate_base(settings, guard, d[dest]["base_path"], dest)
@@ -361,7 +363,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                         default, _ = dst.validate_base(settings, guard, "", dest)
                         d[dest]["base_path"] = str(default or settings.default_base(dest))
                         p.warnings.append(
-                            f"export_profiles «{xp.get('name')}»: cartella base {dest.upper()} "
+                            f"export_profiles «{xp.get('name')}»: cartella base {'Opus/AAC' if dest == 'opus' else dest.upper()} "
                             f"non utilizzabile qui ({err}); uso «{d[dest]['base_path']}»."
                         )
                     else:
@@ -386,7 +388,7 @@ def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings
                 extra=dst.export_extras(
                     settings,
                     [*dst.export_base_paths(session),
-                     *(x[d]["base_path"] for x in p.exports for d in ("flac", "mp3"))],
+                     *(x[d]["base_path"] for x in p.exports for d in prof.DESTINATIONS)],
                 ),
                 with_archive=False,
             )
@@ -586,6 +588,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
         for i, d in enumerate(p.exports):
             row = existing_x.get(d["name"]) or ExportProfile(name=d["name"], position=i)
             row.flac = d["flac"]
+            row.opus = d["opus"]
             row.mp3 = {**d["mp3"], "encoder_profile_id": enc_ids.get(d["encoder_profile"] or "")}
             session.add(row)
     # untouched export profiles must not point to encoders that no longer exist

@@ -29,6 +29,7 @@ from .core.events import EventBus
 from .core.export import destinations as dst
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
+from .core.export_audit import AuditManager
 from .core.integrity import IntegrityManager
 from .core.notifications import Notifier
 from .core.procgate import ProcessGate
@@ -141,6 +142,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager.on_close = before_close
         notifier = Notifier(engine, settings.version)
         integrity.on_event = notifier.notify
+        audit = AuditManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        audit.on_event = notifier.notify
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         exporter.on_event = notifier.notify
         exporter.recover()
@@ -157,6 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.exporter = exporter
         app.state.integrity = integrity
         app.state.analysis = analysis
+        app.state.audit = audit
         app.state.gate = gate
         app.state.notifier = notifier
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
@@ -166,6 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purchases.stop()
         integrity.cancel()
         analysis.cancel()
+        audit.cancel(wait=True)
         compare.shutdown()
         exporter.shutdown()
         manager._cancel.set()

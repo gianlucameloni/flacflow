@@ -1,4 +1,4 @@
-import { Check, PencilLine } from "lucide-react";
+import { Check, Copy, PencilLine } from "lucide-react";
 import type { AlbumSummary } from "../api/types";
 import { fmtDateTime, fmtDay, plural } from "../lib";
 import { Badge } from "./ui/Badge";
@@ -28,6 +28,18 @@ export function ExportedBadges({ album: a }: { album: AlbumSummary }) {
         <Badge tone="warn" title="Modifiche ai tag fatte dopo l'ultimo export: il file esportato è diverso dall'overlay attuale">
           <PencilLine size={12} aria-hidden />
           {since} {since === 1 ? "modificata" : "modificate"} dopo l'export
+        </Badge>
+      )}
+      {a.duplicate && (
+        <Badge
+          tone="warn"
+          title={`${plural(a.duplicate.tracks, "traccia", "tracce")} con lo stesso audio già esportate da un'altra sorgente: ${a.duplicate.from
+            .map((f) => `«${f.album || f.folder}»${f.at ? ` il ${fmtDay(f.at)}` : ""} (${f.folder})`)
+            .join("; ")}. È solo un'informazione: puoi esportare comunque.`}
+          data-testid="album-duplicate"
+        >
+          <Copy size={12} aria-hidden />
+          possibile acquisto doppio
         </Badge>
       )}
       {!a.exported && a.modified_tracks > 0 && (
