@@ -60,3 +60,23 @@ Container
 - Import/export impostazioni JSON, impostazioni generali (regex dischi, cartella Processati, tabella sanificazione).
 - Verifica dei file sorgente cambiati prima dell'export.
 - Test end-to-end sul container con podman e cartelle di esempio; README con deploy Unraid/Portainer e Caddy.
+
+## Fase 6 — Integrità e verifica post-export (DESIGN §12.1, §12.4-A)
+
+- `flac` CLI nell'immagine. Job di integrità dopo il caricamento (parallelo, annullabile, rilanciabile), stato per traccia in DB, badge e colonna nella griglia, filtro "solo problemi".
+- Planner: le tracce corrotte sono un errore bloccante, con possibilità di forzare per singola traccia (registrata nel report).
+- Verifica post-export per FLAC e MP3, opzione nel profilo (default on), stato `verified` / `verify_failed` negli item. La pulizia considera esportati solo gli item verificati, o scritti se la verifica è disattivata.
+
+## Fase 7 — Analisi spettrale e autenticità hi-res (DESIGN §12.2)
+
+- Spettrogramma PNG su richiesta (cache). Analisi del taglio in frequenza e dei bit effettivi con numpy, verdetto con confidenza, job su traccia, album o workspace, badge.
+- Test con segnali sintetici: hi-res reale, upsampling da 44.1, filtro passa-basso a 16 kHz, 16 bit imbottito a 24.
+
+## Fase 8 — ReplayGain (DESIGN §12.3)
+
+- Calcolo EBU R128 con ffmpeg (traccia e album in concat), cache, opzione per destinazione nel profilo, scrittura dei tag in MP3 e FLAC.
+- Test sui valori attesi con segnali di loudness nota.
+
+## Fase 9 — Schermata Confronto (DESIGN §12.4-B)
+
+- Riferimenti da upload o dal browser in sola lettura di `/export/*`, abbinamento automatico e manuale, export in memoria, confronto di formato, tag, copertina e audio (allineamento, null test, SNR rispetto alla sorgente, spettro), verdetto, riepilogo JSON.

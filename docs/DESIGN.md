@@ -1,6 +1,6 @@
 # FlacFlow — Design
 
-> Stato: **v1.0** — approvato, base per l'implementazione (vedi `docs/PLAN.md`).
+> Stato: **v1.1** — v1.0 implementata; §12 aggiunge qualità e validazione (vedi `docs/PLAN.md`, fasi 6–9).
 
 ## 1. Obiettivo
 
@@ -261,3 +261,63 @@ Libreria/gestione collezione, MusicBrainz/AcoustID, download dagli store, autent
 3. I file non FLAC nella cartella sorgente (`.jpg`, `.pdf` booklet, `.cue`, `.log`) vengono ignorati, tranne le immagini proposte come copertina. La copia dei "file extra" nell'export è rimandata a una versione futura.
 4. Nell'export FLAC l'audio non viene mai ricodificato (niente conversione 24→16 o di sample rate).
 5. Interfaccia in italiano; codice, commenti, nomi API e messaggi di commit in inglese.
+
+## 12. Estensioni v1.1 — qualità e validazione
+
+Decise il 2026-12-06. Principio comune: le analisi **leggono** soltanto. Lavorano sulle sorgenti in sola lettura o su file temporanei in `/config/tmp`, che vengono cancellati alla fine. I risultati restano in cache nel DB, indicizzati per traccia e per size/mtime della sorgente.
+
+### 12.1 Controllo di integrità
+
+- Dopo il caricamento del workspace parte in background un job che verifica ogni FLAC con `flac -t`. Il comando decodifica tutto il file e confronta l'audio con l'MD5 scritto nello STREAMINFO. I processi in parallelo sono al massimo `MAX_ENCODERS`. Il job si può rilanciare a mano su album o tracce.
+- Ogni traccia ha uno di questi stati: **ok** / **corrotto** (errore di decodifica o MD5 diverso; si mostra il messaggio) / **non verificabile** (MD5 assente nello STREAMINFO, ma decodifica riuscita) / *in corso*.
+- Nella UI lo stato compare come badge nella lista album e come colonna (nascosta di default) nella griglia. C'è anche un filtro "solo problemi".
+- **Export**: una traccia corrotta è un errore bloccante nel piano. L'utente può forzare l'export della singola traccia, e la forzatura resta registrata nel report. Una traccia non verificabile genera solo un avviso. Se il controllo non è ancora terminato, il piano lo segnala con un avviso.
+
+### 12.2 Analisi spettrale e autenticità hi-res
+
+- Lo spettrogramma si genera su richiesta per una traccia, come PNG prodotto con `ffmpeg showspectrumpic` (scala log, legenda) e messo in cache. Si apre dal menu contestuale o dal pannello laterale.
+- Un'analisi automatica, lanciata su richiesta per una traccia, un album o tutto il workspace, calcola tre cose (numpy, finestre su più punti del brano):
+  - **frequenza di taglio**: la frequenza più alta con energia significativa sopra il rumore di fondo;
+  - **bit effettivi**: per i file a 24 bit, se gli 8 bit meno significativi sono sempre zero (cioè un 16 bit "imbottito");
+  - **verdetto** con livello di confidenza, tra questi:
+    - *hi-res autentico* (contenuto oltre 22–24 kHz);
+    - *probabile upsampling da 44.1/48 kHz* (taglio netto a circa 22/24 kHz in un file a 88.2 kHz o più);
+    - *probabile sorgente lossy* (taglio a circa 16/19/20 kHz);
+    - *falso 24 bit*.
+- Il verdetto è un'indicazione, non una certezza: la UI lo dice chiaramente. I risultati compaiono come badge per album e traccia. Non bloccano mai nulla.
+
+### 12.3 ReplayGain
+
+- È un'opzione di ogni destinazione nel profilo di export: **off** (default) / **traccia** / **traccia + album**.
+- Il calcolo segue ReplayGain 2.0 (EBU R128, riferimento −18 LUFS) con `ffmpeg ebur128` sulla sorgente FLAC:
+  - il guadagno di traccia viene dalla loudness integrata della traccia, il picco dal true peak;
+  - il guadagno d'album viene dalla loudness integrata di tutte le tracce dell'album messe in sequenza (concat), non dalla media dei valori delle singole tracce.
+- I valori calcolati sono messi in cache.
+- Tag scritti:
+  - **MP3**: `TXXX:REPLAYGAIN_TRACK_GAIN`, `TXXX:REPLAYGAIN_TRACK_PEAK`, e `…ALBUM_GAIN/PEAK` se è attivo il guadagno d'album;
+  - **FLAC**: i Vorbis comment equivalenti.
+- I tag ReplayGain si aggiungono al momento dell'export e quindi non passano dalla whitelist della pipeline. Se l'overlay contiene già dei tag ReplayGain e l'opzione è attiva, vengono sostituiti; se l'opzione è *off*, restano quelli dell'overlay.
+- L'audio non viene mai modificato: niente `--scale` e niente mp3gain.
+
+### 12.4 Validazione
+
+**A. Verifica automatica dopo l'export.** È attiva di default e si può disattivare nel profilo. Dopo aver scritto un file, l'app lo rilegge e controlla:
+- **FLAC**: `flac -t` va a buon fine, l'MD5 dell'audio è uguale a quello della sorgente, e tag e immagini riletti sono identici all'overlay (più l'eventuale ReplayGain);
+- **MP3**: si decodifica per intero senza errori, la durata coincide con la sorgente entro la tolleranza dovuta a encoder delay e padding, i frame ID3 riletti corrispondono alla mappatura attesa, e la versione ID3 e l'assenza di ID3v1 sono quelle del profilo;
+- **esito**: ogni elemento del report ha lo stato *verificato* / *verifica fallita* (con dettaglio). Un file con verifica fallita non conta come esportato ai fini della pulizia.
+
+**B. Schermata "Confronto".** Serve a verificare il funzionamento dello strumento rispetto al flusso precedente.
+- **Riferimento**: uno o più file MP3 o FLAC, caricati dal browser oppure scelti in sola lettura in `/export/mp3` o `/export/flac`. Si può scegliere anche un'intera cartella, cioè un album.
+- **Abbinamento** alle tracce del workspace: per tag (album + disco + traccia, poi titolo con confronto approssimato), con la durata come criterio di riserva. L'utente può correggerlo a mano.
+- **Export in memoria**: per ogni coppia FlacFlow esegue l'export della traccia con il profilo scelto in un file temporaneo, cancellato dopo il confronto.
+- **Cosa si confronta, fianco a fianco con le differenze evidenziate**:
+  - *Formato*: per l'MP3 versione/layer, sample rate, canali, modalità stereo, CBR/VBR/ABR, bitrate medio, durata, numero di frame, CRC e i dati del LAME tag (versione dell'encoder, qualità `-V`, lowpass, bitrate minimo, encoder delay/padding). Per il FLAC sample rate, bit, canali, durata e MD5 audio.
+  - *Tag*: versione ID3 o Vorbis, ogni frame o campo (uguale / diverso / solo in uno dei due), codifica del testo, presenza di ID3v1 o APEv2.
+  - *Copertina*: presenza, formato, dimensioni, peso, tipo, e se è identica (hash) o solo simile (hash percettivo).
+  - *Audio*:
+    - per il FLAC, MD5 uguale o diverso;
+    - per l'MP3, entrambi decodificati e allineati (gapless dal LAME tag, poi cross-correlazione), con differenza di loudness (LUFS) e di picco, livello del residuo del *null test* tra i due, fedeltà di ciascuno rispetto alla sorgente FLAC (SNR del residuo), frequenza di taglio e grafico dello spettro medio dei due file e della sorgente.
+  - *Verdetto* per traccia: **equivalente** (impostazioni coincidenti e fedeltà rispetto alla sorgente entro una soglia) / **differenze nei metadati** / **differenze audio**, con le cause principali.
+- **Riepilogo** per album, esportabile in JSON.
+
+Due MP3 codificati dalla stessa sorgente non saranno mai identici bit per bit, perché il dither e le eventuali versioni diverse di lame li fanno divergere. Per questo il confronto audio si basa sulla fedeltà rispetto all'originale e non sull'uguaglianza dei byte.
