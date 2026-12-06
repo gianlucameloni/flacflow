@@ -88,6 +88,7 @@ export function SettingsFilePanel() {
   const [doc, setDoc] = useState<unknown>(null);
   const [fileName, setFileName] = useState("");
   const [mode, setMode] = useState<ImportMode>("merge");
+  const [secrets, setSecrets] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
 
@@ -133,10 +134,22 @@ export function SettingsFilePanel() {
       <div className="card space-y-2 p-4">
         <h2 className="text-lg font-semibold">Esporta impostazioni</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione e impostazioni generali.
+          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione, notifiche e impostazioni generali.
           Utile come backup o per trasferire la configurazione.
         </p>
-        <a className="btn btn-primary self-start" href="api/settings/file" download data-testid="export-settings">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} data-testid="include-secrets" />
+          Includi i segreti (token delle notifiche e intestazioni dei webhook)
+        </label>
+        {secrets && (
+          <Alert tone="warn">Il file conterrà i token in chiaro: conservalo con la stessa cura di una password.</Alert>
+        )}
+        <a
+          className="btn btn-primary self-start"
+          href={secrets ? "api/settings/file?include_secrets=true" : "api/settings/file"}
+          download
+          data-testid="export-settings"
+        >
           <Download size={16} aria-hidden /> Scarica impostazioni (JSON)
         </a>
       </div>

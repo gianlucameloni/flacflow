@@ -9,6 +9,7 @@ import { PipelineEditor } from "../components/PipelineEditor";
 import { regexError } from "../components/RuleForm";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
+import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { SavedMark, SettingsGuard, useSavedFlash } from "../components/SettingsSaveBar";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { SettingsFilePanel } from "../components/SettingsFile";
@@ -209,12 +210,12 @@ function ProviderSettings() {
   );
 }
 
-type SettingsTab = "providers" | "export" | "general" | "file" | "template";
+type SettingsTab = "providers" | "export" | "general" | "notifications" | "file" | "template";
 
 function SettingsContent() {
   const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
   // "history" used to be a tab here: it moved to Export › Storico
-  const tab = (["providers", "export", "general", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
+  const tab = (["providers", "export", "general", "notifications", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
   const leave = useLeave();
   const panel = (v: SettingsTab, node: React.ReactNode) => (
     <TabPanel idPrefix="settings" value={v} active={tab === v}>
@@ -241,6 +242,7 @@ function SettingsContent() {
           { value: "providers", label: "Provider" },
           { value: "export", label: "Export" },
           { value: "general", label: "Generali" },
+          { value: "notifications", label: "Notifiche" },
           { value: "file", label: "Importa / esporta" },
           { value: "template", label: "Prova template" },
         ]}
@@ -248,6 +250,7 @@ function SettingsContent() {
       {panel("providers", <ProviderSettings />)}
       {panel("export", <ExportSettingsPanel />)}
       {panel("general", <GeneralSettingsPanel />)}
+      {panel("notifications", <NotificationSettingsPanel />)}
       {panel("file", <SettingsFilePanel />)}
       {panel("template", <TemplateTester />)}
     </div>

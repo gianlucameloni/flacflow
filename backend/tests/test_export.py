@@ -37,7 +37,14 @@ def open_ws(client: TestClient) -> None:
 
 
 def std_profile(client: TestClient) -> dict:
-    return next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
+    """The seeded profile with the extra files switched off (they have their own tests)."""
+    prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
+    if prof["flac"]["extra_files"]:
+        body = {"name": prof["name"], "flac": {**prof["flac"], "extra_files": False}, "mp3": prof["mp3"]}
+        r = client.put(f"/api/export-profiles/{prof['id']}", json=body)
+        if r.status_code == 200:  # (a deliberately invalid base path cannot be saved: leave it)
+            prof = r.json()
+    return prof
 
 
 def plan(client: TestClient, dests=("flac", "mp3"), album_ids=None, profile=None) -> dict:

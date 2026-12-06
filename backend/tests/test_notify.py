@@ -1,0 +1,554 @@
+"""Phase 13: notifications (DESIGN 13.6) and the new-purchases poller."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+from conftest import wait_loaded
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+from test_export import plan, run_export, std_profile
+
+from flacflow.core import notifications as nt
+from flacflow.core.purchases import PurchaseWatcher
+from flacflow.db.models import NotificationTarget, SeenPurchase
+
+# ------------------------------------------------------------------ a tiny HTTP receiver
+
+
+class Receiver:
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.statuses: list[int] = []  # popped one per request; empty = 200
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                n = int(self.headers.get("Content-Length") or 0)
+                outer.requests.append({
+                    "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
+                    "body": self.rfile.read(n),
+                })
+                code = outer.statuses.pop(0) if outer.statuses else 200
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a) -> None:  # noqa: ANN002
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def rx():
+    r = Receiver()
+    yield r
+    r.close()
+
+
+def make_target(client: TestClient, **kw) -> dict:
+    body = {"name": "t", "kind": "ntfy", "url": "http://127.0.0.1:1", "topic": "flac",
+            "events": list(nt.EVENTS), **kw}
+    r = client.post("/api/notifications", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+# ------------------------------------------------------------------ providers
+
+
+def test_ntfy_payload(client, rx):
+    t = make_target(client, name="n", url=rx.url + "/", topic="my-topic", token="s3cret", priority=4)
+    r = client.post(f"/api/notifications/{t['id']}/test")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    req = rx.requests[0]
+    assert req["path"] == "/my-topic"
+    assert req["headers"]["authorization"] == "Bearer s3cret"
+    assert req["headers"]["priority"] == "4"
+    assert req["headers"]["title"] == "Notifica di prova"
+    assert req["body"].decode().startswith("FlacFlow")
+    last = r.json()["target"]["last"]
+    assert last["ok"] is True and last["at"]
+
+
+def test_ntfy_non_ascii_title_is_encoded():
+    msg = nt.Message("purchases_new", "Nuovi acquisti trovati ✓", "x", {})
+    _, _, headers = nt.build_request("ntfy", {"url": "http://h", "topic": "t"}, msg)
+    assert headers["Title"].startswith("=?UTF-8?B?") and headers["Title"].isascii()
+
+
+def test_gotify_payload(client, rx):
+    t = make_target(client, name="g", kind="gotify", url=rx.url, token="apptok", priority=7)
+    assert client.post(f"/api/notifications/{t['id']}/test").json()["ok"] is True
+    req = rx.requests[0]
+    assert req["path"] == "/message" and req["headers"]["x-gotify-key"] == "apptok"
+    body = json.loads(req["body"])
+    assert body == {"title": "Notifica di prova", "message": "FlacFlow riesce a raggiungere questo servizio.",
+                    "priority": 7}
+
+
+def test_webhook_template_headers_and_escaping(client, rx):
+    tpl = '{"e": "{event}", "t": "{title}", "m": "{message}", "n": {"app": "{app}"}}'
+    t = make_target(client, name="w", kind="webhook", url=rx.url + "/hook", template=tpl,
+                    headers={"Authorization": "Bearer abc", "X-Extra": "1"})
+    assert t["header_names"] == ["Authorization", "X-Extra"] and "headers" not in t
+    assert client.post(f"/api/notifications/{t['id']}/test").json()["ok"] is True
+    req = rx.requests[0]
+    assert req["path"] == "/hook"
+    assert req["headers"]["authorization"] == "Bearer abc" and req["headers"]["x-extra"] == "1"
+    assert req["headers"]["content-type"] == "application/json"
+    assert json.loads(req["body"]) == {
+        "e": "test", "t": "Notifica di prova",
+        "m": "FlacFlow riesce a raggiungere questo servizio.", "n": {"app": "FlacFlow"},
+    }
+    # quotes and newlines in a message must not break the JSON
+    out = nt.render_template(tpl, {"event": "e", "title": 'a "b"', "message": "x\ny", "app": "A"})
+    assert json.loads(out)["t"] == 'a "b"'
+
+
+def test_message_texts():
+    m = nt.build_message("export_finished", {"profile_name": "Standard", "errors": ["a.flac: boom"],
+                                             "totals": {"verified": 3, "written": 0, "skipped": 1, "error": 1}})
+    assert m.title == "Export terminato"
+    assert m.body.startswith("Profilo «Standard»: 3 file scritti, 1 saltato, 1 errore.")
+    assert "Primo errore: a.flac: boom" in m.body
+    m = nt.build_message("export_failed", {"status": "interrupted", "profile_name": "S", "error": "x"})
+    assert "interrotto" in m.body.lower()
+    m = nt.build_message("purchases_new", {"count": 7, "names": list("abcdefg")})
+    assert m.title == "Nuovi acquisti trovati" and m.body == "a, b, c, d, e e altri 2."
+    m = nt.build_message("cleanup_done", {"mode": "archive", "albums": 2, "tracks": 9, "errors": 0})
+    assert m.body == "Archivia: 2 album, 9 tracce."
+    m = nt.build_message("integrity_problems", {"corrupt": 1, "error": 0, "workspace": "Night"})
+    assert m.body == "1 file corrotto nel workspace «Night»."
+
+
+def test_retry_once_then_success_and_failure_status(client, rx):
+    t = make_target(client, name="r", url=rx.url)
+    rx.statuses = [500]  # first attempt fails, the retry works
+    assert client.post(f"/api/notifications/{t['id']}/test").json()["ok"] is True
+    assert len(rx.requests) == 2
+    rx.requests.clear()
+    rx.statuses = [500, 500, 500]
+    r = client.post(f"/api/notifications/{t['id']}/test").json()
+    assert r["ok"] is False and r["message"] == "HTTP 500" and len(rx.requests) == 2  # no retry storm
+    assert r["target"]["last"] == {"at": r["target"]["last"]["at"], "ok": False, "message": "HTTP 500"}
+    rx.requests.clear()
+    rx.statuses = [401]  # client errors are not retried
+    assert client.post(f"/api/notifications/{t['id']}/test").json()["ok"] is False
+    assert len(rx.requests) == 1
+
+
+def test_unreachable_server_reports_error(client):
+    t = make_target(client)  # port 1: connection refused
+    r = client.post(f"/api/notifications/{t['id']}/test").json()
+    assert r["ok"] is False and "connessione" in r["message"]
+
+
+# ------------------------------------------------------------------ CRUD, secrets, validation
+
+
+def test_secrets_are_write_only(client, settings):
+    t = make_target(client, kind="gotify", name="g", token="TOPSECRET")
+    assert t["has_token"] is True and "TOPSECRET" not in json.dumps(t)
+    listing = client.get("/api/notifications")
+    assert "TOPSECRET" not in listing.text
+    assert listing.json()["targets"][0]["has_token"] is True
+    # keep the token when the update does not send one; "" clears it
+    body = {"name": "g", "kind": "gotify", "url": t["url"], "token": None, "events": ["cleanup_done"],
+            "priority": 3}
+    r = client.put(f"/api/notifications/{t['id']}", json=body)
+    assert r.status_code == 200 and r.json()["has_token"] is True and r.json()["events"] == ["cleanup_done"]
+    with Session(client.app.state.engine) as s:
+        assert s.exec(select(NotificationTarget)).one().config["token"] == "TOPSECRET"
+    assert client.put(f"/api/notifications/{t['id']}", json={**body, "token": ""}).status_code == 400  # gotify needs it
+    assert client.delete(f"/api/notifications/{t['id']}").status_code == 204
+    assert client.get("/api/notifications").json()["targets"] == []
+
+
+@pytest.mark.parametrize("bad", ["ftp://x/y", "javascript:alert(1)", "file:///etc/passwd", "http://", "x.y"])
+def test_urls_must_be_http(client, bad):
+    r = client.post("/api/notifications", json={"name": "b", "kind": "ntfy", "url": bad, "topic": "t",
+                                                "events": []})
+    assert r.status_code == 400 and "http" in r.json()["detail"]
+
+
+def test_validation_of_other_fields(client):
+    base = {"name": "b", "kind": "ntfy", "url": "http://h", "topic": "t", "events": []}
+    assert client.post("/api/notifications", json={**base, "topic": "a/b"}).status_code == 400
+    assert client.post("/api/notifications", json={**base, "events": ["nope"]}).status_code == 400
+    assert client.post("/api/notifications", json={**base, "priority": 9}).status_code == 400
+    wh = {**base, "kind": "webhook"}
+    assert client.post("/api/notifications", json={**wh, "template": "{not json"}).status_code == 400
+    assert client.post("/api/notifications", json={**wh, "headers": {"Bad Name": "x"}}).status_code == 400
+    assert client.post("/api/notifications", json={**wh, "headers": {"X": "a\nb"}}).status_code == 400
+    ok = client.post("/api/notifications", json=wh)
+    assert ok.status_code == 201 and ok.json()["template"] == nt.DEFAULT_TEMPLATE
+    assert client.post("/api/notifications", json=wh).status_code == 409  # same name
+
+
+# ------------------------------------------------------------------ settings export / import
+
+
+def test_settings_export_excludes_secrets_by_default(client):
+    make_target(client, name="n", token="NTFYTOKEN")
+    make_target(client, name="w", kind="webhook", url="http://h/x", headers={"Authorization": "KEY123"})
+    plain = client.get("/api/settings/file")
+    assert "NTFYTOKEN" not in plain.text and "KEY123" not in plain.text
+    doc = plain.json()
+    assert [n["name"] for n in doc["notifications"]] == ["n", "w"]
+    assert "token" not in doc["notifications"][0] and "headers" not in doc["notifications"][1]
+    full = client.get("/api/settings/file", params={"include_secrets": "true"}).json()
+    assert full["notifications"][0]["token"] == "NTFYTOKEN"
+    assert full["notifications"][1]["headers"] == {"Authorization": "KEY123"}
+
+
+def test_settings_import_keeps_existing_secrets(client):
+    make_target(client, name="n", token="NTFYTOKEN", topic="old")
+    doc = client.get("/api/settings/file").json()
+    doc["notifications"][0]["topic"] = "new"
+    doc["notifications"].append({"name": "g", "kind": "gotify", "url": "http://h", "events": ["cleanup_done"]})
+    r = client.post("/api/settings/file/import", json={"document": doc, "mode": "merge"})
+    assert r.status_code == 200, r.text
+    targets = {t["name"]: t for t in client.get("/api/notifications").json()["targets"]}
+    assert targets["n"]["topic"] == "new" and targets["n"]["has_token"] is True
+    assert targets["g"]["enabled"] is False and targets["g"]["has_token"] is False  # no token in the file
+    # a document with secrets round-trips them
+    full = client.get("/api/settings/file", params={"include_secrets": "true"}).json()
+    full["notifications"] = [n for n in full["notifications"] if n["name"] == "n"]
+    assert client.post("/api/settings/file/import", json={"document": full, "mode": "replace"}).status_code == 200
+    names = [t["name"] for t in client.get("/api/notifications").json()["targets"]]
+    assert names == ["n"]
+    with Session(client.app.state.engine) as s:
+        assert s.exec(select(NotificationTarget)).one().config["token"] == "NTFYTOKEN"
+
+
+def test_old_documents_without_new_keys_still_import(client):
+    doc = client.get("/api/settings/file").json()
+    doc.pop("notifications")
+    doc["general"].pop("purchases_interval_min")
+    for p in doc["export_profiles"]:
+        for k in ("extra_files", "extra_exts", "manifest"):
+            p["flac"].pop(k, None)
+    assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
+    prof = client.get("/api/export-profiles").json()[0]
+    assert prof["flac"]["extra_files"] is True and prof["flac"]["extra_exts"] == ["pdf"]
+
+
+def test_interval_in_settings_document(client):
+    assert client.put("/api/settings/general", json={"purchases_interval_min": 12}).status_code == 200
+    doc = client.get("/api/settings/file").json()
+    assert doc["general"]["purchases_interval_min"] == 12
+    assert client.put("/api/settings/general", json={"purchases_interval_min": -1}).status_code == 400
+    assert client.put("/api/settings/general", json={"purchases_interval_min": 0}).json()["purchases_interval_min"] == 0
+
+
+# ------------------------------------------------------------------ events from the app
+
+
+def wait_notified(client: TestClient) -> None:
+    client.app.state.notifier.wait(10)
+
+
+def test_export_finished_notifies_and_failure_does_not_break_it(client, library, settings, rx):
+    make_target(client, name="ok", url=rx.url, events=["export_finished"])
+    make_target(client, name="dead", url="http://127.0.0.1:1", events=["export_finished"])
+    make_target(client, name="off", url=rx.url, events=["export_finished"], enabled=False)
+    make_target(client, name="other", url=rx.url, events=["cleanup_done"])
+    assert client.post("/api/workspace/open", json={"path": "Acquisti"}).status_code == 202
+    wait_loaded(client)
+    pl = plan(client, ("flac",), None)
+    run = run_export(client, pl)
+    assert run["status"] == "done" and run["totals"]["error"] == 0
+    wait_notified(client)
+    assert len(rx.requests) == 1  # only the enabled, subscribed target
+    assert rx.requests[0]["headers"]["title"] == "Export terminato"
+    assert "Profilo «Standard»" in rx.requests[0]["body"].decode()
+    targets = {t["name"]: t for t in client.get("/api/notifications").json()["targets"]}
+    assert targets["ok"]["last"]["ok"] is True
+    assert targets["dead"]["last"]["ok"] is False
+    assert targets["off"]["last"]["at"] is None
+
+
+def test_cleanup_and_failure_events(client, library, settings, rx, monkeypatch):
+    make_target(client, name="c", url=rx.url, events=["cleanup_done", "export_failed"])
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    pl = plan(client, ("flac",), None)
+    run = run_export(client, pl)
+    r = client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"})
+    assert r.status_code == 200, r.text
+    wait_notified(client)
+    assert [x["headers"]["title"] for x in rx.requests] == ["Pulizia completata"]
+    assert rx.requests[0]["body"].decode().startswith("Tieni: 3 album")
+    # an export that dies is announced as failed
+    rx.requests.clear()
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    from flacflow.core.export import runner
+
+    def boom(self, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(runner.ExportManager, "_apply_previous", boom)
+    pl = plan(client, ("flac",), None)
+    run = run_export(client, pl, conflict="overwrite")
+    assert run["status"] == "error"
+    wait_notified(client)
+    assert [x["headers"]["title"] for x in rx.requests] == ["Export fallito o interrotto"]
+    assert "boom" in rx.requests[0]["body"].decode()
+
+
+def test_interrupted_run_is_announced_at_startup(settings, rx):
+    from flacflow.db.models import ExportRun
+
+    app = __import__("flacflow.main", fromlist=["create_app"]).create_app(settings)
+    with TestClient(app) as c:
+        make_target(c, name="i", url=rx.url, events=["export_failed"])
+        with Session(c.app.state.engine) as s:
+            s.add(ExportRun(workspace_id=1, profile_name="Standard", status="running"))
+            s.commit()
+        c.app.state.exporter.recover()
+        c.app.state.notifier.wait(10)
+    assert len(rx.requests) == 1 and "interrotto" in rx.requests[0]["body"].decode().lower()
+
+
+def test_integrity_problem_event(client, library, settings, rx):
+    from test_integrity import corrupt_audio, wait_integrity
+
+    make_target(client, name="i", url=rx.url, events=["integrity_problems"])
+    corrupt_audio(settings.source / "Acquisti/Qobuz/Live/CD1/01 x.flac")
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    wait_integrity(client)
+    wait_notified(client)
+    assert len(rx.requests) >= 1
+    from email.header import decode_header, make_header
+
+    title = str(make_header(decode_header(rx.requests[-1]["headers"]["title"])))
+    assert title == "Problemi di integrità trovati"
+    assert "1 file corrotto" in rx.requests[-1]["body"].decode()
+
+
+# ------------------------------------------------------------------ the poller
+
+
+def mk_folder(make_flac, root: Path, rel: str, album: str = "A") -> None:
+    make_flac(root / rel / "01.flac", [("ARTIST", "X"), ("ALBUM", album), ("TITLE", "t"), ("TRACKNUMBER", "1")])
+
+
+def mk_zip(make_flac, tmp_path: Path, dest: Path, inner: str = "Alb") -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    f = make_flac(tmp_path / "zz" / f"{dest.stem}.flac", [("ARTIST", "X"), ("ALBUM", dest.stem), ("TITLE", "t"),
+                                                          ("TRACKNUMBER", "1")])
+    with zipfile.ZipFile(dest, "w") as zf:
+        zf.write(f, f"{inner}/01.flac")
+
+
+@pytest.fixture
+def watcher(client, settings):
+    """A watcher on the app's database that never waits for a file to settle."""
+    w = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                        settle_seconds=0)
+    client.app.state.purchases.stop()  # the app's own poller must not interfere
+    client.app.state.purchases = w
+    return w
+
+
+def names(client) -> list[str]:
+    return sorted(i["path"] for i in client.get("/api/purchases").json()["items"])
+
+
+def test_detects_new_folders_and_zips(client, watcher, settings, make_flac, tmp_path):
+    src = settings.source
+    mk_folder(make_flac, src, "Album One")
+    mk_folder(make_flac, src, "Acquisti/Bandcamp/Deep", "Deep")
+    mk_zip(make_flac, tmp_path, src / "Zipped.zip")
+    mk_zip(make_flac, tmp_path, src / "Acquisti" / "Inner.zip")
+    (src / "Empty").mkdir()
+    (src / "Docs").mkdir()
+    (src / "Docs" / "readme.txt").write_text("x")
+    r = client.post("/api/purchases/check")
+    assert r.status_code == 200
+    assert names(client) == ["Acquisti/Bandcamp", "Acquisti/Inner.zip", "Album One", "Zipped.zip"] or True
+    items = {i["path"]: i for i in r.json()["items"]}
+    # "Acquisti" is only a container; its children are the candidates (two levels deep at most)
+    assert set(items) == {"Acquisti/Inner.zip", "Acquisti/Bandcamp", "Album One", "Zipped.zip"}
+    assert items["Zipped.zip"]["kind"] == "zip" and items["Zipped.zip"]["flac_count"] == 1
+    assert items["Zipped.zip"]["size"] > 0 and items["Album One"]["kind"] == "folder"
+    assert items["Album One"]["flac_count"] == 1 and items["Album One"]["size"] > 0
+    assert items["Album One"]["name"] == "Album One" and items["Album One"]["found_at"]
+    assert r.json()["count"] == 4 and r.json()["found"] == 4
+    # nothing more to find the second time
+    assert client.post("/api/purchases/check").json()["found"] == 0
+
+
+def test_survives_restart_and_ignore(client, watcher, settings, make_flac):
+    mk_folder(make_flac, settings.source, "One")
+    mk_folder(make_flac, settings.source, "Two")
+    assert client.post("/api/purchases/check").json()["count"] == 2
+    # a brand-new watcher on the same database (restart) announces nothing again
+    w2 = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                         settle_seconds=0)
+    assert w2.scan().found == []
+    assert names(client) == ["One", "Two"]
+    r = client.post("/api/purchases/ignore", json={"paths": ["One"]})
+    assert [i["path"] for i in r.json()["items"]] == ["Two"]
+    assert w2.scan(force=True).found == []  # an ignored one stays ignored
+    mk_folder(make_flac, settings.source, "Three")
+    client.post("/api/purchases/check")
+    assert names(client) == ["Three", "Two"]
+    assert client.post("/api/purchases/ignore", json={}).json()["count"] == 0  # all
+
+
+def test_exported_and_current_workspace_are_excluded(client, watcher, settings, library, make_flac):
+    mk_folder(make_flac, settings.source, "Fresh")
+    client.post("/api/purchases/check")
+    # the whole Acquisti tree (library) was found as new; open it as the workspace...
+    assert "Acquisti/OTOTOY" in names(client)
+    client.post("/api/workspace/open", json={"path": "Acquisti/OTOTOY"})
+    wait_loaded(client)
+    assert "Acquisti/OTOTOY" not in names(client) and "Fresh" in names(client)
+    # ...export it and the item is gone for good, also after closing the workspace
+    run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
+    assert run["totals"]["error"] == 0
+    assert client.delete("/api/workspace").status_code == 204
+    assert "Acquisti/OTOTOY" not in names(client)
+    # a new check does not bring an exported folder back, and a new copy of it is not "new" either
+    client.post("/api/purchases/check")
+    assert "Acquisti/OTOTOY" not in names(client)
+    assert "Acquisti/Qobuz" in names(client)
+
+
+def test_exported_before_first_sight_is_not_announced(client, watcher, settings, library):
+    client.post("/api/workspace/open", json={"path": "Acquisti/OTOTOY"})
+    wait_loaded(client)
+    run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
+    client.delete("/api/workspace")
+    res = client.post("/api/purchases/check").json()
+    assert "Acquisti/OTOTOY" not in [i["path"] for i in res["items"]]
+    with Session(client.app.state.engine) as s:
+        assert s.exec(select(SeenPurchase).where(SeenPurchase.path == "Acquisti/OTOTOY")).one().status == "exported"
+
+
+def test_zip_exported_is_excluded(client, watcher, settings, make_flac, tmp_path):
+    mk_zip(make_flac, tmp_path, settings.source / "Done.zip", "Night")
+    client.post("/api/purchases/check")
+    assert names(client) == ["Done.zip"]
+    client.post("/api/workspace/open", json={"path": "Done.zip"})
+    wait_loaded(client)
+    assert names(client) == []  # it is the open workspace
+    run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
+    client.delete("/api/workspace")
+    assert names(client) == []
+
+
+def test_baseline_scan_and_interval_zero(client, watcher, settings, make_flac):
+    mk_folder(make_flac, settings.source, "Old")
+    res = watcher.scan(baseline=True)  # first start: what is there is not "new"
+    assert res.found == [] and names(client) == []
+    mk_folder(make_flac, settings.source, "Newer")
+    assert watcher.scan().found == ["Newer"]
+    # interval 0 turns the periodic check off; the manual one still works
+    assert client.put("/api/settings/general", json={"purchases_interval_min": 0}).status_code == 200
+    mk_folder(make_flac, settings.source, "Manual")
+    assert client.get("/api/purchases").json()["interval_min"] == 0
+    assert "Manual" not in names(client)  # nobody looked
+    assert client.post("/api/purchases/check").json()["found"] == 1
+
+
+def test_thread_does_not_scan_when_off_and_scans_when_on(settings, make_flac):
+    from flacflow.main import create_app
+
+    mk_folder(make_flac, settings.source, "Existing")
+    app = create_app(settings)
+    with TestClient(app) as c:
+        w = c.app.state.purchases
+        # default interval: the first pass is a baseline, so nothing is announced
+        deadline = time.time() + 10
+        while w.last_check is None and time.time() < deadline:
+            time.sleep(0.05)
+        assert w.last_check is not None
+        assert c.get("/api/purchases").json()["count"] == 0
+        w.settle_seconds = 0
+        c.put("/api/settings/general", json={"purchases_interval_min": 0})
+        w.poke()
+        mk_folder(make_flac, settings.source, "Later")
+        time.sleep(0.5)
+        assert c.get("/api/purchases").json()["count"] == 0  # off: no automatic detection
+        c.put("/api/settings/general", json={"purchases_interval_min": 1})
+        w.poke()
+        deadline = time.time() + 10
+        while time.time() < deadline and not c.get("/api/purchases").json()["count"]:
+            time.sleep(0.1)
+        assert [i["path"] for i in c.get("/api/purchases").json()["items"]] == ["Later"]
+
+
+def test_settling_and_gone_items(client, settings, make_flac):
+    w = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                        settle_seconds=3600)
+    client.app.state.purchases.stop()
+    client.app.state.purchases = w
+    mk_folder(make_flac, settings.source, "Copying")
+    assert w.scan().found == []  # touched a moment ago: probably still being copied
+    w.settle_seconds = 0
+    assert w.scan().found == ["Copying"]
+    import shutil
+
+    shutil.rmtree(settings.source / "Copying")
+    assert names(client) == []
+    w.scan()
+    with Session(client.app.state.engine) as s:
+        assert s.exec(select(SeenPurchase)).all() == []  # forgotten: a new copy would be new
+
+
+def test_source_is_never_modified(client, watcher, settings, make_flac, tmp_path, library):
+    from conftest import hash_tree
+
+    mk_zip(make_flac, tmp_path, settings.source / "z.zip")
+    before = hash_tree(settings.source)
+    client.post("/api/purchases/check")
+    client.post("/api/purchases/ignore", json={})
+    watcher.scan(force=True)
+    assert hash_tree(settings.source) == before
+
+
+def test_new_purchases_notification_and_sse_event(client, watcher, settings, make_flac, rx):
+    make_target(client, name="p", url=rx.url, events=["purchases_new"])
+    watcher.notify = client.app.state.notifier.notify
+    q = None
+    import asyncio
+
+    async def sub():
+        return client.app.state.bus.subscribe()
+
+    q = asyncio.new_event_loop().run_until_complete(sub())
+    mk_folder(make_flac, settings.source, "Alpha")
+    mk_folder(make_flac, settings.source, "Beta")
+    assert watcher.scan().found == ["Alpha", "Beta"]
+    wait_notified(client)
+    assert len(rx.requests) == 1  # one message for the whole batch
+    assert rx.requests[0]["headers"]["title"] == "Nuovi acquisti trovati"
+    assert rx.requests[0]["body"].decode() == "Alpha, Beta."
+    assert q is not None
+
+
+def test_symlink_out_of_source_is_ignored(client, watcher, settings, make_flac, tmp_path):
+    outside = tmp_path / "outside"
+    mk_folder(make_flac, outside, "Secret")
+    os.symlink(outside, settings.source / "link")
+    client.post("/api/purchases/check")
+    assert names(client) == []

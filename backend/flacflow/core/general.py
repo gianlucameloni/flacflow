@@ -72,6 +72,8 @@ def validate_archive_dir(
 
 
 def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
+    from . import purchases  # (purchases imports this module)
+
     archive_dir = get_archive_dir(session)
     _resolved, archive_error = validate_archive_dir(session, settings, archive_dir, ws_dir)
     return {
@@ -83,6 +85,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
+        "purchases_interval_min": purchases.get_interval(session),
+        "default_purchases_interval_min": purchases.DEFAULT_INTERVAL_MIN,
         "source_name": settings.source.name or "source",
     }
 

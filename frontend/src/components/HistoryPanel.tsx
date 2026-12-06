@@ -34,6 +34,8 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
             <span className="rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{f.destination}</span>
             <span className="min-w-0 flex-1 break-all font-mono">
               {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
+              {f.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(extra)</span>}
+              {f.kind === "manifest" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(manifest)</span>}
               {f.dest_path}
             </span>
             <span className="text-zinc-500 dark:text-zinc-400">{fmtSize(f.size)}</span>

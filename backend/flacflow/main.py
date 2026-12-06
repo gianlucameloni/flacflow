@@ -18,6 +18,7 @@ from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.history_routes import router as history_router
 from .api.integrity_routes import router as integrity_router
+from .api.notify_routes import router as notify_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
@@ -29,8 +30,10 @@ from .core.export import destinations as dst
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
 from .core.integrity import IntegrityManager
+from .core.notifications import Notifier
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
+from .core.purchases import PurchaseWatcher
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .settings import REPO_ROOT, Settings, get_settings
@@ -136,7 +139,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         manager.on_loaded = after_load
         manager.on_close = before_close
+        notifier = Notifier(engine, settings.version)
+        integrity.on_event = notifier.notify
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        exporter.on_event = notifier.notify
         exporter.recover()
         # synchronous, before the first request: no export can be running yet, so the purge can
         # never race with (or delete the temp files of) a new run
@@ -152,7 +158,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.integrity = integrity
         app.state.analysis = analysis
         app.state.gate = gate
+        app.state.notifier = notifier
+        purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
+        app.state.purchases = purchases
+        purchases.start()
         yield
+        purchases.stop()
         integrity.cancel()
         analysis.cancel()
         compare.shutdown()
@@ -174,6 +185,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(edit_router)
     app.include_router(export_router)
     app.include_router(integrity_router)
+    app.include_router(notify_router)
     app.include_router(analysis_router)
     app.include_router(settings_router)
     app.include_router(history_router)

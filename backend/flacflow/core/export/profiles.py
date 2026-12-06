@@ -20,6 +20,11 @@ DEFAULT_TEMPLATE = (
 
 SETTING_REPLACEMENTS = "sanitize_replacements"
 
+# file types that can travel with a FLAC album (DESIGN 13.7); "jpg" also stands for ".jpeg"
+EXTRA_EXTENSIONS = ("pdf", "cue", "log", "txt", "jpg", "png")
+DEFAULT_EXTRA_EXTENSIONS = ["pdf"]
+MANIFEST_NAME = "flacflow.json"
+
 
 class EncoderProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
@@ -96,6 +101,37 @@ class DestinationConfig(BaseModel):
         return v
 
 
+class FlacConfig(DestinationConfig):
+    """FLAC destination: the common options plus extra files (13.7) and the manifest (13.8)."""
+
+    extra_files: bool = True
+    extra_exts: list[str] = Field(default_factory=lambda: list(DEFAULT_EXTRA_EXTENSIONS))
+    manifest: bool = False
+
+    @field_validator("extra_exts")
+    @classmethod
+    def _exts(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for e in v:
+            e = str(e).strip().lower().lstrip(".")
+            if e == "jpeg":
+                e = "jpg"
+            if e not in EXTRA_EXTENSIONS:
+                raise ValueError(f"estensione non consentita: «{e}»")
+            if e not in out:
+                out.append(e)
+        return [e for e in EXTRA_EXTENSIONS if e in out]
+
+    def extra_ext_set(self) -> set[str]:
+        """Lower-case file suffixes (with the dot) to copy; empty when the option is off."""
+        if not self.extra_files:
+            return set()
+        out = {f".{e}" for e in self.extra_exts}
+        if ".jpg" in out:
+            out.add(".jpeg")
+        return out
+
+
 class Mp3Config(DestinationConfig):
     cover_mode: Literal["source", "max"] = "source"
     encoder_profile_id: int | None = None
@@ -103,7 +139,7 @@ class Mp3Config(DestinationConfig):
 
 class ExportProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    flac: DestinationConfig = Field(default_factory=DestinationConfig)
+    flac: FlacConfig = Field(default_factory=FlacConfig)
     mp3: Mp3Config = Field(default_factory=Mp3Config)
 
     @field_validator("name")
@@ -131,7 +167,7 @@ def encoder_view(p: EncoderProfile) -> dict[str, Any]:
 
 
 def export_profile_view(p: ExportProfile, settings: Settings | None = None) -> dict[str, Any]:
-    flac = DestinationConfig(**p.flac).model_dump()
+    flac = FlacConfig(**p.flac).model_dump()
     mp3 = Mp3Config(**p.mp3).model_dump()
     if settings is not None:  # an empty base path means the destination default
         flac["base_path"] = flac["base_path"] or str(settings.default_base("flac"))
@@ -169,7 +205,7 @@ def seed_export(engine: Engine, settings: Settings | None = None) -> None:
             s.add(
                 ExportProfile(
                     name="Standard",
-                    flac=DestinationConfig(
+                    flac=FlacConfig(
                         cover_mode="source", base_path=str(settings.default_base("flac")) if settings else ""
                     ).model_dump(),
                     mp3=Mp3Config(

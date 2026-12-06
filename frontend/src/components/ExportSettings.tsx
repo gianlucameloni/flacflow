@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { DestinationConfig, EncoderProfile, ExportProfile, ExportProfileInput, ExportSettings as Settings, Mp3Config } from "../api/types";
+import { EXTRA_EXTENSIONS, type ExtraExtension } from "../api/types";
+import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplatePreviewList } from "./TemplatePreviewList";
@@ -159,6 +160,40 @@ function DestinationEditor<T extends DestinationConfig>({
   );
 }
 
+function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: FlacConfig) => void }) {
+  const exts = value.extra_exts ?? ["pdf"];
+  const toggle = (e: ExtraExtension) =>
+    onChange({ ...value, extra_exts: EXTRA_EXTENSIONS.filter((x) => (x === e ? !exts.includes(e) : exts.includes(x))) });
+  return (
+    <div className="space-y-2" data-testid="flac-extras">
+      <label className="flex items-center gap-2 text-sm" title="Booklet e altri file dell'acquisto, copiati senza rinominarli (solo il nome viene sanificato)">
+        <input type="checkbox" data-testid="extra-files-toggle" checked={value.extra_files ?? true} onChange={(e) => onChange({ ...value, extra_files: e.target.checked })} />
+        Copia i file extra accanto all&apos;album
+      </label>
+      {(value.extra_files ?? true) && (
+        <div className="ml-6 space-y-1">
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {EXTRA_EXTENSIONS.map((e) => (
+              <label key={e} className="flex items-center gap-1 text-sm">
+                <input type="checkbox" data-testid={`extra-ext-${e}`} checked={exts.includes(e)} onChange={() => toggle(e)} />
+                .{e}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Vengono cercati nella cartella sorgente dell&apos;album e nelle sue sottocartelle disco (CD1/…), mantenendo il percorso relativo. Se è
+            attiva <code>cover.jpg</code>, l&apos;immagine scelta come copertina della cartella non viene copiata una seconda volta.
+          </p>
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-sm" title="Provider, cartella sorgente, data, versione, MD5 dell'audio e sha256 di ogni file">
+        <input type="checkbox" data-testid="manifest-toggle" checked={value.manifest ?? false} onChange={(e) => onChange({ ...value, manifest: e.target.checked })} />
+        Scrivi il manifest di provenienza (<code>flacflow.json</code>) nella cartella dell&apos;album
+      </label>
+    </div>
+  );
+}
+
 function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile; encoders: EncoderProfile[]; settings: Settings }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<ExportProfileInput>({ name: profile.name, flac: profile.flac, mp3: profile.mp3 });
@@ -223,13 +258,14 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
           </p>
         ))}
       </div>
-      <DestinationEditor
+      <DestinationEditor<FlacConfig>
         title="FLAC"
         ext="flac"
         value={draft.flac}
         onChange={(flac) => setDraft({ ...draft, flac })}
         presets={settings.cover_presets}
         roots={rootPaths}
+        extra={<FlacExtras value={draft.flac} onChange={(flac) => setDraft({ ...draft, flac })} />}
       />
       <DestinationEditor<Mp3Config>
         title="MP3"
@@ -326,7 +362,7 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true } as DestinationConfig),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, extra_files: true, extra_exts: ["pdf"], manifest: false } as FlacConfig),
         mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
       });
     },

@@ -554,6 +554,7 @@ def cleanup_preview(
 @router.post("/export/runs/{run_id}/cleanup")
 def cleanup_run(
     run_id: int,
+    request: Request,
     body: CleanupRequest,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -575,6 +576,12 @@ def cleanup_run(
         raise HTTPException(400, str(exc)) from exc
     except cleanup_mod.CleanupError as exc:
         raise HTTPException(400, str(exc)) from exc
+    notifier = getattr(request.app.state, "notifier", None)
+    if notifier is not None:
+        notifier.notify("cleanup_done", {
+            "mode": body.mode, "albums": report.get("albums", 0), "tracks": report.get("tracks", 0),
+            "errors": len(report.get("errors") or []),
+        })
     remaining = ws.track_count
     if remaining == 0:
         manager.close()

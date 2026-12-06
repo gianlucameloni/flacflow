@@ -14,6 +14,7 @@ export function useServerEvents() {
       );
     });
     es.addEventListener("workspace.changed", () => {
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
@@ -86,6 +87,7 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["compare-session"] });
       void qc.invalidateQueries({ queryKey: ["compare-report"] });
     });
+    es.addEventListener("purchases.changed", () => void qc.invalidateQueries({ queryKey: ["purchases"] }));
     // After a reconnect we may have missed events.
     es.addEventListener("hello", () => void qc.invalidateQueries());
     return () => {

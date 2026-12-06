@@ -399,7 +399,7 @@ class PreviousExport:
     base_path: str
     history_id: int
     destination: str
-    kind: str  # track | cover
+    kind: str  # track | cover | extra | manifest
     album_id: int
     album_name: str
     track_id: int | None
@@ -496,6 +496,7 @@ def find_previous(
     source: Path | None = None,
     workspace_rels: Iterable[str] | None = None,
     all_targets: Iterable[str | Path] | None = None,
+    aux: list[dict[str, Any]] | None = None,
 ) -> list[PreviousExport]:
     """Previous exports of the same source tracks (and album covers) in a path other than the
     planned one.
@@ -510,6 +511,11 @@ def find_previous(
     the folder was moved or renamed: those rows carry ``match="md5"`` (probable) and are never
     deleted without explicit opt-in. A cover is attributed to an album only when it sits in the
     folder of one of THIS album's previous track exports.
+
+    ``aux``: dicts ``{album_id, album_name, folder_rel, planned: {dest: [absolute paths]}}`` for
+    the extra files and the manifest (DESIGN 13.7, 13.8). Their old copies are attributed to the
+    album only when they sit inside the folder tree of THIS album's previous track exports (the
+    folder itself or below it, e.g. a ``CD1`` subfolder), never above it.
     """
     dests = sorted(destinations)
     if all_targets is None:
@@ -651,6 +657,20 @@ def find_previous(
     for chunk in _chunks(folders):
         for h, w in query((HistoryFile.kind == "cover") & col(HistoryFile.album_folder_rel).in_(list(chunk))):
             by_folder.setdefault(h.album_folder_rel, []).append((h, w))
+    by_aux_folder: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
+    if aux:
+        for a in aux:
+            if amap and a["folder_rel"] not in folder_of:
+                hit = amap.lookup(a["folder_rel"], strict_only=True)
+                if hit:
+                    folder_of[a["folder_rel"]] = hit[0][0]
+        afolders = sorted({folder_of.get(a["folder_rel"], a["folder_rel"]) for a in aux})
+        for chunk in _chunks(afolders):
+            for h, w in query(
+                col(HistoryFile.kind).in_(("extra", "manifest"))
+                & col(HistoryFile.album_folder_rel).in_(list(chunk))
+            ):
+                by_aux_folder.setdefault(h.album_folder_rel, []).append((h, w))
     for c in covers:
         qfolder = folder_of.get(c["folder_rel"], c["folder_rel"])
         for d in dests:
@@ -672,6 +692,38 @@ def find_previous(
                     h.base_path, h.id, d, "cover", c["album_id"], c["album_name"],  # type: ignore[arg-type]
                     None, "", "cover.jpg", h.dest_path, new, state_of(h), iso(w),
                     h.size, h.sha256, "md5" if is_md5 else "path",
+                ))
+    for a in aux or []:
+        qfolder = folder_of.get(a["folder_rel"], a["folder_rel"])
+        if qfolder not in by_aux_folder:
+            continue
+        for d in dests:
+            planned = a["planned"].get(d)
+            dirs = album_dirs.get((a["album_id"], d))
+            if not planned or not dirs:
+                continue
+            new_keys = {resolved_key(p) for p in planned}
+            dkeys = {k[:-2] for k in dirs}  # the "/x" marker added above
+            root = posixpath.commonpath(sorted(dkeys)) if len(dkeys) > 1 else next(iter(dkeys))
+            exact = len(dkeys) > 1 and (root in ("", "/") or any(
+                root == resolved_key(h.base_path + "/x")[:-2] for h, _ in by_aux_folder[qfolder]
+            ))
+            rows = []
+            for h, w in by_aux_folder[qfolder]:
+                if h.destination != d:
+                    continue
+                hd = resolved_key(posixpath.dirname(h.dest_path) + "/x")[:-2]
+                if hd in dkeys or (not exact and (hd == root or hd.startswith(root + "/"))):
+                    rows.append((h, w))
+            for key, (h, w) in sorted(_latest_per_path(rows).items()):
+                if key in new_keys:
+                    continue
+                is_md5 = all(dirs.values())
+                out.append(PreviousExport(
+                    h.base_path, h.id, d, h.kind, a["album_id"], a["album_name"],  # type: ignore[arg-type]
+                    None, "", posixpath.basename(h.dest_path), h.dest_path,
+                    sorted(planned)[0], state_of(h), iso(w), h.size, h.sha256,
+                    "md5" if is_md5 else "path",
                 ))
     return out
 
