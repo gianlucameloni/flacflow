@@ -87,6 +87,25 @@ function DestinationEditor<T extends DestinationConfig>({
         <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
         Scrivi anche <code>cover.jpg</code> nella cartella dell'album
       </label>
+      <Field label="ReplayGain">
+        <select
+          className={inputCls}
+          data-testid="replaygain-select"
+          value={value.replaygain ?? "off"}
+          onChange={(e) => set({ replaygain: e.target.value as "off" | "track" | "album" })}
+        >
+          <option value="off">Disattivato</option>
+          <option value="track">Traccia</option>
+          <option value="album">Traccia + album</option>
+        </select>
+      </Field>
+      {(value.replaygain ?? "off") !== "off" && (
+        <p className="text-xs text-zinc-500" data-testid="replaygain-help">
+          ReplayGain 2.0 (EBU R128, riferimento −18 LUFS), calcolato sulla sorgente FLAC. Vengono scritti solo i tag: l'audio non viene modificato.
+          {value.replaygain === "album" && " L'album è quello del workspace, con tutte le sue tracce (anche quelle non selezionate per l'export)."}{" "}
+          I tag ReplayGain presenti nell'overlay vengono sostituiti da quelli calcolati{value.replaygain === "track" ? " (anche quelli d'album, per non lasciare valori incoerenti)" : ""}.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-sm" title="Rilegge ogni file scritto: flac -t / decodifica completa, MD5 o durata, tag e immagini">
         <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
         Verifica ogni file dopo la scrittura
@@ -244,7 +263,7 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true } as DestinationConfig),
+        flac: base?.flac ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true } as DestinationConfig),
         mp3: base?.mp3 ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
       });
     },

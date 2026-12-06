@@ -30,6 +30,7 @@ from ...db.models import (
 from ...settings import Settings
 from .. import history as hist
 from .. import overlay
+from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
 from ..paths import UnsafePathError, resolve_inside
@@ -118,6 +119,8 @@ class RunConfig:
     previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = field(default_factory=dict)
     delete: dict[str, bool] = field(default_factory=dict)
     exclude: set[str] = field(default_factory=set)
+    # ReplayGain stage (DESIGN 12.3): per album the tracks to measure; empty when the option is off
+    rg_albums: list[rgm.AlbumRequest] = field(default_factory=list)
 
 
 def summarize(
@@ -167,6 +170,8 @@ class ExportManager:
     _run_id: int | None = None
     _started: float = 0.0
     _last_emit: float = 0.0
+    _rg: dict[str, Any] | None = None  # ReplayGain stage progress {"done", "total", "active"}
+    _rg_report: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -193,6 +198,7 @@ class ExportManager:
         total = snap["totals"]["total"]
         elapsed = time.monotonic() - started if started else 0.0
         snap["current"] = current
+        snap["rg_progress"] = dict(self._rg) if self._rg else None
         snap["eta_seconds"] = round(elapsed / done * (total - done)) if done and elapsed else None
         return snap
 
@@ -398,18 +404,56 @@ class ExportManager:
             hist_run_id, dict(previous),
             {d: bool(dp.get(d)) for d in ("flac", "mp3")}, set(dp.get("exclude") or []),
         )
+        cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
             self._rows = rows
             self._running = {}
             self._run_id = run.id
             self._started = time.monotonic()
         self._cancel.clear()
+        self._rg = None
+        self._rg_report = None
         self._thread = threading.Thread(
             target=self._run, args=(run.id, jobs, cfg), name="export-run", daemon=True
         )
         self._thread.start()
         self.bus.publish("export.started", {"run_id": run.id})
         return run
+
+    def _rg_requests(
+        self,
+        jobs: list[TrackJob | CoverJob],
+        cfg: RunConfig,
+        by_album_tracks: dict[int, list[Track]],
+        album_refs: dict[int, AlbumRef],
+    ) -> list[rgm.AlbumRequest]:
+        """One request per album that needs ReplayGain on some destination. The album is the
+        workspace grouping, all its tracks (not only the exported ones) count for the album gain."""
+        wanted: dict[int, set[int]] = defaultdict(set)
+        album_mode: set[int] = set()
+        for j in jobs:
+            if not isinstance(j, TrackJob):
+                continue
+            mode = cfg.cfgs[j.destination].replaygain
+            if mode != "off":
+                wanted[j.album_id].add(j.track_id)
+                if mode == "album":
+                    album_mode.add(j.album_id)
+        out = []
+        for album_id, ids in wanted.items():
+            tracks = sorted(by_album_tracks.get(album_id, []), key=lambda t: t.position)
+            try:
+                srcs = [
+                    rgm.RGSource(t.id, t.rel_path, resolve_inside(self.settings.source, t.rel_path),  # type: ignore[arg-type]
+                                 t.sample_rate, t.channels)
+                    for t in tracks
+                ]
+            except UnsafePathError:
+                continue
+            ref = album_refs[album_id]
+            name = f"{ref.artist or '?'} — {ref.title or ref.folder_rel}"
+            out.append(rgm.AlbumRequest(album_id, name, srcs, ids, album_id in album_mode))
+        return out
 
     def cancel(self) -> bool:
         if not self.is_running():
@@ -455,6 +499,8 @@ class ExportManager:
         error: str | None = None
         report: dict[str, Any] | None = None
         try:
+            if cfg.rg_albums:
+                self._replaygain_stage(run_id, jobs, cfg)
             # tracks first (album order), cover.jpg last: it needs no ordering with the tracks
             ordered = sorted(jobs, key=lambda j: isinstance(j, CoverJob))
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
@@ -462,9 +508,12 @@ class ExportManager:
             # old files in other paths go only after every write is over (no directory is being
             # created while empty ones are pruned) and only for files that ended up exported
             report = self._apply_previous(run_id, jobs, cfg)
+        except Cancelled:
+            pass  # cancelled during the ReplayGain stage: everything is still pending
         except Exception as exc:  # noqa: BLE001 - never leave the run in 'running'
             error = f"{type(exc).__name__}: {exc}"
         finally:
+            self._rg = None
             cancelled = self._cancel.is_set()
             with self._lock:
                 pending = [i for i, r in self._rows.items() if r[4] in ("pending", "running")]
@@ -478,12 +527,49 @@ class ExportManager:
                     run.error = error
                     run.finished_at = utcnow()
                     run.previous_report = report
+                    run.replaygain_report = self._rg_report
                     s.add(run)
                     s.commit()
             if cfg.hist_run_id is not None:
                 hist.finish_run(self.engine, cfg.hist_run_id)
             self._emit(run_id, force=True)
             self.bus.publish("export.finished", {"run_id": run_id})
+
+    def _replaygain_stage(self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig) -> None:
+        """Measure (or fetch from the cache) loudness, then put the ReplayGain tags into the jobs'
+        tags before any file is written. Each album/track is measured once for both destinations."""
+        assert self.gate is not None
+        self._rg_report = None
+
+        def progress(done: int, total: int) -> None:
+            self._rg = {"done": done, "total": total, "active": True}
+            self._emit(run_id)
+
+        calc = rgm.ReplayGainCalculator(
+            self.engine, self.gate, self.registry, self._cancel, progress, cfg.max_workers
+        )
+        self._rg = {"done": 0, "total": 0, "active": True}
+        self._emit(run_id, force=True)
+        results = calc.run(cfg.rg_albums)
+        by_album = {r.album_id: r for r in results}
+        for j in jobs:
+            if not isinstance(j, TrackJob):
+                continue
+            mode = cfg.cfgs[j.destination].replaygain
+            if mode == "off":
+                continue
+            res = by_album.get(j.album_id)
+            if res is None:
+                j.tags = rgm.strip_replaygain(j.tags)
+                continue
+            j.tags = rgm.apply_replaygain(j.tags, mode, res.tracks.get(j.track_id), res.album)
+        warnings = [w for r in results for w in r.warnings]
+        self._rg_report = {
+            "albums": [r.view() for r in results],
+            "warnings": warnings[:500],
+        }
+        self._rg = {"done": self._rg["total"], "total": self._rg["total"], "active": False}
+        self._emit(run_id, force=True)
 
     def _remove_tmps(self) -> None:
         with self._lock:

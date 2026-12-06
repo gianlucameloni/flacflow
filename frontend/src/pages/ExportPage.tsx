@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, RunAlbum } from "../api/types";
+import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
@@ -304,6 +304,33 @@ function PreviousReportCard({ rep }: { rep: PreviousReport }) {
         ))}
       </ul>
       {rep.truncated > 0 && <p className="text-xs text-zinc-500">…e altri {rep.truncated}.</p>}
+    </div>
+  );
+}
+
+function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
+  const g = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)} dB`);
+  return (
+    <div className="card space-y-2 p-4" data-testid="run-replaygain">
+      <h3 className="text-sm font-semibold">ReplayGain</h3>
+      <ul className="space-y-0.5 text-xs">
+        {rep.albums.map((a) => (
+          <li key={a.album_id}>
+            <span className="font-medium">{a.name}</span>{" "}
+            <span className="text-zinc-600 dark:text-zinc-400">
+              — tracce {a.tracks}, guadagno {g(a.track_gain_min)} … {g(a.track_gain_max)}
+              {a.mode === "album" && `, album ${g(a.album_gain)}${a.album_peak !== null ? ` (picco ${a.album_peak.toFixed(6)})` : ""}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rep.warnings.length > 0 && (
+        <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="replaygain-warnings">
+          {rep.warnings.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -667,6 +694,12 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           {t.cancelled > 0 && <span className="text-amber-700 dark:text-amber-400">{t.cancelled} annullati</span>}
         </div>
         {r.error && <p className="text-sm text-red-600">{r.error}</p>}
+        {running && r.rg_progress?.active && r.rg_progress.total > 0 && (
+          <p className="text-sm text-indigo-700 dark:text-indigo-300" data-testid="rg-stage">
+            <span className="mr-1 rounded bg-indigo-100 px-1 dark:bg-indigo-900/40">ReplayGain</span>
+            calcolo della loudness: {r.rg_progress.done}/{r.rg_progress.total}
+          </p>
+        )}
         {running && r.current.length > 0 && (
           <ul className="space-y-0.5 font-mono text-xs text-zinc-500" data-testid="current-files">
             {r.current.slice(0, 6).map((c) => (
@@ -710,6 +743,8 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           )}
         </div>
       )}
+
+      {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
 
       {r.previous && r.previous.items.length > 0 && <PreviousReportCard rep={r.previous} />}
 

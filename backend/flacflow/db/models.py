@@ -187,6 +187,8 @@ class ExportRun(SQLModel, table=True):
     cleanup: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # previous exports in other paths (DESIGN 12.5): what was requested and what happened
     previous_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # ReplayGain stage report (DESIGN 12.3): per-album gains and warnings
+    replaygain_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class ExportItem(SQLModel, table=True):
@@ -250,3 +252,13 @@ class HistoryFile(SQLModel, table=True):
     status: str = "verified"  # verified | written (verification disabled)
     removed_at: datetime | None = None
     removed_reason: str | None = None
+
+
+class ReplayGainCache(SQLModel, table=True):
+    """Loudness measurements (DESIGN 12.3). The key embeds the source identity (path, size, mtime;
+    for albums the sorted set of those plus the concat format), so a changed file simply misses."""
+
+    key: str = Field(primary_key=True)
+    kind: str  # track | album
+    data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utcnow)

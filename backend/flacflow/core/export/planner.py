@@ -591,6 +591,15 @@ def make_plan(
             f"{n} file di export precedenti in percorsi diversi (restano dove sono, salvo scelta contraria)."
         )
 
+    for d in destinations:
+        mode = cfgs[d].replaygain
+        if mode != "off":
+            plan_warnings.append(
+                f"ReplayGain {'traccia + album' if mode == 'album' else 'traccia'} attivo per {d.upper()}: "
+                "i tag ReplayGain dell'overlay vengono sostituiti da quelli calcolati"
+                + (" (l'album è quello del workspace, con tutte le sue tracce)." if mode == "album" else ".")
+            )
+
     by_integrity: dict[str, set[int]] = {}
     for i in items:
         by_integrity.setdefault(i.integrity, set()).add(i.track_id)

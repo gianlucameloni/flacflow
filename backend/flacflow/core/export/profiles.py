@@ -62,6 +62,7 @@ class DestinationConfig(BaseModel):
     cover_max_px: int = 1000
     jpeg_quality: int = Field(90, ge=1, le=100)
     cover_jpg: bool = False
+    replaygain: Literal["off", "track", "album"] = "off"  # DESIGN 12.3 ("album" = track + album)
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
 
     @field_validator("template")

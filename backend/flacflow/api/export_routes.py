@@ -299,6 +299,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "cleanup": run.cleanup,
         "previous": run.previous_report,
+        "replaygain": run.replaygain_report,
         **snap,
     }
     if with_errors:

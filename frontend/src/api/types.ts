@@ -410,6 +410,7 @@ export interface DestinationConfig {
   cover_max_px: number;
   jpeg_quality: number;
   cover_jpg: boolean;
+  replaygain: "off" | "track" | "album";
   verify: boolean;
 }
 export interface Mp3Config extends DestinationConfig {
@@ -571,6 +572,21 @@ export interface CleanupReport {
   tracks: number;
   workspace_closed?: boolean;
 }
+export interface ReplayGainAlbum {
+  album_id: number;
+  name: string;
+  mode: "track" | "album";
+  tracks: number;
+  track_gain_min: number | null;
+  track_gain_max: number | null;
+  album_gain: number | null;
+  album_peak: number | null;
+  warnings: string[];
+}
+export interface ReplayGainReport {
+  albums: ReplayGainAlbum[];
+  warnings: string[];
+}
 export interface ExportRun {
   id: number;
   status: "running" | "done" | "cancelled" | "error" | "interrupted";
@@ -582,6 +598,8 @@ export interface ExportRun {
   finished_at: string | null;
   cleanup: CleanupReport | null;
   previous: PreviousReport | null;
+  replaygain: ReplayGainReport | null;
+  rg_progress?: { done: number; total: number; active: boolean } | null;
   totals: RunTotals;
   by_destination: Record<string, Record<string, number>>;
   albums: RunAlbum[];

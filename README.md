@@ -214,6 +214,36 @@ Nel report: conteggi *verificati* / *verifiche fallite*, elenco dei fallimenti c
 delle tracce forzate; durante l'export il file in corso mostra la fase «verifica». Con *Verifica*
 disattivata gli elementi restano *scritti*.
 
+### ReplayGain
+
+Opzione per destinazione nel profilo di export (*Impostazioni → Export*): **Disattivato** (default),
+**Traccia**, **Traccia + album**. Si scrivono solo dei tag; l'audio non viene mai modificato (niente
+`--scale`, niente mp3gain).
+
+- **Calcolo**: ReplayGain 2.0 (EBU R128, riferimento −18 LUFS) con `ffmpeg ebur128` sulla sorgente FLAC.
+  Guadagno di traccia = −18 − loudness integrata, arrotondato a 2 decimali (`-3.21 dB`); picco = true
+  peak lineare con 6 decimali (`0.987654`). Il guadagno d'album viene dalla loudness integrata di tutte
+  le tracce messe in sequenza (`concat`), non dalla media dei guadagni; il picco d'album è il massimo
+  dei picchi di traccia. Se le tracce di un album hanno sample rate o canali diversi, prima del concat
+  si convertono al formato più frequente dell'album (a parità, il più alto).
+- **Che cos'è l'album**: l'album così com'è raggruppato nel workspace (overlay), con **tutte** le sue
+  tracce, anche quelle non selezionate per l'export. Perciò il guadagno d'album non cambia se si
+  esporta solo una parte dell'album.
+- **Tag**: FLAC `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK` e, in modalità album,
+  `REPLAYGAIN_ALBUM_GAIN`, `REPLAYGAIN_ALBUM_PEAK`; MP3 gli stessi nomi come frame `TXXX` (ID3v2.4 e
+  2.3). Quando l'opzione è attiva ogni tag ReplayGain dell'overlay (qualsiasi maiuscole/minuscole, più
+  `REPLAYGAIN_REFERENCE_LOUDNESS`) viene sostituito da quelli calcolati; in modalità *Traccia* anche
+  quelli d'album vengono rimossi, per non lasciare valori incoerenti. Con l'opzione disattivata i tag
+  dell'overlay restano come sono. La verifica dopo l'export si aspetta questi tag.
+- **Tracce silenziose** (loudness sotto la soglia assoluta di −70 LUFS) o non misurabili: nessun tag
+  ReplayGain per quella traccia e un avviso nel report; l'export non fallisce.
+- **Cache**: le misure sono salvate nel database, per traccia (percorso, dimensione, mtime) e per
+  album (insieme delle tracce con dimensione/mtime e formato del concat); se un file cambia, si
+  rimisura. Ogni traccia e ogni album si misurano una volta sola anche se servono a entrambe le
+  destinazioni. Il calcolo avviene all'inizio dell'export (fase «ReplayGain», con avanzamento),
+  occupa gli stessi slot di `MAX_ENCODERS` degli encoder e si annulla con *Annulla*.
+- **Report**: per album, guadagno minimo e massimo delle tracce, guadagno e picco d'album, avvisi.
+
 ### Avvisi e errori dell'anteprima di export
 
 - **Errori bloccanti**: due tracce verso lo stesso file (confronto senza distinzione maiuscole/minuscole,
