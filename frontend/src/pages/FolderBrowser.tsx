@@ -1,6 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
+import { fmtDateTime, fmtDay } from "../lib";
+
+function ExportedBadge({ info }: { info: { last_at: string; exported: number; total: number } | null }) {
+  if (!info) return null;
+  const full = info.exported >= info.total;
+  return (
+    <span
+      data-testid="exported-badge"
+      title={`Ultimo export: ${fmtDateTime(info.last_at)}`}
+      className={`rounded-full px-2 py-0.5 text-xs ${full ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
+    >
+      {full ? `esportato il ${fmtDay(info.last_at)}` : `parzialmente (${info.exported}/${info.total})`}
+    </span>
+  );
+}
 
 export function FolderBrowser() {
   const [path, setPath] = useState("");
@@ -83,6 +98,7 @@ export function FolderBrowser() {
                     {e.flac_count}
                     {e.capped ? "+" : ""} FLAC
                   </span>
+                  <ExportedBadge info={e.exported} />
                 </button>
                 <button
                   className="btn"

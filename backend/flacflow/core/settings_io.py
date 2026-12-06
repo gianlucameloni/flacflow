@@ -70,7 +70,6 @@ def export_document(session: Session, settings: Settings) -> dict[str, Any]:
         "general": {
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
-            "processed_dir": prof.get_processed_dir(session),
         },
         "sanitize_replacements": prof.get_replacements(session),
         "providers": [
@@ -100,6 +99,13 @@ class Parsed:
     encoders: list[dict[str, Any]] | None = None
     exports: list[dict[str, Any]] | None = None
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+PROCESSED_WARNING = (
+    "La cartella Processati non esiste più: «processed_dir» è stato ignorato "
+    "(per sapere cosa è già stato esportato c'è il segno «già esportato»)."
+)
 
 
 def _rules(raw: Any, where: str, errors: list[str]) -> list[dict[str, Any]]:
@@ -172,12 +178,13 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 if "cover_names" in g:
                     out["cover_names"] = general.validate_cover_names(g["cover_names"])
                 if "processed_dir" in g:
-                    out["processed_dir"] = general.validate_processed_dir(
-                        settings, g["processed_dir"]
-                    )
+                    p.warnings.append(PROCESSED_WARNING)
             except ValueError as exc:
                 e.append(f"general: {exc}")
             p.general = out
+
+    if "processed_dir" in doc and PROCESSED_WARNING not in p.warnings:
+        p.warnings.append(PROCESSED_WARNING)
 
     rep = doc.get("sanitize_replacements")
     if rep is not None:
@@ -303,7 +310,7 @@ def _diff(existing: list[str], incoming: list[str], mode: Mode) -> dict[str, lis
 
 
 def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict[str, Any]:
-    out: dict[str, Any] = {"mode": mode, "sections": {}}
+    out: dict[str, Any] = {"mode": mode, "sections": {}, "warnings": list(p.warnings)}
     sec = out["sections"]
     if p.providers is not None:
         existing = session.exec(select(Provider).order_by(col(Provider.position))).all()
@@ -441,7 +448,6 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
         keys = {
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
-            "processed_dir": prof.SETTING_PROCESSED,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)

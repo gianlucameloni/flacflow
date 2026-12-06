@@ -9,7 +9,6 @@ from sqlmodel import Session
 
 from ..settings import Settings
 from .export import profiles as prof
-from .paths import UnsafePathError, resolve_inside
 from .scan import COVER_NAMES, disc_number
 
 SETTING_DISC_REGEX = "disc_regex"
@@ -45,17 +44,6 @@ def validate_cover_names(names: Any) -> list[str]:
     return out
 
 
-def validate_processed_dir(settings: Settings, value: str) -> str:
-    rel = str(value).strip().strip("/")
-    if not rel:
-        raise ValueError("cartella Processati vuota")
-    try:
-        resolve_inside(settings.source, rel)
-    except (ValueError, UnsafePathError) as exc:
-        raise ValueError(f"cartella Processati non valida: {exc}") from exc
-    return rel
-
-
 def get_disc_regex(session: Session, settings: Settings) -> str:
     val = prof.get_setting(session, SETTING_DISC_REGEX)
     return val if isinstance(val, str) and val else settings.disc_regex
@@ -72,8 +60,6 @@ def view(session: Session, settings: Settings) -> dict[str, Any]:
         "default_disc_regex": settings.disc_regex,
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
-        "processed_dir": prof.get_processed_dir(session),
-        "default_processed_dir": prof.DEFAULT_PROCESSED_DIR,
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "source_name": settings.source.name or "source",
     }

@@ -14,6 +14,7 @@ import math
 import os
 import subprocess
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,6 +26,7 @@ MIN_W, MAX_W, DEFAULT_W = 400, 2400, 1000
 MIN_H, MAX_H, DEFAULT_H = 200, 1200, 500
 TOP_MARGIN = 64  # fixed by ffmpeg's legend layout
 DYNAMIC_RANGE_DB = 120
+MAX_CACHE_BYTES = 500 * 1024 * 1024  # the on-disk PNG cache is pruned (oldest first) above this
 
 _locks: dict[str, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
@@ -65,6 +67,41 @@ def lock_for(key: str) -> Iterator[threading.Lock]:
 
 
 
+def prune_cache(cache_dir: Path, max_bytes: int | None = None, keep: Path | None = None) -> int:
+    """Delete the least recently used PNGs until the cache fits ``max_bytes``; returns how many
+    files went. Hits bump the file's atime explicitly (see :func:`generate`, so noatime mounts do not matter).
+    ``keep`` (the image just produced) is never deleted."""
+    limit = MAX_CACHE_BYTES if max_bytes is None else max_bytes
+    files: list[tuple[float, int, Path]] = []
+    total = 0
+    try:
+        with os.scandir(cache_dir) as it:
+            for e in it:
+                if e.name.startswith(".") or not e.name.endswith(".png"):
+                    continue
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                files.append((max(st.st_atime, st.st_mtime), st.st_size, Path(e.path)))
+                total += st.st_size
+    except OSError:
+        return 0
+    removed = 0
+    for _mtime, size, path in sorted(files):
+        if total <= limit:
+            break
+        if keep is not None and path == keep:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        total -= size
+        removed += 1
+    return removed
+
+
 def generate(
     src: Path,
     cache_dir: Path,
@@ -78,6 +115,8 @@ def generate(
     cache_dir.mkdir(parents=True, exist_ok=True)
     dest = cache_dir / f"{key}-{w}x{h}.png"
     if dest.is_file():
+        with contextlib.suppress(OSError):
+            os.utime(dest, ns=(time.time_ns(), dest.stat().st_mtime_ns))  # LRU: a hit bumps atime
         return dest
     with lock_for(f"{key}-{w}x{h}") as lock, lock:
         if dest.is_file():  # produced by the request that held the lock before us
@@ -120,4 +159,6 @@ def generate(
         finally:
             with contextlib.suppress(OSError):
                 tmp.unlink()
+        with contextlib.suppress(Exception):
+            prune_cache(cache_dir, keep=dest)
     return dest

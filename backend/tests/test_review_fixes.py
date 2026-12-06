@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree, jpeg_bytes, wait_loaded
+from conftest import hash_tree, jpeg_bytes
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from PIL import Image
@@ -49,7 +49,7 @@ def test_skipped_flac_with_same_audio_is_verified(client, library, settings):
     assert run["totals"]["skipped"] > 0 and run["totals"]["written"] == 0
     pv = preview(client, run)
     assert len(pv["album_ids"]) == 1 and pv["unverified"] == []  # same STREAMINFO md5 -> verified
-    assert do_cleanup(client, run, "move").status_code == 200
+    assert do_cleanup(client, run, "delete", pv["file_count"]).status_code == 200
 
 
 def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, settings):
@@ -61,16 +61,16 @@ def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, se
     pv = preview(client, run)
     assert pv["album_ids"] == [] and len(pv["unverified"]) == 1
     before = hash_tree(settings.source)
-    for mode, confirm in (("move", None), ("delete", 4)):
-        assert do_cleanup(client, run, mode, confirm).status_code == 400
+    assert do_cleanup(client, run, "delete", 4).status_code == 400
     assert hash_tree(settings.source) == before
     # explicit opt-in lifts the restriction
     pv2 = preview(client, run, include_unverified="true")
     assert len(pv2["album_ids"]) == 1
     r = client.post(
-        f"/api/export/runs/{run['id']}/cleanup", json={"mode": "move", "include_unverified": True}
+        f"/api/export/runs/{run['id']}/cleanup",
+        json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"]},
     )
-    assert r.status_code == 200 and r.json()["moved"]
+    assert r.status_code == 200 and r.json()["deleted"]
 
 
 def test_skipped_unverifiable_allows_keep(client, library, settings):
@@ -95,7 +95,7 @@ def test_skipped_mp3_is_never_verifiable(client, library, settings):
 # ------------------------------------------------------------------ 2. changed since the run
 
 
-def test_overlay_edit_after_export_blocks_move_delete_not_keep(client, library, settings):
+def test_overlay_edit_after_export_blocks_delete_not_keep(client, library, settings):
     open_ws(client)
     run = export(client, ["Night"])
     night = album_id(client, "Night")
@@ -109,7 +109,6 @@ def test_overlay_edit_after_export_blocks_move_delete_not_keep(client, library, 
     assert pv["album_ids"] == []
     assert pv["blocked"][0]["kind"] == "modified" and "riesporta" in pv["blocked"][0]["reason"]
     before = hash_tree(settings.source)
-    assert do_cleanup(client, run, "move").status_code == 400
     assert do_cleanup(client, run, "delete", pv["file_count"]).status_code == 400
     assert hash_tree(settings.source) == before
     # undoing the edit makes the state identical again
@@ -123,7 +122,7 @@ def test_overlay_edit_after_export_blocks_move_delete_not_keep(client, library, 
     assert do_cleanup(client, run, "keep").status_code == 200
 
 
-def test_source_changed_after_export_blocks_move(client, library, settings):
+def test_source_changed_after_export_blocks_delete(client, library, settings):
     open_ws(client)
     run = export(client, ["Night"])
     f = next((settings.source / "Acquisti/OTOTOY/Night").glob("*.flac"))
@@ -131,7 +130,7 @@ def test_source_changed_after_export_blocks_move(client, library, settings):
     os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
     pv = preview(client, run)
     assert pv["album_ids"] == [] and pv["blocked"][0]["kind"] == "modified"
-    assert do_cleanup(client, run, "move").status_code == 400
+    assert do_cleanup(client, run, "delete", 0).status_code == 400
 
 
 # ------------------------------------------------------------------ 3. concurrent mutations
@@ -332,64 +331,27 @@ def test_leading_dots_and_vanishing_values_in_paths():
     assert tpl.render_text("{title}", ctx).text == ".hidden"
 
 
-# ------------------------------------------------------------------ 9 / 11c. Processati
-
-
-def set_processed(client, rel: str) -> None:
-    r = client.put("/api/settings/export", json={"processed_dir": rel})
-    assert r.status_code == 200, r.text
-
-
-def test_processati_inside_workspace_rejected_but_keep_works(client, library, settings):
-    open_ws(client)  # workspace = Acquisti
-    set_processed(client, "Acquisti/_p")
-    run = export(client, ["Night"])
-    pv = preview(client, run)
-    assert "dentro il workspace" in pv["processed_error"] and pv["errors"] == []
-    before = hash_tree(settings.source)
-    r = do_cleanup(client, run, "move")
-    assert r.status_code == 400 and "Processati" in r.json()["detail"]
-    assert hash_tree(settings.source) == before
-    assert do_cleanup(client, run, "keep").status_code == 200  # an invalid Processati never blocks keep
-
-
-def test_processati_inside_a_folder_being_moved_rejected(client, library, settings):
-    open_ws(client)
-    set_processed(client, "Acquisti/OTOTOY/Night/archive")
-    run = export(client, ["Night"])
-    pv = preview(client, run)
-    assert pv["processed_error"]
-    assert do_cleanup(client, run, "move").status_code == 400
-
-
-def test_default_processati_with_source_root_workspace(client, library, settings):
-    assert client.post("/api/workspace/open", json={"path": ""}).status_code == 202
-    wait_loaded(client)
-    run = export(client, ["Night"])
-    pv = preview(client, run)
-    assert "sottocartella" in pv["processed_error"] or "impostazione" in pv["processed_error"]
-
-
 # ------------------------------------------------------------------ 10. forget only handled tracks
 
 
-def test_failed_move_keeps_tracks_in_workspace(client, library, settings, monkeypatch):
+def test_failed_delete_keeps_tracks_in_workspace(client, library, settings, monkeypatch):
     open_ws(client)
     export_ids = [album_id(client, n) for n in ("Night", "Blue")]
     pl = plan(client, ("flac",), export_ids)
     run = run_export(client, pl)
-    real = cleanup._move
+    real = cleanup.shutil.rmtree
 
-    def flaky(src, dst):
-        if src.name == "Night":
+    def flaky(path, *a, **kw):
+        if path.name == "Night":
             raise OSError("disk on fire")
-        return real(src, dst)
+        return real(path, *a, **kw)
 
-    monkeypatch.setattr(cleanup, "_move", flaky)
-    r = do_cleanup(client, run, "move")
+    monkeypatch.setattr(cleanup.shutil, "rmtree", flaky)
+    n = client.get(f"/api/export/runs/{run['id']}/cleanup").json()["file_count"]
+    r = do_cleanup(client, run, "delete", n)
     assert r.status_code == 200
     rep = r.json()
-    assert any("Night" in e for e in rep["errors"]) and len(rep["moved"]) == 1
+    assert any("Night" in e for e in rep["errors"]) and len(rep["deleted"]) == 1
     assert (settings.source / "Acquisti/OTOTOY/Night").is_dir()
     names = sorted(a["name"] for a in client.get("/api/albums").json())
     assert names == ["Live", "Night"]  # Night still in the workspace, Blue forgotten

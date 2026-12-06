@@ -16,7 +16,7 @@ import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { WARNING_LABELS, albumTitle, formatDuration } from "../lib";
+import { WARNING_LABELS, albumTitle, fmtDateTime, fmtDay, formatDuration } from "../lib";
 import { FolderBrowser } from "./FolderBrowser";
 
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
@@ -78,6 +78,16 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
           <IntegrityBadge integrity={a.integrity} />
           <AnalysisBadge analysis={a.analysis} />
           <CheckBadge album={a} />
+          {a.exported && (
+            <span
+              className="badge !bg-emerald-100 !text-emerald-800 dark:!bg-emerald-950 dark:!text-emerald-300"
+              title={`Ultimo export: ${fmtDateTime(a.exported.at)} (${a.exported.tracks}/${a.track_count} tracce)`}
+              data-testid="album-exported"
+            >
+              già esportato il {fmtDay(a.exported.at)}
+              {a.exported.tracks < a.track_count && ` (${a.exported.tracks}/${a.track_count})`}
+            </span>
+          )}
           {a.modified_tracks > 0 && (
             <span className="badge !bg-indigo-100 !text-indigo-800 dark:!bg-indigo-900/40 dark:!text-indigo-300">
               {a.modified_tracks} modificate

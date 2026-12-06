@@ -33,6 +33,13 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
   const s = pv.sections ?? {};
   return (
     <div className="space-y-3" data-testid="import-preview">
+      {(pv.warnings?.length ?? 0) > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="import-warnings">
+          {pv.warnings!.map((w) => (
+            <p key={w}>⚠ {w}</p>
+          ))}
+        </div>
+      )}
       <DiffRow label="Provider" d={s.providers} />
       {pv.albums_losing_provider ? (
         <p className="text-sm text-red-600">

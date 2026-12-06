@@ -48,34 +48,32 @@ def test_keep_forgets_albums_without_touching_source(client, library, settings):
     assert ws["album_count"] == 2 and ws["track_count"] == 7 and not ws["can_undo"]
 
 
-def test_move_whole_folder_prunes_and_keeps_others(client, library, settings):
+def test_delete_whole_folder_prunes_and_keeps_others(client, library, settings):
     open_ws(client)
     run = export(client, ["Night"])
     others = hash_tree(settings.source / "Acquisti" / "Qobuz")
     blue = hash_tree(settings.source / "Acquisti" / "Nested")
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
     assert pv["whole_folders"] == ["Acquisti/OTOTOY/Night"] and pv["file_count"] == 4 and pv["left"] == []
-    r = do_cleanup(client, run, "move")
+    assert pv["delete_allowed"] is True and pv["forced_albums"] == []
+    assert "processed_dir" not in pv and "processed_error" not in pv
+    r = do_cleanup(client, run, "delete", 4)
     assert r.status_code == 200, r.text
     rep = r.json()
-    assert rep["moved"] == [{"from": "Acquisti/OTOTOY/Night", "to": "_processati/OTOTOY/Night"}]
+    assert rep["deleted"] == ["Acquisti/OTOTOY/Night"] and "moved" not in rep
     src = settings.source
-    assert (src / "_processati/OTOTOY/Night/1_01_T11.flac").is_file()
     assert not (src / "Acquisti/OTOTOY").exists()  # emptied parent pruned
     assert (src / "Acquisti").is_dir()  # workspace root kept
     assert hash_tree(src / "Acquisti" / "Qobuz") == others and hash_tree(src / "Acquisti" / "Nested") == blue
 
 
-def test_move_name_clash_gets_suffix_and_never_overwrites(client, library, settings):
+def test_move_mode_is_gone(client, library, settings):
     open_ws(client)
-    clash = settings.source / "_processati/OTOTOY/Night"
-    clash.mkdir(parents=True)
-    (clash / "precious.txt").write_text("keep me")
     run = export(client, ["Night"])
-    rep = do_cleanup(client, run, "move").json()
-    assert rep["moved"][0]["to"] == "_processati/OTOTOY/Night (2)"
-    assert (clash / "precious.txt").read_text() == "keep me"
-    assert (settings.source / "_processati/OTOTOY/Night (2)/2_02_T22.flac").is_file()
+    before = hash_tree(settings.source)
+    assert do_cleanup(client, run, "move").status_code == 422
+    assert hash_tree(settings.source) == before
+    assert not (settings.source / "_processati").exists()
 
 
 def test_delete_requires_exact_confirmation_count(client, library, settings):
@@ -171,25 +169,6 @@ def test_never_touches_outside_workspace_root(client, library, settings):
     assert r.status_code in (200, 400)
     assert hash_tree(outside_dir) == snap
     assert outside.is_file()
-
-
-def test_move_across_devices_fallback(monkeypatch, tmp_path):
-    import os
-
-    src = tmp_path / "a" / "dir"
-    src.mkdir(parents=True)
-    (src / "f.txt").write_text("hello")
-
-    def boom(a, b):
-        raise OSError(18, "cross-device")
-
-    monkeypatch.setattr(os, "rename", boom)
-    final = cleanup._move(src, tmp_path / "dest" / "dir")
-    assert (final / "f.txt").read_text() == "hello" and not src.exists()
-    f = tmp_path / "x.txt"
-    f.write_text("1")
-    final = cleanup._move(f, tmp_path / "dest" / "x.txt")
-    assert final.read_text() == "1" and not f.exists()
 
 
 def test_prune_stops_at_root(tmp_path):

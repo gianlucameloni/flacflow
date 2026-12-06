@@ -8,6 +8,9 @@ import type {
   BulkPreview,
   CleanupPreview,
   CleanupReport,
+  DeletePrevious,
+  HistoryFileInfo,
+  HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
   ImportMode,
@@ -188,10 +191,10 @@ export const api = {
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
-  putExportSettings: (b: { replacements?: Record<string, string>; processed_dir?: string; auto_analyze?: boolean }) =>
+  putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
-  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; processed_dir?: string; auto_analyze?: boolean }) =>
+  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; auto_analyze?: boolean }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
@@ -224,6 +227,7 @@ export const api = {
     token: string;
     conflict: "skip" | "overwrite" | null;
     force_tracks?: number[];
+    delete_previous?: DeletePrevious;
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),
@@ -234,9 +238,14 @@ export const api = {
   cancelExport: (id: number) => request<unknown>(`api/export/runs/${id}/cancel`, { method: "POST" }),
   cleanupPreview: (id: number, include_unverified = false) =>
     request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
+  exportHistory: () => request<{ runs: HistoryRunInfo[] }>("api/export-history"),
+  exportHistoryFiles: (id: number, offset = 0) =>
+    request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
+  forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
+  forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
   cleanup: (
     id: number,
-    mode: "keep" | "move" | "delete",
+    mode: "keep" | "delete",
     opts: { confirm_count?: number; include_unverified?: boolean; allow_delete_without_flac?: boolean } = {},
   ) => request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
 };

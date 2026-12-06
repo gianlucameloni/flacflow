@@ -22,7 +22,6 @@ router = APIRouter(prefix="/api/settings")
 class GeneralIn(BaseModel):
     disc_regex: str | None = None
     cover_names: list[str] | None = None
-    processed_dir: str | None = None
     auto_analyze: bool | None = None
 
 
@@ -42,19 +41,12 @@ def put_general(
     try:
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
-        new_proc = (
-            None
-            if body.processed_dir is None
-            else general.validate_processed_dir(settings, body.processed_dir)
-        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if new_regex is not None:
         prof.set_setting(session, general.SETTING_DISC_REGEX, new_regex)
     if new_names is not None:
         prof.set_setting(session, general.SETTING_COVER_NAMES, new_names)
-    if new_proc is not None:
-        prof.set_setting(session, prof.SETTING_PROCESSED, new_proc)
     if body.auto_analyze is not None:
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     return general.view(session, settings)

@@ -117,11 +117,10 @@ def test_seeds_and_profile_crud(client):
 
 def test_settings_replacements(client):
     s = client.get("/api/settings/export").json()
-    assert s["replacements"][":"] == " -" and s["processed_dir"] == "_processati"
+    assert s["replacements"][":"] == " -" and "processed_dir" not in s
     r = client.put("/api/settings/export", json={"replacements": {":": "_", "é": "e"}}).json()
     assert r["replacements"][":"] == "_" and r["replacements"]["é"] == "e" and "|" in r["replacements"]
     assert client.put("/api/settings/export", json={"replacements": {":": "/"}}).status_code == 400
-    assert client.put("/api/settings/export", json={"processed_dir": "../x"}).status_code == 400
     assert validate_replacements({"a": "b"})["a"] == "b"
 
 

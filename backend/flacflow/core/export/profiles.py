@@ -16,10 +16,8 @@ LAME_BITRATES = (8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128, 144, 160, 192, 224
 DEFAULT_TEMPLATE = (
     "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}"
 )
-DEFAULT_PROCESSED_DIR = "_processati"
 
 SETTING_REPLACEMENTS = "sanitize_replacements"
-SETTING_PROCESSED = "processed_dir"
 
 
 class EncoderProfileIn(BaseModel):
@@ -212,6 +210,3 @@ def validate_replacements(table: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def get_processed_dir(session: Session) -> str:
-    val = get_setting(session, SETTING_PROCESSED, DEFAULT_PROCESSED_DIR)
-    return str(val).strip().strip("/") or DEFAULT_PROCESSED_DIR

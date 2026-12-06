@@ -1,0 +1,522 @@
+"""Persistent export history (DESIGN 12.5).
+
+Every file FlacFlow wrote (and, when verification is on, verified) is recorded with its size,
+mtime and sha256. The history outlives workspaces and cleanup; it feeds the "already exported"
+badges, the detection of previous exports in other paths and the Settings -> Storico export page.
+Forgetting history only deletes DB rows: it never touches a file.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import unicodedata
+from bisect import bisect_left
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine, case, func
+from sqlmodel import Session, col, select
+
+from ..db.models import HistoryFile, HistoryRun, utcnow
+from .paths import UnsafePathError, resolve_inside
+
+CHUNK = 400
+PRUNE_REASON_OVERWRITTEN = "sovrascritto da un export successivo"
+
+
+def norm_key(path: str) -> str:
+    """Case-insensitive, unicode-normalized path key (same logic as the export planner)."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.isoformat()
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fingerprint(path: Path) -> tuple[int, int, str]:
+    """``(size, mtime_ns, sha256)`` of the file as it is now."""
+    sha = file_sha256(path)
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns, sha
+
+
+def streaminfo_md5(path: Path) -> str | None:
+    """Hex STREAMINFO audio MD5 of a FLAC file; None when absent (all zero) or unreadable."""
+    from mutagen.flac import FLAC
+
+    try:
+        v = int(FLAC(path).info.md5_signature or 0)
+    except Exception:  # noqa: BLE001 - not a FLAC / unreadable
+        return None
+    return f"{v:032x}" if v else None
+
+
+def _chunks(items: Sequence[Any], n: int = CHUNK) -> Iterable[Sequence[Any]]:
+    for i in range(0, len(items), n):
+        yield items[i : i + n]
+
+
+# ------------------------------------------------------------------ recording
+
+
+def start_run(session: Session, workspace_rel: str, profile_name: str, destinations: list[str]) -> int:
+    run = HistoryRun(
+        workspace_rel=workspace_rel, profile_name=profile_name, destinations=list(destinations)
+    )
+    session.add(run)
+    session.flush()
+    return run.id  # type: ignore[return-value]
+
+
+def record_file(engine: Engine, run_id: int, **fields: Any) -> int:
+    """Insert one history file; older live rows for the very same destination path are marked
+    as overwritten (the file on disk is the new one now)."""
+    with Session(engine) as s:
+        now = utcnow()
+        for old in s.exec(
+            select(HistoryFile).where(
+                HistoryFile.destination == fields["destination"],
+                HistoryFile.dest_path == fields["dest_path"],
+                col(HistoryFile.removed_at).is_(None),
+            )
+        ).all():
+            old.removed_at = now
+            old.removed_reason = PRUNE_REASON_OVERWRITTEN
+            s.add(old)
+        row = HistoryFile(run_id=run_id, **fields)
+        s.add(row)
+        s.commit()
+        return row.id  # type: ignore[return-value]
+
+
+def finish_run(engine: Engine, run_id: int) -> None:
+    """Stamp the end time; a run that recorded nothing leaves no trace."""
+    with Session(engine) as s:
+        run = s.get(HistoryRun, run_id)
+        if run is None:
+            return
+        n = s.exec(select(func.count()).select_from(HistoryFile).where(HistoryFile.run_id == run_id)).one()
+        if not n:
+            s.delete(run)
+        else:
+            run.finished_at = utcnow()
+            s.add(run)
+        s.commit()
+
+
+def close_orphan_runs(engine: Engine) -> None:
+    """After a restart: runs left open are stamped (or dropped when empty)."""
+    with Session(engine) as s:
+        ids = [r.id for r in s.exec(select(HistoryRun).where(col(HistoryRun.finished_at).is_(None))).all()]
+    for rid in ids:
+        finish_run(engine, rid)  # type: ignore[arg-type]
+
+
+def mark_removed(engine: Engine, ids: Iterable[int], reason: str) -> None:
+    ids = list(ids)
+    if not ids:
+        return
+    with Session(engine) as s:
+        now = utcnow()
+        for chunk in _chunks(ids):
+            for row in s.exec(select(HistoryFile).where(col(HistoryFile.id).in_(list(chunk)))).all():
+                if row.removed_at is None:
+                    row.removed_at = now
+                    row.removed_reason = reason
+                    s.add(row)
+        s.commit()
+
+
+# ------------------------------------------------------------------ "already exported" marks
+
+
+def _run_date():  # noqa: ANN202
+    return func.coalesce(HistoryRun.finished_at, HistoryRun.started_at)
+
+
+def exported_folders(session: Session) -> dict[str, datetime]:
+    """Album folder (relative to the source) -> latest export date, over every recorded track."""
+    rows = session.exec(
+        select(HistoryFile.album_folder_rel, func.max(_run_date()))
+        .join(HistoryRun, col(HistoryRun.id) == col(HistoryFile.run_id))
+        .where(HistoryFile.kind == "track")
+        .group_by(HistoryFile.album_folder_rel)
+    ).all()
+    out: dict[str, datetime] = {}
+    for folder, dt in rows:
+        if dt is not None:
+            out[folder] = datetime.fromisoformat(dt) if isinstance(dt, str) else dt
+    return out
+
+
+class FolderMatcher:
+    """Answers "which of these exported album folders cover this source album directory"."""
+
+    def __init__(self, exported: dict[str, datetime]) -> None:
+        self.exported = exported
+        self._sorted = sorted(exported)
+
+    def match(self, album_dir: str) -> datetime | None:
+        best: datetime | None = None
+        # an exported folder that is the directory or one of its ancestors
+        parts = album_dir.split("/") if album_dir else []
+        for i in range(len(parts) + 1):
+            f = "/".join(parts[:i])
+            if f in self.exported and (f or not album_dir):  # '' only matches the root itself
+                d = self.exported[f]
+                best = d if best is None or d > best else best
+        # an exported folder below the directory (the album folder is a disc-less parent)
+        prefix = album_dir + "/" if album_dir else ""
+        i = bisect_left(self._sorted, prefix)
+        while i < len(self._sorted) and self._sorted[i].startswith(prefix) and prefix:
+            d = self.exported[self._sorted[i]]
+            best = d if best is None or d > best else best
+            i += 1
+        return best
+
+
+def folder_badge(album_dirs: set[str], matcher: FolderMatcher) -> dict[str, Any] | None:
+    """``{last_at, exported, total}`` for a folder given the album directories found under it."""
+    if not album_dirs:
+        return None
+    dates = [d for d in (matcher.match(a) for a in album_dirs) if d is not None]
+    if not dates:
+        return None
+    return {"last_at": iso(max(dates)), "exported": len(dates), "total": len(album_dirs)}
+
+
+def album_exports(session: Session, src_rels_by_album: dict[int, list[str]]) -> dict[int, dict[str, Any]]:
+    """Per workspace album: latest export date and how many of its tracks are in the history."""
+    all_rels = sorted({r for rels in src_rels_by_album.values() for r in rels})
+    seen: dict[str, datetime] = {}
+    for chunk in _chunks(all_rels):
+        for rel, dt in session.exec(
+            select(HistoryFile.src_rel, func.max(_run_date()))
+            .join(HistoryRun, col(HistoryRun.id) == col(HistoryFile.run_id))
+            .where(HistoryFile.kind == "track", col(HistoryFile.src_rel).in_(list(chunk)))
+            .group_by(HistoryFile.src_rel)
+        ).all():
+            if dt is not None:
+                seen[rel] = datetime.fromisoformat(dt) if isinstance(dt, str) else dt
+    out: dict[int, dict[str, Any]] = {}
+    for aid, rels in src_rels_by_album.items():
+        hit = [seen[r] for r in rels if r in seen]
+        if hit:
+            out[aid] = {"at": iso(max(hit)), "tracks": len(hit)}
+    return out
+
+
+# ------------------------------------------------------------------ previous exports
+
+
+@dataclass
+class PreviousExport:
+    history_id: int
+    destination: str
+    kind: str  # track | cover
+    album_id: int
+    album_name: str
+    track_id: int | None
+    src_rel: str
+    title: str
+    old_path: str
+    new_path: str
+    state: str  # unchanged | modified | missing | target
+    exported_at: str | None
+    size: int
+    sha256: str
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "id": self.history_id,
+            "destination": self.destination,
+            "kind": self.kind,
+            "album_id": self.album_id,
+            "album_name": self.album_name,
+            "track_id": self.track_id,
+            "src_rel": self.src_rel,
+            "title": self.title,
+            "old_path": self.old_path,
+            "new_path": self.new_path,
+            "state": self.state,
+            "exported_at": self.exported_at,
+            "size": self.size,
+        }
+
+
+def old_file_state(root: Path, h: HistoryFile) -> str:
+    """unchanged (size + sha256 as recorded) / modified / missing, for a recorded file."""
+    try:
+        p = resolve_inside(root, h.dest_path)
+        if not os.path.lexists(root / h.dest_path):
+            return "missing"
+        if (root / h.dest_path).is_symlink() or not p.is_file():
+            return "modified"
+        st = p.stat()
+    except (OSError, UnsafePathError):
+        return "modified"
+    if st.st_size != h.size:
+        return "modified"
+    if st.st_mtime_ns == h.mtime_ns:
+        return "unchanged"
+    try:
+        return "unchanged" if file_sha256(p) == h.sha256 else "modified"
+    except OSError:
+        return "modified"
+
+
+def _latest_per_path(rows: Iterable[tuple[HistoryFile, datetime | None]]) -> dict[str, tuple[HistoryFile, datetime | None]]:
+    best: dict[str, tuple[HistoryFile, datetime | None]] = {}
+    for h, when in rows:
+        k = norm_key(h.dest_path)
+        if k not in best or (h.id or 0) > (best[k][0].id or 0):
+            best[k] = (h, when)
+    return best
+
+
+def find_previous(
+    session: Session,
+    roots: dict[str, Path],
+    tracks: list[dict[str, Any]],
+    covers: list[dict[str, Any]],
+) -> list[PreviousExport]:
+    """Previous exports of the same source tracks (and album covers) in a path other than the
+    planned one.
+
+    ``tracks``: dicts ``{track_id, album_id, album_name, src_rel, src_path, title, planned:
+    {dest: path}}``; ``covers``: ``{album_id, album_name, folder_rel, planned: {dest: path}}``.
+    The match is by source path first, then by the audio MD5 when it identifies the track
+    unambiguously (folder moved or renamed).
+    """
+    dests = sorted(roots)
+    targets: set[tuple[str, str]] = set()
+    for t in tracks:
+        targets.update((d, norm_key(p)) for d, p in t["planned"].items() if p)
+    for c in covers:
+        targets.update((d, norm_key(p)) for d, p in c["planned"].items() if p)
+
+    live = (col(HistoryFile.removed_at).is_(None), col(HistoryFile.destination).in_(dests))
+    when = _run_date()
+
+    def query(extra: Any) -> list[tuple[HistoryFile, datetime | None]]:
+        return [
+            (h, datetime.fromisoformat(w) if isinstance(w, str) else w)
+            for h, w in session.exec(
+                select(HistoryFile, when)
+                .join(HistoryRun, col(HistoryRun.id) == col(HistoryFile.run_id))
+                .where(*live, extra)
+            ).all()
+        ]
+
+    by_src: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
+    rels = sorted({t["src_rel"] for t in tracks})
+    for chunk in _chunks(rels):
+        for h, w in query((HistoryFile.kind == "track") & col(HistoryFile.src_rel).in_(list(chunk))):
+            by_src.setdefault(h.src_rel, []).append((h, w))
+
+    # MD5 fallback: only for tracks without a path match, and only when unambiguous
+    md5_of: dict[int, str] = {}
+    pending = [t for t in tracks if t["src_rel"] not in by_src]
+    if pending:
+        has_md5 = session.exec(
+            select(func.count()).select_from(HistoryFile).where(
+                *live, HistoryFile.kind == "track", col(HistoryFile.src_md5).is_not(None)
+            )
+        ).one()
+        if has_md5:
+            counts: dict[str, int] = {}
+            for t in tracks:
+                md5 = streaminfo_md5(t["src_path"]) if t["src_path"] is not None else None
+                if md5:
+                    md5_of[t["track_id"]] = md5
+                    counts[md5] = counts.get(md5, 0) + 1
+            wanted = sorted({md5_of[t["track_id"]] for t in pending if t["track_id"] in md5_of
+                             and counts[md5_of[t["track_id"]]] == 1})
+            by_md5: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
+            for chunk in _chunks(wanted):
+                for h, w in query((HistoryFile.kind == "track") & col(HistoryFile.src_md5).in_(list(chunk))):
+                    by_md5.setdefault(h.src_md5 or "", []).append((h, w))
+            for t in pending:
+                md5 = md5_of.get(t["track_id"])
+                group = by_md5.get(md5 or "")
+                if group and counts.get(md5 or "") == 1 and len({h.src_rel for h, _ in group}) == 1:
+                    by_src[t["src_rel"]] = group  # attributed to this track by audio identity
+
+    out: list[PreviousExport] = []
+    state_cache: dict[tuple[str, str], str] = {}
+
+    def state_of(h: HistoryFile, new_key: str) -> str:
+        k = (h.destination, norm_key(h.dest_path))
+        if k in targets:
+            return "target"
+        if k not in state_cache:
+            state_cache[k] = old_file_state(roots[h.destination], h)
+        return state_cache[k]
+
+    for t in tracks:
+        group = by_src.get(t["src_rel"], [])
+        for d in dests:
+            new = t["planned"].get(d, "")
+            if not new:
+                continue
+            new_key = norm_key(new)
+            for key, (h, w) in sorted(_latest_per_path(
+                (h, w) for h, w in group if h.destination == d
+            ).items()):
+                if key == new_key:
+                    continue
+                out.append(PreviousExport(
+                    h.id, d, "track", t["album_id"], t["album_name"],  # type: ignore[arg-type]
+                    t["track_id"], t["src_rel"], t["title"], h.dest_path, new,
+                    state_of(h, new_key), iso(w), h.size, h.sha256,
+                ))
+
+    folders = sorted({c["folder_rel"] for c in covers})
+    by_folder: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
+    for chunk in _chunks(folders):
+        for h, w in query((HistoryFile.kind == "cover") & col(HistoryFile.album_folder_rel).in_(list(chunk))):
+            by_folder.setdefault(h.album_folder_rel, []).append((h, w))
+    for c in covers:
+        for d in dests:
+            new = c["planned"].get(d, "")
+            if not new:
+                continue
+            new_key = norm_key(new)
+            for key, (h, w) in sorted(_latest_per_path(
+                (h, w) for h, w in by_folder.get(c["folder_rel"], []) if h.destination == d
+            ).items()):
+                if key == new_key:
+                    continue
+                out.append(PreviousExport(
+                    h.id, d, "cover", c["album_id"], c["album_name"],  # type: ignore[arg-type]
+                    None, "", "cover.jpg", h.dest_path, new, state_of(h, new_key), iso(w),
+                    h.size, h.sha256,
+                ))
+    return out
+
+
+def prune_empty_dirs(start: Path, root: Path) -> list[str]:
+    """Remove now-empty directories from ``start`` upwards, never ``root`` itself or above."""
+    removed: list[str] = []
+    root = root.resolve()
+    cur = start.resolve() if start.exists() else start
+    while cur != root and cur.is_relative_to(root):
+        try:
+            cur.rmdir()  # only succeeds when empty
+        except OSError:
+            break
+        removed.append(str(cur.relative_to(root)))
+        cur = cur.parent
+    return removed
+
+
+def delete_previous_file(root: Path, h: PreviousExport) -> tuple[str, str | None]:
+    """``(outcome, reason)``; outcome is deleted / gone / kept / failed. The sha256 is checked
+    again right before the unlink."""
+    try:
+        p = resolve_inside(root, h.old_path)
+    except UnsafePathError as exc:
+        return "failed", f"Percorso non sicuro: {exc}"
+    try:
+        if not os.path.lexists(root / h.old_path):
+            return "gone", "Già rimosso"
+        if (root / h.old_path).is_symlink() or not p.is_file():
+            return "kept", "Non è un file regolare"
+        if p.stat().st_size != h.size or file_sha256(p) != h.sha256:
+            return "kept", "Modificato dopo l'export"
+        p.unlink()
+    except OSError as exc:
+        return "failed", f"{type(exc).__name__}: {exc}"
+    prune_empty_dirs(p.parent, root)
+    return "deleted", None
+
+
+# ------------------------------------------------------------------ browsing / forgetting
+
+
+def run_views(session: Session) -> list[dict[str, Any]]:
+    runs = session.exec(select(HistoryRun).order_by(col(HistoryRun.id).desc())).all()
+    stats: dict[tuple[int, str], list[int]] = {}
+    for rid, dest, total, removed in session.exec(
+        select(
+            HistoryFile.run_id,
+            HistoryFile.destination,
+            func.count(),
+            func.sum(case((col(HistoryFile.removed_at).is_not(None), 1), else_=0)),
+        ).group_by(HistoryFile.run_id, HistoryFile.destination)
+    ).all():
+        stats[(rid, dest)] = [int(total), int(removed or 0)]
+    out = []
+    for r in runs:
+        counts = {}
+        for d in ("flac", "mp3"):
+            tot, rem = stats.get((r.id, d), [0, 0])  # type: ignore[arg-type]
+            if tot:
+                counts[d] = {"files": tot, "removed": rem, "present": tot - rem}
+        out.append({
+            "id": r.id,
+            "finished_at": iso(r.finished_at or r.started_at),
+            "workspace_rel": r.workspace_rel,
+            "profile_name": r.profile_name,
+            "destinations": r.destinations,
+            "counts": counts,
+        })
+    return out
+
+
+def file_view(h: HistoryFile) -> dict[str, Any]:
+    return {
+        "id": h.id,
+        "kind": h.kind,
+        "destination": h.destination,
+        "dest_path": h.dest_path,
+        "size": h.size,
+        "sha256": h.sha256,
+        "src_rel": h.src_rel,
+        "album_title": h.album_title,
+        "album_artist": h.album_artist,
+        "album_folder_rel": h.album_folder_rel,
+        "status": h.status,
+        "removed_at": iso(h.removed_at),
+        "removed_reason": h.removed_reason,
+    }
+
+
+def forget_run(session: Session, run_id: int) -> bool:
+    run = session.get(HistoryRun, run_id)
+    if run is None:
+        return False
+    for f in session.exec(select(HistoryFile).where(HistoryFile.run_id == run_id)).all():
+        session.delete(f)
+    session.delete(run)
+    session.commit()
+    return True
+
+
+def forget_all(session: Session) -> int:
+    n = 0
+    for f in session.exec(select(HistoryFile)).all():
+        session.delete(f)
+        n += 1
+    for r in session.exec(select(HistoryRun)).all():
+        session.delete(r)
+    session.commit()
+    return n
+
+

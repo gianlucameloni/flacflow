@@ -12,7 +12,6 @@ export function GeneralSettingsPanel() {
   const q = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings });
   const [regex, setRegex] = useState("");
   const [covers, setCovers] = useState("");
-  const [processed, setProcessed] = useState("");
   const [auto, setAuto] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
@@ -21,7 +20,6 @@ export function GeneralSettingsPanel() {
     if (q.data) {
       setRegex(q.data.disc_regex);
       setCovers(q.data.cover_names.join(", "));
-      setProcessed(q.data.processed_dir);
       setAuto(q.data.auto_analyze);
     }
   }, [q.data]);
@@ -37,7 +35,7 @@ export function GeneralSettingsPanel() {
 
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, processed_dir: processed, auto_analyze: auto }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto }),
     onSuccess: () => {
       toast("Impostazioni salvate");
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
@@ -48,7 +46,7 @@ export function GeneralSettingsPanel() {
   if (!q.data) return <p className="text-sm text-zinc-500">Caricamento…</p>;
   const d = q.data;
   const dirty =
-    regex !== d.disc_regex || processed !== d.processed_dir || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names);
+    regex !== d.disc_regex || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names);
 
   return (
     <div className="space-y-4" data-testid="general-settings">
@@ -104,15 +102,6 @@ export function GeneralSettingsPanel() {
               Predefiniti
             </button>
           </div>
-        </Field>
-      </div>
-      <div className="card space-y-2 p-4">
-        <h2 className="text-lg font-semibold">Pulizia</h2>
-        <Field
-          label={`Cartella Processati (dentro «${d.source_name}»)`}
-          hint="Gli album esportati vengono spostati qui, mantenendo la struttura relativa al workspace."
-        >
-          <input className={`${inputCls} max-w-md font-mono`} value={processed} aria-label="Cartella Processati" onChange={(e) => setProcessed(e.target.value)} />
         </Field>
       </div>
       <div className="card space-y-2 p-4">

@@ -37,8 +37,9 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
 4. **Export** — si sceglie il profilo, le destinazioni (FLAC, MP3) e gli album, poi *Anteprima*: elenco
    sorgente → destinazione con errori bloccanti e avvisi. Poi *Esporta*, con avanzamento in tempo
    reale e report finale.
-5. **Pulisci workspace** — lascia i file sorgente, li sposta nella cartella *Processati* oppure li
-   elimina (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia.
+5. **Pulisci workspace** — lascia i file sorgente oppure li elimina (doppia conferma con il numero di
+   file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
+   segno «già esportato» (vedi *Storico degli export*).
 
 ## Concetti
 
@@ -181,7 +182,8 @@ Il risultato (JSON) è in cache per traccia, legato a size e mtime del sorgente.
 lista album (*Hi-Res ✓*, *Upsampled?*, *Lossy?*, *Falso 24 bit?* con tooltip), colonna **Analisi**
 (nascosta di default) con icona e frequenza di taglio, filtro *Solo sospetti* in «Tutte le tracce»,
 barra di avanzamento con *Annulla*. Lo **spettrogramma** (`ffmpeg showspectrumpic`, scala log,
-0 Hz a Nyquist, in cache in `/config/cache/spectrograms`) si apre dal menu contestuale di una riga
+0 Hz a Nyquist, in cache in `/config/cache/spectrograms`, limitata a 500 MB: i file meno
+usati vengono eliminati per primi) si apre dal menu contestuale di una riga
 (*Spettrogramma…*) o dal pannello laterale con una sola traccia selezionata: mostra anche le linee
 di riferimento a 16, 19,5, 20, 22,05 e 24 kHz, il taglio rilevato e il verdetto.
 
@@ -228,18 +230,58 @@ disattivata gli elementi restano *scritti*.
   `ALBUMARTIST` sull'album; quando il primo segmento del template usa solo `albumartist`/`artist` c'è il
   pulsante *Imposta ALBUMARTIST su tutto l'album* (usa il valore più frequente; annullabile con `⌘Z`).
 
+### Storico degli export e export precedenti
+
+FlacFlow ricorda in modo **persistente** (sopravvive alla chiusura del workspace e alla pulizia) ogni
+file che ha scritto e verificato: destinazione (FLAC / MP3 / `cover.jpg`), percorso relativo,
+dimensione, mtime e sha256 (calcolato sui byte finali subito dopo la scrittura), la traccia sorgente
+(percorso, dimensione, MD5 dell'audio dallo STREAMINFO), la cartella dell'album, il workspace e il
+profilo. Si registrano solo i file *verificati* (o *scritti*, se la verifica è disattivata nel
+profilo); i file saltati o con verifica fallita non entrano nello storico. Non c'è nessun backfill.
+
+- **Segno «già esportato»**: nel browser delle cartelle ogni cartella mostra «esportato il 06/12»
+  (data dell'ultimo export) oppure «parzialmente (3/5)» con gli album esportati sul totale trovato
+  sotto la cartella (conteggio approssimato: le sottocartelle `CD1`, `Disc 2`… contano come l'album
+  padre). Nella lista album del workspace compare «già esportato il …».
+- **Export precedenti in altri percorsi**: se riesporti un album il cui percorso di destinazione è
+  cambiato (per esempio hai modificato `DATE` e il template usa `{year}`), l'anteprima cerca nello
+  storico gli export precedenti della stessa traccia (prima per percorso sorgente, poi per MD5
+  dell'audio se la cartella è stata spostata o rinominata) e li elenca per destinazione nella sezione
+  *Export precedenti in altri percorsi*, insieme ai vecchi `cover.jpg`. Di default **restano dove
+  sono**. Due interruttori (*Elimina i vecchi FLAC / MP3 in percorsi diversi*, spenti) abilitano
+  l'eliminazione, con una casella per ogni file.
+  - Stati: *invariato* (stessa dimensione e stesso sha256 di quanto scritto da FlacFlow: eliminabile),
+    *modificato dopo l'export* (non eliminabile), *già rimosso*.
+  - L'eliminazione avviene solo **dopo** che il nuovo file è stato scritto e verificato (mai se la
+    verifica è fallita), ricontrolla lo sha256 subito prima di cancellare, non tocca mai un percorso
+    che è anch'esso una destinazione dell'export in corso, e rimuove le cartelle rimaste vuote fino
+    alla radice di destinazione (esclusa). Il report dell'export elenca cosa è stato eliminato, lasciato
+    o non riuscito, con il motivo.
+  - Se il percorso nuovo coincide con quello vecchio vale il comportamento di sempre (salta /
+    sovrascrivi).
+- **Impostazioni → Storico export**: elenco delle esecuzioni (data, cartella del workspace, profilo,
+  file presenti / rimossi per destinazione), espandibile fino ai singoli file. *Dimentica questa
+  esecuzione* e *Dimentica tutto* cancellano solo le voci del database (con conferma): i file
+  esportati non vengono mai toccati.
+
 ### Pulizia del workspace
 
-Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati **con successo e verificati**:
+Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati **con successo e verificati**.
+Le modalità sono due:
 
 | Modo | Effetto |
 |---|---|
 | **Lascia** | I file sorgente restano dove sono; gli album esportati vengono tolti dal workspace |
-| **Sposta in Processati** | Le cartelle degli album vengono spostate nella cartella Processati (default `_processati` dentro la sorgente), mantenendo la struttura relativa al workspace |
 | **Elimina** | Cancellazione definitiva, con seconda conferma digitando il numero di file |
 
-Regole di sicurezza (sposta / elimina):
+(La cartella *Processati* e la modalità «Sposta» non esistono più. Un file di impostazioni importato
+che contiene ancora `processed_dir` viene accettato, ma la voce è ignorata con un avviso
+nell'anteprima.)
 
+Regole di sicurezza:
+
+- Gli album con **tracce forzate** (sorgente corrotta esportata su richiesta) si possono solo lasciare:
+  per loro «Elimina» è disattivato, con spiegazione nel dialog.
 - Un file conta come esportato solo se è stato **scritto e verificato** da quell'export (*scritto* basta
   solo se la verifica era disattivata per quella destinazione in quel run; *verifica fallita* non conta
   mai, e blocca l'album anche per «Lascia»). I file *saltati* perché già
@@ -248,18 +290,14 @@ Regole di sicurezza (sposta / elimina):
   Gli album con file saltati non verificati compaiono in un elenco separato con avviso e sono
   ammessi solo a «Lascia», a meno di spuntare *Includi comunque questi album* (opt-in esplicito).
 - Se dopo l'export sono stati modificati tag, copertine, raggruppamento dell'album o il file
-  sorgente, l'album è bloccato per sposta / elimina («modificato dopo l'export: riesporta»); «Lascia»
+  sorgente, l'album è bloccato per «Elimina» («modificato dopo l'export: riesporta»); «Lascia»
   resta sempre possibile.
 - Se l'export non conteneva una destinazione FLAC (solo MP3), «Elimina» richiede una conferma
   esplicita in più: i FLAC sorgente sarebbero gli unici.
-- La cartella Processati non può stare dentro il workspace né dentro una cartella da spostare. Con
-  workspace = radice della sorgente il default `_processati` finirebbe dentro il workspace: scegli
-  un sotto-workspace oppure cambia l'impostazione Processati. Un'impostazione non valida blocca solo
-  «Sposta», mai «Lascia».
-- Una cartella viene spostata/eliminata per intero solo se ogni file audio al suo interno è stato
-  esportato; l'elenco dei file non FLAC che viaggiano con la cartella (immagini, PDF, cue…) è mostrato
-  per nome (fino a 200). Altrimenti si toccano solo le tracce esportate.
-- Dal workspace vengono dimenticate solo le tracce i cui file sono stati davvero spostati/eliminati:
+- Una cartella viene eliminata per intero solo se ogni file audio al suo interno è stato
+  esportato; l'elenco dei file non FLAC che vengono eliminati con la cartella (immagini, PDF, cue…) è
+  mostrato per nome (fino a 200). Altrimenti si toccano solo le tracce esportate.
+- Dal workspace vengono dimenticate solo le tracce i cui file sono stati davvero eliminati:
   se un'operazione fallisce, quelle tracce restano.
 
 ### Impostazioni
@@ -268,9 +306,11 @@ Regole di sicurezza (sposta / elimina):
 - **Export** — profili di export, profili encoder, tabella di sanificazione dei nomi.
 - **Generali** — regex delle cartelle disco (con prova dal vivo su nomi di esempio; deve contenere un
   gruppo `(?P<disc>…)`), nomi delle immagini considerate copertina quando i file non ne hanno una
-  incorporata (default `cover, folder, front, albumart, album`), cartella Processati. Salvate nel
+  incorporata (default `cover, folder, front, albumart, album`), analisi automatica. Salvate nel
   database: la variabile `FLACFLOW_DISC_REGEX` fornisce solo il valore iniziale. **Le modifiche valgono
   dal prossimo caricamento di un workspace.**
+- **Storico export** — esecuzioni registrate, file presenti / rimossi, «Dimentica» (vedi *Storico degli
+  export e export precedenti*).
 - **Importa / esporta** — un unico file JSON (`{"format": "flacflow-settings", "version": 1, …}`) con
   provider e regole (Comune inclusa), profili encoder e di export, sanificazione e impostazioni
   generali. L'importazione valida tutto (regole, parametri, template, regex), mostra un'**anteprima**
@@ -403,7 +443,7 @@ podman compose -f compose.dev.yaml down
 ```
 
 `compose.dev.yaml` monta `./dev/source`, `./dev/export/*` e `./dev/config` e gira come root (`PUID=0`);
-attenzione: la pulizia «sposta in Processati» modifica davvero `dev/source`.
+attenzione: la pulizia «Elimina» modifica davvero `dev/source`.
 Il container parte come root solo per applicare `PUID`/`PGID`/`UMASK` e subito dopo abbandona i
 privilegi (`setpriv`): `/config` viene riassegnato a `PUID:PGID` (ricorsivamente, solo se la proprietà
 del database o della cartella è diversa); i gruppi supplementari di root vengono scartati e, se

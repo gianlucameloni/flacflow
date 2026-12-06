@@ -36,21 +36,20 @@ def plan(client: TestClient, dests=("flac",), album_ids=None):
 def test_general_defaults_and_validation(client: TestClient):
     g = client.get("/api/settings/general").json()
     assert "disc" in g["disc_regex"] and g["cover_names"][0] == "cover"
-    assert g["processed_dir"] == "_processati"
+    assert "processed_dir" not in g
     assert client.put("/api/settings/general", json={"disc_regex": "(unclosed"}).status_code == 400
     r = client.put("/api/settings/general", json={"disc_regex": r"^\d+$"})
     assert r.status_code == 400 and "disc" in r.json()["detail"]
     assert client.put("/api/settings/general", json={"cover_names": []}).status_code == 400
     assert client.put("/api/settings/general", json={"cover_names": ["a/b"]}).status_code == 400
-    assert client.put("/api/settings/general", json={"processed_dir": "../x"}).status_code == 400
     r = client.put(
         "/api/settings/general",
-        json={"cover_names": [" Front ", "cover", "front"], "processed_dir": "Done"},
+        json={"cover_names": [" Front ", "cover", "front"], "processed_dir": "Done"},  # ignored
     )
     assert r.status_code == 200
     assert r.json()["cover_names"] == ["front", "cover"]
-    # same value exposed by the export settings
-    assert client.get("/api/settings/export").json()["processed_dir"] == "Done"
+    assert "processed_dir" not in r.json()
+    assert "processed_dir" not in client.get("/api/settings/export").json()
 
 
 def test_regex_live_test(client: TestClient):
@@ -103,7 +102,7 @@ def customise(c: TestClient) -> None:
               "mp3": {"template": "{artist}/{title}", "encoder_profile_id": enc["id"],
                       "cover_max_px": 600}},
     )
-    c.put("/api/settings/general", json={"cover_names": ["front"], "processed_dir": "Fatti"})
+    c.put("/api/settings/general", json={"cover_names": ["front"]})
 
 
 def fresh_client(tmp_path: Path, settings: Settings) -> TestClient:
@@ -234,7 +233,7 @@ def test_import_is_atomic(client: TestClient, settings: Settings, monkeypatch):
     doc = copy.deepcopy(before)
     doc["providers"] = [{"name": "Solo", "rules": []}]
     doc["common_rules"] = []
-    doc["general"]["processed_dir"] = "Altro"
+    doc["general"]["disc_regex"] = r"^x(?P<disc>\d)"
     orig = settings_io._put
 
     def boom(session, key, value):

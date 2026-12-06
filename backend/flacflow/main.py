@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .api.analysis_routes import router as analysis_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
+from .api.history_routes import router as history_router
 from .api.integrity_routes import router as integrity_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(integrity_router)
     app.include_router(analysis_router)
     app.include_router(settings_router)
+    app.include_router(history_router)
 
     static = _static_dir(settings)
     if static is not None:

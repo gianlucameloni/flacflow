@@ -140,7 +140,7 @@ class Rule(SQLModel, table=True):
 
 
 class AppSetting(SQLModel, table=True):
-    """Small key/value store for global settings (sanitization table, Processati folder...)."""
+    """Small key/value store for global settings (sanitization table, general options...)."""
 
     key: str = Field(primary_key=True)
     value: Any = Field(default=None, sa_column=Column(JSON, nullable=True))
@@ -185,6 +185,8 @@ class ExportRun(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     cleanup: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # previous exports in other paths (DESIGN 12.5): what was requested and what happened
+    previous_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class ExportItem(SQLModel, table=True):
@@ -210,3 +212,41 @@ class ExportItem(SQLModel, table=True):
     forced: bool = False
     # post-export verification was enabled for this destination when the run started
     verify_enabled: bool = False
+
+
+class HistoryRun(SQLModel, table=True):
+    """Persistent export history (DESIGN 12.5): survives workspace close and cleanup, so it has no
+    foreign key to the workspace tables."""
+
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    started_at: datetime = Field(default_factory=utcnow)
+    finished_at: datetime | None = None
+    workspace_rel: str = ""  # workspace folder, relative to the source root
+    profile_name: str = ""
+    destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+
+
+class HistoryFile(SQLModel, table=True):
+    """One file written by FlacFlow and (when verification was on) verified."""
+
+    __table_args__ = (Index("ix_historyfile_dest_path", "destination", "dest_path"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="historyrun.id", index=True)
+    kind: str = "track"  # track | cover
+    destination: str  # flac | mp3
+    dest_path: str  # relative to the destination root
+    size: int = 0
+    mtime_ns: int = Field(default=0, sa_type=BigInteger)
+    sha256: str = ""
+    src_rel: str = Field(default="", index=True)  # source track, relative to the source root
+    src_size: int = 0
+    src_md5: str | None = Field(default=None, index=True)  # STREAMINFO audio MD5 (hex), None if 0
+    album_folder_rel: str = Field(default="", index=True)
+    album_title: str = ""
+    album_artist: str = ""
+    status: str = "verified"  # verified | written (verification disabled)
+    removed_at: datetime | None = None
+    removed_reason: str | None = None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +13,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, select
 
-from ..core import overlay
+from ..core import general, history, overlay
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
-from ..core.scan import count_flacs, natural_key
+from ..core.scan import natural_key, scan_album_dirs
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
 from ..db.models import Album, Picture, Track, Workspace
@@ -64,9 +65,12 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
 def browse(
     path: str = Query("", description="folder relative to the source root"),
     settings: Settings = Depends(get_settings_dep),
+    session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     root = settings.source
     target = _safe(root, path)
+    disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
+    matcher = history.FolderMatcher(history.exported_folders(session))
     if not target.is_dir():
         raise HTTPException(404, "Cartella non trovata")
     entries = []
@@ -80,7 +84,9 @@ def browse(
             continue
         if not p.resolve().is_relative_to(root.resolve()):
             continue  # symlink escaping the source root
-        count, capped = count_flacs(p)
+        count, capped, album_dirs = scan_album_dirs(p, disc_re)
+        src_root = root.resolve()
+        rel_dirs = {to_rel(src_root, Path(d)) for d in album_dirs}
         has_sub = any(
             c.is_dir(follow_symlinks=False) and not c.name.startswith(".") for c in os.scandir(p)
         )
@@ -91,6 +97,7 @@ def browse(
                 "flac_count": count,
                 "capped": capped,
                 "has_subdirs": has_sub,
+                "exported": history.folder_badge(rel_dirs, matcher),
             }
         )
     rel = to_rel(root, target)
@@ -250,8 +257,15 @@ def list_albums(
     ).all()
     albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]  # empty = hidden
     extras = album_extras(session, list(albums), by_album)
+    exported = history.album_exports(
+        session, {a.id: [t.rel_path for t in by_album[a.id]] for a in albums}  # type: ignore[misc]
+    )
     return [
-        {**album_summary(a, by_album.get(a.id, [])), **extras[a.id]}  # type: ignore[arg-type,index]
+        {
+            **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
+            **extras[a.id],  # type: ignore[index]
+            "exported": exported.get(a.id),  # type: ignore[arg-type]
+        }
         for a in albums
     ]
 

@@ -16,6 +16,7 @@ from sqlmodel import Session, col, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
+from .. import history as hist
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
@@ -116,6 +117,7 @@ class ExportPlan:
     token: str
     albums: dict[int, str] = field(default_factory=dict)
     splits: list[AlbumSplit] = field(default_factory=list)
+    previous: list[hist.PreviousExport] = field(default_factory=list)
 
     @property
     def error_count(self) -> int:
@@ -142,6 +144,9 @@ class ExportPlan:
             "error_count": self.error_count,
             "existing_count": self.existing_count,
             "splits": [x.view() for x in self.splits],
+            "previous_exports": {
+                d: [p.view() for p in self.previous if p.destination == d] for d in self.destinations
+            },
             "item_count": len(self.items),
             "items": [i.view() for i in self.items],
             "covers": [c.view() for c in self.covers],
@@ -552,6 +557,40 @@ def make_plan(
             for c in group:
                 c.errors.append("cover.jpg coincide con il file di una traccia")
 
+    # previous exports of the same tracks/albums in other paths (DESIGN 12.5)
+    tracks_by_id = {t.id: t for ts in by_album.values() for t in ts}
+    albums_by_id = {a.id: a for a in albums}
+    planned_by_track: dict[int, dict[str, str]] = {}
+    for i in items:
+        if i.path:
+            planned_by_track.setdefault(i.track_id, {})[i.destination] = i.path
+    prev_tracks = []
+    for tid, planned in planned_by_track.items():
+        t = tracks_by_id[tid]
+        try:
+            src_path: Path | None = resolve_inside(source, t.rel_path)
+        except UnsafePathError:
+            src_path = None
+        prev_tracks.append({
+            "track_id": tid, "album_id": t.album_id, "album_name": album_names[t.album_id],
+            "src_rel": t.rel_path, "src_path": src_path,
+            "title": T.get_first(t.current_tags, "TITLE") or "", "planned": planned,
+        })
+    prev_covers = []
+    for c in covers:
+        if c.path:
+            prev_covers.append({
+                "album_id": c.album_id, "album_name": album_names[c.album_id],
+                "folder_rel": albums_by_id[c.album_id].folder_rel, "planned": {c.destination: c.path},
+            })
+    previous = hist.find_previous(
+        session, {d: dest_root(settings, d) for d in destinations}, prev_tracks, prev_covers
+    )
+    if n := sum(1 for p in previous if p.state in ("unchanged", "modified")):
+        plan_warnings.append(
+            f"{n} file di export precedenti in percorsi diversi (restano dove sono, salvo scelta contraria)."
+        )
+
     by_integrity: dict[str, set[int]] = {}
     for i in items:
         by_integrity.setdefault(i.integrity, set()).add(i.track_id)
@@ -578,6 +617,7 @@ def make_plan(
             "items": [[i.track_id, i.destination, i.path, i.exists, i.errors] for i in items],
             "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors] for c in covers],
             "errors": plan_errors,
+            "previous": [[p.history_id, p.new_path, p.state] for p in previous],
         }
     )
     return ExportPlan(
@@ -592,4 +632,5 @@ def make_plan(
         token,
         album_names,
         splits,
+        previous,
     )

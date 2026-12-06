@@ -179,3 +179,33 @@ def count_flacs(path: Path, limit: int = 20000) -> tuple[int, bool]:
         if not is_inside(root, Path(dirpath)):
             dirnames[:] = []
     return count, False
+
+
+def scan_album_dirs(path: Path, disc_re: re.Pattern[str], limit: int = 20000) -> tuple[int, bool, set[str]]:
+    """Like :func:`count_flacs`, plus the album directories under ``path``: the directories that
+    hold FLAC files (as absolute path strings), a disc-like folder (CD1, Disc 2...) counting as
+    its parent."""
+    count = 0
+    seen = 0
+    dirs: set[str] = set()
+    root = path.resolve()
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        here = 0
+        for name in filenames:
+            seen += 1
+            if name.lower().endswith(".flac") and not name.startswith("."):
+                count += 1
+                here += 1
+            if seen >= limit:
+                break
+        if here:
+            d = Path(dirpath)
+            if disc_number(d.name, disc_re) is not None and d != path:
+                d = d.parent
+            dirs.add(str(d))
+        if seen >= limit:
+            return count, True, dirs
+        if not is_inside(root, Path(dirpath)):
+            dirnames[:] = []
+    return count, False, dirs

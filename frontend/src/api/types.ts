@@ -4,6 +4,8 @@ export interface BrowseEntry {
   flac_count: number;
   capped: boolean;
   has_subdirs: boolean;
+  /** export history mark: albums exported / albums found under the folder */
+  exported: { last_at: string; exported: number; total: number } | null;
 }
 
 export interface BrowseResult {
@@ -137,6 +139,8 @@ export interface AlbumSummary {
   check_count: number;
   integrity: AlbumIntegrity;
   analysis: AlbumAnalysis;
+  /** latest export of (some of) the album's tracks, from the persistent history */
+  exported: { at: string; tracks: number } | null;
 }
 
 export interface CheckWarning {
@@ -423,7 +427,6 @@ export type ExportProfileInput = { name: string; flac: DestinationConfig; mp3: M
 export interface ExportSettings {
   replacements: Record<string, string>;
   default_replacements: Record<string, string>;
-  processed_dir: string;
   source_name: string;
   roots: { flac: string; mp3: string };
   cover_presets: number[];
@@ -476,6 +479,40 @@ export interface ExportPlan {
   items: PlanItem[];
   covers: PlanCover[];
   ok: boolean;
+  previous_exports: Record<Destination, PreviousExport[]>;
+}
+
+export type PreviousState = "unchanged" | "modified" | "missing" | "target";
+export interface PreviousExport {
+  id: number;
+  destination: Destination;
+  kind: "track" | "cover";
+  album_id: number;
+  album_name: string;
+  track_id: number | null;
+  src_rel: string;
+  title: string;
+  old_path: string;
+  new_path: string;
+  state: PreviousState;
+  exported_at: string | null;
+  size: number;
+}
+export interface PreviousReportItem extends PreviousExport {
+  outcome: "deleted" | "kept" | "failed" | "gone";
+  reason: string | null;
+}
+export interface PreviousReport {
+  requested: Record<Destination, boolean>;
+  counts: { deleted: number; kept: number; failed: number; gone: number };
+  items: PreviousReportItem[];
+  truncated: number;
+}
+export interface DeletePrevious {
+  flac: boolean;
+  mp3: boolean;
+  /** "dest:old path" entries to keep */
+  exclude: string[];
 }
 
 export type ItemStatus =
@@ -526,8 +563,7 @@ export interface RunTotals {
   cancelled: number;
 }
 export interface CleanupReport {
-  mode: "keep" | "move" | "delete";
-  moved: { from: string; to: string }[];
+  mode: "keep" | "delete";
   deleted: string[];
   left: string[];
   errors: string[];
@@ -545,6 +581,7 @@ export interface ExportRun {
   created_at: string;
   finished_at: string | null;
   cleanup: CleanupReport | null;
+  previous: PreviousReport | null;
   totals: RunTotals;
   by_destination: Record<string, Record<string, number>>;
   albums: RunAlbum[];
@@ -559,8 +596,9 @@ export interface CleanupPreview {
   unverified: { album_id: number; name: string; reason: string; files: string[] }[];
   /** albums "keep" forgets (everything exported, even modified/unverified ones) */
   keep_album_count: number;
-  /** why move is impossible (Processati invalid / inside the workspace); keep is unaffected */
-  processed_error: string | null;
+  /** albums with forced tracks (corrupt sources exported on request): keep only */
+  forced_albums: { album_id: number; name: string; reason: string }[];
+  delete_allowed: boolean;
   has_flac: boolean;
   extra_files: string[];
   extra_files_more: number;
@@ -570,7 +608,6 @@ export interface CleanupPreview {
   left: string[];
   file_count: number;
   track_count: number;
-  processed_dir: string;
   errors: string[];
 }
 
@@ -579,8 +616,6 @@ export interface GeneralSettings {
   default_disc_regex: string;
   cover_names: string[];
   default_cover_names: string[];
-  processed_dir: string;
-  default_processed_dir: string;
   auto_analyze: boolean;
   source_name: string;
 }
@@ -601,6 +636,7 @@ export interface NameDiff {
 export interface ImportPreview {
   valid: boolean;
   errors: string[];
+  warnings?: string[];
   mode?: ImportMode;
   albums_losing_provider?: number;
   sections?: {
@@ -611,4 +647,32 @@ export interface ImportPreview {
     sanitize_replacements?: { changed: string[] };
     general?: { changes: { key: string; old: unknown; new: unknown }[] };
   };
+}
+
+export interface HistoryCounts {
+  files: number;
+  removed: number;
+  present: number;
+}
+export interface HistoryRunInfo {
+  id: number;
+  finished_at: string | null;
+  workspace_rel: string;
+  profile_name: string;
+  destinations: Destination[];
+  counts: Partial<Record<Destination, HistoryCounts>>;
+}
+export interface HistoryFileInfo {
+  id: number;
+  kind: "track" | "cover";
+  destination: Destination;
+  dest_path: string;
+  size: number;
+  sha256: string;
+  src_rel: string;
+  album_title: string;
+  album_artist: string;
+  status: "verified" | "written";
+  removed_at: string | null;
+  removed_reason: string | null;
 }

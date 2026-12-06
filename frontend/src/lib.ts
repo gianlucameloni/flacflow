@@ -91,3 +91,10 @@ export function isSuspectVerdict(v: string | null | undefined): boolean {
 export function formatKhz(hz: number | null | undefined): string {
   return hz == null ? "—" : `${(hz / 1000).toFixed(1).replace(".", ",")} kHz`;
 }
+
+export const fmtDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+export const fmtDateTime = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "";

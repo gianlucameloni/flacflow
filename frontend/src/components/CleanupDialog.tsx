@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { CleanupReport } from "../api/types";
 import { toast } from "./Toast";
 
-type Mode = "keep" | "move" | "delete";
+type Mode = "keep" | "delete";
 
 export function CleanupDialog({
   runId,
@@ -40,7 +40,6 @@ export function CleanupDialog({
     queryFn: () => api.cleanupPreview(runId, includeUnverified),
     enabled: open,
   });
-  const settings = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings, enabled: open });
   const p = preview.data;
   const run = useMutation({
     mutationFn: () =>
@@ -58,11 +57,10 @@ export function CleanupDialog({
   const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
   const confirmOk =
     mode !== "delete" || (p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac));
-  const moveBlocked = mode === "move" && !!p?.processed_error;
-  const nothing = !p || (mode === "keep" ? p.keep_album_count === 0 : p.album_ids.length === 0) || moveBlocked;
-  const opt = (v: Mode, title: string, desc: string) => (
-    <label className={`flex cursor-pointer gap-3 rounded-md border p-3 text-sm ${mode === v ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40" : "border-zinc-200 dark:border-zinc-700"}`}>
-      <input type="radio" name="cleanup-mode" checked={mode === v} onChange={() => setMode(v)} />
+  const nothing = !p || (mode === "keep" ? p.keep_album_count === 0 : p.album_ids.length === 0);
+  const opt = (v: Mode, title: string, desc: string, disabled = false) => (
+    <label className={`flex gap-3 rounded-md border p-3 text-sm ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${mode === v ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40" : "border-zinc-200 dark:border-zinc-700"}`}>
+      <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled} onChange={() => setMode(v)} />
       <span>
         <span className="block font-medium">{title}</span>
         <span className="text-zinc-500">{desc}</span>
@@ -89,7 +87,7 @@ export function CleanupDialog({
             </p>
             {p.blocked.length > 0 && (
               <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
-                <div className="font-medium">Non toccati da sposta / elimina:</div>
+                <div className="font-medium">Non toccati da «Elimina»:</div>
                 <ul className="list-disc pl-4">
                   {p.blocked.map((b) => (
                     <li key={b.album_id}>
@@ -113,7 +111,7 @@ export function CleanupDialog({
                 </ul>
                 <label className="mt-1 flex items-center gap-2">
                   <input type="checkbox" checked={includeUnverified} onChange={(e) => setIncludeUnverified(e.target.checked)} />
-                  Includi comunque questi album in sposta / elimina (me ne assumo il rischio)
+                  Includi comunque questi album in «Elimina» (me ne assumo il rischio)
                 </label>
               </div>
             )}
@@ -124,10 +122,27 @@ export function CleanupDialog({
             ))}
             <div className="space-y-2">
               {opt("keep", "Lascia i file sorgente", "Gli album vengono solo dimenticati dal workspace; /source non viene modificato.")}
-              {opt("move", `Sposta in «${p.processed_dir}»`, `Struttura relativa al workspace mantenuta in ${settings.data?.source_name ?? "source"}/${p.processed_dir}; nessuna sovrascrittura.`)}
-              {mode === "move" && p.processed_error && <p className="text-sm text-red-600">{p.processed_error}</p>}
-              {opt("delete", "Elimina", "Elimina definitivamente i file sorgente degli album esportati.")}
+              {opt(
+                "delete",
+                "Elimina",
+                p.delete_allowed
+                  ? "Elimina definitivamente i file sorgente degli album esportati."
+                  : "Non disponibile: nessun album eliminabile.",
+                !p.delete_allowed,
+              )}
             </div>
+            {p.forced_albums.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-forced">
+                <div className="font-medium">
+                  Album con tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare, «Elimina» non li riguarda.
+                </div>
+                <ul className="list-disc pl-4">
+                  {p.forced_albums.map((f) => (
+                    <li key={f.album_id}>{f.name}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {mode !== "keep" && (
               <div className="rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800" data-testid="cleanup-detail">
                 {p.whole_folders.length > 0 && (
@@ -143,7 +158,7 @@ export function CleanupDialog({
                 )}
                 {p.extra_files.length > 0 && (
                   <div data-testid="cleanup-extra">
-                    Altri file (non FLAC) che verranno {mode === "move" ? "spostati" : "eliminati"} con le cartelle:{" "}
+                    Altri file (non FLAC) che verranno eliminati con le cartelle:{" "}
                     <span className="font-mono">{p.extra_files.join(", ")}</span>
                     {p.extra_files_more > 0 && ` +${p.extra_files_more}`}
                   </div>
@@ -186,7 +201,7 @@ export function CleanupDialog({
             disabled={nothing || !confirmOk || run.isPending}
             onClick={() => run.mutate()}
           >
-            {mode === "keep" ? "Pulisci" : mode === "move" ? "Sposta e pulisci" : "Elimina e pulisci"}
+            {mode === "keep" ? "Pulisci" : "Elimina e pulisci"}
           </button>
         </div>
       </div>

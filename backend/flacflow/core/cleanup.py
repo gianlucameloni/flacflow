@@ -1,16 +1,17 @@
 """Workspace cleanup (DESIGN 3.1): the ONLY module allowed to modify the source tree.
 
-After an export, albums whose every export item counts as exported can be forgotten (``keep``),
-moved to the Processati folder (``move``) or deleted (``delete``). ``skipped`` items (destination
+After an export, albums whose every export item counts as exported can be forgotten (``keep``)
+or deleted (``delete``). Albums with forced tracks (corrupt sources exported on request) can only
+be kept: their source files are never deleted. ``skipped`` items (destination
 already present) count only when the existing FLAC destination provably carries the same audio
 (STREAMINFO MD5); otherwise the album is *unverified* and, like an album whose tags/pictures/source
 changed after the run, is only eligible for ``keep`` (unverified ones also with an explicit opt-in).
 
 Conservative by design:
 
-* an album folder is moved/deleted as a whole only when *every* audio file below it belongs to a
+* an album folder is deleted as a whole only when *every* audio file below it belongs to a
   successfully exported track (anything else - images, PDFs, cue sheets - travels with it);
-* otherwise only the exported track files are moved/deleted and the rest is reported as left;
+* otherwise only the exported track files are deleted and the rest is reported as left;
 * nothing outside the workspace root is ever touched (checked on resolved paths before each
   operation); the workspace root itself is never removed.
 """
@@ -30,7 +31,7 @@ from ..settings import Settings
 from . import overlay
 from .paths import is_inside, resolve_inside, to_rel
 
-MODES = ("keep", "move", "delete")
+MODES = ("keep", "delete")
 EXTRA_CAP = 200
 
 
@@ -49,15 +50,14 @@ class CleanupPlan:
     whole_folders: list[str]  # rel to source: folders handled as a unit
     files: list[str]  # rel to source: loose exported track files (partial albums)
     left: list[str]  # rel to source: audio files in touched folders that stay
-    file_count: int  # every file that move/delete will touch (what delete confirms)
+    file_count: int  # every file that delete will touch (what delete confirms)
     track_count: int
-    processed_rel: str
     errors: list[str] = field(default_factory=list)
     track_ids: list[int] = field(default_factory=list)
     unverified: list[dict[str, Any]] = field(default_factory=list)  # skipped, not provably exported
     keep_album_ids: list[int] = field(default_factory=list)  # what "keep" forgets
     keep_track_ids: list[int] = field(default_factory=list)
-    processed_error: str | None = None  # only matters for "move"
+    forced_albums: list[dict[str, Any]] = field(default_factory=list)  # keep-only (DESIGN 12.5)
     has_flac: bool = True  # the run wrote/targets a FLAC destination
     extra_files: list[str] = field(default_factory=list)  # non-FLAC files in whole folders
     extra_files_more: int = 0
@@ -69,7 +69,8 @@ class CleanupPlan:
             "album_ids": self.album_ids,
             "unverified": self.unverified,
             "keep_album_count": len(self.keep_album_ids),
-            "processed_error": self.processed_error,
+            "forced_albums": self.forced_albums,
+            "delete_allowed": bool(self.album_ids),
             "has_flac": self.has_flac,
             "extra_files": self.extra_files,
             "extra_files_more": self.extra_files_more,
@@ -79,7 +80,6 @@ class CleanupPlan:
             "left": self.left,
             "file_count": self.file_count,
             "track_count": self.track_count,
-            "processed_dir": self.processed_rel,
             "errors": self.errors,
         }
 
@@ -204,26 +204,36 @@ def _ws_root(settings: Settings, ws: Workspace) -> Path:
     return resolve_inside(settings.source, ws.root_rel) if ws.root_rel else settings.source.resolve()
 
 
-def processed_root(settings: Settings, processed_rel: str) -> Path:
-    return resolve_inside(settings.source, processed_rel)
-
-
 def plan_cleanup(
     session: Session,
     settings: Settings,
     ws: Workspace,
     run: ExportRun,
-    processed_rel: str,
     include_unverified: bool = False,
 ) -> CleanupPlan:
     ok, unverified, modified, failed = classify_albums(session, settings, ws, run)
     root = _ws_root(settings, ws)
-    fs_albums = [*ok, *([u["album_id"] for u in unverified] if include_unverified else [])]
+    forced_rows = session.exec(
+        select(ExportItem).where(ExportItem.run_id == run.id, col(ExportItem.forced).is_(True))
+    ).all()
+    forced_ids = {r.album_id for r in forced_rows if r.album_id is not None}
+    fs_albums = [
+        a
+        for a in [*ok, *([u["album_id"] for u in unverified] if include_unverified else [])]
+        if a not in forced_ids
+    ]
     plan = CleanupPlan(
         fs_albums, track_ids=[], blocked=[*failed, *modified], whole_folders=[], files=[], left=[],
-        file_count=0, track_count=0, processed_rel=processed_rel, unverified=unverified,
+        file_count=0, track_count=0, unverified=unverified,
         has_flac="flac" in (run.destinations or []),
     )
+    names = {r.album_id: r.album_name for r in forced_rows}
+    plan.forced_albums = [
+        {"album_id": a, "name": names.get(a, ""),
+         "reason": "contiene tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare"}
+        for a in sorted(forced_ids, key=lambda x: x or 0)
+        if a in {*ok, *(u["album_id"] for u in unverified)}
+    ]
     plan.keep_album_ids = [*ok, *(u["album_id"] for u in unverified), *(m["album_id"] for m in modified)]
     keep_set = set(plan.keep_album_ids)
     plan.keep_track_ids = [
@@ -231,19 +241,6 @@ def plan_cleanup(
         for i in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
         if i.kind == "track" and i.album_id in keep_set and i.track_id is not None
     ]
-    proc: Path | None = None
-    try:
-        proc = processed_root(settings, processed_rel)
-    except Exception as exc:  # noqa: BLE001
-        plan.processed_error = f"Cartella Processati non valida: {exc}"
-    if proc is not None:
-        if is_inside(proc, root):
-            plan.processed_error = "Il workspace si trova dentro la cartella Processati."
-        elif is_inside(root, proc):
-            plan.processed_error = (
-                "La cartella Processati si trova dentro il workspace: scegli una sottocartella "
-                "della sorgente esterna al workspace o cambia l'impostazione Processati."
-            )
     fs_set = set(fs_albums)
     exported_ids = {
         i.track_id
@@ -273,14 +270,6 @@ def plan_cleanup(
             p.is_symlink() for p in f.rglob("*")
         ):
             whole.append(f)
-    if proc is not None:
-        # a whole-folder target that contains (or is) the Processati folder cannot be moved there
-        for w in whole:
-            if proc == w or proc.is_relative_to(w):
-                plan.processed_error = (
-                    "La cartella Processati si trova dentro una cartella da pulire: "
-                    "scegli un'altra cartella Processati."
-                )
     covered = lambda p: any(p.is_relative_to(w) for w in whole)  # noqa: E731
     loose = sorted(p for p in exported if not covered(p))
     count = sum(_all_files(w) for w in whole) + sum(1 for p in loose if p.is_file())
@@ -317,55 +306,6 @@ def plan_cleanup(
 # ------------------------------------------------------------------ filesystem operations
 
 
-def _unique(path: Path) -> Path:
-    if not path.exists() and not path.is_symlink():
-        return path
-    stem, suffix = (path.name, "") if path.is_dir() else (path.stem, path.suffix)
-    n = 2
-    while True:
-        cand = path.with_name(f"{stem} ({n}){suffix}")
-        if not cand.exists() and not cand.is_symlink():
-            return cand
-        n += 1
-
-
-def _copy_verified(src: Path, dst: Path) -> None:
-    """Copy file/tree then verify sizes; the caller removes the source afterwards."""
-    if src.is_dir():
-        shutil.copytree(src, dst, symlinks=True)
-        for a in src.rglob("*"):
-            if a.is_file() and not a.is_symlink():
-                b = dst / a.relative_to(src)
-                if not b.is_file() or b.stat().st_size != a.stat().st_size:
-                    raise CleanupError(f"Verifica della copia fallita: {a}")
-    else:
-        shutil.copy2(src, dst)
-        if dst.stat().st_size != src.stat().st_size:
-            raise CleanupError(f"Verifica della copia fallita: {src}")
-
-
-def _move(src: Path, dst: Path) -> Path:
-    """Move without overwriting (numeric suffix on clash); copy+verify+delete across devices."""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst = _unique(dst)
-    try:
-        os.rename(src, dst)
-    except OSError:
-        try:
-            _copy_verified(src, dst)
-        except BaseException:
-            if dst.is_dir():
-                shutil.rmtree(dst, ignore_errors=True)
-            else:
-                dst.unlink(missing_ok=True)
-            raise
-        if src.is_dir():
-            shutil.rmtree(src)
-        else:
-            src.unlink()
-    return dst
-
-
 def _prune_empty(start: Path, root: Path) -> None:
     """Remove now-empty directories from ``start`` upwards, never ``root`` itself."""
     cur = start
@@ -384,7 +324,6 @@ def execute_cleanup(
     ws: Workspace,
     run: ExportRun,
     mode: str,
-    processed_rel: str,
     confirm_count: int | None = None,
     include_unverified: bool = False,
     allow_delete_without_flac: bool = False,
@@ -392,12 +331,12 @@ def execute_cleanup(
     """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report."""
     if mode not in MODES:
         raise CleanupError(f"Modalità non valida: {mode}")
-    plan = plan_cleanup(session, settings, ws, run, processed_rel, include_unverified)
+    plan = plan_cleanup(session, settings, ws, run, include_unverified)
     if plan.errors:
         raise CleanupError(" ".join(plan.errors))
     root = _ws_root(settings, ws)
     report: dict[str, Any] = {
-        "mode": mode, "moved": [], "deleted": [], "left": plan.left, "errors": [],
+        "mode": mode, "deleted": [], "left": plan.left, "errors": [],
         "albums": 0, "tracks": 0,
     }
     if mode == "keep":
@@ -406,15 +345,13 @@ def execute_cleanup(
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)
-        run.cleanup = {**report, "processed_dir": processed_rel}
+        run.cleanup = dict(report)
         session.add(run)
         session.commit()
         return report
-    if mode == "move" and plan.processed_error:
-        raise CleanupError(plan.processed_error)
     if not plan.album_ids:
         raise CleanupError(
-            "Nessun album esportato con successo e verificato da spostare/eliminare."
+            "Nessun album eliminabile: sono esportati con successo, verificati e senza tracce forzate."
         )
     if mode == "delete" and not plan.has_flac and not allow_delete_without_flac:
         raise ConfirmationError(
@@ -426,7 +363,6 @@ def execute_cleanup(
             f"Conferma errata: l'eliminazione riguarda {plan.file_count} file "
             f"(ricevuto {confirm_count})."
         )
-    proc = processed_root(settings, processed_rel)
     report["albums"] = len(plan.album_ids)
     handled: set[int] = set()
     targets = [(resolve_inside(settings.source, r), r) for r in (*plan.whole_folders, *plan.files)]
@@ -440,23 +376,18 @@ def execute_cleanup(
             continue
         rel = to_rel(settings.source, path)
         try:
-            if mode == "move":
-                dst = proc / path.resolve().relative_to(root.resolve())
-                final = _move(path, dst)
-                report["moved"].append({"from": rel, "to": to_rel(settings.source, final)})
+            if path.is_dir():
+                shutil.rmtree(path)
             else:
-                if path.is_dir():
-                    shutil.rmtree(path)
-                else:
-                    path.unlink()
-                report["deleted"].append(rel)
+                path.unlink()
+            report["deleted"].append(rel)
             handled.update(plan.target_tracks.get(key, []))
             _prune_empty(path.parent, root)
         except (OSError, CleanupError, shutil.Error) as exc:
             report["errors"].append(f"{rel}: {exc}")
     report["tracks"] = len(handled)
     _forget(session, ws, sorted(handled))
-    run.cleanup = {**report, "processed_dir": processed_rel}
+    run.cleanup = dict(report)
     session.add(run)
     session.commit()
     return report

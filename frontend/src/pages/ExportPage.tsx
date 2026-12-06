@@ -2,11 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { CleanupReport, Destination, ExportPlan, RunAlbum } from "../api/types";
+import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, RunAlbum } from "../api/types";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
 import { usePersistentState } from "../hooks/usePersistentState";
+import { fmtDateTime } from "../lib";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -160,6 +161,153 @@ function PlanTable({
   );
 }
 
+const PREV_STATE: Record<string, { label: string; tip: string }> = {
+  unchanged: { label: "invariato", tip: "Dimensione e sha256 coincidono con quanto scritto da FlacFlow: eliminabile." },
+  modified: { label: "modificato dopo l'export", tip: "Il file è stato modificato dopo l'export: non verrà mai eliminato." },
+  missing: { label: "già rimosso", tip: "Il file non esiste più: niente da eliminare." },
+  target: { label: "nuovo percorso di un altro file", tip: "Il percorso è anche una destinazione di questo export: non verrà eliminato." },
+};
+const prevKey = (p: { destination: string; old_path: string }) => `${p.destination}:${p.old_path}`;
+
+function PreviousSection({
+  plan,
+  del,
+  setDel,
+  excluded,
+  setExcluded,
+}: {
+  plan: ExportPlan;
+  del: Record<Destination, boolean>;
+  setDel: (d: Record<Destination, boolean>) => void;
+  excluded: Set<string>;
+  setExcluded: (s: Set<string>) => void;
+}) {
+  const dests = plan.destinations.filter((d) => (plan.previous_exports[d] ?? []).length > 0);
+  const [limit, setLimit] = useState(100);
+  if (dests.length === 0) return null;
+  const toggle = (p: PreviousExport, on: boolean) => {
+    const n = new Set(excluded);
+    if (on) n.delete(prevKey(p));
+    else n.add(prevKey(p));
+    setExcluded(n);
+  };
+  return (
+    <div className="space-y-3 rounded-md border border-sky-300 bg-sky-50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/30" data-testid="previous-exports">
+      <div>
+        <h3 className="font-semibold">Export precedenti in altri percorsi</h3>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          Le stesse tracce risultano già esportate (da FlacFlow) in percorsi diversi da quelli nuovi. Di default restano dove sono. I file
+          vengono eliminati solo dopo che i nuovi sono stati scritti e verificati, e solo se sono ancora identici a come li ha scritti FlacFlow.
+        </p>
+      </div>
+      {dests.map((d) => {
+        const list = plan.previous_exports[d];
+        const deletable = list.filter((p) => p.state === "unchanged").length;
+        const byAlbum = new Map<string, PreviousExport[]>();
+        for (const p of list.slice(0, limit)) byAlbum.set(p.album_name, [...(byAlbum.get(p.album_name) ?? []), p]);
+        return (
+          <div key={d} className="space-y-1" data-testid={`previous-${d}`}>
+            <label className="flex items-center gap-2 font-medium">
+              <input
+                type="checkbox"
+                checked={del[d]}
+                onChange={(e) => setDel({ ...del, [d]: e.target.checked })}
+                data-testid={`delete-previous-${d}`}
+                aria-label={`Elimina i vecchi ${d.toUpperCase()} in percorsi diversi`}
+              />
+              Elimina i vecchi {d.toUpperCase()} in percorsi diversi
+              <span className="badge">
+                {list.length} file{deletable !== list.length ? `, ${deletable} eliminabili` : ""}
+              </span>
+            </label>
+            <div className="max-h-64 overflow-auto rounded border border-sky-200 bg-white dark:border-sky-900 dark:bg-zinc-900">
+              {[...byAlbum.entries()].map(([album, rows]) => (
+                <div key={album}>
+                  <div className="sticky top-0 bg-zinc-100 px-2 py-0.5 text-xs font-medium dark:bg-zinc-800">{album}</div>
+                  <ul>
+                    {rows.map((p) => {
+                      const st = PREV_STATE[p.state]!;
+                      const can = p.state === "unchanged";
+                      return (
+                        <li key={prevKey(p)} className="flex items-start gap-2 border-t border-zinc-100 px-2 py-1 text-xs dark:border-zinc-800" data-state={p.state}>
+                          {del[d] && (
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              disabled={!can}
+                              checked={can && !excluded.has(prevKey(p))}
+                              onChange={(e) => toggle(p, e.target.checked)}
+                              title={can ? "Elimina questo file" : st.tip}
+                              aria-label={`Elimina ${p.old_path}`}
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 font-mono">
+                            <div className="break-all">
+                              {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500">(copertina)</span>}
+                              {p.old_path}
+                            </div>
+                            <div className="break-all text-zinc-500">→ {p.new_path}</div>
+                          </div>
+                          <span
+                            title={`${st.tip}${p.exported_at ? ` Esportato il ${fmtDateTime(p.exported_at)}.` : ""}`}
+                            className={`badge whitespace-nowrap ${p.state === "modified" ? "!bg-amber-100 !text-amber-800 dark:!bg-amber-950 dark:!text-amber-300" : ""}`}
+                          >
+                            {st.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+              {list.length > limit && (
+                <button className="btn m-2" onClick={() => setLimit(limit + 200)}>
+                  Mostra altri {Math.min(200, list.length - limit)} ({list.length - limit} nascosti)
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PreviousReportCard({ rep }: { rep: PreviousReport }) {
+  const c = rep.counts;
+  const label: Record<string, string> = { deleted: "eliminato", kept: "lasciato", failed: "non riuscito", gone: "già rimosso" };
+  const tone: Record<string, string> = {
+    deleted: "text-green-700 dark:text-green-400",
+    kept: "text-zinc-600 dark:text-zinc-400",
+    failed: "text-red-600",
+    gone: "text-zinc-500",
+  };
+  return (
+    <div className="card space-y-2 p-4" data-testid="run-previous">
+      <h3 className="text-sm font-semibold">Export precedenti in altri percorsi</h3>
+      <div className="flex flex-wrap gap-x-6 text-sm">
+        <span className="text-green-700 dark:text-green-400">{c.deleted} eliminati</span>
+        <span>{c.kept} lasciati dove sono</span>
+        {c.failed > 0 && <span className="font-medium text-red-600">{c.failed} non riusciti</span>}
+        {c.gone > 0 && <span className="text-zinc-500">{c.gone} già rimossi</span>}
+      </div>
+      <ul className="max-h-72 space-y-0.5 overflow-auto text-xs">
+        {rep.items.map((i) => (
+          <li key={`${i.destination}${i.old_path}${i.id}`} className="font-mono">
+            <span className="mr-1 uppercase">{i.destination}</span>
+            <span className="break-all">{i.old_path}</span>{" "}
+            <span className={`font-sans ${tone[i.outcome]}`}>
+              — {label[i.outcome]}
+              {i.reason && i.outcome !== "gone" ? `: ${i.reason}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rep.truncated > 0 && <p className="text-xs text-zinc-500">…e altri {rep.truncated}.</p>}
+    </div>
+  );
+}
+
 function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const qc = useQueryClient();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
@@ -173,6 +321,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   // corrupt tracks the user chose to export anyway (sent as force_tracks)
   const [forced, setForced] = useState<Set<number>>(new Set());
   const [forceAsk, setForceAsk] = useState<number | null>(null);
+  // previous exports in other paths: delete switches (default off) and per-file opt-outs
+  const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false });
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
@@ -195,6 +346,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     onSuccess: (p) => {
       setPlan(p);
       setConflict(null);
+      setExcluded(new Set());
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -216,6 +368,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         token: plan!.token,
         conflict,
         force_tracks: [...forced],
+        delete_previous: { flac: delPrev.flac, mp3: delPrev.mp3, exclude: [...excluded] },
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
@@ -390,6 +543,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             albumNames={plan.albums}
             onForce={(id, on) => (on ? setForceAsk(id) : setForce(id, false))}
           />
+          <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} />
           {plan.existing_count > 0 && (
             <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
               <legend className="px-1 font-medium">{plan.existing_count} file esistono già a destinazione</legend>
@@ -557,6 +711,8 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
+      {r.previous && r.previous.items.length > 0 && <PreviousReportCard rep={r.previous} />}
+
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">
           <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">Tracce corrotte esportate su richiesta ({r.forced!.length})</h3>
@@ -578,7 +734,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         <div className="card flex flex-wrap items-center gap-3 p-4">
           {cleaned ? (
             <p className="text-sm" data-testid="cleanup-done">
-              Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : cleaned.mode === "move" ? `${cleaned.moved.length} elementi spostati` : `${cleaned.deleted.length} elementi eliminati`}
+              Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${cleaned.deleted.length} elementi eliminati`}
               {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
               {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
             </p>

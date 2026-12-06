@@ -186,14 +186,12 @@ def delete_export_profile(profile_id: int, session: Session = Depends(get_sessio
 
 class ExportSettingsIn(BaseModel):
     replacements: dict[str, str] | None = None
-    processed_dir: str | None = None
 
 
 def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
     return {
         "replacements": prof.get_replacements(session),
         "default_replacements": DEFAULT_REPLACEMENTS,
-        "processed_dir": prof.get_processed_dir(session),
         "source_name": settings.source.name or "source",
         "roots": {"flac": str(settings.export_flac), "mp3": str(settings.export_mp3)},
         "cover_presets": list(prof.COVER_PRESETS),
@@ -220,17 +218,6 @@ def put_export_settings(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         prof.set_setting(session, prof.SETTING_REPLACEMENTS, table)
-    if body.processed_dir is not None:
-        rel = body.processed_dir.strip().strip("/")
-        if not rel:
-            raise HTTPException(400, "Cartella Processati vuota")
-        try:
-            from ..core.paths import resolve_inside
-
-            resolve_inside(settings.source, rel)
-        except ValueError as exc:
-            raise HTTPException(400, f"Cartella Processati non valida: {exc}") from exc
-        prof.set_setting(session, prof.SETTING_PROCESSED, rel)
     return _settings_view(session, settings)
 
 
@@ -245,9 +232,19 @@ class PlanRequest(BaseModel):
     force_tracks: list[int] = Field(default_factory=list)
 
 
+class DeletePrevious(BaseModel):
+    """Which previous exports in other paths to delete after the new files are verified."""
+
+    flac: bool = False
+    mp3: bool = False
+    # old paths to keep ("dest:path" or the bare path)
+    exclude: list[str] = Field(default_factory=list)
+
+
 class RunRequest(PlanRequest):
     token: str
     conflict: Literal["skip", "overwrite"] | None = None
+    delete_previous: DeletePrevious = Field(default_factory=DeletePrevious)
 
 
 def _plan(
@@ -301,6 +298,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "created_at": run.created_at.isoformat(),
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "cleanup": run.cleanup,
+        "previous": run.previous_report,
         **snap,
     }
     if with_errors:
@@ -361,7 +359,10 @@ def start_run(
     if "mp3" in plan.destinations:
         enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
     try:
-        run = exporter.start(session, ws, plan, profile, body.conflict or "skip", enc)
+        run = exporter.start(
+            session, ws, plan, profile, body.conflict or "skip", enc,
+            body.delete_previous.model_dump(),
+        )
     except ExportBusy as exc:
         raise HTTPException(409, str(exc)) from exc
     return run_view(session, run, exporter)
@@ -430,9 +431,9 @@ def cancel_run(
 
 
 class CleanupRequest(BaseModel):
-    mode: Literal["keep", "move", "delete"]
+    mode: Literal["keep", "delete"]
     confirm_count: int | None = None
-    # albums with "skipped" (already present, unverifiable) files take part in move/delete
+    # albums with "skipped" (already present, unverifiable) files take part in delete
     include_unverified: bool = False
     # delete although the run wrote no FLAC destination (the FLAC sources would be the only copy)
     allow_delete_without_flac: bool = False
@@ -447,9 +448,7 @@ def cleanup_preview(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     run = _run(session, run_id)
-    return cleanup_mod.plan_cleanup(
-        session, settings, ws, run, prof.get_processed_dir(session), include_unverified
-    ).view()
+    return cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified).view()
 
 
 @router.post("/export/runs/{run_id}/cleanup")
@@ -470,8 +469,7 @@ def cleanup_run(
         raise HTTPException(409, "Export in corso")
     try:
         report = cleanup_mod.execute_cleanup(
-            session, settings, ws, run, body.mode, prof.get_processed_dir(session),
-            body.confirm_count, body.include_unverified, body.allow_delete_without_flac,
+            session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified, body.allow_delete_without_flac,
         )
     except cleanup_mod.ConfirmationError as exc:
         raise HTTPException(400, str(exc)) from exc

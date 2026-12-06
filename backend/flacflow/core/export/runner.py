@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -27,11 +28,13 @@ from ...db.models import (
     utcnow,
 )
 from ...settings import Settings
+from .. import history as hist
 from .. import overlay
 from .. import tags as T
 from ..events import EventBus
 from ..paths import UnsafePathError, resolve_inside
 from ..procgate import ProcessGate
+from ..summary import album_summary
 from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .mp3_encoder import ProcessRegistry, write_mp3
@@ -63,6 +66,15 @@ class PicRef:
 
 
 @dataclass
+class AlbumRef:
+    """Display/identity data of the source album, recorded in the history."""
+
+    folder_rel: str = ""
+    title: str = ""
+    artist: str = ""
+
+
+@dataclass
 class TrackJob:
     item_id: int
     album_id: int
@@ -76,6 +88,10 @@ class TrackJob:
     channels: int
     duration: float = 0.0
     forced: bool = False
+    src_rel: str = ""
+    src_size: int = 0
+    album: AlbumRef = field(default_factory=AlbumRef)
+    track_id: int = 0
 
 
 @dataclass
@@ -87,6 +103,7 @@ class CoverJob:
     path: str
     pictures: list[PicRef]
     fallback_file: Path | None
+    album: AlbumRef = field(default_factory=AlbumRef)
 
 
 @dataclass
@@ -96,6 +113,11 @@ class RunConfig:
     encoder: EncoderProfile | None
     pictures_dir: Path
     max_workers: int
+    hist_run_id: int | None = None
+    # previous exports in other paths, per job key ("track", track_id, dest) / ("cover", album_id, dest)
+    previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = field(default_factory=dict)
+    delete: dict[str, bool] = field(default_factory=dict)
+    exclude: set[str] = field(default_factory=set)
 
 
 def summarize(
@@ -177,6 +199,7 @@ class ExportManager:
     # -------------------------------------------------------------- startup
 
     def recover(self) -> None:
+        hist.close_orphan_runs(self.engine)
         with Session(self.engine) as s:
             for run in s.exec(select(ExportRun).where(ExportRun.status == "running")).all():
                 run.status = "interrupted"
@@ -208,13 +231,14 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
+        delete_previous: dict[str, Any] | None = None,
     ) -> ExportRun:
         # the check and the thread start are one critical section: two parallel POSTs cannot
         # both pass ``is_running()``
         with self._start_lock:
             if self.is_running():
                 raise ExportBusy("Un export è già in corso.")
-            return self._start(session, ws, plan, profile, policy, encoder)
+            return self._start(session, ws, plan, profile, policy, encoder, delete_previous)
 
     def _start(
         self,
@@ -224,6 +248,7 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
+        delete_previous: dict[str, Any] | None = None,
     ) -> ExportRun:
         cfgs = {"flac": DestinationConfig(**profile.flac), "mp3": Mp3Config(**profile.mp3)}
         if encoder is not None:  # plain copy: the ORM instance expires with the session
@@ -258,6 +283,14 @@ class ExportManager:
         )
         session.add(run)
         session.flush()
+        hist_run_id = hist.start_run(session, ws.root_rel, plan.profile_name, plan.destinations)
+        by_album_tracks: dict[int, list[Track]] = defaultdict(list)
+        for t in tracks.values():
+            by_album_tracks[t.album_id].append(t)
+        album_refs: dict[int, AlbumRef] = {}
+        for a in albums.values():
+            summ = album_summary(a, by_album_tracks.get(a.id, []))  # type: ignore[arg-type]
+            album_refs[a.id] = AlbumRef(a.folder_rel, summ["name"] or summ["folder_name"], summ["artist"] or "")  # type: ignore[index]
 
         jobs: list[TrackJob | CoverJob] = []
         rows: dict[int, tuple[int | None, str, str, str, str]] = {}
@@ -299,12 +332,13 @@ class ExportManager:
                     t.channels,
                     t.duration,
                     it.forced,
+                    t.rel_path,
+                    row.src_size or t.size,
+                    album_refs[it.album_id],
+                    it.track_id,
                 )
             )
             rows[row.id] = (it.album_id, name, it.destination, "track", "pending")  # type: ignore[index]
-        by_album_tracks: dict[int, list[Track]] = defaultdict(list)
-        for t in tracks.values():
-            by_album_tracks[t.album_id].append(t)
         for c in plan.covers:
             name = plan.albums.get(c.album_id, "")
             row = ExportItem(
@@ -343,13 +377,27 @@ class ExportManager:
                     c.path,
                     front,
                     fb,
+                    album_refs[c.album_id],
                 )
             )
             rows[row.id] = (c.album_id, name, c.destination, "cover", "pending")  # type: ignore[index]
+        dp = delete_previous or {}
+        previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = defaultdict(list)
+        gone: list[int] = []
+        for pe in plan.previous:
+            if pe.state == "missing":
+                gone.append(pe.history_id)
+            key = ("track", pe.track_id, pe.destination) if pe.kind == "track" else ("cover", pe.album_id, pe.destination)
+            previous[key].append(pe)  # type: ignore[index]
         session.commit()
         session.refresh(run)
+        hist.mark_removed(self.engine, gone, "Già rimosso")
 
-        cfg = RunConfig(policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders))
+        cfg = RunConfig(
+            policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders),
+            hist_run_id, dict(previous),
+            {d: bool(dp.get(d)) for d in ("flac", "mp3")}, set(dp.get("exclude") or []),
+        )
         with self._lock:
             self._rows = rows
             self._running = {}
@@ -405,11 +453,15 @@ class ExportManager:
 
     def _run(self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig) -> None:
         error: str | None = None
+        report: dict[str, Any] | None = None
         try:
             # tracks first (album order), cover.jpg last: it needs no ordering with the tracks
             ordered = sorted(jobs, key=lambda j: isinstance(j, CoverJob))
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
                 list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
+            # old files in other paths go only after every write is over (no directory is being
+            # created while empty ones are pruned) and only for files that ended up exported
+            report = self._apply_previous(run_id, jobs, cfg)
         except Exception as exc:  # noqa: BLE001 - never leave the run in 'running'
             error = f"{type(exc).__name__}: {exc}"
         finally:
@@ -425,8 +477,11 @@ class ExportManager:
                     run.status = "error" if error else ("cancelled" if cancelled else "done")
                     run.error = error
                     run.finished_at = utcnow()
+                    run.previous_report = report
                     s.add(run)
                     s.commit()
+            if cfg.hist_run_id is not None:
+                hist.finish_run(self.engine, cfg.hist_run_id)
             self._emit(run_id, force=True)
             self.bus.publish("export.finished", {"run_id": run_id})
 
@@ -458,6 +513,7 @@ class ExportManager:
         )
         status, message = "written", None
         wrote = False
+        fp: tuple[int, int, str] | None = None
         try:
             if job.dest.exists() and cfg.policy != "overwrite":
                 status, message = "skipped", "Già presente"
@@ -468,11 +524,14 @@ class ExportManager:
                         raise Cancelled
                     prepared = self._export_track(job, cfg)
                     wrote = True
+                    fp = hist.fingerprint(job.dest)  # the final bytes, right after the rename
                     if cfg.cfgs[job.destination].verify:
                         status, message = self._verify_track(run_id, job, cfg, prepared)
             else:
                 status, message = self._export_cover(job, cfg)
                 wrote = status in ("written", "verified", "verify_failed")
+                if status in ("written", "verified"):
+                    fp = hist.fingerprint(job.dest)
         except (Cancelled, VerifyCancelled):
             status, message = "cancelled", "Annullato"
             if wrote:
@@ -482,6 +541,8 @@ class ExportManager:
         finally:
             with self._lock:
                 self._running.pop(job.item_id, None)
+        if fp is not None and _counts_as_exported(status, cfg.cfgs[job.destination].verify):
+            self._record_history(job, cfg, status, fp)
         self._set_status(run_id, job.item_id, status, message)
         self.bus.publish(
             "export.file",
@@ -489,6 +550,81 @@ class ExportManager:
              "path": job.path, "status": status, "message": message},
         )
         self._emit(run_id)
+
+    def _record_history(
+        self, job: TrackJob | CoverJob, cfg: RunConfig, status: str, fp: tuple[int, int, str]
+    ) -> None:
+        if cfg.hist_run_id is None:
+            return
+        size, mtime_ns, sha = fp
+        is_track = isinstance(job, TrackJob)
+        with contextlib.suppress(Exception):  # the history must never break an export
+            hist.record_file(
+                self.engine, cfg.hist_run_id,
+                kind="track" if is_track else "cover",
+                destination=job.destination, dest_path=job.path,
+                size=size, mtime_ns=mtime_ns, sha256=sha,
+                src_rel=job.src_rel if isinstance(job, TrackJob) else "",
+                src_size=job.src_size if isinstance(job, TrackJob) else 0,
+                src_md5=hist.streaminfo_md5(job.src) if isinstance(job, TrackJob) else None,
+                album_folder_rel=job.album.folder_rel, album_title=job.album.title,
+                album_artist=job.album.artist,
+                status="verified" if status == "verified" else "written",
+            )
+
+    def _apply_previous(
+        self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig
+    ) -> dict[str, Any] | None:
+        """Delete the selected unchanged old files whose replacement is exported; build the report."""
+        if not cfg.previous:
+            return None
+        with self._lock:
+            statuses = {i: r[4] for i, r in self._rows.items()}
+        cancelled = self._cancel.is_set()
+        targets = {(j.destination, hist.norm_key(j.path)) for j in jobs}
+        items: list[dict[str, Any]] = []
+        counts = {"deleted": 0, "kept": 0, "failed": 0, "gone": 0}
+        removed_ids: dict[str, list[int]] = {"eliminato": [], "gone": []}
+        for job in jobs:
+            key = (
+                ("track", job.track_id, job.destination) if isinstance(job, TrackJob)
+                else ("cover", job.album_id, job.destination)
+            )
+            ok = _counts_as_exported(statuses.get(job.item_id, ""), cfg.cfgs[job.destination].verify)
+            for pe in cfg.previous.get(key, []):
+                outcome, reason = "kept", None
+                if pe.state == "missing":
+                    outcome, reason = "gone", "Già rimosso"
+                elif pe.state == "modified":
+                    reason = "Modificato dopo l'export"
+                elif pe.state == "target" or (pe.destination, hist.norm_key(pe.old_path)) in targets:
+                    reason = "È il percorso di un file di questo export"
+                elif not cfg.delete.get(pe.destination):
+                    reason = "Eliminazione non richiesta"
+                elif pe.old_path in cfg.exclude or f"{pe.destination}:{pe.old_path}" in cfg.exclude:
+                    reason = "Escluso dalla selezione"
+                elif not ok:
+                    reason = "Il nuovo file non è stato scritto e verificato"
+                elif cancelled:
+                    reason = "Export annullato"
+                else:
+                    outcome, reason = hist.delete_previous_file(
+                        dest_root(self.settings, pe.destination), pe
+                    )
+                counts[outcome] += 1
+                if outcome == "deleted":
+                    removed_ids["eliminato"].append(pe.history_id)
+                elif outcome == "gone":
+                    removed_ids["gone"].append(pe.history_id)
+                items.append({**pe.view(), "outcome": outcome, "reason": reason})
+        hist.mark_removed(self.engine, removed_ids["eliminato"], f"Eliminato dall'export #{run_id}")
+        hist.mark_removed(self.engine, removed_ids["gone"], "Già rimosso")
+        return {
+            "requested": {d: bool(cfg.delete.get(d)) for d in ("flac", "mp3")},
+            "counts": counts,
+            "items": items[:2000],
+            "truncated": max(0, len(items) - 2000),
+        }
 
     def _specs(self, refs: list[PicRef], cfg: RunConfig) -> list[PictureSpec]:
         out = []
@@ -579,6 +715,11 @@ class ExportManager:
                 same = False
             return ("verified", None) if same else ("verify_failed", "cover.jpg riletto diverso dall'atteso")
         return "written", None
+
+
+def _counts_as_exported(status: str, verify_enabled: bool) -> bool:
+    """``verified``; ``written`` only when verification is off for that destination."""
+    return status == "verified" or (status == "written" and not verify_enabled)
 
 
 def purge_temp_files(roots: list[Path], keep: set[Path] | None = None) -> int:
