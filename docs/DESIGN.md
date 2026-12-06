@@ -34,7 +34,7 @@ Principi:
 
 ```
 /source      (rw)  es. "Acquisti". Letto per caricare un workspace; scritto SOLO dalla pulizia
-                   (sposta in "Processati" / elimina), sempre dopo conferma.
+                   (elimina), sempre dopo conferma.
 /export/flac (rw)  radice di export FLAC
 /export/mp3  (rw)  radice di export MP3
 /config      (rw)  SQLite, impostazioni, copertine dell'overlay, file temporanei
@@ -51,7 +51,7 @@ Principi:
 - **Apri**: browser di cartelle su `/source`; scelgo una sottocartella (es. `Acquisti/2026-12 OTOTOY`). Le altre cartelle non vengono toccate né lette.
 - **Caricamento**: scansione ricorsiva di tutti i `.flac` sotto la cartella scelta. Per ogni traccia salvo nel DB: percorso, dimensione/mtime, info stream (sample rate, bit depth, canali, durata), **tag originali** e **copertine originali** (blob per hash in `/config/pictures/`). Lo stato corrente parte uguale all'originale.
 - Un solo workspace attivo alla volta, **persistente**: se il container si riavvia ritrovo il lavoro com'era.
-- **Pulisci**: dopo l'export compare un dialog: *lascia i file sorgente* / *sposta in cartella Processati* (configurabile, es. `/source/_processati`) / *elimina* (seconda conferma con il numero di file). In tutti i casi il workspace nel DB viene svuotato.
+- **Pulisci**: dopo l'export compare un dialog con due scelte: *lascia i file sorgente* (l'album esce solo dal workspace) / *elimina* (seconda conferma con il numero di file). La cartella "Processati" è stata eliminata (v1.1, §12.5): per sapere cosa è già stato fatto c'è il segno "già esportato" nel browser delle cartelle. In tutti i casi gli album puliti escono dal workspace.
 
 ### 3.2 Raggruppamento in album
 
@@ -215,7 +215,7 @@ Il profilo salva template, opzioni copertina ed encoder per entrambe le destinaz
    - Provider e pipeline (editor regole con test su tracce del workspace);
    - Profili di export (editor template con anteprima);
    - Profili encoder;
-   - Generali: regex dischi, cartella Processati, tabella di sanificazione dei caratteri.
+   - Generali: regex dischi, nomi delle immagini di copertina, tabella di sanificazione dei caratteri.
    - Import/export delle impostazioni in JSON (backup, versioning).
 
 ## 8. Architettura
@@ -321,3 +321,29 @@ Decise il 2026-12-06. Principio comune: le analisi **leggono** soltanto. Lavoran
 - **Riepilogo** per album, esportabile in JSON.
 
 Due MP3 codificati dalla stessa sorgente non saranno mai identici bit per bit, perché il dither e le eventuali versioni diverse di lame li fanno divergere. Per questo il confronto audio si basa sulla fedeltà rispetto all'originale e non sull'uguaglianza dei byte.
+
+### 12.5 Storico degli export e pulizia semplificata
+
+Decisa il 2026-12-06.
+
+**Storico persistente.** Lo storico sopravvive alla chiusura del workspace. Per ogni file scritto da FlacFlow registra:
+- destinazione (FLAC o MP3) e percorso relativo;
+- dimensione, mtime e sha256, calcolato durante la scrittura;
+- data e id dell'esecuzione;
+- identità della traccia sorgente: percorso relativo in `/source`, MD5 dell'audio dallo STREAMINFO, dimensione;
+- cartella del workspace da cui è stato esportato.
+
+Lo storico si consulta e si sfoltisce da *Impostazioni → Storico export*. Si può dimenticare una singola esecuzione o tutto.
+
+**Segno "già esportato".** Il browser delle cartelle di `/source` mostra per ogni cartella un badge con la data dell'ultimo export, ad esempio "esportato il 06/12". Se il segno è parziale lo indica, per esempio "3/5 album". Anche la lista album del workspace mostra se l'album era già stato esportato e quando.
+
+**Riesportare verso percorsi diversi.** Quando un album viene riesportato, il planner cerca nello storico gli export precedenti della stessa traccia sorgente: prima per percorso, poi per MD5 dell'audio se la cartella è stata spostata o rinominata. Per ogni destinazione, i file precedenti in un percorso **diverso** da quello nuovo diventano *export precedenti in altri percorsi*.
+- Di default **restano dove sono**.
+- Nell'anteprima, una sezione apposita li elenca per destinazione. Ci sono due interruttori, "Elimina i vecchi FLAC in percorsi diversi" ed "Elimina i vecchi MP3 in percorsi diversi" (default spento), e la scelta si può fare anche file per file.
+- Un vecchio file viene eliminato solo se è ancora identico a quello scritto da FlacFlow, cioè con la stessa dimensione e lo stesso sha256. Altrimenti risulta "modificato dopo l'export" e non è eliminabile.
+- L'eliminazione avviene solo **dopo** che il nuovo file è stato scritto e verificato. Le cartelle rimaste vuote vengono rimosse fino alla radice della destinazione, esclusa. Anche il `cover.jpg` vecchio segue la stessa regola.
+- Le stesse informazioni finiscono nel report dell'esecuzione.
+
+Se il percorso nuovo coincide con quello vecchio vale il comportamento già esistente: il file risulta presente, e l'utente sceglie se saltarlo o sovrascriverlo con conferma.
+
+**Pulizia.** Restano due modalità, *Lascia* ed *Elimina*. "Sposta in Processati" e la relativa impostazione vengono rimossi. Un'importazione di impostazioni che contiene ancora `processed_dir` lo ignora con un avviso. Gli album che hanno tracce **forzate** (§12.1) possono solo essere lasciati: *Elimina* è disattivato.

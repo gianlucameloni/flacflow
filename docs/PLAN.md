@@ -72,6 +72,13 @@ Container
 - Spettrogramma PNG su richiesta (cache). Analisi del taglio in frequenza e dei bit effettivi con numpy, verdetto con confidenza, job su traccia, album o workspace, badge.
 - Test con segnali sintetici: hi-res reale, upsampling da 44.1, filtro passa-basso a 16 kHz, 16 bit imbottito a 24.
 
+## Fase 7b — Storico export e pulizia semplificata (DESIGN §12.5)
+
+- Tabelle persistenti dello storico (indipendenti dal workspace) con sha256 calcolato in scrittura. Badge "già esportato" nel browser delle cartelle e nella lista album.
+- Il planner rileva gli export precedenti in altri percorsi. Gli interruttori di eliminazione per destinazione e per file (default spento) agiscono dopo la scrittura e la verifica, solo su file non modificati, e rimuovono le cartelle rimaste vuote.
+- Pulizia ridotta a Lascia/Elimina, rimozione di Processati (migrazione e import impostazioni). Per gli album con tracce forzate è possibile solo Lascia.
+- Impostazioni → Storico export.
+
 ## Fase 8 — ReplayGain (DESIGN §12.3)
 
 - Calcolo EBU R128 con ffmpeg (traccia e album in concat), cache, opzione per destinazione nel profilo, scrittura dei tag in MP3 e FLAC.
