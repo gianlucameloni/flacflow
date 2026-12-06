@@ -57,10 +57,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent with every request: the server refuses state-changing calls without it, so a page on
+ * another site (which cannot add a custom header without a CORS preflight) cannot drive the API. */
+const CSRF_HEADER = { "X-FlacFlow": "1" };
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...CSRF_HEADER, ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -148,7 +152,7 @@ export const api = {
   uploadPicture: async (file: File): Promise<UploadedPicture> => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch("api/pictures/upload", { method: "POST", body: fd });
+    const res = await fetch("api/pictures/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
     if (!res.ok) {
       let msg = res.statusText;
       try {
@@ -227,7 +231,7 @@ export const api = {
   compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: string }[] }> => {
     const fd = new FormData();
     fd.append("files", file, file.name);
-    const res = await fetch("api/compare/session/references/upload", { method: "POST", body: fd });
+    const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
     const body = (await res.json().catch(() => ({}))) as { detail?: string; added?: number; errors?: { name: string; error: string }[] };
     if (!res.ok) throw new ApiError(res.status, body.detail ?? res.statusText);
     return { added: body.added ?? 0, errors: body.errors ?? [] };

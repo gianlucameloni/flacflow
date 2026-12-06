@@ -140,7 +140,7 @@ def noise_wav(tmp_path_factory) -> Path:
         (["-V0", "-b", "64", "-B", "320"], "Xing", "VBR", 0, 64, "V0"),
         (["-V2"], "Xing", "VBR", 2, 32, "V2"),
         (["-V5", "-b", "96"], "Xing", "VBR", 5, 96, "V5"),
-        (["--cbr", "-b", "320"], "Info", "CBR", None, 255, "ABR 320"),
+        (["--cbr", "-b", "320"], "Info", "CBR", None, 255, "CBR 320"),
         (["--abr", "192"], "Xing", "ABR", None, 192, "ABR 192"),
     ],
 )
@@ -196,7 +196,7 @@ def test_match_fuzzy_title_and_suffix():
 
 def test_match_duration_fallback_and_ambiguous():
     m = matching.match_one(K(album="", track=None, title="", dur=11.0), LIB)
-    assert m["track_id"] == 3 and m["confidence"] == 0.5 and "durata" in m["reason"]
+    assert m["track_id"] == 3 and m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "durata" in m["reason"]
     twins = [(1, K(track=1, title="aaa", dur=8.0)), (2, K(track=2, title="bbb", dur=8.5))]
     m = matching.match_one(K(album="", track=None, title="zzz", dur=8.2), twins)
     assert m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "ambiguo" in m["reason"]

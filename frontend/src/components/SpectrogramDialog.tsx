@@ -20,6 +20,8 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
   const [img, setImg] = useState<Loaded | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // 503: no free process slot, retry offered
+  const [attempt, setAttempt] = useState(0);
   const run = useAnalysisRun();
   const id = track?.id;
 
@@ -34,12 +36,14 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
     setImg(null);
     setSize(null);
     setError(null);
+    setBusy(false);
     if (id === undefined) return;
     const ctl = new AbortController();
     let url: string | null = null;
     fetch(api.spectrogramUrl(id, W, H), { signal: ctl.signal })
       .then(async (r) => {
         if (!r.ok) {
+          if (r.status === 503) setBusy(true);
           const body = await r.json().catch(() => null);
           throw new Error(body?.detail ?? `Errore ${r.status}`);
         }
@@ -55,7 +59,7 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
       ctl.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, attempt]);
 
   const a = track?.analysis;
   const d = a?.data ?? null;
@@ -85,7 +89,16 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
           </div>
 
           <div className="overflow-auto rounded border border-zinc-200 bg-black dark:border-zinc-700" style={{ maxHeight: "60vh" }}>
-            {error && <p className="p-4 text-sm text-red-400">{error}</p>}
+            {error && (
+              <p className="p-4 text-sm text-red-400">
+                {error}
+                {busy && (
+                  <button className="btn ml-3" data-testid="spectrogram-retry" onClick={() => setAttempt((n) => n + 1)}>
+                    Riprova
+                  </button>
+                )}
+              </p>
+            )}
             {!img && !error && <p className="p-4 text-sm text-zinc-300">Generazione dello spettrogramma…</p>}
             {img && (
               <div className="relative inline-block min-w-full" data-testid="spectro-image">

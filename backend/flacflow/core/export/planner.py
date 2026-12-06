@@ -124,6 +124,13 @@ class ExportPlan:
     previous: list[hist.PreviousExport] = field(default_factory=list)
     bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
 
+    def target_paths(self) -> list[str]:
+        """Absolute path of every file this plan writes or would write (all destinations, shared
+        and already-existing ones included)."""
+        out = [str(self.bases[i.destination] / i.path) for i in self.items if i.path and i.destination in self.bases]
+        out += [str(self.bases[c.destination] / c.path) for c in self.covers if c.path and c.destination in self.bases]
+        return out
+
     @property
     def error_count(self) -> int:
         return (
@@ -651,8 +658,12 @@ def make_plan(
                 "folder_rel": albums_by_id[c.album_id].folder_rel,
                 "planned": {c.destination: str(bases[c.destination] / c.path)},
             })
+    all_targets = [str(bases[i.destination] / i.path) for i in items if i.path and i.destination in bases]
+    all_targets += [str(bases[c.destination] / c.path) for c in covers if c.path and c.destination in bases]
     previous = hist.find_previous(
-        session, destinations, settings.allowed_roots, prev_tracks, prev_covers
+        session, destinations, settings.allowed_roots, prev_tracks, prev_covers,
+        source=source, workspace_rels={t.rel_path for ts in by_album.values() for t in ts},
+        all_targets=all_targets,
     )
     if n := sum(1 for p in previous if p.state in ("unchanged", "modified")):
         plan_warnings.append(
@@ -695,7 +706,7 @@ def make_plan(
             "items": [[i.track_id, i.destination, i.path, i.exists, i.errors] for i in items],
             "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors, c.shared] for c in covers],
             "errors": plan_errors,
-            "previous": [[p.history_id, p.new_path, p.state] for p in previous],
+            "previous": [[p.history_id, p.new_path, p.state, p.match] for p in previous],
         }
     )
     return ExportPlan(

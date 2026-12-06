@@ -526,6 +526,8 @@ export interface PreviousExport {
   state: PreviousState;
   exported_at: string | null;
   size: number;
+  /** "path": same source path; "md5": probable (source folder moved/renamed), never pre-selected */
+  match?: "path" | "md5";
 }
 export interface PreviousReportItem extends PreviousExport {
   outcome: "deleted" | "kept" | "failed" | "gone";
@@ -542,6 +544,8 @@ export interface DeletePrevious {
   mp3: boolean;
   /** "dest:old path" entries to keep */
   exclude: string[];
+  /** "dest:old path" of the probable (md5) matches the user explicitly opted in to delete */
+  include_md5: string[];
 }
 
 export type ItemStatus =

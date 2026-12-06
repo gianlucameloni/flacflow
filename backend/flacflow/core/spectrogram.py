@@ -102,6 +102,13 @@ def prune_cache(cache_dir: Path, max_bytes: int | None = None, keep: Path | None
     return removed
 
 
+WAIT_TIMEOUT_S = 15.0  # how long a request waits for a free process slot
+
+
+class Busy(RuntimeError):
+    """No process slot became free in time (the caller answers 503 "retry")."""
+
+
 def generate(
     src: Path,
     cache_dir: Path,
@@ -110,8 +117,11 @@ def generate(
     h: int,
     gate: ProcessGate | None = None,
     registry: ProcessRegistry | None = None,
+    wait_timeout: float | None = None,
 ) -> Path:
-    """The cached PNG, generating it if needed. Raises ``RuntimeError`` on ffmpeg failure."""
+    """The cached PNG, generating it if needed. Raises ``RuntimeError`` on ffmpeg failure and
+    ``Busy`` when no process slot frees up within ``wait_timeout`` seconds (default
+    ``WAIT_TIMEOUT_S``)."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     dest = cache_dir / f"{key}-{w}x{h}.png"
     if dest.is_file():
@@ -150,9 +160,10 @@ def generate(
 
         try:
             if gate is not None:
-                with gate.slot() as got:
-                    if got:
-                        run()
+                with gate.slot(timeout=WAIT_TIMEOUT_S if wait_timeout is None else wait_timeout) as got:
+                    if not got:
+                        raise Busy("Occupato, riprova tra qualche istante")
+                    run()
             else:
                 run()
             os.replace(tmp, dest)

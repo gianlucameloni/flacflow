@@ -154,7 +154,8 @@ class Mp3Info:
     warnings: list[str] = field(default_factory=list)
 
 
-def _lame_block(b: bytes, frame: bytes) -> dict[str, Any] | None:  # frame: from the frame start
+def _lame_block(b: bytes, frame: bytes) -> dict[str, Any] | None:
+    # ``frame``: bytes from the frame start up to (not including) the tag CRC field
     if len(b) < 36 or not (b[:4] in (b"LAME", b"Lavf", b"Lavc", b"GOGO") or b[:1].isalpha()):
         return None
     enc = b[:9].decode("latin-1").rstrip("\x00 ")
@@ -205,19 +206,22 @@ def _lame_block(b: bytes, frame: bytes) -> dict[str, Any] | None:  # frame: from
         "music_length": music_len,
         "music_crc": music_crc,
         "tag_crc": tag_crc,
-        "tag_crc_ok": crc16(frame[:190]) == tag_crc if len(frame) >= 190 else None,
+        "tag_crc_ok": crc16(frame) == tag_crc if len(frame) >= 34 else None,
     }
-    out["preset"] = _preset_name(preset_id)
+    out["preset"] = _preset_name(preset_id, method)
     return out
 
 
-def _preset_name(pid: int) -> str | None:
+def _preset_name(pid: int, method: int) -> str | None:
+    """Label by the VBR method: ``CBR 320`` / ``ABR 192`` / ``V2`` or a named VBR preset."""
+    if method in (1, 8):
+        return f"CBR {pid}" if 8 <= pid <= 320 else None
+    if method in (2, 9):
+        return f"ABR {pid}" if 8 <= pid <= 320 else None
     if 410 <= pid <= 500 and pid % 10 == 0:
         return f"V{(500 - pid) // 10}"
     if pid in PRESETS:
         return PRESETS[pid]
-    if 8 <= pid <= 320:
-        return f"ABR {pid}"
     return None
 
 
@@ -277,7 +281,7 @@ def parse_mp3(path: Path) -> Mp3Info:
         if flags & 8:
             info.xing_quality = struct.unpack(">I", data[pos : pos + 4])[0]
             pos += 4
-        info.lame = _lame_block(data[pos : pos + 36], data[start : start + 192])
+        info.lame = _lame_block(data[pos : pos + 36], data[start : pos + 34])
         music_start = start + h.length
     # frame scan
     pos, n, total, rates = music_start, 0, 0, []

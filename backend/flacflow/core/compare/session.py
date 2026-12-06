@@ -36,6 +36,8 @@ from . import covercmp, fmt, matching, tagscmp, verdict
 
 SESSION_TTL = 24 * 3600
 MAX_UPLOAD_BYTES = 300 * 1024 * 1024  # per file (the comparison upload route only)
+MAX_SESSION_UPLOAD_BYTES = 2 * 1024**3  # all uploaded references of the session together
+MAX_REFS = 500  # references per session (uploads and export files)
 MAX_FOLDER_FILES = 1000
 EXTS = (".mp3", ".flac")
 
@@ -270,6 +272,8 @@ class CompareManager:
             raise CompareError(f"Troppi file ({len(files)}, massimo {MAX_FOLDER_FILES})")
         added, skipped = 0, []
         have = {r.path for r in s.refs.values() if r.kind == "export"}
+        if len(s.refs) + len([f for f in files if f not in have]) > MAX_REFS:
+            raise CompareError(f"Troppi riferimenti nella sessione (massimo {MAX_REFS})")
         for f in files:
             if f in have:
                 continue
@@ -292,8 +296,17 @@ class CompareManager:
         ext = Path(name).suffix.lower()
         if ext not in EXTS:
             raise CompareError("Sono accettati solo file .mp3 e .flac")
+        if len(s.refs) >= MAX_REFS:
+            raise CompareError(f"Troppi riferimenti nella sessione (massimo {MAX_REFS})")
+        if self.uploaded_bytes() >= MAX_SESSION_UPLOAD_BYTES:
+            raise CompareError("Spazio di caricamento della sessione esaurito")
         rid = uuid.uuid4().hex[:12]
         return rid, s.dir / "refs" / f"{rid}{ext}"
+
+    def uploaded_bytes(self) -> int:
+        """Bytes of the uploaded references held by the session."""
+        s = self.current()
+        return sum(r.size for r in s.refs.values() if r.kind == "upload") if s else 0
 
     def finish_upload(self, rid: str, path: Path, name: str) -> Ref:
         s = self.ensure()
@@ -423,18 +436,31 @@ class CompareManager:
                 for t in tracks.values():  # detach from the session
                     db.expunge(t)
             cfgs = {"flac": flac, "mp3": mp3}
-            rgres = self._replaygain(s, pairs, tracks, by_album, names, cfgs)
+            # the workspace may have changed since the matches were made: re-validate them now
+            stale = [r for r in pairs if r.track_id not in tracks]
+            for r in stale:
+                r.included = False  # excluded for the next runs too
+            rgres = self._replaygain(s, [r for r in pairs if r not in stale], tracks, by_album, names, cfgs)
             for i, ref in enumerate(pairs):
                 self._check_cancel()
                 s.progress.update(done=i, current=ref.name, stage="confronto")
                 self._emit(s)
+                if ref in stale:
+                    s.results[ref.id] = {
+                        "error": "traccia non più nel workspace",
+                        "verdict": {"verdict": "error", "label": "Esclusa", "audio_causes": [], "metadata_causes": []},
+                    }
+                    s.progress["done"] = i + 1
+                    self._emit(s)
+                    continue
                 t = tracks[ref.track_id]
                 try:
                     s.results[ref.id] = self._compare_one(s, ref, t, cfgs[ref.format], enc, pics, rgres)
                 except (Cancelled, InterruptedError):
                     raise Cancelled from None
                 except Exception as exc:  # noqa: BLE001
-                    s.results[ref.id] = {"error": f"{type(exc).__name__}: {exc}"[:400],
+                    msg = str(exc) if isinstance(exc, audio_mod.AudioCompareError) else f"{type(exc).__name__}: {exc}"
+                    s.results[ref.id] = {"error": msg[:400],
                                          "verdict": {"verdict": "error", "label": "Errore", "audio_causes": [], "metadata_causes": []}}  # fmt: skip
                 s.progress["done"] = i + 1
                 self._emit(s)
@@ -517,7 +543,10 @@ class CompareManager:
             if ref.format == "mp3" or not au.get("md5_equal"):
                 au.update(audio_mod.analyse_pcm(
                     src, ref.path, ours, s.dir / "work" / ref.id, t.sample_rate, t.channels, self.registry, self._cancel,
-                    rate=t.sample_rate if ref.format == "flac" else None,
+                    # a FLAC reference with a different audio MD5 is judged on fidelity metrics
+                    # only (SNR, null residual, spectra): no need for the native hi-res rate,
+                    # so the encoder's rule (<= 48 kHz) keeps the temp files small
+                    seconds=t.duration,
                 ))  # fmt: skip
         v = verdict.decide(ref.format, f, tg, cv, au)
         return {"format": f, "tags": tg, "cover": cv, "audio": au, "verdict": v}

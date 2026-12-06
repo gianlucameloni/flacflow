@@ -15,6 +15,7 @@ Method
 from __future__ import annotations
 
 import math
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -184,15 +185,31 @@ def _cutoff(windows: list[np.ndarray], rate: int) -> dict[str, Any] | None:
     return {"cutoff_hz": c.get("cutoff_hz"), "brick_wall": c.get("brick_wall"), "floor_db": c.get("floor_db")}
 
 
+def estimate_decode_bytes(seconds: float, rate: int, channels: int) -> int:
+    """Disk needed by the three float32 decodes (src, ref, ours) of a track."""
+    return int(seconds * rate) * channels * 4 * 3
+
+
 def analyse_pcm(
     src: Path, ref: Path, ours: Path, work: Path, src_rate: int, src_channels: int,
     registry: ProcessRegistry | None = None, cancel: threading.Event | None = None,
-    rate: int | None = None,
+    rate: int | None = None, seconds: float | None = None,
 ) -> dict[str, Any]:
-    """Full metric set for ``ref`` vs ``ours`` against ``src`` (any format ffmpeg reads)."""
+    """Full metric set for ``ref`` vs ``ours`` against ``src`` (any format ffmpeg reads).
+
+    The signals are decoded to float32 temp files (3 of them) at ``rate`` (default: the encoder's
+    rule, <= 48 kHz); when ``seconds`` is given the free space of the temp dir is checked first."""
     rate = rate or target_sample_rate(src_rate)
     ch = max(1, min(src_channels, 2))
     work.mkdir(parents=True, exist_ok=True)
+    if seconds:
+        need = estimate_decode_bytes(seconds, rate, ch)
+        free = shutil.disk_usage(work).free
+        if need > free:
+            raise AudioCompareError(
+                f"Spazio su disco insufficiente per il confronto audio: servono circa "
+                f"{need // 2**20} MB nella cartella temporanea, ne restano {free // 2**20} MB"
+            )
     files = {"src": work / "src.f32", "ref": work / "ref.f32", "ours": work / "ours.f32"}
     try:
         for name, p in (("src", src), ("ref", ref), ("ours", ours)):

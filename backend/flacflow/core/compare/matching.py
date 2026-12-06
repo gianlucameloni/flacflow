@@ -11,6 +11,7 @@ from typing import Any
 TITLE_RATIO = 0.85
 DURATION_TOLERANCE = 1.5  # seconds
 MIN_AUTO_CONFIDENCE = 0.5  # below this a match is proposed but not included by default
+DURATION_ONLY_CONFIDENCE = 0.45  # just under the threshold: a suggestion, excluded by default
 
 _SUFFIX = re.compile(
     r"\s*[\(\[][^\)\]]*(album version|remaster(ed)?|mono|stereo|explicit|clean|bonus|version|edit)[^\)\]]*[\)\]]\s*$",
@@ -104,7 +105,8 @@ def match_one(ref: Key, tracks: list[tuple[int, Key]]) -> dict[str, Any]:
     # 3. duration fallback
     cand = sorted((abs(k.duration - ref.duration), tid) for tid, k in tracks if dur_ok(k))
     if len(cand) == 1:
-        return _res(cand[0][1], 0.5, "solo la durata coincide")
+        # the duration alone is a weak hint: proposed as a suggestion, never included by default
+        return _res(cand[0][1], DURATION_ONLY_CONFIDENCE, "solo la durata coincide (da confermare)")
     if cand:
         return _res(cand[0][1], 0.25, f"ambiguo: {len(cand)} tracce con durata simile", [t for _, t in cand[:5]])
     return _res(None, 0.0, "nessuna corrispondenza")

@@ -120,6 +120,8 @@ class RunConfig:
     previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = field(default_factory=dict)
     delete: dict[str, bool] = field(default_factory=dict)
     exclude: set[str] = field(default_factory=set)
+    include_md5: set[str] = field(default_factory=set)  # opt-in for "probable" (md5) matches
+    targets: hist.TargetSet = field(default_factory=lambda: hist.TargetSet([]))  # all planned files
     bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
     forbid: Callable[[Path], str | None] | None = None  # "never write/delete here" guard
     # ReplayGain stage (DESIGN 12.3): per album the tracks to measure; empty when the option is off
@@ -415,6 +417,7 @@ class ExportManager:
             policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders),
             hist_run_id, dict(previous),
             {d: bool(dp.get(d)) for d in ("flac", "mp3")}, set(dp.get("exclude") or []),
+            set(dp.get("include_md5") or []), hist.TargetSet(plan.target_paths()),
             dict(plan.bases), dst.Guard(self.settings, self.settings.source / ws.root_rel).dir_problem,
         )
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
@@ -682,7 +685,7 @@ class ExportManager:
         with self._lock:
             statuses = {i: r[4] for i, r in self._rows.items()}
         cancelled = self._cancel.is_set()
-        targets = {(j.destination, hist.norm_key(j.path)) for j in jobs}
+        cfg.targets.refresh()  # the new files exist now: identities (hard links, other mounts)
         items: list[dict[str, Any]] = []
         counts = {"deleted": 0, "kept": 0, "failed": 0, "gone": 0}
         removed_ids: dict[str, list[int]] = {"eliminato": [], "gone": []}
@@ -698,19 +701,23 @@ class ExportManager:
                     outcome, reason = "gone", "Già rimosso"
                 elif pe.state == "modified":
                     reason = "Modificato dopo l'export"
-                elif pe.state == "target" or (pe.destination, hist.norm_key(pe.old_path)) in targets:
+                elif pe.state == "target" or cfg.targets.hit(pe.old_path):
                     reason = "È il percorso di un file di questo export"
                 elif not cfg.delete.get(pe.destination):
                     reason = "Eliminazione non richiesta"
                 elif pe.old_path in cfg.exclude or f"{pe.destination}:{pe.old_path}" in cfg.exclude:
                     reason = "Escluso dalla selezione"
+                elif pe.match == "md5" and not (
+                    pe.old_path in cfg.include_md5 or f"{pe.destination}:{pe.old_path}" in cfg.include_md5
+                ):
+                    reason = "Probabile (cartella sorgente spostata): serve la conferma esplicita"
                 elif not ok:
                     reason = "Il nuovo file non è stato scritto e verificato"
                 elif cancelled:
                     reason = "Export annullato"
                 else:
                     outcome, reason = hist.delete_previous_file(
-                        pe, self.settings.allowed_roots, cfg.forbid
+                        pe, self.settings.allowed_roots, cfg.forbid, cfg.targets
                     )
                 counts[outcome] += 1
                 if outcome == "deleted":

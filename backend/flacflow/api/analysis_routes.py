@@ -11,12 +11,15 @@ from sqlmodel import Session, col, select
 
 from ..core import spectrogram
 from ..core.analysis_job import AnalysisManager, album_analysis
+from ..core.export.mp3_encoder import ProcessRegistry
 from ..core.paths import UnsafePathError, resolve_inside
 from ..db.models import Track, Workspace
 from ..settings import Settings
 from .deps import get_session, get_settings_dep, require_workspace
 
 router = APIRouter(prefix="/api")
+# the spectrogram ffmpeg has its own registry: cancelling the analysis must not kill it
+_SPECTROGRAM_PROCS = ProcessRegistry()
 
 
 def analysis_dep(request: Request) -> AnalysisManager:
@@ -89,11 +92,12 @@ def track_spectrogram(
         raise HTTPException(404, "File sorgente non disponibile") from exc
     w, h = spectrogram.clamp_size(w, h)
     key = spectrogram.cache_key(t.rel_path, st.st_size, st.st_mtime_ns)
-    mgr: AnalysisManager = request.app.state.analysis
     try:
         path = spectrogram.generate(
-            src, settings.spectrograms_dir, key, w, h, request.app.state.gate, mgr.registry
+            src, settings.spectrograms_dir, key, w, h, request.app.state.gate, _SPECTROGRAM_PROCS
         )
+    except spectrogram.Busy as exc:
+        raise HTTPException(503, str(exc), headers={"Retry-After": "5"}) from exc
     except RuntimeError as exc:
         raise HTTPException(500, f"Spettrogramma non generato: {exc}") from exc
     x, y, pw, ph = spectrogram.plot_box(t.sample_rate, w, h)

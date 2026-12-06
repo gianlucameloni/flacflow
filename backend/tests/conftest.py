@@ -148,3 +148,16 @@ def wait_loaded(client: TestClient, timeout: float = 20) -> dict:
             return ws
         time.sleep(0.05)
     raise TimeoutError("workspace did not load")
+
+
+# every state-changing API request must carry the X-FlacFlow header (CSRF guard): the tests'
+# clients send it by default, like the frontend does
+_orig_testclient_init = TestClient.__init__
+
+
+def _testclient_init(self, *a, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
+    kw["headers"] = {"X-FlacFlow": "1", **(kw.get("headers") or {})}
+    _orig_testclient_init(self, *a, **kw)
+
+
+TestClient.__init__ = _testclient_init  # type: ignore[method-assign]

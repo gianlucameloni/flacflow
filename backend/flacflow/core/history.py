@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import posixpath
 import unicodedata
 from bisect import bisect_left
 from collections.abc import Callable, Iterable, Sequence
@@ -31,6 +32,48 @@ PRUNE_REASON_OVERWRITTEN = "sovrascritto da un export successivo"
 def norm_key(path: str) -> str:
     """Case-insensitive, unicode-normalized path key (same logic as the export planner)."""
     return unicodedata.normalize("NFC", path).casefold()
+
+
+def resolved_key(path: str | Path) -> str:
+    """Comparison key of a file path: parent directory resolved (symlinks, ``..``), name kept,
+    case-insensitive and NFC. Two spellings of the same file (e.g. through a symlinked legacy
+    root, migration 0011 stores roots normalized but not resolved) get the same key."""
+    p = Path(path)
+    try:
+        parent = Path(os.path.realpath(p.parent))
+    except OSError:
+        parent = p.parent
+    return norm_key(str(parent / p.name))
+
+
+def _identity(path: str | Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+class TargetSet:
+    """Every file the current export plans to write (all destinations, shared and skipped ones
+    included), as resolved paths and, where the file exists, ``(st_dev, st_ino)`` identities.
+    A previous export that is one of these is never deletable."""
+
+    def __init__(self, paths: Iterable[str | Path]) -> None:
+        self.paths = [str(p) for p in paths if p]
+        self.keys = {resolved_key(p) for p in self.paths}
+        self.ids: set[tuple[int, int]] = set()
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Re-read the identities (call after the files were written)."""
+        self.ids = {i for p in self.paths if (i := _identity(p)) is not None}
+
+    def hit(self, path: str | Path) -> bool:
+        if resolved_key(path) in self.keys:
+            return True
+        ident = _identity(path)
+        return ident is not None and ident in self.ids
 
 
 def iso(dt: datetime | None) -> str | None:
@@ -242,6 +285,7 @@ class PreviousExport:
     exported_at: str | None
     size: int
     sha256: str
+    match: str = "path"  # path (same source path) | md5 (probable: source folder moved/renamed)
 
     def view(self) -> dict[str, Any]:
         return {
@@ -259,6 +303,7 @@ class PreviousExport:
             "state": self.state,
             "exported_at": self.exported_at,
             "size": self.size,
+            "match": self.match,
         }
 
 
@@ -309,7 +354,7 @@ def old_file_state(h: HistoryFile, roots: Sequence[Path] | None = None) -> str:
 def _latest_per_path(rows: Iterable[tuple[HistoryFile, datetime | None]]) -> dict[str, tuple[HistoryFile, datetime | None]]:
     best: dict[str, tuple[HistoryFile, datetime | None]] = {}
     for h, when in rows:
-        k = norm_key(h.dest_path)
+        k = resolved_key(h.dest_path)
         if k not in best or (h.id or 0) > (best[k][0].id or 0):
             best[k] = (h, when)
     return best
@@ -321,22 +366,32 @@ def find_previous(
     roots: Sequence[Path] | None,
     tracks: list[dict[str, Any]],
     covers: list[dict[str, Any]],
+    *,
+    source: Path | None = None,
+    workspace_rels: Iterable[str] | None = None,
+    all_targets: Iterable[str | Path] | None = None,
 ) -> list[PreviousExport]:
     """Previous exports of the same source tracks (and album covers) in a path other than the
     planned one.
 
     ``tracks``: dicts ``{track_id, album_id, album_name, src_rel, src_path, title, planned:
     {dest: absolute path}}``; ``covers``: ``{album_id, album_name, folder_rel, planned: {dest:
-    absolute path}}``; ``roots``: the allowed export roots.
-    The match is by source path first, then by the audio MD5 when it identifies the track
-    unambiguously (folder moved or renamed).
+    absolute path}}``; ``roots``: the allowed export roots; ``all_targets``: every file this
+    export plans to write, over all destinations (default: the planned paths of tracks/covers).
+
+    The match is by source path first. When the audio MD5 identifies the track unambiguously and
+    the old source path no longer exists under ``source`` nor in the workspace (``workspace_rels``)
+    the folder was moved or renamed: those rows carry ``match="md5"`` (probable) and are never
+    deleted without explicit opt-in. A cover is attributed to an album only when it sits in the
+    folder of one of THIS album's previous track exports.
     """
     dests = sorted(destinations)
-    targets: set[tuple[str, str]] = set()
-    for t in tracks:
-        targets.update((d, norm_key(p)) for d, p in t["planned"].items() if p)
-    for c in covers:
-        targets.update((d, norm_key(p)) for d, p in c["planned"].items() if p)
+    if all_targets is None:
+        all_targets = [p for t in tracks for p in t["planned"].values()] + [
+            p for c in covers for p in c["planned"].values()
+        ]
+    targets = TargetSet(all_targets)
+    ws_rels = set(workspace_rels) if workspace_rels is not None else {t["src_rel"] for t in tracks}
 
     live = (col(HistoryFile.removed_at).is_(None), col(HistoryFile.destination).in_(dests))
     when = _run_date()
@@ -351,13 +406,23 @@ def find_previous(
             ).all()
         ]
 
+    def source_exists(rel: str) -> bool:
+        if source is None:
+            return False
+        try:
+            return os.path.lexists(resolve_inside(source, rel))
+        except (OSError, UnsafePathError):
+            return True  # cannot tell: be conservative
+
     by_src: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
     rels = sorted({t["src_rel"] for t in tracks})
     for chunk in _chunks(rels):
         for h, w in query((HistoryFile.kind == "track") & col(HistoryFile.src_rel).in_(list(chunk))):
             by_src.setdefault(h.src_rel, []).append((h, w))
 
-    # MD5 fallback: only for tracks without a path match, and only when unambiguous
+    # MD5 fallback: only for tracks without a path match, only when unambiguous, and only when the
+    # old source path is gone (not under /source, not in the workspace)
+    md5_matched: set[str] = set()
     md5_of: dict[int, str] = {}
     pending = [t for t in tracks if t["src_rel"] not in by_src]
     if pending:
@@ -382,36 +447,49 @@ def find_previous(
             for t in pending:
                 md5 = md5_of.get(t["track_id"])
                 group = by_md5.get(md5 or "")
-                if group and counts.get(md5 or "") == 1 and len({h.src_rel for h, _ in group}) == 1:
-                    by_src[t["src_rel"]] = group  # attributed to this track by audio identity
+                if not (group and counts.get(md5 or "") == 1):
+                    continue
+                old_rels = {h.src_rel for h, _ in group}
+                if len(old_rels) != 1:
+                    continue
+                old_rel = next(iter(old_rels))
+                if old_rel in ws_rels or source_exists(old_rel):
+                    continue  # that source album still exists: not "moved"
+                by_src[t["src_rel"]] = group  # attributed to this track by audio identity
+                md5_matched.add(t["src_rel"])
 
     out: list[PreviousExport] = []
-    state_cache: dict[tuple[str, str], str] = {}
+    state_cache: dict[str, str] = {}
 
-    def state_of(h: HistoryFile, new_key: str) -> str:
-        k = (h.destination, norm_key(h.dest_path))
-        if k in targets:
+    def state_of(h: HistoryFile) -> str:
+        if targets.hit(h.dest_path):
             return "target"
+        k = resolved_key(h.dest_path)
         if k not in state_cache:
             state_cache[k] = old_file_state(h, roots)
         return state_cache[k]
 
+    # (album, destination) -> directory (resolved key) -> True when every supporting row is md5
+    album_dirs: dict[tuple[int, str], dict[str, bool]] = {}
     for t in tracks:
         group = by_src.get(t["src_rel"], [])
+        is_md5 = t["src_rel"] in md5_matched
         for d in dests:
             new = t["planned"].get(d, "")
             if not new:
                 continue
-            new_key = norm_key(new)
-            for key, (h, w) in sorted(_latest_per_path(
-                (h, w) for h, w in group if h.destination == d
-            ).items()):
+            new_key = resolved_key(new)
+            latest = _latest_per_path((h, w) for h, w in group if h.destination == d)
+            for key, (h, w) in sorted(latest.items()):
+                dirs = album_dirs.setdefault((t["album_id"], d), {})
+                dk = resolved_key(posixpath.dirname(h.dest_path) + "/x")
+                dirs[dk] = dirs.get(dk, True) and is_md5
                 if key == new_key:
                     continue
                 out.append(PreviousExport(
                     h.base_path, h.id, d, "track", t["album_id"], t["album_name"],  # type: ignore[arg-type]
                     t["track_id"], t["src_rel"], t["title"], h.dest_path, new,
-                    state_of(h, new_key), iso(w), h.size, h.sha256,
+                    state_of(h), iso(w), h.size, h.sha256, "md5" if is_md5 else "path",
                 ))
 
     folders = sorted({c["folder_rel"] for c in covers})
@@ -424,16 +502,21 @@ def find_previous(
             new = c["planned"].get(d, "")
             if not new:
                 continue
-            new_key = norm_key(new)
-            for key, (h, w) in sorted(_latest_per_path(
-                (h, w) for h, w in by_folder.get(c["folder_rel"], []) if h.destination == d
-            ).items()):
+            new_key = resolved_key(new)
+            dirs = album_dirs.get((c["album_id"], d), {})
+            rows = [
+                (h, w) for h, w in by_folder.get(c["folder_rel"], [])
+                if h.destination == d
+                and resolved_key(posixpath.dirname(h.dest_path) + "/x") in dirs
+            ]
+            for key, (h, w) in sorted(_latest_per_path(rows).items()):
                 if key == new_key:
                     continue
+                is_md5 = dirs[resolved_key(posixpath.dirname(h.dest_path) + "/x")]
                 out.append(PreviousExport(
                     h.base_path, h.id, d, "cover", c["album_id"], c["album_name"],  # type: ignore[arg-type]
-                    None, "", "cover.jpg", h.dest_path, new, state_of(h, new_key), iso(w),
-                    h.size, h.sha256,
+                    None, "", "cover.jpg", h.dest_path, new, state_of(h), iso(w),
+                    h.size, h.sha256, "md5" if is_md5 else "path",
                 ))
     return out
 
@@ -457,6 +540,7 @@ def delete_previous_file(
     h: PreviousExport,
     roots: Sequence[Path] | None = None,
     forbid: Callable[[Path], str | None] | None = None,
+    targets: TargetSet | None = None,
 ) -> tuple[str, str | None]:
     """``(outcome, reason)``; outcome is deleted / gone / kept / failed. The sha256 is checked
     again right before the unlink; empty folders are pruned up to (never including) the base path
@@ -467,6 +551,8 @@ def delete_previous_file(
     base, p = loc
     if forbid is not None and (why := forbid(p.parent)) is not None:
         return "kept", why
+    if targets is not None and (targets.hit(h.old_path) or targets.hit(p)):
+        return "kept", "È il percorso di un file di questo export"
     try:
         if not os.path.lexists(h.old_path):
             return "gone", "Già rimosso"

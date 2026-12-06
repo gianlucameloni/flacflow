@@ -321,6 +321,8 @@ class DeletePrevious(BaseModel):
     mp3: bool = False
     # old paths to keep ("dest:path" or the bare path)
     exclude: list[str] = Field(default_factory=list)
+    # "probable" (audio-MD5) matches are never deleted unless listed here ("dest:path" or bare path)
+    include_md5: list[str] = Field(default_factory=list)
 
 
 class RunRequest(PlanRequest):

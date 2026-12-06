@@ -6,12 +6,19 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from python_multipart.multipart import MultipartParser, parse_options_header
 from sqlmodel import Session, select
 
-from ..core.compare.session import MAX_UPLOAD_BYTES, CompareBusy, CompareError, CompareManager
+from ..core.compare.session import (
+    MAX_SESSION_UPLOAD_BYTES,
+    MAX_UPLOAD_BYTES,
+    CompareBusy,
+    CompareError,
+    CompareManager,
+)
 from ..core.tags import get_first
 from ..core.workspace import WorkspaceManager
 from ..db.models import ExportProfile, Track, Workspace
@@ -105,7 +112,8 @@ async def upload_references(
     added: list[str] = []
     errors: list[dict[str, str]] = []
     st: dict[str, Any] = {"field": b"", "value": b"", "headers": {}, "fh": None, "rid": None,
-                           "path": None, "name": None, "size": 0}  # fmt: skip
+                           "path": None, "name": None, "size": 0, "too_big": False,
+                           "why": "File troppo grande"}  # fmt: skip
 
     def close_part() -> None:
         fh = st["fh"]
@@ -115,7 +123,7 @@ async def upload_references(
         st["fh"] = None
         if st["too_big"]:
             st["path"].unlink(missing_ok=True)
-            errors.append({"name": st["name"], "error": "File troppo grande"})
+            errors.append({"name": st["name"], "error": st["why"]})
         else:
             try:
                 added.append(cmp.finish_upload(st["rid"], st["path"], st["name"]).id)
@@ -146,7 +154,8 @@ async def upload_references(
         except CompareError as exc:
             errors.append({"name": name, "error": str(exc)})
             return
-        st.update(fh=open(path, "wb"), rid=rid, path=path, name=name, size=0, too_big=False)  # noqa: SIM115
+        st.update(fh=open(path, "wb"), rid=rid, path=path, name=name, size=0, too_big=False,  # noqa: SIM115
+                  why="File troppo grande", base=cmp.uploaded_bytes())
 
     def on_part_data(data: bytes, s: int, e: int) -> None:
         if st["fh"] is None or st["too_big"]:
@@ -154,6 +163,9 @@ async def upload_references(
         st["size"] += e - s
         if st["size"] > MAX_UPLOAD_BYTES:
             st["too_big"] = True
+            return
+        if st["base"] + st["size"] > MAX_SESSION_UPLOAD_BYTES:  # enforced while streaming
+            st["too_big"], st["why"] = True, "Spazio di caricamento della sessione esaurito (2 GB)"
             return
         st["fh"].write(data[s:e])
 
@@ -167,9 +179,10 @@ async def upload_references(
         },
     )  # fmt: skip
     try:
+        # parsing, disk writes and tag reading are blocking work: keep them off the event loop
         async for chunk in request.stream():
-            parser.write(chunk)
-        parser.finalize()
+            await run_in_threadpool(parser.write, chunk)
+        await run_in_threadpool(parser.finalize)
     except CompareError as exc:
         raise _err(exc) from exc
     except Exception as exc:  # noqa: BLE001
@@ -178,7 +191,7 @@ async def upload_references(
             st["path"].unlink(missing_ok=True)
         raise HTTPException(400, f"Upload non valido: {exc}") from exc
     if added:
-        cmp.auto_match(session, ws)
+        await run_in_threadpool(cmp.auto_match, session, ws)
     return {"added": len(added), "errors": errors}
 
 

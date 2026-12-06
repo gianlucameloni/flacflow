@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
 import { CleanupDialog } from "../components/CleanupDialog";
@@ -183,6 +183,7 @@ const PREV_STATE: Record<string, { label: string; tip: string }> = {
   target: { label: "nuovo percorso di un altro file", tip: "Il percorso è anche una destinazione di questo export: non verrà eliminato." },
   outside: { label: "fuori dalle radici", tip: "Il file è in una cartella che non è (più) dentro le radici di export consentite: non verrà mai toccato." },
 };
+const PROBABLE_TIP = "Probabile: cartella sorgente spostata/rinominata. Il file è attribuito a questa traccia solo dall'MD5 dell'audio, quindi non è mai selezionato in automatico: spuntalo per eliminarlo.";
 const prevKey = (p: { destination: string; old_path: string }) => `${p.destination}:${p.old_path}`;
 
 function PreviousSection({
@@ -191,17 +192,32 @@ function PreviousSection({
   setDel,
   excluded,
   setExcluded,
+  md5In,
+  setMd5In,
 }: {
   plan: ExportPlan;
   del: Record<Destination, boolean>;
   setDel: (d: Record<Destination, boolean>) => void;
   excluded: Set<string>;
   setExcluded: (s: Set<string>) => void;
+  md5In: Set<string>;
+  setMd5In: (s: Set<string>) => void;
 }) {
   const dests = plan.destinations.filter((d) => (plan.previous_exports[d] ?? []).length > 0);
   const [limit, setLimit] = useState(100);
   if (dests.length === 0) return null;
+  const isProbable = (p: PreviousExport) => p.match === "md5";
+  const isChecked = (p: PreviousExport) =>
+    p.state === "unchanged" && (isProbable(p) ? md5In.has(prevKey(p)) : !excluded.has(prevKey(p)));
   const toggle = (p: PreviousExport, on: boolean) => {
+    if (isProbable(p)) {
+      // probable matches are opt-in: unchecked until the user ticks them
+      const n = new Set(md5In);
+      if (on) n.add(prevKey(p));
+      else n.delete(prevKey(p));
+      setMd5In(n);
+      return;
+    }
     const n = new Set(excluded);
     if (on) n.delete(prevKey(p));
     else n.add(prevKey(p));
@@ -251,9 +267,9 @@ function PreviousSection({
                               type="checkbox"
                               className="mt-0.5"
                               disabled={!can}
-                              checked={can && !excluded.has(prevKey(p))}
+                              checked={isChecked(p)}
                               onChange={(e) => toggle(p, e.target.checked)}
-                              title={can ? "Elimina questo file" : st.tip}
+                              title={can ? (isProbable(p) ? PROBABLE_TIP : "Elimina questo file") : st.tip}
                               aria-label={`Elimina ${p.old_path}`}
                             />
                           )}
@@ -264,6 +280,11 @@ function PreviousSection({
                             </div>
                             <div className="break-all text-zinc-500">→ {p.new_path}</div>
                           </div>
+                          {isProbable(p) && (
+                            <span title={PROBABLE_TIP} data-testid="prev-probable" className="badge whitespace-nowrap !bg-violet-100 !text-violet-800 dark:!bg-violet-950 dark:!text-violet-300">
+                              probabile
+                            </span>
+                          )}
                           <span
                             title={`${st.tip}${p.exported_at ? ` Esportato il ${fmtDateTime(p.exported_at)}.` : ""}`}
                             className={`badge whitespace-nowrap ${p.state === "modified" ? "!bg-amber-100 !text-amber-800 dark:!bg-amber-950 dark:!text-amber-300" : ""}`}
@@ -367,6 +388,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   // previous exports in other paths: delete switches (default off) and per-file opt-outs
   const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false });
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  // probable (md5) matches the user explicitly ticked: never pre-selected
+  const [md5In, setMd5In] = useState<Set<string>>(new Set());
+  // keys of the previous exports shown by the last plan (survives setPlan(null))
+  const prevKeys = useRef<Set<string> | null>(null);
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
@@ -389,7 +414,20 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     onSuccess: (p) => {
       setPlan(p);
       setConflict(null);
-      setExcluded(new Set());
+      // A new plan must never silently widen the deletion set: keep the choices that still map
+      // onto the new list, and switch a destination off when files appeared that were not there.
+      const keys = new Set<string>();
+      const fresh: Record<Destination, boolean> = { flac: false, mp3: false };
+      for (const d of p.destinations)
+        for (const x of p.previous_exports[d] ?? []) {
+          const k = prevKey(x);
+          keys.add(k);
+          if (prevKeys.current === null || !prevKeys.current.has(k)) fresh[d] = true;
+        }
+      prevKeys.current = keys;
+      setExcluded((s) => new Set([...s].filter((k) => keys.has(k))));
+      setMd5In((s) => new Set([...s].filter((k) => keys.has(k))));
+      setDelPrev((d) => ({ flac: d.flac && !fresh.flac, mp3: d.mp3 && !fresh.mp3 }));
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -411,7 +449,12 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         token: plan!.token,
         conflict,
         force_tracks: [...forced],
-        delete_previous: { flac: delPrev.flac, mp3: delPrev.mp3, exclude: [...excluded] },
+        delete_previous: {
+          flac: delPrev.flac,
+          mp3: delPrev.mp3,
+          exclude: [...excluded],
+          include_md5: [...md5In],
+        },
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
@@ -594,7 +637,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             albumNames={plan.albums}
             onForce={(id, on) => (on ? setForceAsk(id) : setForce(id, false))}
           />
-          <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} />
+          <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} md5In={md5In} setMd5In={setMd5In} />
           {plan.existing_count > 0 && (
             <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
               <legend className="px-1 font-medium">{plan.existing_count} file esistono già a destinazione</legend>

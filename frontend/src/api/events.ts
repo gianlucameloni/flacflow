@@ -37,6 +37,11 @@ export function useServerEvents() {
       const d = JSON.parse((e as MessageEvent).data) as { run_id: number };
       void qc.invalidateQueries({ queryKey: ["export-run", d.run_id] });
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
+      // the "già esportato" marks (album list, folder browser, history) changed with this run
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["browse"] });
+      void qc.invalidateQueries({ queryKey: ["export-history"] });
+      void qc.invalidateQueries({ queryKey: ["history-files"] });
     });
     // integrity check: live progress; row data refreshed at most once a second
     let timer: number | undefined;

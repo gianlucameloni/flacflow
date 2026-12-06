@@ -109,7 +109,7 @@ def build_id3(
 
     comments = [v for v in T.get_values(tags, "COMMENT") if v]
     if comments:
-        id3.add(COMM(encoding=enc, lang="eng", desc="", text=comments))
+        id3.add(COMM(encoding=enc, lang="eng", desc="", text=text(comments)))
     lyrics = [v for v in T.get_values(tags, "LYRICS") if v]
     if lyrics:
         id3.add(USLT(encoding=enc, lang="eng", desc="", text="\n".join(lyrics)))

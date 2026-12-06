@@ -183,13 +183,18 @@ class AnalysisManager:
                         f.result()
                 with self._lock:
                     if not self._queue or cancel.is_set():
+                        # one critical section with the emptiness check: an enqueue can no
+                        # longer see a thread that is about to leave and skip starting a new one
+                        if not cancel.is_set():  # (a cancel is wrapped up in ``finally``)
+                            self._thread = None
                         break
         finally:
             with self._lock:
                 if cancel.is_set():
                     self._queue.clear()
                     self._queued.clear()
-                self._thread = None
+                if self._thread is threading.current_thread():
+                    self._thread = None
             self._reset_unfinished()
             self._emit(force=True)
             self.bus.publish("analysis.finished", {"cancelled": cancel.is_set()})

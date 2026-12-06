@@ -35,6 +35,34 @@ from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .settings import REPO_ROOT, Settings, get_settings
 
+CSRF_HEADER = b"x-flacflow"
+STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class CustomHeaderMiddleware:
+    """Pure ASGI. Every state-changing API request must carry ``X-FlacFlow: 1``. A cross-site page
+    cannot add a custom header without a CORS preflight (which this app never grants), so this
+    blocks cross-site form posts and simple fetches against the API."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["method"] in STATE_CHANGING
+            and "/api/" in scope["path"] + "/"
+            and dict(scope["headers"]).get(CSRF_HEADER) != b"1"
+        ):
+            resp = JSONResponse(
+                {"detail": "Intestazione «X-FlacFlow: 1» mancante: richiesta rifiutata "
+                           "(protezione contro richieste da altri siti)."},
+                status_code=403,
+            )
+            await resp(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
 
 class UploadCapMiddleware:
     """Pure ASGI (SSE-safe): rejects an oversized picture upload from its declared
@@ -50,13 +78,19 @@ class UploadCapMiddleware:
         elif not (scope["type"] == "http" and scope["path"].endswith("/pictures/upload")):
             cap = -1
         if cap >= 0 and scope["method"] == "POST":
-            length = 0
+            length = None
             for k, v in scope["headers"]:
                 if k == b"content-length":
                     try:
                         length = int(v)
                     except ValueError:
-                        length = 0
+                        length = None
+            if length is None and cap == MAX_UPLOAD_BYTES:
+                # a chunked body has no declared size: the comparison upload needs it up front
+                resp = JSONResponse({"detail": "Content-Length richiesto per il caricamento"}, status_code=411)
+                await resp(scope, receive, send)
+                return
+            length = length or 0
             if length > cap + 64 * 1024:
                 resp = JSONResponse({"detail": msg}, status_code=413)
                 await resp(scope, receive, send)
@@ -130,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan
     )
     app.add_middleware(UploadCapMiddleware)
+    app.add_middleware(CustomHeaderMiddleware)
     hosts = settings.allowed_host_list
     if hosts != ["*"]:  # added last = outermost: the Host check runs first
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)

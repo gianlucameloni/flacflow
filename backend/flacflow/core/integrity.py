@@ -247,6 +247,10 @@ class IntegrityManager:
                 with self._lock:
                     # entries queued while the last workers were leaving: go round again
                     if not self._queue or cancel.is_set():
+                        # one critical section with the emptiness check: an enqueue can no
+                        # longer see a thread that is about to leave and skip starting a new one
+                        if not cancel.is_set():  # (a cancel is wrapped up in ``finally``)
+                            self._thread = None
                         break
         finally:
             with self._lock:
@@ -254,7 +258,8 @@ class IntegrityManager:
                 if cancel.is_set():
                     self._queue.clear()
                     self._queued.clear()
-                self._thread = None
+                if self._thread is threading.current_thread():
+                    self._thread = None
             if pending:
                 self._set_status(pending, "pending")
             self._reset_unfinished(cancel)

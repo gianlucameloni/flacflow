@@ -775,7 +775,7 @@ export function TrackGrid({
           let values: string[];
           if (cell.kind === "tag") values = cell.values;
           else if (cell.kind === "text") values = cell.value.trim() === "" ? [] : [cell.value.trim()];
-          else if (cell.kind === "empty") values = [];
+          else if (cell.kind === "empty" && cell.from !== "cover") values = [];
           else {
             mismatch = NO_COVER_IN_TAG_MSG;
             continue;
