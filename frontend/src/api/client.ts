@@ -4,6 +4,7 @@ import type {
   CompareState,
   CompareWsTrack,
   AlbumDiff,
+  RegexTest,
   AlbumSummary,
   AlbumTracks,
   AllTracks,
@@ -126,6 +127,10 @@ export const api = {
     provider_id?: number;
     common_only?: boolean;
   }) => request<AlbumDiff>("api/pipeline/test", { method: "POST", ...json(body) }),
+  uniformTag: (albumId: number, tag: string, values: string[]) =>
+    request<unknown>(`api/albums/${albumId}/uniform-tag`, { method: "POST", ...json({ tag, values }) }),
+  testRegex: (body: { pattern: string; source: string; album_id?: number; limit?: number }) =>
+    request<RegexTest>("api/pipeline/test-regex", { method: "POST", ...json(body) }),
   previewPipeline: (body: PipelineRequest) =>
     request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
   applyPipeline: (body: PipelineRequest & { token: string }) =>

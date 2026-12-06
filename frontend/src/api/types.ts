@@ -156,6 +156,8 @@ export interface CheckWarning {
   message: string;
   severity: Severity;
   count: number;
+  /** machine-readable extras: check_consistency offers a one-click fix */
+  data?: { fix?: { tag: string; values: string[] } };
 }
 
 export type Severity = "info" | "warning" | "error";
@@ -911,4 +913,13 @@ export interface CompareReport {
     mean_snr_ours_db: number | null;
   };
   items: CompareItem[];
+}
+
+/** Result of applying a tag_from_path regex to the tracks of an album (pattern builder preview). */
+export interface RegexTest {
+  ok: boolean;
+  error: string | null;
+  matched: number;
+  total: number;
+  items: { track_id: number; text: string; groups: Record<string, string> | null }[];
 }

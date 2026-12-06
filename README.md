@@ -68,14 +68,17 @@ Il suggerimento automatico confronta la percentuale di file che corrispondono al
 valore di un tag, es. `COMMENT ~ bandcamp`).
 
 Provider iniziali: OTOTOY, Bandcamp, HDtracks (regex `tag_from_path` sul nome file), Qobuz (vuoto).
-La Comune iniziale normalizza i nomi dei tag, separa `3/12`, toglie suffissi come `(Album Version)`,
-tiene solo i tag essenziali, calcola i totali e controlla i tag obbligatori.
+La Comune iniziale normalizza Unicode (NFC) e spazi, normalizza i nomi dei tag, separa `3/12`, toglie suffissi come `(Album Version)`,
+tiene solo i tag essenziali, calcola i totali e controlla coerenza dell'album e tag obbligatori.
+Sulle installazioni esistenti una migrazione aggiunge `normalize_unicode` (in prima posizione) e
+`check_consistency` (prima di `check_required`) alla Comune, se mancano.
 
 ### Tipi di regola
 
 | Tipo | Cosa fa |
 |---|---|
 | `tag_from_path` | Ricava i tag da nome file o cartella con una regex a gruppi nominati (`disc`, `track`, `title`…); *solo se vuoto* o *sovrascrivi* |
+| `normalize_unicode` | Forma NFC sui valori (accenti composti, come vogliono macOS e SMB), pulizia degli spazi doppi e di quelli a inizio o fine valore, tag di destinazione a scelta (default tutti). Opzione *larghezza piena → ASCII*: converte solo lettere latine, cifre e punteggiatura a larghezza piena (`Ａ１！` → `A1!`) e lo spazio ideografico; **non** è NFKC, quindi CJK, `㈱`, `½` e gli apici restano intatti. Opzione per normalizzare anche i nomi dei tag |
 | `normalize_keys` | Nomi dei tag in maiuscolo (`Artist` → `ARTIST`), fusione dei duplicati |
 | `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (idem per il disco); se il totale esiste ed è diverso: avviso |
 | `strip_patterns` | Rimuove suffissi/testi (letterali o regex) dai tag scelti, es. `(192kHz24bit)` |
@@ -87,10 +90,25 @@ tiene solo i tag essenziali, calcola i totali e controlla i tag obbligatori.
 | `compute_totals` | `TRACKTOTAL` per disco e `DISCTOTAL` se mancanti |
 | `pad_numbers` | Aggiunge o toglie gli zeri iniziali in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Tieni solo la front cover / rimuovi tutte / tieni tutte |
+| `split_feat` | Riconosce gli ospiti in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; marcatori configurabili, parole intere, senza distinguere maiuscole; opzionali `with`, `&`, `x`, `vs.`; anche `ALBUMARTIST`). Modalità: **titolo** (`ARTIST` = principale, `TITLE` + ` (feat. B)` se non c'è già), **ARTISTS** (tag multi-valore `[principale, B…]`, ospiti separati da `,`, `&`, `and`, `e`, `、`) o **solo avviso**. Non è nei seed: si attiva dalla pipeline desiderata (con `tag_whitelist` nella Comune, inserirla prima o aggiungere `ARTISTS` ai tag tenuti) |
+| `check_consistency` | Solo avvisi: tag d'album (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) con valori diversi tra le tracce, o che differiscono solo per maiuscole, spazi o forma Unicode; propone il valore più frequente con il pulsante **«Uniforma a «X»»** (negli avvisi dell'album: imposta il tag su tutte le tracce in un unico changeset annullabile). «Mancante» conta come differenza solo per i tag scelti (default ALBUM, ALBUMARTIST, DATE) |
 | `check_required` | Solo avvisi: tracce a cui mancano i tag indicati |
 | `check_numbering` | Solo avvisi: tracce mancanti o duplicate per disco, totali incoerenti |
 
 Ogni regola ha un form dedicato e un **test dal vivo** su un album del workspace.
+
+I percorsi di export sono sempre normalizzati in NFC (anche se i tag sono NFD) e le collisioni di nome
+si controllano su chiavi NFC senza distinguere maiuscole.
+
+**Costruttore di pattern.** Nel form di `tag_from_path`, «Costruisci dal nome file» apre una finestra:
+si sceglie un esempio dal workspace aperto (nome file, cartella o percorso, secondo *Applica a*), si
+seleziona una parte (trascinando, con doppio clic su un blocco di cifre o lettere, oppure con le frecce
+e Maiusc+frecce) e la si assegna a Disco, Traccia, Titolo, Artista, Album, Anno o a un altro tag; il
+resto resta letterale. L'app genera la regex con gruppi nominati (`\d+` per disco e traccia, `\d{4}` per
+l'anno, `.+?` per il testo e `.+` per l'ultimo gruppo di testo, con `^…$`) e mostra l'anteprima su tutti
+i file dell'album o del workspace: i valori estratti e i file che non corrispondono, evidenziati.
+*Generalizza i separatori* rende flessibili spazi, trattini e `_`. «Usa questa regex» riempie il
+campo della regola (si salva poi con «Salva»).
 
 ### Template di export
 

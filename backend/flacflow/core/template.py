@@ -17,6 +17,7 @@ still parses that way, otherwise as "close this condition" followed by the outer
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -439,7 +440,9 @@ def render_path(
     """
     cfg = config or SanitizeConfig()
     r = _Renderer(ctx, cfg)
-    raw = r.render(parse(template))
+    # NFC: macOS/SMB shares normalize file names, so NFD tags must not produce NFD paths (and the
+    # 255-byte limit is measured on the composed form)
+    raw = unicodedata.normalize("NFC", r.render(parse(template)))
     segments: list[str] = []
     dropped = 0
     for part in raw.split(SEP):

@@ -543,3 +543,85 @@ def template_preview(
         unknown_all = u if unknown_all is None else unknown_all & u
     warnings = [f"Variabile sconosciuta: {{{v}}}" for v in sorted(unknown_all or [])]
     return {"ok": True, "error": None, "items": items, "warnings": warnings}
+
+
+# ------------------------------------------------------------------ one-click consistency fix
+
+
+class UniformRequest(BaseModel):
+    tag: str = Field(min_length=1)
+    values: list[str] = Field(min_length=1)
+
+
+@router.post("/albums/{album_id}/uniform-tag")
+def uniform_tag(
+    album_id: int,
+    body: UniformRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """«Uniforma a X»: overwrite ``tag`` on every track of the album, as ONE undoable changeset."""
+    from .routes import _get_album, _history_result
+
+    album = _get_album(session, ws, album_id)
+    ids = [t.id for t in tracks_by_album(session, ws, [album.id]).get(album.id, [])]  # type: ignore[arg-type]
+    if not ids:
+        raise HTTPException(404, "Album senza tracce")
+    try:
+        tag = overlay.validate_key(body.tag.strip())
+        cs = overlay.edit_tags(
+            session, ws, ids, [overlay.TagOp("set", tag, body.values)], f"Uniforma {tag.upper()} a «{', '.join(body.values)}»"
+        )
+    except overlay.OverlayError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+# ------------------------------------------------------------------ regex tester (pattern builder)
+
+
+class RegexTestRequest(BaseModel):
+    pattern: str
+    source: str = "filename"
+    album_id: int | None = Field(default=None, description="null = the whole workspace")
+    limit: int = Field(300, ge=1, le=2000)
+
+
+def _short(exc: Exception) -> str:
+    for line in str(exc).splitlines():
+        if "Value error, " in line:
+            return line.split("Value error, ", 1)[-1].split(" [type=", 1)[0].strip()
+    return "regex non valida"
+
+
+@router.post("/pipeline/test-regex")
+def test_regex(
+    body: RegexTestRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Apply a ``tag_from_path`` regex to the tracks (same matching code as the rule): per-file groups."""
+    from ..core.pipeline_service import track_state
+    from ..core.rules.tag_from_path import Params as FromPath
+    from ..core.rules.tag_from_path import match_track, source_text
+
+    try:
+        params = FromPath(pattern=body.pattern, source=body.source)
+    except ValueError as exc:
+        return {"ok": False, "error": _short(exc), "matched": 0, "total": 0, "items": []}
+    if body.album_id is not None:
+        album = session.get(Album, body.album_id)
+        if album is None or album.workspace_id != ws.id:
+            raise HTTPException(404, "Album non trovato")
+    by_album = tracks_by_album(session, ws, [body.album_id] if body.album_id is not None else None)
+    states = [track_state(t) for ts in by_album.values() for t in ts]
+    items: list[dict[str, Any]] = []
+    matched = 0
+    for st in states:
+        groups = match_track(params, st)
+        matched += groups is not None
+        if len(items) < body.limit:
+            items.append({"track_id": st.id, "text": source_text(st, params.source), "groups": groups})
+    return {"ok": True, "error": None, "matched": matched, "total": len(states), "items": items}

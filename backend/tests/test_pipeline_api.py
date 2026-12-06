@@ -73,10 +73,10 @@ def test_seeds(client):
     assert by["OTOTOY"]["rules"][0]["params"]["mode"] == "only_if_empty"
     assert all(p["use_common"] for p in data["providers"])
     common = data["common"]
-    assert [r["type"] for r in common] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_required"]
-    assert " (Album Version (With Interlude))" in common[2]["params"]["patterns"]
-    assert common[2]["params"]["tags"] == ["TITLE"]
-    assert "TRACKTOTAL" in common[3]["params"]["tags"]
+    assert [r["type"] for r in common] == ["normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_consistency", "check_required"]
+    assert " (Album Version (With Interlude))" in common[3]["params"]["patterns"]
+    assert common[3]["params"]["tags"] == ["TITLE"]
+    assert "TRACKTOTAL" in common[4]["params"]["tags"]
 
 
 def test_seed_only_when_empty(settings):
@@ -95,7 +95,7 @@ def test_seed_only_when_empty(settings):
 
 def test_rule_types_endpoint(client):
     types = client.get("/api/rule-types").json()
-    assert len(types) == 14 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
+    assert len(types) == 17 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
     assert all("fields" in t for t in types)
 
 
@@ -275,10 +275,10 @@ def test_use_common_toggle_and_no_provider(client, store):
     # no provider: Common only
     prev = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()
     assert prev["albums"][0]["provider_name"] is None
-    assert prev["albums"][0]["rule_types"][0] == "normalize_keys"
+    assert prev["albums"][0]["rule_types"][0] == "normalize_unicode"
     client.post("/api/albums/assign-provider", json={"provider_id": pb["HDtracks"]["id"], "album_ids": [hd["id"]]})
     on = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
-    assert on["rule_types"] == ["tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_required"]
+    assert on["rule_types"] == ["tag_from_path", "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_consistency", "check_required"]
     client.patch(f"/api/providers/{pb['HDtracks']['id']}", json={"use_common": False})
     off = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
     assert off["rule_types"] == ["tag_from_path"]
@@ -453,3 +453,54 @@ def test_template_preview_custom_replacements(client, store):
         json={"template": "{title}", "limit": 1, "replacements": {"(": "[", ")": "]"}},
     ).json()
     assert r["items"][0]["path"].endswith(".flac")
+
+
+# ---------------------------------------------------------------- Phase 12: consistency one-click fix
+
+
+def test_consistency_warning_and_uniform_fix_is_one_undoable_changeset(client, store):
+    open_ws(client)
+    hd = albums_by_name(client)["Aria Nova - Spectrum"]
+    tracks = tracks_of(client, hd["id"])
+    r = client.post(
+        "/api/tracks/edit",
+        json={"items": [{"track_id": tracks[0]["id"], "ops": [{"op": "set", "key": "ALBUM", "values": ["spectrum "]}]}]},
+    )
+    assert r.status_code == 200, r.text
+    alb = albums_by_name(client)["Aria Nova - Spectrum"]
+    cons = [w for w in alb["check_warnings"] if w["rule"] == "check_consistency"]
+    assert len(cons) == 1 and cons[0]["severity"] == "warning"
+    assert cons[0]["data"]["fix"] == {"tag": "ALBUM", "values": ["Spectrum"]}
+    assert "solo per maiuscole" in cons[0]["message"]
+    seq_before = client.get("/api/workspace").json()["undo_label"]
+    r = client.post(f"/api/albums/{hd['id']}/uniform-tag", json={"tag": "ALBUM", "values": ["Spectrum"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["changeset"]["label"].startswith("Uniforma ALBUM")
+    assert all(t["tags"]["ALBUM"] == ["Spectrum"] for t in tracks_of(client, hd["id"]))
+    assert not [w for w in albums_by_name(client)["Aria Nova - Spectrum"]["check_warnings"] if w["rule"] == "check_consistency"]
+    assert client.post("/api/workspace/undo").status_code == 200  # ONE undo restores only the fix
+    assert tracks_of(client, hd["id"])[0]["tags"]["ALBUM"] == ["spectrum "]
+    assert client.get("/api/workspace").json()["undo_label"] == seq_before
+    assert client.post(f"/api/albums/{hd['id']}/uniform-tag", json={"tag": "bad=key", "values": ["x"]}).status_code == 400
+    assert client.post("/api/albums/9999/uniform-tag", json={"tag": "ALBUM", "values": ["x"]}).status_code == 404
+
+
+def test_test_regex_endpoint(client, store):
+    open_ws(client)
+    night = albums_by_name(client)["Night Signals"]
+    rx = r"^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+?)$"
+    r = client.post("/api/pipeline/test-regex", json={"pattern": rx, "album_id": night["id"]})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["ok"] and d["matched"] == d["total"] == 4
+    first = d["items"][0]
+    assert first["text"].startswith("1_01_") and first["groups"]["disc"] == "1"
+    d = client.post("/api/pipeline/test-regex", json={"pattern": rx}).json()  # whole workspace
+    assert d["total"] > 4 and d["matched"] == 4
+    assert any(i["groups"] is None for i in d["items"])
+    bad = client.post("/api/pipeline/test-regex", json={"pattern": "(("}).json()
+    assert bad["ok"] is False and bad["error"]
+    assert client.post("/api/pipeline/test-regex", json={"pattern": rx, "source": "x"}).json()["ok"] is False
+    assert client.post("/api/pipeline/test-regex", json={"pattern": rx, "album_id": 9999}).status_code == 404
+    folder = client.post("/api/pipeline/test-regex", json={"pattern": "^(?P<album>.+)$", "source": "folder", "album_id": night["id"]}).json()
+    assert folder["items"][0]["groups"]["album"] == "Night Signals"

@@ -151,7 +151,7 @@ def broken(doc: dict, fn) -> dict:
         (lambda d: d.update(format="x"), "Formato"),
         (lambda d: d.update(version=2), "Versione"),
         (lambda d: d["common_rules"].append({"type": "nope", "params": {}}), "sconosciuto"),
-        (lambda d: d["common_rules"].append({"type": "tag_set", "params": {"tag": 3}}), "common_rules[6]"),
+        (lambda d: d["common_rules"].append({"type": "tag_set", "params": {"tag": 3}}), "common_rules[8]"),
         (lambda d: d["providers"][0]["hints"].update(path_regex="(("), "regex non valida"),
         (lambda d: d["providers"][0]["rules"].append(
             {"type": "tag_from_path", "params": {"pattern": "(("}}), "providers[0]"),

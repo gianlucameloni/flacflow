@@ -80,14 +80,18 @@ class RuleWarning:
     rule: str
     message: str
     severity: Severity = "warning"
+    data: dict[str, Any] | None = None  # machine-readable extras, e.g. a suggested one-click fix
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "track_id": self.track_id,
             "rule": self.rule,
             "message": self.message,
             "severity": self.severity,
         }
+        if self.data is not None:
+            out["data"] = self.data
+        return out
 
 
 @dataclass

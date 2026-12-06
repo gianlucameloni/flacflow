@@ -1,6 +1,7 @@
-import { Plus, X } from "lucide-react";
+import { Plus, Wand2, X } from "lucide-react";
 import { useState } from "react";
 import type { RuleField } from "../api/types";
+import { PatternBuilder } from "./PatternBuilder";
 import { Button } from "./ui/Button";
 
 /** Best-effort client-side check of a Python regex (named groups / inline flags translated). */
@@ -116,11 +117,14 @@ export function RuleForm({
   fields,
   params,
   onChange,
+  ruleType,
 }: {
   fields: RuleField[];
   params: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
+  ruleType?: string;
 }) {
+  const [builder, setBuilder] = useState(false);
   if (fields.length === 0) return <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun parametro.</p>;
   return (
     <div className="space-y-3">
@@ -129,8 +133,24 @@ export function RuleForm({
           <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{f.label}</div>
           <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} label={f.label} />
           {f.help && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{f.help}</p>}
+          {ruleType === "tag_from_path" && f.name === "pattern" && (
+            <Button size="sm" icon={Wand2} className="mt-1.5" onClick={() => setBuilder(true)} data-testid="open-pattern-builder">
+              Costruisci dal nome file
+            </Button>
+          )}
         </div>
       ))}
+      {ruleType === "tag_from_path" && (
+        <PatternBuilder
+          open={builder}
+          onClose={() => setBuilder(false)}
+          source={String(params.source ?? "filename")}
+          onUse={(rx) => {
+            onChange({ ...params, pattern: rx });
+            setBuilder(false);
+          }}
+        />
+      )}
     </div>
   );
 }

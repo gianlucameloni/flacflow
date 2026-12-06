@@ -66,11 +66,15 @@ def tracks_by_album(session: Session, ws: Workspace, album_ids: list[int] | None
 def aggregate_warnings(warnings: list[RuleWarning]) -> list[dict[str, Any]]:
     """Group by (rule, message, severity) with a count (and the track-less ones count 1)."""
     agg: dict[tuple[str, str, str], int] = {}
+    extra: dict[tuple[str, str, str], dict[str, Any]] = {}
     for w in warnings:
         key = (w.rule, w.message, w.severity)
         agg[key] = agg.get(key, 0) + 1
+        if w.data is not None:
+            extra.setdefault(key, w.data)
     return [
-        {"rule": r, "message": m, "severity": sev, "count": c} for (r, m, sev), c in agg.items()
+        {"rule": r, "message": m, "severity": sev, "count": c, **({"data": extra[(r, m, sev)]} if (r, m, sev) in extra else {})}
+        for (r, m, sev), c in agg.items()
     ]
 
 

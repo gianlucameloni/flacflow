@@ -1,14 +1,45 @@
-import { AlertTriangle, ChevronDown, ChevronRight, Info, XCircle } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, ChevronDown, ChevronRight, Equal, Info, XCircle } from "lucide-react";
 import { useState } from "react";
+import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import { WARNING_LABELS, WARNING_TONE, albumWarnings } from "../lib";
+import { toastUndoable } from "../hooks/useHistory";
+import { toast } from "./Toast";
 import { Badge, type Tone } from "./ui/Badge";
+import { Button } from "./ui/Button";
 
 interface Item {
   key: string;
   text: string;
   tone: Tone;
   tip?: string;
+  /** check_consistency: one-click «Uniforma a X» */
+  fix?: { tag: string; values: string[] };
+}
+
+/** «Uniforma a «X»»: overwrite the tag on every track of the album (one undoable changeset). */
+export function useUniformFix(album: AlbumSummary) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (fix: { tag: string; values: string[] }) => api.uniformTag(album.id, fix.tag, fix.values),
+    onSuccess: (_d, fix) => {
+      void qc.invalidateQueries();
+      toastUndoable(qc, `${fix.tag} uniformato a «${fix.values.join(" / ")}»`);
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+}
+
+export const fixLabel = (fix: { values: string[] }) => `Uniforma a «${fix.values.join(" / ")}»`;
+
+export function FixButton({ album, fix }: { album: AlbumSummary; fix: { tag: string; values: string[] } }) {
+  const m = useUniformFix(album);
+  return (
+    <Button size="sm" icon={Equal} disabled={m.isPending} onClick={() => m.mutate(fix)} data-testid="uniform-fix" title={`Imposta ${fix.tag} su tutte le tracce dell'album (si può annullare)`}>
+      {fixLabel(fix)}
+    </Button>
+  );
 }
 
 /** Every warning of an album as one flat list: tag/cover warnings and the pipeline checks. */
@@ -19,6 +50,7 @@ export function albumWarningItems(a: AlbumSummary): Item[] {
       key: `c:${i}`,
       text: `${c.message}${c.count > 1 ? ` (×${c.count})` : ""}`,
       tone: c.severity === "error" ? "error" : c.severity === "info" ? "info" : "warn",
+      fix: c.data?.fix,
     });
   return items;
 }
@@ -48,10 +80,13 @@ export function WarningChips({ album }: { album: AlbumSummary }) {
         items.map((i) => {
           const I = ICON[i.tone];
           return (
-            <Badge key={i.key} tone={i.tone} title={i.tip}>
-              <I size={12} aria-hidden />
-              {i.text}
-            </Badge>
+            <span key={i.key} className="inline-flex flex-wrap items-center gap-1">
+              <Badge tone={i.tone} title={i.tip}>
+                <I size={12} aria-hidden />
+                {i.text}
+              </Badge>
+              {i.fix && <FixButton album={album} fix={i.fix} />}
+            </span>
           );
         })}
     </div>

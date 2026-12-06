@@ -5,12 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from . import (
+    check_consistency,
     check_numbering,
     check_required,
     compute_totals,
     normalize_keys,
+    normalize_unicode,
     pad_numbers,
     picture_policy,
+    split_feat,
     split_total,
     strip_patterns,
     tag_blacklist,
@@ -25,6 +28,7 @@ from .base import AlbumContext, RuleResult, RuleType, RuleWarning, TrackState
 _MODULES = [
     tag_from_path,
     normalize_keys,
+    normalize_unicode,
     split_total,
     strip_patterns,
     tag_whitelist,
@@ -35,8 +39,10 @@ _MODULES = [
     compute_totals,
     pad_numbers,
     picture_policy,
+    check_consistency,
     check_required,
     check_numbering,
+    split_feat,
 ]
 
 REGISTRY: dict[str, RuleType] = {m.RULE.type: m.RULE for m in _MODULES}

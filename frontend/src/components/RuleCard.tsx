@@ -95,7 +95,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
       </div>
       {open && info && (
         <div className="space-y-3 border-t border-zinc-200 p-3 dark:border-zinc-700">
-          <RuleForm fields={info.fields} params={draft} onChange={setDraft} />
+          <RuleForm fields={info.fields} params={draft} onChange={setDraft} ruleType={rule.type} />
           {(save.error || del.error) && <Alert tone="error">{(save.error ?? del.error)?.message}</Alert>}
           <div className="flex gap-2">
             <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>

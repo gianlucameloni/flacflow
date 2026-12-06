@@ -4,7 +4,7 @@ import type { AlbumSummary } from "../api/types";
 import { HEURISTIC_NOTE, INTEGRITY_LABEL, VERDICT_LABEL, fmtDateTime, fmtDay, isSuspectVerdict, plural } from "../lib";
 import { Popover, anchorOf, type Anchor } from "./Popover";
 import { IntegrityIcon, VerdictIcon } from "./StatusIcons";
-import { albumWarningItems } from "./WarningChips";
+import { FixButton, albumWarningItems } from "./WarningChips";
 import { Badge } from "./ui/Badge";
 
 const cell = "inline-flex items-center gap-1 whitespace-nowrap text-xs";
@@ -80,12 +80,19 @@ export function WarningsCompact({ a }: { a: AlbumSummary }) {
         </Badge>
       </button>
       {anchor && (
-        <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-72 p-3" label={`Avvisi di ${a.name ?? a.folder_name}`}>
+        <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 p-3" label={`Avvisi di ${a.name ?? a.folder_name}`}>
           <ul className="space-y-1.5 text-sm">
             {items.map((i) => (
               <li key={i.key} className="flex items-start gap-1.5">
                 <AlertTriangle size={14} aria-hidden className={`mt-0.5 shrink-0 ${i.tone === "error" ? "text-red-700 dark:text-red-400" : i.tone === "warn" ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"}`} />
-                {i.text}
+                <span className="min-w-0 flex-1">
+                  {i.text}
+                  {i.fix && (
+                    <span className="mt-1 block">
+                      <FixButton album={a} fix={i.fix} />
+                    </span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

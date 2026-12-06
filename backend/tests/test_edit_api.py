@@ -461,16 +461,17 @@ def test_migration_0003_on_already_seeded_db(tmp_path, monkeypatch):
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "0002")
     # seed as Phase 2 did (Common without compute_totals)
-    old_common = [r for r in SEED_COMMON if r["type"] != "compute_totals"]
+    old_common = [r for r in SEED_COMMON if r["type"] not in ("compute_totals", "normalize_unicode", "check_consistency")]
     monkeypatch.setattr(providers, "SEED_COMMON", old_common)
     assert seed_providers(engine)
     assert _common(engine)[0] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
-    run_migrations(engine)
+    run_migrations(engine)  # 0003 compute_totals, 0014 normalize_unicode + check_consistency
     types, positions = _common(engine)
     assert types == [
-        "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_required",
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
+        "compute_totals", "check_consistency", "check_required",
     ]
-    assert positions == list(range(6))
+    assert positions == list(range(8))
     with Session(engine) as s:
         row = s.exec(select(Rule).where(Rule.type == "compute_totals")).one()
         assert row.enabled and row.params == {} and row.provider_id is None
@@ -488,7 +489,45 @@ def test_migration_0003_fresh_db_gets_seeded_rule_once(tmp_path):
     assert _common(engine)[0] == []
     seed_providers(engine)
     assert _common(engine)[0].count("compute_totals") == 1
-    assert _common(engine)[0][-2:] == ["compute_totals", "check_required"]
+    assert _common(engine)[0][-3:] == ["compute_totals", "check_consistency", "check_required"]
+
+
+def test_migration_0014_inserts_into_existing_common_and_is_idempotent(tmp_path, monkeypatch):
+    from alembic import command
+
+    from flacflow.core import providers
+
+    engine = make_engine(tmp_path / "old.db")
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0013")
+    old = [r for r in SEED_COMMON if r["type"] not in ("normalize_unicode", "check_consistency")]
+    monkeypatch.setattr(providers, "SEED_COMMON", old)
+    assert seed_providers(engine)
+    with Session(engine) as s:  # a user-disabled rule keeps its flag; extra user rule stays in place
+        r = s.exec(select(Rule).where(Rule.type == "strip_patterns")).one()
+        r.enabled = False
+        s.add(r)
+        s.commit()
+    run_migrations(engine)
+    types, positions = _common(engine)
+    assert types == [
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
+        "compute_totals", "check_consistency", "check_required",
+    ]
+    assert positions == list(range(8))
+    with Session(engine) as s:
+        assert not s.exec(select(Rule).where(Rule.type == "strip_patterns")).one().enabled
+        row = s.exec(select(Rule).where(Rule.type == "normalize_unicode")).one()
+        assert row.enabled and row.params["spaces"] is True and row.provider_id is None
+    with engine.begin() as conn:  # idempotent
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0013")
+        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "head")
+    t2, _ = _common(engine)
+    assert t2.count("normalize_unicode") == 1 and t2.count("check_consistency") == 1
 
 
 def test_apply_ops_validation_unit():

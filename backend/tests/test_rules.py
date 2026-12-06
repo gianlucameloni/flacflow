@@ -48,7 +48,8 @@ def test_registry_has_all_types_and_schemas():
     expected = {
         "tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
         "tag_blacklist", "tag_replace", "tag_case", "tag_set", "compute_totals", "pad_numbers",
-        "picture_policy", "check_required", "check_numbering",
+        "picture_policy", "check_required", "check_numbering", "normalize_unicode",
+        "check_consistency", "split_feat",
     }  # fmt: skip
     assert set(REGISTRY) == expected
     kinds = {"string", "bool", "enum", "list[string]", "regex", "template"}
@@ -58,7 +59,9 @@ def test_registry_has_all_types_and_schemas():
             assert f["kind"] in kinds and f["label"]
             if f["kind"] == "enum":
                 assert f["options"]
-    assert {t for t, r in REGISTRY.items() if r.is_check} == {"check_required", "check_numbering"}
+    assert {t for t, r in REGISTRY.items() if r.is_check} == {
+        "check_required", "check_numbering", "check_consistency",
+    }
 
 
 def test_rules_do_not_mutate_input():
@@ -401,8 +404,8 @@ def test_seed_definitions_valid():
     for r in SEED_COMMON:
         REGISTRY[r["type"]].params_model(**r["params"])
     assert [r["type"] for r in SEED_COMMON] == [
-        "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals",
-        "check_required",
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
+        "compute_totals", "check_consistency", "check_required",
     ]  # fmt: skip
 
 

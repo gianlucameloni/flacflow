@@ -160,6 +160,26 @@ def test_plan_collisions_case_insensitive(client, library):
     assert r.status_code == 400
 
 
+def test_plan_nfd_tags_give_nfc_paths_and_nfd_nfc_collide(client, library):
+    import unicodedata
+
+    open_ws(client)
+    prof = std_profile(client)
+    flat = client.post(
+        "/api/export-profiles", json={**prof, "name": "Flat", "flac": {**prof["flac"], "template": "{album}/{title}"}}
+    ).json()
+    night = next(a for a in client.get("/api/albums").json() if a["name"] == "Night")
+    a, b = (t["id"] for t in client.get(f"/api/albums/{night['id']}/tracks").json()["tracks"][:2])
+    nfd = unicodedata.normalize("NFD", "Étude")
+    for tid, title in ((a, nfd), (b, "éTUDE")):
+        client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [{"op": "set", "key": "TITLE", "values": [title]}]})
+    pl = plan(client, ("flac",), [night["id"]], profile=flat)
+    paths = {i["track_id"]: i["path"] for i in pl["items"]}
+    assert all(unicodedata.is_normalized("NFC", p) for p in paths.values())
+    assert paths[a].endswith("Étude.flac")
+    assert {i["track_id"] for i in pl["items"] if i["errors"]} == {a, b}  # NFD + case-folded duplicate
+
+
 def test_plan_empty_vars_and_required(client, library):
     open_ws(client)
     albums = client.get("/api/albums").json()

@@ -58,11 +58,19 @@ SEED_PROVIDERS: list[dict[str, Any]] = [
     {"name": "Qobuz", "rules": []},
 ]
 SEED_COMMON: list[dict[str, Any]] = [
+    {"type": "normalize_unicode", "params": {"tags": [], "fullwidth": False, "spaces": True, "keys": False}},
     {"type": "normalize_keys", "params": {}},
     {"type": "split_total", "params": {"track": True, "disc": True}},
     {"type": "strip_patterns", "params": {"patterns": TITLE_SUFFIXES, "tags": ["TITLE"]}},
     {"type": "tag_whitelist", "params": {"tags": REQUIRED_TAGS}},
     {"type": "compute_totals", "params": {}},
+    {
+        "type": "check_consistency",
+        "params": {
+            "tags": ["ALBUM", "ALBUMARTIST", "DATE", "DISCTOTAL", "GENRE", "LABEL", "COMPILATION"],
+            "missing_is_difference": ["ALBUM", "ALBUMARTIST", "DATE"],
+        },
+    },
     {"type": "check_required", "params": {"tags": REQUIRED_TAGS}},
 ]
 
