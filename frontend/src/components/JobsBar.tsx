@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Square } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "../api/client";
+import { fmtSize } from "../lib";
 import { useAnalysisState } from "../hooks/useAnalysis";
 import { useIntegrityState } from "../hooks/useIntegrity";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -25,6 +26,8 @@ interface Job {
   done: number;
   total: number;
   eta?: string;
+  /** replaces the default "done/total" text (e.g. sizes) */
+  detail?: string;
   onStop: () => void;
   stopping?: boolean;
   stopLabel?: string;
@@ -65,7 +68,21 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     },
   });
 
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const closeWs = useMutation({ mutationFn: api.closeWorkspace, onSuccess: () => void qc.invalidateQueries() });
+
   const jobs: Job[] = [];
+  // ZIP extraction into the staging area (the workspace is "loading"); stopping closes it and removes the partial copy
+  if (ws.data?.status === "loading" && ws.data.progress?.stage === "extracting")
+    jobs.push({
+      key: "extract",
+      label: "Estrazione ZIP",
+      done: ws.data.progress.done,
+      total: ws.data.progress.total,
+      detail: `${fmtSize(ws.data.progress.done)} / ${fmtSize(ws.data.progress.total)}`,
+      onStop: () => closeWs.mutate(),
+      stopping: closeWs.isPending,
+    });
   if (integrity.data?.running)
     jobs.push({ key: "integrity", label: "Verifica integrità", done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
   if (analysis.data?.running)
@@ -136,7 +153,7 @@ export function JobsBar() {
                   done={j.done}
                   total={j.total}
                   label={j.label}
-                  detail={`${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
+                  detail={j.detail ?? `${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
                 />
                 {j.link}
                 <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title="Interrompe il lavoro in corso: i risultati già calcolati restano">

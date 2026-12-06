@@ -27,7 +27,7 @@ from ..db.models import (
     utcnow,
 )
 from ..settings import Settings
-from . import general, overlay
+from . import general, overlay, sources, zipimport
 from . import tags as T
 from .events import EventBus
 from .paths import resolve_inside, to_rel
@@ -90,20 +90,47 @@ class WorkspaceManager:
     # -------------------------------------------------------------- startup recovery
 
     def recover(self) -> None:
-        """A workspace left in 'loading' by a crash/restart cannot resume: flag it as errored."""
+        """Startup recovery. A workspace left in 'loading' by a crash/restart cannot resume: flag
+        it as errored. A ZIP workspace whose staging directory vanished is flagged too (the ZIP
+        must be reopened: no silent re-extraction of tens of GB). Staging directories that no
+        workspace references are purged."""
+        keep: str | None = None
         with Session(self.engine) as s:
             ws = self.current(s)
             if ws is not None and ws.status == "loading":
                 ws.status = "error"
                 ws.error = "Caricamento interrotto: richiudi il workspace e riaprilo."
+                if ws.source_kind == "zip":
+                    zipimport.remove_staging(ws.staging_dir)
+                    ws.staging_dir = None
                 s.add(ws)
                 s.commit()
+            elif ws is not None and ws.source_kind == "zip" and ws.status == "loaded":
+                if ws.staging_dir and Path(ws.staging_dir).is_dir():
+                    sources.register(ws.root_rel, Path(ws.staging_dir))
+                    keep = ws.staging_dir
+                else:
+                    ws.status = "error"
+                    ws.error = "Staging mancante: riapri lo ZIP"
+                    ws.staging_dir = None
+                    s.add(ws)
+                    s.commit()
+        with contextlib.suppress(OSError):
+            zipimport.purge_orphans(self.settings, keep)
 
     # -------------------------------------------------------------- open
 
     def open(self, rel: str) -> Workspace:
         root = resolve_inside(self.settings.source, rel)
-        if not root.is_dir():
+        zip_plan: zipimport.ZipPlan | None = None
+        if root.is_file() and root.suffix.lower() == ".zip":
+            if self.is_busy():
+                raise WorkspaceBusy("Un workspace è già aperto: chiudilo prima.")
+            # raises ZipImportError (shown to the user) before anything is created
+            zipimport.check_staging_location(self.settings)
+            zip_plan = zipimport.inspect_zip(root, self.settings)
+            zipimport.check_free_space(self.settings, zip_plan)
+        elif not root.is_dir():
             raise WorkspaceError("Cartella non trovata")
         with self._lock:
             with Session(self.engine) as s:
@@ -111,19 +138,38 @@ class WorkspaceManager:
                     raise WorkspaceBusy("Un workspace è già aperto: chiudilo prima.")
                 rel_norm = to_rel(self.settings.source, root)
                 ws = Workspace(root_rel=rel_norm, name=root.name or "source", status="loading")
+                if zip_plan is not None:
+                    st = root.stat()
+                    ws.source_kind = "zip"
+                    ws.zip_size, ws.zip_mtime_ns = st.st_size, st.st_mtime_ns
+                    ws.warnings = list(zip_plan.warnings)
                 s.add(ws)
                 s.commit()
                 s.refresh(ws)
                 ws_id = ws.id
+                if zip_plan is not None:
+                    try:
+                        staging = zipimport.new_staging_dir(self.settings, ws_id)  # type: ignore[arg-type]
+                    except (OSError, zipimport.ZipImportError):
+                        s.delete(ws)
+                        s.commit()
+                        raise
+                    ws.staging_dir = str(staging)
+                    s.add(ws)
+                    s.commit()
+                    sources.register(rel_norm, staging)
             # every load owns its cancel token and progress object: a stuck old loader can never
             # observe (or write into) a newer workspace
             cancel = threading.Event()
             progress = Progress(stage="scanning", message="Scansione cartelle")
+            if zip_plan is not None:
+                progress = Progress(stage="extracting", message="Estrazione ZIP", total=zip_plan.total_bytes)
             self._cancel = cancel
             self.progress = progress
             self._thread = threading.Thread(
                 target=self._run_load,
-                args=(ws_id, root, cancel, progress),
+                args=(ws_id, staging if zip_plan is not None else root, cancel, progress),
+                kwargs={"zip_job": (root, zip_plan) if zip_plan is not None else None},
                 name="workspace-load",
                 daemon=True,
             )
@@ -131,6 +177,10 @@ class WorkspaceManager:
         self.bus.publish("workspace.changed", {"status": "loading"})
         with Session(self.engine) as s:
             return s.get(Workspace, ws_id)  # type: ignore[return-value]
+
+    def is_busy(self) -> bool:
+        with Session(self.engine) as s:
+            return self.current(s) is not None
 
     # -------------------------------------------------------------- close
 
@@ -141,6 +191,9 @@ class WorkspaceManager:
             t.join(timeout=30)
         if self.on_close is not None:
             self.on_close()  # stops background jobs that read the tracks about to be deleted
+        with Session(self.engine) as s0:
+            ws0 = self.current(s0)
+            staging0 = ws0.staging_dir if ws0 is not None else None
         with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
             for model in (ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, Workspace):
                 for row in s.exec(select(model)).all():
@@ -148,6 +201,8 @@ class WorkspaceManager:
                 s.flush()
             s.commit()
         self._clear_blobs()
+        zipimport.remove_staging(staging0)  # the extracted copies never outlive the workspace
+        sources.unregister()
         self.progress = Progress()
         self.bus.publish("workspace.changed", {"status": "empty"})
 
@@ -168,30 +223,61 @@ class WorkspaceManager:
             self.bus.publish("workspace.progress", p.as_dict())
 
     def _run_load(
-        self, ws_id: int, root: Path, cancel: threading.Event, progress: Progress
+        self,
+        ws_id: int,
+        root: Path,
+        cancel: threading.Event,
+        progress: Progress,
+        zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
     ) -> None:
         try:
-            self._load(ws_id, root, cancel, progress)
-        except _Cancelled:
+            self._load(ws_id, root, cancel, progress, zip_job)
+        except (_Cancelled, zipimport.ZipCancelled):
+            if zip_job is not None:
+                zipimport.remove_staging(root)  # partial extraction
             return
         except Exception as exc:  # noqa: BLE001 - surfaced to the UI
+            if zip_job is not None:
+                zipimport.remove_staging(root)
             if cancel.is_set():
                 return
             with self._lock, Session(self.engine) as s:
                 ws = s.get(Workspace, ws_id)
                 if ws is not None and not cancel.is_set():
                     ws.status = "error"
-                    ws.error = f"{type(exc).__name__}: {exc}"
+                    ws.error = (
+                        str(exc)
+                        if isinstance(exc, zipimport.ZipImportError)
+                        else f"{type(exc).__name__}: {exc}"
+                    )
+                    if zip_job is not None:
+                        ws.staging_dir = None
                     s.add(ws)
                     s.commit()
                     self.progress = Progress(stage="error", message=str(exc))
                     self.bus.publish("workspace.changed", {"status": "error"})
 
     def _load(
-        self, ws_id: int, root: Path, cancel: threading.Event, p: Progress
+        self,
+        ws_id: int,
+        root: Path,
+        cancel: threading.Event,
+        p: Progress,
+        zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
     ) -> None:
         settings = self.settings
         settings.ensure_dirs()
+        if zip_job is not None:
+            zip_file, zplan = zip_job
+
+            def on_bytes(done: int, total: int) -> None:
+                p.done, p.total = done, total
+                self._emit_progress(p)
+
+            self._emit_progress(p, force=True)
+            zipimport.extract(zip_file, zplan, root, cancel.is_set, on_bytes)
+            p.stage, p.done, p.total, p.message = "scanning", 0, 0, "Scansione cartelle"
+            self._emit_progress(p, force=True)
 
         def check() -> bool:
             return cancel.is_set()
@@ -260,7 +346,11 @@ class WorkspaceManager:
         warnings: list[str],
         cancel: threading.Event,
     ) -> None:
-        src = self.settings.source
+        settings = self.settings
+
+        def ident(path: Path) -> str:  # identity: plain path or ``zip!inner``
+            return sources.source_rel(settings, path)
+
         n_albums = n_tracks = 0
         # the token is checked inside the same lock that ``close`` takes to delete: a cancelled
         # (stale) loader can never persist anything, and the ws id is never reused (AUTOINCREMENT)
@@ -277,9 +367,9 @@ class WorkspaceManager:
                     continue
                 album = Album(
                     workspace_id=ws_id,
-                    folder_rel=to_rel(src, sa.folder),
+                    folder_rel=ident(sa.folder),
                     position=n_albums,
-                    cover_file=to_rel(src, sa.cover_file) if sa.cover_file else None,
+                    cover_file=ident(sa.cover_file) if sa.cover_file else None,
                 )
                 s.add(album)
                 s.flush()
@@ -308,7 +398,7 @@ class WorkspaceManager:
                         Track(
                             workspace_id=ws_id,
                             album_id=album.id,  # type: ignore[arg-type]
-                            rel_path=to_rel(src, st.path),
+                            rel_path=ident(st.path),
                             size=lt.size,
                             mtime_ns=lt.mtime_ns,
                             disc_folder=st.disc_folder,
@@ -332,7 +422,7 @@ class WorkspaceManager:
             ws.loaded_at = utcnow()
             ws.track_count = n_tracks
             ws.album_count = n_albums
-            ws.warnings = warnings
+            ws.warnings = [*ws.warnings, *warnings]  # keeps the ZIP's own (symlinks skipped...)
             s.add(ws)
             s.commit()
 

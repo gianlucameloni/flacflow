@@ -21,8 +21,9 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Changeset, Picture, Track, Workspace
 from . import overlay
 from . import tags as T
-from .paths import UnsafePathError, resolve_inside, to_rel
+from .paths import UnsafePathError, parent_rel
 from .scan import natural_key
+from .sources import resolve_in, source_rel_in
 
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
@@ -93,13 +94,14 @@ def ingest_image(session: Session, pictures_dir: Path, data: bytes) -> Picture:
 
 
 def workspace_root(source: Path, ws: Workspace) -> Path:
-    return resolve_inside(source, ws.root_rel)
+    """Folder the workspace's images must live in (the staging copy for a ZIP workspace)."""
+    return resolve_in(source, ws.root_rel) if ws.source_kind != "zip" else Path(ws.staging_dir or "/nonexistent").resolve()
 
 
 def safe_source_image(source: Path, ws: Workspace, rel: str) -> Path:
     """Resolve an image path of the source tree, which must be inside the workspace folder."""
     try:
-        path = resolve_inside(source, rel)
+        path = resolve_in(source, rel)
     except UnsafePathError as exc:
         raise CoverError(str(exc)) from exc
     root = workspace_root(source, ws)
@@ -116,7 +118,7 @@ def album_folders(session: Session, album: Album) -> list[str]:
     """The album folder plus the folders of its tracks (CD1/CD2...), relative to the source."""
     folders = [album.folder_rel]
     for rel in session.exec(select(Track.rel_path).where(Track.album_id == album.id)).all():
-        parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        parent = parent_rel(rel)
         if parent not in folders:
             folders.append(parent)
     return folders
@@ -129,7 +131,7 @@ def list_folder_images(
     out: list[dict[str, Any]] = []
     for folder in album_folders(session, album):
         try:
-            d = resolve_inside(source, folder)
+            d = resolve_in(source, folder)
         except UnsafePathError:
             continue
         if not d.is_dir() or not (d == root or d.is_relative_to(root)):
@@ -150,7 +152,7 @@ def list_folder_images(
             rank = _PREFERRED_STEMS.index(stem) if stem in _PREFERRED_STEMS else len(_PREFERRED_STEMS)
             out.append(
                 {
-                    "path": to_rel(source, p),
+                    "path": source_rel_in(source, p),
                     "name": p.name,
                     "folder": folder,
                     "size": e.stat().st_size,

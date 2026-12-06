@@ -1,5 +1,6 @@
 """Path safety: every client-supplied path must resolve inside its root."""
 
+import re
 from pathlib import Path, PurePosixPath
 
 
@@ -38,3 +39,50 @@ def is_inside(root: Path, path: Path) -> bool:
         return path.resolve().is_relative_to(root.resolve())
     except OSError:
         return False
+
+
+# ------------------------------------------------------------------ ZIP notation (DESIGN 13.2)
+# A track inside a ZIP is identified as ``<zip path relative to the source>!<inner path>``. That
+# string is only an identity (history, badges, display): it is NEVER a real path under /source.
+# ``core.sources.resolve_source`` maps it to the extracted copy in the staging area.
+
+ZIP_SEP = "!"
+_ZIP_RE = re.compile(r"^(.+?\.zip)!(.*)$", re.IGNORECASE | re.DOTALL)
+
+
+def split_zip_rel(rel: str) -> tuple[str, str] | None:
+    """``(zip_rel, inner)`` for ``Acquisti/x.zip!Album/01.flac``; None for an ordinary path."""
+    m = _ZIP_RE.match(rel)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def join_zip_rel(zip_rel: str, inner: str) -> str:
+    return f"{zip_rel}{ZIP_SEP}{inner}"
+
+
+def logical_rel(rel: str) -> str:
+    """The path as the user thinks of it inside its source: the inner path for a ZIP member
+    (the ZIP behaves like a folder root), the path itself otherwise."""
+    z = split_zip_rel(rel)
+    return z[1] if z else rel
+
+
+def folder_name(rel: str) -> str:
+    """Last component of a folder path; the ZIP's name (no extension) for the ZIP root."""
+    z = split_zip_rel(rel)
+    if z is None:
+        return rel.rsplit("/", 1)[-1]
+    zip_rel, inner = z
+    if inner.strip("/") == "":
+        name = zip_rel.rsplit("/", 1)[-1]
+        return name[:-4] if name.lower().endswith(".zip") else name
+    return inner.rstrip("/").rsplit("/", 1)[-1]
+
+
+def parent_rel(rel: str) -> str:
+    """Folder identity of a file identity (``zip!`` for a member at the ZIP root)."""
+    z = split_zip_rel(rel)
+    if z is None:
+        return rel.rsplit("/", 1)[0] if "/" in rel else ""
+    zip_rel, inner = z
+    return join_zip_rel(zip_rel, inner.rsplit("/", 1)[0] if "/" in inner else "")

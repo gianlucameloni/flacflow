@@ -11,6 +11,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, Track, Workspace
 from . import overlay
+from .paths import folder_name, logical_rel
 from .providers import PipelineBook, load_book
 from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
@@ -21,12 +22,13 @@ class StalePreviewError(Exception):
 
 
 def track_state(t: Track) -> TrackState:
-    parts = t.rel_path.rsplit("/", 1)
+    rel = logical_rel(t.rel_path)  # a ZIP member is seen by the rules as inside a folder root
+    parts = rel.rsplit("/", 1)
     folder = parts[0].rsplit("/", 1)[-1] if len(parts) > 1 else ""
     return TrackState(
         id=t.id,  # type: ignore[arg-type]
         filename=parts[-1],
-        rel_path=t.rel_path,
+        rel_path=rel,
         folder_name=folder,
         disc_folder=t.disc_folder,
         suggested_disc=t.suggested_disc,
@@ -41,8 +43,8 @@ def album_context(album: Album, tracks: list[Track], book: PipelineBook) -> Albu
     prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
     return AlbumContext(
         album_id=album.id,  # type: ignore[arg-type]
-        folder_rel=album.folder_rel,
-        folder_name=album.folder_rel.rsplit("/", 1)[-1],
+        folder_rel=logical_rel(album.folder_rel),
+        folder_name=folder_name(album.folder_rel),
         provider_name=prov.name if prov else None,
         tracks=[track_state(t) for t in tracks],
     )

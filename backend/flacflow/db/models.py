@@ -33,6 +33,12 @@ class Workspace(SQLModel, table=True):
     album_count: int = 0
     # seq of the last *applied* changeset (0 = nothing applied): linear undo/redo pointer
     undo_cursor: int = 0
+    # ZIP import (DESIGN 13.2): the workspace works on an extracted copy in the staging area;
+    # root_rel is then the ZIP's path and zip_size/zip_mtime_ns its identity at opening time
+    source_kind: str = "folder"  # folder | zip
+    staging_dir: str | None = None
+    zip_size: int | None = None
+    zip_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
 
 
 class Album(SQLModel, table=True):

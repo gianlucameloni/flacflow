@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
 from ..core import cleanup as cleanup_mod
+from ..core import sources
 from ..core.events import EventBus
 from ..core.export import destinations as dst
 from ..core.export import planner
@@ -308,7 +309,7 @@ def _guard(
     settings: Settings, session: Session, manager: WorkspaceManager, kind: str = "export"
 ) -> dst.Guard:
     ws = manager.current(session)
-    ws_dir = settings.source / ws.root_rel if ws is not None and ws.root_rel else None
+    ws_dir = sources.guard_dir(settings, ws)
     if kind == "archive":
         return dst.archive_guard(settings, session, ws_dir)
     return dst.Guard(settings, ws_dir)

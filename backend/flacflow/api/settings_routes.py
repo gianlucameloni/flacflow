@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import general, settings_io
+from ..core import general, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..settings import Settings
@@ -30,7 +30,7 @@ class GeneralIn(BaseModel):
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
     ws = manager.current(session)
-    return settings.source / ws.root_rel if ws is not None and ws.root_rel else None
+    return sources.guard_dir(settings, ws)
 
 
 @router.get("/general")

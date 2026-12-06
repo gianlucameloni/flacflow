@@ -23,6 +23,12 @@ if [ "$(stat -c '%u:%g' "$probe")" != "$PUID:$PGID" ] || [ "$(stat -c '%u:%g' "$
     chown -R "$PUID:$PGID" "$CFG" 2>/dev/null || echo "entrypoint: warning: could not chown $CFG" >&2
 fi
 
+# Optional staging volume for extracted ZIPs (FLACFLOW_STAGING): make its root writable for the app
+if [ -n "${FLACFLOW_STAGING:-}" ]; then
+    mkdir -p "$FLACFLOW_STAGING" 2>/dev/null || true
+    chown "$PUID:$PGID" "$FLACFLOW_STAGING" 2>/dev/null || echo "entrypoint: warning: could not chown $FLACFLOW_STAGING" >&2
+fi
+
 umask "$UMASK"
 # Supplementary groups: root's own are always dropped. When PUID is a known user, its groups are
 # initialised from /etc/group (initgroups); otherwise only the primary group PGID is kept.

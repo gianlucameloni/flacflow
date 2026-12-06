@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { Archive, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport } from "../api/types";
-import { plural } from "../lib";
+import { fmtSize, plural } from "../lib";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -127,6 +127,18 @@ export function CleanupDialog({
                 ? `${plural(p.archive.album_ids.length, "album", "album")} (${plural(p.archive.track_count, "traccia", "tracce")}) esportati e verificati verranno tolti dal workspace e i loro file sorgente spostati nell'archivio, senza modificarli.`
                 : `${plural(p.album_ids.length, "album", "album")} (${plural(p.track_count, "traccia", "tracce")}) esportati e verificati verranno tolti dal workspace e i loro file sorgente eliminati.`}
           </p>
+          {p.zip && (
+            <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">
+              <div className="font-medium">
+                <Archive size={13} aria-hidden className="mr-1 inline" /> La sorgente è uno ZIP: <span className="break-all font-mono">{p.zip.rel}</span> ({fmtSize(p.zip.size)})
+              </div>
+              <p className="mt-1">
+                L&apos;originale è lo ZIP, non i file estratti: «{LABEL.archive}» e «{LABEL.delete}» agiscono sullo <strong>ZIP</strong> ({plural(p.zip.inner_files, "file al suo interno", "file al suo interno")}), che è
+                indivisibile e quindi richiede che tutti gli album al suo interno ({p.zip.albums}) siano esportati e verificati. Le copie estratte vengono sempre rimosse a fine lavoro.
+              </p>
+              {p.zip.reason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{p.zip.reason}</p>}
+            </div>
+          )}
           {p.blocked.length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
               <div className="font-medium">Non toccati da «{LABEL[mode === "keep" ? "delete" : mode]}»:</div>
@@ -169,7 +181,7 @@ export function CleanupDialog({
               LABEL.archive,
               p.archive.configured ? (
                 <>
-                  Sposta le cartelle sorgente degli album esportati in <span className="break-all font-mono">{p.archive.archive_dir}</span>, senza
+                  {p.zip ? "Sposta lo ZIP sorgente in" : "Sposta le cartelle sorgente degli album esportati in"} <span className="break-all font-mono">{p.archive.archive_dir}</span>, senza
                   modificarle, e li toglie dal workspace.
                   {p.archive.error && <span className="block text-red-700 dark:text-red-400">{p.archive.error}</span>}
                   {!p.archive.allowed && !p.archive.error && <span className="block">Non disponibile: nessun album idoneo.</span>}
@@ -188,7 +200,9 @@ export function CleanupDialog({
               "delete",
               LABEL.delete,
               p.delete_allowed
-                ? "Elimina definitivamente i file sorgente degli album esportati e li toglie dal workspace."
+                ? p.zip
+                  ? "Elimina definitivamente lo ZIP sorgente (con tutto ciò che contiene) e chiude il workspace."
+                  : "Elimina definitivamente i file sorgente degli album esportati e li toglie dal workspace."
                 : "Non disponibile: nessun album eliminabile.",
               !p.delete_allowed,
             )}

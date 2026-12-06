@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Check, Folder } from "lucide-react";
+import { Archive, ArrowUp, Check, Folder } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { Alert } from "../components/ui/Alert";
@@ -7,7 +7,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { fmtDateTime, fmtDay } from "../lib";
+import { fmtDateTime, fmtDay, fmtSize } from "../lib";
 
 function ExportedBadge({ info }: { info: { last_at: string; exported: number; total: number } | null }) {
   if (!info) return null;
@@ -36,7 +36,7 @@ export function FolderBrowser() {
     <div className="space-y-4">
       <PageHeader
         title="Workspace"
-        subtitle="Scegli una sottocartella della sorgente: tutti i FLAC al suo interno verranno caricati. I file originali non vengono mai modificati."
+        subtitle="Scegli una sottocartella (o un archivio ZIP) della sorgente: tutti i FLAC al suo interno verranno caricati. I file originali non vengono mai modificati."
       />
 
       <div className="card overflow-hidden">
@@ -94,7 +94,30 @@ export function FolderBrowser() {
             {data.entries.length === 0 && (
               <li className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">Nessuna sottocartella.</li>
             )}
-            {data.entries.map((e) => (
+            {data.entries.map((e) =>
+              e.kind === "zip" ? (
+                <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60" data-testid="zip-entry">
+                  <div className="flex flex-1 flex-wrap items-center gap-2 py-1 text-sm">
+                    <Archive size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
+                    <span className="font-medium">{e.name}</span>
+                    <Badge tone="info">ZIP</Badge>
+                    {e.error ? (
+                      <Badge tone="error" title={e.error}>
+                        non leggibile
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {e.flac_count}
+                        {e.capped ? "+" : ""} FLAC · {fmtSize(e.size ?? 0)}
+                      </span>
+                    )}
+                    <ExportedBadge info={e.exported} />
+                  </div>
+                  <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
+                    Apri come workspace
+                  </Button>
+                </li>
+              ) : (
               <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
                 <button className="flex flex-1 items-center gap-2 py-1 text-left text-sm" onClick={() => setPath(e.path)}>
                   <Folder size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
@@ -109,7 +132,8 @@ export function FolderBrowser() {
                   Apri come workspace
                 </Button>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         )}
       </div>

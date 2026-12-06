@@ -41,6 +41,23 @@ class Settings(BaseSettings):
     config: Path = Field(
         DEV_DIR / "config", validation_alias=AliasChoices("FLACFLOW_CONFIG", "config")
     )
+    # ZIP import (DESIGN 13.2): where archives are extracted (default: <config>/staging) and limits
+    staging: Path | None = Field(
+        None, validation_alias=AliasChoices("FLACFLOW_STAGING", "staging")
+    )
+    zip_max_entries: int = Field(
+        20000, validation_alias=AliasChoices("FLACFLOW_ZIP_MAX_ENTRIES", "zip_max_entries")
+    )
+    zip_max_bytes: int = Field(  # total uncompressed size of the members
+        50 * 1024**3, validation_alias=AliasChoices("FLACFLOW_ZIP_MAX_BYTES", "zip_max_bytes")
+    )
+    zip_max_ratio: int = Field(  # compression-ratio bomb guard (uncompressed / compressed)
+        200, validation_alias=AliasChoices("FLACFLOW_ZIP_MAX_RATIO", "zip_max_ratio")
+    )
+    zip_free_margin: int = Field(  # free space to leave after the extraction
+        512 * 1024**2,
+        validation_alias=AliasChoices("FLACFLOW_ZIP_FREE_MARGIN", "zip_free_margin"),
+    )
     max_encoders: int = Field(2, validation_alias=AliasChoices("MAX_ENCODERS", "max_encoders"))
     root_path: str = Field("", validation_alias=AliasChoices("ROOT_PATH", "root_path"))
     # comma-separated Host header allow-list (DNS-rebinding protection); "*" = no check
@@ -99,6 +116,10 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         return self.config / "flacflow.db"
+
+    @property
+    def staging_dir(self) -> Path:
+        return Path(os.path.normpath((self.staging or self.config / "staging").absolute()))
 
     @property
     def pictures_dir(self) -> Path:

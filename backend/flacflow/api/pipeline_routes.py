@@ -13,6 +13,7 @@ from ..core import overlay
 from ..core import tags as T
 from ..core import template as tpl
 from ..core.events import EventBus
+from ..core.paths import folder_name
 from ..core.pipeline_service import (
     AlbumPlan,
     Plan,
@@ -330,7 +331,7 @@ def _label(session: Session, album: Album, before: list[Any]) -> str:
         v = T.get_first(t.tags, "ALBUM")
         if v:
             return v
-    return album.folder_rel.rsplit("/", 1)[-1]
+    return folder_name(album.folder_rel)
 
 
 def plan_album_view(session: Session, ap: AlbumPlan, only_selected: bool = True) -> dict[str, Any]:

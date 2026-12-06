@@ -29,7 +29,7 @@ from ...db.models import (
 )
 from ...settings import Settings
 from .. import history as hist
-from .. import overlay
+from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
@@ -323,7 +323,7 @@ class ExportManager:
                 forced=it.forced,
                 verify_enabled=cfgs[it.destination].verify,
             )
-            src_path = resolve_inside(self.settings.source, t.rel_path)
+            src_path = sources.resolve_source(self.settings, t.rel_path)
             row.track_digest = overlay.track_digest(t)
             try:
                 st = src_path.stat()
@@ -387,7 +387,7 @@ class ExportManager:
             fb = None
             if album.cover_file:
                 try:
-                    fb = resolve_inside(self.settings.source, album.cover_file)
+                    fb = sources.resolve_source(self.settings, album.cover_file)
                 except UnsafePathError:
                     fb = None
             jobs.append(
@@ -420,7 +420,7 @@ class ExportManager:
             hist_run_id, dict(previous),
             {d: bool(dp.get(d)) for d in ("flac", "mp3")}, set(dp.get("exclude") or []),
             set(dp.get("include_md5") or []), hist.TargetSet(plan.target_paths()),
-            dict(plan.bases), dst.Guard(self.settings, self.settings.source / ws.root_rel).dir_problem,
+            dict(plan.bases), dst.Guard(self.settings, sources.guard_dir(self.settings, ws)).dir_problem,
         )
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
@@ -462,7 +462,7 @@ class ExportManager:
             tracks = sorted(by_album_tracks.get(album_id, []), key=lambda t: t.position)
             try:
                 srcs = [
-                    rgm.RGSource(t.id, t.rel_path, resolve_inside(self.settings.source, t.rel_path),  # type: ignore[arg-type]
+                    rgm.RGSource(t.id, t.rel_path, sources.resolve_source(self.settings, t.rel_path),  # type: ignore[arg-type]
                                  t.sample_rate, t.channels)
                     for t in tracks
                 ]

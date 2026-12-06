@@ -33,7 +33,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
                 <ArrowRight size={12} aria-hidden className="mx-1 inline" />
                 <span className="break-all font-mono">{m.to}</span>
                 <span className="ml-2 text-zinc-500 dark:text-zinc-400">
-                  {m.kind === "folder" ? "cartella" : "file"} · {plural(m.files, "file", "file")}
+                  {m.kind === "folder" ? "cartella" : m.kind === "zip" ? "ZIP" : "file"} · {plural(m.files, "file", "file")}
                   {m.renamed ? " · rinominato (nome già presente)" : ""}
                 </span>
               </li>

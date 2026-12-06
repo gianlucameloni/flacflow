@@ -45,7 +45,7 @@ from ..db.models import (
     Workspace,
 )
 from ..settings import Settings
-from . import general, overlay
+from . import general, overlay, sources, zipimport
 from .export import destinations as dst
 from .paths import is_inside, resolve_inside, to_rel
 
@@ -82,6 +82,8 @@ class CleanupPlan:
     extra_files_more: int = 0
     # track ids covered by each fs target (rel path -> ids), for _forget
     target_tracks: dict[str, list[int]] = field(default_factory=dict)
+    # ZIP workspace (DESIGN 13.2): the ZIP is the single, indivisible target
+    zip: dict[str, Any] | None = None
 
     def view(self) -> dict[str, Any]:
         return {
@@ -100,6 +102,7 @@ class CleanupPlan:
             "file_count": self.file_count,
             "track_count": self.track_count,
             "errors": self.errors,
+            "zip": self.zip,
         }
 
 
@@ -132,7 +135,7 @@ def _skipped_verified(settings: Settings, item: ExportItem, track: Track | None)
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base("flac")
         dest = resolve_inside(base, item.path)
-        src = resolve_inside(settings.source, track.rel_path)
+        src = sources.resolve_source(settings, track.rel_path)
         if not dest.is_file() or not src.is_file():
             return False
         want = _flac_md5(src)
@@ -148,7 +151,7 @@ def _unchanged(settings: Settings, item: ExportItem, track: Track | None) -> boo
     if overlay.track_digest(track) != item.track_digest:
         return False
     try:
-        st = resolve_inside(settings.source, track.rel_path).stat()
+        st = sources.resolve_source(settings, track.rel_path).stat()
     except (OSError, ValueError):
         return False
     return st.st_size == item.src_size and st.st_mtime_ns == item.src_mtime_ns
@@ -219,6 +222,11 @@ def eligible_albums(
 
 
 def _ws_root(settings: Settings, ws: Workspace) -> Path:
+    """The folder the cleanup works in: the workspace folder or, for a ZIP workspace, the folder
+    that holds the ZIP (the ZIP is the target, never the staging copy)."""
+    if sources.is_zip(ws):
+        parent = ws.root_rel.rsplit("/", 1)[0] if "/" in ws.root_rel else ""
+        return resolve_inside(settings.source, parent) if parent else settings.source.resolve()
     return resolve_inside(settings.source, ws.root_rel) if ws.root_rel else settings.source.resolve()
 
 
@@ -261,6 +269,8 @@ def plan_cleanup(
         for i in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
         if i.kind == "track" and i.album_id in keep_set and i.track_id is not None
     ]
+    if sources.is_zip(ws):
+        return _plan_zip(session, settings, ws, plan, set(fs_albums))
     fs_set = set(fs_albums)
     exported_ids = {
         i.track_id
@@ -323,6 +333,57 @@ def plan_cleanup(
     return plan
 
 
+def _plan_zip(
+    session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, fs_albums: set[int]
+) -> CleanupPlan:
+    """A ZIP is indivisible: archive/delete act on the ZIP file and only when *every* album in it
+    is exported and verified (and the ZIP is still the one that was opened); otherwise only
+    ``keep`` is possible. The extracted copies are never a target: they always go away."""
+    tracks = session.exec(select(Track).where(Track.workspace_id == ws.id)).all()
+    albums = {t.album_id for t in tracks}
+    inner = 0
+    size = 0
+    try:
+        zp = sources.zip_path(settings, ws)
+        size = zp.stat().st_size
+        inner = zipimport.count_members(zp)
+    except (OSError, ValueError):
+        pass
+    reason = sources.zip_problem(settings, ws)
+    if reason is None and (not tracks or not albums <= fs_albums):
+        reason = (
+            f"Lo ZIP è indivisibile: Archivia ed Elimina richiedono che tutti i {len(albums)} album "
+            f"al suo interno siano esportati e verificati ({len(albums & fs_albums)} idonei). "
+            "Si può solo lasciare lo ZIP dov'è."
+        )
+    plan.zip = {
+        "rel": ws.root_rel, "name": ws.name, "size": size, "inner_files": inner,
+        "albums": len(albums), "eligible": len(albums & fs_albums), "reason": reason,
+    }
+    if reason is not None:
+        plan.album_ids = []
+        return plan
+    plan.album_ids = sorted(albums)
+    plan.track_ids = [t.id for t in tracks]  # type: ignore[misc]
+    plan.track_count = len(tracks)
+    plan.whole_folders = [ws.root_rel]
+    plan.target_tracks[ws.root_rel] = list(plan.track_ids)
+    plan.file_count = 1 + inner  # the ZIP + what it holds (what delete confirms)
+    return plan
+
+
+def _drop_staging_if_empty(session: Session, ws: Workspace, report: dict[str, Any]) -> None:
+    """The extracted copies are removed as soon as the workspace has no track left to work on."""
+    if not sources.is_zip(ws) or ws.track_count > 0 or not ws.staging_dir:
+        return
+    zipimport.remove_staging(ws.staging_dir)
+    ws.staging_dir = None
+    sources.unregister()
+    session.add(ws)
+    session.commit()
+    report["staging_removed"] = True
+
+
 # ------------------------------------------------------------------ filesystem operations
 
 
@@ -360,8 +421,8 @@ def archive_preview(
                 continue
             moves.append({
                 "from": key,
-                "to": str(_unique(archive_dir / _archive_rel(path, root))),
-                "kind": "folder" if key in plan.whole_folders else "file",
+                "to": str(_unique(archive_dir / _archive_rel(path, root, sources.is_zip(ws)))),
+                "kind": "zip" if sources.is_zip(ws) else "folder" if key in plan.whole_folders else "file",
             })
     return {
         "roots_configured": bool(settings.archive_root_paths),
@@ -376,6 +437,7 @@ def archive_preview(
         "left": plan.left,
         "extra_files": plan.extra_files,
         "extra_files_more": plan.extra_files_more,
+        "zip": plan.zip,
     }
 
 
@@ -495,7 +557,7 @@ class PartialMove(CleanupError):
     """The copy in the archive is complete and verified, the source could not be removed fully."""
 
 
-def _archive_rel(path: Path, root: Path) -> Path:
+def _archive_rel(path: Path, root: Path, zip_file: bool = False) -> Path:
     """Destination of ``path`` inside the archive, relative to the archive folder.
 
     The structure relative to the workspace root is kept. Files lying directly in the workspace
@@ -503,6 +565,8 @@ def _archive_rel(path: Path, root: Path) -> Path:
     loose in the archive folder.
     """
     rel = path.relative_to(root)
+    if zip_file:  # an archived ZIP lands as <archive>/<name>.zip, whatever folder it came from
+        return Path(path.name)
     if len(rel.parts) == 1 and not path.is_dir():
         return Path(root.name) / rel
     return rel
@@ -555,7 +619,7 @@ def _archive_targets(
             fail("assente: ignorato")
             handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
             continue
-        dest = _unique(archive_dir / _archive_rel(path, root))
+        dest = _unique(archive_dir / _archive_rel(path, root, sources.is_zip(ws)))
         # identity re-check right before writing (the mounts may have changed since validation)
         problem = guard.dir_problem(dest.parent)
         if problem:
@@ -586,7 +650,8 @@ def _archive_targets(
         )
         session.commit()  # the move happened: record it even if a later one fails
         report["moved"].append(
-            {"from": rel, "to": str(dest), "kind": "folder" if dest.is_dir() else "file",
+            {"from": rel, "to": str(dest),
+             "kind": "zip" if sources.is_zip(ws) else "folder" if dest.is_dir() else "file",
              "files": files, "renamed": dest.name != path.name}
         )
         handled.update(plan.target_tracks.get(key, []))
@@ -622,6 +687,7 @@ def execute_cleanup(
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)
+        _drop_staging_if_empty(session, ws, report)
         run.cleanup = dict(report)
         session.add(run)
         session.commit()
@@ -667,6 +733,7 @@ def execute_cleanup(
                 report["errors"].append(f"{rel}: {exc}")
     report["tracks"] = len(handled)
     _forget(session, ws, sorted(handled))
+    _drop_staging_if_empty(session, ws, report)
     run.cleanup = dict(report)
     session.add(run)
     session.commit()

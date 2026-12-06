@@ -24,10 +24,10 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Track, utcnow
 from ..settings import Settings
-from . import overlay
+from . import overlay, sources
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
-from .paths import UnsafePathError, resolve_inside
+from .paths import UnsafePathError
 from .procgate import ProcessGate
 
 FINAL = ("ok", "corrupt", "unverifiable", "error")
@@ -193,7 +193,7 @@ class IntegrityManager:
 
     def _stat(self, rel: str) -> tuple[Path, int, int] | None:
         try:
-            p = resolve_inside(self.settings.source, rel)
+            p = sources.resolve_source(self.settings, rel)
             st = p.stat()
         except (OSError, UnsafePathError):
             return None

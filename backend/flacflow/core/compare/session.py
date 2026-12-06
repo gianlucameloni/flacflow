@@ -21,6 +21,7 @@ from sqlmodel import Session, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Picture, Track, Workspace
 from ...settings import Settings
 from .. import replaygain as rgm
+from .. import sources
 from .. import tags as T
 from ..events import EventBus
 from ..export import destinations as dst
@@ -28,7 +29,7 @@ from ..export.flac_writer import Cancelled, PictureSpec, write_flac
 from ..export.images import CoverOptions, prepare
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config
-from ..paths import UnsafePathError, resolve_inside
+from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
 from . import audio as audio_mod
@@ -493,7 +494,7 @@ class CompareManager:
         reqs = []
         for aid, ids in wanted.items():
             srcs = [
-                rgm.RGSource(t.id, t.rel_path, resolve_inside(self.settings.source, t.rel_path), t.sample_rate, t.channels)
+                rgm.RGSource(t.id, t.rel_path, sources.resolve_source(self.settings, t.rel_path), t.sample_rate, t.channels)
                 for t in sorted(by_album[aid], key=lambda t: t.position)
             ]
             reqs.append(rgm.AlbumRequest(aid, names.get(aid, ""), srcs, ids, aid in album_mode))
@@ -501,7 +502,7 @@ class CompareManager:
         return {r.album_id: r for r in calc.run(reqs)}
 
     def _compare_one(self, s, ref: Ref, t: Track, dcfg: DestinationConfig, enc, pics, rgres) -> dict[str, Any]:  # noqa: ANN001
-        src = resolve_inside(self.settings.source, t.rel_path)
+        src = sources.resolve_source(self.settings, t.rel_path)
         tags = {k: list(v) for k, v in t.current_tags.items()}
         if dcfg.replaygain != "off":
             res = rgres.get(t.album_id)

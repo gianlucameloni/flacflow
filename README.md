@@ -441,6 +441,52 @@ Per conservare gli acquisti «così come sono arrivati», separati dai FLAC/MP3 
 - Il **report** della pulizia elenca ogni spostamento (da → a) e gli eventuali fallimenti con il motivo, nella
   vista dell'esecuzione e in Export › Storico (*Originali archiviati*).
 
+### Archivi ZIP come sorgente
+
+Gli acquisti arrivano spesso come `.zip` (Bandcamp, Qobuz…). Il browser di `/source` mostra i file `.zip`
+accanto alle cartelle, con icona, numero di FLAC al loro interno, dimensione decompressa e il segno
+«già esportato» (letti solo dalla directory centrale dello ZIP: nulla viene estratto per sfogliare).
+*Apri come workspace* su uno ZIP:
+
+1. **Controlla** lo ZIP: file valido, nessun membro cifrato (rifiutato con messaggio), protezione dallo
+   *zip-slip* (nomi assoluti, `..`, lettere di unità, barre inverse → ZIP rifiutato), collegamenti simbolici
+   ignorati con un avviso, limiti di numero di elementi (`FLACFLOW_ZIP_MAX_ENTRIES`, 20000), dimensione
+   decompressa totale (`FLACFLOW_ZIP_MAX_BYTES`, 50 GB) e rapporto di compressione sospetto
+   (`FLACFLOW_ZIP_MAX_RATIO`, 200), spazio libero nell'area di staging (dimensione estratta +
+   `FLACFLOW_ZIP_FREE_MARGIN`, 512 MiB).
+2. **Estrae** in background, con avanzamento (nel Workspace e nella barra dei lavori) e annullabile (si
+   chiude il workspace: la cartella parziale viene rimossa), solo FLAC, immagini (jpg/jpeg/png) e i file
+   utili in futuro (pdf, cue, log, txt); il resto viene saltato. La lettura dallo ZIP verifica il CRC di
+   ogni membro.
+3. Lavora poi sulle **copie estratte** (tag, integrità, analisi, ReplayGain, confronto, export). Lo ZIP
+   non viene mai modificato; se cambia dopo l'apertura (dimensione o data) l'export lo segnala come
+   «sorgente cambiata».
+
+L'area di staging è `FLACFLOW_STAGING` (default `/config/staging`). Per ZIP hi-res molto grandi conviene
+montare un volume dedicato (es. una cache SSD: `/mnt/cache/flacflow-staging:/staging` con
+`FLACFLOW_STAGING=/staging`). Non può sovrapporsi a `/source`. Ogni sotto-cartella è
+`<id workspace>-<casuale>` con un file marcatore: all'avvio vengono cancellate solo le cartelle così
+fatte che nessun workspace referenzia.
+
+**Identità delle tracce.** Nello storico, nei segni «già esportato» e nelle intestazioni la sorgente è
+`percorso/dello/zip.zip!percorso/interno.flac` (il `!` non viene mai risolto come percorso reale sotto
+`/source`). Se l'archivio viene poi archiviato, la mappa dell'archivio riconosce lo ZIP anche con il nuovo nome.
+
+**Pulizia.** Le copie estratte vengono **sempre** cancellate: alla chiusura del workspace e, nelle tre modalità,
+appena nel workspace non resta nessuna traccia (se *Rimuovi dal workspace* lascia album non ancora
+esportati, la cartella di staging resta finché servono). *Archivia* ed *Elimina* agiscono sullo **ZIP**,
+che è indivisibile: sono possibili solo se **tutti** gli album dentro sono esportati e verificati (e lo
+ZIP è ancora quello aperto); altrimenti resta solo *Rimuovi dal workspace*, con la spiegazione nel dialog.
+*Elimina* chiede di digitare il numero di file (1 ZIP + i file al suo interno, mostrato nel riepilogo).
+*Archivia* sposta lo ZIP in `<cartella d'archivio>/<nome>.zip`, **a prescindere dalla sottocartella di
+`/source`** da cui proviene (la radice del workspace è la cartella che contiene lo ZIP, come per le
+cartelle); se il nome esiste si aggiunge «(2)». Lo spostamento è registrato nello storico.
+
+**Riavvio.** Un workspace ZIP sopravvive al riavvio finché la sua cartella di staging esiste; se manca
+diventa un errore «Staging mancante: riapri lo ZIP» (non c'è riestrazione automatica: potrebbero essere
+decine di GB). Un'estrazione interrotta da un riavvio si chiude con l'errore di caricamento interrotto e
+la cartella parziale viene rimossa.
+
 ### Impostazioni
 
 I form lunghi (profili di export, profili encoder, sanificazione, generali, indizi dei provider) si salvano con la barra «Modifiche non salvate · Annulla modifiche · Salva» in fondo alla pagina; cambiando scheda o pagina con modifiche pendenti compare un avviso. I campi che si salvano da soli (nome e «usa pipeline Comune» del provider) mostrano un «Salvato» temporaneo.
@@ -492,6 +538,8 @@ Variabili d'ambiente:
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Radici di export consentite (percorsi del container, separati da virgola); vedi *Radici e cartelle base di export* |
 | `FLACFLOW_ARCHIVE_ROOTS` | vuoto | Radici d'archivio consentite per «Archivia originali» (percorsi del container, separati da virgola); vedi *Archiviazione degli originali* |
+| `FLACFLOW_STAGING` | `/config/staging` | Area dove vengono estratti gli ZIP aperti come workspace; vedi *Archivi ZIP come sorgente* |
+| `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Limiti di sicurezza all'apertura di uno ZIP (byte per `_MAX_BYTES` e `_FREE_MARGIN`) |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Elenco (separato da virgole) di header `Host` accettati: protezione da DNS rebinding. **Imposta sempre**, es. `flacflow.home.lan,192.168.1.10` (nome sul proxy Caddy + IP/nome LAN con cui apri la UI); `*` = nessun controllo |
 
@@ -579,7 +627,7 @@ cd frontend && mise exec -- npm run build     # tsc -b && vite build
 ```
 
 Variabili d'ambiente (i default puntano a `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
-`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
+`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_STAGING`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
 `FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
 `FLACFLOW_STATIC` (frontend compilato; rilevato in automatico in `frontend/dist`).
 Documentazione interattiva delle API: `/docs`.

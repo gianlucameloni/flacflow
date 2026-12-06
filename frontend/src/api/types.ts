@@ -1,6 +1,11 @@
 export interface BrowseEntry {
   name: string;
   path: string;
+  /** "zip": a ZIP archive that can be opened as a workspace (DESIGN 13.2) */
+  kind: "folder" | "zip";
+  /** zip only: uncompressed size in bytes, and why it cannot be read (broken file) */
+  size?: number;
+  error?: string | null;
   flac_count: number;
   capped: boolean;
   has_subdirs: boolean;
@@ -29,6 +34,7 @@ export interface WorkspaceInfo {
   status: WorkspaceStatus;
   id?: number;
   root_rel?: string;
+  source_kind?: "folder" | "zip";
   name?: string;
   error?: string | null;
   warnings?: string[];
@@ -600,7 +606,7 @@ export interface RunTotals {
 export interface ArchivedItem {
   from: string;
   to: string;
-  kind: "folder" | "file";
+  kind: "folder" | "file" | "zip";
   files: number;
   renamed: boolean;
 }
@@ -662,12 +668,25 @@ export interface ArchivePreview {
   album_ids: number[];
   track_count: number;
   file_count: number;
-  moves: { from: string; to: string; kind: "folder" | "file" }[];
+  moves: { from: string; to: string; kind: "folder" | "file" | "zip" }[];
+  zip: ZipCleanup | null;
   left: string[];
   extra_files: string[];
   extra_files_more: number;
 }
+/** A ZIP workspace is cleaned up as one indivisible unit: the ZIP itself (DESIGN 13.2). */
+export interface ZipCleanup {
+  rel: string;
+  name: string;
+  size: number;
+  inner_files: number;
+  albums: number;
+  eligible: number;
+  /** why archive/delete are not possible (null = possible) */
+  reason: string | null;
+}
 export interface CleanupPreview {
+  zip: ZipCleanup | null;
   archive: ArchivePreview;
   album_ids: number[];
   /** exported albums with already-present (unverifiable) files: keep only, unless opted in */
@@ -752,7 +771,7 @@ export interface ArchiveMoveInfo {
   history_run_id: number | null;
   from: string;
   to: string;
-  kind: "folder" | "file";
+  kind: "folder" | "file" | "zip";
   files: number;
 }
 export interface HistoryFileInfo {

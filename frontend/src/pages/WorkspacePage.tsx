@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, AudioLines, Check, ChevronDown, FolderOpen, GitMerge, Image as ImageIcon, Play, ShieldCheck, X } from "lucide-react";
+import { Archive, ArrowRight, AudioLines, Check, ChevronDown, FolderOpen, GitMerge, Image as ImageIcon, Play, ShieldCheck, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -17,7 +17,7 @@ import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { albumTitle, formatDuration, plural } from "../lib";
+import { albumTitle, fmtSize, formatDuration, plural } from "../lib";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -31,6 +31,7 @@ import { FolderBrowser } from "./FolderBrowser";
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
 
 const STAGE_LABELS: Record<string, string> = {
+  extracting: "Estrazione dello ZIP nell'area di staging",
   scanning: "Scansione delle cartelle",
   reading: "Lettura dei tag",
   saving: "Salvataggio",
@@ -45,6 +46,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
         {progress ? (STAGE_LABELS[progress.stage] ?? progress.message) : "Avvio"}
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${progress.done} file trovati` : ""}
         {progress && progress.stage === "reading" ? ` — ${progress.done} / ${progress.total}` : ""}
+        {progress && progress.stage === "extracting" && progress.total > 0 ? ` — ${fmtSize(progress.done)} / ${fmtSize(progress.total)}` : ""}
       </p>
       <Progress done={progress?.done ?? 0} total={pct === null ? 0 : progress?.total} />
     </div>
@@ -320,7 +322,13 @@ export function WorkspacePage() {
         title="Workspace"
         subtitle={
           <>
-            Area di lavoro: <span className="font-mono text-xs">{w.root_rel || w.name}</span> · {plural(w.album_count, "album", "album")} · {plural(w.track_count, "traccia", "tracce")}
+            Area di lavoro: <span className="font-mono text-xs" data-testid="ws-source">{w.root_rel || w.name}</span>
+            {w.source_kind === "zip" && (
+              <Badge tone="info" className="ml-1.5 align-middle" title="Il workspace lavora su una copia estratta dello ZIP; lo ZIP resta intatto" data-testid="zip-badge">
+                <Archive size={11} aria-hidden /> ZIP
+              </Badge>
+            )}{" "}
+            · {plural(w.album_count, "album", "album")} · {plural(w.track_count, "traccia", "tracce")}
           </>
         }
         actions={
@@ -331,7 +339,7 @@ export function WorkspacePage() {
         }
       />
       {w.warnings && w.warnings.length > 0 && (
-        <Alert tone="warn" title={`${plural(w.warnings.length, "file non leggibile", "file non leggibili")}:`}>
+        <Alert tone="warn" title={`${w.source_kind === "zip" ? plural(w.warnings.length, "avviso", "avvisi") : plural(w.warnings.length, "file non leggibile", "file non leggibili")}:`}>
           <ul className="mt-1 list-disc pl-5">
             {w.warnings.slice(0, 5).map((m, i) => (
               <li key={i}>{m}</li>

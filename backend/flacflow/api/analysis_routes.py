@@ -9,10 +9,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import spectrogram
+from ..core import sources, spectrogram
 from ..core.analysis_job import AnalysisManager, album_analysis
 from ..core.export.mp3_encoder import ProcessRegistry
-from ..core.paths import UnsafePathError, resolve_inside
+from ..core.paths import UnsafePathError
 from ..db.models import Track, Workspace
 from ..settings import Settings
 from .deps import get_session, get_settings_dep, require_workspace
@@ -86,7 +86,7 @@ def track_spectrogram(
     if t is None or t.workspace_id != ws.id:
         raise HTTPException(404, "Traccia non trovata")
     try:
-        src = resolve_inside(settings.source, t.rel_path)
+        src = sources.resolve_source(settings, t.rel_path)
         st = src.stat()
     except (OSError, UnsafePathError) as exc:
         raise HTTPException(404, "File sorgente non disponibile") from exc

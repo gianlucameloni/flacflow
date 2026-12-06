@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
 from .. import history as hist
+from .. import sources
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
@@ -441,7 +442,7 @@ def make_plan(
     cfg = sanitize_config(session)
     plan_errors: list[str] = []
     plan_warnings: list[str] = []
-    ws_dir = settings.source / ws.root_rel if ws.root_rel else settings.source
+    ws_dir = sources.guard_dir(settings, ws) or settings.source
     guard = dst.Guard(settings, ws_dir)
     bases: dict[str, Path] = {}
     for d in destinations:
@@ -507,6 +508,7 @@ def make_plan(
             dir_checked[folder] = guard.dir_problem(Path(folder))
         return dir_checked[folder]
 
+    zip_err = sources.zip_problem(settings, ws)  # a ZIP replaced/modified after opening
     for album in albums:
         tracks = by_album[album.id]  # type: ignore[index]
         summary = album_summary(album, tracks)
@@ -518,9 +520,9 @@ def make_plan(
         first_item = len(items)
         for t in tracks:
             # the source must be unchanged since it was loaded
-            src_errors: list[str] = []
+            src_errors: list[str] = [zip_err] if zip_err else []
             try:
-                st = resolve_inside(source, t.rel_path).stat()
+                st = sources.resolve_source(settings, t.rel_path).stat()
                 if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:
                     src_errors.append("Il file sorgente è cambiato dopo il caricamento")
             except (OSError, UnsafePathError):
@@ -642,7 +644,7 @@ def make_plan(
     for tid, planned in planned_by_track.items():
         t = tracks_by_id[tid]
         try:
-            src_path: Path | None = resolve_inside(source, t.rel_path)
+            src_path: Path | None = sources.resolve_source(settings, t.rel_path)
         except UnsafePathError:
             src_path = None
         prev_tracks.append({

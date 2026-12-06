@@ -19,6 +19,7 @@ from sqlmodel import Session, select
 from ..db.models import Album, Changeset, Track, Workspace
 from . import overlay
 from . import tags as T
+from .paths import logical_rel
 from .pipeline_service import album_context, tracks_by_album
 from .providers import load_book
 from .rules import compute_totals, tag_case, tag_from_path
@@ -165,7 +166,7 @@ def tag_diff(old: T.Tags, new: T.Tags) -> list[dict[str, Any]]:
 
 def _name(t: Track) -> str:
     title = T.get_first(t.current_tags, "TITLE")
-    fname = t.rel_path.rsplit("/", 1)[-1]
+    fname = logical_rel(t.rel_path).rsplit("/", 1)[-1]
     return f"{fname} — {title}" if title else fname
 
 

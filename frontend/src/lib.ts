@@ -135,3 +135,10 @@ export function flacSummary(raw: string | null | undefined): string | null {
 export function hasTechnicalDetail(raw: string | null | undefined): boolean {
   return !!raw && flacSummary(raw) !== raw;
 }
+
+/** Human size in decimal units ("1,2 GB"). */
+export function fmtSize(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(".", ",")} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(".", ",")} MB`;
+  return `${Math.max(1, Math.round(n / 1e3))} kB`;
+}

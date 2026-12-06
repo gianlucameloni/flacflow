@@ -13,11 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, select
 
-from ..core import general, history, overlay
+from ..core import general, history, overlay, sources, zipimport
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.export import destinations as dst
-from ..core.paths import UnsafePathError, resolve_inside, to_rel
+from ..core.paths import UnsafePathError, join_zip_rel, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
 from ..core.scan import natural_key, scan_album_dirs
@@ -40,6 +40,14 @@ router = APIRouter(prefix="/api")
 def _safe(root: Path, rel: str) -> Path:
     try:
         return resolve_inside(root, rel)
+    except UnsafePathError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _safe_src(settings: Settings, rel: str) -> Path:
+    """Real path of a workspace file identity (plain or ``zip!inner``), 400 when unsafe."""
+    try:
+        return sources.resolve_source(settings, rel)
     except UnsafePathError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -78,7 +86,14 @@ def browse(
         raise HTTPException(404, "Cartella non trovata")
     entries = []
     for e in sorted(os.scandir(target), key=lambda e: natural_key(e.name)):
-        if e.name.startswith(".") or not e.is_dir(follow_symlinks=True):
+        if e.name.startswith(".") or e.name.startswith("._"):
+            continue
+        if e.name.lower().endswith(".zip") and e.is_file(follow_symlinks=True):
+            z = _browse_zip(e, root, disc_re, matcher)
+            if z is not None:
+                entries.append(z)
+            continue
+        if not e.is_dir(follow_symlinks=True):
             continue
         p = Path(e.path)
         try:
@@ -97,6 +112,7 @@ def browse(
             {
                 "name": e.name,
                 "path": p_rel,
+                "kind": "folder",
                 "flac_count": count,
                 "capped": capped,
                 "has_subdirs": has_sub,
@@ -118,6 +134,30 @@ def browse(
     }
 
 
+def _browse_zip(
+    e: os.DirEntry[str], root: Path, disc_re: re.Pattern[str], matcher: history.FolderMatcher
+) -> dict[str, Any] | None:
+    """A ZIP in the folder listing: FLAC count, uncompressed size and "already exported" badge
+    from the central directory only (never extracts anything)."""
+    p = Path(e.path)
+    if not p.resolve().is_relative_to(root.resolve()):
+        return None  # symlink escaping the source root
+    p_rel = to_rel(root, p)
+    entry: dict[str, Any] = {
+        "name": e.name, "path": p_rel, "kind": "zip", "flac_count": 0, "capped": False,
+        "has_subdirs": False, "exported": None, "size": 0, "error": None,
+    }
+    try:
+        info = zipimport.browse_info(p, disc_re)
+    except zipimport.ZipImportError as exc:
+        entry["error"] = str(exc)
+        return entry
+    entry.update(flac_count=info["flac_count"], capped=info["capped"], size=info["size"])
+    dirs = {join_zip_rel(p_rel, d) for d in info["album_dirs"]}  # type: ignore[attr-defined]
+    entry["exported"] = history.folder_badge(dirs, matcher)
+    return entry
+
+
 # ------------------------------------------------------------------ workspace
 
 
@@ -132,6 +172,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "status": ws.status,
         "id": ws.id,
         "root_rel": ws.root_rel,
+        "source_kind": ws.source_kind,
         "name": ws.name,
         "error": ws.error,
         "warnings": ws.warnings,
@@ -167,6 +208,8 @@ def open_workspace(
         raise HTTPException(409, str(exc)) from exc
     except UnsafePathError as exc:
         raise HTTPException(400, str(exc)) from exc
+    except zipimport.ZipImportError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(404, str(exc)) from exc
     return _ws_view(session, ws, manager)
@@ -396,7 +439,7 @@ def album_cover(
         if pic is not None and path is not None and path.is_file():
             return _serve_image(path, size, settings, key=pic.hash, immutable=False)
     if album.cover_file:
-        path = _safe(settings.source, album.cover_file)
+        path = _safe_src(settings, album.cover_file)
         if path.is_file():
             return _serve_image(path, size, settings, immutable=False)
     raise HTTPException(404, "Nessuna copertina")

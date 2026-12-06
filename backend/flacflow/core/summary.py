@@ -13,6 +13,7 @@ from .analysis_job import view as analysis_view
 from .integrity import album_integrity
 from .integrity import view as integrity_view
 from .overlay import modified_keys
+from .paths import folder_name, logical_rel
 
 
 def effective_disc(track: Track) -> int | None:
@@ -72,7 +73,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
     return {
         "id": album.id,
         "folder_rel": album.folder_rel,
-        "folder_name": album.folder_rel.rsplit("/", 1)[-1] or album.folder_rel,
+        "folder_name": folder_name(album.folder_rel) or album.folder_rel,
         "name": name,
         "artist": artist,
         "year": m.group(1) if m else None,
@@ -117,7 +118,7 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
         "album_id": track.album_id,
         "position": track.position,
         "rel_path": track.rel_path,
-        "filename": track.rel_path.rsplit("/", 1)[-1],
+        "filename": logical_rel(track.rel_path).rsplit("/", 1)[-1],
         "disc_folder": track.disc_folder,
         "suggested_disc": track.suggested_disc
         if T.get_first(track.current_tags, "DISCNUMBER") is None

@@ -20,6 +20,8 @@ services:
       # FLACFLOW_EXPORT_ROOTS: "/export/flac,/export/mp3"
       # archive of the originals (optional): uncomment this and the ./dev/archive volume below
       # FLACFLOW_ARCHIVE_ROOTS: "/archive"
+      # ZIP import staging (default /config/staging); a separate volume for big ZIPs
+      # FLACFLOW_STAGING: "/staging"
     volumes:
       - ./dev/source:/source
       - ./dev/export/flac:/export/flac

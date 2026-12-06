@@ -23,7 +23,7 @@ from sqlalchemy import Engine, case, func
 from sqlmodel import Session, col, select
 
 from ..db.models import ArchiveMove, Change, Changeset, HistoryFile, HistoryRun, Track, utcnow
-from .paths import UnsafePathError, resolve_inside
+from .paths import UnsafePathError, resolve_inside, split_zip_rel
 
 CHUNK = 400
 PRUNE_REASON_OVERWRITTEN = "sovrascritto da un export successivo"
@@ -209,16 +209,21 @@ class ArchiveMap:
         return bool(self.moves)
 
     @staticmethod
-    def _rest(rel: str, ar: str, is_dir: bool, strict: bool) -> str | None:
+    def is_zip(m: ArchiveMove) -> bool:
+        """An archived ZIP (DESIGN 13.2): its members are ``<zip>!<inner>``."""
+        return not m.is_dir and m.src_rel.lower().endswith(".zip")
+
+    @staticmethod
+    def _rest(rel: str, ar: str, is_dir: bool, strict: bool, sep: str = "/") -> str | None:
         if strict:
             if rel == ar:
                 return ""
-            return rel[len(ar):] if is_dir and rel.startswith(ar + "/") else None
+            return rel[len(ar):] if is_dir and rel.startswith(ar + sep) else None
         hay = "/" + rel
         needle = "/" + ar
         if hay.endswith(needle):
             return ""
-        i = hay.find(needle + "/") if is_dir else -1
+        i = hay.find(needle + sep) if is_dir else -1
         return hay[i + len(needle):] if i >= 0 else None
 
     def lookup(self, rel: str, strict_only: bool = False) -> list[tuple[str, bool]]:
@@ -227,7 +232,8 @@ class ArchiveMap:
             for strict in (True, False):
                 if not strict and strict_only:
                     continue
-                rest = self._rest(rel, m.archive_rel, m.is_dir, strict)
+                z = self.is_zip(m)
+                rest = self._rest(rel, m.archive_rel, m.is_dir or z, strict, "!" if z else "/")
                 if rest is not None:
                     hit = (m.src_rel + rest, strict)
                     if hit not in out:
@@ -242,6 +248,12 @@ class ArchiveMap:
             if m.is_dir:
                 for f, d in folders.items():
                     if f == m.src_rel or f.startswith(m.src_rel + "/"):
+                        key = m.archive_rel + f[len(m.src_rel):]
+                        if key not in out or d > out[key]:
+                            out[key] = d
+            elif self.is_zip(m):
+                for f, d in folders.items():
+                    if f.startswith(m.src_rel + "!"):
                         key = m.archive_rel + f[len(m.src_rel):]
                         if key not in out or d > out[key]:
                             out[key] = d
@@ -523,8 +535,9 @@ def find_previous(
     def source_exists(rel: str) -> bool:
         if source is None:
             return False
+        z = split_zip_rel(rel)  # a track inside a ZIP: the ZIP file is what must still exist
         try:
-            return os.path.lexists(resolve_inside(source, rel))
+            return os.path.lexists(resolve_inside(source, z[0] if z else rel))
         except (OSError, UnsafePathError):
             return True  # cannot tell: be conservative
 
