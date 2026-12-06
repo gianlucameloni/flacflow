@@ -17,8 +17,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { TrackRow } from "../api/types";
+import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import {
   FIXED_LABELS,
@@ -28,11 +29,19 @@ import {
   lookup,
   naturalCompare,
   needsListEditor,
-  parseTsv,
   parseValues,
   toTsv,
   unionKeys,
 } from "../grid/tags";
+import {
+  COVER_ONLY_MSG,
+  type ClipCell,
+  NO_COVER_IN_TAG_MSG,
+  cellsFromText,
+  coverText,
+  getClipboardPayload,
+  setClipboardPayload,
+} from "../grid/clipboard";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "./Popover";
 import { toast } from "./Toast";
@@ -62,6 +71,8 @@ export interface TrackGridProps {
   tracks: TrackRow[];
   mode: GridMode;
   groupByAlbum?: boolean;
+  /** with grouping on: render album header rows (default) or only the ordered track rows */
+  showAlbumHeaders?: boolean;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>) => void;
   actions: TrackActions;
@@ -259,6 +270,7 @@ export function TrackGrid({
   tracks,
   mode,
   groupByAlbum,
+  showAlbumHeaders = true,
   selection,
   onSelectionChange,
   actions,
@@ -351,6 +363,9 @@ export function TrackGrid({
   const [colMenu, setColMenu] = useState<{ colId: string; anchor: Anchor } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ anchor: Anchor; id: number } | null>(null);
   const [dragCol, setDragCol] = useState<string | null>(null);
+  /** copied cells (marching ants) */
+  const [copied, setCopied] = useState<{ ids: ReadonlySet<number>; col: string } | null>(null);
+  const qc = useQueryClient();
 
   const grouped = mode === "all" && !!groupByAlbum;
   const items = useMemo<Item[]>(() => {
@@ -364,11 +379,14 @@ export function TrackGrid({
     for (const aid of order) {
       const list = buckets.get(aid) ?? [];
       const first = list[0]?.original;
-      out.push({ kind: "group", albumId: aid, name: first?.album_name ?? first?.album_folder ?? "", ids: list.map((r) => r.original.id) });
-      if (!collapsed.has(aid)) for (const row of list) out.push({ kind: "row", row });
+      if (showAlbumHeaders) {
+        out.push({ kind: "group", albumId: aid, name: first?.album_name ?? first?.album_folder ?? "", ids: list.map((r) => r.original.id) });
+        if (collapsed.has(aid)) continue;
+      }
+      for (const row of list) out.push({ kind: "row", row });
     }
     return out;
-  }, [rows, tracks, grouped, collapsed]);
+  }, [rows, tracks, grouped, showAlbumHeaders, collapsed]);
 
   const visibleIds = useMemo(() => items.flatMap((i) => (i.kind === "row" ? [i.row.original.id] : [])), [items]);
   const rowById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
@@ -510,6 +528,12 @@ export function TrackGrid({
     setEditing({ pos, seed: seed ?? formatValues(values) });
   };
 
+  /** a tag edit: the copy outline goes away (the paste itself calls `actions.edit` directly) */
+  const edit = (items: EditItem[], label?: string) => {
+    setCopied(null);
+    return actions.edit(items, label);
+  };
+
   const commitValues = async (pos: CellPos, values: string[]) => {
     const meta = metaById.get(pos.col);
     const t = rowById.get(pos.id);
@@ -517,7 +541,7 @@ export function TrackGrid({
     const key = meta.tagKey as string;
     const cur = lookup(t.tags, key) ?? [];
     if (cur.join("\u0000") === values.join("\u0000")) return;
-    await actions.edit(
+    await edit(
       [{ track_id: pos.id, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
       values.length ? `Modifica ${key}` : `Rimuovi ${key}`,
     );
@@ -549,7 +573,7 @@ export function TrackGrid({
     const key = meta.tagKey as string;
     const ids = targetIds().filter((id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined);
     if (ids.length === 0) return;
-    void actions.edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
+    void edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -594,7 +618,8 @@ export function TrackGrid({
         clearActiveColumn();
         break;
       case "Escape":
-        if (selection.size > 0) onSelectionChange(new Set());
+        if (copied) setCopied(null);
+        else if (selection.size > 0) onSelectionChange(new Set());
         break;
       default:
         if (e.key.length === 1 && !e.altKey && active && isEditable(active.col)) {
@@ -614,54 +639,179 @@ export function TrackGrid({
     return "";
   };
 
+  const isCellEditable = (col: string) => {
+    const k = metaById.get(col)?.kind;
+    return k === "tag" || k === "cover";
+  };
+
+  const frontPicture = (t: TrackRow) => t.pictures.find((p) => p.type === 3) ?? t.pictures[0];
+
+  /** Rows a copy refers to: the selection if the active cell is inside it, else the active cell. */
+  const copyRowIds = (): number[] => {
+    if (!active) return [];
+    return selectedOrdered.length > 1 && selection.has(active.id) ? selectedOrdered : [active.id];
+  };
+
+  /** Copies the active column of the target rows (system clipboard text + internal rich payload). */
+  const copyCells = (): string | null => {
+    const ids = copyRowIds();
+    const col = active?.col;
+    if (!col || ids.length === 0) return null;
+    const meta = metaById.get(col);
+    const cells: ClipCell[][] = [];
+    const texts: string[][] = [];
+    for (const id of ids) {
+      const t = rowById.get(id) as TrackRow;
+      if (meta?.kind === "cover") {
+        const p = frontPicture(t);
+        cells.push([p ? { kind: "cover", hash: p.hash, width: p.width, height: p.height } : { kind: "empty", from: "cover" }]);
+        texts.push([p ? coverText(p.width, p.height) : ""]);
+      } else if (meta?.kind === "tag") {
+        const values = lookup(t.tags, meta.tagKey as string) ?? [];
+        cells.push([values.length ? { kind: "tag", values: [...values] } : { kind: "empty", from: "tag" }]);
+        texts.push([formatValues(values)]);
+      } else {
+        const v = cellText(t, col);
+        cells.push([v === "" ? { kind: "empty" } : { kind: "text", value: v }]);
+        texts.push([v]);
+      }
+    }
+    const text = toTsv(texts);
+    setClipboardPayload({ text, cells });
+    setCopied({ ids: new Set(ids), col });
+    toast(`Copiati ${ids.length} valori (${meta?.label ?? col})`);
+    return text;
+  };
+
   const onCopy = (e: ClipboardEvent<HTMLDivElement>) => {
     if (editing || multi || isTextEntry(e.target)) return;
-    const col = active?.col ?? colIds[0];
-    const ids = targetIds();
-    if (!col || ids.length === 0) return;
+    if (!active) return;
+    const text = copyCells();
+    if (text === null) return;
     e.preventDefault();
-    const text = toTsv(ids.map((id) => [cellText(rowById.get(id) as TrackRow, col)]));
     e.clipboardData.setData("text/plain", text);
-    toast(`Copiati ${ids.length} valori (${metaById.get(col)?.label ?? col})`);
+  };
+
+  const undoLast = () => {
+    void api.undo().then(
+      () => {
+        toast("Incolla annullato");
+        void qc.invalidateQueries();
+      },
+      (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
+    );
+  };
+
+  /** Pastes `cells` into the active column (and the editable ones on its right) as ONE changeset. */
+  const pasteCells = async (cells: ClipCell[][]) => {
+    if (cells.length === 0 || cells.every((r) => r.length === 0)) return;
+    const start = active ?? (selectedOrdered[0] !== undefined ? { id: selectedOrdered[0], col: colIds.find(isCellEditable) ?? "" } : null);
+    if (!start || !start.col) {
+      toast("Seleziona una cella in cui incollare", "error");
+      return;
+    }
+    const col0 = colIds.indexOf(start.col);
+    if (!isCellEditable(start.col)) {
+      toast(`La colonna ${metaById.get(start.col)?.label ?? ""} è di sola lettura`, "error");
+      return;
+    }
+    const rightCols = colIds.slice(col0);
+    const targetCols = rightCols.filter(isCellEditable);
+    const width = Math.max(...cells.map((r) => r.length));
+    const skippedReadOnly = rightCols.slice(0, width).some((c) => !isCellEditable(c)) && rightCols.length >= width;
+    const inSel = selectedOrdered.length > 1 && selection.has(start.id);
+    const targets = inSel ? selectedOrdered : visibleIds.slice(Math.max(0, visibleIds.indexOf(start.id)));
+    const fill = inSel && cells.length === 1;
+    const n = fill ? targets.length : Math.min(cells.length, targets.length);
+
+    const byTrack = new Map<number, EditItem>();
+    let mismatch: string | null = null;
+    for (let r = 0; r < n; r++) {
+      const row = cells[fill ? 0 : r] as ClipCell[];
+      const id = targets[r] as number;
+      const t = rowById.get(id);
+      if (!t) continue;
+      for (let c = 0; c < row.length && c < targetCols.length; c++) {
+        const cell = row[c] as ClipCell;
+        const meta = metaById.get(targetCols[c] as string) as ColMeta;
+        const item = byTrack.get(id) ?? { track_id: id, ops: [] };
+        if (meta.kind === "cover") {
+          if (cell.kind === "cover") item.pictures = { action: "set_front", hash: cell.hash };
+          else if (cell.kind === "empty" && cell.from === "cover") item.pictures = { action: "remove_front" };
+          else {
+            mismatch = COVER_ONLY_MSG;
+            continue;
+          }
+        } else {
+          const key = meta.tagKey as string;
+          let values: string[];
+          if (cell.kind === "tag") values = cell.values;
+          else if (cell.kind === "text") values = cell.value.trim() === "" ? [] : [cell.value.trim()];
+          else if (cell.kind === "empty") values = [];
+          else {
+            mismatch = NO_COVER_IN_TAG_MSG;
+            continue;
+          }
+          const op: TagOp = values.length ? { op: "set", key, values } : { op: "remove", key };
+          item.ops.push(op);
+        }
+        byTrack.set(id, item);
+      }
+    }
+    if (mismatch) toast(mismatch, "error");
+    const items = [...byTrack.values()];
+    if (items.length === 0) {
+      if (!mismatch) toast("Niente da incollare in questa colonna", "error");
+      return;
+    }
+    if (skippedReadOnly) toast("Colonne di sola lettura saltate");
+    else if (inSel && !fill && cells.length !== targets.length)
+      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`);
+    const ok = await actions.edit(items, `Incolla (${items.length} ${items.length === 1 ? "riga" : "righe"})`);
+    if (ok) toast(`Incollato in ${items.length} ${items.length === 1 ? "riga" : "righe"}`, "info", { label: "Annulla", onClick: undoLast });
+  };
+
+  /** Pasting an image from the system clipboard into the cover column: upload, then apply. */
+  const pasteImage = async (file: File) => {
+    try {
+      const pic = await api.uploadPicture(file);
+      await pasteCells([[{ kind: "cover", hash: pic.hash, width: pic.width, height: pic.height }]]);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), "error");
+    }
   };
 
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     if (editing || multi || isTextEntry(e.target)) return;
-    const text = e.clipboardData.getData("text/plain");
-    if (!text) return;
     e.preventDefault();
-    const data = parseTsv(text);
-    if (data.length === 0) return;
-    const col0 = Math.max(0, colIds.indexOf(active?.col ?? (colIds.find(isEditable) as string)));
-    const multiSel = selectedOrdered.length > 1;
-    const startId = selectedOrdered[0] ?? active?.id ?? visibleIds[0];
-    if (startId === undefined) return;
-    const targets = multiSel ? selectedOrdered : visibleIds.slice(Math.max(0, visibleIds.indexOf(startId)));
-    const fill = multiSel && data.length === 1;
-    const n = fill ? targets.length : Math.min(data.length, targets.length);
-    const edits: { track_id: number; ops: { op: "set" | "remove"; key: string; values?: string[] }[] }[] = [];
-    let cells = 0;
-    for (let r = 0; r < n; r++) {
-      const row = data[fill ? 0 : r] as string[];
-      const ops: { op: "set" | "remove"; key: string; values?: string[] }[] = [];
-      for (let c = 0; c < row.length; c++) {
-        const meta = metaById.get(colIds[col0 + c] ?? "");
-        if (!meta || meta.kind !== "tag") continue;
-        // a pasted cell is ONE value: "a; b" is not split into a multi-value tag
-        const cell = (row[c] as string).trim();
-        const values = cell === "" ? [] : [cell];
-        ops.push(values.length ? { op: "set", key: meta.tagKey as string, values } : { op: "remove", key: meta.tagKey as string });
-        cells++;
-      }
-      if (ops.length) edits.push({ track_id: targets[r] as number, ops });
-    }
-    if (edits.length === 0) {
-      toast("Niente da incollare in questa colonna", "error");
+    const image = [...(e.clipboardData.files ?? [])].find((f) => f.type.startsWith("image/"));
+    if (image && active && metaById.get(active.col)?.kind === "cover") {
+      void pasteImage(image);
       return;
     }
-    if (multiSel && !fill && data.length !== targets.length)
-      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`);
-    void actions.edit(edits, `Incolla (${cells} valori)`);
+    void pasteCells(cellsFromText(e.clipboardData.getData("text/plain")));
+  };
+
+  /** Context-menu copy / paste (no ClipboardEvent: system clipboard when allowed, else internal). */
+  const menuCopy = async () => {
+    const text = copyCells();
+    if (text === null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      /* the internal clipboard still works inside the app */
+    }
+  };
+  const menuPaste = async () => {
+    let text: string | null = null;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      /* permission denied / unsupported: fall back to the internal clipboard */
+    }
+    // an empty system clipboard may just be a copied empty cell: fall back to the internal one
+    if (!text) text = getClipboardPayload()?.text ?? "";
+    await pasteCells(cellsFromText(text));
   };
 
   // ---------------------------------------------------------------- columns UI
@@ -703,7 +853,7 @@ export function TrackGrid({
       toast(`Nessuna traccia ha il tag ${key}`);
       return;
     }
-    void actions.edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Cancella tag ${key}`);
+    void edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Cancella tag ${key}`);
   };
 
   const menuMeta = colMenu ? metaById.get(colMenu.colId) : undefined;
@@ -829,6 +979,9 @@ export function TrackGrid({
                 data-selected={sel ? "1" : undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  const cellEl = (e.target as HTMLElement).closest("[data-cell]");
+                  const cellKey = cellEl?.getAttribute("data-cell");
+                  if (cellKey) setActive({ id: t.id, col: cellKey.slice(cellKey.indexOf(":") + 1) });
                   if (!selection.has(t.id)) {
                     anchor.current = t.id;
                     onSelectionChange(new Set([t.id]));
@@ -884,7 +1037,7 @@ export function TrackGrid({
                       style={{ width: cell.column.getSize() }}
                       className={`h-full shrink-0 overflow-hidden px-2 leading-8 ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
-                      }`}
+                      } ${copied && copied.col === colId && copied.ids.has(t.id) ? "copied-cell" : ""}`}
                       onClick={(e) => cellClick(e, t.id, colId)}
                       onDoubleClick={(e) => {
                         if (meta.kind === "tag") startEdit({ id: t.id, col: colId }, undefined, e.currentTarget);
@@ -1006,6 +1159,12 @@ export function TrackGrid({
             </MenuItem>
           )}
           <MenuSep />
+          <MenuItem disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
+            Copia
+          </MenuItem>
+          <MenuItem disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
+            Incolla
+          </MenuItem>
           <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>Copia righe (TSV)</MenuItem>
         </Popover>
       )}

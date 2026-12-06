@@ -4,6 +4,7 @@ interface ToastItem {
   id: number;
   text: string;
   kind: "info" | "error";
+  action?: { label: string; onClick: () => void };
 }
 
 let items: ToastItem[] = [];
@@ -15,16 +16,16 @@ function emit() {
 }
 
 /** Show a transient message (bottom-right). */
-export function toast(text: string, kind: "info" | "error" = "info") {
+export function toast(text: string, kind: "info" | "error" = "info", action?: ToastItem["action"]) {
   const id = nextId++;
-  items = [...items, { id, text, kind }];
+  items = [...items, { id, text, kind, action }];
   emit();
   setTimeout(
     () => {
       items = items.filter((i) => i.id !== id);
       emit();
     },
-    kind === "error" ? 7000 : 3500,
+    kind === "error" || action ? 7000 : 3500,
   );
 }
 
@@ -47,7 +48,20 @@ export function Toaster() {
               : "border-zinc-200 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           }`}
         >
-          {t.text}
+          <span>{t.text}</span>
+          {t.action && (
+            <button
+              className="ml-3 font-medium text-indigo-600 underline dark:text-indigo-400"
+              data-testid="toast-action"
+              onClick={() => {
+                t.action?.onClick();
+                items = items.filter((i) => i.id !== t.id);
+                emit();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

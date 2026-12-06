@@ -100,7 +100,7 @@ def test_seeds_and_profile_crud(client):
         "-V", "0", "-b", "64", "-B", "320",
     ]
     std = std_profile(client)
-    assert std["flac"]["cover_mode"] == "source" and std["mp3"]["cover_mode"] == "max"
+    assert std["flac"]["cover_mode"] == "source" and std["mp3"]["cover_mode"] == "source"
     assert std["mp3"]["cover_max_px"] == 1000 and std["mp3"]["jpeg_quality"] == 90
     assert std["mp3"]["cover_jpg"] is False and std["mp3"]["encoder_profile_id"] == v0["id"]
     # validation

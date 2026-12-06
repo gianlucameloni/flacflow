@@ -21,6 +21,7 @@ export function AllTracksView() {
   const [filter, setFilter] = useState("");
   const [albumFilter, setAlbumFilter] = useState<number | "all">("all");
   const [group, setGroup] = usePersistentState("flacflow.groupByAlbum", true);
+  const [headers, setHeaders] = usePersistentState("flacflow.showAlbumHeaders", true);
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
 
@@ -67,6 +68,10 @@ export function AllTracksView() {
         <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
         Raggruppa per album
       </label>
+      <label className={`flex items-center gap-1.5 text-sm ${group ? "" : "opacity-50"}`}>
+        <input type="checkbox" checked={headers} disabled={!group} onChange={(e) => setHeaders(e.target.checked)} />
+        Mostra intestazioni album
+      </label>
       <span className="text-sm text-zinc-500" data-testid="track-count">
         {filtered.length} / {all?.length ?? 0} tracce · {selected.length} sel.
       </span>
@@ -91,6 +96,7 @@ export function AllTracksView() {
         allTracks={all ?? []}
         mode="all"
         groupByAlbum={group}
+        showAlbumHeaders={headers}
         selection={selection}
         onSelectionChange={setSelection}
         toolbar={toolbar}

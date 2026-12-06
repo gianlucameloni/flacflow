@@ -86,7 +86,7 @@ class DestinationConfig(BaseModel):
 
 
 class Mp3Config(DestinationConfig):
-    cover_mode: Literal["source", "max"] = "max"
+    cover_mode: Literal["source", "max"] = "source"
     encoder_profile_id: int | None = None
 
 
@@ -161,8 +161,7 @@ def seed_export(engine: Engine) -> None:
                     name="Standard",
                     flac=DestinationConfig(cover_mode="source").model_dump(),
                     mp3=Mp3Config(
-                        cover_mode="max",
-                        cover_max_px=1000,
+                        cover_mode="source",
                         encoder_profile_id=default_enc.id if default_enc else None,
                     ).model_dump(),
                 )

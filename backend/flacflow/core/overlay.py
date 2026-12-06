@@ -200,6 +200,27 @@ def record_changeset(
     return cs
 
 
+def tag_changes(
+    session: Session, ws: Workspace, items: list[tuple[int, list[TagOp]]]
+) -> list[TrackChange]:
+    """Per-track tag ops -> ``TrackChange`` list (only tracks whose tags actually change)."""
+    per_track: dict[int, list[TagOp]] = {}
+    for tid, ops in items:
+        per_track.setdefault(tid, []).extend(ops)
+    changes: list[TrackChange] = []
+    for track in load_tracks(session, ws, list(per_track)):
+        new = apply_ops(track.current_tags, per_track[track.id])  # type: ignore[index]
+        if not tags_equal(new, track.current_tags):
+            changes.append(
+                TrackChange(
+                    track.id,  # type: ignore[arg-type]
+                    {"tags": copy.deepcopy(track.current_tags)},
+                    {"tags": new},
+                )
+            )
+    return changes
+
+
 @locked
 def edit_tracks(
     session: Session,
@@ -213,24 +234,10 @@ def edit_tracks(
     """
     if not items:
         raise OverlayError("no operations")
-    per_track: dict[int, list[TagOp]] = {}
-    for tid, ops in items:
-        per_track.setdefault(tid, []).extend(ops)
-    if not any(per_track.values()):
+    all_ops = [op for _, ops in items for op in ops]
+    if not all_ops:
         raise OverlayError("no operations")
-    changes: list[TrackChange] = []
-    for track in load_tracks(session, ws, list(per_track)):
-        new = apply_ops(track.current_tags, per_track[track.id])  # type: ignore[index]
-        if not tags_equal(new, track.current_tags):
-            changes.append(
-                TrackChange(
-                    track.id,  # type: ignore[arg-type]
-                    {"tags": copy.deepcopy(track.current_tags)},
-                    {"tags": new},
-                )
-            )
-    all_ops = [op for ops in per_track.values() for op in ops]
-    return record_changeset(session, ws, label or _label_for(all_ops), changes)
+    return record_changeset(session, ws, label or _label_for(all_ops), tag_changes(session, ws, items))
 
 
 @locked

@@ -29,7 +29,7 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 _FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
 _PREFERRED_STEMS = ["cover", "folder", "front", "album", "artwork", "albumart"]
 
-PictureAction = Literal["set_front", "add", "remove", "remove_all"]
+PictureAction = Literal["set_front", "add", "remove", "remove_front", "remove_all"]
 
 
 class CoverError(ValueError):
@@ -172,6 +172,55 @@ def _ref(pic_hash: str, pic_type: int, description: str) -> dict[str, Any]:
     return {"hash": pic_hash, "type": pic_type, "description": description}
 
 
+def _picture_change(
+    track: Track,
+    action: PictureAction,
+    pic_hash: str | None,
+    pic_type: int,
+    description: str,
+) -> overlay.TrackChange | None:
+    cur = copy.deepcopy(track.current_pictures)
+    if action == "set_front":
+        others = [r for r in cur if r.get("type") != T.FRONT_COVER]
+        new = [_ref(pic_hash, T.FRONT_COVER, description), *others]  # type: ignore[arg-type]
+    elif action == "add":
+        exists = any(r["hash"] == pic_hash and r.get("type") == pic_type for r in cur)
+        new = cur if exists else [*cur, _ref(pic_hash, pic_type, description)]  # type: ignore[arg-type]
+    elif action == "remove":
+        new = [r for r in cur if r["hash"] != pic_hash]
+    elif action == "remove_front":
+        new = [r for r in cur if r.get("type") != T.FRONT_COVER]
+    else:
+        new = []
+    if new == cur:
+        return None
+    return overlay.TrackChange(track.id, {"pictures": cur}, {"pictures": new})  # type: ignore[arg-type]
+
+
+def _check_picture_action(session: Session, action: str, pic_hash: str | None) -> None:
+    if action in ("set_front", "add") and (not pic_hash or session.get(Picture, pic_hash) is None):
+        raise CoverError("unknown picture")
+    if action == "remove" and not pic_hash:
+        raise CoverError("picture hash required")
+
+
+_NAMES = {
+    "set_front": "Imposta copertina",
+    "add": "Aggiungi immagine",
+    "remove": "Rimuovi immagine",
+    "remove_front": "Rimuovi copertina",
+    "remove_all": "Rimuovi tutte le immagini",
+}
+
+
+@dataclass
+class PictureOp:
+    action: PictureAction
+    hash: str | None = None
+    pic_type: int = T.FRONT_COVER
+    description: str = ""
+
+
 @overlay.locked
 def edit_pictures(
     session: Session,
@@ -184,34 +233,49 @@ def edit_pictures(
     label: str | None = None,
 ) -> Changeset | None:
     """Apply a picture action to the tracks as ONE changeset (``pictures`` facet)."""
-    if action in ("set_front", "add") and (not pic_hash or session.get(Picture, pic_hash) is None):
-        raise CoverError("unknown picture")
-    if action == "remove" and not pic_hash:
-        raise CoverError("picture hash required")
-    changes: list[overlay.TrackChange] = []
-    for track in overlay.load_tracks(session, ws, track_ids):
-        cur = copy.deepcopy(track.current_pictures)
-        if action == "set_front":
-            others = [r for r in cur if r.get("type") != T.FRONT_COVER]
-            new = [_ref(pic_hash, T.FRONT_COVER, description), *others]  # type: ignore[arg-type]
-        elif action == "add":
-            exists = any(r["hash"] == pic_hash and r.get("type") == pic_type for r in cur)
-            new = cur if exists else [*cur, _ref(pic_hash, pic_type, description)]  # type: ignore[arg-type]
-        elif action == "remove":
-            new = [r for r in cur if r["hash"] != pic_hash]
+    _check_picture_action(session, action, pic_hash)
+    changes = [
+        c
+        for track in overlay.load_tracks(session, ws, track_ids)
+        if (c := _picture_change(track, action, pic_hash, pic_type, description))
+    ]
+    return overlay.record_changeset(session, ws, label or _NAMES[action], changes, kind="pictures")
+
+
+@overlay.locked
+def edit_combined(
+    session: Session,
+    ws: Workspace,
+    tag_items: list[tuple[int, list[overlay.TagOp]]],
+    picture_items: list[tuple[int, PictureOp]],
+    label: str | None = None,
+) -> Changeset | None:
+    """Per-track tag ops AND per-track picture ops as ONE changeset (one undo step)."""
+    if not tag_items and not picture_items:
+        raise overlay.OverlayError("no operations")
+    for _, pop in picture_items:
+        _check_picture_action(session, pop.action, pop.hash)
+    merged: dict[int, overlay.TrackChange] = {}
+    for c in overlay.tag_changes(session, ws, tag_items):
+        merged[c.track_id] = c
+    pic_by_track: dict[int, PictureOp] = {}
+    for tid, pop in picture_items:
+        pic_by_track[tid] = pop  # last wins
+    for track in overlay.load_tracks(session, ws, list(pic_by_track)):
+        pop = pic_by_track[track.id]  # type: ignore[index]
+        c = _picture_change(track, pop.action, pop.hash, pop.pic_type, pop.description)
+        if c is None:
+            continue
+        prev = merged.get(c.track_id)
+        if prev is None:
+            merged[c.track_id] = c
         else:
-            new = []
-        if new != cur:
-            changes.append(
-                overlay.TrackChange(track.id, {"pictures": cur}, {"pictures": new})  # type: ignore[arg-type]
-            )
-    names = {
-        "set_front": "Imposta copertina",
-        "add": "Aggiungi immagine",
-        "remove": "Rimuovi immagine",
-        "remove_all": "Rimuovi tutte le immagini",
-    }
-    return overlay.record_changeset(session, ws, label or names[action], changes, kind="pictures")
+            prev.before.update(c.before)
+            prev.after.update(c.after)
+    kind = "pictures" if not tag_items else "edit"
+    return overlay.record_changeset(
+        session, ws, label or "Modifica celle", list(merged.values()), kind=kind
+    )
 
 
 def expand_to_albums(session: Session, ws: Workspace, track_ids: list[int]) -> list[int]:

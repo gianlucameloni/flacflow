@@ -116,7 +116,7 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 - **Profilo di export**: per ciascuna destinazione (FLAC, MP3) salva se è attiva di default, il
   template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
   nella cartella dell'album; per l'MP3 anche il profilo encoder. Predefinito: «Standard»
-  (FLAC con copertina originale, MP3 con copertina max 1000 px).
+  (FLAC e MP3 con copertina originale).
 - **Profilo encoder MP3**: `lame` in VBR (`-V`, bitrate min/max), CBR o ABR, CRC, ID3v2.3 / 2.4,
   ID3v1 opzionale. Predefiniti: «V0 (default)» = `-V 0 -b 64 -B 320` e «CBR 320».
 

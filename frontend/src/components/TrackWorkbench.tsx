@@ -26,6 +26,7 @@ export function TrackWorkbench({
   allTracks,
   mode,
   groupByAlbum,
+  showAlbumHeaders,
   selection,
   onSelectionChange,
   toolbar,
@@ -35,6 +36,7 @@ export function TrackWorkbench({
   allTracks: TrackRow[];
   mode: GridMode;
   groupByAlbum?: boolean;
+  showAlbumHeaders?: boolean;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>) => void;
   toolbar?: ReactNode;
@@ -133,6 +135,7 @@ export function TrackWorkbench({
             tracks={tracks}
             mode={mode}
             groupByAlbum={groupByAlbum}
+            showAlbumHeaders={showAlbumHeaders}
             selection={selection}
             onSelectionChange={onSelectionChange}
             actions={actions}

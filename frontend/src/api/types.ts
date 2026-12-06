@@ -247,9 +247,17 @@ export interface TagOp {
   new_key?: string;
 }
 
+export interface PictureOpItem {
+  action: PictureAction;
+  hash?: string;
+  pic_type?: number;
+}
+
 export interface EditItem {
   track_id: number;
   ops: TagOp[];
+  /** optional picture op applied in the SAME changeset as the tag ops */
+  pictures?: PictureOpItem;
 }
 
 export type BulkAction =
@@ -294,7 +302,7 @@ export interface FolderImage {
   preferred: boolean;
 }
 
-export type PictureAction = "set_front" | "add" | "remove" | "remove_all";
+export type PictureAction = "set_front" | "add" | "remove" | "remove_front" | "remove_all";
 
 // ---- export (Phase 4)
 

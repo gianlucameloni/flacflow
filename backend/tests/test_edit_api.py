@@ -495,3 +495,79 @@ def test_apply_ops_validation_unit():
     assert overlay.validate_key("A B") == "A B"
     with pytest.raises(overlay.OverlayError):
         overlay.validate_key("a=b")
+
+
+# ------------------------------------------------------------------ combined tag + picture changeset
+
+
+def test_edit_combined_tags_and_pictures_one_changeset_and_undo(ws):
+    ts = night(ws)
+    ids = [t["id"] for t in ts]
+    before_tags = tags_by_id(ws)
+    before_pics = {i: pics(ws, i) for i in ids}
+    h = upload(ws, png_bytes(), "n.png", "image/png").json()["hash"]
+    n0 = len(history(ws)["items"])
+    items = [
+        {"track_id": ids[0], "ops": [{"op": "set", "key": "TITLE", "values": ["Zed"]}],
+         "pictures": {"action": "set_front", "hash": h}},
+        {"track_id": ids[1], "ops": [], "pictures": {"action": "set_front", "hash": h}},
+        {"track_id": ids[2], "ops": [{"op": "set", "key": "TITLE", "values": ["Zed"]}]},
+    ]
+    r = edit(ws, items, "Incolla")
+    assert r.status_code == 200
+    assert len(history(ws)["items"]) == n0 + 1  # ONE changeset
+    after = tags_by_id(ws)
+    assert after[ids[0]]["TITLE"] == ["Zed"] and after[ids[2]]["TITLE"] == ["Zed"]
+    assert after[ids[1]] == before_tags[ids[1]]
+    assert pics(ws, ids[0]) == [(h, 3)] and pics(ws, ids[1]) == [(h, 3)]
+    assert pics(ws, ids[2]) == before_pics[ids[2]]
+    assert ws.post("/api/workspace/undo").status_code == 200
+    assert tags_by_id(ws) == before_tags
+    assert {i: pics(ws, i) for i in ids} == before_pics
+    assert ws.post("/api/workspace/redo").status_code == 200
+    assert pics(ws, ids[1]) == [(h, 3)] and tags_by_id(ws)[ids[0]]["TITLE"] == ["Zed"]
+
+
+def test_edit_combined_remove_front_keeps_other_types_and_validates(ws):
+    ids = [t["id"] for t in night(ws)]
+    h = upload(ws, png_bytes(), "n.png", "image/png").json()["hash"]
+    ws.post("/api/tracks/pictures", json={"track_ids": ids[:1], "action": "add", "hash": h, "pic_type": 4})
+    r = edit(ws, [{"track_id": ids[0], "pictures": {"action": "remove_front"}}])
+    assert r.status_code == 200
+    assert pics(ws, ids[0]) == [(h, 4)]
+    assert edit(ws, [{"track_id": ids[0], "ops": []}]).status_code == 422
+    assert edit(ws, [{"track_id": ids[0], "pictures": {"action": "set_front", "hash": "0" * 64}}]).status_code == 400
+
+
+# ------------------------------------------------------------------ migration 0006
+
+
+def _mp3_cover(engine):
+    from flacflow.db.models import ExportProfile
+
+    with Session(engine) as s:
+        return s.exec(select(ExportProfile).where(ExportProfile.name == "Standard")).one().mp3
+
+
+@pytest.mark.parametrize("modified", [False, True])
+def test_migration_0006_mp3_cover_source(tmp_path, modified):
+    from alembic import command
+
+    from flacflow.db.models import ExportProfile
+
+    engine = make_engine(tmp_path / "old.db")
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0005")
+    mp3 = {"enabled": True, "cover_mode": "max", "cover_max_px": 800 if modified else 1000, "jpeg_quality": 90}
+    with Session(engine) as s:
+        s.add(ExportProfile(name="Standard", flac={}, mp3=mp3))
+        s.add(ExportProfile(name="Other", flac={}, mp3=dict(mp3, cover_max_px=1000)))
+        s.commit()
+    run_migrations(engine)
+    got = _mp3_cover(engine)
+    assert got["cover_mode"] == ("max" if modified else "source")
+    assert got["cover_max_px"] == mp3["cover_max_px"]
+    with Session(engine) as s:  # only "Standard" is considered
+        assert s.exec(select(ExportProfile).where(ExportProfile.name == "Other")).one().mp3["cover_mode"] == "max"

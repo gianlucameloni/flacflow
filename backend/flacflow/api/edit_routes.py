@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
 from ..core import albums as album_ops
@@ -30,9 +30,23 @@ def _bad_request(exc: Exception) -> HTTPException:
 # ------------------------------------------------------------------ per-track ops
 
 
+class PictureOpModel(BaseModel):
+    action: covers.PictureAction
+    hash: str | None = None
+    pic_type: int = Field(3, ge=0, le=20)
+    description: str = ""
+
+
 class TrackOps(BaseModel):
     track_id: int
-    ops: list[TagOpModel] = Field(min_length=1)
+    ops: list[TagOpModel] = Field(default_factory=list)
+    pictures: PictureOpModel | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> TrackOps:
+        if not self.ops and self.pictures is None:
+            raise ValueError("ops or pictures required")
+        return self
 
 
 class EditTracksRequest(BaseModel):
@@ -48,14 +62,23 @@ def edit_tracks(
     bus: EventBus = Depends(get_bus),
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
-    """Per-track tag ops (``[{track_id, ops}]``) recorded as ONE changeset."""
+    """Per-track tag ops and/or picture ops (``[{track_id, ops, pictures?}]``) as ONE changeset."""
     items = [
         (it.track_id, [overlay.TagOp(o.op, o.key, o.values, o.new_key) for o in it.ops])
         for it in body.items
+        if it.ops
+    ]
+    pics = [
+        (it.track_id, covers.PictureOp(it.pictures.action, it.pictures.hash, it.pictures.pic_type, it.pictures.description))
+        for it in body.items
+        if it.pictures is not None
     ]
     try:
-        cs = overlay.edit_tracks(session, ws, items, body.label)
-    except overlay.OverlayError as exc:
+        if pics:
+            cs = covers.edit_combined(session, ws, items, pics, body.label)
+        else:
+            cs = overlay.edit_tracks(session, ws, items, body.label)
+    except (covers.CoverError, overlay.OverlayError) as exc:
         raise _bad_request(exc) from exc
     return _history_result(cs, session, ws, bus, manager)
 
