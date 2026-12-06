@@ -12,6 +12,7 @@ import {
   parseValues,
 } from "../grid/tags";
 import { formatDuration } from "../lib";
+import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuItem, Popover, anchorOf } from "./Popover";
@@ -186,6 +187,14 @@ function FieldRow({
   );
 }
 
+function AnalysisSummary({ track }: { track: TrackRow }) {
+  return (
+    <div className="pt-1" data-testid="side-analysis">
+      <AnalysisCell analysis={track.analysis} />
+    </div>
+  );
+}
+
 function StreamInfo({ selected }: { selected: TrackRow[] }) {
   const formats = new Map<string, number>();
   let dur = 0;
@@ -223,11 +232,13 @@ export function SelectionPanel({
   selection,
   actions,
   knownKeys,
+  onSpectrogram,
 }: {
   tracks: TrackRow[];
   selection: ReadonlySet<number>;
   actions: TrackActions;
   knownKeys: string[];
+  onSpectrogram?: (trackId: number) => void;
 }) {
   const selected = useMemo(() => tracks.filter((t) => selection.has(t.id)), [tracks, selection]);
   const fields = useMemo(() => buildFields(selected), [selected]);
@@ -311,6 +322,14 @@ export function SelectionPanel({
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Stream</div>
         <StreamInfo selected={selected} />
+        {selected.length === 1 && onSpectrogram && (
+          <>
+            <AnalysisSummary track={selected[0] as TrackRow} />
+            <button className="btn mt-1" data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
+              Spettrogramma
+            </button>
+          </>
+        )}
       </div>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Copertine</div>

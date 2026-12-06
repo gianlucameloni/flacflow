@@ -61,6 +61,59 @@ export interface IntegrityState {
   summary: AlbumIntegrity;
 }
 
+export type Verdict = "hires_ok" | "cd_ok" | "inconclusive" | "upsampled" | "lossy_source" | "fake_24bit";
+export interface AnalysisData {
+  sample_rate: number;
+  bit_depth: number;
+  windows: number;
+  rms_db: number | null;
+  cutoff_hz: number | null;
+  steepness_db_khz: number | null;
+  brick_wall: boolean;
+  reached_top: boolean;
+  floor_db: number | null;
+  mid_db: number | null;
+  dynamic_db: number | null;
+  bits: {
+    nominal: number;
+    effective: number | null;
+    padded_bits: number | null;
+    common_zero_bits: number | null;
+    nonzero_samples: number;
+    padded_fraction: number | null;
+  };
+  verdict: Verdict;
+  confidence: "high" | "medium" | "low";
+  findings: Verdict[];
+  title: string;
+  explanation: string;
+}
+export type AnalysisStatus = "pending" | "running" | "done" | "error";
+export interface TrackAnalysis {
+  status: AnalysisStatus;
+  message: string | null;
+  data: AnalysisData | null;
+  checked_at: string | null;
+}
+export interface AlbumAnalysis {
+  total: number;
+  done: number;
+  pending: number;
+  running: number;
+  error: number;
+  suspects: number;
+  worst: Verdict | null;
+  majority: Verdict | null;
+  counts: Record<Verdict, number>;
+  by_finding: Record<Verdict, number>;
+}
+export interface AnalysisState {
+  running: boolean;
+  done: number;
+  total: number;
+  summary: AlbumAnalysis;
+}
+
 export interface AlbumSummary {
   id: number;
   folder_rel: string;
@@ -83,6 +136,7 @@ export interface AlbumSummary {
   check_warnings: CheckWarning[];
   check_count: number;
   integrity: AlbumIntegrity;
+  analysis: AlbumAnalysis;
 }
 
 export interface CheckWarning {
@@ -128,6 +182,7 @@ export interface TrackView {
   original_pictures: PictureInfo[];
   pictures_modified: boolean;
   integrity: TrackIntegrity;
+  analysis: TrackAnalysis;
 }
 
 export interface AlbumTracks {
@@ -526,6 +581,7 @@ export interface GeneralSettings {
   default_cover_names: string[];
   processed_dir: string;
   default_processed_dir: string;
+  auto_analyze: boolean;
   source_name: string;
 }
 

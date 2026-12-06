@@ -13,6 +13,7 @@ export function GeneralSettingsPanel() {
   const [regex, setRegex] = useState("");
   const [covers, setCovers] = useState("");
   const [processed, setProcessed] = useState("");
+  const [auto, setAuto] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
 
@@ -21,6 +22,7 @@ export function GeneralSettingsPanel() {
       setRegex(q.data.disc_regex);
       setCovers(q.data.cover_names.join(", "));
       setProcessed(q.data.processed_dir);
+      setAuto(q.data.auto_analyze);
     }
   }, [q.data]);
 
@@ -35,7 +37,7 @@ export function GeneralSettingsPanel() {
 
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, processed_dir: processed }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, processed_dir: processed, auto_analyze: auto }),
     onSuccess: () => {
       toast("Impostazioni salvate");
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
@@ -46,7 +48,7 @@ export function GeneralSettingsPanel() {
   if (!q.data) return <p className="text-sm text-zinc-500">Caricamento…</p>;
   const d = q.data;
   const dirty =
-    regex !== d.disc_regex || processed !== d.processed_dir || JSON.stringify(names) !== JSON.stringify(d.cover_names);
+    regex !== d.disc_regex || processed !== d.processed_dir || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names);
 
   return (
     <div className="space-y-4" data-testid="general-settings">
@@ -112,6 +114,17 @@ export function GeneralSettingsPanel() {
         >
           <input className={`${inputCls} max-w-md font-mono`} value={processed} aria-label="Cartella Processati" onChange={(e) => setProcessed(e.target.value)} />
         </Field>
+      </div>
+      <div className="card space-y-2 p-4">
+        <h2 className="text-lg font-semibold">Analisi</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} data-testid="auto-analyze" />
+          Analizza automaticamente dopo il caricamento
+        </label>
+        <p className="text-xs text-zinc-500">
+          L&apos;analisi spettrale (taglio in frequenza, bit effettivi, autenticità hi-res) legge alcune finestre di ogni brano ed è più pesante
+          del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
+        </p>
       </div>
       <button className="btn btn-primary" disabled={save.isPending || !dirty || (test !== null && !test.ok)} onClick={() => save.mutate()}>
         Salva

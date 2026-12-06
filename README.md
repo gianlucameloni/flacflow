@@ -154,6 +154,44 @@ Nell'export: una traccia **corrotta** è un errore bloccante, a meno che nell'an
 registrate nel run (`forced`) e riportate nel report. Una traccia **non verificabile** produce solo un
 avviso; se il controllo non è finito, l'anteprima avvisa «controllo non ancora completato».
 
+### Analisi spettrale e autenticità hi-res
+
+Su richiesta (pulsante **Analizza** su tutti gli album, sugli album spuntati o sulle tracce selezionate;
+oppure automaticamente dopo il caricamento se in *Impostazioni → Generali* attivi «Analizza
+automaticamente dopo il caricamento», di default spento perché è più pesante del controllo di
+integrità) FlacFlow legge in sola lettura 5 finestre da circa 4 s distribuite sul brano (si salta il
+5% iniziale e finale; per i brani corti le finestre si accorciano) e calcola:
+
+- **frequenza di taglio**: spettro di potenza medio (Welch, finestra di Hann, FFT da 8192) in bande da
+  100 Hz. Il rumore di fondo è la mediana dell'8% più alto della banda; il taglio è la fine della
+  regione contigua (almeno 300 Hz) più di 10 dB sopra il fondo (e al massimo 80 dB sotto le medie
+  frequenze, per ignorare le immagini deboli dei ricampionatori). Se il fondo non si distingue dalle
+  medie (meno di 30 dB di differenza) il contenuto arriva fino a Nyquist. Il taglio è **netto**
+  («brick-wall») se due tratti da 300 Hz attorno al taglio differiscono di almeno 20 dB;
+- **bit effettivi** (file oltre i 16 bit): quota di campioni non nulli con i bit bassi a zero; se gli 8
+  bit meno significativi sono a zero nel 99,9% dei campioni il file è un 16 bit imbottito a 24;
+- **verdetto** con confidenza alta/media/bassa e spiegazione, uno o più tra: *Hi-Res autentico*
+  (contenuto oltre circa 26 kHz in un file da 88,2 kHz o più), *probabile upsampling* (taglio netto
+  tra 15,5 e 27,5 kHz in un file da 88,2 kHz o più), *probabile sorgente lossy* (taglio netto tra
+  15,5 e 20 kHz), *falso 24 bit*, *qualità CD coerente* (contenuto fino a 20 kHz o più),
+  *non conclusivo*. Segnale molto debole (RMS sotto -50 dBFS) o quasi privo di medie frequenze
+  (un sinusoide grave, silenzio) dà sempre *non conclusivo*: si preferisce non accusare.
+
+Il risultato (JSON) è in cache per traccia, legato a size e mtime del sorgente. Nella UI: badge nella
+lista album (*Hi-Res ✓*, *Upsampled?*, *Lossy?*, *Falso 24 bit?* con tooltip), colonna **Analisi**
+(nascosta di default) con icona e frequenza di taglio, filtro *Solo sospetti* in «Tutte le tracce»,
+barra di avanzamento con *Annulla*. Lo **spettrogramma** (`ffmpeg showspectrumpic`, scala log,
+0 Hz a Nyquist, in cache in `/config/cache/spectrograms`) si apre dal menu contestuale di una riga
+(*Spettrogramma…*) o dal pannello laterale con una sola traccia selezionata: mostra anche le linee
+di riferimento a 16, 19,5, 20, 22,05 e 24 kHz, il taglio rilevato e il verdetto.
+
+**Limiti.** È un'euristica: non blocca mai l'export. Un master digitale filtrato a 20 kHz può
+sembrare lossy (confidenza bassa tra 19 e 20 kHz); un vero hi-res con ultrasuoni molto deboli (più
+di 80 dB sotto le medie) può risultare non conclusivo; un dithering con noise shaping o un file
+con sole immagini di ricampionamento forti può passare per hi-res; un 24 bit con volume abbassato
+dopo l'imbottitura non è riconosciuto come falso. Materiale quieto o povero di alte frequenze è
+non conclusivo per costruzione.
+
 ### Verifica dopo l'export
 
 Con *Verifica* attiva (per destinazione) ogni file scritto viene riletto prima di essere dato per fatto;

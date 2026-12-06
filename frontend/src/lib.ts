@@ -44,3 +44,50 @@ export const INTEGRITY_ICON: Record<string, string> = {
 export function isIntegrityProblem(status: string): boolean {
   return status === "corrupt" || status === "unverifiable" || status === "error";
 }
+
+export const VERDICT_LABEL: Record<string, string> = {
+  hires_ok: "Hi-Res autentico",
+  cd_ok: "Qualità CD coerente",
+  inconclusive: "Non conclusivo",
+  upsampled: "Probabile upsampling",
+  lossy_source: "Probabile sorgente lossy",
+  fake_24bit: "Falso 24 bit",
+};
+
+/** Short album-badge texts. */
+export const VERDICT_BADGE: Record<string, string> = {
+  hires_ok: "Hi-Res ✓",
+  cd_ok: "CD ✓",
+  inconclusive: "Analisi non conclusiva",
+  upsampled: "Upsampled?",
+  lossy_source: "Lossy?",
+  fake_24bit: "Falso 24 bit?",
+};
+
+export const VERDICT_ICON: Record<string, string> = {
+  hires_ok: "✓",
+  cd_ok: "✓",
+  inconclusive: "–",
+  upsampled: "⚠",
+  lossy_source: "⚠",
+  fake_24bit: "⚠",
+};
+
+export const CONFIDENCE_LABEL: Record<string, string> = { high: "alta", medium: "media", low: "bassa" };
+
+export const ANALYSIS_STATUS_LABEL: Record<string, string> = {
+  pending: "Non analizzato",
+  running: "Analisi in corso",
+  done: "Analizzato",
+  error: "Analisi non riuscita",
+};
+
+export const HEURISTIC_NOTE = "Indicazione euristica, non una certezza: non blocca mai l'export.";
+
+export function isSuspectVerdict(v: string | null | undefined): boolean {
+  return v === "upsampled" || v === "lossy_source" || v === "fake_24bit";
+}
+
+export function formatKhz(hz: number | null | undefined): string {
+  return hz == null ? "—" : `${(hz / 1000).toFixed(1).replace(".", ",")} kHz`;
+}

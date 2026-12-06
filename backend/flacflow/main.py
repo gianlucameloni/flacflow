@@ -12,12 +12,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .api.analysis_routes import router as analysis_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.integrity_routes import router as integrity_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
+from .core.analysis_job import AnalysisManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.events import EventBus
 from .core.export.profiles import seed_export
@@ -79,8 +81,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager.recover()
         gate = ProcessGate(settings.max_encoders)  # one limit for exports and integrity checks
         integrity = IntegrityManager(settings=settings, engine=engine, bus=bus, gate=gate)
-        manager.on_loaded = integrity.enqueue_workspace
-        manager.on_close = integrity.cancel
+        analysis = AnalysisManager(settings=settings, engine=engine, bus=bus, gate=gate)
+
+        def after_load() -> None:
+            integrity.enqueue_workspace()
+            analysis.enqueue_if_auto()
+
+        def before_close() -> None:
+            integrity.cancel()
+            analysis.cancel()
+
+        manager.on_loaded = after_load
+        manager.on_close = before_close
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         exporter.recover()
         # synchronous, before the first request: no export can be running yet, so the purge can
@@ -92,9 +104,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.manager = manager
         app.state.exporter = exporter
         app.state.integrity = integrity
+        app.state.analysis = analysis
         app.state.gate = gate
         yield
         integrity.cancel()
+        analysis.cancel()
         exporter.shutdown()
         manager._cancel.set()
         engine.dispose()
@@ -112,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(edit_router)
     app.include_router(export_router)
     app.include_router(integrity_router)
+    app.include_router(analysis_router)
     app.include_router(settings_router)
 
     static = _static_dir(settings)

@@ -1,0 +1,123 @@
+"""On-demand spectrogram PNG (DESIGN 12.2): ``ffmpeg showspectrumpic``, cached on disk.
+
+The cache key is the hash of (source path, size, mtime) plus the image size, so an edited source
+never serves a stale image. Concurrent requests for the same image are serialised by a per-key
+lock (the second one finds the file ready); the PNG is written to a unique temp name and moved
+into place with ``os.replace``, so a reader never sees a partial file.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import math
+import os
+import subprocess
+import threading
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+from .export.mp3_encoder import ProcessRegistry
+from .procgate import ProcessGate
+
+MIN_W, MAX_W, DEFAULT_W = 400, 2400, 1000
+MIN_H, MAX_H, DEFAULT_H = 200, 1200, 500
+TOP_MARGIN = 64  # fixed by ffmpeg's legend layout
+DYNAMIC_RANGE_DB = 120
+
+_locks: dict[str, tuple[threading.Lock, int]] = {}
+_locks_guard = threading.Lock()
+
+
+def clamp_size(w: int | None, h: int | None) -> tuple[int, int]:
+    return (
+        min(MAX_W, max(MIN_W, w or DEFAULT_W)),
+        min(MAX_H, max(MIN_H, h or DEFAULT_H)),
+    )
+
+
+def cache_key(rel_path: str, size: int, mtime_ns: int) -> str:
+    return hashlib.sha1(f"{rel_path}\0{size}\0{mtime_ns}".encode()).hexdigest()[:24]
+
+
+def plot_box(sample_rate: int, w: int, h: int) -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the spectrogram inside the PNG: ffmpeg's legend adds a left margin
+    that grows with the rate, a 64 px top margin and room for the colour scale on the right."""
+    left = int((math.log10(max(sample_rate, 1)) + 1) * 25)
+    return left, TOP_MARGIN, w, h
+
+
+@contextlib.contextmanager
+def lock_for(key: str) -> Iterator[threading.Lock]:
+    with _locks_guard:
+        lock, n = _locks.get(key, (threading.Lock(), 0))
+        _locks[key] = (lock, n + 1)
+    try:
+        yield lock
+    finally:
+        with _locks_guard:
+            lock, n = _locks[key]
+            if n <= 1:
+                del _locks[key]
+            else:
+                _locks[key] = (lock, n - 1)
+
+
+
+def generate(
+    src: Path,
+    cache_dir: Path,
+    key: str,
+    w: int,
+    h: int,
+    gate: ProcessGate | None = None,
+    registry: ProcessRegistry | None = None,
+) -> Path:
+    """The cached PNG, generating it if needed. Raises ``RuntimeError`` on ffmpeg failure."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    dest = cache_dir / f"{key}-{w}x{h}.png"
+    if dest.is_file():
+        return dest
+    with lock_for(f"{key}-{w}x{h}") as lock, lock:
+        if dest.is_file():  # produced by the request that held the lock before us
+            return dest
+        tmp = cache_dir / f".{key}-{w}x{h}.{uuid.uuid4().hex}.png"
+        flt = (
+            "aformat=channel_layouts=mono,"
+            f"showspectrumpic=s={w}x{h}:legend=1:mode=combined:scale=log:fscale=lin:"
+            f"color=intensity:drange={DYNAMIC_RANGE_DB}:limit=0"
+        )
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vn", "-lavfi", flt,
+               "-frames:v", "1", "-f", "image2", str(tmp)]  # fmt: skip
+
+        def run() -> None:
+            try:
+                proc = subprocess.Popen(
+                    cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+            except OSError as exc:
+                raise RuntimeError(f"Impossibile avviare ffmpeg: {exc}") from exc
+            if registry is not None:
+                registry.add(proc)
+            try:
+                err = proc.communicate()[1].decode(errors="replace")
+            finally:
+                if registry is not None:
+                    registry.remove(proc)
+            if proc.returncode != 0 or not tmp.is_file():
+                raise RuntimeError(err.strip()[-300:] or "ffmpeg ha fallito")
+
+        try:
+            if gate is not None:
+                with gate.slot() as got:
+                    if got:
+                        run()
+            else:
+                run()
+            os.replace(tmp, dest)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+    return dest

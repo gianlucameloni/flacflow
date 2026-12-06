@@ -21,6 +21,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
+import { AnalysisCell } from "./AnalysisBadge";
 import { IntegrityCell } from "./IntegrityBadge";
 import {
   FIXED_LABELS,
@@ -66,7 +67,7 @@ export interface GridLayout {
 export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
 
 /** Columns that start hidden (available in the column chooser). */
-export const DEFAULT_HIDDEN = new Set(["_integrity"]);
+export const DEFAULT_HIDDEN = new Set(["_integrity", "_analysis"]);
 export const isColumnHidden = (l: GridLayout, id: string): boolean =>
   l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id));
 export function withHidden(l: GridLayout, id: string, hidden: boolean): GridLayout {
@@ -96,12 +97,14 @@ export interface TrackGridProps {
   onLayoutChange: (next: GridLayout) => void;
   onColumnAction: (action: ColumnAction, tagKey: string) => void;
   onRowAction: (action: RowAction) => void;
+  /** opens the spectrogram of a track (context menu) */
+  onSpectrogram?: (trackId: number) => void;
   /** reports the ids in displayed order (sorted/filtered/grouped): bulk operations use it */
   onOrder?: (ids: number[]) => void;
 }
 
 interface ColMeta {
-  kind: "tag" | "file" | "album" | "path" | "cover" | "integrity";
+  kind: "tag" | "file" | "album" | "path" | "cover" | "integrity" | "analysis";
   tagKey?: string;
   label: string;
 }
@@ -127,7 +130,7 @@ export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
   if (mode === "all") out.push({ id: "_album" }, { id: "_path" });
   else out.push({ id: "_file" });
-  out.push({ id: "_integrity" });
+  out.push({ id: "_integrity" }, { id: "_analysis" });
   const seen = new Set<string>();
   const add = (k: string) => {
     const f = k.toUpperCase();
@@ -295,6 +298,7 @@ export function TrackGrid({
   onLayoutChange,
   onColumnAction,
   onRowAction,
+  onSpectrogram,
   onOrder,
 }: TrackGridProps) {
   const keysSig = unionKeys(tracks).join("\u0001");
@@ -312,6 +316,7 @@ export function TrackGrid({
       else if (d.id === "_file") m.set(d.id, { kind: "file", label: "File" });
       else if (d.id === "_album") m.set(d.id, { kind: "album", label: "Album" });
       else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: "Integrità" });
+      else if (d.id === "_analysis") m.set(d.id, { kind: "analysis", label: "Analisi" });
       else m.set(d.id, { kind: "path", label: "Percorso" });
     }
     return m;
@@ -337,6 +342,8 @@ export function TrackGrid({
               return t.rel_path;
             case "integrity":
               return t.integrity.status;
+            case "analysis":
+              return t.analysis.data ? `${t.analysis.data.verdict} ${String(t.analysis.data.cutoff_hz ?? 0).padStart(6, "0")}` : t.analysis.status;
             default:
               return t.pictures[0]?.hash ?? "";
           }
@@ -344,7 +351,7 @@ export function TrackGrid({
         return {
           id: d.id,
           header: meta.label,
-          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "integrity" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
+          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "integrity" || meta.kind === "analysis" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
           accessorFn: accessor,
           sortingFn: (a, b, id) => naturalCompare(String(a.getValue(id)), String(b.getValue(id))),
           sortUndefined: "last",
@@ -655,6 +662,7 @@ export function TrackGrid({
     if (meta.kind === "file") return t.filename;
     if (meta.kind === "album") return t.album_name ?? "";
     if (meta.kind === "path") return t.rel_path;
+    if (meta.kind === "analysis") return t.analysis.data ? `${t.analysis.data.title}: ${t.analysis.data.explanation}` : t.analysis.status;
     if (meta.kind === "integrity") return t.integrity.message ? `${t.integrity.status}: ${t.integrity.message}` : t.integrity.status;
     return "";
   };
@@ -1039,6 +1047,7 @@ export function TrackGrid({
                   } else if (meta.kind === "tag") content = <TagCell track={t} tagKey={meta.tagKey as string} />;
                   else if (meta.kind === "cover") content = <CoverCell track={t} mismatch={coverMismatch.has(t.album_id)} />;
                   else if (meta.kind === "integrity") content = <IntegrityCell integrity={t.integrity} />;
+                  else if (meta.kind === "analysis") content = <AnalysisCell analysis={t.analysis} />;
                   else {
                     const val = cellText(t, colId);
                     content = (
@@ -1177,6 +1186,17 @@ export function TrackGrid({
               }}
             >
               Modifica valori multipli…
+            </MenuItem>
+          )}
+          {onSpectrogram && (
+            <MenuItem
+              onClick={() => {
+                const id = ctxMenu.id;
+                setCtxMenu(null);
+                onSpectrogram(id);
+              }}
+            >
+              Spettrogramma…
             </MenuItem>
           )}
           <MenuSep />

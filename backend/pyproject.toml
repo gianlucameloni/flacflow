@@ -12,6 +12,7 @@ dependencies = [
     "pillow>=11.0",
     "pydantic-settings>=2.6",
     "python-multipart>=0.0.34",
+    "numpy>=2.0",
 ]
 
 [dependency-groups]

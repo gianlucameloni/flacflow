@@ -61,8 +61,12 @@ class Settings(BaseSettings):
     def thumbs_dir(self) -> Path:
         return self.config / "thumbs"
 
+    @property
+    def spectrograms_dir(self) -> Path:
+        return self.config / "cache" / "spectrograms"
+
     def ensure_dirs(self) -> None:
-        for p in (self.config, self.pictures_dir, self.thumbs_dir):
+        for p in (self.config, self.pictures_dir, self.thumbs_dir, self.spectrograms_dir):
             p.mkdir(parents=True, exist_ok=True)
 
 

@@ -2,6 +2,38 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useIntegrityCheck, useIntegrityState } from "../hooks/useIntegrity";
 
+/** A job progress bar with a cancel button (shared by the integrity and analysis jobs). */
+export function JobProgress({
+  label,
+  done,
+  total,
+  onCancel,
+  cancelling,
+  testId,
+}: {
+  label: string;
+  done: number;
+  total: number;
+  onCancel: () => void;
+  cancelling?: boolean;
+  testId: string;
+}) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="card flex items-center gap-3 px-3 py-2 text-sm" data-testid={testId}>
+      <span className="whitespace-nowrap">
+        {label}: {done}/{total}
+      </span>
+      <div className="h-2 w-40 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full bg-indigo-600 transition-all" style={{ width: `${pct}%` }} />
+      </div>
+      <button className="btn !px-2 !py-0.5 !text-xs" onClick={onCancel} disabled={cancelling}>
+        Annulla
+      </button>
+    </div>
+  );
+}
+
 /** Live progress of the integrity job (hidden when idle). */
 export function IntegrityProgress() {
   const st = useIntegrityState();
@@ -12,19 +44,8 @@ export function IntegrityProgress() {
   });
   const d = st.data;
   if (!d || !d.running) return null;
-  const pct = d.total ? Math.round((d.done / d.total) * 100) : 0;
   return (
-    <div className="card flex items-center gap-3 px-3 py-2 text-sm" data-testid="integrity-progress">
-      <span className="whitespace-nowrap">
-        Verifica integrità: {d.done}/{d.total}
-      </span>
-      <div className="h-2 w-40 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full bg-indigo-600 transition-all" style={{ width: `${pct}%` }} />
-      </div>
-      <button className="btn !px-2 !py-0.5 !text-xs" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-        Annulla
-      </button>
-    </div>
+    <JobProgress label="Verifica integrità" done={d.done} total={d.total} onCancel={() => cancel.mutate()} cancelling={cancel.isPending} testId="integrity-progress" />
   );
 }
 

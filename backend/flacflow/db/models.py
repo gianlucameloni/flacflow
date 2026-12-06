@@ -85,6 +85,13 @@ class Track(SQLModel, table=True):
     integrity_size: int | None = None
     integrity_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     integrity_checked_at: datetime | None = None
+    # spectral analysis cache (DESIGN 12.2): valid only for the size/mtime recorded here
+    analysis_status: str = "pending"  # pending | running | done | error
+    analysis_data: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    analysis_message: str | None = None
+    analysis_size: int | None = None
+    analysis_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
+    analysis_checked_at: datetime | None = None
 
 
 class Changeset(SQLModel, table=True):

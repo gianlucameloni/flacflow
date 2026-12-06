@@ -7,6 +7,8 @@ import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { CheckBadge } from "../components/CheckBadge";
+import { AnalysisBadge } from "../components/AnalysisBadge";
+import { AnalysisButton, AnalysisProgress } from "../components/AnalysisBar";
 import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
 import { IntegrityBadge } from "../components/IntegrityBadge";
 import { PipelineDialog } from "../components/PipelineDialog";
@@ -74,6 +76,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
       <td className="px-3 py-2">
         <div className="flex flex-wrap gap-1">
           <IntegrityBadge integrity={a.integrity} />
+          <AnalysisBadge analysis={a.analysis} />
           <CheckBadge album={a} />
           {a.modified_tracks > 0 && (
             <span className="badge !bg-indigo-100 !text-indigo-800 dark:!bg-indigo-900/40 dark:!text-indigo-300">
@@ -145,6 +148,10 @@ function AlbumList() {
           label={picked.size > 0 ? `Verifica integrità (${picked.size})` : "Verifica integrità (tutti)"}
           title="Esegue flac -t sui file sorgente (solo lettura)"
         />
+        <AnalysisButton
+          request={picked.size > 0 ? { album_ids: [...picked] } : { all: true }}
+          label={picked.size > 0 ? `Analizza (${picked.size})` : "Analizza (tutti)"}
+        />
         <button className="btn" disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
           Unisci album selezionati ({picked.size})…
         </button>
@@ -153,6 +160,7 @@ function AlbumList() {
         </button>
       </div>
       <IntegrityProgress />
+      <AnalysisProgress />
       <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-zinc-500">

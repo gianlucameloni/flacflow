@@ -23,6 +23,7 @@ class GeneralIn(BaseModel):
     disc_regex: str | None = None
     cover_names: list[str] | None = None
     processed_dir: str | None = None
+    auto_analyze: bool | None = None
 
 
 @router.get("/general")
@@ -54,6 +55,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_NAMES, new_names)
     if new_proc is not None:
         prof.set_setting(session, prof.SETTING_PROCESSED, new_proc)
+    if body.auto_analyze is not None:
+        prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     return general.view(session, settings)
 
 

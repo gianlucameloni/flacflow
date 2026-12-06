@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import type { AnalysisState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -48,6 +48,7 @@ export function useServerEvents() {
         void qc.invalidateQueries({ queryKey: ["album-tracks"] });
         void qc.invalidateQueries({ queryKey: ["all-tracks"] });
         void qc.invalidateQueries({ queryKey: ["integrity"] });
+        void qc.invalidateQueries({ queryKey: ["analysis"] });
       }, 800);
     };
     es.addEventListener("integrity.progress", (e) => {
@@ -60,6 +61,18 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["integrity"] });
+    });
+    // spectral analysis: same scheme as the integrity check
+    es.addEventListener("analysis.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Pick<AnalysisState, "running" | "done" | "total">;
+      qc.setQueryData<AnalysisState>(["analysis"], (prev) => (prev ? { ...prev, ...d } : prev));
+    });
+    es.addEventListener("analysis.changed", refreshRows);
+    es.addEventListener("analysis.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["analysis"] });
     });
     // After a reconnect we may have missed events.
     es.addEventListener("hello", () => void qc.invalidateQueries());

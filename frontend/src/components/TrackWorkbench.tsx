@@ -7,6 +7,7 @@ import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { SelectionPanel } from "./SelectionPanel";
+import { SpectrogramDialog } from "./SpectrogramDialog";
 import { toast } from "./Toast";
 import {
   EMPTY_LAYOUT,
@@ -23,7 +24,7 @@ import { UndoRedo } from "./UndoRedo";
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
-  return { _cover: "Cover", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità" }[id] ?? id;
+  return { _cover: "Cover", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità", _analysis: "Analisi" }[id] ?? id;
 }
 
 /**
@@ -57,6 +58,7 @@ export function TrackWorkbench({
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add"; anchor: Anchor } | null>(null);
   const [moveIds, setMoveIds] = useState<number[] | null>(null);
+  const [spectroId, setSpectroId] = useState<number | null>(null);
   const [mergeIds, setMergeIds] = useState<number[] | null>(null);
   const [newCol, setNewCol] = useState("");
 
@@ -148,15 +150,18 @@ export function TrackWorkbench({
             onLayoutChange={setLayout}
             onColumnAction={(action, tagKey) => openBulk({ action, tagKey })}
             onRowAction={(a) => a === "move" && setMoveIds(selectedOrdered())}
+            onSpectrogram={setSpectroId}
             onOrder={(ids) => {
               orderRef.current = ids;
             }}
           />
         </div>
         <aside className="w-80 shrink-0 xl:w-96">
-          <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} />
+          <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} />
         </aside>
       </div>
+
+      <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
 
       {menu?.kind === "tools" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label="Strumenti">

@@ -16,6 +16,7 @@ import type {
   EncoderProfileInput,
   ExportPlan,
   IntegrityState,
+  AnalysisState,
   ExportProfile,
   ExportProfileInput,
   ExportRun,
@@ -187,10 +188,10 @@ export const api = {
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
-  putExportSettings: (b: { replacements?: Record<string, string>; processed_dir?: string }) =>
+  putExportSettings: (b: { replacements?: Record<string, string>; processed_dir?: string; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
-  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; processed_dir?: string }) =>
+  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; processed_dir?: string; auto_analyze?: boolean }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
@@ -203,6 +204,11 @@ export const api = {
   integrity: () => request<IntegrityState>("api/integrity"),
   integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
     request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),
+  analysis: () => request<AnalysisState>("api/analysis"),
+  analysisRun: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[]; force?: boolean }) =>
+    request<{ queued: number; matched: number }>("api/analysis/run", { method: "POST", ...json(b) }),
+  analysisCancel: () => request<unknown>("api/analysis/cancel", { method: "POST" }),
+  spectrogramUrl: (trackId: number, w = 1000, h = 500) => `api/tracks/${trackId}/spectrogram?w=${w}&h=${h}`,
   integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),
   exportPlan: (b: {
     profile_id: number;

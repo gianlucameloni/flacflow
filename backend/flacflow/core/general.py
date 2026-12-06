@@ -74,6 +74,7 @@ def view(session: Session, settings: Settings) -> dict[str, Any]:
         "default_cover_names": list(COVER_NAMES),
         "processed_dir": prof.get_processed_dir(session),
         "default_processed_dir": prof.DEFAULT_PROCESSED_DIR,
+        "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "source_name": settings.source.name or "source",
     }
 
