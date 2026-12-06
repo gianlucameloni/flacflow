@@ -12,10 +12,10 @@ import hashlib
 import os
 import unicodedata
 from bisect import bisect_left
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sqlalchemy import Engine, case, func
@@ -227,6 +227,7 @@ def album_exports(session: Session, src_rels_by_album: dict[int, list[str]]) -> 
 
 @dataclass
 class PreviousExport:
+    base_path: str
     history_id: int
     destination: str
     kind: str  # track | cover
@@ -237,7 +238,7 @@ class PreviousExport:
     title: str
     old_path: str
     new_path: str
-    state: str  # unchanged | modified | missing | target
+    state: str  # unchanged | modified | missing | target | outside
     exported_at: str | None
     size: int
     sha256: str
@@ -246,6 +247,7 @@ class PreviousExport:
         return {
             "id": self.history_id,
             "destination": self.destination,
+            "base_path": self.base_path,
             "kind": self.kind,
             "album_id": self.album_id,
             "album_name": self.album_name,
@@ -260,16 +262,39 @@ class PreviousExport:
         }
 
 
-def old_file_state(root: Path, h: HistoryFile) -> str:
-    """unchanged (size + sha256 as recorded) / modified / missing, for a recorded file."""
+def old_location(
+    base_path: str, dest_path: str, roots: Sequence[Path] | None
+) -> tuple[Path, Path] | None:
+    """``(base, resolved file path)`` of a recorded file, or None when it is not safe to touch:
+    the base must be inside an allowed root, the file inside the base (symlinks resolved)."""
+    if not base_path or not dest_path.startswith("/"):
+        return None
     try:
-        p = resolve_inside(root, h.dest_path)
-        if not os.path.lexists(root / h.dest_path):
+        base = Path(base_path).resolve()
+        rel = PurePosixPath(dest_path).relative_to(PurePosixPath(base_path))
+        if roots is not None and not any(
+            base == r.resolve() or base.is_relative_to(r.resolve()) for r in roots
+        ):
+            return None
+        return base, resolve_inside(base, rel.as_posix())
+    except (OSError, UnsafePathError, ValueError):
+        return None
+
+
+def old_file_state(h: HistoryFile, roots: Sequence[Path] | None = None) -> str:
+    """unchanged (size + sha256 as recorded) / modified / missing / outside (not under an allowed
+    root: never touched), for a recorded file."""
+    loc = old_location(h.base_path, h.dest_path, roots)
+    if loc is None:
+        return "outside"
+    p = loc[1]
+    try:
+        if not os.path.lexists(h.dest_path):
             return "missing"
-        if (root / h.dest_path).is_symlink() or not p.is_file():
+        if Path(h.dest_path).is_symlink() or not p.is_file():
             return "modified"
         st = p.stat()
-    except (OSError, UnsafePathError):
+    except OSError:
         return "modified"
     if st.st_size != h.size:
         return "modified"
@@ -292,7 +317,8 @@ def _latest_per_path(rows: Iterable[tuple[HistoryFile, datetime | None]]) -> dic
 
 def find_previous(
     session: Session,
-    roots: dict[str, Path],
+    destinations: Sequence[str],
+    roots: Sequence[Path] | None,
     tracks: list[dict[str, Any]],
     covers: list[dict[str, Any]],
 ) -> list[PreviousExport]:
@@ -300,11 +326,12 @@ def find_previous(
     planned one.
 
     ``tracks``: dicts ``{track_id, album_id, album_name, src_rel, src_path, title, planned:
-    {dest: path}}``; ``covers``: ``{album_id, album_name, folder_rel, planned: {dest: path}}``.
+    {dest: absolute path}}``; ``covers``: ``{album_id, album_name, folder_rel, planned: {dest:
+    absolute path}}``; ``roots``: the allowed export roots.
     The match is by source path first, then by the audio MD5 when it identifies the track
     unambiguously (folder moved or renamed).
     """
-    dests = sorted(roots)
+    dests = sorted(destinations)
     targets: set[tuple[str, str]] = set()
     for t in tracks:
         targets.update((d, norm_key(p)) for d, p in t["planned"].items() if p)
@@ -366,7 +393,7 @@ def find_previous(
         if k in targets:
             return "target"
         if k not in state_cache:
-            state_cache[k] = old_file_state(roots[h.destination], h)
+            state_cache[k] = old_file_state(h, roots)
         return state_cache[k]
 
     for t in tracks:
@@ -382,7 +409,7 @@ def find_previous(
                 if key == new_key:
                     continue
                 out.append(PreviousExport(
-                    h.id, d, "track", t["album_id"], t["album_name"],  # type: ignore[arg-type]
+                    h.base_path, h.id, d, "track", t["album_id"], t["album_name"],  # type: ignore[arg-type]
                     t["track_id"], t["src_rel"], t["title"], h.dest_path, new,
                     state_of(h, new_key), iso(w), h.size, h.sha256,
                 ))
@@ -404,7 +431,7 @@ def find_previous(
                 if key == new_key:
                     continue
                 out.append(PreviousExport(
-                    h.id, d, "cover", c["album_id"], c["album_name"],  # type: ignore[arg-type]
+                    h.base_path, h.id, d, "cover", c["album_id"], c["album_name"],  # type: ignore[arg-type]
                     None, "", "cover.jpg", h.dest_path, new, state_of(h, new_key), iso(w),
                     h.size, h.sha256,
                 ))
@@ -426,24 +453,31 @@ def prune_empty_dirs(start: Path, root: Path) -> list[str]:
     return removed
 
 
-def delete_previous_file(root: Path, h: PreviousExport) -> tuple[str, str | None]:
+def delete_previous_file(
+    h: PreviousExport,
+    roots: Sequence[Path] | None = None,
+    forbid: Callable[[Path], str | None] | None = None,
+) -> tuple[str, str | None]:
     """``(outcome, reason)``; outcome is deleted / gone / kept / failed. The sha256 is checked
-    again right before the unlink."""
+    again right before the unlink; empty folders are pruned up to (never including) the base path
+    the file was written under."""
+    loc = old_location(h.base_path, h.old_path, roots)
+    if loc is None:
+        return "kept", "Fuori dalle radici di export consentite"
+    base, p = loc
+    if forbid is not None and (why := forbid(p.parent)) is not None:
+        return "kept", why
     try:
-        p = resolve_inside(root, h.old_path)
-    except UnsafePathError as exc:
-        return "failed", f"Percorso non sicuro: {exc}"
-    try:
-        if not os.path.lexists(root / h.old_path):
+        if not os.path.lexists(h.old_path):
             return "gone", "Già rimosso"
-        if (root / h.old_path).is_symlink() or not p.is_file():
+        if Path(h.old_path).is_symlink() or not p.is_file():
             return "kept", "Non è un file regolare"
         if p.stat().st_size != h.size or file_sha256(p) != h.sha256:
             return "kept", "Modificato dopo l'export"
         p.unlink()
     except OSError as exc:
         return "failed", f"{type(exc).__name__}: {exc}"
-    prune_empty_dirs(p.parent, root)
+    prune_empty_dirs(p.parent, base)
     return "deleted", None
 
 
@@ -486,6 +520,7 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
         "kind": h.kind,
         "destination": h.destination,
         "dest_path": h.dest_path,
+        "base_path": h.base_path,
         "size": h.size,
         "sha256": h.sha256,
         "src_rel": h.src_rel,

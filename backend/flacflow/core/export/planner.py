@@ -24,6 +24,7 @@ from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
 from ..summary import album_summary
+from . import destinations as dst
 from .profiles import DestinationConfig, Mp3Config, sanitize_config
 
 DESTINATIONS = ("flac", "mp3")
@@ -41,7 +42,7 @@ class PlanItem:
     album_id: int
     destination: str
     src_rel: str
-    path: str  # relative to the destination root ("" when it cannot be computed)
+    path: str  # relative to the destination base path ("" when it cannot be computed)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     exists: bool = False
@@ -70,6 +71,8 @@ class CoverItem:
     path: str
     errors: list[str] = field(default_factory=list)
     exists: bool = False
+    # another destination writes this very cover.jpg (same folder): written once, by that one
+    shared: bool = False
 
     def view(self) -> dict[str, Any]:
         return {
@@ -78,6 +81,7 @@ class CoverItem:
             "path": self.path,
             "errors": self.errors,
             "exists": self.exists,
+            "shared": self.shared,
         }
 
 
@@ -118,6 +122,7 @@ class ExportPlan:
     albums: dict[int, str] = field(default_factory=dict)
     splits: list[AlbumSplit] = field(default_factory=list)
     previous: list[hist.PreviousExport] = field(default_factory=list)
+    bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
 
     @property
     def error_count(self) -> int:
@@ -129,7 +134,7 @@ class ExportPlan:
 
     @property
     def existing_count(self) -> int:
-        return sum(1 for i in self.items if i.exists) + sum(1 for c in self.covers if c.exists)
+        return sum(1 for i in self.items if i.exists) + sum(1 for c in self.covers if c.exists and not c.shared)
 
     def view(self) -> dict[str, Any]:
         return {
@@ -137,6 +142,7 @@ class ExportPlan:
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
             "destinations": self.destinations,
+            "bases": {d: str(p) for d, p in self.bases.items()},
             "album_ids": self.album_ids,
             "albums": {str(k): v for k, v in self.albums.items()},
             "errors": self.errors,
@@ -154,16 +160,12 @@ class ExportPlan:
         }
 
 
-def dest_root(settings: Settings, destination: str) -> Path:
-    return settings.export_flac if destination == "flac" else settings.export_mp3
-
-
 def _norm_key(path: str) -> str:
     """Collision key: SMB is case-insensitive (and macOS normalizes unicode)."""
     return unicodedata.normalize("NFC", path).casefold()
 
 
-def _root_problem(root: Path) -> str | None:
+def base_problem(root: Path) -> str | None:
     """Why files cannot be written under ``root`` (None if they can).
 
     A missing root is fine when its nearest existing ancestor is writable (it gets created).
@@ -180,37 +182,23 @@ def _root_problem(root: Path) -> str | None:
     return None
 
 
-def check_roots(settings: Settings, destinations: list[str]) -> list[str]:
-    """Export roots must be separate from the source tree (and each other)."""
-    errors: list[str] = []
-    src = settings.source.resolve()
-    roots = {d: dest_root(settings, d).resolve() for d in destinations}
-    for d, r in roots.items():
-        if r == src or r.is_relative_to(src) or src.is_relative_to(r):
-            errors.append(f"La radice di export {d.upper()} si sovrappone alla cartella sorgente.")
-    for d, r in roots.items():
-        problem = _root_problem(r)
-        if problem:
-            errors.append(f"La radice di export {d.upper()} ({r}) {problem}.")
-    if len(roots) == 2:
-        a, b = roots["flac"], roots["mp3"]
-        if a == b or a.is_relative_to(b) or b.is_relative_to(a):
-            errors.append("Le radici di export FLAC e MP3 si sovrappongono.")
-    return errors
-
-
 class _DirCache:
-    """Case-insensitive existence checks on the destination, one listdir per directory."""
+    """Case-insensitive existence checks on a base path, one listdir per directory.
+
+    The destinations may share a base path, so one cache serves both: every planned path is
+    *reserved* (as a virtual entry) and later plans adopt its spelling instead of creating a
+    case-variant twin on a case-sensitive filesystem. Virtual entries never count as existing.
+    """
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self._dirs: dict[str, dict[str, str]] = {}
+        self._dirs: dict[str, dict[str, tuple[str, bool]]] = {}  # norm -> (name, virtual)
 
-    def _listing(self, rel_dir: str) -> dict[str, str]:
+    def _listing(self, rel_dir: str) -> dict[str, tuple[str, bool]]:
         if rel_dir not in self._dirs:
             p = self.root / rel_dir if rel_dir else self.root
             try:
-                self._dirs[rel_dir] = {_norm_key(n): n for n in os.listdir(p)}
+                self._dirs[rel_dir] = {_norm_key(n): (n, False) for n in os.listdir(p)}
             except OSError:
                 self._dirs[rel_dir] = {}
         return self._dirs[rel_dir]
@@ -222,20 +210,35 @@ class _DirCache:
         their actual spelling - so files are written into the existing directories instead of
         creating case-variant twins on a case-sensitive filesystem - and the remaining,
         not-yet-existing tail keeps the planned spelling. ``exists`` is True when the whole path
-        exists (as an entry of any kind).
+        exists on disk (as an entry of any kind).
         """
         parts = rel.split("/")
         cur = ""
+        virt = False
         for i, part in enumerate(parts):
-            actual = self._listing(cur).get(_norm_key(part))
-            if actual is None:
+            hit = self._listing(cur).get(_norm_key(part))
+            if hit is None:
                 tail = "/".join(parts[i:])
                 return (posixpath.join(cur, tail) if cur else tail), False
+            actual, virtual = hit
             cur = posixpath.join(cur, actual) if cur else actual
-            if i < len(parts) - 1 and not (self.root / cur).is_dir():
+            virt = virt or virtual
+            if i < len(parts) - 1 and not virt and not (self.root / cur).is_dir():
                 tail = "/".join(parts[i + 1 :])
                 return posixpath.join(cur, tail), False
-        return cur, True
+        return cur, not virt
+
+    def reserve(self, rel: str) -> None:
+        """Remember a planned path so that the next plan with the same name (any case) reuses it."""
+        cur = ""
+        for part in rel.split("/"):
+            listing = self._listing(cur)
+            key = _norm_key(part)
+            if key not in listing:
+                listing[key] = (part, True)
+            cur = posixpath.join(cur, listing[key][0]) if cur else listing[key][0]
+            if listing[key][1] and cur not in self._dirs:
+                self._dirs[cur] = {}
 
     def lookup(self, rel: str) -> str | None:
         """Actual path of an existing entry matching ``rel`` (case-insensitively) or None."""
@@ -323,6 +326,29 @@ def first_segment_vars(template: str) -> set[str] | None:
     return None  # no "/" at all: a single segment, nothing to split
 
 
+def _split_cover_folders(folders: list[str]) -> list[str]:
+    """cover.jpg targets for an album whose tracks have no common folder.
+
+    Folders are grouped by their first segment (where a split usually starts, e.g. a differing
+    artist folder); each group gets its common folder, unless that would climb more than one
+    level above its shallowest folder (e.g. up to the artist folder), in which case every folder
+    of the group gets its own cover.jpg.
+    """
+    groups: dict[str, list[str]] = {}
+    for f in sorted(set(folders)):
+        if f:
+            groups.setdefault(f.split("/", 1)[0], []).append(f)
+    out: list[str] = []
+    for fs in groups.values():
+        common = posixpath.commonpath(fs)
+        min_depth = min(f.count("/") for f in fs)
+        if common and common.count("/") >= min_depth - 1:
+            out.append(common)
+        else:
+            out.extend(fs)
+    return out
+
+
 def detect_split(
     album: Album,
     name: str,
@@ -406,8 +432,21 @@ def make_plan(
         "mp3": Mp3Config(**profile.mp3),
     }
     cfg = sanitize_config(session)
-    plan_errors = check_roots(settings, destinations)
+    plan_errors: list[str] = []
     plan_warnings: list[str] = []
+    ws_dir = settings.source / ws.root_rel if ws.root_rel else settings.source
+    guard = dst.Guard(settings, ws_dir)
+    bases: dict[str, Path] = {}
+    for d in destinations:
+        base, err = dst.validate_base(settings, guard, cfgs[d].base_path, d)
+        if base is None:
+            plan_errors.append(f"{err}.")
+            continue
+        problem = base_problem(base)
+        if problem:
+            plan_errors.append(f"La cartella base {d.upper()} ({base}) {problem}.")
+            continue
+        bases[d] = base
 
     enc: EncoderProfile | None = None
     if "mp3" in destinations:
@@ -447,8 +486,19 @@ def make_plan(
     album_names: dict[int, str] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
-    caches = {d: _DirCache(dest_root(settings, d)) for d in destinations}
-    seen: dict[tuple[str, str], list[PlanItem]] = {}
+    by_base: dict[Path, _DirCache] = {}
+    caches = {d: by_base.setdefault(b, _DirCache(b)) for d, b in bases.items()}
+    seen: dict[str, list[PlanItem]] = {}  # full output path (case-insensitive) -> items
+    dir_checked: dict[str, str | None] = {}
+
+    def full_key(d: str, rel: str) -> str:
+        return _norm_key(posixpath.join(str(bases[d]), rel))
+
+    def dir_problem(d: str, rel: str) -> str | None:
+        folder = posixpath.join(str(bases[d]), posixpath.dirname(rel))
+        if folder not in dir_checked:
+            dir_checked[folder] = guard.dir_problem(Path(folder))
+        return dir_checked[folder]
 
     for album in albums:
         tracks = by_album[album.id]  # type: ignore[index]
@@ -495,17 +545,21 @@ def make_plan(
                     t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
                     integrity=integ, forced=is_forced,
                 )
-                if path and not errors:
-                    try:
-                        resolve_inside(dest_root(settings, d), path)
-                    except UnsafePathError as exc:
-                        item.errors.append(f"Percorso di destinazione non sicuro: {exc}")
-                if path:
-                    seen.setdefault((d, _norm_key(path)), []).append(item)
-                    # the item carries the path as it really is on disk (existing casing)
+                if path and d in bases:
+                    if not errors:
+                        try:
+                            resolve_inside(bases[d], path)
+                        except UnsafePathError as exc:
+                            item.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                    # the item carries the path as it really is on disk (existing casing, or the
+                    # spelling another destination sharing this base path already planned)
                     real, there = caches[d].canonical(path)
+                    caches[d].reserve(real)
                     item.path = real
-                    if there:
+                    seen.setdefault(full_key(d, real), []).append(item)
+                    if (why := dir_problem(d, real)) is not None:
+                        item.errors.append(why)
+                    elif there:
                         if caches[d].is_dir(real):
                             item.errors.append("A destinazione esiste una cartella con questo nome")
                         else:
@@ -525,35 +579,48 @@ def make_plan(
             paths = [i.path for i in items[first_item:] if i.destination == d and i.path]
             folders = [posixpath.dirname(p) for p in paths]
             common = posixpath.commonpath(folders) if folders else ""
-            ci = CoverItem(album.id, d, posixpath.join(common, "cover.jpg") if common else "")  # type: ignore[arg-type]
-            if not common:
-                ci.errors.append("Impossibile determinare la cartella dell'album per cover.jpg")
-            else:
-                ci.path, there = caches[d].canonical(ci.path)
-                if there:
-                    ci.exists = not caches[d].is_dir(ci.path)
-                    if not ci.exists:
-                        ci.errors.append("A destinazione esiste una cartella chiamata cover.jpg")
-            covers.append(ci)
+            # An album split across folders (e.g. differing artist folders, already reported as a
+            # split warning) has no common folder: write one cover.jpg in each of its folders.
+            targets = [common] if common else _split_cover_folders(folders)
+            for folder in targets or [""]:
+                ci = CoverItem(album.id, d, posixpath.join(folder, "cover.jpg") if folder else "")  # type: ignore[arg-type]
+                if not folder:
+                    ci.errors.append("Impossibile determinare la cartella dell'album per cover.jpg")
+                elif d in caches:
+                    ci.path, there = caches[d].canonical(ci.path)
+                    caches[d].reserve(ci.path)
+                    if (why := dir_problem(d, ci.path)) is not None:
+                        ci.errors.append(why)
+                    elif there:
+                        ci.exists = not caches[d].is_dir(ci.path)
+                        if not ci.exists:
+                            ci.errors.append("A destinazione esiste una cartella chiamata cover.jpg")
+                covers.append(ci)
 
-    # collisions (case-insensitive)
+    # collisions (case-insensitive, across destinations: they may share a base path)
     for group in seen.values():
         if len(group) > 1:
             for it in group:
-                others = [o.src_rel for o in group if o is not it]
-                it.errors.append(
-                    f"Stesso file di destinazione di {others[0]}" + (f" (+{len(others)-1})" if len(others) > 1 else "")
+                others = [o for o in group if o is not it]
+                first = others[0].src_rel + (
+                    f" ({others[0].destination.upper()})" if others[0].destination != it.destination else ""
                 )
-    cover_seen: dict[tuple[str, str], list[CoverItem]] = {}
+                it.errors.append(
+                    f"Stesso file di destinazione di {first}" + (f" (+{len(others)-1})" if len(others) > 1 else "")
+                )
+    cover_seen: dict[str, list[CoverItem]] = {}
     for c in covers:
-        if c.path:
-            cover_seen.setdefault((c.destination, _norm_key(c.path)), []).append(c)
-    track_keys = {(d, k) for (d, k) in seen}
-    for (d, k), group in cover_seen.items():
-        if len(group) > 1:
+        if c.path and c.destination in bases:
+            cover_seen.setdefault(full_key(c.destination, c.path), []).append(c)
+    for k, group in cover_seen.items():
+        if len({c.album_id for c in group}) > 1:
             for c in group:
                 c.errors.append("cover.jpg: più album nella stessa cartella di destinazione")
-        if (d, k) in track_keys:
+        else:  # the same album asked by both destinations: written once, by the first
+            for c in group[1:]:
+                c.shared = True
+                c.exists = False
+        if k in seen:
             for c in group:
                 c.errors.append("cover.jpg coincide con il file di una traccia")
 
@@ -562,8 +629,8 @@ def make_plan(
     albums_by_id = {a.id: a for a in albums}
     planned_by_track: dict[int, dict[str, str]] = {}
     for i in items:
-        if i.path:
-            planned_by_track.setdefault(i.track_id, {})[i.destination] = i.path
+        if i.path and i.destination in bases:
+            planned_by_track.setdefault(i.track_id, {})[i.destination] = str(bases[i.destination] / i.path)
     prev_tracks = []
     for tid, planned in planned_by_track.items():
         t = tracks_by_id[tid]
@@ -578,13 +645,14 @@ def make_plan(
         })
     prev_covers = []
     for c in covers:
-        if c.path:
+        if c.path and not c.shared and c.destination in bases:
             prev_covers.append({
                 "album_id": c.album_id, "album_name": album_names[c.album_id],
-                "folder_rel": albums_by_id[c.album_id].folder_rel, "planned": {c.destination: c.path},
+                "folder_rel": albums_by_id[c.album_id].folder_rel,
+                "planned": {c.destination: str(bases[c.destination] / c.path)},
             })
     previous = hist.find_previous(
-        session, {d: dest_root(settings, d) for d in destinations}, prev_tracks, prev_covers
+        session, destinations, settings.allowed_roots, prev_tracks, prev_covers
     )
     if n := sum(1 for p in previous if p.state in ("unchanged", "modified")):
         plan_warnings.append(
@@ -621,10 +689,11 @@ def make_plan(
                   enc.bitrate, enc.crc, enc.id3_version, enc.id3v1],
             "repl": cfg.replacements,
             "dest": destinations,
+            "bases": {d: str(b) for d, b in bases.items()},
             "albums": [a.id for a in albums],
             "tracks": state,
             "items": [[i.track_id, i.destination, i.path, i.exists, i.errors] for i in items],
-            "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors] for c in covers],
+            "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors, c.shared] for c in covers],
             "errors": plan_errors,
             "previous": [[p.history_id, p.new_path, p.state] for p in previous],
         }
@@ -642,4 +711,5 @@ def make_plan(
         album_names,
         splits,
         previous,
+        bases,
     )

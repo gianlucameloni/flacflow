@@ -25,10 +25,19 @@ services:
       # FLACFLOW_ALLOWED_HOSTS: "flacflow.home.lan,192.168.1.10"
       # ROOT_PATH: ""              # only if served under a sub-path by the proxy
       # FLACFLOW_DISC_REGEX: ""    # initial default only; edit it in Impostazioni -> Generali
+      # Allowed export roots (comma-separated container paths). Default: /export/flac,/export/mp3
+      # (the two volumes below). With the single-volume alternative below set it to "/export".
+      # Each export profile then picks its own "Cartella base" inside a root.
+      # FLACFLOW_EXPORT_ROOTS: "/export"
     volumes:
       - /mnt/user/Music/Acquisti:/source          # purchased albums (written only by "Pulisci workspace")
-      - /mnt/user/Music/FLAC:/export/flac         # FLAC destination
-      - /mnt/user/Music/MP3:/export/mp3           # MP3 destination
+      - /mnt/user/Music/FLAC:/export/flac         # FLAC destination (default base path)
+      - /mnt/user/Music/MP3:/export/mp3           # MP3 destination (default base path)
+      # Single-volume alternative: replace the two lines above with ONE mount and set
+      # FLACFLOW_EXPORT_ROOTS="/export" (then choose the base paths in the profiles, e.g. /export/Musica
+      # for both FLAC and MP3). Do NOT mount a folder that contains /source (or /config) as an export
+      # root: FlacFlow refuses base paths that overlap them, also when the same disk is mounted twice.
+      # - /mnt/user/Music/Esportati:/export
       - /mnt/user/appdata/flacflow:/config        # SQLite db, pictures, thumbnails
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]

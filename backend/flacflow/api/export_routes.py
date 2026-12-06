@@ -11,6 +11,7 @@ from sqlmodel import Session, col, func, select
 
 from ..core import cleanup as cleanup_mod
 from ..core.events import EventBus
+from ..core.export import destinations as dst
 from ..core.export import planner
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
@@ -111,51 +112,71 @@ def delete_encoder_profile(profile_id: int, session: Session = Depends(get_sessi
 # ------------------------------------------------------------------ export profiles
 
 
-def _apply_profile(p: ExportProfile, body: prof.ExportProfileIn, session: Session) -> None:
+def _apply_profile(
+    p: ExportProfile, body: prof.ExportProfileIn, session: Session, settings: Settings
+) -> None:
     enc_id = body.mp3.encoder_profile_id
     if enc_id is not None and session.get(EncoderProfile, enc_id) is None:
         raise HTTPException(400, "Profilo encoder inesistente")
+    guard = dst.Guard(settings)
+    cfgs = {"flac": body.flac.model_dump(), "mp3": body.mp3.model_dump()}
+    for d, cfg in cfgs.items():
+        base, err = dst.validate_base(settings, guard, cfg["base_path"], d)
+        if base is None:
+            raise HTTPException(400, err)
+        cfg["base_path"] = str(base)
     p.name = body.name
-    p.flac = body.flac.model_dump()
-    p.mp3 = body.mp3.model_dump()
+    p.flac = cfgs["flac"]
+    p.mp3 = cfgs["mp3"]
 
 
 @router.get("/export-profiles")
-def list_export_profiles(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+def list_export_profiles(
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)
+) -> list[dict[str, Any]]:
     return [
-        prof.export_profile_view(p)
+        prof.export_profile_view(p, settings)
         for p in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).all()
     ]
 
 
 @router.post("/export-profiles", status_code=201)
 def create_export_profile(
-    body: prof.ExportProfileIn, session: Session = Depends(get_session)
+    body: prof.ExportProfileIn,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     p = ExportProfile()
-    _apply_profile(p, body, session)
+    _apply_profile(p, body, session, settings)
     session.add(p)
     _commit_unique(session, body.name)
     session.refresh(p)
-    return prof.export_profile_view(p)
+    return prof.export_profile_view(p, settings)
 
 
 @router.put("/export-profiles/{profile_id}")
 def update_export_profile(
-    profile_id: int, body: prof.ExportProfileIn, session: Session = Depends(get_session)
+    profile_id: int,
+    body: prof.ExportProfileIn,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     p = session.get(ExportProfile, profile_id)
     if p is None:
         raise HTTPException(404, "Profilo di export non trovato")
-    _apply_profile(p, body, session)
+    _apply_profile(p, body, session, settings)
     session.add(p)
     _commit_unique(session, body.name)
     session.refresh(p)
-    return prof.export_profile_view(p)
+    return prof.export_profile_view(p, settings)
 
 
 @router.post("/export-profiles/{profile_id}/duplicate", status_code=201)
-def duplicate_export_profile(profile_id: int, session: Session = Depends(get_session)) -> dict[str, Any]:
+def duplicate_export_profile(
+    profile_id: int,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
     p = session.get(ExportProfile, profile_id)
     if p is None:
         raise HTTPException(404, "Profilo di export non trovato")
@@ -167,7 +188,7 @@ def duplicate_export_profile(profile_id: int, session: Session = Depends(get_ses
     session.add(q)
     session.commit()
     session.refresh(q)
-    return prof.export_profile_view(q)
+    return prof.export_profile_view(q, settings)
 
 
 @router.delete("/export-profiles/{profile_id}", status_code=204)
@@ -193,7 +214,8 @@ def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
         "replacements": prof.get_replacements(session),
         "default_replacements": DEFAULT_REPLACEMENTS,
         "source_name": settings.source.name or "source",
-        "roots": {"flac": str(settings.export_flac), "mp3": str(settings.export_mp3)},
+        "roots": [r.view() for r in dst.check_roots(settings)],
+        "default_bases": {d: str(settings.default_base(d)) for d in ("flac", "mp3")},
         "cover_presets": list(prof.COVER_PRESETS),
         "lame_bitrates": list(prof.LAME_BITRATES),
     }
@@ -219,6 +241,66 @@ def put_export_settings(
             raise HTTPException(400, str(exc)) from exc
         prof.set_setting(session, prof.SETTING_REPLACEMENTS, table)
     return _settings_view(session, settings)
+
+
+# ------------------------------------------------------------------ export folders
+
+
+@router.get("/export/folders")
+def export_folders(
+    path: str = Query("", description="absolute container path inside an export root; empty = roots"),
+    settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Subfolders of a root / base path, for the folder picker (never outside the roots)."""
+    guard = _guard(settings, session, manager)
+    try:
+        return dst.list_subfolders(settings, guard, path)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Cartella non trovata") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class CreateFolder(BaseModel):
+    parent: str
+    name: str = Field(min_length=1, max_length=255)
+
+
+@router.post("/export/folders", status_code=201)
+def create_export_folder(
+    body: CreateFolder,
+    settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Create one folder inside an allowed root (never over the source / config folders)."""
+    name = body.name.strip()
+    if not name or name in (".", "..") or any(c in name for c in '/\\\x00'):
+        raise HTTPException(400, "Nome cartella non valido")
+    guard = _guard(settings, session, manager)
+    parent, err = dst.validate_base(settings, guard, body.parent, "flac")
+    if parent is None:
+        raise HTTPException(400, (err or "").replace("cartella base FLAC", "cartella"))
+    if not parent.is_dir():
+        raise HTTPException(404, "Cartella non trovata")
+    target = parent / name
+    if (why := guard.dir_problem(target)) is not None:
+        raise HTTPException(400, why)
+    try:
+        target.mkdir(exist_ok=False)
+    except FileExistsError as exc:
+        raise HTTPException(409, "Esiste già una cartella con questo nome") from exc
+    except OSError as exc:
+        raise HTTPException(400, f"Impossibile creare la cartella: {exc.strerror or exc}") from exc
+    return {"path": str(target), "name": name}
+
+
+def _guard(settings: Settings, session: Session, manager: WorkspaceManager) -> dst.Guard:
+    ws = manager.current(session)
+    ws_dir = settings.source / ws.root_rel if ws is not None and ws.root_rel else None
+    return dst.Guard(settings, ws_dir)
 
 
 # ------------------------------------------------------------------ plan / runs

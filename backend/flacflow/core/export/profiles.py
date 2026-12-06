@@ -9,6 +9,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from ...db.models import AppSetting, EncoderProfile, ExportProfile
+from ...settings import Settings
 from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
 
 COVER_PRESETS = (500, 600, 800, 1000, 1200, 1400, 1600, 3000)
@@ -57,6 +58,8 @@ class EncoderProfileIn(BaseModel):
 
 class DestinationConfig(BaseModel):
     enabled: bool = True
+    # absolute container path inside an allowed export root (DESIGN 12.6); "" = the default
+    base_path: str = ""
     template: str = DEFAULT_TEMPLATE
     cover_mode: Literal["source", "max"] = "source"
     cover_max_px: int = 1000
@@ -64,6 +67,14 @@ class DestinationConfig(BaseModel):
     cover_jpg: bool = False
     replaygain: Literal["off", "track", "album"] = "off"  # DESIGN 12.3 ("album" = track + album)
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
+
+    @field_validator("base_path")
+    @classmethod
+    def _base(cls, v: str) -> str:
+        v = v.strip()
+        if "\x00" in v:
+            raise ValueError("cartella base non valida")
+        return v if v in ("", "/") else v.rstrip("/")
 
     @field_validator("template")
     @classmethod
@@ -119,14 +130,13 @@ def encoder_view(p: EncoderProfile) -> dict[str, Any]:
     }
 
 
-def export_profile_view(p: ExportProfile) -> dict[str, Any]:
-    return {
-        "id": p.id,
-        "name": p.name,
-        "position": p.position,
-        "flac": DestinationConfig(**p.flac).model_dump(),
-        "mp3": Mp3Config(**p.mp3).model_dump(),
-    }
+def export_profile_view(p: ExportProfile, settings: Settings | None = None) -> dict[str, Any]:
+    flac = DestinationConfig(**p.flac).model_dump()
+    mp3 = Mp3Config(**p.mp3).model_dump()
+    if settings is not None:  # an empty base path means the destination default
+        flac["base_path"] = flac["base_path"] or str(settings.default_base("flac"))
+        mp3["base_path"] = mp3["base_path"] or str(settings.default_base("mp3"))
+    return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3}
 
 
 def lame_args(p: EncoderProfile | EncoderProfileIn) -> list[str]:
@@ -145,7 +155,7 @@ def lame_args(p: EncoderProfile | EncoderProfileIn) -> list[str]:
 # ------------------------------------------------------------------ seed
 
 
-def seed_export(engine: Engine) -> None:
+def seed_export(engine: Engine, settings: Settings | None = None) -> None:
     with Session(engine) as s:
         if s.exec(select(EncoderProfile)).first() is None:
             s.add(EncoderProfile(name="V0 (default)", mode="vbr", vbr_quality=0,
@@ -159,13 +169,28 @@ def seed_export(engine: Engine) -> None:
             s.add(
                 ExportProfile(
                     name="Standard",
-                    flac=DestinationConfig(cover_mode="source").model_dump(),
+                    flac=DestinationConfig(
+                        cover_mode="source", base_path=str(settings.default_base("flac")) if settings else ""
+                    ).model_dump(),
                     mp3=Mp3Config(
                         cover_mode="source",
+                        base_path=str(settings.default_base("mp3")) if settings else "",
                         encoder_profile_id=default_enc.id if default_enc else None,
                     ).model_dump(),
                 )
             )
+            s.commit()
+        if settings is not None:  # profiles written before base paths existed (or without one)
+            for row in s.exec(select(ExportProfile)).all():
+                changed = False
+                for d in ("flac", "mp3"):
+                    cfg = dict(getattr(row, d))
+                    if not cfg.get("base_path"):
+                        cfg["base_path"] = str(settings.default_base(d))
+                        setattr(row, d, cfg)
+                        changed = True
+                if changed:
+                    s.add(row)
             s.commit()
 
 

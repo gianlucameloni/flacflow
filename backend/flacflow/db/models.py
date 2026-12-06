@@ -202,7 +202,8 @@ class ExportItem(SQLModel, table=True):
     kind: str = "track"  # track | cover
     destination: str  # flac | mp3
     src_rel: str = ""
-    path: str = ""  # relative to the destination root
+    path: str = ""  # relative to the destination base path
+    base_path: str = ""  # absolute destination base path used by the run ("" = legacy root)
     # pending | running | written | verified | verify_failed | skipped | error | cancelled
     status: str = "pending"
     message: str | None = None
@@ -239,7 +240,8 @@ class HistoryFile(SQLModel, table=True):
     run_id: int = Field(foreign_key="historyrun.id", index=True)
     kind: str = "track"  # track | cover
     destination: str  # flac | mp3
-    dest_path: str  # relative to the destination root
+    dest_path: str  # absolute container path of the file (DESIGN 12.6)
+    base_path: str = ""  # absolute base path it was written under: deletion/pruning never go above
     size: int = 0
     mtime_ns: int = Field(default=0, sa_type=BigInteger)
     sha256: str = ""

@@ -110,10 +110,9 @@ def _skipped_verified(settings: Settings, item: ExportItem, track: Track | None)
     """A skipped item counts as exported only if the existing FLAC destination has the same audio."""
     if item.destination != "flac" or track is None:
         return False  # MP3 (re-encoded) files cannot be verified
-    from .export.planner import dest_root
-
     try:
-        dest = resolve_inside(dest_root(settings, "flac"), item.path)
+        base = Path(item.base_path) if item.base_path else settings.default_base("flac")
+        dest = resolve_inside(base, item.path)
         src = resolve_inside(settings.source, track.rel_path)
         if not dest.is_file() or not src.is_file():
             return False

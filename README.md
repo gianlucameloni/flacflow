@@ -114,8 +114,8 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 
 ### Profili di export e profili encoder
 
-- **Profilo di export**: per ciascuna destinazione (FLAC, MP3) salva se è attiva di default, il
-  template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
+- **Profilo di export**: per ciascuna destinazione (FLAC, MP3) salva se è attiva di default, la
+  **cartella base** (vedi *Radici e cartelle base di export*), il template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
   nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default);
   per l'MP3 anche il profilo encoder. Predefinito: «Standard»
   (FLAC e MP3 con copertina originale).
@@ -244,6 +244,49 @@ Opzione per destinazione nel profilo di export (*Impostazioni → Export*): **Di
   occupa gli stessi slot di `MAX_ENCODERS` degli encoder e si annulla con *Annulla*.
 - **Report**: per album, guadagno minimo e massimo delle tracce, guadagno e picco d'album, avvisi.
 
+### Radici e cartelle base di export
+
+- **Radici consentite** (`FLACFLOW_EXPORT_ROOTS`, percorsi del container separati da virgola): le
+  uniche cartelle in cui FlacFlow può scrivere. Se la variabile non c'è valgono le due variabili
+  storiche `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` (default `/export/flac`, `/export/mp3`).
+  Le radici vengono create (se mancano) e controllate all'avvio; l'elenco con eventuali problemi è
+  in `/api/config` e in Impostazioni → Export.
+- **Cartella base** di ogni destinazione nel profilo di export: un percorso assoluto del container,
+  dentro una radice (percorsi risolti, symlink compresi). Si sceglie con *Sfoglia…* (browser limitato
+  alle radici, con «Nuova cartella»); l'anteprima del template mostra il percorso completo. La
+  cartella viene creata all'export se manca. I profili esistenti ricevono come base le radici
+  storiche (FLAC → `/export/flac`, MP3 → `/export/mp3`).
+- **Controllo di sovrapposizione**: una cartella base (e ogni radice, all'avvio) non può essere
+  uguale a, dentro a, né contenere sorgente (`/source`), configurazione (`/config`) o cartella del
+  workspace. Il confronto usa i percorsi normalizzati **e** l'identità sul disco (dispositivo +
+  inode, risalendo le cartelle): intercetta lo stesso disco montato due volte con nomi diversi
+  (`/mnt/user/Music` su `/export` e `/mnt/user/Music/Acquisti` su `/source`). Per ogni cartella in
+  cui sta per scrivere, l'anteprima ricontrolla tutte le cartelle antenate. Limite: se la sorgente è
+  montata *sotto* la cartella base a più di due livelli e nessun percorso di output la attraversa,
+  non è rilevabile; in ogni caso FlacFlow non scrive mai dentro la sorgente.
+- **Destinazioni condivise**: FLAC e MP3 possono avere la stessa cartella base (o cartelle annidate);
+  i template restano separati. Lo stesso percorso completo per le due destinazioni è un errore
+  bloccante (in pratica non succede, le estensioni differiscono); se entrambe vogliono `cover.jpg`
+  nella stessa cartella viene scritto una sola volta (la seconda riga è «condiviso»).
+- **Storico, export precedenti, pulizia dei temporanei**: lo storico salva il percorso assoluto e la
+  cartella base di ogni file. Cambiare la cartella base di un profilo non rende «orfani» i vecchi
+  file: compaiono in *Export precedenti in altri percorsi* e la loro eliminazione resta limitata alla
+  cartella base in cui furono scritti (mai sopra, e solo dentro una radice consentita). All'avvio i
+  temporanei di export interrotti vengono ripuliti in tutte le radici (visita limitata in profondità,
+  senza entrare nella sorgente).
+- **Importazione impostazioni**: le cartelle base sono esportate nel file. Importando su un'altra
+  installazione, una cartella base non valida lì (fuori dalle radici o in sovrapposizione) viene
+  sostituita dal default della destinazione con un **avviso** nell'anteprima, così i file restano
+  portabili.
+
+Esempi:
+
+- *Stessa cartella per FLAC e MP3*: radice `/export`, base `/export/Musica` per entrambi (template
+  diversi se serve: `…/{title}` + estensione).
+- *Cartelle separate*: due volumi `/export/flac` e `/export/mp3` (default), oppure una radice e basi
+  `/export/FLAC` e `/export/MP3`.
+- *Volume unico*: `/mnt/user/Music/Esportati:/export` e `FLACFLOW_EXPORT_ROOTS=/export`.
+
 ### Avvisi e errori dell'anteprima di export
 
 - **Errori bloccanti**: due tracce verso lo stesso file (confronto senza distinzione maiuscole/minuscole,
@@ -359,8 +402,11 @@ Volumi del container:
 | Percorso nel container | Contenuto | Esempio Unraid |
 |---|---|---|
 | `/source` | Album acquistati (letti; scritti solo dalla pulizia) | `/mnt/user/Music/Acquisti` |
-| `/export/flac` | Destinazione FLAC | `/mnt/user/Music/FLAC` |
-| `/export/mp3` | Destinazione MP3 | `/mnt/user/Music/MP3` |
+| `/export/flac` | Destinazione FLAC (radice e cartella base predefinite) | `/mnt/user/Music/FLAC` |
+| `/export/mp3` | Destinazione MP3 (radice e cartella base predefinite) | `/mnt/user/Music/MP3` |
+
+In alternativa, un **volume unico** (es. `/mnt/user/Music/Esportati:/export`) con
+`FLACFLOW_EXPORT_ROOTS=/export`: le cartelle base si scelgono poi nei profili di export.
 | `/config` | Database SQLite, copertine, miniature | `/mnt/user/appdata/flacflow` |
 
 Variabili d'ambiente:
@@ -372,6 +418,7 @@ Variabili d'ambiente:
 | `MAX_ENCODERS` | `2` | Processi esterni in parallelo (encoder MP3, controlli di integrità, verifiche), condivisi |
 | `TZ` | — | Fuso orario, es. `Europe/Rome` |
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
+| `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Radici di export consentite (percorsi del container, separati da virgola); vedi *Radici e cartelle base di export* |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Elenco (separato da virgole) di header `Host` accettati: protezione da DNS rebinding. **Imposta sempre**, es. `flacflow.home.lan,192.168.1.10` (nome sul proxy Caddy + IP/nome LAN con cui apri la UI); `*` = nessun controllo |
 
@@ -459,7 +506,7 @@ cd frontend && mise exec -- npm run build     # tsc -b && vite build
 ```
 
 Variabili d'ambiente (i default puntano a `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
-`FLACFLOW_EXPORT_MP3`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
+`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
 `FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
 `FLACFLOW_STATIC` (frontend compilato; rilevato in automatico in `frontend/dist`).
 Documentazione interattiva delle API: `/docs`.

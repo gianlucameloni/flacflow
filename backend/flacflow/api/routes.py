@@ -16,6 +16,7 @@ from sqlmodel import Session, col, select
 from ..core import general, history, overlay
 from ..core import tags as T
 from ..core.events import EventBus
+from ..core.export import destinations as dst
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
@@ -58,6 +59,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "source_exists": settings.source.is_dir(),
         "max_encoders": settings.max_encoders,
         "disc_regex": settings.disc_regex,
+        "export_roots": [r.view() for r in dst.check_roots(settings)],
     }
 
 

@@ -1,5 +1,6 @@
 """Application settings, read from the environment (see docs/PLAN.md)."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
         DEV_DIR / "export" / "mp3",
         validation_alias=AliasChoices("FLACFLOW_EXPORT_MP3", "export_mp3"),
     )
+    # allowed export roots (DESIGN 12.6): comma-separated container paths; empty = the two legacy
+    # variables above
+    export_roots: str = Field(
+        "", validation_alias=AliasChoices("FLACFLOW_EXPORT_ROOTS", "export_roots")
+    )
     config: Path = Field(
         DEV_DIR / "config", validation_alias=AliasChoices("FLACFLOW_CONFIG", "config")
     )
@@ -48,6 +54,28 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         hosts = [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
         return hosts or ["*"]
+
+    @property
+    def allowed_roots(self) -> list[Path]:
+        """Absolute, normalized export roots (duplicates removed, order kept)."""
+        raw = [r.strip() for r in self.export_roots.split(",") if r.strip()]
+        paths = [Path(r) for r in raw] if raw else [self.export_flac, self.export_mp3]
+        out: list[Path] = []
+        for p in paths:
+            q = Path(os.path.normpath(p.absolute()))
+            if q not in out:
+                out.append(q)
+        return out
+
+    def default_base(self, destination: str) -> Path:
+        """Base path of a destination when a profile has none: the legacy variable, or - when
+        ``FLACFLOW_EXPORT_ROOTS`` does not cover it - a ``flac``/``mp3`` folder in the first root."""
+        p = self.export_flac if destination == "flac" else self.export_mp3
+        p = Path(os.path.normpath(p.absolute()))
+        roots = self.allowed_roots
+        if any(p == r or p.is_relative_to(r) for r in roots):
+            return p
+        return roots[0] / destination
 
     @property
     def db_path(self) -> Path:

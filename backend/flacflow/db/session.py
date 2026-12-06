@@ -36,15 +36,19 @@ def alembic_config(db_url: str) -> Config:
     return cfg
 
 
-def run_migrations(engine: Engine) -> None:
+def run_migrations(engine: Engine, legacy_roots: dict[str, str] | None = None) -> None:
     """``alembic upgrade head``.
 
     SQLite foreign-key enforcement is switched off for the duration (it cannot be changed inside
     a transaction, so it happens before the first statement): table rebuilds - the only way to
     alter some SQLite schema, e.g. adding AUTOINCREMENT - would otherwise trip over child rows.
+    ``legacy_roots`` (``{"flac": ..., "mp3": ...}``) are the folders migration 0011 assigns to
+    existing profiles and history rows; by default they come from the environment.
     The result is verified with ``PRAGMA foreign_key_check`` before the commit.
     """
     cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    if legacy_roots is not None:
+        cfg.attributes["legacy_roots"] = legacy_roots
     with engine.connect() as conn:
         conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
         conn.commit()  # ends SQLAlchemy's autobegun txn (pysqlite itself has no BEGIN open)

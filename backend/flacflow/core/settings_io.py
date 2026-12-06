@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, AppSetting, EncoderProfile, ExportProfile, Provider, Rule
 from ..settings import Settings
 from . import general
+from .export import destinations as dst
 from .export import profiles as prof
 from .providers import COMMON, EMPTY_HINTS
 from .rules import get_rule_type
@@ -249,6 +250,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 except ValidationError as exc:
                     e.append(f"encoder_profiles[{i}]: {format_validation_error(exc)}")
 
+    guard = dst.Guard(settings)
     exps = doc.get("export_profiles")
     if exps is not None:
         if not isinstance(exps, list):
@@ -270,6 +272,19 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     e.append(f"export_profiles[{i}] «{xp.get('name')}»: {format_validation_error(exc)}")
                     continue
                 d = m.model_dump()
+                for dest in ("flac", "mp3"):
+                    # base paths are machine specific: an unusable one falls back to the default
+                    # of this installation, with a warning (the document stays portable)
+                    base, err = dst.validate_base(settings, guard, d[dest]["base_path"], dest)
+                    if base is None:
+                        default, _ = dst.validate_base(settings, guard, "", dest)
+                        d[dest]["base_path"] = str(default or settings.default_base(dest))
+                        p.warnings.append(
+                            f"export_profiles «{xp.get('name')}»: cartella base {dest.upper()} "
+                            f"non utilizzabile qui ({err}); uso «{d[dest]['base_path']}»."
+                        )
+                    else:
+                        d[dest]["base_path"] = str(base)
                 d["mp3"].pop("encoder_profile_id", None)
                 d["encoder_profile"] = enc_name
                 p.exports.append(d)

@@ -55,7 +55,7 @@ function PlanTable({
   }, [plan.error_count]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const items = plan.items.map((i) => ({ ...i, kind: "track" as const }));
+    const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
     const covers = plan.covers.map((c) => ({
       track_id: -1,
       album_id: c.album_id,
@@ -68,6 +68,7 @@ function PlanTable({
       integrity: "ok" as const,
       forced: false,
       kind: "cover" as const,
+      shared: c.shared,
     }));
     return [...items, ...covers].filter(
       (r) =>
@@ -116,7 +117,14 @@ function PlanTable({
                 </td>
                 <td className="px-2 py-1 font-mono">
                   <span className="mr-1 rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{r.destination}</span>
-                  {r.path || <em className="text-red-600">(nessun percorso)</em>}
+                  {r.path ? (
+                    <span data-testid="plan-path">
+                      <span className="text-zinc-400">{(plan.bases[r.destination] ?? "").replace(/\/+$/, "")}/</span>
+                      {r.path}
+                    </span>
+                  ) : (
+                    <em className="text-red-600">(nessun percorso)</em>
+                  )}
                   {r.errors.map((e) => (
                     <div key={e} className="font-sans text-red-700 dark:text-red-400">
                       ✕ {e}
@@ -128,7 +136,14 @@ function PlanTable({
                     </div>
                   ))}
                 </td>
-                <td className="whitespace-nowrap px-2 py-1">{r.exists && <span className="badge">esiste</span>}</td>
+                <td className="whitespace-nowrap px-2 py-1">
+                  {r.exists && <span className="badge">esiste</span>}
+                  {r.shared && (
+                    <span className="badge" title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">
+                      condiviso
+                    </span>
+                  )}
+                </td>
                 <td className="whitespace-nowrap px-2 py-1">
                   {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
                     <label
@@ -166,6 +181,7 @@ const PREV_STATE: Record<string, { label: string; tip: string }> = {
   modified: { label: "modificato dopo l'export", tip: "Il file è stato modificato dopo l'export: non verrà mai eliminato." },
   missing: { label: "già rimosso", tip: "Il file non esiste più: niente da eliminare." },
   target: { label: "nuovo percorso di un altro file", tip: "Il percorso è anche una destinazione di questo export: non verrà eliminato." },
+  outside: { label: "fuori dalle radici", tip: "Il file è in una cartella che non è (più) dentro le radici di export consentite: non verrà mai toccato." },
 };
 const prevKey = (p: { destination: string; old_path: string }) => `${p.destination}:${p.old_path}`;
 
@@ -515,6 +531,14 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             )}
             {plan.existing_count > 0 && <span className="badge">{plan.existing_count} già esistenti</span>}
           </div>
+          <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
+            {plan.destinations.map((d) => (
+              <li key={d}>
+                <span className="mr-2 rounded bg-zinc-200 px-1 text-xs uppercase dark:bg-zinc-700">{d}</span>
+                <span className="text-zinc-500">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
+              </li>
+            ))}
+          </ul>
           {plan.splits.length > 0 && (
             <div
               className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"

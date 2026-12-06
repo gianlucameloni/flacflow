@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { DestinationConfig, EncoderProfile, ExportProfile, ExportProfileInput, ExportSettings as Settings, Mp3Config } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Field, inputCls } from "./SelectField";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
@@ -27,6 +28,7 @@ function DestinationEditor<T extends DestinationConfig>({
   value,
   onChange,
   presets,
+  roots,
   extra,
 }: {
   title: string;
@@ -34,9 +36,14 @@ function DestinationEditor<T extends DestinationConfig>({
   value: T;
   onChange: (v: T) => void;
   presets: number[];
+  roots: string[];
   extra?: React.ReactNode;
 }) {
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
+  const [picking, setPicking] = useState(false);
+  const base = value.base_path.replace(/\/+$/, "");
+  const inRoot = roots.some((r) => base === r.replace(/\/+$/, "") || base.startsWith(r.replace(/\/+$/, "") + "/"));
+  const baseError = !base.startsWith("/") ? "Serve un percorso assoluto" : !inRoot ? "Fuori dalle radici consentite" : null;
   return (
     <fieldset className="card space-y-3 p-4" data-testid={`dest-${ext}`}>
       <legend className="px-1 text-sm font-semibold">{title}</legend>
@@ -44,6 +51,36 @@ function DestinationEditor<T extends DestinationConfig>({
         <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
         Attiva di default all'export
       </label>
+      <Field label="Cartella base">
+        <div className="flex gap-2">
+          <input
+            className={`${inputCls} font-mono`}
+            data-testid={`base-path-${ext}`}
+            spellCheck={false}
+            value={value.base_path}
+            onChange={(e) => set({ base_path: e.target.value })}
+            aria-label={`Cartella base ${title}`}
+          />
+          <button className="btn whitespace-nowrap" type="button" data-testid={`pick-base-${ext}`} onClick={() => setPicking(true)}>
+            Sfoglia…
+          </button>
+        </div>
+        {baseError && (
+          <p className="mt-1 text-xs text-red-600" data-testid={`base-error-${ext}`}>
+            {baseError}
+          </p>
+        )}
+      </Field>
+      <ExportFolderPicker
+        open={picking}
+        initial={base}
+        title={`Cartella base ${title}`}
+        onCancel={() => setPicking(false)}
+        onPick={(p) => {
+          set({ base_path: p });
+          setPicking(false);
+        }}
+      />
       <Field label="Template del percorso">
         <textarea
           className={`${inputCls} font-mono`}
@@ -55,7 +92,7 @@ function DestinationEditor<T extends DestinationConfig>({
         />
       </Field>
       {HELP}
-      <TemplatePreviewList template={value.template} ext={ext} />
+      <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Copertina">
           <select className={inputCls} value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
@@ -139,6 +176,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  const rootPaths = settings.roots.map((r) => r.path);
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3 p-4">
@@ -158,15 +196,30 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         </button>
         {save.error && <p className="w-full text-sm text-red-600">{errMsg(save.error)}</p>}
       </div>
-      <p className="text-xs text-zinc-500">
-        Radici di export (da variabili d'ambiente): FLAC <code>{settings.roots.flac}</code>, MP3 <code>{settings.roots.mp3}</code>.
-      </p>
+      <div className="space-y-1 text-xs text-zinc-500" data-testid="export-roots">
+        <p>
+          Radici di export consentite (<code>FLACFLOW_EXPORT_ROOTS</code>):{" "}
+          {settings.roots.map((r, i) => (
+            <span key={r.path}>
+              {i > 0 && ", "}
+              <code>{r.path}</code>
+            </span>
+          ))}
+          . Le cartelle base devono stare dentro una radice e mai dentro (né contenere) sorgente, configurazione o workspace.
+        </p>
+        {settings.roots.filter((r) => r.error).map((r) => (
+          <p key={r.path} className="text-red-600">
+            ✕ {r.path}: {r.error}
+          </p>
+        ))}
+      </div>
       <DestinationEditor
         title="FLAC"
         ext="flac"
         value={draft.flac}
         onChange={(flac) => setDraft({ ...draft, flac })}
         presets={settings.cover_presets}
+        roots={rootPaths}
       />
       <DestinationEditor<Mp3Config>
         title="MP3"
@@ -174,6 +227,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         value={draft.mp3}
         onChange={(mp3) => setDraft({ ...draft, mp3 })}
         presets={settings.cover_presets}
+        roots={rootPaths}
         extra={
           <Field label="Profilo encoder">
             <select
@@ -263,8 +317,8 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true } as DestinationConfig),
-        mp3: base?.mp3 ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true } as DestinationConfig),
+        mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
       });
     },
     onSuccess: (p) => {

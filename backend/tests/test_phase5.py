@@ -106,8 +106,10 @@ def customise(c: TestClient) -> None:
 
 
 def fresh_client(tmp_path: Path, settings: Settings) -> TestClient:
+    # the first installation's roots stay allowed, so base paths in a document are valid here too
     s2 = Settings(source=settings.source, export_flac=tmp_path / "e2" / "f",
-                  export_mp3=tmp_path / "e2" / "m", config=tmp_path / "config2")
+                  export_mp3=tmp_path / "e2" / "m", config=tmp_path / "config2",
+                  export_roots=",".join(str(r) for r in (*settings.allowed_roots, tmp_path / "e2")))
     c = TestClient(create_app(s2))
     c.__enter__()
     return c
@@ -304,7 +306,7 @@ def test_split_not_fixable_when_template_complex(client: TestClient, settings: S
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores permissions")
 def test_unwritable_export_root(client: TestClient, library: Path, settings: Settings):
     open_ws(client)
-    settings.export_flac.mkdir(parents=True)
+    settings.export_flac.mkdir(parents=True, exist_ok=True)  # created at startup
     settings.export_flac.chmod(0o555)
     try:
         p = plan(client).json()

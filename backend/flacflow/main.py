@@ -23,6 +23,7 @@ from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.events import EventBus
+from .core.export import destinations as dst
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
 from .core.integrity import IntegrityManager
@@ -74,9 +75,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.ensure_dirs()
         engine = make_engine(settings.db_path)
-        run_migrations(engine)
+        run_migrations(
+            engine,
+            {d: str(settings.default_base(d)) for d in ("flac", "mp3")},
+        )
         seed_providers(engine)
-        seed_export(engine)
+        seed_export(engine, settings)
+        dst.startup_check(settings)
         bus = EventBus()
         manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
         manager.recover()

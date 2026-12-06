@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,10 +36,11 @@ from ..events import EventBus
 from ..paths import UnsafePathError, resolve_inside
 from ..procgate import ProcessGate
 from ..summary import album_summary
+from . import destinations as dst
 from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .mp3_encoder import ProcessRegistry, write_mp3
-from .planner import ExportPlan, dest_root
+from .planner import ExportPlan
 from .profiles import DestinationConfig, Mp3Config
 from .verify import VerifyCancelled, verify_flac, verify_mp3
 
@@ -119,6 +120,8 @@ class RunConfig:
     previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = field(default_factory=dict)
     delete: dict[str, bool] = field(default_factory=dict)
     exclude: set[str] = field(default_factory=set)
+    bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
+    forbid: Callable[[Path], str | None] | None = None  # "never write/delete here" guard
     # ReplayGain stage (DESIGN 12.3): per album the tracks to measure; empty when the option is off
     rg_albums: list[rgm.AlbumRequest] = field(default_factory=list)
 
@@ -225,7 +228,8 @@ class ExportManager:
         """Delete temp files of interrupted exports (never those of an active run)."""
         with self._lock:
             active = set(self._tmps)
-        return purge_temp_files([self.settings.export_flac, self.settings.export_mp3], active)
+        guard = dst.Guard(self.settings)
+        return purge_temp_files(self.settings.allowed_roots, active, guard.dir_problem)
 
     # -------------------------------------------------------------- start / cancel
 
@@ -311,6 +315,7 @@ class ExportManager:
                 destination=it.destination,
                 src_rel=it.src_rel,
                 path=it.path,
+                base_path=str(plan.bases[it.destination]),
                 forced=it.forced,
                 verify_enabled=cfgs[it.destination].verify,
             )
@@ -323,7 +328,7 @@ class ExportManager:
                 row.src_size, row.src_mtime_ns = t.size, t.mtime_ns
             session.add(row)
             session.flush()
-            root = dest_root(self.settings, it.destination)
+            root = plan.bases[it.destination]
             jobs.append(
                 TrackJob(
                     row.id,  # type: ignore[arg-type]
@@ -356,10 +361,17 @@ class ExportManager:
                 destination=c.destination,
                 src_rel="",
                 path=c.path,
+                base_path=str(plan.bases[c.destination]),
                 verify_enabled=cfgs[c.destination].verify,
             )
+            if c.shared:  # the other destination writes this very file: once is enough
+                row.status = "skipped"
+                row.message = "Condiviso: cover.jpg scritto una sola volta (altra destinazione)"
             session.add(row)
             session.flush()
+            if c.shared:
+                rows[row.id] = (c.album_id, name, c.destination, "cover", "skipped")  # type: ignore[index]
+                continue
             album = albums[c.album_id]
             cand = sorted(by_album_tracks[c.album_id], key=lambda t: t.position)
             front: list[PicRef] = []
@@ -379,7 +391,7 @@ class ExportManager:
                     row.id,  # type: ignore[arg-type]
                     c.album_id,
                     c.destination,
-                    resolve_inside(dest_root(self.settings, c.destination), c.path),
+                    resolve_inside(plan.bases[c.destination], c.path),
                     c.path,
                     front,
                     fb,
@@ -403,6 +415,7 @@ class ExportManager:
             policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders),
             hist_run_id, dict(previous),
             {d: bool(dp.get(d)) for d in ("flac", "mp3")}, set(dp.get("exclude") or []),
+            dict(plan.bases), dst.Guard(self.settings, self.settings.source / ws.root_rel).dir_problem,
         )
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
@@ -648,7 +661,9 @@ class ExportManager:
             hist.record_file(
                 self.engine, cfg.hist_run_id,
                 kind="track" if is_track else "cover",
-                destination=job.destination, dest_path=job.path,
+                destination=job.destination,
+                dest_path=str(cfg.bases[job.destination] / job.path),
+                base_path=str(cfg.bases[job.destination]),
                 size=size, mtime_ns=mtime_ns, sha256=sha,
                 src_rel=job.src_rel if isinstance(job, TrackJob) else "",
                 src_size=job.src_size if isinstance(job, TrackJob) else 0,
@@ -695,7 +710,7 @@ class ExportManager:
                     reason = "Export annullato"
                 else:
                     outcome, reason = hist.delete_previous_file(
-                        dest_root(self.settings, pe.destination), pe
+                        pe, self.settings.allowed_roots, cfg.forbid
                     )
                 counts[outcome] += 1
                 if outcome == "deleted":
@@ -808,19 +823,45 @@ def _counts_as_exported(status: str, verify_enabled: bool) -> bool:
     return status == "verified" or (status == "written" and not verify_enabled)
 
 
-def purge_temp_files(roots: list[Path], keep: set[Path] | None = None) -> int:
+PURGE_MAX_DEPTH = 16
+
+
+def purge_temp_files(
+    roots: list[Path],
+    keep: set[Path] | None = None,
+    forbid: Callable[[Path], str | None] | None = None,
+) -> int:
     """Delete leftover temp files of interrupted exports under ``roots``: ``.fftmp-*`` and the
-    older ``.<name>.flacflow-tmp-*`` pattern. Paths in ``keep`` (active run) are never touched."""
+    older ``.<name>.flacflow-tmp-*`` pattern. Paths in ``keep`` (active run) are never touched.
+
+    The walk is bounded (depth, no symlinks followed, roots nested in another root visited once)
+    and never descends into a directory ``forbid`` rejects (the source / config folders reached
+    through a mount alias)."""
     n = 0
     keep = {k.resolve() for k in keep or ()}
-    for root in roots:
-        if not root.is_dir():
+    resolved = [r.resolve() for r in roots]
+    seen_roots: list[Path] = []
+    for root in resolved:
+        if not root.is_dir() or any(root == r or root.is_relative_to(r) for r in seen_roots):
             continue
-        for p in (*root.rglob(f"{TMP_MARK}*"), *root.rglob(f".*{LEGACY_TMP_MARK}*")):
-            if p.is_file() and not p.is_symlink() and p.resolve() not in keep:
-                try:
-                    p.unlink()
-                    n += 1
-                except OSError:
-                    pass
+        seen_roots.append(root)
+        base_depth = len(root.parts)
+        for cur, dirs, files in os.walk(root, followlinks=False):
+            cp = Path(cur)
+            if len(cp.parts) - base_depth >= PURGE_MAX_DEPTH:
+                dirs[:] = []
+            if forbid is not None:
+                dirs[:] = [d for d in dirs if forbid(cp / d) is None]
+                if forbid(cp) is not None:
+                    continue
+            for name in files:
+                if not (name.startswith(TMP_MARK) or (name.startswith(".") and LEGACY_TMP_MARK in name)):
+                    continue
+                p = cp / name
+                if p.is_file() and not p.is_symlink() and p.resolve() not in keep:
+                    try:
+                        p.unlink()
+                        n += 1
+                    except OSError:
+                        pass
     return n

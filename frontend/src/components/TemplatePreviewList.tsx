@@ -8,9 +8,12 @@ export function TemplatePreviewList({
   ext,
   albumId,
   limit = 8,
+  prefix,
 }: {
   template: string;
   ext: string;
+  /** base path shown before each rendered path (the full destination path) */
+  prefix?: string;
   albumId?: number;
   limit?: number;
 }) {
@@ -52,6 +55,7 @@ export function TemplatePreviewList({
         <ul className="space-y-1 font-mono text-xs" data-testid="template-preview">
           {data.items.map((i) => (
             <li key={i.track_id}>
+              {prefix && <span className="text-zinc-400">{prefix.replace(/\/+$/, "")}/</span>}
               {i.path || <span className="text-red-600">(percorso vuoto)</span>}
               {i.empty_vars.length > 0 && (
                 <span className="ml-2 text-amber-700 dark:text-amber-400">vuote: {i.empty_vars.join(", ")}</span>

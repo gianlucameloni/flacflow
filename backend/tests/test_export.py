@@ -525,3 +525,24 @@ def test_set_setting_roundtrip(client):
         from flacflow.core.export.profiles import get_setting
 
         assert get_setting(s, "x") == {"a": 1}
+
+
+def test_cover_jpg_for_album_split_across_folders(client, library, settings):
+    """An album whose tracks render to different folders gets a cover.jpg in each folder."""
+    open_ws(client)
+    albums = client.get("/api/albums").json()
+    night = next(a for a in albums if a["folder_rel"].endswith("Night"))
+    tracks = client.get(f"/api/albums/{night['id']}/tracks").json()["tracks"]
+    r = client.post(
+        "/api/tracks/edit",
+        json={"items": [{"track_id": tracks[0]["id"], "ops": [{"op": "set", "key": "ARTIST", "values": ["Other"]}]}]},
+    )
+    assert r.status_code == 200, r.text
+    prof = std_profile(client)
+    on = {**prof, "name": "SplitCover", "flac": {**prof["flac"], "cover_jpg": True}}
+    p = client.post("/api/export-profiles", json=on).json()
+    pl = plan(client, dests=("flac",), album_ids=[night["id"]], profile=p)
+    covers = [c for c in pl["covers"] if c["album_id"] == night["id"]]
+    assert all(not c["errors"] for c in covers)
+    # the rest of the album keeps its album-level cover; the split-off track gets one in its folder
+    assert {c["path"] for c in covers} == {"Yuki/Night/cover.jpg", "Other/Night/Disc 1/cover.jpg"}

@@ -405,6 +405,8 @@ export type EncoderProfileInput = Omit<EncoderProfile, "id">;
 
 export interface DestinationConfig {
   enabled: boolean;
+  /** absolute container path inside an allowed export root */
+  base_path: string;
   template: string;
   cover_mode: "source" | "max";
   cover_max_px: number;
@@ -429,12 +431,33 @@ export interface ExportSettings {
   replacements: Record<string, string>;
   default_replacements: Record<string, string>;
   source_name: string;
-  roots: { flac: string; mp3: string };
+  roots: ExportRoot[];
+  default_bases: Record<Destination, string>;
   cover_presets: number[];
   lame_bitrates: number[];
 }
 
 export type Destination = "flac" | "mp3";
+
+export interface ExportRoot {
+  path: string;
+  exists: boolean;
+  writable: boolean;
+  error: string | null;
+}
+export interface FolderEntry {
+  name: string;
+  path: string;
+  blocked: string | null;
+  is_root: boolean;
+}
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  is_root: boolean;
+  blocked?: string | null;
+  entries: FolderEntry[];
+}
 
 export interface PlanItem {
   track_id: number;
@@ -454,6 +477,8 @@ export interface PlanCover {
   path: string;
   errors: string[];
   exists: boolean;
+  /** written once, by the other destination (same folder) */
+  shared: boolean;
 }
 export interface PlanSplit {
   album_id: number;
@@ -469,6 +494,8 @@ export interface ExportPlan {
   profile_id: number;
   profile_name: string;
   destinations: Destination[];
+  /** effective base path per destination */
+  bases: Partial<Record<Destination, string>>;
   album_ids: number[];
   albums: Record<string, string>;
   errors: string[];
@@ -483,10 +510,11 @@ export interface ExportPlan {
   previous_exports: Record<Destination, PreviousExport[]>;
 }
 
-export type PreviousState = "unchanged" | "modified" | "missing" | "target";
+export type PreviousState = "unchanged" | "modified" | "missing" | "target" | "outside";
 export interface PreviousExport {
   id: number;
   destination: Destination;
+  base_path: string;
   kind: "track" | "cover";
   album_id: number;
   album_name: string;

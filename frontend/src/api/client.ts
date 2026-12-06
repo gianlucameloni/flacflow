@@ -21,6 +21,7 @@ import type {
   IntegrityState,
   AnalysisState,
   ExportProfile,
+  FolderListing,
   ExportProfileInput,
   ExportRun,
   ExportSettings,
@@ -190,6 +191,9 @@ export const api = {
   duplicateExportProfile: (id: number) =>
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
+  exportFolders: (path: string) => request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}`),
+  createExportFolder: (parent: string, name: string) =>
+    request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name }) }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
   putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),

@@ -336,12 +336,13 @@ def test_never_delete_a_path_that_is_a_target_of_the_run(client, library, settin
     # the history says track A once went to the path that track B is planned to get now
     with Session(client.app.state.engine) as s:
         row = next(r for r in s.exec(select(HistoryFile)).all() if r.src_rel == a["src_rel"])
-        row.dest_path = b["path"]
+        row.dest_path = str(settings.export_flac / b["path"])
         s.add(row)
         s.commit()
     pl = plan(client, ("flac",), [night])
     entry = [p for p in prev(pl, "flac") if p["src_rel"] == a["src_rel"]]
-    assert len(entry) == 1 and entry[0]["old_path"] == b["path"] and entry[0]["state"] == "target"
+    assert len(entry) == 1 and entry[0]["old_path"] == str(settings.export_flac / b["path"])
+    assert entry[0]["state"] == "target"
     run = run_export(client, pl, conflict="overwrite", delete_previous={"flac": True})
     item = next(i for i in run["previous"]["items"] if i["src_rel"] == a["src_rel"])
     assert item["outcome"] == "kept" and "questo export" in item["reason"]
