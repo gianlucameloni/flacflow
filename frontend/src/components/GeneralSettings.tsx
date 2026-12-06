@@ -21,6 +21,7 @@ export function GeneralSettingsPanel() {
   const [covers, setCovers] = useState("");
   const [auto, setAuto] = useState(false);
   const [archiveDir, setArchiveDir] = useState("");
+  const [interval, setIntervalMin] = useState("5");
   const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
@@ -31,6 +32,7 @@ export function GeneralSettingsPanel() {
       setCovers(q.data.cover_names.join(", "));
       setAuto(q.data.auto_analyze);
       setArchiveDir(q.data.archive_dir);
+      setIntervalMin(String(q.data.purchases_interval_min));
     }
   }, [q.data]);
 
@@ -43,10 +45,13 @@ export function GeneralSettingsPanel() {
     return () => clearTimeout(t);
   }, [regex, examples]);
 
+  const intervalNum = /^\d+$/.test(interval.trim()) ? Number(interval.trim()) : NaN;
+  const intervalOk = Number.isInteger(intervalNum) && intervalNum >= 0 && intervalNum <= 1440;
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim() }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined }),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast("Impostazioni salvate");
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
@@ -55,13 +60,13 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: "Impostazioni generali",
     dirty,
     saving: save.isPending,
-    valid: test === null || test.ok,
+    valid: (test === null || test.ok) && intervalOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -69,6 +74,7 @@ export function GeneralSettingsPanel() {
       setCovers(d.cover_names.join(", "));
       setAuto(d.auto_analyze);
       setArchiveDir(d.archive_dir);
+      setIntervalMin(String(d.purchases_interval_min));
     },
   });
   if (!d)
@@ -140,6 +146,27 @@ export function GeneralSettingsPanel() {
           L&apos;analisi spettrale (taglio in frequenza, bit effettivi, autenticità hi-res) legge alcune finestre di ogni brano ed è più pesante
           del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
         </p>
+      </div>
+      <div className="card space-y-3 p-4" data-testid="purchases-settings">
+        <h2 className="text-lg font-semibold">Nuovi acquisti</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          FlacFlow guarda ogni tanto i primi due livelli della cartella sorgente e segnala nell&apos;intestazione le cartelle e gli ZIP nuovi,
+          non ancora esportati. Legge soltanto l&apos;elenco dei file e non modifica mai la sorgente.
+        </p>
+        <Field
+          label="Controlla ogni (minuti)"
+          hint={`0 = controllo automatico spento: resta il pulsante «Controlla ora». Predefinito: ${d.default_purchases_interval_min}.`}
+          error={intervalOk ? undefined : "Indica un numero intero di minuti da 0 a 1440"}
+        >
+          <input
+            className="input w-28 tabular-nums"
+            inputMode="numeric"
+            value={interval}
+            data-testid="purchases-interval"
+            aria-label="Intervallo di controllo dei nuovi acquisti, in minuti"
+            onChange={(e) => setIntervalMin(e.target.value)}
+          />
+        </Field>
       </div>
       <div className="card space-y-3 p-4" data-testid="archive-settings">
         <h2 className="text-lg font-semibold">Archivio degli originali</h2>

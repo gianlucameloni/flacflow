@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +23,7 @@ from mutagen.flac import FLAC
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from ..db.models import Track, utcnow
+from ..db.models import Track, Workspace, utcnow
 from ..settings import Settings
 from . import overlay, sources
 from .events import EventBus
@@ -126,6 +127,7 @@ class IntegrityManager:
     _total: int = 0
     _done: int = 0
     _last_emit: float = 0.0
+    on_event: Callable[[str, dict[str, Any]], None] | None = None  # notification hook
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -266,11 +268,32 @@ class IntegrityManager:
             self._reset_unfinished(cancel)
             self._emit(force=True)
             self.bus.publish("integrity.finished", {"cancelled": cancel.is_set()})
+            if not cancel.is_set():
+                self._notify_problems()
             # only now the job counts as finished: is_running() must not turn false while killed
             # tracks are still marked "running" (seen as a race on slow CI runners)
             with self._lock:
                 if self._thread is threading.current_thread():
                     self._thread = None
+
+    def _notify_problems(self) -> None:
+        """Tell the notification targets when the finished pass left corrupt files behind."""
+        if self.on_event is None:
+            return
+        try:
+            with Session(self.engine) as s:
+                ws = s.exec(select(Workspace).order_by(col(Workspace.id))).first()
+                if ws is None:
+                    return
+                tracks = s.exec(select(Track).where(Track.workspace_id == ws.id)).all()
+                st = [effective_status(t) for t in tracks]
+                corrupt, error = st.count("corrupt"), st.count("error")
+                if not (corrupt or error):
+                    return
+                data = {"corrupt": corrupt, "error": error, "workspace": ws.name}
+            self.on_event("integrity_problems", data)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _reset_unfinished(self, cancel: threading.Event) -> None:
         if not cancel.is_set():

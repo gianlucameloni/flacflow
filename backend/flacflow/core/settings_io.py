@@ -10,9 +10,18 @@ from pydantic import ValidationError
 from sqlalchemy import update
 from sqlmodel import Session, col, select
 
-from ..db.models import Album, AppSetting, EncoderProfile, ExportProfile, Provider, Rule
+from ..db.models import (
+    Album,
+    AppSetting,
+    EncoderProfile,
+    ExportProfile,
+    NotificationTarget,
+    Provider,
+    Rule,
+)
 from ..settings import Settings
-from . import general
+from . import general, purchases
+from . import notifications as nt
 from .export import destinations as dst
 from .export import profiles as prof
 from .providers import COMMON, EMPTY_HINTS
@@ -37,7 +46,27 @@ def _rule_doc(r: Rule) -> dict[str, Any]:
     return {"type": r.type, "params": r.params, "enabled": r.enabled}
 
 
-def export_document(session: Session, settings: Settings) -> dict[str, Any]:
+def _notification_doc(t: NotificationTarget, include_secrets: bool) -> dict[str, Any]:
+    cfg = t.config or {}
+    d: dict[str, Any] = {"name": t.name, "kind": t.kind, "enabled": t.enabled,
+                         "events": list(t.events or []), "url": cfg.get("url", "")}
+    if t.kind == "ntfy":
+        d.update(topic=cfg.get("topic", ""), priority=cfg.get("priority", 3))
+    elif t.kind == "gotify":
+        d["priority"] = cfg.get("priority", 5)
+    else:
+        d["template"] = cfg.get("template", nt.DEFAULT_TEMPLATE)
+    if include_secrets:
+        if t.kind in ("ntfy", "gotify"):
+            d["token"] = cfg.get("token", "")
+        else:
+            d["headers"] = dict(cfg.get("headers") or {})
+    return d
+
+
+def export_document(
+    session: Session, settings: Settings, include_secrets: bool = False
+) -> dict[str, Any]:
     providers = session.exec(
         select(Provider).order_by(col(Provider.position), col(Provider.id))
     ).all()
@@ -58,7 +87,7 @@ def export_document(session: Session, settings: Settings) -> dict[str, Any]:
         enc_id = mp3.pop("encoder_profile_id", None)
         mp3["encoder_profile"] = enc_names.get(enc_id)
         out_exports.append(
-            {"name": p.name, "flac": prof.DestinationConfig(**p.flac).model_dump(), "mp3": mp3}
+            {"name": p.name, "flac": prof.FlacConfig(**p.flac).model_dump(), "mp3": mp3}
         )
     enc_docs = []
     for e in encoders:
@@ -72,7 +101,16 @@ def export_document(session: Session, settings: Settings) -> dict[str, Any]:
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
             "archive_dir": general.get_archive_dir(session),
+            "purchases_interval_min": purchases.get_interval(session),
         },
+        "notifications": [
+            _notification_doc(t, include_secrets)
+            for t in session.exec(
+                select(NotificationTarget).order_by(
+                    col(NotificationTarget.position), col(NotificationTarget.id)
+                )
+            ).all()
+        ],
         "sanitize_replacements": prof.get_replacements(session),
         "providers": [
             {
@@ -100,6 +138,7 @@ class Parsed:
     common: list[dict[str, Any]] | None = None
     encoders: list[dict[str, Any]] | None = None
     exports: list[dict[str, Any]] | None = None
+    notifications: list[dict[str, Any]] | None = None
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -183,6 +222,10 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     if not isinstance(g["archive_dir"], str):
                         raise ValueError("archive_dir: deve essere un testo")
                     out["archive_dir"] = g["archive_dir"].strip()  # checked in validate_against
+                if "purchases_interval_min" in g:
+                    out["purchases_interval_min"] = purchases.validate_interval(
+                        g["purchases_interval_min"]
+                    )
                 if "processed_dir" in g:
                     p.warnings.append(PROCESSED_WARNING)
             except ValueError as exc:
@@ -191,6 +234,39 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
 
     if "processed_dir" in doc and PROCESSED_WARNING not in p.warnings:
         p.warnings.append(PROCESSED_WARNING)
+
+    notes = doc.get("notifications")
+    if notes is not None:
+        if not isinstance(notes, list):
+            e.append("notifications: deve essere una lista")
+        else:
+            _names(notes, "notifications", e)
+            p.notifications = []
+            for i, n in enumerate(notes):
+                n = n if isinstance(n, dict) else {}
+                w = f"notifications[{i}] «{n.get('name')}»"
+                try:
+                    kind = n.get("kind")
+                    cfg_in = {k: n.get(k) for k in ("url", "topic", "priority", "template", "token", "headers")
+                              if n.get(k) is not None}
+                    cfg = nt.clean_config(str(kind), cfg_in, None, require_secret=False)
+                    events = nt.clean_events(n.get("events", []))
+                    enabled = n.get("enabled", True)
+                    if not isinstance(enabled, bool):
+                        raise ValueError("«enabled» deve essere true/false")
+                except ValueError as exc:
+                    e.append(f"{w}: {exc}")
+                    continue
+                has_secret = ("token" in n) if kind in ("ntfy", "gotify") else ("headers" in n)
+                if not has_secret and kind == "gotify":
+                    p.warnings.append(
+                        f"{w}: il file non contiene il token; se la notifica non esiste già "
+                        "resta disattivata finché non lo inserisci."
+                    )
+                p.notifications.append({
+                    "name": str(n.get("name", "")).strip(), "kind": kind, "enabled": enabled,
+                    "events": events, "config": cfg, "has_secret": has_secret,
+                })
 
     rep = doc.get("sanitize_replacements")
     if rep is not None:
@@ -384,6 +460,12 @@ def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict
             [x["name"] for x in p.exports],
             mode,
         )
+    if p.notifications is not None:
+        sec["notifications"] = _diff(
+            [x.name for x in session.exec(select(NotificationTarget)).all()],
+            [x["name"] for x in p.notifications],
+            mode,
+        )
     if p.replacements is not None:
         cur = prof.get_replacements(session)
         new = {**cur, **p.replacements} if mode == "merge" else p.replacements
@@ -419,6 +501,34 @@ def _replace_rules(session: Session, provider_id: int | None, pipeline: str, rul
             Rule(provider_id=provider_id, pipeline=pipeline, position=pos, type=r["type"],
                  params=r["params"], enabled=r["enabled"])
         )
+
+
+def _apply_notifications(session: Session, items: list[dict[str, Any]], mode: Mode) -> None:
+    existing = {x.name: x for x in session.exec(select(NotificationTarget)).all()}
+    incoming = {x["name"] for x in items}
+    if mode == "replace":
+        for name, row in existing.items():
+            if name not in incoming:
+                session.delete(row)
+        session.flush()
+    pos = max((x.position for x in existing.values()), default=-1) + 1
+    for d in items:
+        row = existing.get(d["name"])
+        cfg = dict(d["config"])
+        enabled = d["enabled"]
+        if row is None:
+            row = NotificationTarget(name=d["name"], position=pos)
+            pos += 1
+            if d["kind"] == "gotify" and not cfg.get("token"):
+                enabled = False
+        elif not d["has_secret"] and row.kind == d["kind"]:  # the file carries no secrets: keep ours
+            old = row.config or {}
+            if d["kind"] in ("ntfy", "gotify"):
+                cfg["token"] = old.get("token", "")
+            else:
+                cfg["headers"] = dict(old.get("headers") or {})
+        row.kind, row.enabled, row.config, row.events = d["kind"], enabled, cfg, d["events"]
+        session.add(row)
 
 
 def apply(session: Session, p: Parsed, mode: Mode) -> None:
@@ -485,6 +595,9 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             row.mp3 = {**row.mp3, "encoder_profile_id": None}
             session.add(row)
 
+    if p.notifications is not None:
+        _apply_notifications(session, p.notifications, mode)
+
     if p.replacements is not None:
         table = {**prof.get_replacements(session), **p.replacements} if mode == "merge" else p.replacements
         _put(session, prof.SETTING_REPLACEMENTS, table)
@@ -493,6 +606,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
+            "purchases_interval_min": purchases.SETTING_INTERVAL,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)

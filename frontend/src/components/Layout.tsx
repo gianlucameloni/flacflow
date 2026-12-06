@@ -7,6 +7,7 @@ import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
 import { JobsBar } from "./JobsBar";
 import { PhaseIndicator } from "./PhaseIndicator";
+import { PurchasesBell } from "./PurchasesBell";
 import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
 
@@ -68,6 +69,7 @@ export function Layout() {
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <PhaseIndicator />
+            <PurchasesBell />
             <ShortcutButton onClick={() => setSheet(true)} />
           </div>
         </div>

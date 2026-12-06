@@ -19,6 +19,10 @@ import type {
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
+  NotificationInput,
+  NotificationTarget,
+  NotificationsView,
+  PurchasesView,
   ImportMode,
   ImportPreview,
   RegexTestResult,
@@ -214,8 +218,29 @@ export const api = {
   putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
-  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; auto_analyze?: boolean; archive_dir?: string }) =>
+  putGeneralSettings: (b: {
+    disc_regex?: string;
+    cover_names?: string[];
+    auto_analyze?: boolean;
+    archive_dir?: string;
+    purchases_interval_min?: number;
+  }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
+  purchases: () => request<PurchasesView>("api/purchases"),
+  checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
+  ignorePurchases: (paths: string[] | null) =>
+    request<PurchasesView>("api/purchases/ignore", { method: "POST", ...json({ paths }) }),
+  notifications: () => request<NotificationsView>("api/notifications"),
+  createNotification: (b: NotificationInput) =>
+    request<NotificationTarget>("api/notifications", { method: "POST", ...json(b) }),
+  updateNotification: (id: number, b: NotificationInput) =>
+    request<NotificationTarget>(`api/notifications/${id}`, { method: "PUT", ...json(b) }),
+  deleteNotification: (id: number) => request<void>(`api/notifications/${id}`, { method: "DELETE" }),
+  testNotification: (id: number) =>
+    request<{ ok: boolean; message: string; target: NotificationTarget | null }>(
+      `api/notifications/${id}/test`,
+      { method: "POST" },
+    ),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>

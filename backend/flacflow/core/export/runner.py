@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from ...db.models import (
     Album,
+    Change,
+    Changeset,
     EncoderProfile,
     ExportItem,
     ExportProfile,
@@ -33,15 +37,17 @@ from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
-from ..paths import UnsafePathError, resolve_inside
+from ..paths import UnsafePathError, resolve_inside, split_zip_rel
 from ..procgate import ProcessGate
-from ..summary import album_summary
+from ..providers import load_book
+from ..summary import album_summary, effective_disc
 from . import destinations as dst
+from . import extras as ex
 from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan
-from .profiles import DestinationConfig, Mp3Config
+from .profiles import MANIFEST_NAME, DestinationConfig, FlacConfig, Mp3Config
 from .verify import VerifyCancelled, verify_flac, verify_mp3
 
 TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
@@ -94,6 +100,10 @@ class TrackJob:
     src_size: int = 0
     album: AlbumRef = field(default_factory=AlbumRef)
     track_id: int = 0
+    # outcome, filled in by the worker: fingerprint (size, mtime_ns, sha256), status, message
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
 
 
 @dataclass
@@ -106,6 +116,49 @@ class CoverJob:
     pictures: list[PicRef]
     fallback_file: Path | None
     album: AlbumRef = field(default_factory=AlbumRef)
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
+
+
+@dataclass
+class ExtraJob:
+    """A file copied next to the album (DESIGN 13.7)."""
+
+    item_id: int
+    album_id: int
+    destination: str
+    src: Path
+    dest: Path
+    path: str
+    src_rel: str
+    src_size: int
+    src_mtime_ns: int
+    album: AlbumRef = field(default_factory=AlbumRef)
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
+
+
+@dataclass
+class ManifestJob:
+    """``flacflow.json`` of one album folder, written after every other file (DESIGN 13.8)."""
+
+    item_id: int
+    album_id: int
+    destination: str
+    dest: Path
+    path: str
+    folder: str  # relative to the base path
+    meta: dict[str, Any]  # provider, source, profile, album, rules, version
+    members: list[Any] = field(default_factory=list)  # the jobs whose files it describes
+    album: AlbumRef = field(default_factory=AlbumRef)
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
+
+
+Job = TrackJob | CoverJob | ExtraJob | ManifestJob
 
 
 @dataclass
@@ -134,8 +187,11 @@ def summarize(
     """Counters from ``(album_id, album_name, destination, kind, status)`` rows."""
     totals: dict[str, int] = defaultdict(int)
     by_dest: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    by_kind: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     albums: dict[int | None, dict[str, Any]] = {}
-    for album_id, name, dest, _kind, status in rows:
+    for album_id, name, dest, kind, status in rows:
+        by_kind[kind]["total"] += 1
+        by_kind[kind][status] += 1
         totals["total"] += 1
         totals[status] += 1
         by_dest[dest]["total"] += 1
@@ -154,6 +210,7 @@ def summarize(
         "totals": {**{s: totals[s] for s in ("pending", "running", *TERMINAL)},
                    "total": totals["total"], "done": done},
         "by_destination": {d: dict(v) for d, v in by_dest.items()},
+        "by_kind": {k: dict(v) for k, v in by_kind.items()},
         "albums": list(albums.values()),
     }
 
@@ -177,6 +234,8 @@ class ExportManager:
     _last_emit: float = 0.0
     _rg: dict[str, Any] | None = None  # ReplayGain stage progress {"done", "total", "active"}
     _rg_report: dict[str, Any] | None = None
+    # notification hook ``(event, data)``; must never raise into the export
+    on_event: Callable[[str, dict[str, Any]], None] | None = None
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -211,8 +270,10 @@ class ExportManager:
 
     def recover(self) -> None:
         hist.close_orphan_runs(self.engine)
+        interrupted: list[str] = []
         with Session(self.engine) as s:
             for run in s.exec(select(ExportRun).where(ExportRun.status == "running")).all():
+                interrupted.append(run.profile_name)
                 run.status = "interrupted"
                 run.finished_at = utcnow()
                 run.error = "Export interrotto da un riavvio."
@@ -225,6 +286,40 @@ class ExportManager:
                         it.message = "Interrotto"
                         s.add(it)
             s.commit()
+        for name in interrupted:
+            self._notify("export_failed", {"status": "interrupted", "profile_name": name,
+                                           "error": "Export interrotto da un riavvio."})
+
+    def _notify(self, event: str, data: dict[str, Any]) -> None:
+        if self.on_event is None:
+            return
+        with contextlib.suppress(Exception):  # a notification must never disturb an export
+            self.on_event(event, data)
+
+    def _notify_finished(self, run_id: int, status: str, error: str | None) -> None:
+        if self.on_event is None:
+            return
+        with Session(self.engine) as s:
+            run = s.get(ExportRun, run_id)
+            name = run.profile_name if run is not None else ""
+            errs = [
+                f"{i.path}: {i.message}" if i.message else i.path
+                for i in s.exec(
+                    select(ExportItem).where(
+                        ExportItem.run_id == run_id, col(ExportItem.status).in_(("error", "verify_failed"))
+                    ).limit(3)
+                ).all()
+            ]
+        if status == "done":
+            self._notify("export_finished", {
+                "run_id": run_id, "profile_name": name,
+                "totals": self.snapshot()["totals"], "errors": errs,
+            })
+        else:
+            self._notify("export_failed", {
+                "run_id": run_id, "profile_name": name, "status": status,
+                "error": error or (errs[0] if errs else None),
+            })
 
     def purge_stale_temps(self) -> int:
         """Delete temp files of interrupted exports (never those of an active run)."""
@@ -262,7 +357,7 @@ class ExportManager:
         encoder: EncoderProfile | None,
         delete_previous: dict[str, Any] | None = None,
     ) -> ExportRun:
-        cfgs = {"flac": DestinationConfig(**profile.flac), "mp3": Mp3Config(**profile.mp3)}
+        cfgs = {"flac": FlacConfig(**profile.flac), "mp3": Mp3Config(**profile.mp3)}
         if encoder is not None:  # plain copy: the ORM instance expires with the session
             encoder = EncoderProfile(
                 name=encoder.name, mode=encoder.mode, vbr_quality=encoder.vbr_quality,
@@ -306,7 +401,7 @@ class ExportManager:
             summ = album_summary(a, by_album_tracks.get(a.id, []))  # type: ignore[arg-type]
             album_refs[a.id] = AlbumRef(a.folder_rel, summ["name"] or summ["folder_name"], summ["artist"] or "")  # type: ignore[index]
 
-        jobs: list[TrackJob | CoverJob] = []
+        jobs: list[Job] = []
         rows: dict[int, tuple[int | None, str, str, str, str]] = {}
         for it in plan.items:
             t = tracks[it.track_id]
@@ -403,13 +498,88 @@ class ExportManager:
                 )
             )
             rows[row.id] = (c.album_id, name, c.destination, "cover", "pending")  # type: ignore[index]
+        # extra files and manifests (FLAC destination only)
+        for e in plan.extras:
+            name = plan.albums.get(e.album_id, "")
+            row = ExportItem(
+                run_id=run.id,  # type: ignore[arg-type]
+                album_id=e.album_id,
+                album_name=name,
+                track_id=None,
+                kind="extra",
+                destination=e.destination,
+                src_rel=e.src_rel,
+                path=e.path,
+                base_path=str(plan.bases[e.destination]),
+                verify_enabled=cfgs[e.destination].verify,
+                src_size=e.size,
+                src_mtime_ns=e.mtime_ns,
+            )
+            session.add(row)
+            session.flush()
+            jobs.append(
+                ExtraJob(
+                    row.id,  # type: ignore[arg-type]
+                    e.album_id,
+                    e.destination,
+                    e.src,
+                    resolve_inside(plan.bases[e.destination], e.path),
+                    e.path,
+                    e.src_rel,
+                    e.size,
+                    e.mtime_ns,
+                    album_refs[e.album_id],
+                )
+            )
+            rows[row.id] = (e.album_id, name, e.destination, "extra", "pending")  # type: ignore[index]
+        if plan.manifests:
+            book = load_book(session)
+            for mf in plan.manifests:
+                name = plan.albums.get(mf.album_id, "")
+                row = ExportItem(
+                    run_id=run.id,  # type: ignore[arg-type]
+                    album_id=mf.album_id,
+                    album_name=name,
+                    track_id=None,
+                    kind="manifest",
+                    destination=mf.destination,
+                    path=mf.path,
+                    base_path=str(plan.bases[mf.destination]),
+                    verify_enabled=cfgs[mf.destination].verify,
+                )
+                session.add(row)
+                session.flush()
+                prefix = mf.folder + "/"
+                job = ManifestJob(
+                    row.id,  # type: ignore[arg-type]
+                    mf.album_id,
+                    mf.destination,
+                    resolve_inside(plan.bases[mf.destination], mf.path),
+                    mf.path,
+                    mf.folder,
+                    self._manifest_meta(
+                        ws, albums[mf.album_id], by_album_tracks[mf.album_id], plan, book, session
+                    ),
+                    [
+                        j for j in jobs
+                        if not isinstance(j, ManifestJob) and j.album_id == mf.album_id
+                        and j.destination == mf.destination and j.path.startswith(prefix)
+                    ],
+                    album_refs[mf.album_id],
+                )
+                jobs.append(job)
+                rows[row.id] = (mf.album_id, name, mf.destination, "manifest", "pending")  # type: ignore[index]
         dp = delete_previous or {}
         previous: dict[tuple[str, int, str], list[hist.PreviousExport]] = defaultdict(list)
         gone: list[int] = []
         for pe in plan.previous:
             if pe.state == "missing":
                 gone.append(pe.history_id)
-            key = ("track", pe.track_id, pe.destination) if pe.kind == "track" else ("cover", pe.album_id, pe.destination)
+            key = (
+                ("track", pe.track_id, pe.destination) if pe.kind == "track"
+                else ("cover", pe.album_id, pe.destination) if pe.kind == "cover"
+                else ("aux", pe.album_id, pe.destination)
+            )
             previous[key].append(pe)  # type: ignore[index]
         session.commit()
         session.refresh(run)
@@ -438,9 +608,57 @@ class ExportManager:
         self.bus.publish("export.started", {"run_id": run.id})
         return run
 
+    def _manifest_meta(
+        self, ws: Workspace, album: Album, tracks: list[Track], plan: ExportPlan,
+        book: Any, session: Session,
+    ) -> dict[str, Any]:
+        """Everything ``flacflow.json`` says apart from the files (snapshot taken at the start)."""
+        summ = album_summary(album, tracks)
+        prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
+        date = Counter(
+            v for v in (T.get_first(t.current_tags, "DATE") or T.get_first(t.current_tags, "YEAR")
+                        for t in tracks) if v
+        ).most_common(1)
+        z = split_zip_rel(album.folder_rel)
+        source: dict[str, Any] = (
+            {"kind": "zip", "path": z[1].strip("/"), "zip": z[0]} if z
+            else {"kind": "folder", "path": album.folder_rel}
+        )
+        ids = [t.id for t in tracks]
+        rules: list[dict[str, str]] = []
+        for cs in session.exec(
+            select(Changeset)
+            .join(Change, col(Change.changeset_id) == col(Changeset.id))
+            .where(
+                Changeset.workspace_id == ws.id,
+                Changeset.seq <= ws.undo_cursor,
+                col(Changeset.kind).in_(("pipeline", "bulk")),
+                col(Change.track_id).in_(ids),
+            )
+            .order_by(col(Changeset.seq))
+            .distinct()
+        ).all():
+            entry = {"type": cs.kind, "label": cs.label}
+            if entry not in rules:
+                rules.append(entry)
+        return {
+            "version": self.settings.version,
+            "provider": prov.name if prov is not None else None,
+            "source": source,
+            "profile": plan.profile_name,
+            "album": {
+                "artist": summ["artist"],
+                "album": summ["name"],
+                "date": date[0][0] if date else None,
+                "discs": len({effective_disc(t) or 1 for t in tracks}),
+                "tracks": len(tracks),
+            },
+            "rules": rules,
+        }
+
     def _rg_requests(
         self,
-        jobs: list[TrackJob | CoverJob],
+        jobs: list[Job],
         cfg: RunConfig,
         by_album_tracks: dict[int, list[Track]],
         album_refs: dict[int, AlbumRef],
@@ -513,16 +731,21 @@ class ExportManager:
             self._last_emit = now
             self.bus.publish("export.progress", {"run_id": run_id, **self.snapshot()})
 
-    def _run(self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig) -> None:
+    def _run(self, run_id: int, jobs: list[Job], cfg: RunConfig) -> None:
         error: str | None = None
         report: dict[str, Any] | None = None
         try:
             if cfg.rg_albums:
                 self._replaygain_stage(run_id, jobs, cfg)
-            # tracks first (album order), cover.jpg last: it needs no ordering with the tracks
-            ordered = sorted(jobs, key=lambda j: isinstance(j, CoverJob))
+            # tracks first (album order), cover.jpg and extra files after them (no ordering among
+            # them), the manifests last: each one describes the files its album really got
+            rest = [j for j in jobs if not isinstance(j, ManifestJob)]
+            ordered = sorted(rest, key=lambda j: isinstance(j, CoverJob | ExtraJob))
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
                 list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
+            for j in jobs:
+                if isinstance(j, ManifestJob):
+                    self._do(run_id, j, cfg)
             # old files in other paths go only after every write is over (no directory is being
             # created while empty ones are pruned) and only for files that ended up exported
             report = self._apply_previous(run_id, jobs, cfg)
@@ -552,8 +775,11 @@ class ExportManager:
                 hist.finish_run(self.engine, cfg.hist_run_id)
             self._emit(run_id, force=True)
             self.bus.publish("export.finished", {"run_id": run_id})
+            self._notify_finished(
+                run_id, "error" if error else ("cancelled" if cancelled else "done"), error
+            )
 
-    def _replaygain_stage(self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig) -> None:
+    def _replaygain_stage(self, run_id: int, jobs: list[Job], cfg: RunConfig) -> None:
         """Measure (or fetch from the cache) loudness, then put the ReplayGain tags into the jobs'
         tags before any file is written. Each album/track is measured once for both destinations."""
         assert self.gate is not None
@@ -604,7 +830,7 @@ class ExportManager:
         with self._lock:
             self._tmps.discard(p)
 
-    def _do(self, run_id: int, job: TrackJob | CoverJob, cfg: RunConfig) -> None:
+    def _do(self, run_id: int, job: Job, cfg: RunConfig) -> None:
         if self._cancel.is_set():
             return  # left 'pending' -> marked cancelled at the end
         self._set_status(run_id, job.item_id, "running")
@@ -631,8 +857,18 @@ class ExportManager:
                     fp = hist.fingerprint(job.dest)  # the final bytes, right after the rename
                     if cfg.cfgs[job.destination].verify:
                         status, message = self._verify_track(run_id, job, cfg, prepared)
-            else:
+            elif isinstance(job, CoverJob):
                 status, message = self._export_cover(job, cfg)
+                wrote = status in ("written", "verified", "verify_failed")
+                if status in ("written", "verified"):
+                    fp = hist.fingerprint(job.dest)
+            elif isinstance(job, ExtraJob):
+                status, message = self._export_extra(job, cfg)
+                wrote = status in ("written", "verified", "verify_failed")
+                if status in ("written", "verified"):
+                    fp = job.fp or hist.fingerprint(job.dest)
+            else:
+                status, message = self._export_manifest(job, cfg)
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
@@ -645,6 +881,7 @@ class ExportManager:
         finally:
             with self._lock:
                 self._running.pop(job.item_id, None)
+        job.fp, job.status, job.message = fp, status, message
         if fp is not None and _counts_as_exported(status, cfg.cfgs[job.destination].verify):
             self._record_history(job, cfg, status, fp)
         self._set_status(run_id, job.item_id, status, message)
@@ -656,22 +893,26 @@ class ExportManager:
         self._emit(run_id)
 
     def _record_history(
-        self, job: TrackJob | CoverJob, cfg: RunConfig, status: str, fp: tuple[int, int, str]
+        self, job: Job, cfg: RunConfig, status: str, fp: tuple[int, int, str]
     ) -> None:
         if cfg.hist_run_id is None:
             return
         size, mtime_ns, sha = fp
         is_track = isinstance(job, TrackJob)
+        kind = (
+            "track" if is_track else "cover" if isinstance(job, CoverJob)
+            else "extra" if isinstance(job, ExtraJob) else "manifest"
+        )
         with contextlib.suppress(Exception):  # the history must never break an export
             hist.record_file(
                 self.engine, cfg.hist_run_id,
-                kind="track" if is_track else "cover",
+                kind=kind,
                 destination=job.destination,
                 dest_path=str(cfg.bases[job.destination] / job.path),
                 base_path=str(cfg.bases[job.destination]),
                 size=size, mtime_ns=mtime_ns, sha256=sha,
-                src_rel=job.src_rel if isinstance(job, TrackJob) else "",
-                src_size=job.src_size if isinstance(job, TrackJob) else 0,
+                src_rel=job.src_rel if isinstance(job, TrackJob | ExtraJob) else "",
+                src_size=job.src_size if isinstance(job, TrackJob | ExtraJob) else 0,
                 src_md5=hist.streaminfo_md5(job.src) if isinstance(job, TrackJob) else None,
                 album_folder_rel=job.album.folder_rel, album_title=job.album.title,
                 album_artist=job.album.artist,
@@ -679,7 +920,7 @@ class ExportManager:
             )
 
     def _apply_previous(
-        self, run_id: int, jobs: list[TrackJob | CoverJob], cfg: RunConfig
+        self, run_id: int, jobs: list[Job], cfg: RunConfig
     ) -> dict[str, Any] | None:
         """Delete the selected unchanged old files whose replacement is exported; build the report."""
         if not cfg.previous:
@@ -691,12 +932,25 @@ class ExportManager:
         items: list[dict[str, Any]] = []
         counts = {"deleted": 0, "kept": 0, "failed": 0, "gone": 0}
         removed_ids: dict[str, list[int]] = {"eliminato": [], "gone": []}
+        aux_done: set[tuple[str, int, str]] = set()
         for job in jobs:
-            key = (
-                ("track", job.track_id, job.destination) if isinstance(job, TrackJob)
-                else ("cover", job.album_id, job.destination)
-            )
-            ok = _counts_as_exported(statuses.get(job.item_id, ""), cfg.cfgs[job.destination].verify)
+            if isinstance(job, TrackJob):
+                key: tuple[str, int, str] = ("track", job.track_id, job.destination)
+                ok = _counts_as_exported(statuses.get(job.item_id, ""), cfg.cfgs[job.destination].verify)
+            elif isinstance(job, CoverJob):
+                key = ("cover", job.album_id, job.destination)
+                ok = _counts_as_exported(statuses.get(job.item_id, ""), cfg.cfgs[job.destination].verify)
+            else:  # extra files and manifest of an album: judged together, handled once
+                key = ("aux", job.album_id, job.destination)
+                if key in aux_done:
+                    continue
+                aux_done.add(key)
+                ok = all(
+                    _counts_as_exported(statuses.get(j.item_id, ""), cfg.cfgs[j.destination].verify)
+                    for j in jobs
+                    if isinstance(j, ExtraJob | ManifestJob)
+                    and (j.album_id, j.destination) == (job.album_id, job.destination)
+                )
             for pe in cfg.previous.get(key, []):
                 outcome, reason = "kept", None
                 if pe.state == "missing":
@@ -824,6 +1078,91 @@ class ExportManager:
             except OSError:
                 same = False
             return ("verified", None) if same else ("verify_failed", "cover.jpg riletto diverso dall'atteso")
+        return "written", None
+
+
+    def _export_extra(self, job: ExtraJob, cfg: RunConfig) -> tuple[str, str | None]:
+        """Copy the file (temp + atomic replace) and verify size and sha256 against the source."""
+        dcfg = cfg.cfgs[job.destination]
+        try:
+            st = job.src.stat()
+        except OSError:
+            return "error", "Il file sorgente non è più disponibile"
+        if st.st_size != job.src_size or st.st_mtime_ns != job.src_mtime_ns:
+            return "error", "Il file sorgente è cambiato dopo l'anteprima"
+        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_path_for(job.dest)
+        self._reg(tmp)
+        digest = hashlib.sha256()
+        try:
+            with open(job.src, "rb") as fin, open(tmp, "wb") as fout:
+                while chunk := fin.read(1 << 20):
+                    digest.update(chunk)
+                    fout.write(chunk)
+                    self._check_cancel()
+            os.replace(tmp, job.dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            self._unreg(tmp)
+        if not dcfg.verify:
+            return "written", None
+        job.fp = hist.fingerprint(job.dest)
+        if job.fp[0] == job.src_size and job.fp[2] == digest.hexdigest():
+            return "verified", None
+        return "verify_failed", "File extra riletto diverso dalla sorgente"
+
+    def _export_manifest(self, job: ManifestJob, cfg: RunConfig) -> tuple[str, str | None]:
+        """Write ``flacflow.json`` only when every file it describes was written in this run."""
+        self._check_cancel()
+        dcfg = cfg.cfgs[job.destination]
+        files: list[dict[str, Any]] = []
+        prefix = job.folder + "/"
+        for m in job.members:
+            ignorable = isinstance(m, CoverJob) and m.status == "skipped" and m.fp is None and (
+                m.message or ""
+            ).startswith("Nessuna copertina")
+            if ignorable:
+                continue
+            if m.fp is None or not _counts_as_exported(m.status, cfg.cfgs[m.destination].verify):
+                return "skipped", "Non scritto: non tutti i file dell'album sono stati scritti in questo export"
+            kind = "track" if isinstance(m, TrackJob) else "cover" if isinstance(m, CoverJob) else "extra"
+            entry: dict[str, Any] = {
+                "path": m.path[len(prefix):], "kind": kind, "size": m.fp[0], "sha256": m.fp[2],
+            }
+            if kind == "track":
+                entry["audio_md5"] = hist.streaminfo_md5(m.dest)
+            files.append(entry)
+        meta = job.meta
+        data = ex.build_manifest(
+            flacflow_version=meta["version"],
+            exported_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            provider=meta["provider"],
+            source=meta["source"],
+            profile=meta["profile"],
+            album=meta["album"],
+            files=files,
+            rules=meta["rules"],
+        )
+        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_path_for(job.dest)
+        self._reg(tmp)
+        try:
+            tmp.write_bytes(data)
+            self._check_cancel()
+            os.replace(tmp, job.dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            self._unreg(tmp)
+        if dcfg.verify:
+            try:
+                same = job.dest.read_bytes() == data
+            except OSError:
+                same = False
+            return ("verified", None) if same else ("verify_failed", f"{MANIFEST_NAME} riletto diverso dall'atteso")
         return "written", None
 
 

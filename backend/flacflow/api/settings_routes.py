@@ -7,12 +7,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import general, settings_io, sources
+from ..core import general, purchases, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..settings import Settings
@@ -26,6 +26,7 @@ class GeneralIn(BaseModel):
     cover_names: list[str] | None = None
     auto_analyze: bool | None = None
     archive_dir: str | None = None
+    purchases_interval_min: int | None = None
 
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
@@ -44,6 +45,7 @@ def get_general(
 
 @router.put("/general")
 def put_general(
+    request: Request,
     body: GeneralIn,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -56,7 +58,10 @@ def put_general(
         if err:
             raise HTTPException(400, err)
         new_archive = str(resolved) if resolved is not None else ""
+    new_interval: int | None = None
     try:
+        if body.purchases_interval_min is not None:
+            new_interval = purchases.validate_interval(body.purchases_interval_min)
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
     except ValueError as exc:
@@ -69,6 +74,9 @@ def put_general(
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:
         prof.set_setting(session, general.SETTING_ARCHIVE_DIR, new_archive)
+    if new_interval is not None:
+        prof.set_setting(session, purchases.SETTING_INTERVAL, new_interval)
+        request.app.state.purchases.poke()
     return general.view(session, settings, ws_dir)
 
 
@@ -90,9 +98,11 @@ def test_regex(body: RegexTest) -> dict[str, Any]:
 
 @router.get("/file")
 def download_settings(
-    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)
+    include_secrets: bool = Query(False),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
 ) -> Response:
-    doc = settings_io.export_document(session, settings)
+    doc = settings_io.export_document(session, settings, include_secrets)
     name = f"flacflow-settings-{date.today().isoformat()}.json"
     return Response(
         json.dumps(doc, indent=2, ensure_ascii=False) + "\n",

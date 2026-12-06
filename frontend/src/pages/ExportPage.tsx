@@ -200,6 +200,55 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
   );
 }
 
+// ------------------------------------------------------------------ plan: extra files and manifest (one block per album)
+
+function ExtrasSummary({ plan }: { plan: ExportPlan }) {
+  const extras = plan.extras ?? [];
+  const manifests = plan.manifests ?? [];
+  if (extras.length === 0 && manifests.length === 0) return null;
+  const ids = [...new Set([...extras, ...manifests].map((x) => x.album_id))];
+  return (
+    <div className="space-y-1 text-sm" data-testid="plan-extras">
+      <div className="font-medium">
+        File extra e manifest: {plural(extras.length, "file extra", "file extra")}
+        {manifests.length > 0 && `, ${plural(manifests.length, "manifest", "manifest")} (flacflow.json)`}
+      </div>
+      <ul className="space-y-0.5">
+        {ids.map((id) => {
+          const ex = extras.filter((x) => x.album_id === id);
+          const mf = manifests.filter((x) => x.album_id === id);
+          return (
+            <li key={id} data-testid="plan-extras-album">
+              <details>
+                <summary className="cursor-pointer">
+                  <span className="font-medium">{plan.albums[String(id)] ?? "Album"}</span>{" "}
+                  <span className="text-zinc-500 dark:text-zinc-400">
+                    {plural(ex.length, "file extra", "file extra")}
+                    {mf.length > 0 ? " + manifest" : ""}
+                  </span>
+                </summary>
+                <ul className="ml-5 list-disc font-mono text-xs">
+                  {[...ex, ...mf].map((x, i) => (
+                    <li key={`${x.path}-${i}`} className={x.errors.length ? "text-red-700 dark:text-red-400" : ""}>
+                      {x.path || "(nessun percorso)"}
+                      {x.exists && " (esiste)"}
+                      {x.errors.map((e) => (
+                        <span key={e} className="ml-2 font-sans">
+                          {e}
+                        </span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ plan: detailed rows
 
 function PlanTable({
@@ -225,21 +274,29 @@ function PlanTable({
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
-    const covers = plan.covers.map((c) => ({
-      track_id: -1,
-      album_id: c.album_id,
-      destination: c.destination,
-      src_rel: "(copertina)",
-      path: c.path,
-      errors: c.errors,
-      warnings: [] as string[],
-      exists: c.exists,
-      integrity: "ok" as PlanItem["integrity"],
-      forced: false,
-      kind: "cover" as const,
-      shared: c.shared,
-    }));
-    return [...items, ...covers].filter(
+    const aux = <K extends "cover" | "extra" | "manifest">(
+      kind: K,
+      list: { album_id: number; destination: Destination; path: string; errors: string[]; exists: boolean; src_rel?: string; shared?: boolean }[],
+      label: string,
+    ) =>
+      list.map((c) => ({
+        track_id: -1,
+        album_id: c.album_id,
+        destination: c.destination,
+        src_rel: c.src_rel ?? label,
+        path: c.path,
+        errors: c.errors,
+        warnings: [] as string[],
+        exists: c.exists,
+        integrity: "ok" as PlanItem["integrity"],
+        forced: false,
+        kind,
+        shared: c.shared ?? false,
+      }));
+    const covers = aux("cover", plan.covers, "(copertina)");
+    const extras = aux("extra", plan.extras ?? [], "(extra)");
+    const manifests = aux("manifest", plan.manifests ?? [], "(manifest)");
+    return [...items, ...covers, ...extras, ...manifests].filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
         (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
@@ -257,7 +314,7 @@ function PlanTable({
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: `Tutti (${plan.item_count})` },
+            { value: "all", label: `Tutti (${plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0)})` },
             { value: "errors", label: `Errori (${plan.error_count})` },
             { value: "existing", label: `Esistenti (${plan.existing_count})` },
           ]}
@@ -457,6 +514,8 @@ function PreviousSection({
                           <div className="min-w-0 flex-1 font-mono">
                             <div className="break-all">
                               {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
+                              {p.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(extra)</span>}
+                              {p.kind === "manifest" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(manifest)</span>}
                               {p.old_path}
                             </div>
                             <div className="break-all text-zinc-500 dark:text-zinc-400">→ {p.new_path}</div>
@@ -869,6 +928,8 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               ))}
             </ul>
 
+            <ExtrasSummary plan={plan} />
+
             {/* 1. blocking errors */}
             {plan.errors.map((e) => (
               <Alert key={e} tone="error">
@@ -1054,6 +1115,25 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   if (t.written > 0) counters.push({ key: "written", node: <span data-testid="count-written">{t.written} scritti (non verificati)</span> });
   if (t.verify_failed > 0)
     counters.push({ key: "vf", node: <span className="font-medium text-red-700 dark:text-red-400" data-testid="count-verify-failed">{t.verify_failed} verifiche fallite</span> });
+  const kinds = r.by_kind ?? {};
+  const kindLabel: [string, string, string][] = [
+    ["track", "traccia", "tracce"],
+    ["cover", "copertina", "copertine"],
+    ["extra", "file extra", "file extra"],
+    ["manifest", "manifest", "manifest"],
+  ];
+  if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0)
+    counters.push({
+      key: "kinds",
+      node: (
+        <span data-testid="count-kinds">
+          {kindLabel
+            .filter(([k]) => (kinds[k]?.total ?? 0) > 0)
+            .map(([k, one, many]) => plural(kinds[k]!.total!, one, many))
+            .join(" · ")}
+        </span>
+      ),
+    });
   if (t.skipped > 0) counters.push({ key: "skipped", node: <span>{t.skipped} saltati</span> });
   if (t.error > 0) counters.push({ key: "error", node: <span className="font-medium text-red-700 dark:text-red-400">{plural(t.error, "errore", "errori")}</span> });
   if (t.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span> });

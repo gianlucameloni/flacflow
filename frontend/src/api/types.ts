@@ -425,6 +425,15 @@ export interface DestinationConfig {
   replaygain: "off" | "track" | "album";
   verify: boolean;
 }
+export const EXTRA_EXTENSIONS = ["pdf", "cue", "log", "txt", "jpg", "png"] as const;
+export type ExtraExtension = (typeof EXTRA_EXTENSIONS)[number];
+export interface FlacConfig extends DestinationConfig {
+  /** copy files such as booklets next to the album */
+  extra_files: boolean;
+  extra_exts: ExtraExtension[];
+  /** write flacflow.json (provenance) in each album folder */
+  manifest: boolean;
+}
 export interface Mp3Config extends DestinationConfig {
   encoder_profile_id: number | null;
 }
@@ -432,10 +441,10 @@ export interface ExportProfile {
   id: number;
   name: string;
   position: number;
-  flac: DestinationConfig;
+  flac: FlacConfig;
   mp3: Mp3Config;
 }
-export type ExportProfileInput = { name: string; flac: DestinationConfig; mp3: Mp3Config };
+export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config };
 
 export interface ExportSettings {
   replacements: Record<string, string>;
@@ -490,6 +499,22 @@ export interface PlanCover {
   /** written once, by the other destination (same folder) */
   shared: boolean;
 }
+export interface PlanExtra {
+  album_id: number;
+  destination: Destination;
+  src_rel: string;
+  size: number;
+  path: string;
+  errors: string[];
+  exists: boolean;
+}
+export interface PlanManifest {
+  album_id: number;
+  destination: Destination;
+  path: string;
+  errors: string[];
+  exists: boolean;
+}
 export interface PlanSplit {
   album_id: number;
   album_name: string;
@@ -516,6 +541,8 @@ export interface ExportPlan {
   item_count: number;
   items: PlanItem[];
   covers: PlanCover[];
+  extras: PlanExtra[];
+  manifests: PlanManifest[];
   ok: boolean;
   previous_exports: Record<Destination, PreviousExport[]>;
 }
@@ -525,7 +552,7 @@ export interface PreviousExport {
   id: number;
   destination: Destination;
   base_path: string;
-  kind: "track" | "cover";
+  kind: "track" | "cover" | "extra" | "manifest";
   album_id: number;
   album_name: string;
   track_id: number | null;
@@ -584,7 +611,7 @@ export interface RunItem {
   album_id: number | null;
   album_name: string;
   track_id: number | null;
-  kind: "track" | "cover";
+  kind: "track" | "cover" | "extra" | "manifest";
   destination: Destination;
   src_rel: string;
   path: string;
@@ -655,6 +682,8 @@ export interface ExportRun {
   rg_progress?: { done: number; total: number; active: boolean } | null;
   totals: RunTotals;
   by_destination: Record<string, Record<string, number>>;
+  /** counters per kind of file: track | cover | extra | manifest */
+  by_kind?: Record<string, Record<string, number>>;
   albums: RunAlbum[];
   current: { destination: Destination; path: string; stage?: "write" | "verify" }[];
   eta_seconds: number | null;
@@ -716,6 +745,9 @@ export interface GeneralSettings {
   cover_names: string[];
   default_cover_names: string[];
   auto_analyze: boolean;
+  /** minutes between checks for new purchases (0 = off) */
+  purchases_interval_min: number;
+  default_purchases_interval_min: number;
   source_name: string;
   archive_dir: string;
   /** why the stored archive folder stopped being usable (environment changed) */
@@ -778,7 +810,7 @@ export interface ArchiveMoveInfo {
 }
 export interface HistoryFileInfo {
   id: number;
-  kind: "track" | "cover";
+  kind: "track" | "cover" | "extra" | "manifest";
   destination: Destination;
   dest_path: string;
   size: number;
@@ -922,4 +954,58 @@ export interface RegexTest {
   matched: number;
   total: number;
   items: { track_id: number; text: string; groups: Record<string, string> | null }[];
+}
+
+// --- new purchases and notifications (DESIGN 13.6)
+export interface PurchaseItem {
+  id: number;
+  path: string;
+  name: string;
+  kind: "folder" | "zip";
+  size: number;
+  flac_count: number;
+  found_at: string;
+}
+export interface PurchasesView {
+  items: PurchaseItem[];
+  count: number;
+  interval_min: number;
+  last_check: string | null;
+  error: string | null;
+  found?: number;
+}
+
+export type NotificationKind = "ntfy" | "gotify" | "webhook";
+export interface NotificationTarget {
+  id: number;
+  name: string;
+  kind: NotificationKind;
+  enabled: boolean;
+  events: string[];
+  url: string;
+  has_token: boolean;
+  priority?: number;
+  topic?: string;
+  template?: string;
+  header_names?: string[];
+  last: { at: string | null; ok: boolean | null; message: string | null };
+}
+export interface NotificationsView {
+  targets: NotificationTarget[];
+  events: Record<string, string>;
+  default_template: string;
+  placeholders: string[];
+}
+/** write-only: `token` / `headers` left undefined keep the stored value */
+export interface NotificationInput {
+  name: string;
+  kind: NotificationKind;
+  enabled: boolean;
+  events: string[];
+  url: string;
+  topic?: string;
+  priority?: number;
+  token?: string | null;
+  template?: string;
+  headers?: Record<string, string> | null;
 }

@@ -148,7 +148,7 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 - Il profilo di export salva, per ciascuna destinazione (FLAC, MP3), se è attiva di default, la
   cartella base (vedi *Radici e cartelle base di export*), il template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
   nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default);
-  per l'MP3 anche il profilo encoder. Predefinito: «Standard»
+  per il FLAC anche i file extra e il manifest (vedi *File extra e manifest di provenienza*); per l'MP3 anche il profilo encoder. Predefinito: «Standard»
   (FLAC e MP3 con copertina originale).
 - Il profilo encoder MP3 imposta `lame` in VBR (`-V`, bitrate min/max), CBR o ABR, CRC, ID3v2.3 / 2.4,
   ID3v1 opzionale. Predefiniti: «V0 (default)» = `-V 0 -b 64 -B 320` e «CBR 320».
@@ -474,7 +474,7 @@ accanto alle cartelle, con icona, numero di FLAC al loro interno, dimensione dec
    `FLACFLOW_ZIP_FREE_MARGIN`, 512 MiB).
 2. Estrae in background, con avanzamento (nel Workspace e nella barra dei lavori) e annullabile (si
    chiude il workspace: la cartella parziale viene rimossa), solo FLAC, immagini (jpg/jpeg/png) e i file
-   utili in futuro (pdf, cue, log, txt); il resto viene saltato. La lettura dallo ZIP verifica il CRC di
+   utili come file extra (pdf, cue, log, txt); il resto viene saltato. La lettura dallo ZIP verifica il CRC di
    ogni membro.
 3. Lavora poi sulle copie estratte (tag, integrità, analisi, ReplayGain, confronto, export). Lo ZIP
    non viene mai modificato; se cambia dopo l'apertura (dimensione o data) l'export lo segnala come
@@ -505,6 +505,90 @@ diventa un errore «Staging mancante: riapri lo ZIP» (non c'è riestrazione aut
 decine di GB). Un'estrazione interrotta da un riavvio si chiude con l'errore di caricamento interrotto e
 la cartella parziale viene rimossa.
 
+### File extra e manifest di provenienza
+
+Due opzioni del profilo di export, solo per la destinazione FLAC.
+
+- File extra (attiva di default, solo `pdf`). Copia accanto all'album i file con le estensioni scelte
+  (`pdf`, `cue`, `log`, `txt`, `jpg`, `png`; `jpg` comprende anche `.jpeg`). Li cerca nella cartella sorgente
+  dell'album e nelle sottocartelle disco delle sue tracce (per uno ZIP, nelle copie estratte) e li scrive
+  nella cartella dell'album di destinazione (la stessa di `cover.jpg`), mantenendo il percorso relativo
+  (`CD1/booklet.pdf` resta `CD1/booklet.pdf`). Un album scritto in più cartelle riceve i file in ciascun
+  gruppo, come `cover.jpg`. File nascosti e collegamenti simbolici sono ignorati (massimo 300 file per album).
+- I file non vengono rinominati: solo il nome è sanificato con la stessa tabella dei template (e normalizzato
+  NFC). Se due nomi danno lo stesso file, se il nome coincide senza distinguere le maiuscole con una traccia, con
+  `cover.jpg`, con un altro extra o con il file di un altro album, l'anteprima segnala un errore bloccante.
+  Un file già presente segue la scelta salta / sovrascrivi come per le tracce.
+- Se `cover.jpg` è attivo e `jpg` è tra le estensioni, l'immagine scelta come copertina della cartella
+  (la prima che corrisponde ai nomi in Impostazioni › Generali) non viene copiata anche come extra, per non avere
+  due copie della stessa copertina. Le altre immagini (`back.jpg`, scansioni) sì. Con `cover.jpg` spento l'immagine
+  viene copiata come ogni altro file.
+- La copia passa da un temporaneo con rinomina atomica; la verifica rilegge il file e confronta dimensione e sha256
+  con la sorgente. Lo storico registra il file come `extra` e i vecchi extra dello stesso album in altre cartelle
+  compaiono tra gli export precedenti (solo dentro le cartelle dei vecchi export di quell'album). Se la sorgente cambia
+  dopo l'anteprima l'export chiede di rigenerarla.
+- Un extra fallito rende l'album «non esportato con successo»: la pulizia non lo tocca.
+
+Manifest di provenienza (spento di default). Scrive `flacflow.json` in ogni cartella album di destinazione, UTF-8, indentato e con
+l'ordine delle chiavi fisso:
+
+```json
+{
+  "format": "flacflow-manifest",
+  "version": 1,
+  "flacflow_version": "0.3.0",
+  "exported_at": "2026-12-06T21:00:00Z",
+  "provider": "OTOTOY",
+  "source": {"kind": "folder", "path": "Acquisti/OTOTOY/Night"},
+  "profile": "Standard",
+  "album": {"artist": "Yuki", "album": "Night", "date": "2020", "discs": 2, "tracks": 4},
+  "files": [
+    {"path": "Disc 1/01. Opening.flac", "kind": "track", "size": 123, "sha256": "…", "audio_md5": "…"},
+    {"path": "cover.jpg", "kind": "cover", "size": 45, "sha256": "…"}
+  ],
+  "rules_applied": [{"type": "pipeline", "label": "Pipeline OTOTOY"}]
+}
+```
+
+`source` vale `{"kind": "zip", "path": "<percorso interno>", "zip": "<percorso dello ZIP>"}` per un archivio.
+`path` dei file è relativo alla cartella dell'album, ordinato; `audio_md5` è l'MD5 di STREAMINFO delle sole tracce.
+`rules_applied` elenca le pipeline e le modifiche in blocco applicate (e non annullate) alle tracce dell'album, ed è
+omesso se non ce ne sono. Il manifest è scritto per ultimo, dopo che tutti i file dell'album sono stati scritti e
+verificati in quell'export, con temporaneo e rinomina atomica, riletto e registrato nello storico come `manifest`.
+Se anche un solo file dell'album è fallito o è stato saltato (già presente) il manifest non viene scritto e l'export lo
+mostra come saltato con il motivo. Un manifest già presente segue la scelta salta / sovrascrivi.
+
+### Nuovi acquisti
+
+Un controllo periodico guarda i primi due livelli di `/source` (solo elenco dei file e date: nessuna estrazione e nessuna
+scrittura) e segnala le cartelle e gli ZIP nuovi con FLAC, non ancora esportati (storico) e che non sono il workspace aperto.
+
+- L'icona a vassoio nell'intestazione mostra il numero di nuovi acquisti; il pannello elenca nome, tipo (cartella o ZIP),
+  dimensione, FLAC, quando è stato trovato, con *Apri come workspace* (disattivato con un messaggio se c'è già un workspace aperto),
+  *Ignora* e *Ignora tutti*, e *Controlla ora* per un controllo immediato anche se quello automatico è spento.
+- Intervallo in Impostazioni › Generali (default 5 minuti, `0` = spento). Lo stato visto resta nel database: dopo un
+  riavvio non si ripete nulla. Il primo controllo di un'installazione registra ciò che c'è già come noto: i nuovi acquisti sono
+  quelli comparsi dopo.
+- Un contenitore di primo livello (`Acquisti`, `Bandcamp`) senza FLAC propri non è un acquisto: lo sono le sue cartelle e i suoi
+  ZIP. Una cartella toccata da meno di 30 secondi si considera in copia e viene segnalata al controllo successivo. Una cartella
+  senza FLAC si riguarda solo se cambia la sua data (o con *Controlla ora*). Gli elementi spariti dalla sorgente vengono dimenticati.
+
+### Notifiche
+
+Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati.
+
+- ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
+- Gotify: URL, token dell'applicazione, priorità 0-10.
+- Webhook generico: URL, metodo POST, corpo JSON con i segnaposto `{event}`, `{title}`, `{message}`, `{app}`, `{version}` (inseriti già
+  protetti per stare dentro le virgolette di un testo JSON) e intestazioni facoltative.
+- Sono ammessi solo indirizzi `http://` e `https://`. L'invio avviene in un thread a parte con timeout di 5 secondi e un solo nuovo tentativo
+  (non per gli errori 4xx): non rallenta e non blocca mai un export. L'esito dell'ultimo invio è mostrato su ogni destinazione e gli errori
+  sono nel log. *Invia notifica di prova* manda un messaggio subito.
+- I token e i valori delle intestazioni sono salvati nel database, non sono mai restituiti dall'API (si può solo sostituirli o rimuoverli) e non
+  sono nel file delle impostazioni, salvo la casella «Includi i segreti» (spenta di default) in Importa / esporta. Importando un file senza segreti
+  una notifica già esistente con lo stesso nome conserva i suoi.
+
 ### Impostazioni
 
 I form lunghi (profili di export, profili encoder, sanificazione, generali, indizi dei provider) si salvano con la barra «Modifiche non salvate · Annulla modifiche · Salva» in fondo alla pagina; cambiando scheda o pagina con modifiche pendenti compare un avviso. I campi che si salvano da soli (nome e «usa pipeline Comune» del provider) mostrano un «Salvato» temporaneo.
@@ -513,18 +597,19 @@ I form lunghi (profili di export, profili encoder, sanificazione, generali, indi
 - Export: profili di export, profili encoder, tabella di sanificazione dei nomi.
 - Generali: regex delle cartelle disco (con prova dal vivo su nomi di esempio; deve contenere un
   gruppo `(?P<disc>…)`), nomi delle immagini considerate copertina quando i file non ne hanno una
-  incorporata (default `cover, folder, front, albumart, album`), analisi automatica. Salvate nel
+  incorporata (default `cover, folder, front, albumart, album`), analisi automatica, intervallo del controllo dei nuovi acquisti. Salvate nel
   database: la variabile `FLACFLOW_DISC_REGEX` fornisce solo il valore iniziale. **Le modifiche valgono
   dal prossimo caricamento di un workspace.**
 - Importa / esporta: un unico file JSON (`{"format": "flacflow-settings", "version": 1, …}`) con
-  provider e regole (Comune inclusa), profili encoder e di export, sanificazione e impostazioni
-  generali. L'importazione valida tutto (regole, parametri, template, regex), mostra un'anteprima
+  provider e regole (Comune inclusa), profili encoder e di export, sanificazione, notifiche e impostazioni
+  generali (i segreti delle notifiche solo se richiesti). L'importazione valida tutto (regole, parametri, template, regex), mostra un'anteprima
   di cosa verrà aggiunto / sostituito / rimosso e poi applica in un'unica transazione (o niente).
   - Unisci: le voci con lo stesso nome vengono sostituite, quelle nuove aggiunte, il resto resta; la
     pipeline Comune viene sostituita solo se il file ne contiene (non vuota); la tabella di
     sanificazione viene unita.
   - Sostituisci tutto: provider e profili non presenti nel file vengono eliminati; gli album del
     workspace aperto assegnati a un provider eliminato restano senza provider.
+- Notifiche: destinazioni ntfy, Gotify e webhook (vedi *Notifiche*).
 - Prova template: editor di template con anteprima su tracce reali.
 
 ## Deploy su Unraid con Portainer

@@ -294,3 +294,35 @@ class ReplayGainCache(SQLModel, table=True):
     kind: str  # track | album
     data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class SeenPurchase(SQLModel, table=True):
+    """A folder or ZIP found under the source by the new-purchases poller (DESIGN 13.6). Persistent
+    so a restart does not announce it again. ``status``: new | ignored | exported."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    path: str = Field(index=True, unique=True)  # relative to the source root
+    kind: str = "folder"  # folder | zip
+    status: str = "new"
+    first_seen: datetime = Field(default_factory=utcnow)
+    size: int = Field(default=0, sa_type=BigInteger)
+    mtime_ns: int = Field(default=0, sa_type=BigInteger)
+    flac_count: int = 0
+    # album folders (history identities) the item holds, to re-check "already exported" later
+    albums: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+
+
+class NotificationTarget(SQLModel, table=True):
+    """A notification destination (DESIGN 13.6). ``config`` holds the provider settings, tokens
+    and header values included (never returned by the API)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    kind: str = "ntfy"  # ntfy | gotify | webhook
+    enabled: bool = True
+    config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    events: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    position: int = 0
+    last_at: datetime | None = None
+    last_ok: bool | None = None
+    last_message: str | None = None

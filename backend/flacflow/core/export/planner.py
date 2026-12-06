@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -26,7 +27,8 @@ from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
 from ..summary import album_summary
 from . import destinations as dst
-from .profiles import DestinationConfig, Mp3Config, sanitize_config
+from . import extras as ex
+from .profiles import MANIFEST_NAME, DestinationConfig, FlacConfig, Mp3Config, sanitize_config
 
 DESTINATIONS = ("flac", "mp3")
 EXT = {"flac": "flac", "mp3": "mp3"}
@@ -87,6 +89,53 @@ class CoverItem:
 
 
 @dataclass
+class ExtraItem:
+    """A file copied next to the album (DESIGN 13.7)."""
+
+    album_id: int
+    destination: str
+    src_rel: str  # identity of the source file
+    src: Path
+    size: int
+    mtime_ns: int
+    path: str  # relative to the destination base path
+    errors: list[str] = field(default_factory=list)
+    exists: bool = False
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album_id,
+            "destination": self.destination,
+            "src_rel": self.src_rel,
+            "size": self.size,
+            "path": self.path,
+            "errors": self.errors,
+            "exists": self.exists,
+        }
+
+
+@dataclass
+class ManifestItem:
+    """``flacflow.json`` of one album folder (DESIGN 13.8). ``folder`` is relative to the base."""
+
+    album_id: int
+    destination: str
+    folder: str
+    path: str
+    errors: list[str] = field(default_factory=list)
+    exists: bool = False
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album_id,
+            "destination": self.destination,
+            "path": self.path,
+            "errors": self.errors,
+            "exists": self.exists,
+        }
+
+
+@dataclass
 class AlbumSplit:
     """One album that would be written to more than one folder for a destination."""
 
@@ -124,12 +173,16 @@ class ExportPlan:
     splits: list[AlbumSplit] = field(default_factory=list)
     previous: list[hist.PreviousExport] = field(default_factory=list)
     bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
+    extras: list[ExtraItem] = field(default_factory=list)
+    manifests: list[ManifestItem] = field(default_factory=list)
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
         and already-existing ones included)."""
         out = [str(self.bases[i.destination] / i.path) for i in self.items if i.path and i.destination in self.bases]
         out += [str(self.bases[c.destination] / c.path) for c in self.covers if c.path and c.destination in self.bases]
+        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests)
+                if e.path and e.destination in self.bases]
         return out
 
     @property
@@ -138,11 +191,16 @@ class ExportPlan:
             len(self.errors)
             + sum(1 for i in self.items if i.errors)
             + sum(1 for c in self.covers if c.errors)
+            + sum(1 for e in (*self.extras, *self.manifests) if e.errors)
         )
 
     @property
     def existing_count(self) -> int:
-        return sum(1 for i in self.items if i.exists) + sum(1 for c in self.covers if c.exists and not c.shared)
+        return (
+            sum(1 for i in self.items if i.exists)
+            + sum(1 for c in self.covers if c.exists and not c.shared)
+            + sum(1 for e in (*self.extras, *self.manifests) if e.exists)
+        )
 
     def view(self) -> dict[str, Any]:
         return {
@@ -164,6 +222,8 @@ class ExportPlan:
             "item_count": len(self.items),
             "items": [i.view() for i in self.items],
             "covers": [c.view() for c in self.covers],
+            "extras": [e.view() for e in self.extras],
+            "manifests": [m.view() for m in self.manifests],
             "ok": self.error_count == 0,
         }
 
@@ -436,7 +496,7 @@ def make_plan(
     if not destinations:
         raise PlanError("Nessuna destinazione selezionata")
     cfgs: dict[str, DestinationConfig] = {
-        "flac": DestinationConfig(**profile.flac),
+        "flac": FlacConfig(**profile.flac),
         "mp3": Mp3Config(**profile.mp3),
     }
     cfg = sanitize_config(session)
@@ -491,6 +551,8 @@ def make_plan(
     forced_ids = set(force_tracks or [])
     items: list[PlanItem] = []
     covers: list[CoverItem] = []
+    extra_items: list[ExtraItem] = []
+    manifest_items: list[ManifestItem] = []
     album_names: dict[int, str] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
@@ -606,6 +668,69 @@ def make_plan(
                             ci.errors.append("A destinazione esiste una cartella chiamata cover.jpg")
                 covers.append(ci)
 
+        # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
+        fcfg = cfgs["flac"]
+        assert isinstance(fcfg, FlacConfig)
+        if "flac" in destinations and (fcfg.extra_ext_set() or fcfg.manifest):
+            fpaths = [i.path for i in items[first_item:] if i.destination == "flac" and i.path]
+            ffolders = [posixpath.dirname(p) for p in fpaths]
+            fcommon = posixpath.commonpath(ffolders) if ffolders else ""
+            ftargets = [fcommon] if fcommon else _split_cover_folders(ffolders)
+            skip_files: list[Path] = []
+            if fcfg.cover_jpg and album.cover_file:  # already the folder cover.jpg's fallback
+                with contextlib.suppress(UnsafePathError, OSError):
+                    skip_files.append(sources.resolve_source(settings, album.cover_file))
+            found, warns = ex.collect(settings, album, tracks, fcfg.extra_ext_set(), skip_files)
+            plan_warnings.extend(f"{album_names[album.id]}: {w}" for w in warns)  # type: ignore[index]
+
+            def reserve(d: str, rel: str, errors: list[str]) -> tuple[str, bool]:
+                real, there = caches[d].canonical(rel)
+                caches[d].reserve(real)
+                if (why := dir_problem(d, real)) is not None:
+                    errors.append(why)
+                    return real, False
+                if there and caches[d].is_dir(real):
+                    errors.append("A destinazione esiste una cartella con questo nome")
+                    return real, False
+                return real, there
+
+            for folder in ftargets or [""]:
+                if not folder:
+                    if found:
+                        extra_items.append(ExtraItem(
+                            album.id, "flac", found[0].src_rel, found[0].src, found[0].size,  # type: ignore[arg-type]
+                            found[0].mtime_ns, "",
+                            ["Impossibile determinare la cartella dell'album per i file extra"],
+                        ))
+                    if fcfg.manifest:
+                        manifest_items.append(ManifestItem(
+                            album.id, "flac", "", "",  # type: ignore[arg-type]
+                            ["Impossibile determinare la cartella dell'album per flacflow.json"],
+                        ))
+                    continue
+                for x in found:
+                    rel, err = ex.dest_name(x.sub, cfg)
+                    it = ExtraItem(
+                        album.id, "flac", x.src_rel, x.src, x.size, x.mtime_ns,  # type: ignore[arg-type]
+                        posixpath.join(folder, rel) if rel else "",
+                    )
+                    if err:
+                        it.errors.append(err)
+                    elif "flac" in caches:
+                        try:
+                            resolve_inside(bases["flac"], it.path)
+                        except UnsafePathError as exc:
+                            it.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                        it.path, it.exists = reserve("flac", it.path, it.errors)
+                    extra_items.append(it)
+                if fcfg.manifest:
+                    mi = ManifestItem(
+                        album.id, "flac", folder, posixpath.join(folder, MANIFEST_NAME)  # type: ignore[arg-type]
+                    )
+                    if "flac" in caches:
+                        mi.path, mi.exists = reserve("flac", mi.path, mi.errors)
+                    manifest_items.append(mi)
+
     # collisions (case-insensitive, across destinations: they may share a base path)
     for group in seen.values():
         if len(group) > 1:
@@ -632,6 +757,24 @@ def make_plan(
         if k in seen:
             for c in group:
                 c.errors.append("cover.jpg coincide con il file di una traccia")
+
+    # extras and manifests: collisions with tracks, covers and each other (case-insensitive)
+    aux_seen: dict[str, list[ExtraItem | ManifestItem]] = {}
+    for a in (*extra_items, *manifest_items):
+        if a.path and a.destination in bases:
+            aux_seen.setdefault(full_key(a.destination, a.path), []).append(a)
+    for k, group in aux_seen.items():
+        for a in group:
+            if len(group) > 1:
+                a.errors.append(
+                    "Stesso file di destinazione di un altro file extra o manifest"
+                    if len({g.album_id for g in group}) == 1
+                    else "Più album scrivono lo stesso file nella stessa cartella di destinazione"
+                )
+            if k in seen:
+                a.errors.append("Coincide con il file di una traccia")
+            if k in cover_seen:
+                a.errors.append("Coincide con cover.jpg")
 
     # previous exports of the same tracks/albums in other paths (DESIGN 12.5)
     tracks_by_id = {t.id: t for ts in by_album.values() for t in ts}
@@ -660,10 +803,19 @@ def make_plan(
                 "folder_rel": albums_by_id[c.album_id].folder_rel,
                 "planned": {c.destination: str(bases[c.destination] / c.path)},
             })
+    prev_aux: dict[int, dict[str, Any]] = {}
+    for a in (*extra_items, *manifest_items):
+        if a.path and a.destination in bases:
+            e = prev_aux.setdefault(a.album_id, {
+                "album_id": a.album_id, "album_name": album_names[a.album_id],
+                "folder_rel": albums_by_id[a.album_id].folder_rel, "planned": {},
+            })
+            e["planned"].setdefault(a.destination, []).append(str(bases[a.destination] / a.path))
     all_targets = [str(bases[i.destination] / i.path) for i in items if i.path and i.destination in bases]
     all_targets += [str(bases[c.destination] / c.path) for c in covers if c.path and c.destination in bases]
+    all_targets += [p for e in prev_aux.values() for ps in e["planned"].values() for p in ps]
     previous = hist.find_previous(
-        session, destinations, settings.allowed_roots, prev_tracks, prev_covers,
+        session, destinations, settings.allowed_roots, prev_tracks, prev_covers, aux=list(prev_aux.values()),
         source=source, workspace_rels={t.rel_path for ts in by_album.values() for t in ts},
         all_targets=all_targets,
     )
@@ -707,6 +859,9 @@ def make_plan(
             "tracks": state,
             "items": [[i.track_id, i.destination, i.path, i.exists, i.errors] for i in items],
             "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors, c.shared] for c in covers],
+            "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.exists, e.errors]
+                       for e in extra_items],
+            "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
             "errors": plan_errors,
             "previous": [[p.history_id, p.new_path, p.state, p.match] for p in previous],
         }
@@ -725,4 +880,6 @@ def make_plan(
         splits,
         previous,
         bases,
+        extra_items,
+        manifest_items,
     )
