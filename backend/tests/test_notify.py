@@ -260,6 +260,12 @@ def test_interval_in_settings_document(client):
 
 
 def wait_notified(client: TestClient) -> None:
+    # export notifications are queued from the export thread after the run status is final, so a
+    # finished-looking run may not have queued them yet: wait for that thread first
+    exporter = client.app.state.exporter
+    end = time.monotonic() + 10
+    while exporter.is_running() and time.monotonic() < end:
+        time.sleep(0.02)
     client.app.state.notifier.wait(10)
 
 
