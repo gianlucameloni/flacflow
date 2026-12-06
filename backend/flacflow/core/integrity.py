@@ -163,7 +163,8 @@ class IntegrityManager:
             self._queue.extend(new)
             self._queued.update(new)
             self._total += len(new)
-            if self._thread is None:
+            # a cancelled job is still winding down: start a fresh one for the new entries
+            if self._thread is None or self._cancel.is_set():
                 self._cancel = threading.Event()
                 self._total, self._done = len(new), 0
                 self._thread = threading.Thread(
@@ -254,17 +255,22 @@ class IntegrityManager:
                         break
         finally:
             with self._lock:
-                pending = list(self._queue) if cancel.is_set() else []
-                if cancel.is_set():
+                mine = self._thread is threading.current_thread()
+                pending = list(self._queue) if cancel.is_set() and mine else []
+                # (unless a newer job already took over the queue)
+                if cancel.is_set() and self._thread is threading.current_thread():
                     self._queue.clear()
                     self._queued.clear()
-                if self._thread is threading.current_thread():
-                    self._thread = None
             if pending:
                 self._set_status(pending, "pending")
             self._reset_unfinished(cancel)
             self._emit(force=True)
             self.bus.publish("integrity.finished", {"cancelled": cancel.is_set()})
+            # only now the job counts as finished: is_running() must not turn false while killed
+            # tracks are still marked "running" (seen as a race on slow CI runners)
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
 
     def _reset_unfinished(self, cancel: threading.Event) -> None:
         if not cancel.is_set():

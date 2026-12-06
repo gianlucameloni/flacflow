@@ -102,7 +102,8 @@ class AnalysisManager:
             self._queue.extend(new)
             self._queued.update(new)
             self._total += len(new)
-            if self._thread is None:
+            # a cancelled job is still winding down: start a fresh one for the new entries
+            if self._thread is None or self._cancel.is_set():
                 self._cancel = threading.Event()
                 self._total, self._done = len(new), 0
                 self._thread = threading.Thread(
@@ -190,14 +191,19 @@ class AnalysisManager:
                         break
         finally:
             with self._lock:
-                if cancel.is_set():
+                # (unless a newer job already took over the queue)
+                if cancel.is_set() and self._thread is threading.current_thread():
                     self._queue.clear()
                     self._queued.clear()
-                if self._thread is threading.current_thread():
-                    self._thread = None
-            self._reset_unfinished()
+            if cancel.is_set():
+                self._reset_unfinished()
             self._emit(force=True)
             self.bus.publish("analysis.finished", {"cancelled": cancel.is_set()})
+            # only now the job counts as finished: is_running() must not turn false while killed
+            # tracks are still marked "running" (seen as a race on slow CI runners)
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
 
     def _reset_unfinished(self) -> None:
         with overlay.MUTATION_LOCK, Session(self.engine) as s:
