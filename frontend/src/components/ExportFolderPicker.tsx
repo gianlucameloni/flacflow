@@ -39,7 +39,7 @@ export function ExportFolderPicker({
   useEffect(() => {
     if (open && q.error && path !== "") setPath("");
   }, [open, q.error, path]);
-  const create = useMutation({
+  const create = useMutation({ meta: { inline: true },
     mutationFn: () => api.createExportFolder(path, name.trim()),
     onSuccess: (r) => {
       setName("");

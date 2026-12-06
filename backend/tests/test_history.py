@@ -158,6 +158,24 @@ def test_browse_badges_and_album_list(client, library, settings):
     assert albums["Night"]["exported"]["tracks"] == 4 and albums["Live"]["exported"] is None
 
 
+def test_modified_since_export_only_after_the_export(client, library, settings):
+    open_ws(client)
+    aid = album_id(client, "Blue")
+    set_date(client, "Blue", "2020")  # edited BEFORE the export
+    export_blue(client, ("flac",))
+    row = {a["id"]: a for a in client.get("/api/albums").json()}[aid]
+    assert row["modified_tracks"] > 0 and row["modified_since_export"] == 0
+    time.sleep(0.05)
+    set_date(client, "Blue", "2021")  # edited AFTER the export
+    row = {a["id"]: a for a in client.get("/api/albums").json()}[aid]
+    assert row["modified_since_export"] == 1
+    client.post("/api/workspace/undo")  # the change is undone: nothing newer than the export
+    row = {a["id"]: a for a in client.get("/api/albums").json()}[aid]
+    assert row["modified_since_export"] == 0
+    other = {a["name"]: a for a in client.get("/api/albums").json()}["Night"]
+    assert other["modified_since_export"] == 0
+
+
 def test_partial_badge_counts_albums(tmp_path, make_flac):
     from datetime import UTC, datetime
 

@@ -24,7 +24,7 @@ export function FolderBrowser() {
   const [path, setPath] = useState("");
   const qc = useQueryClient();
   const browse = useQuery({ queryKey: ["browse", path], queryFn: () => api.browse(path) });
-  const open = useMutation({
+  const open = useMutation({ meta: { inline: true },
     mutationFn: (p: string) => api.openWorkspace(p),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace"] }),
   });

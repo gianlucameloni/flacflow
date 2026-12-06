@@ -2,11 +2,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { toast } from "./components/Toast";
 import "./index.css";
 import { router } from "./router";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 5_000 } },
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false, staleTime: 5_000 },
+    mutations: {
+      // Default for every mutation without its own onError: an error toast. A mutation that shows its
+      // error inline (Alert) opts out with `meta: { inline: true }`.
+      onError: (e, _vars, _ctx, mutation) => {
+        if (mutation.meta?.inline) return;
+        toast(e instanceof Error ? e.message : String(e), "error");
+      },
+    },
+  },
 });
 
 createRoot(document.getElementById("root")!).render(

@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 
+export type ToastKind = "info" | "warn" | "error";
+
 interface ToastItem {
   id: number;
   text: string;
-  kind: "info" | "error";
+  kind: ToastKind;
   action?: { label: string; onClick: () => void };
 }
 
@@ -15,8 +17,8 @@ function emit() {
   for (const l of listeners) l();
 }
 
-/** Show a transient message (bottom-right). */
-export function toast(text: string, kind: "info" | "error" = "info", action?: ToastItem["action"]) {
+/** Show a transient message (bottom-center, so it never covers the side panel). Problematic outcomes use "warn". */
+export function toast(text: string, kind: ToastKind = "info", action?: ToastItem["action"]) {
   const id = nextId++;
   items = [...items, { id, text, kind, action }];
   emit();
@@ -25,7 +27,7 @@ export function toast(text: string, kind: "info" | "error" = "info", action?: To
       items = items.filter((i) => i.id !== id);
       emit();
     },
-    kind === "error" || action ? 7000 : 3500,
+    kind !== "info" || action ? 7000 : 3500,
   );
 }
 
@@ -37,7 +39,7 @@ function subscribe(l: () => void) {
 export function Toaster() {
   const list = useSyncExternalStore(subscribe, () => items);
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" role="status" aria-live="polite">
       {list.map((t) => (
         <div
           key={t.id}
@@ -45,7 +47,9 @@ export function Toaster() {
           className={`pointer-events-auto rounded-md border px-3 py-2 text-sm shadow-lg ${
             t.kind === "error"
               ? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-              : "border-zinc-200 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              : t.kind === "warn"
+                ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                : "border-zinc-200 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           }`}
         >
           <span>{t.text}</span>

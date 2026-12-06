@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { Hints, ProviderDef } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -8,7 +9,8 @@ import { PipelineEditor } from "../components/PipelineEditor";
 import { regexError } from "../components/RuleForm";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
-import { HistoryPanel } from "../components/HistoryPanel";
+import { SavedMark, SettingsGuard, useSavedFlash } from "../components/SettingsSaveBar";
+import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { TemplateTester } from "../components/TemplateTester";
 import { Alert } from "../components/ui/Alert";
@@ -43,17 +45,24 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
   const [name, setName] = useState(provider.name);
   const [hints, setHints] = useState<Hints>(provider.hints);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saved, flashSaved] = useSavedFlash();
   useEffect(() => {
     setName(provider.name);
     setHints(provider.hints);
   }, [provider.id, provider.name, provider.hints]);
   const invalidate = () => void qc.invalidateQueries();
+  // name and "usa pipeline Comune" save on their own («Salvato»); the hints are a form with the sticky save bar
   const patch = useMutation({
+    meta: { inline: true },
     mutationFn: (p: { name?: string; use_common?: boolean; hints?: Hints }) => api.patchProvider(provider.id, p),
-    onSuccess: invalidate,
+    onSuccess: (_d, vars) => {
+      invalidate();
+      if (!vars.hints) flashSaved();
+    },
   });
-  const dup = useMutation({ mutationFn: () => api.duplicateProvider(provider.id), onSuccess: invalidate });
+  const dup = useMutation({ meta: { inline: true }, mutationFn: () => api.duplicateProvider(provider.id), onSuccess: invalidate });
   const del = useMutation({
+    meta: { inline: true },
     mutationFn: () => api.deleteProvider(provider.id),
     onSuccess: () => {
       setConfirmDelete(false);
@@ -62,6 +71,15 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
   });
   const hintsDirty = JSON.stringify(hints) !== JSON.stringify(provider.hints);
   const hintsInvalid = !!regexError(hints.path_regex) || !!regexError(hints.tag_regex);
+  useFormGuard({
+    id: `hints:${provider.id}`,
+    label: `Indizi di «${provider.name}»`,
+    dirty: hintsDirty,
+    saving: patch.isPending,
+    valid: !hintsInvalid,
+    save: () => patch.mutateAsync({ hints }),
+    discard: () => setHints(provider.hints),
+  });
 
   return (
     <div className="space-y-4">
@@ -80,6 +98,9 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
             <input type="checkbox" checked={provider.use_common} onChange={(e) => patch.mutate({ use_common: e.target.checked })} />
             Usa pipeline Comune (dopo questa)
           </label>
+          <span className="pb-1">
+            <SavedMark show={saved} />
+          </span>
           <Button icon={Copy} onClick={() => dup.mutate()}>
             Duplica
           </Button>
@@ -97,9 +118,6 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             Punteggio = percentuale di file che corrispondono alle regex «Tag da percorso» + 0,25 per ogni indizio soddisfatto.
           </p>
-          <Button className="mt-2" disabled={!hintsDirty || hintsInvalid || patch.isPending} onClick={() => patch.mutate({ hints })}>
-            Salva indizi
-          </Button>
         </details>
         {(patch.error || dup.error || del.error) && (
           <Alert tone="error">{(patch.error ?? dup.error ?? del.error)?.message}</Alert>
@@ -125,7 +143,9 @@ function ProviderSettings() {
   const q = useQuery({ queryKey: ["providers"], queryFn: api.providers });
   const [selected, setSelected] = useState<number | "common">("common");
   const [newName, setNewName] = useState("");
+  const leave = useLeave();
   const create = useMutation({
+    meta: { inline: true },
     mutationFn: () => api.createProvider(newName.trim()),
     onSuccess: (p) => {
       setNewName("");
@@ -150,12 +170,12 @@ function ProviderSettings() {
     <div className="grid gap-4 md:grid-cols-[220px_1fr]">
       <aside className="card h-fit space-y-1 p-2">
         {data.providers.map((p) => (
-          <button key={p.id} className={item(selected === p.id)} onClick={() => setSelected(p.id)}>
+          <button key={p.id} className={item(selected === p.id)} onClick={() => leave(() => setSelected(p.id))}>
             {p.name} <span className="text-xs text-zinc-500 dark:text-zinc-400">({p.rules.length})</span>
           </button>
         ))}
         <div className="my-1 border-t border-zinc-200 dark:border-zinc-700" />
-        <button className={item(selected === "common")} onClick={() => setSelected("common")}>
+        <button className={item(selected === "common")} onClick={() => leave(() => setSelected("common"))}>
           Pipeline Comune <span className="text-xs text-zinc-500 dark:text-zinc-400">({data.common.length})</span>
         </button>
         <form
@@ -189,10 +209,13 @@ function ProviderSettings() {
   );
 }
 
-type SettingsTab = "providers" | "export" | "general" | "history" | "file" | "template";
+type SettingsTab = "providers" | "export" | "general" | "file" | "template";
 
-export function SettingsPage() {
-  const [tab, setTab] = usePersistentState<SettingsTab>("flacflow.settingsTab", "providers");
+function SettingsContent() {
+  const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
+  // "history" used to be a tab here: it moved to Export › Storico
+  const tab = (["providers", "export", "general", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
+  const leave = useLeave();
   const panel = (v: SettingsTab, node: React.ReactNode) => (
     <TabPanel idPrefix="settings" value={v} active={tab === v}>
       {node}
@@ -200,17 +223,24 @@ export function SettingsPage() {
   );
   return (
     <div className="space-y-4">
-      <PageHeader title="Impostazioni" subtitle="Provider e pipeline, profili di export, preferenze generali e strumenti di prova." />
+      <PageHeader
+        title="Impostazioni"
+        subtitle="Provider e pipeline, profili di export, preferenze generali e strumenti di prova."
+        actions={
+          <Link to="/export" search={{ view: "history" }} className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
+            Storico export → Export › Storico <ArrowRight size={14} aria-hidden />
+          </Link>
+        }
+      />
       <Tabs
         label="Sezioni delle impostazioni"
         idPrefix="settings"
         value={tab}
-        onChange={setTab}
+        onChange={(v) => leave(() => setTab(v))}
         items={[
           { value: "providers", label: "Provider" },
           { value: "export", label: "Export" },
           { value: "general", label: "Generali" },
-          { value: "history", label: "Storico export" },
           { value: "file", label: "Importa / esporta" },
           { value: "template", label: "Prova template" },
         ]}
@@ -218,9 +248,16 @@ export function SettingsPage() {
       {panel("providers", <ProviderSettings />)}
       {panel("export", <ExportSettingsPanel />)}
       {panel("general", <GeneralSettingsPanel />)}
-      {panel("history", <HistoryPanel />)}
       {panel("file", <SettingsFilePanel />)}
       {panel("template", <TemplateTester />)}
     </div>
+  );
+}
+
+export function SettingsPage() {
+  return (
+    <SettingsGuard>
+      <SettingsContent />
+    </SettingsGuard>
   );
 }

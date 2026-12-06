@@ -13,10 +13,12 @@ interface Props {
   request: PipelineRequest | null;
   title?: string;
   onClose: () => void;
+  /** called after the pipeline was applied (before onClose) */
+  onApplied?: () => void;
 }
 
 /** Preview of "Esegui pipeline…": diff grouped by album/track + warnings, then Applica. */
-export function PipelineDialog({ request, title, onClose }: Props) {
+export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
   const qc = useQueryClient();
   const open = request !== null;
 
@@ -28,9 +30,11 @@ export function PipelineDialog({ request, title, onClose }: Props) {
     gcTime: 0,
   });
   const apply = useMutation({
+    meta: { inline: true },
     mutationFn: () => api.applyPipeline({ ...(request as PipelineRequest), token: preview.data!.token }),
     onSuccess: () => {
       void qc.invalidateQueries();
+      onApplied?.();
       onClose();
     },
   });

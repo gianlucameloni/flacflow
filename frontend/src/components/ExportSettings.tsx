@@ -7,10 +7,11 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
-import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { EmptyState } from "./ui/EmptyState";
 import { Spinner } from "./ui/Spinner";
+import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { TabPanel, Tabs } from "./ui/Tabs";
 
 
@@ -173,6 +174,15 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  useFormGuard({
+    id: `profile:${profile.id}`,
+    label: `Profilo di export «${profile.name}»`,
+    dirty,
+    saving: save.isPending,
+    valid: !!draft.name.trim(),
+    save: () => save.mutateAsync(),
+    discard: () => setDraft({ name: profile.name, flac: profile.flac, mp3: profile.mp3 }),
+  });
   const dup = useMutation({ mutationFn: () => api.duplicateExportProfile(profile.id), onSuccess: inv });
   const del = useMutation({
     mutationFn: () => api.deleteExportProfile(profile.id),
@@ -189,16 +199,12 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         <Field label="Nome del profilo" className="min-w-48 flex-1">
           <input className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </Field>
-        <Button variant="primary" disabled={!dirty || save.isPending || !draft.name.trim()} onClick={() => save.mutate()}>
-          Salva
-        </Button>
         <Button icon={Copy} disabled={dirty} title={dirty ? "Salva prima di duplicare" : ""} onClick={() => dup.mutate()}>
           Duplica
         </Button>
         <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
           Elimina profilo
         </Button>
-        {save.error && <Alert tone="error" className="w-full">{errMsg(save.error)}</Alert>}
       </div>
       <div className="space-y-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="export-roots">
         <p>
@@ -276,6 +282,7 @@ function SideList<T extends { id: number; name: string }>({
   placeholder: string;
 }) {
   const [name, setName] = useState("");
+  const leave = useLeave();
   return (
     <aside className="card h-fit space-y-1 p-2">
       {items.map((p) => (
@@ -284,7 +291,7 @@ function SideList<T extends { id: number; name: string }>({
           className={`block w-full rounded-md px-3 py-1.5 text-left text-sm ${
             selected === p.id ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
           }`}
-          onClick={() => onSelect(p.id)}
+          onClick={() => leave(() => onSelect(p.id))}
         >
           {p.name}
         </button>
@@ -339,7 +346,7 @@ function ExportProfiles() {
     <div className="grid gap-4 md:grid-cols-[220px_1fr]">
       <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder="Nuovo profilo" />
       <section className="min-w-0">
-        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun profilo.</p>}
+        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title="Nessun profilo">Creane uno con il campo «Nuovo profilo».</EmptyState>}
       </section>
     </div>
   );
@@ -367,6 +374,15 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
       inv();
     },
     onError: (e) => toast(errMsg(e), "error"),
+  });
+  useFormGuard({
+    id: `encoder:${profile.id}`,
+    label: `Profilo encoder «${profile.name}»`,
+    dirty,
+    saving: save.isPending,
+    valid: !!draft.name.trim(),
+    save: () => save.mutateAsync(),
+    discard: () => setDraft(profile),
   });
   const dup = useMutation({ mutationFn: () => api.duplicateEncoderProfile(profile.id), onSuccess: inv });
   const del = useMutation({
@@ -443,10 +459,7 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
         Comando: <code>{lameLine(draft)}</code> — canali come sorgente (max 2), sample rate: invariato fino a 48 kHz, 88,2/176,4 → 44,1 kHz, 96/192 → 48 kHz, 24 bit → 16 bit con dither.
       </p>
       <div className="flex gap-2">
-        <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-          Salva
-        </Button>
-        <Button icon={Copy} disabled={dirty} onClick={() => dup.mutate()}>
+        <Button icon={Copy} disabled={dirty} title={dirty ? "Salva prima di duplicare" : ""} onClick={() => dup.mutate()}>
           Duplica
         </Button>
         <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
@@ -518,6 +531,15 @@ function GeneralSettings() {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  useFormGuard({
+    id: "sanitize",
+    label: "Sanificazione dei nomi",
+    dirty: !!q.data && JSON.stringify(rows) !== JSON.stringify(Object.entries(q.data.replacements)),
+    saving: save.isPending,
+    valid: true,
+    save: () => save.mutateAsync(),
+    discard: () => q.data && setRows(Object.entries(q.data.replacements)),
+  });
   if (!q.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -563,22 +585,20 @@ function GeneralSettings() {
           <Button onClick={() => setRows(Object.entries(q.data.default_replacements))}>Valori predefiniti</Button>
         </div>
       </div>
-      <Button variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>
-        Salva
-      </Button>
     </div>
   );
 }
 
 export function ExportSettingsPanel() {
   const [sub, setSub] = useState<"profiles" | "encoders" | "general">("profiles");
+  const leave = useLeave();
   return (
     <div className="space-y-4">
       <Tabs
         label="Sezioni dell'export"
         idPrefix="export-settings"
         value={sub}
-        onChange={setSub}
+        onChange={(v) => leave(() => setSub(v))}
         items={[
           { value: "profiles", label: "Profili di export" },
           { value: "encoders", label: "Profili encoder MP3" },

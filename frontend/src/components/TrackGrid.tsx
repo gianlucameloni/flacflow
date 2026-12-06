@@ -50,6 +50,7 @@ import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "
 import { toastUndoable } from "../hooks/useHistory";
 import { plural } from "../lib";
 import { toast } from "./Toast";
+import { EmptyState } from "./ui/EmptyState";
 
 /**
  * Shared, virtualized, editable track grid (album view and all-tracks view).
@@ -112,6 +113,14 @@ interface ColMeta {
   label: string;
 }
 
+/** Header texts shorter than the full name (the full name stays in the tooltip). */
+const SHORT_LABEL: Record<string, string> = { TRACKNUMBER: "N." };
+const STICKY_BG = "bg-white dark:bg-zinc-900";
+const STICKY_EDGE = "border-r border-zinc-200 shadow-[3px_0_4px_-3px_rgba(0,0,0,0.25)] dark:border-zinc-700";
+/** Opaque background of a pinned cell: it must hide what scrolls underneath, in every row state. */
+const stickyBg = (selected: boolean) =>
+  selected ? "bg-indigo-50 dark:bg-[#14132f]" : `${STICKY_BG} group-hover:bg-zinc-50 dark:group-hover:bg-zinc-800`;
+
 const ROW_H = 32;
 const GROUP_H = 34;
 const HEADER_H = 36;
@@ -123,7 +132,8 @@ function widthFor(key: string): number {
   const k = key.toUpperCase();
   if (k === "TITLE") return 260;
   if (k === "ARTIST" || k === "ALBUMARTIST" || k === "ALBUM") return 190;
-  if (k === "DISCNUMBER" || k === "TRACKNUMBER") return 84;
+  if (k === "DISCNUMBER") return 64;
+  if (k === "TRACKNUMBER") return 56;
   if (k === "COMMENT") return 220;
   return 150;
 }
@@ -384,6 +394,8 @@ export function TrackGrid({
   const rows = table.getRowModel().rows;
   const leafCols = table.getVisibleLeafColumns();
   const colIds = useMemo(() => leafCols.map((c) => c.id), [leafCols]);
+  /** the identity column (Album in the all-tracks view, File in an album) is pinned next to the checkboxes */
+  const identityId = mode === "all" ? "_album" : "_file";
 
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
@@ -512,11 +524,15 @@ export function TrackGrid({
       if (sc && head) {
         const left = head.offsetLeft;
         const right = left + head.offsetWidth;
-        if (left < sc.scrollLeft) sc.scrollLeft = left - CHECK_W;
+        // the checkbox and identity columns are sticky: a cell must not be revealed under them
+        const idHead = sc.querySelector<HTMLElement>(`[data-col-head="${identityId}"]`);
+        const pinned = CHECK_W + (idHead && pos.col !== identityId ? idHead.offsetWidth : 0);
+        if (pos.col === identityId) sc.scrollLeft = 0;
+        else if (left < sc.scrollLeft + pinned) sc.scrollLeft = Math.max(0, left - pinned);
         else if (right > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = right - sc.clientWidth + 8;
       }
     },
-    [items, virt],
+    [items, virt, identityId],
   );
 
   const moveActive = (dr: number, dc: number, extend: boolean) => {
@@ -800,12 +816,12 @@ export function TrackGrid({
     if (mismatch) toast(mismatch, "error");
     const items = [...byTrack.values()];
     if (items.length === 0) {
-      if (!mismatch) toast("Niente da incollare in questa colonna", "error");
+      if (!mismatch) toast("Niente da incollare in questa colonna", "warn");
       return;
     }
-    if (skippedReadOnly) toast("Colonne di sola lettura saltate");
+    if (skippedReadOnly) toast("Colonne di sola lettura saltate", "warn");
     else if (inSel && !fill && cells.length !== targets.length)
-      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`);
+      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`, "warn");
     const ok = await actions.edit(items, `Incolla (${plural(items.length, "riga", "righe")})`);
     if (ok) toast(`Incollato in ${plural(items.length, "riga", "righe")}`, "info", { label: "Annulla modifica", onClick: undoLast });
   };
@@ -889,7 +905,7 @@ export function TrackGrid({
       (id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined,
     );
     if (ids.length === 0) {
-      toast(`Nessuna traccia ha il tag ${key}`);
+      toast(`Nessuna traccia ha il tag ${key}`, "warn");
       return;
     }
     void removeTag(ids, key);
@@ -927,7 +943,7 @@ export function TrackGrid({
           className="sticky top-0 z-10 flex border-b border-zinc-200 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
           style={{ height: HEADER_H }}
         >
-          <div className="flex shrink-0 items-center justify-center" style={{ width: CHECK_W }}>
+          <div className="sticky left-0 z-[2] flex shrink-0 items-center justify-center bg-zinc-100 dark:bg-zinc-800" style={{ width: CHECK_W }}>
             <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Seleziona tutte" />
           </div>
           {leafCols.map((c) => {
@@ -942,11 +958,13 @@ export function TrackGrid({
                 onDragOver={(e) => dragCol && e.preventDefault()}
                 onDrop={() => dropColumn(c.id)}
                 onDragEnd={() => setDragCol(null)}
-                style={{ width: c.getSize() }}
-                className={`flex shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""}`}
+                style={{ width: c.getSize(), ...(c.id === identityId ? { left: CHECK_W } : {}) }}
+                className={`flex shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""} ${
+                  c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
+                }`}
               >
                 <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={`Ordina per ${meta.label}`}>
-                  {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : meta.label}
+                  {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : ((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)}
                   {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>
                 <button
@@ -982,8 +1000,10 @@ export function TrackGrid({
                   key={`g${item.albumId}`}
                   style={style}
                   data-group-id={item.albumId}
-                  className="flex items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-2 text-sm font-medium dark:border-zinc-800 dark:bg-zinc-900"
+                  className="flex items-center border-b border-zinc-200 bg-zinc-50 text-sm font-medium dark:border-zinc-800 dark:bg-zinc-900"
                 >
+                  {/* the label sticks to the left edge: scrolled horizontally the band never turns empty */}
+                  <div className="sticky left-0 z-[1] flex h-full items-center gap-2 bg-zinc-50 px-2 pr-6 dark:bg-zinc-900">
                   <input
                     type="checkbox"
                     checked={nSel === item.ids.length && nSel > 0}
@@ -1005,6 +1025,7 @@ export function TrackGrid({
                       {plural(item.ids.length, "traccia", "tracce")}{nSel > 0 ? ` · ${plural(nSel, "selezionata", "selezionate")}` : ""}
                     </span>
                   </button>
+                  </div>
                 </div>
               );
             }
@@ -1028,12 +1049,12 @@ export function TrackGrid({
                   }
                   setCtxMenu({ anchor: { x: e.clientX, y: e.clientY }, id: t.id });
                 }}
-                className={`flex select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
-                  sel ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+                className={`group flex select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
+                  sel ? "bg-indigo-50 dark:bg-[#14132f]" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
                 }`}
               >
                 <div
-                  className="flex shrink-0 items-center justify-center"
+                  className={`sticky left-0 z-[1] flex h-full shrink-0 items-center justify-center ${stickyBg(sel)}`}
                   style={{ width: CHECK_W }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1076,13 +1097,16 @@ export function TrackGrid({
                       key={cell.id}
                       data-cell={`${t.id}:${colId}`}
                       data-active={isActive ? "1" : undefined}
-                      style={{ width: cell.column.getSize() }}
+                      style={{ width: cell.column.getSize(), ...(colId === identityId ? { left: CHECK_W } : {}) }}
                       className={`flex h-full shrink-0 items-center overflow-hidden px-2 ${
+                        colId === identityId ? `sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
+                      } ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
                       } ${copied && copied.col === colId && copied.ids.has(t.id) ? "copied-cell" : ""}`}
                       onClick={(e) => cellClick(e, t.id, colId)}
                       onDoubleClick={(e) => {
                         if (meta.kind === "tag") startEdit({ id: t.id, col: colId }, undefined, e.currentTarget);
+                        else if (meta.kind === "analysis" && onSpectrogram) onSpectrogram(t.id);
                       }}
                     >
                       {content}
@@ -1094,7 +1118,7 @@ export function TrackGrid({
           })}
         </div>
       </div>
-      {tracks.length === 0 && <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">Nessuna traccia.</p>}
+      {tracks.length === 0 && <div className="p-4"><EmptyState title="Nessuna traccia">Nessuna traccia corrisponde ai filtri attuali.</EmptyState></div>}
 
       {multi && (
         <MultiValueEditor
@@ -1171,7 +1195,7 @@ export function TrackGrid({
               void actions.restore(ctxIds);
             }}
           >
-            Torna all\'originale ({ctxIds.length})
+            Torna all'originale ({ctxIds.length})
           </MenuItem>
           <MenuItem
             onClick={() => {
@@ -1212,10 +1236,10 @@ export function TrackGrid({
             </MenuItem>
           )}
           <MenuSep />
-          <MenuItem disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
+          <MenuItem hint="⌘C" disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
             Copia
           </MenuItem>
-          <MenuItem disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
+          <MenuItem hint="⌘V" disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
             Incolla
           </MenuItem>
           <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>Copia righe (TSV)</MenuItem>

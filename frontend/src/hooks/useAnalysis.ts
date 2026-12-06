@@ -17,7 +17,7 @@ export function useAnalysisRun() {
   return useMutation({
     mutationFn: api.analysisRun,
     onSuccess: (r) => {
-      toast(r.queued > 0 ? `Analisi spettrale avviata su ${plural(r.queued, "traccia", "tracce")}` : "Nessuna traccia da analizzare");
+      toast(r.queued > 0 ? `Analisi spettrale avviata su ${plural(r.queued, "traccia", "tracce")}` : "Nessuna traccia da analizzare", r.queued > 0 ? "info" : "warn");
       void qc.invalidateQueries({ queryKey: ["analysis"] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),

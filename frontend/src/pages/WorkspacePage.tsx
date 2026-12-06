@@ -1,28 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, GitMerge, Play, X } from "lucide-react";
+import { ArrowRight, AudioLines, Check, ChevronDown, FolderOpen, GitMerge, Image as ImageIcon, Play, ShieldCheck, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
-import type { AlbumSummary, PipelineRequest, Progress } from "../api/types";
+import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
-import { CheckBadge } from "../components/CheckBadge";
-import { AnalysisBadge } from "../components/AnalysisBadge";
-import { AnalysisButton, AnalysisProgress } from "../components/AnalysisBar";
-import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
-import { IntegrityBadge } from "../components/IntegrityBadge";
+import { AnalysisCompact, ExportCompact, IntegrityCompact, WarningsCompact } from "../components/AlbumStatusCells";
+import { ExportedBadges } from "../components/ExportedBadges";
+import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
+import { useAnalysisRun } from "../hooks/useAnalysis";
+import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { WARNING_LABELS, WARNING_TONE, albumTitle, fmtDateTime, fmtDay, formatDuration, plural } from "../lib";
+import { albumTitle, formatDuration, plural } from "../lib";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
@@ -35,7 +36,7 @@ const STAGE_LABELS: Record<string, string> = {
   saving: "Salvataggio",
 };
 
-function LoadingView({ progress }: { progress?: Progress | null }) {
+function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   const pct = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : null;
   return (
     <div className="card mx-auto max-w-xl space-y-3 p-6">
@@ -45,12 +46,24 @@ function LoadingView({ progress }: { progress?: Progress | null }) {
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${progress.done} file trovati` : ""}
         {progress && progress.stage === "reading" ? ` — ${progress.done} / ${progress.total}` : ""}
       </p>
-      <div className="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-        <div
-          className={`h-full rounded-full bg-indigo-600 transition-all ${pct === null ? "w-1/3 animate-pulse" : ""}`}
-          style={pct === null ? undefined : { width: `${pct}%` }}
-        />
-      </div>
+      <Progress done={progress?.done ?? 0} total={pct === null ? 0 : progress?.total} />
+    </div>
+  );
+}
+
+function CoverCell({ a }: { a: AlbumSummary }) {
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <Cover albumId={a.id} has={a.cover !== null} />
+      {a.cover === "file" ? (
+        <Badge tone="warn" title="La copertina è solo un'immagine nella cartella: nessuna traccia la incorpora nei tag" data-testid="cover-folder">
+          <FolderOpen size={11} aria-hidden /> cartella
+        </Badge>
+      ) : a.cover === "embedded" ? (
+        <Badge title="Copertina incorporata nei tag delle tracce" data-testid="cover-embedded">
+          <ImageIcon size={11} aria-hidden /> incorporata
+        </Badge>
+      ) : null}
     </div>
   );
 }
@@ -62,13 +75,14 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Seleziona ${albumTitle(a)}`} />
       </td>
       <td className="px-3 py-2">
-        <Cover albumId={a.id} has={a.cover !== null} />
+        <CoverCell a={a} />
       </td>
       <td className="px-3 py-2">
         <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
           {albumTitle(a)}
         </Link>
         <div className="text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</div>
+        {a.modified_tracks > 0 && <ExportedBadges album={{ ...a, exported: null }} />}
       </td>
       <td className="px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
       <td className="px-3 py-2">{a.year ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
@@ -81,31 +95,17 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
       <td className="px-3 py-2">
         <ProviderPicker album={a} />
       </td>
-      <td className="px-3 py-2">
-        <div className="flex flex-wrap gap-1">
-          <IntegrityBadge integrity={a.integrity} />
-          <AnalysisBadge analysis={a.analysis} />
-          <CheckBadge album={a} />
-          {a.exported && (
-            <Badge
-              tone="ok"
-              title={`Ultimo export: ${fmtDateTime(a.exported.at)} (${a.exported.tracks}/${a.track_count} tracce)`}
-              data-testid="album-exported"
-            >
-              <Check size={12} aria-hidden />
-              già esportato il {fmtDay(a.exported.at)}
-              {a.exported.tracks < a.track_count && ` (${a.exported.tracks}/${a.track_count})`}
-            </Badge>
-          )}
-          {a.modified_tracks > 0 && (
-            <Badge tone="accent">{a.modified_tracks} {a.modified_tracks === 1 ? "modificata" : "modificate"}</Badge>
-          )}
-          {a.warnings.map((w) => (
-            <Badge key={w} tone={WARNING_TONE[w] ?? "neutral"}>
-              {WARNING_LABELS[w] ?? w}
-            </Badge>
-          ))}
-        </div>
+      <td className="px-2 py-2 text-center">
+        <IntegrityCompact a={a} />
+      </td>
+      <td className="px-2 py-2 text-center">
+        <AnalysisCompact a={a} />
+      </td>
+      <td className="px-2 py-2 text-center">
+        <WarningsCompact a={a} />
+      </td>
+      <td className="px-2 py-2">
+        <ExportCompact a={a} />
       </td>
     </tr>
   );
@@ -120,6 +120,9 @@ function AlbumList() {
   const actions = useTrackActions();
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [merge, setMerge] = useState(false);
+  const [menu, setMenu] = useState<Anchor | null>(null);
+  const integrity = useIntegrityCheck();
+  const analysis = useAnalysisRun();
   const assign = useMutation({
     mutationFn: api.assignProvider,
     onSuccess: () => void qc.invalidateQueries(),
@@ -134,90 +137,108 @@ function AlbumList() {
   const list = albums.data ?? [];
   if (list.length === 0) return <EmptyState title="Nessun file FLAC trovato." />;
   const nSuggest = list.filter((a) => a.suggested_provider_id !== null && a.suggested_provider_id !== a.provider_id).length;
+  const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={nSuggest === 0 || assign.isPending}
-          onClick={() => assign.mutate({ use_suggestions: true })}
-          title="Assegna a ogni album il provider suggerito"
-        >
-          Accetta tutti i suggerimenti ({nSuggest})
-        </Button>
-        <select
-          className="select w-auto"
-          value={bulk}
-          onChange={(e) => setBulk(e.target.value)}
-          aria-label="Provider per tutti gli album"
-        >
-          <option value="">Provider…</option>
-          {(providers.data?.providers ?? []).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <Button disabled={bulk === "" || assign.isPending} onClick={() => assign.mutate({ provider_id: Number(bulk) })}>
-          Assegna a tutti gli album
-        </Button>
-        <IntegrityButton
-          request={picked.size > 0 ? { album_ids: [...picked] } : { all: true }}
-          label={picked.size > 0 ? `Avvia verifica integrità (${picked.size})` : "Avvia verifica integrità (tutti)"}
-          title="Esegue flac -t sui file sorgente (solo lettura)"
-        />
-        <AnalysisButton
-          request={picked.size > 0 ? { album_ids: [...picked] } : { all: true }}
-          label={picked.size > 0 ? `Avvia analisi (${picked.size})` : "Avvia analisi (tutti)"}
-        />
-        <Button icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
-          Unisci album selezionati ({picked.size})…
-        </Button>
-        <Button variant="primary" icon={Play} className="ml-auto" onClick={() => setRequest({ album_ids: list.map((a) => a.id) })}>
-          Esegui pipeline su tutti…
-        </Button>
+      {/* three zones: provider assignment | selection | actions (flow: pipeline, then export) */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="albums-toolbar">
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 min-[1500px]:flex-1 min-[1500px]:basis-0" data-zone="providers">
+          <Button
+            icon={Check}
+            disabled={nSuggest === 0 || assign.isPending}
+            onClick={() => assign.mutate({ use_suggestions: true })}
+            title="Assegna a ogni album il provider suggerito"
+          >
+            Accetta i suggerimenti ({nSuggest})
+          </Button>
+          <select className="select w-auto" value={bulk} onChange={(e) => setBulk(e.target.value)} aria-label="Provider per tutti gli album">
+            <option value="">Provider…</option>
+            {(providers.data?.providers ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <Button disabled={bulk === ""  || assign.isPending} onClick={() => assign.mutate({ provider_id: Number(bulk) })}>
+            Assegna a tutti
+          </Button>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 text-sm" data-zone="selection">
+          <span className="min-w-[6.5rem] text-right tabular-nums" data-testid="selection-count">
+            {plural(picked.size, "selezionato", "selezionati")}
+          </span>
+          <Button size="sm" icon={X} disabled={picked.size === 0} onClick={() => setPicked(new Set())}>
+            Deseleziona
+          </Button>
+          <Button size="sm" icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
+            Unisci…
+          </Button>
+        </div>
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
+          <Button icon={ShieldCheck} aria-haspopup="menu" data-testid="controls-button" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+            Controlli <ChevronDown size={14} aria-hidden />
+          </Button>
+          <Button variant="primary" icon={Play} onClick={() => setRequest(picked.size > 0 ? { album_ids: [...picked] } : { album_ids: list.map((a) => a.id) })}>
+            {picked.size > 0 ? `Esegui pipeline (${picked.size})…` : "Esegui pipeline su tutti…"}
+          </Button>
+          <Link to="/export" className="btn" data-testid="go-export" title="Passo successivo: scrivi gli album nelle cartelle di destinazione">
+            Vai all'export <ArrowRight size={16} aria-hidden />
+          </Link>
+        </div>
       </div>
-      <IntegrityProgress />
-      <AnalysisProgress />
+      {menu && (
+        <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-72 py-1" label="Controlli">
+          <MenuHeading>{picked.size > 0 ? `Su ${plural(picked.size, "album selezionato", "album selezionati")}` : "Su tutti gli album"}</MenuHeading>
+          <MenuItem onClick={() => (setMenu(null), integrity.mutate(scope))}>
+            <ShieldCheck size={14} aria-hidden /> Avvia verifica integrità
+          </MenuItem>
+          <MenuItem onClick={() => (setMenu(null), analysis.mutate(scope))}>
+            <AudioLines size={14} aria-hidden /> Avvia analisi
+          </MenuItem>
+          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">Solo lettura (flac -t e analisi spettrale). L'avanzamento è nella barra in alto.</p>
+        </Popover>
+      )}
       <div className="card overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-          <tr>
-            <th className="px-3 py-2 font-medium" />
-            <th className="px-3 py-2 font-medium" />
-            <th className="px-3 py-2 font-medium">Album</th>
-            <th className="px-3 py-2 font-medium">Artista</th>
-            <th className="px-3 py-2 font-medium">Anno</th>
-            <th className="px-3 py-2 font-medium">Tracce</th>
-            <th className="px-3 py-2 font-medium">Formato</th>
-            <th className="px-3 py-2 font-medium">Provider</th>
-            <th className="px-3 py-2 font-medium">Stato</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((a) => (
-            <AlbumRow
-              key={a.id}
-              a={a}
-              checked={picked.has(a.id)}
-              onToggle={() => {
-                const next = new Set(picked);
-                if (next.has(a.id)) next.delete(a.id);
-                else next.add(a.id);
-                setPicked(next);
-              }}
-            />
-          ))}
-        </tbody>
-      </table>
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            <tr>
+              <th className="px-3 py-2 font-medium">
+                <span className="sr-only">Selezione</span>
+              </th>
+              <th className="px-3 py-2 font-medium">
+                <span className="sr-only">Copertina</span>
+              </th>
+              <th className="px-3 py-2 font-medium">Album</th>
+              <th className="px-3 py-2 font-medium">Artista</th>
+              <th className="px-3 py-2 font-medium">Anno</th>
+              <th className="px-3 py-2 font-medium">Tracce</th>
+              <th className="px-3 py-2 font-medium">Formato</th>
+              <th className="px-3 py-2 font-medium">Provider</th>
+              <th className="px-2 py-2 text-center font-medium" title="Integrità dei file (flac -t)">Integrità</th>
+              <th className="px-2 py-2 text-center font-medium" title="Analisi spettrale">Analisi</th>
+              <th className="px-2 py-2 text-center font-medium" title="Avvisi sui tag e controlli della pipeline">Avvisi</th>
+              <th className="px-2 py-2 font-medium" title="Ultimo export">Export</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((a) => (
+              <AlbumRow
+                key={a.id}
+                a={a}
+                checked={picked.has(a.id)}
+                onToggle={() => {
+                  const next = new Set(picked);
+                  if (next.has(a.id)) next.delete(a.id);
+                  else next.add(a.id);
+                  setPicked(next);
+                }}
+              />
+            ))}
+          </tbody>
+        </table>
       </div>
       <PipelineDialog request={request} title="Esegui pipeline su tutti gli album" onClose={() => setRequest(null)} />
-      <MergeDialog
-        open={merge}
-        initialIds={[...picked]}
-        actions={actions}
-        onClose={() => setMerge(false)}
-        onDone={() => setPicked(new Set())}
-      />
+      <MergeDialog open={merge} initialIds={[...picked]} actions={actions} onClose={() => setMerge(false)} onDone={() => setPicked(new Set())} />
     </div>
   );
 }

@@ -91,7 +91,7 @@ export function SettingsFilePanel() {
   const [readError, setReadError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
 
-  const preview = useMutation({ mutationFn: (v: { d: unknown; m: ImportMode }) => api.previewSettingsImport(v.d, v.m) });
+  const preview = useMutation({ meta: { inline: true }, mutationFn: (v: { d: unknown; m: ImportMode }) => api.previewSettingsImport(v.d, v.m) });
   const run = useMutation({
     mutationFn: () => api.importSettings(doc, mode),
     onSuccess: () => {

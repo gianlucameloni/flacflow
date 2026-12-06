@@ -1,6 +1,11 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useServerEvents } from "../api/events";
-import { useUndoShortcuts } from "../hooks/useHistory";
+import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
+import { isTextEntry } from "../grid/tags";
+import { JobsBar } from "./JobsBar";
+import { PhaseIndicator } from "./PhaseIndicator";
+import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
 
 const navItems = [
@@ -12,10 +17,23 @@ const navItems = [
 
 export function Layout() {
   useServerEvents();
-  useUndoShortcuts();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  useUndoShortcuts(isHistoryRoute(path));
+  const [sheet, setSheet] = useState(false);
+  // "?" opens the shortcut sheet (never while typing or with another dialog open)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTextEntry(e.target) || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      setSheet(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
+      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-6 px-4">
           <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
             <span className="inline-block h-6 w-6 rounded-md bg-indigo-600" aria-hidden />
@@ -37,11 +55,17 @@ export function Layout() {
               </Link>
             ))}
           </nav>
+          <div className="ml-auto flex items-center gap-3">
+            <PhaseIndicator />
+            <ShortcutButton onClick={() => setSheet(true)} />
+          </div>
         </div>
+        <JobsBar />
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 py-6">
+      <main className="mx-auto max-w-[1600px] px-4 pb-6 pt-9">
         <Outlet />
       </main>
+      <ShortcutSheet open={sheet} onClose={() => setSheet(false)} />
       <Toaster />
     </div>
   );

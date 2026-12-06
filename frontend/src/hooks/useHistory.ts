@@ -1,17 +1,24 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "../api/client";
+import type { WorkspaceInfo } from "../api/types";
 import { toast } from "../components/Toast";
 import { isTextEntry } from "../grid/tags";
 
+/** Fired after an undo / redo: pages holding derived state (the export plan) drop it. */
+export const HISTORY_EVENT = "flacflow:history-undone";
+const announce = () => window.dispatchEvent(new Event(HISTORY_EVENT));
+
 /** Toast with an "Annulla modifica" action that undoes the last changeset (mass removals, paste). */
-export function toastUndoable(qc: QueryClient, text: string, undoneText = "Modifica annullata") {
+export function toastUndoable(qc: QueryClient, text: string, undoneText?: string) {
   toast(text, "info", {
     label: "Annulla modifica",
     onClick: () => {
+      const label = qc.getQueryData<WorkspaceInfo>(["workspace"])?.undo_label;
       void api.undo().then(
         () => {
-          toast(undoneText);
+          toast(undoneText ?? `Annullato: ${label ?? "ultima modifica"}`);
+          announce();
           void qc.invalidateQueries();
         },
         (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
@@ -30,6 +37,7 @@ export function useHistory() {
     mutationFn: api.undo,
     onSuccess: () => {
       toast(`Annullato: ${ws.data?.undo_label ?? ""}`);
+      announce();
       refresh();
     },
     onError,
@@ -38,6 +46,7 @@ export function useHistory() {
     mutationFn: api.redo,
     onSuccess: () => {
       toast(`Ripetuto: ${ws.data?.redo_label ?? ""}`);
+      announce();
       refresh();
     },
     onError,
@@ -52,14 +61,18 @@ export function useHistory() {
   };
 }
 
+/** Routes where the history shortcuts (and the undo / redo buttons) apply: Workspace and album pages. */
+export const isHistoryRoute = (pathname: string) => pathname === "/" || pathname.startsWith("/album/");
+
 /**
- * Global ⌘Z / ⇧⌘Z (Ctrl on other platforms, also Ctrl+Y). Mounted once in the layout. It never
- * fires while typing in a text field (the browser's own text undo applies there) or while a modal
- * dialog is open.
+ * Global ⌘Z / ⇧⌘Z (Ctrl on other platforms, also Ctrl+Y), active only on the Workspace and album
+ * routes (`enabled`). It never fires while typing in a text field (the browser's own text undo applies
+ * there) or while a modal dialog is open.
  */
-export function useUndoShortcuts() {
+export function useUndoShortcuts(enabled: boolean) {
   const h = useHistory();
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const k = e.key.toLowerCase();

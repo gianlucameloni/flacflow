@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, Columns3, Plus, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Columns3, Eye, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isValidKey, unionKeys } from "../grid/tags";
@@ -23,16 +23,30 @@ import {
   tagColId,
   withHidden,
 } from "./TrackGrid";
-import { UndoRedo } from "./UndoRedo";
+import { useAnalysisRun } from "../hooks/useAnalysis";
+import { useIntegrityCheck } from "../hooks/useIntegrity";
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
   return { _cover: "Copertina", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità", _analysis: "Analisi" }[id] ?? id;
 }
 
+/** Live `window.matchMedia` flag. */
+function useMediaQuery(q: string): boolean {
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener("change", on);
+    on();
+    return () => mq.removeEventListener("change", on);
+  }, [q]);
+  return m;
+}
+
 /**
- * The tag-grid workbench shared by the album page and the all-tracks view: toolbar (tools,
- * columns, undo/redo), the editable grid and the selection side panel. The pages own the
+ * The tag-grid workbench shared by the album page and the all-tracks view: toolbar (filters | selection | actions,
+ * with the side-panel toggle), the editable grid and the selection side panel. The pages own the
  * selection and the data; everything else (layout persistence, dialogs, edits) lives here.
  */
 export function TrackWorkbench({
@@ -43,7 +57,12 @@ export function TrackWorkbench({
   showAlbumHeaders,
   selection,
   onSelectionChange,
-  toolbar,
+  filters,
+  countLabel,
+  view,
+  onRunPipeline,
+  pipelineTitle,
+  checkRequest,
 }: {
   tracks: TrackRow[];
   /** unfiltered data (selection pruning, known tag keys) */
@@ -53,19 +72,55 @@ export function TrackWorkbench({
   showAlbumHeaders?: boolean;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>) => void;
-  toolbar?: ReactNode;
+  /** left toolbar zone: search / filter controls of the page */
+  filters?: ReactNode;
+  /** muted text next to the filters, e.g. "12 / 40 tracce" */
+  countLabel?: ReactNode;
+  /** grouping options of the "Vista" menu (all-tracks view only) */
+  view?: { group: boolean; setGroup: (v: boolean) => void; headers: boolean; setHeaders: (v: boolean) => void };
+  /** the primary "Esegui pipeline…" action; receives the selected ids (empty = the page's whole scope) */
+  onRunPipeline: (selectedIds: number[]) => void;
+  pipelineTitle?: (nSelected: number) => string;
+  /** request for "Avvia verifica integrità" / "Avvia analisi" given the selected ids */
+  checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
 }) {
   const actions = useTrackActions();
   const [layout, setLayout] = usePersistentState<GridLayout>(`flacflow.grid.layout.${mode}`, EMPTY_LAYOUT);
   const orderRef = useRef<number[]>([]);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
-  const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add"; anchor: Anchor } | null>(null);
+  const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add" | "view" | "controls"; anchor: Anchor } | null>(null);
+  const integrity = useIntegrityCheck();
+  const analysis = useAnalysisRun();
+  // side panel: inline on wide screens (state remembered), overlay drawer below 1440 px
+  const wide = useMediaQuery("(min-width: 1440px)");
+  const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen", true);
+  const [autoOpen, setAutoOpen] = usePersistentState("flacflow.panelAutoOpen", false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const open = wide ? panelOpen : drawerOpen;
+  const setOpen = (v: boolean) => (wide ? setPanelOpen(v) : setDrawerOpen(v));
   const [moveIds, setMoveIds] = useState<number[] | null>(null);
   const [spectroId, setSpectroId] = useState<number | null>(null);
   const [mergeIds, setMergeIds] = useState<number[] | null>(null);
   const [newCol, setNewCol] = useState("");
 
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
+
+  // optional: open the side panel as soon as something gets selected
+  const hadSelection = useRef(false);
+  useEffect(() => {
+    if (autoOpen && selection.size > 0 && !hadSelection.current) {
+      if (wide) setPanelOpen(true);
+      else setDrawerOpen(true);
+    }
+    hadSelection.current = selection.size > 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection.size, autoOpen]);
+  useEffect(() => {
+    if (!open || wide) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && setDrawerOpen(false);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open, wide]);
 
   // drop selected ids that no longer exist (undo of a move, workspace changes...)
   useEffect(() => {
@@ -121,21 +176,63 @@ export function TrackWorkbench({
   ];
   const nSel = selection.size;
 
+  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} />;
+  const idsForRun = selectedOrdered();
+  const menuAt = (kind: "tools" | "columns" | "add" | "view" | "controls") => (e: { currentTarget: Element }) =>
+    setMenu({ kind, anchor: anchorOf(e.currentTarget) });
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {toolbar}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "tools", anchor: anchorOf(e.currentTarget) })}>
+      {/* three fixed zones: filters | selection | actions */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="grid-toolbar">
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 min-[1700px]:flex-1 min-[1700px]:basis-0" data-zone="filters">
+          {filters}
+          <Button icon={Eye} data-testid="view-button" aria-haspopup="menu" onClick={menuAt("view")}>
+            Vista <ChevronDown size={14} aria-hidden />
+          </Button>
+          {countLabel && (
+            <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-count">
+              {countLabel}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2 text-sm" data-zone="selection">
+          <span className="min-w-[6.5rem] text-right tabular-nums" data-testid="selection-count">
+            {plural(nSel, "selezionata", "selezionate")}
+          </span>
+          {/* constant on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
+          <Button size="sm" icon={X} disabled={nSel === 0} onClick={() => onSelectionChange(new Set())}>
+            Deseleziona
+          </Button>
+        </div>
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
+          <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={menuAt("tools")}>
             Strumenti <ChevronDown size={14} aria-hidden />
           </Button>
-          <Button icon={Plus} data-testid="add-column-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "add", anchor: anchorOf(e.currentTarget) })}>
-            Colonna
-          </Button>
-          <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "columns", anchor: anchorOf(e.currentTarget) })}>
+          <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
             Colonne <ChevronDown size={14} aria-hidden />
           </Button>
-          <UndoRedo />
+          <Button icon={ShieldCheck} data-testid="controls-button" aria-haspopup="menu" onClick={menuAt("controls")}>
+            Controlli <ChevronDown size={14} aria-hidden />
+          </Button>
+          <Button
+            variant="primary"
+            icon={Play}
+            data-testid="run-pipeline"
+            onClick={() => onRunPipeline(idsForRun)}
+            title={pipelineTitle?.(nSel)}
+          >
+            Esegui pipeline…
+          </Button>
+          <Button
+            variant={open ? "secondary" : "ghost"}
+            icon={PanelRight}
+            iconOnly
+            label={open ? "Chiudi il pannello laterale" : "Apri il pannello laterale"}
+            aria-pressed={open}
+            data-testid="panel-toggle"
+            onClick={() => setOpen(!open)}
+          />
         </div>
       </div>
 
@@ -159,10 +256,24 @@ export function TrackWorkbench({
             }}
           />
         </div>
-        <aside className="w-80 shrink-0 xl:w-96">
-          <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} />
-        </aside>
+        {wide && open && (
+          <aside className="w-96 shrink-0" aria-label="Pannello della selezione" data-testid="side-aside">
+            {sidePanel}
+          </aside>
+        )}
       </div>
+      {!wide && open && (
+        <aside
+          className="fixed bottom-0 right-0 top-14 z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+          aria-label="Pannello della selezione"
+          data-testid="side-drawer"
+        >
+          <Button className="absolute right-3 top-2" size="sm" icon={X} onClick={() => setDrawerOpen(false)}>
+            Chiudi
+          </Button>
+          {sidePanel}
+        </aside>
+      )}
 
       <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
 
@@ -226,7 +337,55 @@ export function TrackWorkbench({
             );
           })}
           <MenuSep />
+          <MenuItem onClick={() => setMenu({ kind: "add", anchor: menu.anchor })}>Aggiungi colonna…</MenuItem>
           <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>Valori predefiniti</MenuItem>
+        </Popover>
+      )}
+
+      {menu?.kind === "view" && (
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label="Vista">
+          {view && (
+            <>
+              <MenuHeading>Raggruppamento</MenuHeading>
+              <label className="flex items-center gap-2 px-3 py-1.5">
+                <input type="checkbox" checked={view.group} onChange={(e) => view.setGroup(e.target.checked)} />
+                Raggruppa per album
+              </label>
+              <label className={`flex items-center gap-2 px-3 py-1.5 ${view.group ? "" : "opacity-50"}`}>
+                <input type="checkbox" checked={view.headers} disabled={!view.group} onChange={(e) => view.setHeaders(e.target.checked)} />
+                Mostra intestazioni album
+              </label>
+              <MenuSep />
+            </>
+          )}
+          <MenuHeading>Pannello laterale</MenuHeading>
+          <label className="flex items-center gap-2 px-3 py-1.5">
+            <input type="checkbox" checked={autoOpen} onChange={(e) => setAutoOpen(e.target.checked)} />
+            Apri quando selezioni una riga
+          </label>
+        </Popover>
+      )}
+
+      {menu?.kind === "controls" && (
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label="Controlli">
+          <MenuHeading>{nSel > 0 ? `Su ${plural(nSel, "traccia selezionata", "tracce selezionate")}` : "Su tutto l'elenco"}</MenuHeading>
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              integrity.mutate(checkRequest(idsForRun));
+            }}
+          >
+            <ShieldCheck size={14} aria-hidden /> Avvia verifica integrità
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              analysis.mutate(checkRequest(idsForRun));
+            }}
+          >
+            <AudioLines size={14} aria-hidden /> Avvia analisi
+          </MenuItem>
+          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">Solo lettura: i file sorgente non vengono modificati. L'avanzamento è nella barra in alto.</p>
         </Popover>
       )}
 

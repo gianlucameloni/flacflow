@@ -1,15 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Play } from "lucide-react";
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
-import { AnalysisButton, AnalysisProgress } from "../components/AnalysisBar";
-import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { Alert } from "../components/ui/Alert";
-import { Button } from "../components/ui/Button";
 import { Spinner } from "../components/ui/Spinner";
 import { isIntegrityProblem, isSuspectVerdict, plural } from "../lib";
 
@@ -57,22 +54,21 @@ export function AllTracksView() {
     );
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
 
-  // only selected tracks that still exist in the data (undo may change the workspace)
-  const selected = (all ?? []).filter((t) => selection.has(t.id)).map((t) => t.id);
-  const runRequest = (): PipelineRequest =>
-    selected.length > 0 ? { track_ids: selected } : { album_ids: albums.map((a) => a.id) };
 
-  const toolbar = (
+  const filters = (
     <>
-      <input
-        className="input w-64 !py-1.5"
-        placeholder="Filtra (tag, percorso, album)…"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        aria-label="Filtra"
-      />
+      <div className="relative">
+        <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
+        <input
+          className="input w-52 !pl-7"
+          placeholder="Filtra tag, percorso, album…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label="Filtra"
+        />
+      </div>
       <select
-        className="select w-auto max-w-xs !py-1.5"
+        className="select w-auto max-w-[11rem]"
         value={albumFilter}
         onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
         aria-label="Filtra per album"
@@ -84,52 +80,19 @@ export function AllTracksView() {
           </option>
         ))}
       </select>
-      <label className="flex items-center gap-1.5 text-sm" title="Tracce corrotte, non verificabili o con controllo fallito">
+      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title="Tracce corrotte, non verificabili o con controllo fallito">
         <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} data-testid="only-problems" />
         Solo problemi ({nProblems})
       </label>
-      <label className="flex items-center gap-1.5 text-sm" title="Tracce con un sospetto dall'analisi spettrale (lossy, upsampling, falso 24 bit): indicazione euristica">
+      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title="Tracce con un sospetto dall'analisi spettrale (lossy, upsampling, falso 24 bit): indicazione euristica">
         <input type="checkbox" checked={onlySuspects} onChange={(e) => setOnlySuspects(e.target.checked)} data-testid="only-suspects" />
         Solo sospetti ({nSuspects})
       </label>
-      <label className="flex items-center gap-1.5 text-sm">
-        <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
-        Raggruppa per album
-      </label>
-      <label className={`flex items-center gap-1.5 text-sm ${group ? "" : "opacity-50"}`}>
-        <input type="checkbox" checked={headers} disabled={!group} onChange={(e) => setHeaders(e.target.checked)} />
-        Mostra intestazioni album
-      </label>
-      <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="track-count">
-        {filtered.length} / {plural(all?.length ?? 0, "traccia", "tracce")} · {plural(selected.length, "selezionata", "selezionate")}
-      </span>
-      {/* constant width on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
-      <Button disabled={selected.length === 0} onClick={() => setSelection(new Set())}>
-        Deseleziona
-      </Button>
-      <Button
-        variant="primary"
-        icon={Play}
-        onClick={() => setRequest(runRequest())}
-        title={selected.length > 0 ? `Esegui la pipeline su ${plural(selected.length, "traccia selezionata", "tracce selezionate")}` : "Esegui la pipeline su tutte le tracce"}
-      >
-        Esegui pipeline…
-      </Button>
-      <IntegrityButton
-        request={selected.length > 0 ? { track_ids: selected } : { all: true }}
-        label={selected.length > 0 ? `Avvia verifica integrità (${selected.length})` : "Avvia verifica integrità (tutte)"}
-      />
-      <AnalysisButton
-        request={selected.length > 0 ? { track_ids: selected } : { all: true }}
-        label={selected.length > 0 ? `Avvia analisi (${selected.length})` : "Avvia analisi (tutte)"}
-      />
     </>
   );
 
   return (
     <div className="space-y-3">
-      <IntegrityProgress />
-      <AnalysisProgress />
       <TrackWorkbench
         tracks={filtered}
         allTracks={all ?? []}
@@ -138,12 +101,13 @@ export function AllTracksView() {
         showAlbumHeaders={headers}
         selection={selection}
         onSelectionChange={setSelection}
-        toolbar={toolbar}
+        filters={filters}
+        countLabel={`${filtered.length} / ${plural(all?.length ?? 0, "traccia", "tracce")}`}
+        view={{ group, setGroup, headers, setHeaders }}
+        onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: albums.map((a) => a.id) })}
+        pipelineTitle={(n) => (n > 0 ? `Esegui la pipeline su ${plural(n, "traccia selezionata", "tracce selezionate")}` : "Esegui la pipeline su tutte le tracce")}
+        checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
       />
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Clic = seleziona · Maiusc = intervallo · ⌘/Ctrl = aggiungi · doppio clic / Invio / F2 = modifica · ⌘C / ⌘V copia e incolla colonne ·
-        ⌘Z / ⇧⌘Z = Annulla modifica / Ripeti. Valori multipli separati da «; ».
-      </p>
       <PipelineDialog request={request} title="Esegui pipeline" onClose={() => setRequest(null)} />
     </div>
   );

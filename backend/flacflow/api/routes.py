@@ -262,11 +262,15 @@ def list_albums(
     exported = history.album_exports(
         session, {a.id: [t.rel_path for t in by_album[a.id]] for a in albums}  # type: ignore[misc]
     )
+    since = history.modified_since_export(
+        session, ws.id, ws.undo_cursor, by_album, exported  # type: ignore[arg-type]
+    )
     return [
         {
             **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
             **extras[a.id],  # type: ignore[index]
             "exported": exported.get(a.id),  # type: ignore[arg-type]
+            "modified_since_export": since.get(a.id, 0),  # type: ignore[arg-type]
         }
         for a in albums
     ]

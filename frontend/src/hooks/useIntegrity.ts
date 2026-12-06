@@ -18,7 +18,7 @@ export function useIntegrityCheck() {
   return useMutation({
     mutationFn: api.integrityCheck,
     onSuccess: (r) => {
-      toast(r.queued > 0 ? `Verifica integrità avviata su ${plural(r.queued, "traccia", "tracce")}` : "Nessuna traccia da verificare");
+      toast(r.queued > 0 ? `Verifica integrità avviata su ${plural(r.queued, "traccia", "tracce")}` : "Nessuna traccia da verificare", r.queued > 0 ? "info" : "warn");
       void qc.invalidateQueries({ queryKey: ["integrity"] });
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),

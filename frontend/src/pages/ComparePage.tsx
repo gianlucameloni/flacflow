@@ -12,6 +12,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Section } from "../components/ui/Section";
+import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { plural } from "../lib";
 
@@ -460,14 +461,14 @@ export function ComparePage() {
               )}
             </div>
             {running && p && (
-              <div className="mt-3 space-y-1" data-testid="cmp-progress">
-                <div className="h-2 w-full overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800">
-                  <div className="h-full bg-indigo-600 transition-all" style={{ width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` }} />
-                </div>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                  {p.done}/{p.total} · {p.stage ?? ""} {p.current ? `· ${p.current}` : ""}
-                </p>
-              </div>
+              <Progress
+                className="mt-3"
+                testId="cmp-progress"
+                done={p.done}
+                total={p.total}
+                label={`${p.stage ?? "Confronto"}${p.current ? ` · ${p.current}` : ""}`}
+                detail={`${p.done}/${p.total}`}
+              />
             )}
             {s.status === "error" && <Alert tone="error" className="mt-2">{s.message}</Alert>}
             {s.status === "cancelled" && <Alert tone="warn" className="mt-2">Confronto interrotto.</Alert>}

@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, Suspense, lazy } from "react";
 import { Layout } from "./components/Layout";
+import { Spinner } from "./components/ui/Spinner";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
 // route-level code splitting: the album page (tag grid) and settings load on demand
@@ -13,7 +14,17 @@ const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default:
 const ExportPage = lazy(() => import("./pages/ExportPage").then((m) => ({ default: m.ExportPage })));
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const lazyPage = (node: ReactNode) => <Suspense fallback={<p className="text-sm text-zinc-500 dark:text-zinc-400">Caricamento…</p>}>{node}</Suspense>;
+const lazyPage = (node: ReactNode) => (
+  <Suspense
+    fallback={
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> Caricamento…
+      </p>
+    }
+  >
+    {node}
+  </Suspense>
+);
 
 const rootRoute = createRootRoute({ component: Layout });
 
@@ -29,6 +40,8 @@ const albumRoute = createRoute({
 const exportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/export",
+  // ?view=history opens the "Storico" view of the Export page
+  validateSearch: (s: Record<string, unknown>): { view?: "history" } => (s.view === "history" ? { view: "history" } : {}),
   component: () => lazyPage(<ExportPage />),
 });
 const compareRoute = createRoute({

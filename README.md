@@ -18,7 +18,9 @@ Principi:
   sorgente è la pulizia finale (sposta / elimina), sempre dopo conferma.
 - **Anteprima sempre**: regole ed export mostrano cosa cambierà prima di applicarlo.
 - **Nessuna sovrascrittura silenziosa**: conflitti di percorso e file già presenti vanno confermati.
-- **Tutto annullabile** nel workspace: *Annulla modifica* (`⌘Z`) e *Ripeti* (`⇧⌘Z`, oppure `Ctrl`).
+- **Tutto annullabile** nel workspace: *Annulla modifica* (`⌘Z`) e *Ripeti* (`⇧⌘Z`, oppure `Ctrl`), attivi solo nel
+  Workspace e nelle pagine album (ogni annullamento mostra un toast e invalida l'anteprima di export in corso).
+  Il tasto `?` (o il pulsante *Scorciatoie*) apre l'elenco di tutte le scorciatoie.
 
 Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di sviluppo).
 
@@ -33,10 +35,20 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
 3. **Tag grid** — editor tipo foglio di calcolo, per album oppure su «Tutte le tracce»: modifica in
    cella, selezione multipla con pannello laterale (`‹valori diversi›`), menu di colonna, strumenti
    (rinumera, tag da nome file, maiuscole/minuscole, totali), copertine, unione album / spostamento
-   tracce. Le celle modificate sono evidenziate e il tooltip mostra il valore originale.
-4. **Export** — si sceglie il profilo, le destinazioni (FLAC, MP3) e gli album, poi *Calcola anteprima*: elenco
-   sorgente → destinazione con errori bloccanti e avvisi. Poi *Avvia export*, con avanzamento in tempo
-   reale (*Interrompi export…* chiede conferma e lascia su disco i file già scritti) e report finale.
+   tracce. Le celle modificate sono evidenziate e il tooltip mostra il valore originale. La colonna di
+   selezione e la prima colonna d'identità (Album / File) restano fisse scorrendo in orizzontale; il
+   pannello laterale si chiude con il pulsante a destra della toolbar (stato ricordato) e sotto i 1440 px
+   si apre come cassetto sovrapposto. La toolbar ha tre zone: filtri e *Vista* · selezione · *Strumenti*,
+   *Colonne*, *Controlli* (verifica integrità, analisi) e il primario *Esegui pipeline…*.
+4. **Export** — la pagina è divisa in passi numerati: 1 *Profilo e album* (con integrità, analisi, provider e
+   «già esportato» di ogni album e un riepilogo dei problemi), 2 *Anteprima* (errori bloccanti raggruppati per
+   album e causa, con *Apri album*, *Esegui pipeline…* e *Forza…*; poi conflitti, export precedenti, avvisi e il
+   dettaglio dei file), 3 *Esecuzione* (*Avvia export*, avanzamento in tempo reale; *Interrompi export…* chiede
+   conferma e lascia su disco i file già scritti) e 4 *Pulizia*. A export concluso una barra in cima offre
+   *Pulisci workspace…*, *Confronta con i riferimenti* e *Nuovo export*. L'indicatore nell'header
+   (1 Workspace → 2 Export → 3 Pulizia) mostra i conteggi e il passo corrente; una barra di stato sotto
+   l'header elenca i lavori in corso (integrità, analisi, export, confronto) con *Interrompi*, su ogni pagina.
+   La vista **Storico** della stessa pagina elenca le esecuzioni registrate.
 5. **Pulisci workspace** — *Rimuovi dal workspace* (i file sorgente restano) oppure *Elimina sorgenti e rimuovi*
    (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
    segno «già esportato» (vedi *Storico degli export*).
@@ -350,7 +362,7 @@ profilo); i file saltati o con verifica fallita non entrano nello storico. Non c
     o non riuscito, con il motivo.
   - Se il percorso nuovo coincide con quello vecchio vale il comportamento di sempre (salta /
     sovrascrivi).
-- **Impostazioni → Storico export**: elenco delle esecuzioni (data, cartella del workspace, profilo,
+- **Export → Storico** (con un collegamento da Impostazioni): elenco delle esecuzioni (data, cartella del workspace, profilo,
   file presenti / rimossi per destinazione), espandibile fino ai singoli file. *Dimentica questa
   esecuzione* e *Dimentica tutto* cancellano solo le voci del database (con conferma): i file
   esportati non vengono mai toccati.
@@ -393,6 +405,8 @@ Regole di sicurezza:
 
 ### Impostazioni
 
+I form lunghi (profili di export, profili encoder, sanificazione, generali, indizi dei provider) si salvano con la barra «Modifiche non salvate · Annulla modifiche · Salva» in fondo alla pagina; cambiando scheda o pagina con modifiche pendenti compare un avviso. I campi che si salvano da soli (nome e «usa pipeline Comune» del provider) mostrano un «Salvato» temporaneo.
+
 - **Provider** — provider, pipeline e pipeline Comune.
 - **Export** — profili di export, profili encoder, tabella di sanificazione dei nomi.
 - **Generali** — regex delle cartelle disco (con prova dal vivo su nomi di esempio; deve contenere un
@@ -400,8 +414,6 @@ Regole di sicurezza:
   incorporata (default `cover, folder, front, albumart, album`), analisi automatica. Salvate nel
   database: la variabile `FLACFLOW_DISC_REGEX` fornisce solo il valore iniziale. **Le modifiche valgono
   dal prossimo caricamento di un workspace.**
-- **Storico export** — esecuzioni registrate, file presenti / rimossi, «Dimentica» (vedi *Storico degli
-  export e export precedenti*).
 - **Importa / esporta** — un unico file JSON (`{"format": "flacflow-settings", "version": 1, …}`) con
   provider e regole (Comune inclusa), profili encoder e di export, sanificazione e impostazioni
   generali. L'importazione valida tutto (regole, parametri, template, regex), mostra un'**anteprima**

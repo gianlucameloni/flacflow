@@ -1,33 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Play, Square, X } from "lucide-react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Play, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { CleanupReport, Destination, ExportPlan, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
+import type { AlbumSummary, CleanupReport, Destination, ExportPlan, PlanItem, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
+import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ExportedBadges } from "../components/ExportedBadges";
+import { HistoryPanel } from "../components/HistoryPanel";
+import { IntegrityBadge } from "../components/IntegrityBadge";
+import { STOP_EXPORT_MESSAGE, fmtEta } from "../components/JobsBar";
+import { PipelineDialog } from "../components/PipelineDialog";
 import { toast } from "../components/Toast";
+import { albumWarningItems } from "../components/WarningChips";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
 import { Field } from "../components/ui/Field";
 import { PageHeader } from "../components/ui/PageHeader";
-import { Segmented } from "../components/ui/Tabs";
+import { Progress } from "../components/ui/Progress";
+import { Section } from "../components/ui/Section";
 import { Spinner } from "../components/ui/Spinner";
+import { Segmented, TabPanel } from "../components/ui/Tabs";
+import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { fmtDateTime, plural } from "../lib";
+import { albumTitle, fmtDateTime, plural } from "../lib";
+import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function Bar({ done, total, tone = "indigo" }: { done: number; total: number; tone?: "indigo" | "red" | "amber" }) {
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  const color = tone === "red" ? "bg-red-500" : tone === "amber" ? "bg-amber-500" : "bg-indigo-600";
-  return (
-    <div className="h-2 w-full overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`h-full ${color} transition-all`} style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
 
 const STATUS_LABEL: Record<string, string> = {
   running: "In corso",
@@ -37,26 +39,184 @@ const STATUS_LABEL: Record<string, string> = {
   interrupted: "Interrotto",
 };
 
-function fmtEta(s: number | null) {
-  if (s == null) return "";
-  return s < 60 ? `~${s} s` : `~${Math.round(s / 60)} min`;
+const DestChips = ({ dests }: { dests: Destination[] }) => (
+  <>
+    {dests.map((d) => (
+      <Badge key={d}>{d.toUpperCase()}</Badge>
+    ))}
+  </>
+);
+
+/** A plan message; the technical part (raw flac text) goes into <details>. */
+function PlanMessage({ msg, tone }: { msg: string; tone: "error" | "warn" }) {
+  const { summary, detail } = tone === "error" ? splitTechnical(msg) : { summary: msg, detail: null };
+  const Icon = tone === "error" ? X : AlertTriangle;
+  return (
+    <div className={`font-sans ${tone === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
+      <div className="flex items-start gap-1">
+        <Icon size={12} aria-hidden className="mt-0.5 shrink-0" /> <span>{summary}</span>
+      </div>
+      {detail && (
+        <details className="ml-4 text-zinc-600 dark:text-zinc-400">
+          <summary className="cursor-pointer text-xs">Dettaglio tecnico</summary>
+          <code className="break-all text-xs">{detail}</code>
+        </details>
+      )}
+    </div>
+  );
 }
 
-// ------------------------------------------------------------------ setup + plan
+// ------------------------------------------------------------------ plan: grouped errors
+
+function ErrorGroups({
+  groups,
+  albums,
+  onRunPipeline,
+  onForce,
+  onShowRows,
+}: {
+  groups: ErrorGroup[];
+  albums: AlbumSummary[];
+  onRunPipeline: (albumId: number) => void;
+  onForce: (trackIds: number[]) => void;
+  onShowRows: () => void;
+}) {
+  const byAlbum = new Map<number, ErrorGroup[]>();
+  for (const g of groups) byAlbum.set(g.albumId, [...(byAlbum.get(g.albumId) ?? []), g]);
+  return (
+    <div className="space-y-2" data-testid="plan-error-groups">
+      {[...byAlbum.entries()].map(([albumId, gs]) => (
+        <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>{gs[0]?.albumName}</strong>
+            <Badge tone="error">{plural(gs.length, "problema", "problemi")}</Badge>
+            <span className="ml-auto flex flex-wrap items-center gap-2">
+              <Link to="/album/$albumId" params={{ albumId: String(albumId) }} className="btn btn-sm" data-testid="open-album">
+                <ExternalLink size={14} aria-hidden /> Apri album
+              </Link>
+              {(() => {
+                const a = albums.find((x) => x.id === albumId);
+                const sug = a && a.provider_id === null ? a.suggested_provider_name : null;
+                return (
+                  <Button
+                    size="sm"
+                    icon={Play}
+                    data-testid="run-pipeline-album"
+                    title={sug ? `Assegna il provider suggerito (${sug}) ed esegui la sua pipeline sull'album` : undefined}
+                    onClick={() => onRunPipeline(albumId)}
+                  >
+                    {sug ? `Assegna ${sug} ed esegui pipeline…` : "Esegui pipeline…"}
+                  </Button>
+                );
+              })()}
+            </span>
+          </div>
+          <ul className="space-y-2">
+            {gs.map((g) => (
+              <li key={g.key} className="space-y-0.5" data-testid="error-group">
+                <div className="flex flex-wrap items-center gap-2">
+                  <X size={14} aria-hidden className="shrink-0 text-red-700 dark:text-red-400" />
+                  <span className="font-medium text-red-800 dark:text-red-300">
+                    {g.albumName}: {g.title}
+                  </span>
+                  <DestChips dests={g.destinations} />
+                  {g.forceable.length > 0 && (
+                    <Button size="sm" variant="danger-ghost" data-testid="force-group" onClick={() => onForce(g.forceable)}>
+                      Forza…
+                    </Button>
+                  )}
+                </div>
+                {g.cause && <p className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">Causa probabile: {g.cause}</p>}
+                {g.kind !== "missing-tag" && g.messages[0] && g.messages[0] !== g.title && (
+                  <div className="ml-5 text-xs">
+                    <PlanMessage msg={g.messages[0]} tone="error" />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <button className="link text-xs" onClick={onShowRows}>
+        Mostra le righe nel dettaglio dei file
+      </button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ plan: split warnings (one block per album)
+
+function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolean; run: (albumId: number) => void } }) {
+  const byAlbum = new Map<number, typeof plan.splits>();
+  for (const sp of plan.splits) byAlbum.set(sp.album_id, [...(byAlbum.get(sp.album_id) ?? []), sp]);
+  return (
+    <>
+      {[...byAlbum.entries()].map(([albumId, sps]) => {
+        const first = sps[0]!;
+        const same = sps.every((s) => JSON.stringify(s.folders) === JSON.stringify(first.folders));
+        const folderList = (sp: (typeof sps)[number]) => (
+          <ul className="list-disc pl-5">
+            {sp.folders.map((f) => (
+              <li key={f.folder}>
+                <code>{f.folder || "(radice)"}</code> — {plural(f.count, "traccia", "tracce")}
+                {f.main ? "" : " (anomala)"}
+              </li>
+            ))}
+          </ul>
+        );
+        return (
+          <div key={albumId} className="space-y-1 text-sm" data-testid="plan-split">
+            <div className="flex flex-wrap items-center gap-2">
+              <AlertTriangle size={14} aria-hidden className="shrink-0 text-amber-700 dark:text-amber-400" />
+              <strong>{first.album_name}</strong> verrebbe scritto in più cartelle
+              <DestChips dests={sps.map((s) => s.destination)} />
+            </div>
+            {same
+              ? folderList(first)
+              : sps.map((sp) => (
+                  <div key={sp.destination}>
+                    <Badge>{sp.destination.toUpperCase()}</Badge>
+                    {folderList(sp)}
+                  </div>
+                ))}
+            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+              Tracce responsabili: {first.culprits.map((c) => `${c.title || c.src_rel}`).join(", ")}
+            </div>
+            <div className="text-xs">
+              Suggerimento: imposta ALBUMARTIST sull'album.{" "}
+              {first.fixable ? (
+                <Button size="sm" disabled={fix.pending} onClick={() => fix.run(albumId)}>
+                  Imposta ALBUMARTIST su tutto l'album
+                </Button>
+              ) : (
+                <span className="text-zinc-500 dark:text-zinc-400">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ plan: detailed rows
 
 function PlanTable({
   plan,
   albumNames,
   onForce,
+  initialFilter,
 }: {
   plan: ExportPlan;
   albumNames: Record<string, string>;
   onForce: (trackId: number, on: boolean) => void;
+  initialFilter: "all" | "errors" | "existing";
 }) {
-  const [filter, setFilter] = useState<"all" | "errors" | "existing">(plan.error_count ? "errors" : "all");
+  const [filter, setFilter] = useState<"all" | "errors" | "existing">(initialFilter);
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
+  useEffect(() => setFilter(initialFilter), [initialFilter]);
   // once the blocking errors are gone (e.g. every corrupt track forced) the "errors" view is empty
   useEffect(() => {
     if (plan.error_count === 0) setFilter((f) => (f === "errors" ? "all" : f));
@@ -73,7 +233,7 @@ function PlanTable({
       errors: c.errors,
       warnings: [] as string[],
       exists: c.exists,
-      integrity: "ok" as const,
+      integrity: "ok" as PlanItem["integrity"],
       forced: false,
       kind: "cover" as const,
       shared: c.shared,
@@ -85,6 +245,8 @@ function PlanTable({
         (!needle || r.path.toLowerCase().includes(needle) || r.src_rel.toLowerCase().includes(needle)),
     );
   }, [plan, filter, dest, q]);
+  const shown = rows.slice(0, limit);
+  const dests = (["flac", "mp3"] as Destination[]).filter((d) => plan.destinations.includes(d));
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -116,70 +278,72 @@ function PlanTable({
       </div>
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
-          <thead className="sticky top-0 bg-zinc-100 dark:bg-zinc-800">
+          <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
             <tr>
               <th className="px-2 py-1">Sorgente</th>
-              <th className="px-2 py-1">Destinazione</th>
+              <th className="px-2 py-1">Destinazione (percorso relativo)</th>
               <th className="px-2 py-1" />
               <th className="px-2 py-1" />
             </tr>
           </thead>
-          <tbody>
-            {rows.slice(0, limit).map((r, idx) => (
-              <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-middle dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
-                <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
-                  {r.src_rel}
-                </td>
-                <td className="px-2 py-1 font-mono">
-                  <span className="mr-1 rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{r.destination}</span>
-                  {r.path ? (
-                    <span data-testid="plan-path">
-                      <span className="text-zinc-500 dark:text-zinc-400">{(plan.bases[r.destination] ?? "").replace(/\/+$/, "")}/</span>
-                      {r.path}
-                    </span>
-                  ) : (
-                    <em className="text-red-700 dark:text-red-400">(nessun percorso)</em>
-                  )}
-                  {r.errors.map((e) => (
-                    <div key={e} className="flex items-center gap-1 font-sans text-red-700 dark:text-red-400">
-                      <X size={12} aria-hidden className="shrink-0" /> {e}
-                    </div>
-                  ))}
-                  {r.warnings.map((e) => (
-                    <div key={e} className="flex items-center gap-1 font-sans text-amber-700 dark:text-amber-400">
-                      <AlertTriangle size={12} aria-hidden className="shrink-0" /> {e}
-                    </div>
-                  ))}
-                </td>
-                <td className="whitespace-nowrap px-2 py-1">
-                  {r.exists && <Badge>esiste</Badge>}
-                  {r.shared && (
-                    <Badge title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">
-                      condiviso
-                    </Badge>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-2 py-1">
-                  {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
-                    <label
-                      className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
-                      title="Esporta comunque questa traccia corrotta"
-                    >
-                      <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
-                      Forza
-                    </label>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
+          {dests.map((d) => {
+            const list = shown.filter((r) => r.destination === d);
+            if (list.length === 0) return null;
+            return (
+              <tbody key={d}>
+                <tr className="bg-zinc-50 dark:bg-zinc-900">
+                  <td colSpan={4} className="px-2 py-1">
+                    <Badge>{d.toUpperCase()}</Badge> <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span>{" "}
+                    <code className="break-all" data-testid="plan-base">
+                      {(plan.bases[d] ?? "").replace(/\/+$/, "")}/
+                    </code>
+                  </td>
+                </tr>
+                {list.map((r, idx) => (
+                  <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
+                    <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
+                      {r.src_rel}
+                    </td>
+                    <td className="px-2 py-1 font-mono">
+                      {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">(nessun percorso)</em>}
+                      {r.errors.map((e) => (
+                        <PlanMessage key={e} msg={e} tone="error" />
+                      ))}
+                      {r.warnings.map((e) => (
+                        <PlanMessage key={e} msg={e} tone="warn" />
+                      ))}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1">
+                      {r.exists && <Badge>esiste</Badge>}
+                      {r.shared && (
+                        <Badge title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">condiviso</Badge>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1">
+                      {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
+                        <label
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
+                          title="Esporta comunque questa traccia corrotta"
+                        >
+                          <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
+                          Forza
+                        </label>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+          {rows.length === 0 && (
+            <tbody>
               <tr>
                 <td colSpan={4} className="px-2 py-4 text-center text-zinc-500 dark:text-zinc-400">
                   Nessuna riga.
                 </td>
               </tr>
-            )}
-          </tbody>
+            </tbody>
+          )}
         </table>
         {rows.length > limit && (
           <Button className="m-2" onClick={() => setLimit(limit + 500)}>
@@ -388,6 +552,69 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
   );
 }
 
+// ------------------------------------------------------------------ section 1: profile and albums
+
+function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+  const warns = albumWarningItems(a);
+  return (
+    <li>
+      <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+        <input type="checkbox" checked={checked} onChange={onToggle} />
+        <span className="min-w-0 flex-1 basis-64 truncate">
+          <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
+        </span>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
+        <span className="flex flex-wrap items-center gap-1">
+          <IntegrityBadge integrity={a.integrity} />
+          <AnalysisBadge analysis={a.analysis} />
+          {a.provider_name ? (
+            <Badge title="Provider assegnato">{a.provider_name}</Badge>
+          ) : (
+            <Badge tone="warn" title="Nessun provider assegnato: la pipeline non è stata eseguita su questo album" data-testid="no-provider">
+              <AlertTriangle size={12} aria-hidden /> nessun provider
+            </Badge>
+          )}
+          <ExportedBadges album={a} />
+          {warns.length > 0 && (
+            <Badge tone={warns.some((w) => w.tone === "error") ? "error" : "warn"} title={warns.map((w) => w.text).join("\n")}>
+              <AlertTriangle size={12} aria-hidden />
+              {plural(warns.length, "avviso", "avvisi")}
+            </Badge>
+          )}
+        </span>
+      </label>
+    </li>
+  );
+}
+
+/** «2 album senza provider · 1 traccia corrotta · 3 con avvisi» for the selected albums. */
+function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
+  const noProvider = albums.filter((a) => a.provider_id === null).length;
+  const corrupt = albums.reduce((n, a) => n + a.integrity.corrupt, 0);
+  const warned = albums.filter((a) => albumWarningItems(a).length > 0).length;
+  const bits: { text: string; tone: "warn" | "error" }[] = [];
+  if (noProvider > 0) bits.push({ text: plural(noProvider, "album senza provider", "album senza provider"), tone: "warn" });
+  if (corrupt > 0) bits.push({ text: plural(corrupt, "traccia corrotta", "tracce corrotte"), tone: "error" });
+  if (warned > 0) bits.push({ text: `${warned} con avvisi`, tone: "warn" });
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm" data-testid="selection-summary">
+      {bits.length === 0 ? (
+        <span className="text-green-700 dark:text-green-400">
+          <Check size={14} aria-hidden className="mr-1 inline" />
+          Nessun problema rilevato negli album selezionati.
+        </span>
+      ) : (
+        bits.map((b, i) => (
+          <span key={b.text} className={b.tone === "error" ? "font-medium text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}>
+            {i > 0 && <span className="mr-2 text-zinc-400">·</span>}
+            {b.text}
+          </span>
+        ))
+      )}
+    </p>
+  );
+}
+
 function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const qc = useQueryClient();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
@@ -396,11 +623,14 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
+  const [stale, setStale] = useState(false);
   const [conflict, setConflict] = useState<"skip" | "overwrite" | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   // corrupt tracks the user chose to export anyway (sent as force_tracks)
   const [forced, setForced] = useState<Set<number>>(new Set());
-  const [forceAsk, setForceAsk] = useState<number | null>(null);
+  const [forceAsk, setForceAsk] = useState<number[] | null>(null);
+  const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
+  const [rowsOpen, setRowsOpen] = useState(false);
   // previous exports in other paths: delete switches (default off) and per-file opt-outs
   const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false });
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
@@ -414,6 +644,19 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an undo / redo changes the tags the plan was computed from: drop it
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  useEffect(() => {
+    const drop = () => {
+      if (planRef.current) {
+        setPlan(null);
+        setStale(true);
+      }
+    };
+    window.addEventListener(HISTORY_EVENT, drop);
+    return () => window.removeEventListener(HISTORY_EVENT, drop);
+  }, []);
   const allIds = useMemo(() => (albums.data ?? []).map((a) => a.id), [albums.data]);
   const sel = selected ?? new Set(allIds);
   const activeDests = (["flac", "mp3"] as Destination[]).filter((d) => dests?.[d]);
@@ -429,6 +672,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       }),
     onSuccess: (p) => {
       setPlan(p);
+      setStale(false);
       setConflict(null);
       // A new plan must never silently widen the deletion set: keep the choices that still map
       // onto the new list, and switch a destination off when files appeared that were not there.
@@ -450,7 +694,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
     onSuccess: () => {
-      toast("ALBUMARTIST impostato (annullabile con ⌘Z)");
+      toastUndoable(qc, "ALBUMARTIST impostato su tutto l'album", "ALBUMARTIST ripristinato");
       void qc.invalidateQueries();
       preview.mutate(undefined);
     },
@@ -488,7 +732,12 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         <Spinner /> Caricamento…
       </p>
     );
-  if (!profile) return <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun profilo di export: creane uno in Impostazioni.</p>;
+  if (!profile)
+    return (
+      <EmptyState title="Nessun profilo di export" action={<Link to="/settings" className="btn">Crea un profilo in Impostazioni</Link>}>
+        Un profilo definisce cartelle di destinazione, template dei percorsi e codifica.
+      </EmptyState>
+    );
   const toggleAlbum = (id: number) => {
     const n = new Set(sel);
     if (n.has(id)) n.delete(id);
@@ -496,19 +745,39 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     setSelected(n);
     invalidate();
   };
-  const setForce = (trackId: number, on: boolean) => {
+  const setForce = (trackIds: number[], on: boolean) => {
     const n = new Set(forced);
-    if (on) n.add(trackId);
-    else n.delete(trackId);
+    for (const id of trackIds) {
+      if (on) n.add(id);
+      else n.delete(id);
+    }
     setForced(n);
     preview.mutate(n); // the plan token depends on the forced set
   };
+  const list = albums.data ?? [];
+  /** «Esegui pipeline…» from the plan: an album without provider first gets the suggested one (otherwise only Common runs) */
+  const runPipelineFor = async (albumId: number) => {
+    const a = list.find((x) => x.id === albumId);
+    if (a && a.provider_id === null && a.suggested_provider_id !== null) {
+      try {
+        await api.assignProvider({ album_ids: [albumId], provider_id: a.suggested_provider_id });
+        await qc.invalidateQueries({ queryKey: ["albums"] });
+      } catch (e) {
+        toast(errMsg(e), "error");
+        return;
+      }
+    }
+    setPipeAlbum(albumId);
+  };
+  const selectedAlbums = list.filter((a) => sel.has(a.id));
   const canPreview = activeDests.length > 0 && sel.size > 0 && !preview.isPending;
   const canStart = plan && plan.ok && (plan.existing_count === 0 || conflict !== null) && !start.isPending;
+  const groups = plan ? groupPlanErrors(plan, list) : [];
+  const warnBlocks = plan ? new Set(plan.splits.map((s) => s.album_id)).size + plan.warnings.length : 0;
 
   return (
     <div className="space-y-4">
-      <div className="card space-y-4 p-4">
+      <Section step={1} title="Profilo e album" subtitle="Scegli il profilo di export, le destinazioni e gli album da scrivere." testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
           <Field label="Profilo di export">
             <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
@@ -536,8 +805,8 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             Modifica profili
           </Link>
         </div>
-        <div>
-          <div className="mb-1 flex items-center gap-3 text-sm">
+        <div className="space-y-2">
+          <div className="flex items-center gap-3 text-sm">
             <span className="font-medium">
               Album ({sel.size}/{allIds.length})
             </span>
@@ -548,137 +817,160 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               Nessuno
             </button>
           </div>
-          <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
-            {(albums.data ?? []).map((a) => (
-              <li key={a.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                  <input type="checkbox" checked={sel.has(a.id)} onChange={() => toggleAlbum(a.id)} />
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium">{a.name ?? a.folder_name}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
-                  </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
-                  {a.check_count > 0 && (
-                    <Badge tone="warn" title={a.check_warnings.map((w) => w.message).join("\n")}>
-                      <AlertTriangle size={12} aria-hidden />
-                      {plural(a.check_count, "avviso", "avvisi")}
-                    </Badge>
-                  )}
-                </label>
-              </li>
+          <SelectionSummary albums={selectedAlbums} />
+          <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
+            {list.map((a) => (
+              <AlbumChoiceRow key={a.id} a={a} checked={sel.has(a.id)} onToggle={() => toggleAlbum(a.id)} />
             ))}
           </ul>
         </div>
-        <div>
-          <Button variant="primary" disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
-            {preview.isPending ? "Calcolo…" : "Calcola anteprima"}
-          </Button>
-        </div>
-      </div>
+      </Section>
 
-      {plan && (
-        <div className="card space-y-3 p-4" data-testid="plan">
-          <div className="flex flex-wrap items-center gap-4 text-sm">
-            <span>
-              <strong>{plan.item_count}</strong> file da scrivere
-            </span>
-            {plan.error_count > 0 ? (
-              <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
-                {plan.error_count} errori bloccanti
+      <Section
+        step={2}
+        title="Anteprima"
+        subtitle="Calcola cosa verrebbe scritto: errori, file già presenti e avvisi."
+        testId="export-step-2"
+        actions={
+          <Button variant={plan ? "secondary" : "primary"} disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
+            {preview.isPending ? "Calcolo…" : plan ? "Ricalcola anteprima" : "Calcola anteprima"}
+          </Button>
+        }
+      >
+        {stale && !plan && (
+          <Alert tone="info">Hai annullato o ripetuto una modifica: l'anteprima non è più valida. Ricalcolala per continuare.</Alert>
+        )}
+        {!plan && !stale && <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessuna anteprima: scegli gli album e premi «Calcola anteprima».</p>}
+        {plan && (
+          <div className="space-y-3" data-testid="plan">
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <span>
+                <strong>{plan.item_count}</strong> file da scrivere
               </span>
-            ) : (
-              <span className="text-green-700 dark:text-green-400">Nessun errore</span>
-            )}
-            {plan.existing_count > 0 && <Badge>{plan.existing_count} già esistenti</Badge>}
-          </div>
-          <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
-            {plan.destinations.map((d) => (
-              <li key={d}>
-                <span className="mr-2 rounded bg-zinc-200 px-1 text-xs uppercase dark:bg-zinc-700">{d}</span>
-                <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
-              </li>
-            ))}
-          </ul>
-          {plan.splits.length > 0 && (
-            <div
-              className="space-y-2 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"
-              data-testid="plan-splits"
-            >
-              <p className="flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300">
-                <AlertTriangle size={16} aria-hidden /> {plan.splits.length === 1 ? "Un album verrebbe scritto" : `${plan.splits.length} album verrebbero scritti`} in più cartelle
-              </p>
-              {plan.splits.map((sp) => (
-                <div key={`${sp.album_id}-${sp.destination}`} className="space-y-1">
-                  <div>
-                    <strong>{sp.album_name}</strong> <Badge>{sp.destination.toUpperCase()}</Badge>
-                  </div>
-                  <ul className="list-disc pl-5">
-                    {sp.folders.map((f) => (
-                      <li key={f.folder}>
-                        <code>{f.folder || "(radice)"}</code> — {plural(f.count, "traccia", "tracce")}{f.main ? "" : " (anomala)"}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="text-xs text-zinc-600 dark:text-zinc-400">
-                    Tracce responsabili: {sp.culprits.map((c) => `${c.title || c.src_rel}`).join(", ")}
-                  </div>
-                  <div className="text-xs">
-                    Suggerimento: imposta ALBUMARTIST sull'album.{" "}
-                    {sp.fixable ? (
-                      <Button size="sm" disabled={fix.isPending} onClick={() => fix.mutate(sp.album_id)}>
-                        Imposta ALBUMARTIST su tutto l'album
-                      </Button>
-                    ) : (
-                      <span className="text-zinc-500 dark:text-zinc-400">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Avviso non bloccante: puoi esportare comunque.</p>
+              {plan.error_count > 0 ? (
+                <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
+                  {plan.error_count} errori bloccanti
+                </span>
+              ) : (
+                <span className="text-green-700 dark:text-green-400">
+                  <Check size={14} aria-hidden className="mr-1 inline" />
+                  Nessun errore
+                </span>
+              )}
+              {plan.existing_count > 0 && <Badge>{plan.existing_count} già esistenti</Badge>}
             </div>
-          )}
-          {plan.errors.map((e) => (
-            <p key={e} className="flex items-center gap-1 text-sm text-red-700 dark:text-red-400">
-              <X size={14} aria-hidden className="shrink-0" /> {e}
-            </p>
-          ))}
-          {plan.warnings.length > 0 && (
-            <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-              {plan.warnings.map((w) => (
-                <li key={w} className="flex items-center gap-1">
-                  <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
+            <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
+              {plan.destinations.map((d) => (
+                <li key={d}>
+                  <Badge className="mr-2">{d.toUpperCase()}</Badge>
+                  <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
                 </li>
               ))}
             </ul>
-          )}
-          <PlanTable
-            plan={plan}
-            albumNames={plan.albums}
-            onForce={(id, on) => (on ? setForceAsk(id) : setForce(id, false))}
-          />
-          <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} md5In={md5In} setMd5In={setMd5In} />
-          {plan.existing_count > 0 && (
-            <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
-              <legend className="px-1 font-medium">{plural(plan.existing_count, "file esiste già", "file esistono già")} a destinazione</legend>
-              <label className="mr-6 inline-flex items-center gap-2">
-                <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> Salta i file esistenti
-              </label>
-              <label className="inline-flex items-center gap-2">
-                <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> Sovrascrivi
-              </label>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Per rinunciare basta non avviare l'export.</p>
-            </fieldset>
-          )}
-          <div>
-            <Button variant="primary" icon={Play} disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
-              {start.isPending ? "Avvio…" : "Avvia export"}
-            </Button>
-            {!plan.ok && <span className="ml-3 text-sm text-red-700 dark:text-red-400">Correggi gli errori per esportare.</span>}
+
+            {/* 1. blocking errors */}
+            {plan.errors.map((e) => (
+              <Alert key={e} tone="error">
+                {e}
+              </Alert>
+            ))}
+            {groups.length > 0 && (
+              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onShowRows={() => setRowsOpen(true)} />
+            )}
+
+            {/* 2. conflicts: existing files */}
+            {plan.existing_count > 0 && (
+              <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="plan-conflicts">
+                <legend className="px-1 font-medium">{plural(plan.existing_count, "file esiste già", "file esistono già")} a destinazione</legend>
+                <label className="mr-6 inline-flex items-center gap-2">
+                  <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> Salta i file esistenti
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> Sovrascrivi
+                </label>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Per rinunciare basta non avviare l'export.</p>
+              </fieldset>
+            )}
+
+            {/* 3. previous exports */}
+            <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} md5In={md5In} setMd5In={setMd5In} />
+
+            {/* 4. warnings (collapsible when there are more than two blocks) */}
+            {warnBlocks > 0 && (
+              <details className="rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" open={warnBlocks <= 2} data-testid="plan-splits">
+                <summary className="cursor-pointer font-semibold text-amber-800 dark:text-amber-300">
+                  <AlertTriangle size={16} aria-hidden className="mr-1 inline" />
+                  {plural(warnBlocks, "avviso non bloccante", "avvisi non bloccanti")}
+                </summary>
+                <div className="mt-2 space-y-3">
+                  <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
+                  {plan.warnings.length > 0 && (
+                    <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
+                      {plan.warnings.map((w) => (
+                        <li key={w} className="flex items-center gap-1">
+                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">Avvisi non bloccanti: puoi esportare comunque.</p>
+                </div>
+              </details>
+            )}
+
+            <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
+              <summary className="cursor-pointer text-sm font-medium">Dettaglio dei file ({plan.item_count})</summary>
+              <div className="mt-2">
+                <PlanTable
+                  plan={plan}
+                  albumNames={plan.albums}
+                  onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}
+                  initialFilter={plan.error_count ? "errors" : "all"}
+                />
+              </div>
+            </details>
           </div>
-        </div>
-      )}
+        )}
+      </Section>
+
+      <Section
+        step={3}
+        title="Esecuzione"
+        subtitle="Scrittura e verifica dei file, con l'avanzamento in tempo reale."
+        testId="export-step-3"
+        actions={
+          <Button variant="primary" icon={Play} disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
+            {start.isPending ? "Avvio…" : "Avvia export"}
+          </Button>
+        }
+        className={plan ? "" : "opacity-70"}
+      >
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+          {!plan
+            ? "Calcola prima l'anteprima."
+            : !plan.ok
+              ? "Correggi gli errori bloccanti dell'anteprima per esportare."
+              : plan.existing_count > 0 && conflict === null
+                ? "Scegli cosa fare dei file già esistenti."
+                : `Pronto: ${plural(plan.item_count, "file", "file")} verranno scritti.`}
+        </p>
+      </Section>
+      <Section step={4} title="Pulizia" subtitle="Dopo l'export potrai rimuovere dal workspace gli album esportati." className="opacity-70" testId="export-step-4">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">Disponibile a export concluso.</p>
+      </Section>
+
+      <PipelineDialog
+        request={pipeAlbum !== null ? { album_ids: [pipeAlbum] } : null}
+        title={`Esegui pipeline — ${list.find((a) => a.id === pipeAlbum)?.name ?? "album"}`}
+        onClose={() => setPipeAlbum(null)}
+        onApplied={() => {
+          toast("Pipeline applicata: ricalcolo l'anteprima");
+          preview.mutate(undefined);
+        }}
+      />
       <ConfirmDialog
         open={forceAsk !== null}
-        title="Esportare un file corrotto?"
+        title={forceAsk && forceAsk.length > 1 ? `Esportare ${forceAsk.length} file corrotti?` : "Esportare un file corrotto?"}
         message="Il controllo di integrità (flac -t) ha rilevato errori in questo file sorgente. L'export copierà l'audio così com'è: la copia avrà gli stessi difetti (salti, rumori o brani troncati) e l'MP3 verrà codificato da un audio danneggiato. La forzatura resterà registrata nel report; la verifica post-export confronterà il risultato con la sorgente corrotta."
         confirmLabel="Forza l'export"
         danger
@@ -706,7 +998,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
 // ------------------------------------------------------------------ run view
 
-function AlbumRow({ a }: { a: RunAlbum }) {
+function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   return (
     <li className="space-y-0.5 py-1.5">
       <div className="flex items-center gap-2 text-sm">
@@ -717,7 +1009,7 @@ function AlbumRow({ a }: { a: RunAlbum }) {
         {a.verify_failed > 0 && <Badge tone="error">{plural(a.verify_failed, "verifica fallita", "verifiche fallite")}</Badge>}
         {a.error > 0 && <Badge tone="error">{plural(a.error, "errore", "errori")}</Badge>}
       </div>
-      <Bar done={a.done} total={a.total} tone={a.error || a.verify_failed ? "red" : "indigo"} />
+      <Progress size="sm" done={a.done} total={a.total} tone={a.error || a.verify_failed ? "error" : ok && a.done >= a.total ? "ok" : "info"} />
     </li>
   );
 }
@@ -733,13 +1025,10 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const [report, setReport] = useState<CleanupReport | null>(null);
   const cancel = useMutation({
     mutationFn: () => api.cancelExport(runId),
-    onSuccess: () => setConfirmStop(false),
-    onError: (e) => {
-      setConfirmStop(false);
-      toast(errMsg(e), "error");
-    },
+    onSettled: () => setConfirmStop(false),
   });
   const [showErrors, setShowErrors] = useState(true);
+  const [albumsOpen, setAlbumsOpen] = useState<boolean | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const r = run.data;
   if (!r)
@@ -751,43 +1040,70 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const t = r.totals;
   const running = r.status === "running";
   const cleaned = r.cleanup ?? report;
+  const problems = t.error > 0 || t.verify_failed > 0;
+  const success = r.status === "done" && !problems;
+  const exportedSomething = t.written + t.verified + t.skipped > 0;
+  const albumsShown = albumsOpen ?? (running || problems || !success);
+  const tone = problems || r.status === "cancelled" || r.status === "interrupted" ? "warn" : success ? "ok" : "info";
+  const counters: { key: string; node: React.ReactNode }[] = [
+    { key: "files", node: <span>{t.done}/{t.total} file {running && fmtEta(r.eta_seconds)}</span> },
+  ];
+  if (t.verified > 0 || running)
+    counters.push({ key: "verified", node: <span className="text-green-700 dark:text-green-400" data-testid="count-verified">{t.verified} verificati</span> });
+  if (t.written > 0) counters.push({ key: "written", node: <span data-testid="count-written">{t.written} scritti (non verificati)</span> });
+  if (t.verify_failed > 0)
+    counters.push({ key: "vf", node: <span className="font-medium text-red-700 dark:text-red-400" data-testid="count-verify-failed">{t.verify_failed} verifiche fallite</span> });
+  if (t.skipped > 0) counters.push({ key: "skipped", node: <span>{t.skipped} saltati</span> });
+  if (t.error > 0) counters.push({ key: "error", node: <span className="font-medium text-red-700 dark:text-red-400">{plural(t.error, "errore", "errori")}</span> });
+  if (t.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span> });
+
   return (
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
-      <div className="card space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            {r.status === "done" && t.error === 0 && t.verify_failed === 0 && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
-            Export «{r.profile_name}» — {STATUS_LABEL[r.status] ?? r.status}
-          </h2>
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">{r.destinations.map((d) => d.toUpperCase()).join(" + ")}</span>
-          {running && (
-            <Button variant="danger-ghost" icon={Square} className="ml-auto" onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
+      {!running && (
+        <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="run-actions">
+          {cleaned ? (
+            <span className="flex items-center gap-1.5 text-sm font-medium text-green-700 dark:text-green-400">
+              <Check size={16} aria-hidden /> Pulizia eseguita
+            </span>
+          ) : exportedSomething ? (
+            <Button variant="primary" icon={FolderSync} onClick={() => setCleanupOpen(true)}>
+              Pulisci workspace…
+            </Button>
+          ) : (
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</span>
+          )}
+          <Link to="/compare" className="btn" data-testid="go-compare">
+            Confronta con i riferimenti <ArrowRight size={16} aria-hidden />
+          </Link>
+          <Button className="ml-auto" onClick={onNew}>
+            Nuovo export
+          </Button>
+        </div>
+      )}
+
+      <Section
+        step={3}
+        testId="export-step-3"
+        title={
+          <span className="flex items-center gap-2">
+            {success && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
+            Esecuzione — «{r.profile_name}»: {STATUS_LABEL[r.status] ?? r.status}
+          </span>
+        }
+        subtitle={r.destinations.map((d) => d.toUpperCase()).join(" + ")}
+        actions={
+          running && (
+            <Button variant="danger-ghost" icon={Square} onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
               Interrompi export…
             </Button>
-          )}
-          {!running && (
-            <Button className="ml-auto" onClick={onNew}>
-              Nuovo export
-            </Button>
-          )}
-        </div>
-        <Bar done={t.done} total={t.total} tone={t.error || t.verify_failed ? "amber" : "indigo"} />
+          )
+        }
+      >
+        <Progress done={t.done} total={t.total} tone={tone} />
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm" data-testid="run-counts">
-          <span>
-            {t.done}/{t.total} file {running && fmtEta(r.eta_seconds)}
-          </span>
-          <span className="text-green-700 dark:text-green-400" data-testid="count-verified">
-            {t.verified} verificati
-          </span>
-          {t.written > 0 && <span data-testid="count-written">{t.written} scritti (non verificati)</span>}
-          {(t.verify_failed > 0 || t.verified > 0) && (
-            <span className={t.verify_failed ? "font-medium text-red-700 dark:text-red-400" : ""} data-testid="count-verify-failed">
-              {t.verify_failed} verifiche fallite
-            </span>
-          )}
-          <span>{t.skipped} saltati</span>
-          <span className={t.error ? "font-medium text-red-700 dark:text-red-400" : ""}>{plural(t.error, "errore", "errori")}</span>
-          {t.cancelled > 0 && <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span>}
+          {counters.map((c) => (
+            <span key={c.key}>{c.node}</span>
+          ))}
         </div>
         {r.error && <Alert tone="error">{r.error}</Alert>}
         {running && r.rg_progress?.active && r.rg_progress.total > 0 && (
@@ -807,16 +1123,19 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             ))}
           </ul>
         )}
-      </div>
-
-      <div className="card p-4">
-        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Album</h3>
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {r.albums.map((a) => (
-            <AlbumRow key={a.album_id ?? a.name} a={a} />
-          ))}
-        </ul>
-      </div>
+        <div>
+          <button className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400" aria-expanded={albumsShown} onClick={() => setAlbumsOpen(!albumsShown)} data-testid="run-albums-toggle">
+            {albumsShown ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Album ({r.albums.length})
+          </button>
+          {albumsShown && (
+            <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800" data-testid="run-albums">
+              {r.albums.map((a) => (
+                <AlbumRow key={a.album_id ?? a.name} a={a} ok={success} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </Section>
 
       {(r.errors?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-errors">
@@ -861,30 +1180,28 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
-      {!running && (
-        <div className="card flex flex-wrap items-center gap-3 p-4">
-          {cleaned ? (
-            <p className="text-sm" data-testid="cleanup-done">
-              Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${plural(cleaned.deleted.length, "elemento eliminato", "elementi eliminati")}`}
-              {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
-              {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
-            </p>
-          ) : t.written + t.verified + t.skipped > 0 ? (
-            <>
-              <Button variant="primary" onClick={() => setCleanupOpen(true)}>
-                Pulisci workspace…
-              </Button>
-              <span className="text-sm text-zinc-500 dark:text-zinc-400">Solo gli album esportati con successo vengono presi in considerazione.</span>
-            </>
-          ) : (
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</span>
-          )}
-        </div>
-      )}
+      <Section step={4} title="Pulizia" subtitle="Rimuovi dal workspace gli album esportati, lasciando o eliminando i file sorgente." testId="export-step-4" className={running ? "opacity-70" : ""}>
+        {cleaned ? (
+          <p className="text-sm" data-testid="cleanup-done">
+            Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${plural(cleaned.deleted.length, "elemento eliminato", "elementi eliminati")}`}
+            {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
+            {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
+          </p>
+        ) : running ? (
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">Disponibile a export concluso.</p>
+        ) : exportedSomething ? (
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            Usa «Pulisci workspace…» nella barra in alto. Solo gli album esportati con successo vengono presi in considerazione.
+          </p>
+        ) : (
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</p>
+        )}
+      </Section>
+
       <ConfirmDialog
         open={confirmStop}
         title="Interrompere l'export?"
-        message="I file già scritti restano nella cartella di destinazione (non vengono eliminati) e il report indicherà quali tracce sono state interrotte. Per completare l'export dovrai avviarne uno nuovo: i file esistenti si possono saltare."
+        message={STOP_EXPORT_MESSAGE}
         confirmLabel="Interrompi export"
         cancelLabel="Continua l'export"
         danger
@@ -907,7 +1224,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   );
 }
 
-export function ExportPage() {
+function ExportFlow() {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
   const [runId, setRunId] = useState<number | null>(null);
@@ -920,30 +1237,50 @@ export function ExportPage() {
     );
   if (ws.data?.status !== "loaded") {
     return (
-      <div className="card mx-auto max-w-xl p-8 text-center">
-        <h1 className="text-xl font-semibold">Export</h1>
-        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-          Nessun workspace caricato. <Link to="/" className="link">Apri una cartella</Link> per esportare.
-        </p>
-      </div>
+      <EmptyState title="Nessun workspace caricato" action={<Link to="/" className="btn btn-primary">Apri una cartella</Link>}>
+        Apri una cartella nel Workspace per esportarne gli album.
+      </EmptyState>
     );
   }
   const latest = runs.data?.[0];
   const shown = runId ?? (latest && latest.id !== dismissed ? latest.id : null);
+  return shown !== null ? (
+    <RunView
+      runId={shown}
+      onNew={() => {
+        setDismissed(shown);
+        setRunId(null);
+      }}
+    />
+  ) : (
+    <Setup onStarted={setRunId} />
+  );
+}
+
+export function ExportPage() {
+  const search = useSearch({ strict: false }) as { view?: string };
+  const navigate = useNavigate();
+  const view: "export" | "history" = search.view === "history" ? "history" : "export";
+  const setView = (v: "export" | "history") => void navigate({ to: "/export", search: v === "history" ? { view: "history" } : {} });
   return (
     <div className="space-y-4">
       <PageHeader title="Export" subtitle="Scrivi gli album del workspace nelle cartelle di destinazione, poi pulisci il workspace." />
-      {shown !== null ? (
-        <RunView
-          runId={shown}
-          onNew={() => {
-            setDismissed(shown);
-            setRunId(null);
-          }}
-        />
-      ) : (
-        <Setup onStarted={setRunId} />
-      )}
+      <Segmented
+        label="Vista dell'export"
+        idPrefix="export-view"
+        value={view}
+        onChange={setView}
+        items={[
+          { value: "export", label: "Export" },
+          { value: "history", label: "Storico" },
+        ]}
+      />
+      <TabPanel idPrefix="export-view" value="export" active={view === "export"}>
+        <ExportFlow />
+      </TabPanel>
+      <TabPanel idPrefix="export-view" value="history" active={view === "history"}>
+        <HistoryPanel />
+      </TabPanel>
     </div>
   );
 }

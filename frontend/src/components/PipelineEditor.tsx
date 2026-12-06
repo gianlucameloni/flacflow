@@ -30,11 +30,11 @@ export function PipelineEditor({ providerId, rules }: Props) {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const reorder = useMutation({
+  const reorder = useMutation({ meta: { inline: true },
     mutationFn: (ids: number[]) => api.reorderRules(providerId, ids),
     onSettled: invalidate,
   });
-  const add = useMutation({
+  const add = useMutation({ meta: { inline: true },
     mutationFn: (type: string) => {
       const info = types.data?.find((t) => t.type === type);
       return api.createRule({ provider_id: providerId, type, params: info ? defaultParams(info.fields) : {} });
@@ -44,7 +44,7 @@ export function PipelineEditor({ providerId, rules }: Props) {
       invalidate();
     },
   });
-  const test = useMutation({
+  const test = useMutation({ meta: { inline: true },
     mutationFn: async (arg: { label: string; body: Parameters<typeof api.testPipeline>[0] }) => ({
       label: arg.label,
       diff: await api.testPipeline(arg.body),

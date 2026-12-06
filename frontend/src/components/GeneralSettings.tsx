@@ -6,6 +6,7 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
+import { useFormGuard } from "../hooks/useUnsaved";
 
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -47,15 +48,28 @@ export function GeneralSettingsPanel() {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
-  if (!q.data)
+  const d = q.data;
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  useFormGuard({
+    id: "general",
+    label: "Impostazioni generali",
+    dirty,
+    saving: save.isPending,
+    valid: test === null || test.ok,
+    save: () => save.mutateAsync(),
+    discard: () => {
+      if (!d) return;
+      setRegex(d.disc_regex);
+      setCovers(d.cover_names.join(", "));
+      setAuto(d.auto_analyze);
+    },
+  });
+  if (!d)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
         <Spinner /> Caricamento…
       </p>
     );
-  const d = q.data;
-  const dirty =
-    regex !== d.disc_regex || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names);
 
   return (
     <div className="space-y-4" data-testid="general-settings">
@@ -120,9 +134,6 @@ export function GeneralSettingsPanel() {
           del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
         </p>
       </div>
-      <Button variant="primary" disabled={save.isPending || !dirty || (test !== null && !test.ok)} onClick={() => save.mutate()}>
-        Salva
-      </Button>
     </div>
   );
 }

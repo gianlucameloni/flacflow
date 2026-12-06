@@ -1,24 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AudioLines } from "lucide-react";
-import { api } from "../api/client";
-import { useAnalysisRun, useAnalysisState } from "../hooks/useAnalysis";
-import { JobProgress } from "./IntegrityBar";
+import { useAnalysisRun } from "../hooks/useAnalysis";
 import { Button } from "./ui/Button";
-
-/** Live progress of the spectral analysis job (hidden when idle). */
-export function AnalysisProgress() {
-  const st = useAnalysisState();
-  const qc = useQueryClient();
-  const cancel = useMutation({
-    mutationFn: api.analysisCancel,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }),
-  });
-  const d = st.data;
-  if (!d || !d.running) return null;
-  return (
-    <JobProgress label="Analisi spettrale" done={d.done} total={d.total} onCancel={() => cancel.mutate()} cancelling={cancel.isPending} testId="analysis-progress" />
-  );
-}
 
 /** "Avvia analisi" button: spectral analysis of the given tracks / albums / the whole workspace. */
 export function AnalysisButton({

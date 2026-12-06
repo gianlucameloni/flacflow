@@ -141,6 +141,8 @@ export interface AlbumSummary {
   analysis: AlbumAnalysis;
   /** latest export of (some of) the album's tracks, from the persistent history */
   exported: { at: string; tracks: number } | null;
+  /** tracks with an overlay change newer than the album's latest export (0 when never exported) */
+  modified_since_export: number;
 }
 
 export interface CheckWarning {

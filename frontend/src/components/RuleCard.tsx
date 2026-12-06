@@ -30,6 +30,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
   const dirty = JSON.stringify(draft) !== JSON.stringify(rule.params);
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["providers"] });
   const save = useMutation({
+    meta: { inline: true },
     mutationFn: () => api.patchRule(rule.id, { params: draft }),
     onSuccess: invalidate,
   });
@@ -38,6 +39,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
     onSuccess: invalidate,
   });
   const del = useMutation({
+    meta: { inline: true },
     mutationFn: () => api.deleteRule(rule.id),
     onSuccess: () => {
       setConfirmDelete(false);

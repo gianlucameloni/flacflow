@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Engine, case, func
 from sqlmodel import Session, col, select
 
-from ..db.models import HistoryFile, HistoryRun, utcnow
+from ..db.models import Change, Changeset, HistoryFile, HistoryRun, Track, utcnow
 from .paths import UnsafePathError, resolve_inside
 
 CHUNK = 400
@@ -262,6 +262,43 @@ def album_exports(session: Session, src_rels_by_album: dict[int, list[str]]) -> 
         hit = [seen[r] for r in rels if r in seen]
         if hit:
             out[aid] = {"at": iso(max(hit)), "tracks": len(hit)}
+    return out
+
+
+def modified_since_export(
+    session: Session,
+    workspace_id: int,
+    undo_cursor: int,
+    by_album: dict[int, list[Track]],
+    exported: dict[int, dict[str, Any]],
+) -> dict[int, int]:
+    """Per exported album: how many tracks have an applied (not undone) overlay change newer than the
+    album's latest export. An album edited only before its export is not listed."""
+    out: dict[int, int] = {}
+    if not exported:
+        return out
+    owner = {t.id: aid for aid, tracks in by_album.items() if aid in exported for t in tracks}
+    latest: dict[int, datetime] = {}  # track id -> newest applied change
+    ids = list(owner)
+    for i in range(0, len(ids), CHUNK):
+        for tid, when in session.exec(
+            select(Change.track_id, func.max(Changeset.created_at))
+            .join(Changeset, col(Changeset.id) == col(Change.changeset_id))
+            .where(
+                Changeset.workspace_id == workspace_id,
+                Changeset.seq <= undo_cursor,
+                col(Change.track_id).in_(ids[i : i + CHUNK]),
+            )
+            .group_by(Change.track_id)
+        ).all():
+            if when is not None:
+                latest[tid] = datetime.fromisoformat(when) if isinstance(when, str) else when
+                if latest[tid].tzinfo is None:
+                    latest[tid] = latest[tid].replace(tzinfo=UTC)
+    for tid, when in latest.items():
+        aid = owner[tid]
+        if when > datetime.fromisoformat(exported[aid]["at"]):
+            out[aid] = out.get(aid, 0) + 1
     return out
 
 

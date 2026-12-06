@@ -1,0 +1,153 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Square } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { api } from "../api/client";
+import { useAnalysisState } from "../hooks/useAnalysis";
+import { useIntegrityState } from "../hooks/useIntegrity";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Progress } from "./ui/Progress";
+import { Spinner } from "./ui/Spinner";
+
+export const STOP_EXPORT_MESSAGE =
+  "I file già scritti restano nella cartella di destinazione (non vengono eliminati) e il report indicherà quali tracce sono state interrotte. Per completare l'export dovrai avviarne uno nuovo: i file esistenti si possono saltare.";
+
+export function fmtEta(s: number | null | undefined): string {
+  if (s == null) return "";
+  return s < 60 ? `~${s} s` : `~${Math.round(s / 60)} min`;
+}
+
+interface Job {
+  key: string;
+  label: string;
+  done: number;
+  total: number;
+  eta?: string;
+  onStop: () => void;
+  stopping?: boolean;
+  stopLabel?: string;
+  link?: ReactNode;
+}
+
+/** Running long jobs (integrity, analysis, export, compare) of every page. */
+export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
+  const qc = useQueryClient();
+  const integrity = useIntegrityState();
+  const analysis = useAnalysisState();
+  const runs = useQuery({
+    queryKey: ["export-runs"],
+    queryFn: api.exportRuns,
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "running") ? 3000 : false),
+  });
+  const runningRun = runs.data?.find((r) => r.status === "running");
+  const run = useQuery({
+    queryKey: ["export-run", runningRun?.id],
+    queryFn: () => api.exportRun(runningRun!.id),
+    enabled: !!runningRun,
+    refetchInterval: 2000,
+  });
+  const compare = useQuery({
+    queryKey: ["compare-session"],
+    queryFn: api.compareState,
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false),
+  });
+  const [confirmStop, setConfirmStop] = useState(false);
+  const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
+  const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
+  const stopCompare = useMutation({ mutationFn: api.compareCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["compare-session"] }) });
+  const stopExport = useMutation({
+    mutationFn: () => api.cancelExport(runningRun!.id),
+    onSettled: () => {
+      setConfirmStop(false);
+      void qc.invalidateQueries({ queryKey: ["export-runs"] });
+    },
+  });
+
+  const jobs: Job[] = [];
+  if (integrity.data?.running)
+    jobs.push({ key: "integrity", label: "Verifica integrità", done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
+  if (analysis.data?.running)
+    jobs.push({ key: "analysis", label: "Analisi spettrale", done: analysis.data.done, total: analysis.data.total, onStop: () => stopAnalysis.mutate(), stopping: stopAnalysis.isPending });
+  if (runningRun) {
+    const t = run.data?.totals ?? runningRun.totals;
+    jobs.push({
+      key: "export",
+      label: `Export «${runningRun.profile_name}»`,
+      done: t.done,
+      total: t.total,
+      eta: fmtEta(run.data?.eta_seconds ?? runningRun.eta_seconds),
+      onStop: () => setConfirmStop(true),
+      stopping: stopExport.isPending,
+      stopLabel: "Interrompi…",
+      link: (
+        <Link to="/export" className="link text-xs">
+          Apri
+        </Link>
+      ),
+    });
+  }
+  if (compare.data?.status === "running" && compare.data.progress)
+    jobs.push({ key: "compare", label: "Confronto", done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });
+
+  return {
+    jobs,
+    confirmStop: (
+      <ConfirmDialog
+        open={confirmStop}
+        title="Interrompere l'export?"
+        message={STOP_EXPORT_MESSAGE}
+        confirmLabel="Interrompi export"
+        cancelLabel="Continua l'export"
+        danger
+        busy={stopExport.isPending}
+        onConfirm={() => stopExport.mutate()}
+        onCancel={() => setConfirmStop(false)}
+      />
+    ),
+  };
+}
+
+/**
+ * Global status bar under the header. It overlays the top padding of the page (absolute, no layout
+ * space), so a job starting never moves the grid or the toolbar.
+ */
+export function JobsBar() {
+  const { jobs, confirmStop } = useRunningJobs();
+  return (
+    <>
+      {jobs.length > 0 && (
+        <div
+          data-testid="jobs-bar"
+          role="status"
+          aria-label="Lavori in corso"
+          className="absolute inset-x-0 top-full z-10 border-b border-sky-200 bg-sky-50/95 shadow-sm backdrop-blur dark:border-sky-900 dark:bg-sky-950/90"
+        >
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-1">
+            <Badge tone="info" className="!bg-transparent !px-0">
+              <Spinner size={12} /> In corso
+            </Badge>
+            {jobs.map((j) => (
+              <div key={j.key} className="flex min-w-0 items-center gap-2 text-xs" data-testid={`job-${j.key}`}>
+                <Progress
+                  className="w-56"
+                  size="sm"
+                  done={j.done}
+                  total={j.total}
+                  label={j.label}
+                  detail={`${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
+                />
+                {j.link}
+                <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title="Interrompe il lavoro in corso: i risultati già calcolati restano">
+                  {j.stopLabel ?? "Interrompi"}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {confirmStop}
+    </>
+  );
+}

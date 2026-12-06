@@ -8,6 +8,7 @@ export const WARNING_LABELS: Record<string, string> = {
   missing_tracknumber: "N. traccia mancante",
   disc_from_folder: "Disco dalla cartella",
   mixed_album_tag: "Tag ALBUM diversi",
+  cover_folder_only: "Copertina solo nella cartella",
 };
 
 /** Album warning tones: missing data = warn, purely informative = neutral. */
@@ -18,7 +19,13 @@ export const WARNING_TONE: Record<string, Tone> = {
   missing_tracknumber: "warn",
   disc_from_folder: "neutral",
   mixed_album_tag: "warn",
+  cover_folder_only: "warn",
 };
+
+/** Album warnings plus the derived "cover only in the folder" one (no track embeds a cover, an image sits next to them). */
+export function albumWarnings(a: AlbumSummary): string[] {
+  return a.cover === "file" ? [...a.warnings, "cover_folder_only"] : a.warnings;
+}
 
 export function formatDuration(sec: number): string {
   const s = Math.round(sec);

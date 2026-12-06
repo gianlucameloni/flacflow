@@ -6,6 +6,7 @@ import { plural } from "../lib";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Spinner } from "./ui/Spinner";
 
 type Mode = "keep" | "delete";
 
@@ -94,7 +95,7 @@ export function CleanupDialog({
       }
     >
       {!p ? (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">Caricamento…</p>
+        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400"><Spinner /> Caricamento…</p>
       ) : (
         <>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">

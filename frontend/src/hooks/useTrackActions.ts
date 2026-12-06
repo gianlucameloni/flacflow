@@ -54,10 +54,10 @@ export function useTrackActions(): TrackActions {
     const fail = (e: unknown) => {
       toast(e instanceof ApiError || e instanceof Error ? e.message : String(e), "error");
     };
-    const done = (res: HistoryResult, what?: string) => {
+    const done = (res: HistoryResult, what?: string, kind: "info" | "warn" = "info") => {
       qc.setQueryData<WorkspaceInfo>(["workspace"], res.workspace);
       invalidateAll(qc);
-      if (what) toast(what);
+      if (what) toast(what, kind);
     };
     return {
       async edit(items, label) {
@@ -88,7 +88,7 @@ export function useTrackActions(): TrackActions {
       async bulk(action, ids, params) {
         try {
           const res = await api.bulk(action, ids, params);
-          done(res, `${res.changeset?.label ?? "Nessuna modifica"}${res.changeset ? ` — ${plural(res.changed_tracks, "traccia", "tracce")}` : ""}`);
+          done(res, `${res.changeset?.label ?? "Nessuna modifica"}${res.changeset ? ` — ${plural(res.changed_tracks, "traccia", "tracce")}` : ""}`, res.changeset ? "info" : "warn");
           return res;
         } catch (e) {
           fail(e);
@@ -126,7 +126,7 @@ export function useTrackActions(): TrackActions {
       async move(ids, target) {
         try {
           const res = await api.moveTracks(ids, target);
-          done(res, res.changeset ? "Tracce spostate" : "Nessuna traccia da spostare");
+          done(res, res.changeset ? "Tracce spostate" : "Nessuna traccia da spostare", res.changeset ? "info" : "warn");
           return res;
         } catch (e) {
           fail(e);
