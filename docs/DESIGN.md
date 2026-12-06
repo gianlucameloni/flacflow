@@ -115,7 +115,7 @@ Per ogni provider: percentuale di file dell'album che corrispondono alle regex `
 Vista principale. Due modalità, commutabili in qualunque momento dalla schermata Workspace:
 
 - **Per album**: lista album → griglia delle tracce dell'album scelto.
-- **Tutte le tracce**: un'unica griglia con tutti i file audio del workspace (colonne album/percorso incluse, raggruppamento per album attivabile, filtro testuale e per album). Selezione, modifica in blocco, menu colonna, strumenti ed esecuzione della pipeline funzionano su qualunque selezione, anche trasversale a più album. Le operazioni "per disco/per album" (rinumera, calcola totali) vengono eseguite separatamente per ciascun album coinvolto.
+- **Tutte le tracce**: un'unica griglia con tutti i file audio del workspace (colonne album/percorso incluse, raggruppamento per album attivabile, con righe di intestazione album mostrabili o nascoste — nascoste: le tracce restano ordinate per album ma senza divisori —, filtro testuale e per album). Selezione, modifica in blocco, menu colonna, strumenti ed esecuzione della pipeline funzionano su qualunque selezione, anche trasversale a più album. Le operazioni "per disco/per album" (rinumera, calcola totali) vengono eseguite separatamente per ciascun album coinvolto.
 
 Le funzionalità della griglia sono identiche nelle due modalità:
 
@@ -123,7 +123,8 @@ Le funzionalità della griglia sono identiche nelle due modalità:
 - **Selezione multipla** (click, shift, cmd/ctrl, tutto).
 - **Pannello laterale** della selezione: un campo per tag; `‹valori diversi›` se differiscono; scrivere imposta il valore su tutte le righe selezionate; cestino per rimuovere il tag dalle selezionate.
 - **Menu intestazione colonna**: *Cancella tag* (tutte / selezionate), *Rinomina tag*, *Imposta valore*, *Maiuscole/minuscole*, *Cerca e sostituisci*.
-- **Modifica in cella** (doppio click/Invio, Tab/frecce), copia/incolla di colonne.
+- **Modifica in cella** (doppio click/Invio, Tab/frecce).
+- **Copia/incolla di celle** in stile foglio di calcolo, per qualunque colonna modificabile **inclusa la copertina**: ⌘C su una cella (o su più righe) copia i valori; ⌘V incolla nella colonna della cella attiva su tutte le righe selezionate — un solo valore riempie tutte le righe, N valori su N righe vengono distribuiti in ordine, più colonne si incollano a partire dalla colonna attiva. Si può incollare in una colonna diversa da quella di origine (es. ARTIST → ALBUMARTIST). All'interno dell'app il copia/incolla conserva i valori esatti (multi-valore, immagini); verso/da altre app si usa testo TSV. Un incolla = un changeset.
 - **+ Colonna** per tag custom, con autocompletamento (GENRE, COMPOSER, LABEL, ISRC, …).
 - **Strumenti**: rinumera tracce (per disco, ordine della griglia), tag da nome file (pattern), maiuscole/minuscole su più campi, calcola totali.
 - **Copertina**: miniatura per traccia; pannello con dimensioni/peso/formato/tipo; aggiungi (upload o `cover.jpg`/`folder.jpg` trovati nella cartella sorgente), sostituisci, rimuovi, applica a tutte le tracce dell'album.
