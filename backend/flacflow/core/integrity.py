@@ -1,0 +1,336 @@
+"""Integrity check of the source FLAC files (DESIGN 12.1).
+
+``flac -t`` decodes the whole file and compares the audio with the MD5 stored in STREAMINFO.
+Results are cached on the track row, keyed by the source size/mtime. The job never modifies a
+source file and never holds ``MUTATION_LOCK`` while decoding (only for the short DB writes).
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import threading
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from mutagen.flac import FLAC
+from sqlalchemy import Engine
+from sqlmodel import Session, col, select
+
+from ..db.models import Track, utcnow
+from ..settings import Settings
+from . import overlay
+from .events import EventBus
+from .export.mp3_encoder import ProcessRegistry
+from .paths import UnsafePathError, resolve_inside
+from .procgate import ProcessGate
+
+FINAL = ("ok", "corrupt", "unverifiable", "error")
+PROBLEMS = ("corrupt", "unverifiable", "error")
+UNVERIFIABLE_MSG = "L'MD5 dello STREAMINFO è assente: il file si decodifica ma non si può confrontare l'audio"
+_OPEN_FAILURES = ("can't open", "cannot open", "no such file", "permission denied", "not a regular")
+
+
+@dataclass
+class CheckResult:
+    status: str  # ok | corrupt | unverifiable | error
+    message: str | None = None
+
+
+def effective_status(t: Track) -> str:
+    """The cached status, unless it was computed for a different size/mtime than the loaded one."""
+    if t.integrity_status in FINAL and (
+        t.integrity_size != t.size or t.integrity_mtime_ns != t.mtime_ns
+    ):
+        return "pending"
+    return t.integrity_status
+
+
+_NOISE = re.compile(r"(?i)bug report|github\.com|monitor.*feature|metaflac --show|more advanced encoder|may be corrupted|^not able to decode|^version number")
+_SIGNAL = re.compile(r"(?i)error|mismatch|state =|\*\*\*|warning")
+
+
+def _tail(text: str, name: str = "", limit: int = 300) -> str:
+    """The informative lines of a ``flac`` error output (file name and boilerplate removed)."""
+    lines: list[str] = []
+    for raw in text.replace("\r", "\n").split("\n"):
+        ln = raw.strip()
+        if name and ln.startswith(name + ":"):
+            ln = ln[len(name) + 1 :].strip()
+        ln = re.sub(r"^\*\*\* Got error code \d+:", "", ln).strip()
+        if ln and _SIGNAL.search(ln) and not _NOISE.search(ln) and ln not in lines:
+            lines.append(ln)
+    if not lines:
+        lines = [x.strip() for x in text.splitlines() if x.strip() and not _NOISE.search(x)][-3:]
+    return " | ".join(lines)[:limit]
+
+
+def run_flac_test(
+    path: Path, registry: ProcessRegistry | None = None, cancel: threading.Event | None = None
+) -> CheckResult:
+    """``flac -t -s`` on ``path``; raises ``InterruptedError`` when cancelled."""
+    exe = shutil.which("flac")
+    if exe is None:
+        return CheckResult("error", "Comando flac non trovato nel PATH")
+    try:
+        proc = subprocess.Popen(
+            [exe, "--test", "--silent", "--", str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        return CheckResult("error", f"Impossibile avviare flac: {exc}")
+    if registry is not None:
+        registry.add(proc)
+    try:
+        err = proc.communicate()[1].decode(errors="replace")
+    finally:
+        if registry is not None:
+            registry.remove(proc)
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError
+    if proc.returncode != 0:
+        if proc.returncode < 0:  # killed by a signal that was not our cancel
+            return CheckResult("error", f"flac terminato dal segnale {-proc.returncode}")
+        msg = _tail(err, path.name) or f"flac ha restituito {proc.returncode}"
+        if any(m in err.lower() for m in _OPEN_FAILURES):
+            return CheckResult("error", msg)
+        return CheckResult("corrupt", msg)
+    try:
+        md5 = int(FLAC(path).info.md5_signature or 0)
+    except Exception as exc:  # noqa: BLE001 - decodable by flac but not parseable
+        return CheckResult("error", f"Metadati non leggibili: {exc}")
+    if md5 == 0:
+        return CheckResult("unverifiable", UNVERIFIABLE_MSG)
+    return CheckResult("ok")
+
+
+@dataclass
+class IntegrityManager:
+    settings: Settings
+    engine: Engine
+    bus: EventBus
+    gate: ProcessGate | None = None
+    registry: ProcessRegistry = field(default_factory=ProcessRegistry)
+    _thread: threading.Thread | None = None
+    _cancel: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _queue: deque[int] = field(default_factory=deque)
+    _queued: set[int] = field(default_factory=set)
+    _total: int = 0
+    _done: int = 0
+    _last_emit: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.gate is None:
+            self.gate = ProcessGate(self.settings.max_encoders)
+
+    # -------------------------------------------------------------- queries
+
+    def is_running(self) -> bool:
+        return self._thread is not None
+
+    def progress(self) -> dict[str, Any]:
+        with self._lock:
+            return {"running": self.is_running(), "done": self._done, "total": self._total}
+
+    # -------------------------------------------------------------- control
+
+    def enqueue(self, track_ids: list[int], force: bool = False) -> int:
+        """Queue tracks for a check; returns how many will actually be (re)checked.
+
+        Tracks with a valid cached result (same size/mtime on disk) are skipped unless ``force``.
+        """
+        todo: list[int] = []
+        with Session(self.engine) as s:
+            tracks = s.exec(select(Track).where(col(Track.id).in_(track_ids or [-1]))).all()
+            for t in tracks:
+                if not force and self._cached_valid(t):
+                    continue
+                todo.append(t.id)  # type: ignore[arg-type]
+        if not todo:
+            return 0
+        with self._lock:
+            new = [i for i in todo if i not in self._queued]
+            if not new:
+                return 0
+            self._queue.extend(new)
+            self._queued.update(new)
+            self._total += len(new)
+            if self._thread is None:
+                self._cancel = threading.Event()
+                self._total, self._done = len(new), 0
+                self._thread = threading.Thread(
+                    target=self._run, args=(self._cancel,), name="integrity", daemon=True
+                )
+                self._thread.start()
+        self._set_status(new, "pending")
+        self.bus.publish("integrity.changed", {"ids": new})
+        self._emit(force=True)
+        return len(new)
+
+    def enqueue_workspace(self, force: bool = False) -> int:
+        with Session(self.engine) as s:
+            ids = [i for i in s.exec(select(Track.id)).all() if i is not None]
+        return self.enqueue(ids, force)
+
+    def cancel(self, wait: bool = True) -> None:
+        self._cancel.set()
+        self.registry.kill_all()
+        t = self._thread
+        if wait and t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=15)
+
+    shutdown = cancel
+
+    # -------------------------------------------------------------- internals
+
+    def _stat(self, rel: str) -> tuple[Path, int, int] | None:
+        try:
+            p = resolve_inside(self.settings.source, rel)
+            st = p.stat()
+        except (OSError, UnsafePathError):
+            return None
+        return p, st.st_size, st.st_mtime_ns
+
+    def _cached_valid(self, t: Track) -> bool:
+        if t.integrity_status not in FINAL:
+            return False
+        st = self._stat(t.rel_path)
+        return (
+            st is not None
+            and st[1] == t.integrity_size
+            and st[2] == t.integrity_mtime_ns
+        )
+
+    def _set_status(self, ids: list[int], status: str) -> None:
+        if not ids:
+            return
+        with overlay.MUTATION_LOCK, Session(self.engine) as s:
+            for t in s.exec(select(Track).where(col(Track.id).in_(ids))).all():
+                # a known verdict stays in force while the track is rechecked: a forced re-run
+                # must never turn "corrupt" into "not yet checked" for the export planner
+                if t.integrity_status in FINAL:
+                    continue
+                t.integrity_status = status
+                t.integrity_message = None
+                s.add(t)
+            s.commit()
+
+    def _emit(self, force: bool = False) -> None:
+        now = time.monotonic()
+        if force or now - self._last_emit > 0.15:
+            self._last_emit = now
+            self.bus.publish("integrity.progress", self.progress())
+
+    def _pop(self) -> int | None:
+        with self._lock:
+            if not self._queue:
+                return None
+            tid = self._queue.popleft()
+            self._queued.discard(tid)
+            return tid
+
+    def _run(self, cancel: threading.Event) -> None:
+        n = max(1, self.settings.max_encoders)
+        try:
+            while True:
+                with ThreadPoolExecutor(max_workers=n) as pool:
+                    for f in [pool.submit(self._worker, cancel) for _ in range(n)]:
+                        f.result()
+                with self._lock:
+                    # entries queued while the last workers were leaving: go round again
+                    if not self._queue or cancel.is_set():
+                        break
+        finally:
+            with self._lock:
+                pending = list(self._queue) if cancel.is_set() else []
+                if cancel.is_set():
+                    self._queue.clear()
+                    self._queued.clear()
+                self._thread = None
+            if pending:
+                self._set_status(pending, "pending")
+            self._reset_unfinished(cancel)
+            self._emit(force=True)
+            self.bus.publish("integrity.finished", {"cancelled": cancel.is_set()})
+
+    def _reset_unfinished(self, cancel: threading.Event) -> None:
+        if not cancel.is_set():
+            return
+        with overlay.MUTATION_LOCK, Session(self.engine) as s:
+            for t in s.exec(select(Track).where(Track.integrity_status == "running")).all():
+                t.integrity_status = "pending"
+                s.add(t)
+            s.commit()
+
+    def _worker(self, cancel: threading.Event) -> None:
+        while not cancel.is_set():
+            tid = self._pop()
+            if tid is None:
+                # a late enqueue may have raced with the last worker leaving: loop ends only when empty
+                return
+            try:
+                self._check_one(tid, cancel)
+            except InterruptedError:
+                return
+            except Exception as exc:  # noqa: BLE001 - never kill the pool over one track
+                self._store(tid, CheckResult("error", f"{type(exc).__name__}: {exc}"), None)
+            with self._lock:
+                self._done += 1
+            self._emit()
+
+    def _check_one(self, tid: int, cancel: threading.Event) -> None:
+        with Session(self.engine) as s:
+            t = s.get(Track, tid)
+            if t is None:
+                return
+            rel = t.rel_path
+        st = self._stat(rel)
+        if st is None:
+            self._store(tid, CheckResult("error", "Il file sorgente non è più disponibile"), None)
+            return
+        path, size, mtime = st
+        self._set_status([tid], "running")
+        self.bus.publish("integrity.changed", {"ids": [tid]})
+        assert self.gate is not None
+        with self.gate.slot(cancel) as got:
+            if not got:
+                raise InterruptedError
+            res = run_flac_test(path, self.registry, cancel)
+        self._store(tid, res, (size, mtime))
+
+    def _store(self, tid: int, res: CheckResult, stat: tuple[int, int] | None) -> None:
+        with overlay.MUTATION_LOCK, Session(self.engine) as s:
+            t = s.get(Track, tid)
+            if t is None:
+                return
+            t.integrity_status = res.status
+            t.integrity_message = res.message
+            t.integrity_size, t.integrity_mtime_ns = stat if stat else (None, None)
+            t.integrity_checked_at = utcnow()
+            s.add(t)
+            s.commit()
+        self.bus.publish("integrity.changed", {"ids": [tid]})
+
+
+def album_integrity(tracks: list[Track]) -> dict[str, int]:
+    out = {"total": len(tracks), "ok": 0, "corrupt": 0, "unverifiable": 0, "error": 0,
+           "pending": 0, "running": 0}
+    for t in tracks:
+        out[effective_status(t)] += 1
+    return out
+
+
+def view(t: Track) -> dict[str, Any]:
+    return {
+        "status": effective_status(t),
+        "message": t.integrity_message,
+        "checked_at": t.integrity_checked_at.isoformat() if t.integrity_checked_at else None,
+    }

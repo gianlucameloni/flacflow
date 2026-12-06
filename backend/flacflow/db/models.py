@@ -79,6 +79,12 @@ class Track(SQLModel, table=True):
     current_pictures: list[Any] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
+    # integrity check cache (DESIGN 12.1): valid only for the size/mtime recorded here
+    integrity_status: str = "pending"  # pending | running | ok | corrupt | unverifiable | error
+    integrity_message: str | None = None
+    integrity_size: int | None = None
+    integrity_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
+    integrity_checked_at: datetime | None = None
 
 
 class Changeset(SQLModel, table=True):
@@ -186,9 +192,14 @@ class ExportItem(SQLModel, table=True):
     destination: str  # flac | mp3
     src_rel: str = ""
     path: str = ""  # relative to the destination root
-    status: str = "pending"  # pending | running | written | skipped | error
+    # pending | running | written | verified | verify_failed | skipped | error | cancelled
+    status: str = "pending"
     message: str | None = None
     # state captured when the run started (track items): lets cleanup detect later edits
     track_digest: str | None = None
     src_size: int | None = None
     src_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
+    # export of a track whose integrity check failed, explicitly accepted by the user
+    forced: bool = False
+    # post-export verification was enabled for this destination when the run started
+    verify_enabled: bool = False

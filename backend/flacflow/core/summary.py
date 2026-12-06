@@ -8,6 +8,8 @@ from typing import Any
 
 from ..db.models import Album, Track
 from . import tags as T
+from .integrity import album_integrity
+from .integrity import view as integrity_view
 from .overlay import modified_keys
 
 
@@ -84,6 +86,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
             or t.current_pictures != t.original_pictures
         ),
         "warnings": album_warnings(tracks, cover is not None),
+        "integrity": album_integrity(tracks),
     }
 
 
@@ -129,4 +132,5 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
         "pictures": pics(track.current_pictures),
         "original_pictures": pics(track.original_pictures),
         "pictures_modified": track.current_pictures != track.original_pictures,
+        "integrity": integrity_view(track),
     }

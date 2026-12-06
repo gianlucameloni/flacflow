@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
+import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
+import { isIntegrityProblem } from "../lib";
 
 function matches(t: TrackRow, needle: string): boolean {
   if (t.rel_path.toLowerCase().includes(needle)) return true;
@@ -24,15 +26,20 @@ export function AllTracksView() {
   const [headers, setHeaders] = usePersistentState("flacflow.showAlbumHeaders", true);
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
+  const [onlyProblems, setOnlyProblems] = useState(false);
 
   const all = q.data?.tracks;
   const albums = q.data?.albums ?? [];
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (all ?? []).filter(
-      (t) => (albumFilter === "all" || t.album_id === albumFilter) && (needle === "" || matches(t, needle)),
+      (t) =>
+        (albumFilter === "all" || t.album_id === albumFilter) &&
+        (!onlyProblems || isIntegrityProblem(t.integrity.status)) &&
+        (needle === "" || matches(t, needle)),
     );
-  }, [all, filter, albumFilter]);
+  }, [all, filter, albumFilter, onlyProblems]);
+  const nProblems = (all ?? []).filter((t) => isIntegrityProblem(t.integrity.status)).length;
 
   if (q.isLoading) return <p className="text-sm text-zinc-500">Caricamento tracce…</p>;
   if (q.error) return <p className="text-sm text-red-600">{q.error.message}</p>;
@@ -64,6 +71,10 @@ export function AllTracksView() {
           </option>
         ))}
       </select>
+      <label className="flex items-center gap-1.5 text-sm" title="Tracce corrotte, non verificabili o con controllo fallito">
+        <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} data-testid="only-problems" />
+        Solo problemi ({nProblems})
+      </label>
       <label className="flex items-center gap-1.5 text-sm">
         <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
         Raggruppa per album
@@ -86,11 +97,16 @@ export function AllTracksView() {
       >
         ▶ Esegui pipeline
       </button>
+      <IntegrityButton
+        request={selected.length > 0 ? { track_ids: selected } : { all: true }}
+        label={selected.length > 0 ? `Verifica integrità (${selected.length})` : "Verifica integrità (tutte)"}
+      />
     </>
   );
 
   return (
     <div className="space-y-3">
+      <IntegrityProgress />
       <TrackWorkbench
         tracks={filtered}
         allTracks={all ?? []}

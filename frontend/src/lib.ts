@@ -22,3 +22,25 @@ export function formatDuration(sec: number): string {
 export function albumTitle(a: AlbumSummary): string {
   return a.name ?? a.folder_name;
 }
+
+export const INTEGRITY_LABEL: Record<string, string> = {
+  pending: "Non ancora verificato",
+  running: "Verifica in corso",
+  ok: "Integro",
+  corrupt: "Corrotto",
+  unverifiable: "Non verificabile",
+  error: "Controllo non riuscito",
+};
+
+export const INTEGRITY_ICON: Record<string, string> = {
+  pending: "…",
+  running: "⟳",
+  ok: "✓",
+  corrupt: "✕",
+  unverifiable: "?",
+  error: "!",
+};
+
+export function isIntegrityProblem(status: string): boolean {
+  return status === "corrupt" || status === "unverifiable" || status === "error";
+}

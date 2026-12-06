@@ -8,12 +8,22 @@ import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { SelectionPanel } from "./SelectionPanel";
 import { toast } from "./Toast";
-import { EMPTY_LAYOUT, type GridLayout, type GridMode, TrackGrid, defaultColumnIds, orderedColumnIds, tagColId } from "./TrackGrid";
+import {
+  EMPTY_LAYOUT,
+  type GridLayout,
+  type GridMode,
+  TrackGrid,
+  defaultColumnIds,
+  isColumnHidden,
+  orderedColumnIds,
+  tagColId,
+  withHidden,
+} from "./TrackGrid";
 import { UndoRedo } from "./UndoRedo";
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
-  return { _cover: "Cover", _file: "File", _album: "Album", _path: "Percorso" }[id] ?? id;
+  return { _cover: "Cover", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità" }[id] ?? id;
 }
 
 /**
@@ -71,12 +81,7 @@ export function TrackWorkbench({
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
-  const setHidden = (id: string, hidden: boolean) =>
-    setLayout({
-      ...layout,
-      order,
-      hidden: hidden ? [...new Set([...layout.hidden, id])] : layout.hidden.filter((h) => h !== id),
-    });
+  const setHidden = (id: string, hidden: boolean) => setLayout({ ...withHidden(layout, id, hidden), order });
   const shift = (id: string, dir: -1 | 1) => {
     const i = order.indexOf(id);
     const j = i + dir;
@@ -200,7 +205,7 @@ export function TrackWorkbench({
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label="Colonne">
           {order.map((id) => {
             const d = defById.get(id);
-            const hidden = layout.hidden.includes(id);
+            const hidden = isColumnHidden(layout, id);
             return (
               <div key={id} className="flex items-center gap-2 px-3 py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-2">

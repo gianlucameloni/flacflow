@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
 import { CheckBadge } from "../components/CheckBadge";
+import { IntegrityButton, IntegrityProgress } from "../components/IntegrityBar";
+import { IntegrityBadge } from "../components/IntegrityBadge";
 import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
@@ -46,6 +48,7 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           </p>
           <p className="mt-1 font-mono text-xs text-zinc-500">{album.folder_rel}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1">
+            <IntegrityBadge integrity={album.integrity} />
             <CheckBadge album={album} />
             {album.warnings.map((w) => (
               <span key={w} className="badge">
@@ -72,10 +75,15 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             <button className="btn" disabled={selection.size === 0} onClick={() => setRequest({ track_ids: [...selection] })}>
               Esegui sulle selezionate{selection.size > 0 ? ` (${selection.size})` : ""}
             </button>
+            <IntegrityButton
+              request={selection.size > 0 ? { track_ids: [...selection] } : { album_ids: [album.id] }}
+              label={selection.size > 0 ? `Verifica integrità (${selection.size})` : "Verifica integrità"}
+            />
           </div>
         </div>
       </div>
 
+      <IntegrityProgress />
       {album.check_warnings.length > 0 && (
         <div className="card p-3">
           <h2 className="mb-1 text-sm font-semibold">Avvisi (controlli della pipeline)</h2>

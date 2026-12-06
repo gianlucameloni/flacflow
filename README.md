@@ -115,7 +115,8 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 
 - **Profilo di export**: per ciascuna destinazione (FLAC, MP3) salva se è attiva di default, il
   template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
-  nella cartella dell'album; per l'MP3 anche il profilo encoder. Predefinito: «Standard»
+  nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default);
+  per l'MP3 anche il profilo encoder. Predefinito: «Standard»
   (FLAC e MP3 con copertina originale).
 - **Profilo encoder MP3**: `lame` in VBR (`-V`, bitrate min/max), CBR o ABR, CRC, ID3v2.3 / 2.4,
   ID3v1 opzionale. Predefiniti: «V0 (default)» = `-V 0 -b 64 -B 320` e «CBR 320».
@@ -127,6 +128,51 @@ temporaneo (`.fftmp-<uuid>.<ext>`, nome corto fisso: anche i nomi finali vicini 
 i vecchi `.<nome>.flacflow-tmp-*` residui vengono comunque ripuliti all'avvio) e rinominato in modo atomico: un export interrotto non lascia file a metà.
 Eventuali tag ID3v2/ID3v1 presenti nei FLAC sorgente non vengono copiati nei FLAC esportati.
 `cover.jpg` è sempre un vero JPEG (un PNG trovato nella cartella viene convertito).
+
+### Controllo di integrità dei sorgenti
+
+Dopo ogni caricamento parte in background `flac -t` su ogni FLAC (decodifica completa e confronto
+con l'MD5 dello STREAMINFO; sola lettura, nessun file viene modificato). Il risultato è in cache per
+traccia, legato a size e mtime del sorgente: se il file cambia viene ricontrollato.
+
+| Stato | Significato |
+|---|---|
+| **ok** | decodifica riuscita e MD5 uguale |
+| **corrotta** | errore di decodifica o MD5 diverso (il messaggio di `flac` è nel tooltip) |
+| **non verificabile** | decodifica riuscita ma MD5 assente (tutti zeri) nello STREAMINFO |
+| **errore** | il controllo non è partito (es. `flac` mancante, file illeggibile) |
+| *in corso / non ancora verificata* | controllo in coda o in esecuzione |
+
+La UI mostra un badge nella lista album (*N corrotte*, *non verificabili*, *verifica n/m*, *integro*),
+la colonna **Integrità** nella griglia (nascosta di default: attivala da *Colonne*), il filtro
+*Solo problemi* nella vista «Tutte le tracce» e il pulsante *Verifica integrità* (tutti gli album, gli
+album spuntati, la selezione di tracce) con indicatore di avanzamento e *Annulla*. Il job usa al
+massimo `MAX_ENCODERS` processi, condivisi con l'export e con la verifica post-export.
+
+Nell'export: una traccia **corrotta** è un errore bloccante, a meno che nell'anteprima si attivi
+*Forza* sulla singola riga (con conferma: la copia avrà gli stessi difetti). Le tracce forzate sono
+registrate nel run (`forced`) e riportate nel report. Una traccia **non verificabile** produce solo un
+avviso; se il controllo non è finito, l'anteprima avvisa «controllo non ancora completato».
+
+### Verifica dopo l'export
+
+Con *Verifica* attiva (per destinazione) ogni file scritto viene riletto prima di essere dato per fatto;
+l'elemento passa da *scritto* a **verificato** oppure **verifica fallita** (con il dettaglio):
+
+- **FLAC**: `flac -t` sul file esportato; MD5 dello STREAMINFO uguale a quello della sorgente (se è
+  tutto zeri, si confronta l'hash del PCM decodificato di sorgente e uscita); Vorbis comment e immagini
+  riletti uguali a quelli attesi (tag dell'overlay, copertina dopo il ridimensionamento).
+- **MP3**: decodifica completa con `ffmpeg -v error` senza errori; durata decodificata entro
+  0,1 s + 2 frame MP3 (2 × 1152 campioni) dalla sorgente (delay/padding dell'encoder); tag ID3 riletti:
+  versione come da profilo, ID3v1 presente solo se richiesto, stessi frame e valori della mappatura,
+  copertina (APIC) presente solo se attesa.
+- `cover.jpg`: riletto e confrontato byte per byte.
+- Per una traccia *forzata* il `flac -t` sull'uscita è sostituito dal confronto dell'audio decodificato
+  (passando sugli errori) con la sorgente.
+
+Nel report: conteggi *verificati* / *verifiche fallite*, elenco dei fallimenti con il motivo, elenco
+delle tracce forzate; durante l'export il file in corso mostra la fase «verifica». Con *Verifica*
+disattivata gli elementi restano *scritti*.
 
 ### Avvisi e errori dell'anteprima di export
 
@@ -156,7 +202,9 @@ Dopo l'export, *Pulisci workspace* agisce solo sugli album esportati **con succe
 
 Regole di sicurezza (sposta / elimina):
 
-- Un file conta come esportato solo se è stato **scritto** da quell'export. I file *saltati* perché già
+- Un file conta come esportato solo se è stato **scritto e verificato** da quell'export (*scritto* basta
+  solo se la verifica era disattivata per quella destinazione in quel run; *verifica fallita* non conta
+  mai, e blocca l'album anche per «Lascia»). I file *saltati* perché già
   presenti a destinazione valgono solo per il FLAC, e solo se il FLAC esistente ha lo stesso MD5
   dell'audio (STREAMINFO, non nullo) della sorgente; i file MP3 saltati non sono verificabili.
   Gli album con file saltati non verificati compaiono in un elenco separato con avviso e sono
@@ -213,7 +261,7 @@ Variabili d'ambiente:
 |---|---|---|
 | `PUID` / `PGID` | `99` / `100` | Utente e gruppo con cui gira l'app (Unraid: `nobody:users`); `/config` viene assegnato a loro |
 | `UMASK` | `002` | Permessi dei file creati (`002` → file 664, cartelle 775) |
-| `MAX_ENCODERS` | `2` | Encoder MP3 in parallelo |
+| `MAX_ENCODERS` | `2` | Processi esterni in parallelo (encoder MP3, controlli di integrità, verifiche), condivisi |
 | `TZ` | — | Fuso orario, es. `Europe/Rome` |
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
@@ -240,7 +288,7 @@ podman push registry.example.lan/flacflow:latest
 ```
 
 (Per costruire per un'architettura diversa dalla macchina di build, es. Mac ARM → Unraid x86:
-`--platform linux/amd64`.) L'immagine finale pesa circa 360 MB: Python 3.12, `lame`, `ffmpeg`
+`--platform linux/amd64`.) L'immagine finale pesa circa 360 MB: Python 3.12, `lame`, `flac`, `ffmpeg`
 statico, nessun compilatore né `uv`.
 
 ### Stack in Portainer

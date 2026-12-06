@@ -1,6 +1,6 @@
 """Workspace cleanup (DESIGN 3.1): the ONLY module allowed to modify the source tree.
 
-After an export, albums whose every export item was ``written`` can be forgotten (``keep``),
+After an export, albums whose every export item counts as exported can be forgotten (``keep``),
 moved to the Processati folder (``move``) or deleted (``delete``). ``skipped`` items (destination
 already present) count only when the existing FLAC destination provably carries the same audio
 (STREAMINFO MD5); otherwise the album is *unverified* and, like an album whose tags/pictures/source
@@ -136,6 +136,14 @@ def _unchanged(settings: Settings, item: ExportItem, track: Track | None) -> boo
     return st.st_size == item.src_size and st.st_mtime_ns == item.src_mtime_ns
 
 
+def counts_as_exported(item: ExportItem) -> bool:
+    """``verified`` items count; ``written`` only when verification was disabled for that
+    destination in that run; ``verify_failed`` never does."""
+    if item.status == "verified":
+        return True
+    return item.status == "written" and not item.verify_enabled
+
+
 MODIFIED_REASON = "modificato dopo l'export: riesporta"
 
 
@@ -158,12 +166,13 @@ def classify_albums(
     failed: list[dict[str, Any]] = []
     for aid, rows in per_album.items():
         name = rows[0].album_name
-        bad = [r for r in rows if r.status not in ("written", "skipped")]
+        bad = [r for r in rows if r.status != "skipped" and not counts_as_exported(r)]
         if bad:
-            failed.append(
-                {"album_id": aid, "name": name, "kind": "failed",
-                 "reason": f"{len(bad)} file non esportati con successo"}
-            )
+            vf = sum(1 for r in bad if r.status == "verify_failed")
+            reason = f"{len(bad)} file non esportati con successo"
+            if vf:
+                reason += f" ({vf} con verifica fallita)"
+            failed.append({"album_id": aid, "name": name, "kind": "failed", "reason": reason})
             continue
         track_rows = [r for r in rows if r.kind == "track"]
         if any(not _unchanged(settings, r, tracks.get(r.track_id)) for r in track_rows):  # type: ignore[arg-type]

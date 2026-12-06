@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
+from .api.integrity_routes import router as integrity_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
@@ -21,6 +22,8 @@ from .core.covers import MAX_IMAGE_BYTES
 from .core.events import EventBus
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
+from .core.integrity import IntegrityManager
+from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
@@ -74,7 +77,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bus = EventBus()
         manager = WorkspaceManager(settings=settings, engine=engine, bus=bus)
         manager.recover()
-        exporter = ExportManager(settings=settings, engine=engine, bus=bus)
+        gate = ProcessGate(settings.max_encoders)  # one limit for exports and integrity checks
+        integrity = IntegrityManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        manager.on_loaded = integrity.enqueue_workspace
+        manager.on_close = integrity.cancel
+        exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         exporter.recover()
         # synchronous, before the first request: no export can be running yet, so the purge can
         # never race with (or delete the temp files of) a new run
@@ -84,7 +91,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.bus = bus
         app.state.manager = manager
         app.state.exporter = exporter
+        app.state.integrity = integrity
+        app.state.gate = gate
         yield
+        integrity.cancel()
         exporter.shutdown()
         manager._cancel.set()
         engine.dispose()
@@ -101,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pipeline_router)
     app.include_router(edit_router)
     app.include_router(export_router)
+    app.include_router(integrity_router)
     app.include_router(settings_router)
 
     static = _static_dir(settings)

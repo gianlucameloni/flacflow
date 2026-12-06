@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { ExportRun, Progress, WorkspaceInfo } from "./types";
+import type { ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -38,8 +38,34 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["export-run", d.run_id] });
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
     });
+    // integrity check: live progress; row data refreshed at most once a second
+    let timer: number | undefined;
+    const refreshRows = () => {
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        void qc.invalidateQueries({ queryKey: ["albums"] });
+        void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+        void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+        void qc.invalidateQueries({ queryKey: ["integrity"] });
+      }, 800);
+    };
+    es.addEventListener("integrity.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Pick<IntegrityState, "running" | "done" | "total">;
+      qc.setQueryData<IntegrityState>(["integrity"], (prev) => (prev ? { ...prev, ...d } : prev));
+    });
+    es.addEventListener("integrity.changed", refreshRows);
+    es.addEventListener("integrity.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["integrity"] });
+    });
     // After a reconnect we may have missed events.
     es.addEventListener("hello", () => void qc.invalidateQueries());
-    return () => es.close();
+    return () => {
+      window.clearTimeout(timer);
+      es.close();
+    };
   }, [qc]);
 }

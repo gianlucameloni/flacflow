@@ -35,11 +35,23 @@ function fmtEta(s: number | null) {
 
 // ------------------------------------------------------------------ setup + plan
 
-function PlanTable({ plan, albumNames }: { plan: ExportPlan; albumNames: Record<string, string> }) {
+function PlanTable({
+  plan,
+  albumNames,
+  onForce,
+}: {
+  plan: ExportPlan;
+  albumNames: Record<string, string>;
+  onForce: (trackId: number, on: boolean) => void;
+}) {
   const [filter, setFilter] = useState<"all" | "errors" | "existing">(plan.error_count ? "errors" : "all");
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
+  // once the blocking errors are gone (e.g. every corrupt track forced) the "errors" view is empty
+  useEffect(() => {
+    if (plan.error_count === 0) setFilter((f) => (f === "errors" ? "all" : f));
+  }, [plan.error_count]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const }));
@@ -52,6 +64,8 @@ function PlanTable({ plan, albumNames }: { plan: ExportPlan; albumNames: Record<
       errors: c.errors,
       warnings: [] as string[],
       exists: c.exists,
+      integrity: "ok" as const,
+      forced: false,
       kind: "cover" as const,
     }));
     return [...items, ...covers].filter(
@@ -90,6 +104,7 @@ function PlanTable({ plan, albumNames }: { plan: ExportPlan; albumNames: Record<
               <th className="px-2 py-1">Sorgente</th>
               <th className="px-2 py-1">Destinazione</th>
               <th className="px-2 py-1" />
+              <th className="px-2 py-1" />
             </tr>
           </thead>
           <tbody>
@@ -113,11 +128,22 @@ function PlanTable({ plan, albumNames }: { plan: ExportPlan; albumNames: Record<
                   ))}
                 </td>
                 <td className="whitespace-nowrap px-2 py-1">{r.exists && <span className="badge">esiste</span>}</td>
+                <td className="whitespace-nowrap px-2 py-1">
+                  {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
+                    <label
+                      className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
+                      title="Esporta comunque questa traccia corrotta"
+                    >
+                      <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
+                      Forza
+                    </label>
+                  )}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={3} className="px-2 py-4 text-center text-zinc-500">
+                <td colSpan={4} className="px-2 py-4 text-center text-zinc-500">
                   Nessuna riga.
                 </td>
               </tr>
@@ -144,6 +170,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [conflict, setConflict] = useState<"skip" | "overwrite" | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  // corrupt tracks the user chose to export anyway (sent as force_tracks)
+  const [forced, setForced] = useState<Set<number>>(new Set());
+  const [forceAsk, setForceAsk] = useState<number | null>(null);
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
@@ -156,8 +185,13 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const invalidate = () => setPlan(null);
 
   const preview = useMutation({
-    mutationFn: () =>
-      api.exportPlan({ profile_id: profile!.id, destinations: activeDests, album_ids: sel.size === allIds.length ? null : [...sel] }),
+    mutationFn: (force?: Set<number>) =>
+      api.exportPlan({
+        profile_id: profile!.id,
+        destinations: activeDests,
+        album_ids: sel.size === allIds.length ? null : [...sel],
+        force_tracks: [...(force ?? forced)],
+      }),
     onSuccess: (p) => {
       setPlan(p);
       setConflict(null);
@@ -169,7 +203,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     onSuccess: () => {
       toast("ALBUMARTIST impostato (annullabile con ⌘Z)");
       void qc.invalidateQueries();
-      preview.mutate();
+      preview.mutate(undefined);
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -181,6 +215,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         album_ids: plan!.album_ids,
         token: plan!.token,
         conflict,
+        force_tracks: [...forced],
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
@@ -200,6 +235,13 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     else n.add(id);
     setSelected(n);
     invalidate();
+  };
+  const setForce = (trackId: number, on: boolean) => {
+    const n = new Set(forced);
+    if (on) n.add(trackId);
+    else n.delete(trackId);
+    setForced(n);
+    preview.mutate(n); // the plan token depends on the forced set
   };
   const canPreview = activeDests.length > 0 && sel.size > 0 && !preview.isPending;
   const canStart = plan && plan.ok && (plan.existing_count === 0 || conflict !== null) && !start.isPending;
@@ -272,7 +314,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
           </ul>
         </div>
         <div>
-          <button className="btn btn-primary" disabled={!canPreview} onClick={() => preview.mutate()}>
+          <button className="btn btn-primary" disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
             {preview.isPending ? "Calcolo…" : "Anteprima"}
           </button>
         </div>
@@ -336,7 +378,18 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               ✕ {e}
             </p>
           ))}
-          <PlanTable plan={plan} albumNames={plan.albums} />
+          {plan.warnings.length > 0 && (
+            <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
+              {plan.warnings.map((w) => (
+                <li key={w}>⚠ {w}</li>
+              ))}
+            </ul>
+          )}
+          <PlanTable
+            plan={plan}
+            albumNames={plan.albums}
+            onForce={(id, on) => (on ? setForceAsk(id) : setForce(id, false))}
+          />
           {plan.existing_count > 0 && (
             <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30">
               <legend className="px-1 font-medium">{plan.existing_count} file esistono già a destinazione</legend>
@@ -357,6 +410,18 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={forceAsk !== null}
+        title="Esportare un file corrotto?"
+        message="Il controllo di integrità (flac -t) ha rilevato errori in questo file sorgente. L'export copierà l'audio così com'è: la copia avrà gli stessi difetti (salti, rumori o brani troncati) e l'MP3 verrà codificato da un audio danneggiato. La forzatura resterà registrata nel report; la verifica post-export confronterà il risultato con la sorgente corrotta."
+        confirmLabel="Forza l'export"
+        danger
+        onConfirm={() => {
+          if (forceAsk !== null) setForce(forceAsk, true);
+          setForceAsk(null);
+        }}
+        onCancel={() => setForceAsk(null)}
+      />
       <ConfirmDialog
         open={confirmOverwrite}
         title="Sovrascrivere i file esistenti?"
@@ -383,9 +448,10 @@ function AlbumRow({ a }: { a: RunAlbum }) {
         <span className="text-xs text-zinc-500">
           {a.done}/{a.total}
         </span>
+        {a.verify_failed > 0 && <span className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300">{a.verify_failed} verifica fallita</span>}
         {a.error > 0 && <span className="badge !bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300">{a.error} errori</span>}
       </div>
-      <Bar done={a.done} total={a.total} tone={a.error ? "red" : "indigo"} />
+      <Bar done={a.done} total={a.total} tone={a.error || a.verify_failed ? "red" : "indigo"} />
     </li>
   );
 }
@@ -428,12 +494,20 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             </button>
           )}
         </div>
-        <Bar done={t.done} total={t.total} tone={t.error ? "amber" : "indigo"} />
+        <Bar done={t.done} total={t.total} tone={t.error || t.verify_failed ? "amber" : "indigo"} />
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm" data-testid="run-counts">
           <span>
             {t.done}/{t.total} file {running && fmtEta(r.eta_seconds)}
           </span>
-          <span className="text-green-700 dark:text-green-400">{t.written} scritti</span>
+          <span className="text-green-700 dark:text-green-400" data-testid="count-verified">
+            {t.verified} verificati
+          </span>
+          {t.written > 0 && <span data-testid="count-written">{t.written} scritti (non verificati)</span>}
+          {(t.verify_failed > 0 || t.verified > 0) && (
+            <span className={t.verify_failed ? "font-medium text-red-600" : ""} data-testid="count-verify-failed">
+              {t.verify_failed} verifiche fallite
+            </span>
+          )}
           <span>{t.skipped} saltati</span>
           <span className={t.error ? "font-medium text-red-600" : ""}>{t.error} errori</span>
           {t.cancelled > 0 && <span className="text-amber-700 dark:text-amber-400">{t.cancelled} annullati</span>}
@@ -444,6 +518,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             {r.current.slice(0, 6).map((c) => (
               <li key={`${c.destination}${c.path}`} className="truncate">
                 <span className="mr-1 uppercase">{c.destination}</span>
+                {c.stage === "verify" && <span className="mr-1 rounded bg-indigo-100 px-1 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">verifica</span>}
                 {c.path}
               </li>
             ))}
@@ -463,7 +538,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       {(r.errors?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-errors">
           <button className="text-left text-sm font-semibold text-red-700 dark:text-red-400" onClick={() => setShowErrors(!showErrors)}>
-            {showErrors ? "▾" : "▸"} Errori ({t.error})
+            {showErrors ? "▾" : "▸"} Errori e verifiche fallite ({t.error + t.verify_failed})
           </button>
           {showErrors && (
             <ul className="space-y-1 text-xs">
@@ -472,12 +547,30 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
                   <div className="font-mono">
                     <span className="mr-1 uppercase">{e.destination}</span>
                     {e.path || e.src_rel}
+                    {e.status === "verify_failed" && <span className="ml-2 rounded bg-red-200 px-1 font-sans text-red-900 dark:bg-red-900/60 dark:text-red-200">verifica fallita</span>}
                   </div>
                   <div className="text-red-700 dark:text-red-400">{e.message}</div>
                 </li>
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {(r.forced?.length ?? 0) > 0 && (
+        <div className="card space-y-2 p-4" data-testid="run-forced">
+          <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">Tracce corrotte esportate su richiesta ({r.forced!.length})</h3>
+          <ul className="space-y-1 text-xs">
+            {r.forced!.map((e) => (
+              <li key={e.id} className="rounded bg-amber-50 p-2 dark:bg-amber-950/30">
+                <div className="font-mono">
+                  <span className="mr-1 uppercase">{e.destination}</span>
+                  {e.path || e.src_rel} <span className="font-sans text-zinc-500">({e.status === "verified" ? "verificato" : e.status === "verify_failed" ? "verifica fallita" : e.status})</span>
+                </div>
+                {e.message && <div className="text-amber-800 dark:text-amber-300">{e.message}</div>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -489,7 +582,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
               {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
               {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
             </p>
-          ) : t.written + t.skipped > 0 ? (
+          ) : t.written + t.verified + t.skipped > 0 ? (
             <>
               <button className="btn btn-primary" onClick={() => setCleanupOpen(true)}>
                 Pulisci workspace…

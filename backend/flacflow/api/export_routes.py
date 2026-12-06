@@ -241,6 +241,8 @@ class PlanRequest(BaseModel):
     profile_id: int
     destinations: list[Literal["flac", "mp3"]] = Field(min_length=1)
     album_ids: list[int] | None = None
+    # tracks whose failed integrity check is accepted (their export is "forced")
+    force_tracks: list[int] = Field(default_factory=list)
 
 
 class RunRequest(PlanRequest):
@@ -255,7 +257,11 @@ def _plan(
     if profile is None:
         raise HTTPException(404, "Profilo di export non trovato")
     try:
-        return planner.make_plan(session, ws, settings, profile, list(body.destinations), body.album_ids), profile
+        plan = planner.make_plan(
+            session, ws, settings, profile, list(body.destinations), body.album_ids,
+            body.force_tracks,
+        )
+        return plan, profile
     except planner.PlanError as exc:
         raise HTTPException(400, str(exc)) from exc
     except ValidationError as exc:
@@ -300,11 +306,18 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
     if with_errors:
         errs = session.exec(
             select(ExportItem)
-            .where(ExportItem.run_id == run.id, ExportItem.status == "error")
+            .where(ExportItem.run_id == run.id, col(ExportItem.status).in_(("error", "verify_failed")))
             .order_by(col(ExportItem.id))
             .limit(200)
         ).all()
         out["errors"] = [_item_view(i) for i in errs]
+        forced = session.exec(
+            select(ExportItem)
+            .where(ExportItem.run_id == run.id, col(ExportItem.forced).is_(True))
+            .order_by(col(ExportItem.id))
+            .limit(200)
+        ).all()
+        out["forced"] = [_item_view(i) for i in forced]
     return out
 
 
@@ -320,6 +333,8 @@ def _item_view(i: ExportItem) -> dict[str, Any]:
         "path": i.path,
         "status": i.status,
         "message": i.message,
+        "forced": i.forced,
+        "verify_enabled": i.verify_enabled,
     }
 
 
@@ -380,6 +395,7 @@ def get_run(
 def run_items(
     run_id: int,
     status: str | None = None,
+    forced: bool | None = None,
     destination: str | None = None,
     limit: int = Query(200, ge=1, le=2000),
     offset: int = Query(0, ge=0),
@@ -391,6 +407,8 @@ def run_items(
         q = q.where(ExportItem.status == status)
     if destination:
         q = q.where(ExportItem.destination == destination)
+    if forced is not None:
+        q = q.where(ExportItem.forced == forced)
     total = session.exec(select(func.count()).select_from(q.subquery())).one()
     rows = session.exec(q.order_by(col(ExportItem.id)).offset(offset).limit(limit)).all()
     return {"total": total, "items": [_item_view(i) for i in rows]}

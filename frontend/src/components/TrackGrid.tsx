@@ -21,6 +21,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
+import { IntegrityCell } from "./IntegrityBadge";
 import {
   FIXED_LABELS,
   FIXED_TAGS,
@@ -59,8 +60,23 @@ export interface GridLayout {
   hidden: string[];
   /** custom tag columns added with "+ Colonna" (shown even when no track has the tag) */
   custom: string[];
+  /** default-hidden columns the user turned on */
+  shown?: string[];
 }
 export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
+
+/** Columns that start hidden (available in the column chooser). */
+export const DEFAULT_HIDDEN = new Set(["_integrity"]);
+export const isColumnHidden = (l: GridLayout, id: string): boolean =>
+  l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id));
+export function withHidden(l: GridLayout, id: string, hidden: boolean): GridLayout {
+  const shown = (l.shown ?? []).filter((s) => s !== id);
+  return {
+    ...l,
+    hidden: hidden ? [...new Set([...l.hidden, id])] : l.hidden.filter((h) => h !== id),
+    shown: hidden ? shown : [...shown, id],
+  };
+}
 
 export type ColumnAction = "set_value" | "find_replace" | "case" | "rename_tag";
 export type RowAction = "move";
@@ -85,7 +101,7 @@ export interface TrackGridProps {
 }
 
 interface ColMeta {
-  kind: "tag" | "file" | "album" | "path" | "cover";
+  kind: "tag" | "file" | "album" | "path" | "cover" | "integrity";
   tagKey?: string;
   label: string;
 }
@@ -111,6 +127,7 @@ export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
   if (mode === "all") out.push({ id: "_album" }, { id: "_path" });
   else out.push({ id: "_file" });
+  out.push({ id: "_integrity" });
   const seen = new Set<string>();
   const add = (k: string) => {
     const f = k.toUpperCase();
@@ -294,6 +311,7 @@ export function TrackGrid({
       else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: "Cover" });
       else if (d.id === "_file") m.set(d.id, { kind: "file", label: "File" });
       else if (d.id === "_album") m.set(d.id, { kind: "album", label: "Album" });
+      else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: "Integrità" });
       else m.set(d.id, { kind: "path", label: "Percorso" });
     }
     return m;
@@ -317,6 +335,8 @@ export function TrackGrid({
               return t.album_name ?? "";
             case "path":
               return t.rel_path;
+            case "integrity":
+              return t.integrity.status;
             default:
               return t.pictures[0]?.hash ?? "";
           }
@@ -324,7 +344,7 @@ export function TrackGrid({
         return {
           id: d.id,
           header: meta.label,
-          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
+          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "integrity" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
           accessorFn: accessor,
           sortingFn: (a, b, id) => naturalCompare(String(a.getValue(id)), String(b.getValue(id))),
           sortUndefined: "last",
@@ -335,8 +355,7 @@ export function TrackGrid({
   );
 
   const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
-  const hiddenSet = useMemo(() => new Set(layout.hidden), [layout.hidden]);
-  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !hiddenSet.has(d.id)])), [defs, hiddenSet]);
+  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id)])), [defs, layout]);
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const table = useReactTable({
@@ -636,6 +655,7 @@ export function TrackGrid({
     if (meta.kind === "file") return t.filename;
     if (meta.kind === "album") return t.album_name ?? "";
     if (meta.kind === "path") return t.rel_path;
+    if (meta.kind === "integrity") return t.integrity.message ? `${t.integrity.status}: ${t.integrity.message}` : t.integrity.status;
     return "";
   };
 
@@ -821,7 +841,7 @@ export function TrackGrid({
     const s = sortState(id);
     setSorting(!s ? [{ id, desc: false }] : !s.desc ? [{ id, desc: true }] : []);
   };
-  const setHidden = (id: string) => onLayoutChange({ ...layout, order: columnOrder, hidden: [...new Set([...layout.hidden, id])] });
+  const setHidden = (id: string) => onLayoutChange({ ...withHidden(layout, id, true), order: columnOrder });
   const moveColumn = (id: string, dir: -1 | 1) => {
     const visible = colIds;
     const i = visible.indexOf(id);
@@ -1018,6 +1038,7 @@ export function TrackGrid({
                     );
                   } else if (meta.kind === "tag") content = <TagCell track={t} tagKey={meta.tagKey as string} />;
                   else if (meta.kind === "cover") content = <CoverCell track={t} mismatch={coverMismatch.has(t.album_id)} />;
+                  else if (meta.kind === "integrity") content = <IntegrityCell integrity={t.integrity} />;
                   else {
                     const val = cellText(t, colId);
                     content = (

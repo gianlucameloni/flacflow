@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,6 +75,9 @@ class WorkspaceManager:
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    # hooks (set by the app): after a successful load / before the workspace is wiped
+    on_loaded: Callable[[], None] | None = None
+    on_close: Callable[[], None] | None = None
 
     # -------------------------------------------------------------- queries
 
@@ -134,6 +139,8 @@ class WorkspaceManager:
         t = self._thread
         if t is not None and t.is_alive():
             t.join(timeout=30)
+        if self.on_close is not None:
+            self.on_close()  # stops background jobs that read the tracks about to be deleted
         with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
             for model in (ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, Workspace):
                 for row in s.exec(select(model)).all():
@@ -240,6 +247,9 @@ class WorkspaceManager:
         p.stage, p.message = "done", ""
         if not cancel.is_set():
             self.bus.publish("workspace.changed", {"status": "loaded"})
+            if self.on_loaded is not None:
+                with contextlib.suppress(Exception):  # a background check never fails the load
+                    self.on_loaded()
 
     def _persist(
         self,

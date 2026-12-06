@@ -15,7 +15,7 @@ from pathlib import Path
 from mutagen.flac import FLAC, Picture
 
 from .. import tags as T
-from .images import CoverOptions, prepare
+from .images import CoverOptions, PreparedImage, prepare
 
 TMP_MARK = ".fftmp-"  # temp files: ".fftmp-<32 hex><ext>" (fixed, short: long names must still fit)
 LEGACY_TMP_MARK = ".flacflow-tmp-"  # older pattern ".<name>.flacflow-tmp-<12 hex>": still purged
@@ -39,6 +39,24 @@ def tmp_path_for(dest: Path) -> Path:
     a destination name close to the 255-byte limit still works."""
     ext = dest.suffix if len(dest.suffix.encode()) <= 8 else ""
     return dest.with_name(f"{TMP_MARK}{uuid.uuid4().hex}{ext}")
+
+
+def prepare_pictures(
+    pictures: list[PictureSpec], cover: CoverOptions
+) -> list[tuple[PictureSpec, PreparedImage]]:
+    """The pictures as they are embedded (only the front cover goes through the cover options)."""
+    return [
+        (
+            spec,
+            prepare(
+                spec.data,
+                spec.mime,
+                cover if spec.pic_type == T.FRONT_COVER else CoverOptions("source"),
+                spec.cache_key,
+            ),
+        )
+        for spec in pictures
+    ]
 
 
 def _padding(info) -> int:  # noqa: ANN001
@@ -72,14 +90,7 @@ def write_flac(
         for key, values in tags.items():
             for v in values:
                 f.tags.append((key, v))
-        for spec in pictures:
-            is_front = spec.pic_type == T.FRONT_COVER
-            prepared = prepare(
-                spec.data,
-                spec.mime,
-                cover if is_front else CoverOptions("source"),
-                spec.cache_key,
-            )
+        for spec, prepared in prepare_pictures(pictures, cover):
             pic = Picture()
             pic.type = spec.pic_type
             pic.mime = prepared.mime

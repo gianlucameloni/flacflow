@@ -18,6 +18,7 @@ from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
 from .. import tags as T
 from .. import template as tpl
+from ..integrity import effective_status
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
@@ -43,10 +44,14 @@ class PlanItem:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     exists: bool = False
+    integrity: str = "ok"  # effective integrity status of the source track
+    forced: bool = False  # corrupt source exported on explicit request
 
     def view(self) -> dict[str, Any]:
         return {
             "track_id": self.track_id,
+            "integrity": self.integrity,
+            "forced": self.forced,
             "album_id": self.album_id,
             "destination": self.destination,
             "src_rel": self.src_rel,
@@ -280,6 +285,18 @@ def render_output(
     return "/".join(segments), errors, warnings
 
 
+def _integrity_notes(status: str, message: str | None, forced: bool) -> list[str]:
+    if status == "corrupt" and forced:
+        return ["Forzato: la sorgente è corrotta" + (f" ({message})" if message else "")]
+    if status == "unverifiable":
+        return ["Sorgente non verificabile: l'MD5 dello STREAMINFO è assente"]
+    if status in ("pending", "running"):
+        return ["Controllo di integrità non ancora completato"]
+    if status == "error":
+        return ["Controllo di integrità non riuscito" + (f": {message}" if message else "")]
+    return []
+
+
 def disc_of(t: Track) -> int:
     return T.leading_int(T.get_first(t.current_tags, "DISCNUMBER")) or t.suggested_disc or 1
 
@@ -374,6 +391,7 @@ def make_plan(
     profile: ExportProfile,
     destinations: list[str],
     album_ids: list[int] | None = None,
+    force_tracks: list[int] | None = None,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
@@ -418,6 +436,7 @@ def make_plan(
 
     book = load_book(session)
     source = settings.source
+    forced_ids = set(force_tracks or [])
     items: list[PlanItem] = []
     covers: list[CoverItem] = []
     album_names: dict[int, str] = {}
@@ -449,13 +468,28 @@ def make_plan(
                     validate_key(key)
                 except OverlayError:
                     src_errors.append(f"Nome tag non valido: «{key}»")
-            state.append([t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures, src_errors])
+            integ = effective_status(t)
+            is_forced = t.id in forced_ids and integ == "corrupt"
+            state.append(
+                [t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures,
+                 src_errors, [integ == "corrupt", is_forced]]
+            )
             for d in destinations:
                 ext = EXT[d]
                 ctx = _track_context(t, album, multidisc, prov.name if prov else "", ext)
                 path, errors, warnings = render_output(cfgs[d].template, ctx, cfg, ext)
                 errors = [*src_errors, *errors]
-                item = PlanItem(t.id, album.id, d, t.rel_path, path, errors, warnings)  # type: ignore[arg-type]
+                warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
+                if integ == "corrupt" and not is_forced:
+                    errors.append(
+                        "File sorgente corrotto: "
+                        + (t.integrity_message or "il controllo di integrità è fallito")
+                        + " (puoi forzare l'export della traccia)"
+                    )
+                item = PlanItem(
+                    t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
+                    integrity=integ, forced=is_forced,
+                )
                 if path and not errors:
                     try:
                         resolve_inside(dest_root(settings, d), path)
@@ -517,6 +551,18 @@ def make_plan(
         if (d, k) in track_keys:
             for c in group:
                 c.errors.append("cover.jpg coincide con il file di una traccia")
+
+    by_integrity: dict[str, set[int]] = {}
+    for i in items:
+        by_integrity.setdefault(i.integrity, set()).add(i.track_id)
+    if n := len(by_integrity.get("unverifiable", set())):
+        plan_warnings.append(f"{n} tracce sorgente non verificabili (MD5 dello STREAMINFO assente).")
+    if n := len(by_integrity.get("pending", set()) | by_integrity.get("running", set())):
+        plan_warnings.append(f"Controllo di integrità non ancora completato per {n} tracce.")
+    if n := len(by_integrity.get("error", set())):
+        plan_warnings.append(f"Controllo di integrità non riuscito per {n} tracce.")
+    if n := len({i.track_id for i in items if i.forced}):
+        plan_warnings.append(f"{n} tracce corrotte esportate su richiesta (forzate).")
 
     token = _digest(
         {

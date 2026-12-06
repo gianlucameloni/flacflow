@@ -87,6 +87,10 @@ function DestinationEditor<T extends DestinationConfig>({
         <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
         Scrivi anche <code>cover.jpg</code> nella cartella dell'album
       </label>
+      <label className="flex items-center gap-2 text-sm" title="Rilegge ogni file scritto: flac -t / decodifica completa, MD5 o durata, tag e immagini">
+        <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
+        Verifica ogni file dopo la scrittura
+      </label>
       {extra}
     </fieldset>
   );
@@ -240,8 +244,8 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false } as DestinationConfig),
-        mp3: base?.mp3 ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
+        flac: base?.flac ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true } as DestinationConfig),
+        mp3: base?.mp3 ?? ({ enabled: true, template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
       });
     },
     onSuccess: (p) => {

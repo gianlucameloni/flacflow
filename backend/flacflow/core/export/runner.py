@@ -31,13 +31,15 @@ from .. import overlay
 from .. import tags as T
 from ..events import EventBus
 from ..paths import UnsafePathError, resolve_inside
+from ..procgate import ProcessGate
 from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
-from .images import CoverOptions, prepare, prepare_cover_jpg
+from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan, dest_root
 from .profiles import DestinationConfig, Mp3Config
+from .verify import VerifyCancelled, verify_flac, verify_mp3
 
-TERMINAL = ("written", "skipped", "error", "cancelled")
+TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
 
 
 class ExportBusy(Exception):
@@ -72,6 +74,8 @@ class TrackJob:
     pictures: list[PicRef]
     sample_rate: int
     channels: int
+    duration: float = 0.0
+    forced: bool = False
 
 
 @dataclass
@@ -109,7 +113,7 @@ def summarize(
         a = albums.setdefault(
             album_id,
             {"album_id": album_id, "name": name, "total": 0, "done": 0, "written": 0,
-             "skipped": 0, "error": 0, "cancelled": 0},
+             "verified": 0, "verify_failed": 0, "skipped": 0, "error": 0, "cancelled": 0},
         )
         a["total"] += 1
         if status in TERMINAL:
@@ -130,16 +134,21 @@ class ExportManager:
     engine: Engine
     bus: EventBus
     registry: ProcessRegistry = field(default_factory=ProcessRegistry)
+    gate: ProcessGate | None = None
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _start_lock: threading.Lock = field(default_factory=threading.Lock)
     _tmps: set[Path] = field(default_factory=set)
     _rows: dict[int, tuple[int | None, str, str, str, str]] = field(default_factory=dict)
-    _running: dict[int, tuple[str, str]] = field(default_factory=dict)
+    _running: dict[int, tuple[str, str, str]] = field(default_factory=dict)
     _run_id: int | None = None
     _started: float = 0.0
     _last_emit: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.gate is None:
+            self.gate = ProcessGate(self.settings.max_encoders)
 
     # -------------------------------------------------------------- queries
 
@@ -153,7 +162,9 @@ class ExportManager:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             rows = list(self._rows.values())
-            current = [{"destination": d, "path": p} for d, p in self._running.values()]
+            current = [
+                {"destination": d, "path": p, "stage": st} for d, p, st in self._running.values()
+            ]
             started = self._started
         snap = summarize(rows)
         done = snap["totals"]["done"]
@@ -261,6 +272,8 @@ class ExportManager:
                 destination=it.destination,
                 src_rel=it.src_rel,
                 path=it.path,
+                forced=it.forced,
+                verify_enabled=cfgs[it.destination].verify,
             )
             src_path = resolve_inside(self.settings.source, t.rel_path)
             row.track_digest = overlay.track_digest(t)
@@ -284,6 +297,8 @@ class ExportManager:
                     refs(t),
                     t.sample_rate,
                     t.channels,
+                    t.duration,
+                    it.forced,
                 )
             )
             rows[row.id] = (it.album_id, name, it.destination, "track", "pending")  # type: ignore[index]
@@ -301,6 +316,7 @@ class ExportManager:
                 destination=c.destination,
                 src_rel="",
                 path=c.path,
+                verify_enabled=cfgs[c.destination].verify,
             )
             session.add(row)
             session.flush()
@@ -434,22 +450,33 @@ class ExportManager:
             return  # left 'pending' -> marked cancelled at the end
         self._set_status(run_id, job.item_id, "running")
         with self._lock:
-            self._running[job.item_id] = (job.destination, job.path)
+            self._running[job.item_id] = (job.destination, job.path, "write")
         self.bus.publish(
             "export.file",
             {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
              "path": job.path, "status": "running"},
         )
         status, message = "written", None
+        wrote = False
         try:
             if job.dest.exists() and cfg.policy != "overwrite":
                 status, message = "skipped", "Già presente"
             elif isinstance(job, TrackJob):
-                self._export_track(job, cfg)
+                assert self.gate is not None
+                with self.gate.slot(self._cancel) as got:
+                    if not got:
+                        raise Cancelled
+                    prepared = self._export_track(job, cfg)
+                    wrote = True
+                    if cfg.cfgs[job.destination].verify:
+                        status, message = self._verify_track(run_id, job, cfg, prepared)
             else:
                 status, message = self._export_cover(job, cfg)
-        except Cancelled:
+                wrote = status in ("written", "verified", "verify_failed")
+        except (Cancelled, VerifyCancelled):
             status, message = "cancelled", "Annullato"
+            if wrote:
+                message = "Annullato durante la verifica (file scritto, non verificato)"
         except Exception as exc:  # noqa: BLE001
             status, message = "error", f"{type(exc).__name__}: {exc}"
         finally:
@@ -470,7 +497,8 @@ class ExportManager:
             out.append(PictureSpec(data, r.mime, r.pic_type, r.description, r.hash))
         return out
 
-    def _export_track(self, job: TrackJob, cfg: RunConfig) -> None:
+    def _export_track(self, job: TrackJob, cfg: RunConfig) -> PreparedImage | None:
+        """Write the file; returns the prepared MP3 cover (None for FLAC / no cover)."""
         dcfg = cfg.cfgs[job.destination]
         opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
         if job.destination == "flac":
@@ -478,7 +506,7 @@ class ExportManager:
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
             )
-            return
+            return None
         assert cfg.encoder is not None
         specs = self._specs(job.pictures, cfg)
         front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
@@ -488,6 +516,35 @@ class ExportManager:
             registry=self.registry, register_tmp=self._reg, unregister_tmp=self._unreg,
             check_cancel=self._check_cancel,
         )
+        return prepared
+
+    def _verify_track(
+        self, run_id: int, job: TrackJob, cfg: RunConfig, prepared: PreparedImage | None
+    ) -> tuple[str, str | None]:
+        with self._lock:
+            self._running[job.item_id] = (job.destination, job.path, "verify")
+        self.bus.publish(
+            "export.file",
+            {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
+             "path": job.path, "status": "running", "stage": "verify"},
+        )
+        self._emit(run_id)
+        dcfg = cfg.cfgs[job.destination]
+        if job.destination == "flac":
+            opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+            ok, msg = verify_flac(
+                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
+                forced=job.forced, registry=self.registry, cancel=self._cancel,
+            )
+        else:
+            assert cfg.encoder is not None
+            ok, msg = verify_mp3(
+                job.duration, job.dest, job.tags, prepared, cfg.encoder.id3_version,
+                cfg.encoder.id3v1, registry=self.registry, cancel=self._cancel,
+            )
+        if not ok:
+            return "verify_failed", msg
+        return "verified", "Forzato: la sorgente non supera il controllo di integrità" if job.forced else None
 
     def _export_cover(self, job: CoverJob, cfg: RunConfig) -> tuple[str, str | None]:
         dcfg = cfg.cfgs[job.destination]
@@ -515,6 +572,12 @@ class ExportManager:
             raise
         finally:
             self._unreg(tmp)
+        if dcfg.verify:
+            try:
+                same = job.dest.read_bytes() == out
+            except OSError:
+                same = False
+            return ("verified", None) if same else ("verify_failed", "cover.jpg riletto diverso dall'atteso")
         return "written", None
 
 

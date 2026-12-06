@@ -15,6 +15,7 @@ import type {
   RegexTestResult,
   EncoderProfileInput,
   ExportPlan,
+  IntegrityState,
   ExportProfile,
   ExportProfileInput,
   ExportRun,
@@ -199,7 +200,16 @@ export const api = {
     request<ImportPreview>("api/settings/file/import", { method: "POST", ...json({ document, mode }) }),
   fixAlbumArtist: (album_id: number) =>
     request<unknown>("api/export/fix-albumartist", { method: "POST", ...json({ album_id }) }),
-  exportPlan: (b: { profile_id: number; destinations: string[]; album_ids: number[] | null }) =>
+  integrity: () => request<IntegrityState>("api/integrity"),
+  integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
+    request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),
+  integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),
+  exportPlan: (b: {
+    profile_id: number;
+    destinations: string[];
+    album_ids: number[] | null;
+    force_tracks?: number[];
+  }) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   startExport: (b: {
     profile_id: number;
@@ -207,6 +217,7 @@ export const api = {
     album_ids: number[] | null;
     token: string;
     conflict: "skip" | "overwrite" | null;
+    force_tracks?: number[];
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),

@@ -39,6 +39,28 @@ export interface WorkspaceInfo {
   redo_label?: string | null;
 }
 
+export type IntegrityStatus = "pending" | "running" | "ok" | "corrupt" | "unverifiable" | "error";
+export interface TrackIntegrity {
+  status: IntegrityStatus;
+  message: string | null;
+  checked_at: string | null;
+}
+export interface AlbumIntegrity {
+  total: number;
+  ok: number;
+  corrupt: number;
+  unverifiable: number;
+  error: number;
+  pending: number;
+  running: number;
+}
+export interface IntegrityState {
+  running: boolean;
+  done: number;
+  total: number;
+  summary: AlbumIntegrity;
+}
+
 export interface AlbumSummary {
   id: number;
   folder_rel: string;
@@ -60,6 +82,7 @@ export interface AlbumSummary {
   suggestion_score: number;
   check_warnings: CheckWarning[];
   check_count: number;
+  integrity: AlbumIntegrity;
 }
 
 export interface CheckWarning {
@@ -104,6 +127,7 @@ export interface TrackView {
   pictures: PictureInfo[];
   original_pictures: PictureInfo[];
   pictures_modified: boolean;
+  integrity: TrackIntegrity;
 }
 
 export interface AlbumTracks {
@@ -327,6 +351,7 @@ export interface DestinationConfig {
   cover_max_px: number;
   jpeg_quality: number;
   cover_jpg: boolean;
+  verify: boolean;
 }
 export interface Mp3Config extends DestinationConfig {
   encoder_profile_id: number | null;
@@ -361,6 +386,8 @@ export interface PlanItem {
   errors: string[];
   warnings: string[];
   exists: boolean;
+  integrity: IntegrityStatus;
+  forced: boolean;
 }
 export interface PlanCover {
   album_id: number;
@@ -396,13 +423,23 @@ export interface ExportPlan {
   ok: boolean;
 }
 
-export type ItemStatus = "pending" | "running" | "written" | "skipped" | "error" | "cancelled";
+export type ItemStatus =
+  | "pending"
+  | "running"
+  | "written"
+  | "verified"
+  | "verify_failed"
+  | "skipped"
+  | "error"
+  | "cancelled";
 export interface RunAlbum {
   album_id: number | null;
   name: string;
   total: number;
   done: number;
   written: number;
+  verified: number;
+  verify_failed: number;
   skipped: number;
   error: number;
   cancelled: number;
@@ -418,6 +455,8 @@ export interface RunItem {
   path: string;
   status: ItemStatus;
   message: string | null;
+  forced: boolean;
+  verify_enabled: boolean;
 }
 export interface RunTotals {
   total: number;
@@ -425,6 +464,8 @@ export interface RunTotals {
   pending: number;
   running: number;
   written: number;
+  verified: number;
+  verify_failed: number;
   skipped: number;
   error: number;
   cancelled: number;
@@ -452,9 +493,10 @@ export interface ExportRun {
   totals: RunTotals;
   by_destination: Record<string, Record<string, number>>;
   albums: RunAlbum[];
-  current: { destination: Destination; path: string }[];
+  current: { destination: Destination; path: string; stage?: "write" | "verify" }[];
   eta_seconds: number | null;
   errors?: RunItem[];
+  forced?: RunItem[];
 }
 export interface CleanupPreview {
   album_ids: number[];

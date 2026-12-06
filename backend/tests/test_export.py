@@ -233,7 +233,9 @@ def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings)
     pl = plan(client)
     run = run_export(client, pl)
     assert run["status"] == "done"
-    assert run["totals"]["written"] == pl["item_count"] and run["totals"]["error"] == 0
+    # verification is on by default: every written file ends up verified
+    assert run["totals"]["verified"] == pl["item_count"] and run["totals"]["error"] == 0
+    assert run["totals"]["written"] == 0 and run["totals"]["verify_failed"] == 0
     flac = settings.export_flac / "Yuki/Night/Disc 1/01. T11.flac"
     mp3 = settings.export_mp3 / "Yuki/Night/Disc 1/01. T11.mp3"
     assert flac.is_file() and mp3.is_file()
@@ -243,7 +245,7 @@ def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings)
     # report persists across a restart
     with TestClient(create_app(settings)) as c2:
         again = c2.get(f"/api/export/runs/{run['id']}").json()
-        assert again["totals"]["written"] == run["totals"]["written"]
+        assert again["totals"]["verified"] == run["totals"]["verified"]
         assert c2.get(f"/api/export/runs/{run['id']}/items?destination=mp3&limit=3").json()["total"] > 0
 
     # re-plan: everything exists
@@ -264,7 +266,7 @@ def test_run_end_to_end_existing_skip_overwrite_stale(client, library, settings)
     assert stale.status_code == 409
     pl3 = plan(client)
     ow = run_export(client, pl3, "overwrite")
-    assert ow["totals"]["written"] == pl3["item_count"]
+    assert ow["totals"]["verified"] == pl3["item_count"]
     tid = pl3["items"][0]["track_id"]
     item = next(i for i in pl3["items"] if i["track_id"] == tid and i["destination"] == "flac")
     assert FLAC(settings.export_flac / item["path"]).tags["GENRE"] == ["Jazz"]
