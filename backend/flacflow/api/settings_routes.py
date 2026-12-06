@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,8 +14,9 @@ from sqlmodel import Session
 
 from ..core import general, settings_io
 from ..core.export import profiles as prof
+from ..core.workspace import WorkspaceManager
 from ..settings import Settings
-from .deps import get_session, get_settings_dep
+from .deps import get_manager, get_session, get_settings_dep
 
 router = APIRouter(prefix="/api/settings")
 
@@ -23,13 +25,21 @@ class GeneralIn(BaseModel):
     disc_regex: str | None = None
     cover_names: list[str] | None = None
     auto_analyze: bool | None = None
+    archive_dir: str | None = None
+
+
+def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
+    ws = manager.current(session)
+    return settings.source / ws.root_rel if ws is not None and ws.root_rel else None
 
 
 @router.get("/general")
 def get_general(
-    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
-    return general.view(session, settings)
+    return general.view(session, settings, _ws_dir(settings, session, manager))
 
 
 @router.put("/general")
@@ -37,7 +47,15 @@ def put_general(
     body: GeneralIn,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
+    ws_dir = _ws_dir(settings, session, manager)
+    new_archive: str | None = None
+    if body.archive_dir is not None:
+        resolved, err = general.validate_archive_dir(session, settings, body.archive_dir, ws_dir)
+        if err:
+            raise HTTPException(400, err)
+        new_archive = str(resolved) if resolved is not None else ""
     try:
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
@@ -49,7 +67,9 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_NAMES, new_names)
     if body.auto_analyze is not None:
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
-    return general.view(session, settings)
+    if new_archive is not None:
+        prof.set_setting(session, general.SETTING_ARCHIVE_DIR, new_archive)
+    return general.view(session, settings, ws_dir)
 
 
 class RegexTest(BaseModel):
@@ -94,7 +114,7 @@ def preview_import(
 ) -> dict[str, Any]:
     p = settings_io.parse_document(body.document, settings)
     if not p.errors:
-        settings_io.validate_against(session, p, body.mode)
+        settings_io.validate_against(session, p, body.mode, settings)
     if p.errors:
         return {"valid": False, "errors": p.errors}
     return {"valid": True, "errors": [], **settings_io.preview(session, p, body.mode, settings)}

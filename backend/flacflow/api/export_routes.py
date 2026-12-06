@@ -248,15 +248,16 @@ def put_export_settings(
 
 @router.get("/export/folders")
 def export_folders(
-    path: str = Query("", description="absolute container path inside an export root; empty = roots"),
+    path: str = Query("", description="absolute container path inside a root; empty = roots"),
+    kind: Literal["export", "archive"] = Query("export"),
     settings: Settings = Depends(get_settings_dep),
     manager: WorkspaceManager = Depends(get_manager),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Subfolders of a root / base path, for the folder picker (never outside the roots)."""
-    guard = _guard(settings, session, manager)
+    guard = _guard(settings, session, manager, kind)
     try:
-        return dst.list_subfolders(settings, guard, path)
+        return dst.list_subfolders(settings, guard, path, kind)
     except FileNotFoundError as exc:
         raise HTTPException(404, "Cartella non trovata") from exc
     except ValueError as exc:
@@ -265,6 +266,7 @@ def export_folders(
 
 class CreateFolder(BaseModel):
     parent: str
+    kind: Literal["export", "archive"] = "export"
     name: str = Field(min_length=1, max_length=255)
 
 
@@ -279,8 +281,13 @@ def create_export_folder(
     name = body.name.strip()
     if not name or name in (".", "..") or any(c in name for c in '/\\\x00'):
         raise HTTPException(400, "Nome cartella non valido")
-    guard = _guard(settings, session, manager)
-    parent, err = dst.validate_base(settings, guard, body.parent, "flac")
+    guard = _guard(settings, session, manager, body.kind)
+    if body.kind == "archive":
+        parent, err = dst.validate_archive_dir(settings, guard, body.parent)
+        if parent is None and err is None:
+            err = "Cartella non valida"
+    else:
+        parent, err = dst.validate_base(settings, guard, body.parent, "flac")
     if parent is None:
         raise HTTPException(400, (err or "").replace("cartella base FLAC", "cartella"))
     if not parent.is_dir():
@@ -297,9 +304,13 @@ def create_export_folder(
     return {"path": str(target), "name": name}
 
 
-def _guard(settings: Settings, session: Session, manager: WorkspaceManager) -> dst.Guard:
+def _guard(
+    settings: Settings, session: Session, manager: WorkspaceManager, kind: str = "export"
+) -> dst.Guard:
     ws = manager.current(session)
     ws_dir = settings.source / ws.root_rel if ws is not None and ws.root_rel else None
+    if kind == "archive":
+        return dst.archive_guard(settings, session, ws_dir)
     return dst.Guard(settings, ws_dir)
 
 
@@ -516,7 +527,7 @@ def cancel_run(
 
 
 class CleanupRequest(BaseModel):
-    mode: Literal["keep", "delete"]
+    mode: Literal["keep", "archive", "delete"]
     confirm_count: int | None = None
     # albums with "skipped" (already present, unverifiable) files take part in delete
     include_unverified: bool = False
@@ -533,7 +544,10 @@ def cleanup_preview(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     run = _run(session, run_id)
-    return cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified).view()
+    return {
+        **cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified).view(),
+        "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
+    }
 
 
 @router.post("/export/runs/{run_id}/cleanup")

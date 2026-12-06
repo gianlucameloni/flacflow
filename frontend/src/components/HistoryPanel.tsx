@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { HistoryRunInfo } from "../api/types";
@@ -131,6 +131,7 @@ export function HistoryPanel() {
                     )
                   );
                 })}
+                {(r.archived ?? 0) > 0 && <Badge tone="info">{plural(r.archived!, "originale archiviato", "originali archiviati")}</Badge>}
                 <Button size="sm" variant="danger-ghost" className="ml-auto" onClick={() => setForget(r)}>
                   Dimentica questa esecuzione
                 </Button>
@@ -140,13 +141,34 @@ export function HistoryPanel() {
           ))}
         </ul>
       )}
+      {(q.data?.archive.length ?? 0) > 0 && (
+        <div className="card space-y-2 p-4" data-testid="history-archive">
+          <h2 className="text-lg font-semibold">Originali archiviati</h2>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            Dove sono finiti gli originali spostati con «Archivia originali». Servono a riconoscere con certezza un album archiviato se lo
+            riapri dall&apos;archivio.
+          </p>
+          <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
+            {q.data!.archive.map((m) => (
+              <li key={m.id} className="px-2 py-1">
+                <span className="break-all font-mono">{m.from}</span>
+                <ArrowRight size={12} aria-hidden className="mx-1 inline" />
+                <span className="break-all font-mono">{m.to}</span>
+                <span className="ml-2 text-zinc-500 dark:text-zinc-400">
+                  {fmtDateTime(m.moved_at)} · {m.kind === "folder" ? "cartella" : "file"} · {plural(m.files, "file", "file")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ConfirmDialog
         open={forget !== null}
         title={forget === "all" ? "Dimenticare tutto lo storico?" : "Dimenticare questa esecuzione?"}
         message={
           forget === "all"
-            ? "Verranno cancellate tutte le voci dello storico e i segni «già esportato». I file esportati non vengono toccati."
-            : "Verranno cancellate le voci di questa esecuzione. I file esportati non vengono toccati."
+            ? "Verranno cancellate tutte le voci dello storico, i segni «già esportato» e le posizioni degli originali archiviati. I file esportati e archiviati non vengono toccati."
+            : "Verranno cancellate le voci di questa esecuzione e degli originali archiviati con essa. I file esportati e archiviati non vengono toccati."
         }
         confirmLabel={forget === "all" ? "Dimentica tutto" : "Dimentica esecuzione"}
         danger

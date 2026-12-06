@@ -189,6 +189,8 @@ class ExportRun(SQLModel, table=True):
     previous_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # ReplayGain stage report (DESIGN 12.3): per-album gains and warnings
     replaygain_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # the persistent history run this export wrote into (DESIGN 12.7 links archive moves to it)
+    hist_run_id: int | None = None
 
 
 class ExportItem(SQLModel, table=True):
@@ -254,6 +256,28 @@ class HistoryFile(SQLModel, table=True):
     status: str = "verified"  # verified | written (verification disabled)
     removed_at: datetime | None = None
     removed_reason: str | None = None
+
+
+class ArchiveMove(SQLModel, table=True):
+    """An original moved to the archive by a cleanup (DESIGN 12.7). Persistent like the history
+    (no foreign key to the workspace tables): ``src_rel`` is where it was, relative to the source
+    root; ``archived_path`` where it is now (absolute container path), ``archive_rel`` the same
+    relative to the archive folder of that time, which is what a mounted archive looks like when
+    it is later opened as a source."""
+
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    moved_at: datetime = Field(default_factory=utcnow)
+    export_run_id: int | None = None
+    history_run_id: int | None = Field(default=None, index=True)
+    workspace_rel: str = ""
+    src_rel: str = Field(default="", index=True)
+    is_dir: bool = True
+    archived_path: str = ""
+    archive_dir: str = ""
+    archive_rel: str = Field(default="", index=True)
+    files: int = 0
 
 
 class ReplayGainCache(SQLModel, table=True):

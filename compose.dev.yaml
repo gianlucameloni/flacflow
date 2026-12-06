@@ -18,10 +18,13 @@ services:
       # allowed export roots (default: the two volumes below); single volume: mount ./dev/export:/export
       # and set FLACFLOW_EXPORT_ROOTS: "/export"
       # FLACFLOW_EXPORT_ROOTS: "/export/flac,/export/mp3"
+      # archive of the originals (optional): uncomment this and the ./dev/archive volume below
+      # FLACFLOW_ARCHIVE_ROOTS: "/archive"
     volumes:
       - ./dev/source:/source
       - ./dev/export/flac:/export/flac
       - ./dev/export/mp3:/export/mp3
+      # - ./dev/archive:/archive
       - ./dev/config:/config
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]

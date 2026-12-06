@@ -296,6 +296,8 @@ class ExportManager:
         session.add(run)
         session.flush()
         hist_run_id = hist.start_run(session, ws.root_rel, plan.profile_name, plan.destinations)
+        run.hist_run_id = hist_run_id
+        session.add(run)
         by_album_tracks: dict[int, list[Track]] = defaultdict(list)
         for t in tracks.values():
             by_album_tracks[t.album_id].append(t)

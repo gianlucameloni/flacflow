@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 from sqlmodel import Session
 
 from ..settings import Settings
+from .export import destinations as dst
 from .export import profiles as prof
 from .scan import COVER_NAMES, disc_number
 
 SETTING_DISC_REGEX = "disc_regex"
 SETTING_COVER_NAMES = "cover_names"
+SETTING_ARCHIVE_DIR = "archive_dir"
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -54,8 +57,27 @@ def get_cover_names(session: Session) -> list[str]:
     return list(val) if isinstance(val, list) and val else list(COVER_NAMES)
 
 
-def view(session: Session, settings: Settings) -> dict[str, Any]:
+def get_archive_dir(session: Session) -> str:
+    val = prof.get_setting(session, SETTING_ARCHIVE_DIR)
+    return val if isinstance(val, str) else ""
+
+
+def validate_archive_dir(
+    session: Session, settings: Settings, raw: str, ws_dir: Path | None = None
+) -> tuple[Path | None, str | None]:
+    """``(resolved, None)`` / ``(None, error)``; empty input -> ``(None, None)`` (not configured)."""
+    if not isinstance(raw, str):
+        return None, "La cartella d'archivio deve essere un testo"
+    return dst.validate_archive_dir(settings, dst.archive_guard(settings, session, ws_dir), raw)
+
+
+def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
+    archive_dir = get_archive_dir(session)
+    _resolved, archive_error = validate_archive_dir(session, settings, archive_dir, ws_dir)
     return {
+        "archive_dir": archive_dir,
+        "archive_error": archive_error,  # a stored folder that no longer validates (env changed)
+        "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
         "disc_regex": get_disc_regex(session, settings),
         "default_disc_regex": settings.disc_regex,
         "cover_names": get_cover_names(session),

@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     export_roots: str = Field(
         "", validation_alias=AliasChoices("FLACFLOW_EXPORT_ROOTS", "export_roots")
     )
+    # allowed archive roots (DESIGN 12.7): comma-separated container paths; empty = no archive
+    archive_roots: str = Field(
+        "", validation_alias=AliasChoices("FLACFLOW_ARCHIVE_ROOTS", "archive_roots")
+    )
     config: Path = Field(
         DEV_DIR / "config", validation_alias=AliasChoices("FLACFLOW_CONFIG", "config")
     )
@@ -66,6 +70,21 @@ class Settings(BaseSettings):
             if q not in out:
                 out.append(q)
         return out
+
+    @property
+    def archive_root_paths(self) -> list[Path]:
+        """Absolute, normalized archive roots (duplicates removed, order kept); none by default."""
+        out: list[Path] = []
+        for r in self.archive_roots.split(","):
+            if not r.strip():
+                continue
+            q = Path(os.path.normpath(Path(r.strip()).absolute()))
+            if q not in out:
+                out.append(q)
+        return out
+
+    def roots_for(self, kind: str) -> list[Path]:
+        return self.archive_root_paths if kind == "archive" else self.allowed_roots
 
     def default_base(self, destination: str) -> Path:
         """Base path of a destination when a profile has none: the legacy variable, or - when

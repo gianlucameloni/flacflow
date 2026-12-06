@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/export-history")
 
 @router.get("")
 def list_history(session: Session = Depends(get_session)) -> dict[str, Any]:
-    return {"runs": history.run_views(session)}
+    return {"runs": history.run_views(session), "archive": history.archive_views(session)}
 
 
 @router.get("/{run_id}/files")

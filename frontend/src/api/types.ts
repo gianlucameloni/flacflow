@@ -597,9 +597,20 @@ export interface RunTotals {
   error: number;
   cancelled: number;
 }
+export interface ArchivedItem {
+  from: string;
+  to: string;
+  kind: "folder" | "file";
+  files: number;
+  renamed: boolean;
+}
 export interface CleanupReport {
-  mode: "keep" | "delete";
+  mode: "keep" | "archive" | "delete";
   deleted: string[];
+  /** archive mode: what was moved, from the source to the archive */
+  moved?: ArchivedItem[];
+  failed?: { from: string; reason: string }[];
+  archive_dir?: string;
   left: string[];
   errors: string[];
   albums: number;
@@ -642,7 +653,22 @@ export interface ExportRun {
   errors?: RunItem[];
   forced?: RunItem[];
 }
+export interface ArchivePreview {
+  roots_configured: boolean;
+  configured: boolean;
+  archive_dir: string;
+  error: string | null;
+  allowed: boolean;
+  album_ids: number[];
+  track_count: number;
+  file_count: number;
+  moves: { from: string; to: string; kind: "folder" | "file" }[];
+  left: string[];
+  extra_files: string[];
+  extra_files_more: number;
+}
 export interface CleanupPreview {
+  archive: ArchivePreview;
   album_ids: number[];
   /** exported albums with already-present (unverifiable) files: keep only, unless opted in */
   unverified: { album_id: number; name: string; reason: string; files: string[] }[];
@@ -670,6 +696,10 @@ export interface GeneralSettings {
   default_cover_names: string[];
   auto_analyze: boolean;
   source_name: string;
+  archive_dir: string;
+  /** why the stored archive folder stopped being usable (environment changed) */
+  archive_error: string | null;
+  archive_roots: ExportRoot[];
 }
 
 export interface RegexTestResult {
@@ -713,6 +743,17 @@ export interface HistoryRunInfo {
   profile_name: string;
   destinations: Destination[];
   counts: Partial<Record<Destination, HistoryCounts>>;
+  archived?: number;
+}
+export interface ArchiveMoveInfo {
+  id: number;
+  moved_at: string | null;
+  export_run_id: number | null;
+  history_run_id: number | null;
+  from: string;
+  to: string;
+  kind: "folder" | "file";
+  files: number;
 }
 export interface HistoryFileInfo {
   id: number;

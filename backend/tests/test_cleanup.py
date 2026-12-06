@@ -183,12 +183,19 @@ def test_prune_stops_at_root(tmp_path):
 
 
 def test_only_cleanup_module_writes_to_source():
-    """Static guard: the export code never mutates the source tree."""
+    """Static guard: cleanup.py (delete and archive, DESIGN 12.7) is the only module that
+    mutates the source tree; the export code, the history and the settings never do."""
     import re
 
     pkg = Path(cleanup.__file__).parent
     pat = re.compile(r"settings\.source[^\n]*\.(unlink|rmdir|rename|replace|write_bytes|write_text|mkdir)\(")
+    # moving / deleting whole trees is the same privilege: shutil.move/rmtree/copytree and os.rename
+    # are confined to cleanup.py outside the cache/temp code that never receives a source path
+    tree_ops = re.compile(r"shutil\.(move|copytree)\(|os\.rename\(|\b(ArchiveMove)\(")
+    allowed_tree_ops = {"cleanup.py"}
     for p in pkg.rglob("*.py"):
         if p.name == "cleanup.py":
             continue
-        assert not pat.search(p.read_text()), p
+        text = p.read_text()
+        assert not pat.search(text), p
+        assert p.name in allowed_tree_ops or not tree_ops.search(text), p

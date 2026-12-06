@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport } from "../api/types";
@@ -8,7 +10,17 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
 
-type Mode = "keep" | "delete";
+type Mode = "keep" | "archive" | "delete";
+const LABEL: Record<Mode, string> = { keep: "Rimuovi dal workspace", archive: "Archivia originali", delete: "Elimina sorgenti e rimuovi" };
+
+/** Settings remembers its last tab: land on «Generali», where the archive folder is chosen. */
+function openGeneralSettings() {
+  try {
+    localStorage.setItem("flacflow.settingsTab", JSON.stringify("general"));
+  } catch {
+    /* ignore */
+  }
+}
 
 export function CleanupDialog({
   runId,
@@ -26,8 +38,10 @@ export function CleanupDialog({
   const [confirm, setConfirm] = useState("");
   const [includeUnverified, setIncludeUnverified] = useState(false);
   const [allowNoFlac, setAllowNoFlac] = useState(false);
+  const [defaulted, setDefaulted] = useState(false);
   useEffect(() => {
     if (open) {
+      setDefaulted(false);
       setMode("keep");
       setConfirm("");
       setIncludeUnverified(false);
@@ -40,6 +54,13 @@ export function CleanupDialog({
     enabled: open,
   });
   const p = preview.data;
+  // archive is preselected when an archive folder is configured (DESIGN 12.7)
+  useEffect(() => {
+    if (open && p && !defaulted) {
+      setDefaulted(true);
+      if (p.archive.allowed) setMode("archive");
+    }
+  }, [open, p, defaulted]);
   const run = useMutation({
     mutationFn: () =>
       api.cleanup(runId, mode, {
@@ -56,8 +77,9 @@ export function CleanupDialog({
   const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
   const confirmOk =
     mode !== "delete" || (p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac));
-  const nothing = !p || (mode === "keep" ? p.keep_album_count === 0 : p.album_ids.length === 0);
-  const opt = (v: Mode, title: string, desc: string, disabled = false) => (
+  const nothing =
+    !p || (mode === "keep" ? p.keep_album_count === 0 : mode === "archive" ? !p.archive.allowed : p.album_ids.length === 0);
+  const opt = (v: Mode, title: string, desc: React.ReactNode, disabled = false) => (
     <label
       className={`flex gap-3 rounded-md border p-3 text-sm ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
         mode === v
@@ -79,7 +101,7 @@ export function CleanupDialog({
       open={open}
       onClose={onClose}
       title="Pulisci workspace"
-      subtitle="Dopo l'export: togli gli album esportati dal workspace, con o senza i file sorgente."
+      subtitle="Dopo l'export: togli gli album esportati dal workspace e decidi cosa fare dei file sorgente."
       size="md"
       busy={run.isPending}
       testId="cleanup-dialog"
@@ -89,7 +111,7 @@ export function CleanupDialog({
             Annulla
           </Button>
           <Button variant={mode === "delete" ? "danger" : "primary"} disabled={nothing || !confirmOk || run.isPending} onClick={() => run.mutate()}>
-            {mode === "keep" ? "Rimuovi dal workspace" : "Elimina sorgenti e rimuovi"}
+            {LABEL[mode]}
           </Button>
         </>
       }
@@ -101,11 +123,13 @@ export function CleanupDialog({
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {mode === "keep"
               ? `${plural(p.keep_album_count, "album esportato verrà tolto", "album esportati verranno tolti")} dal workspace.`
-              : `${plural(p.album_ids.length, "album", "album")} (${plural(p.track_count, "traccia", "tracce")}) esportati e verificati verranno tolti dal workspace e i loro file sorgente eliminati.`}
+              : mode === "archive"
+                ? `${plural(p.archive.album_ids.length, "album", "album")} (${plural(p.archive.track_count, "traccia", "tracce")}) esportati e verificati verranno tolti dal workspace e i loro file sorgente spostati nell'archivio, senza modificarli.`
+                : `${plural(p.album_ids.length, "album", "album")} (${plural(p.track_count, "traccia", "tracce")}) esportati e verificati verranno tolti dal workspace e i loro file sorgente eliminati.`}
           </p>
           {p.blocked.length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
-              <div className="font-medium">Non toccati da «Elimina sorgenti e rimuovi»:</div>
+              <div className="font-medium">Non toccati da «{LABEL[mode === "keep" ? "delete" : mode]}»:</div>
               <ul className="list-disc pl-4">
                 {p.blocked.map((b) => (
                   <li key={b.album_id}>
@@ -118,7 +142,7 @@ export function CleanupDialog({
           {p.unverified.length > 0 && (
             <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs dark:border-red-900 dark:bg-red-950/40" data-testid="cleanup-unverified">
               <div className="font-medium">
-                File già presenti a destinazione (saltati) e non verificabili: gli album possono solo essere lasciati.
+                File già presenti a destinazione (saltati) e non verificabili: gli album possono solo essere lasciati, a meno di includerli esplicitamente.
               </div>
               <ul className="list-disc pl-4">
                 {p.unverified.map((u) => (
@@ -129,7 +153,7 @@ export function CleanupDialog({
               </ul>
               <label className="mt-1 flex items-center gap-2">
                 <input type="checkbox" checked={includeUnverified} onChange={(e) => setIncludeUnverified(e.target.checked)} />
-                Includi comunque questi album in «Elimina sorgenti e rimuovi» (me ne assumo il rischio)
+                Includi comunque questi album in «Archivia originali» e «Elimina sorgenti e rimuovi» (me ne assumo il rischio)
               </label>
             </div>
           )}
@@ -139,10 +163,30 @@ export function CleanupDialog({
             </p>
           ))}
           <div className="space-y-2">
-            {opt("keep", "Rimuovi dal workspace", "Gli album vengono solo tolti dal workspace; i file sorgente non vengono modificati.")}
+            {opt("keep", LABEL.keep, "Gli album vengono solo tolti dal workspace; i file sorgente non vengono modificati.")}
+            {opt(
+              "archive",
+              LABEL.archive,
+              p.archive.configured ? (
+                <>
+                  Sposta le cartelle sorgente degli album esportati in <span className="break-all font-mono">{p.archive.archive_dir}</span>, senza
+                  modificarle, e li toglie dal workspace.
+                  {p.archive.error && <span className="block text-red-700 dark:text-red-400">{p.archive.error}</span>}
+                  {!p.archive.allowed && !p.archive.error && <span className="block">Non disponibile: nessun album idoneo.</span>}
+                </>
+              ) : (
+                <>
+                  Non disponibile: {p.archive.roots_configured ? "nessuna cartella d'archivio scelta" : "nessuna radice d'archivio configurata"}.{" "}
+                  <Link to="/settings" className="link" onClick={openGeneralSettings} data-testid="cleanup-archive-settings">
+                    Impostazioni → Generali
+                  </Link>
+                </>
+              ),
+              !p.archive.allowed,
+            )}
             {opt(
               "delete",
-              "Elimina sorgenti e rimuovi",
+              LABEL.delete,
               p.delete_allowed
                 ? "Elimina definitivamente i file sorgente degli album esportati e li toglie dal workspace."
                 : "Non disponibile: nessun album eliminabile.",
@@ -152,7 +196,7 @@ export function CleanupDialog({
           {p.forced_albums.length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-forced">
               <div className="font-medium">
-                Album con tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare, «Elimina sorgenti e rimuovi» non li riguarda.
+                Album con tracce forzate (sorgente corrotta): i file sorgente si possono lasciare o archiviare, «Elimina sorgenti e rimuovi» non li riguarda.
               </div>
               <ul className="list-disc pl-4">
                 {p.forced_albums.map((f) => (
@@ -161,7 +205,35 @@ export function CleanupDialog({
               </ul>
             </div>
           )}
-          {mode !== "keep" && (
+          {mode === "archive" && p.archive.allowed && (
+            <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800" data-testid="cleanup-detail">
+              <div className="font-medium">Destinazione ({p.archive.moves.length}):</div>
+              <ul className="space-y-0.5" data-testid="archive-moves">
+                {p.archive.moves.map((m) => (
+                  <li key={m.from}>
+                    <span className="break-all font-mono">{m.from}</span>
+                    <ArrowRight size={12} aria-hidden className="mx-1 inline" />
+                    <span className="break-all font-mono">{m.to}</span>
+                  </li>
+                ))}
+              </ul>
+              {p.archive.left.length > 0 && (
+                <div className="text-amber-700 dark:text-amber-400">
+                  Restano {p.archive.left.length} file audio non esportati: <span className="font-mono">{p.archive.left.join(", ")}</span>
+                </div>
+              )}
+              {p.archive.extra_files.length > 0 && (
+                <div data-testid="cleanup-extra">
+                  Altri file (non FLAC) che verranno archiviati con le cartelle: <span className="font-mono">{p.archive.extra_files.join(", ")}</span>
+                  {p.archive.extra_files_more > 0 && ` +${p.archive.extra_files_more}`}
+                </div>
+              )}
+              <div>
+                File coinvolti: <strong>{p.archive.file_count}</strong>. Se il nome esiste già nell&apos;archivio si aggiunge «(2)»; non si sovrascrive mai nulla.
+              </div>
+            </div>
+          )}
+          {mode === "delete" && (
             <div className="rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800" data-testid="cleanup-detail">
               {p.whole_folders.length > 0 && (
                 <div>

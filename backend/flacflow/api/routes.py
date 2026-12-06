@@ -60,6 +60,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "max_encoders": settings.max_encoders,
         "disc_regex": settings.disc_regex,
         "export_roots": [r.view() for r in dst.check_roots(settings)],
+        "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
     }
 
 

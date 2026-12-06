@@ -14,9 +14,11 @@ from __future__ import annotations
 import logging
 import os
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from sqlmodel import Session, select
 
 from ...settings import Settings
 
@@ -105,7 +107,16 @@ class Guard:
     through it; and mounts of different filesystems, whose identities never match.
     """
 
-    def __init__(self, settings: Settings, ws_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        ws_dir: Path | None = None,
+        extra: Sequence[tuple[str, str, Path]] = (),
+        with_archive: bool = True,
+    ) -> None:
+        """``extra``: further ``(to-label "alla ...", name "la ...", path)`` entries that must stay
+        clear (the archive checks pass the export roots and base paths); ``with_archive``: the
+        archive roots count as forbidden too (export side of DESIGN 12.7)."""
         # (to-label "alla ...", name "la ...", resolved path)
         entries: list[tuple[str, str, Path]] = []
         src = settings.source.resolve()
@@ -115,6 +126,11 @@ class Guard:
                 entries.append(("alla cartella del workspace", "la cartella del workspace", wd))
         entries.append(("alla cartella sorgente", "la cartella sorgente", src))
         entries.append(("alla cartella di configurazione", "la cartella di configurazione", settings.config.resolve()))
+        if with_archive:
+            for ar in settings.archive_root_paths:
+                entries.append(("alla radice d'archivio", "la radice d'archivio", ar.resolve()))
+        for to, name, p in extra:
+            entries.append((to, name, p.resolve()))
         self.entries = [(to, name, p, ident(p)) for to, name, p in entries]
         self._own: dict[Path, str | None] = {}
 
@@ -227,11 +243,37 @@ class RootStatus:
         return {"path": self.path, "exists": self.exists, "writable": self.writable, "error": self.error}
 
 
-def check_roots(settings: Settings, create: bool = False) -> list[RootStatus]:
-    """Status of every allowed root; with ``create`` missing ones are created (startup)."""
-    guard = Guard(settings)
+def export_extras(settings: Settings, bases: Sequence[Path | str] = ()) -> list[tuple[str, str, Path]]:
+    """Guard entries for the export roots and the given export base paths (archive checks)."""
+    extra = [("alla radice di export", "la radice di export", r) for r in settings.allowed_roots]
+    extra += [
+        ("a una cartella base di export", "una cartella base di export", Path(b)) for b in bases if b
+    ]
+    return extra
+
+
+def export_base_paths(session: Session) -> list[str]:
+    """Every base path of every export profile (resolved only when used)."""
+    from ...db.models import ExportProfile
+
+    out: list[str] = []
+    for p in session.exec(select(ExportProfile)).all():
+        for cfg in (p.flac, p.mp3):
+            bp = (cfg or {}).get("base_path")
+            if isinstance(bp, str) and bp and bp not in out:
+                out.append(bp)
+    return out
+
+
+def check_roots(settings: Settings, create: bool = False, kind: str = "export") -> list[RootStatus]:
+    """Status of every allowed root of ``kind`` (``export`` | ``archive``); with ``create``
+    missing ones are created (startup). Archive roots also may not overlap the export roots."""
+    if kind == "archive":
+        guard = Guard(settings, extra=export_extras(settings), with_archive=False)
+    else:
+        guard = Guard(settings)
     out: list[RootStatus] = []
-    for root in settings.allowed_roots:
+    for root in settings.roots_for(kind):
         error: str | None = None
         if create and not root.exists():
             try:
@@ -261,13 +303,20 @@ def startup_check(settings: Settings) -> list[RootStatus]:
             log.error("Radice di export %s: %s", s.path, s.error)
         else:
             log.info("Radice di export %s: ok", s.path)
+    for s in check_roots(settings, create=True, kind="archive"):
+        if s.error:
+            log.error("Radice d'archivio %s: %s", s.path, s.error)
+        else:
+            log.info("Radice d'archivio %s: ok", s.path)
     return statuses
 
 
-def list_subfolders(settings: Settings, guard: Guard, path: str) -> dict[str, object]:
-    """Subfolders of ``path`` (inside an allowed root); empty ``path`` lists the roots."""
+def list_subfolders(
+    settings: Settings, guard: Guard, path: str, kind: str = "export"
+) -> dict[str, object]:
+    """Subfolders of ``path`` (inside an allowed root of ``kind``); empty ``path`` lists the roots."""
     if not path.strip():
-        statuses = check_roots(settings)
+        statuses = check_roots(settings, kind=kind)
         return {
             "path": "",
             "parent": None,
@@ -281,7 +330,7 @@ def list_subfolders(settings: Settings, guard: Guard, path: str) -> dict[str, ob
     if not _is_posix_abs(path) or ".." in Path(path).parts:
         raise ValueError("Percorso non valido")
     rp = p.resolve()
-    roots = [r.resolve() for r in settings.allowed_roots]
+    roots = [r.resolve() for r in settings.roots_for(kind)]
     if not any(inside(r, rp) for r in roots):
         raise ValueError("Percorso fuori dalle radici consentite")
     if not rp.is_dir():
@@ -307,3 +356,42 @@ def list_subfolders(settings: Settings, guard: Guard, path: str) -> dict[str, ob
         "blocked": guard.dir_problem(rp),
         "entries": entries,
     }
+
+
+# ------------------------------------------------------------------ archive (DESIGN 12.7)
+
+
+def archive_guard(settings: Settings, session: Session, ws_dir: Path | None = None) -> Guard:
+    """Guard for the archive folder: source, config, workspace, export roots and export base paths
+    are all forbidden (by path and by identity)."""
+    return Guard(
+        settings, ws_dir,
+        extra=export_extras(settings, export_base_paths(session)),
+        with_archive=False,
+    )
+
+
+def validate_archive_dir(
+    settings: Settings, guard: Guard, raw: str
+) -> tuple[Path | None, str | None]:
+    """``(resolved folder, None)`` or ``(None, error)``. An empty value means "not configured"
+    and returns ``(None, None)``. The folder must be inside an archive root and clear of every
+    guarded folder; it need not exist yet (it is created when used)."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None, None
+    if not settings.archive_root_paths:
+        return None, "Nessuna radice d'archivio configurata (FLACFLOW_ARCHIVE_ROOTS)"
+    if not _is_posix_abs(raw):
+        return None, "La cartella d'archivio deve essere un percorso assoluto del container"
+    if ".." in Path(raw).parts:
+        return None, "La cartella d'archivio non può contenere «..»"
+    resolved = Path(os.path.normpath(raw)).resolve()
+    roots = [r.resolve() for r in settings.archive_root_paths]
+    if not any(inside(r, resolved) for r in roots):
+        listed = ", ".join(str(r) for r in settings.archive_root_paths)
+        return None, f"La cartella d'archivio ({resolved}) è fuori dalle radici d'archivio ({listed})"
+    problem = guard.static_problem(resolved)
+    if problem:
+        return None, f"La cartella d'archivio ({resolved}) {problem}"
+    return resolved, None

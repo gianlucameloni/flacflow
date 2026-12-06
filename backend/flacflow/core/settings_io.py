@@ -71,6 +71,7 @@ def export_document(session: Session, settings: Settings) -> dict[str, Any]:
         "general": {
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
+            "archive_dir": general.get_archive_dir(session),
         },
         "sanitize_replacements": prof.get_replacements(session),
         "providers": [
@@ -178,6 +179,10 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["disc_regex"] = general.validate_disc_regex(g["disc_regex"])
                 if "cover_names" in g:
                     out["cover_names"] = general.validate_cover_names(g["cover_names"])
+                if "archive_dir" in g:
+                    if not isinstance(g["archive_dir"], str):
+                        raise ValueError("archive_dir: deve essere un testo")
+                    out["archive_dir"] = g["archive_dir"].strip()  # checked in validate_against
                 if "processed_dir" in g:
                     p.warnings.append(PROCESSED_WARNING)
             except ValueError as exc:
@@ -291,9 +296,33 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     return p
 
 
-def validate_against(session: Session, p: Parsed, mode: Mode) -> None:
-    """Cross-checks that need the current DB (encoder references, minimum content)."""
+def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings | None = None) -> None:
+    """Cross-checks that need the current DB (encoder references, minimum content, archive
+    folder). An archive folder that cannot be used on this installation is dropped with a warning
+    (the document stays portable, like base paths)."""
     e = p.errors
+    if settings is not None and p.general and p.general.get("archive_dir"):
+        raw = p.general["archive_dir"]
+        guard = dst.archive_guard(settings, session)
+        if p.exports:  # the incoming profiles' base paths must stay clear of the archive too
+            guard = dst.Guard(
+                settings,
+                extra=dst.export_extras(
+                    settings,
+                    [*dst.export_base_paths(session),
+                     *(x[d]["base_path"] for x in p.exports for d in ("flac", "mp3"))],
+                ),
+                with_archive=False,
+            )
+        resolved, err = dst.validate_archive_dir(settings, guard, raw)
+        if err:
+            p.general["archive_dir"] = ""
+            p.warnings.append(
+                f"general: cartella d'archivio «{raw}» non utilizzabile qui ({err}); "
+                "l'archiviazione resta non configurata."
+            )
+        else:
+            p.general["archive_dir"] = str(resolved)
     if mode == "replace":
         if p.encoders is not None and not p.encoders:
             e.append("encoder_profiles: serve almeno un profilo encoder")
@@ -463,6 +492,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
         keys = {
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
+            "archive_dir": general.SETTING_ARCHIVE_DIR,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)
@@ -471,7 +501,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
 def import_document(session: Session, doc: Any, mode: Mode, settings: Settings) -> dict[str, Any]:
     p = parse_document(doc, settings)
     if not p.errors:
-        validate_against(session, p, mode)
+        validate_against(session, p, mode, settings)
     if p.errors:
         raise ImportInvalid(p.errors)
     try:

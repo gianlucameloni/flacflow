@@ -1,8 +1,9 @@
-"""Workspace cleanup (DESIGN 3.1): the ONLY module allowed to modify the source tree.
+"""Workspace cleanup (DESIGN 3.1, 12.5, 12.7): the ONLY module allowed to modify the source tree.
 
-After an export, albums whose every export item counts as exported can be forgotten (``keep``)
-or deleted (``delete``). Albums with forced tracks (corrupt sources exported on request) can only
-be kept: their source files are never deleted. ``skipped`` items (destination
+After an export, albums whose every export item counts as exported can be forgotten (``keep``),
+moved to the archive folder unchanged (``archive``, DESIGN 12.7) or deleted (``delete``). Albums
+with forced tracks (corrupt sources exported on request) can be kept or archived - moving
+destroys nothing - but never deleted. ``skipped`` items (destination
 already present) count only when the existing FLAC destination provably carries the same audio
 (STREAMINFO MD5); otherwise the album is *unverified* and, like an album whose tags/pictures/source
 changed after the run, is only eligible for ``keep`` (unverified ones also with an explicit opt-in).
@@ -13,12 +14,19 @@ Conservative by design:
   successfully exported track (anything else - images, PDFs, cue sheets - travels with it);
 * otherwise only the exported track files are deleted and the rest is reported as left;
 * nothing outside the workspace root is ever touched (checked on resolved paths before each
-  operation); the workspace root itself is never removed.
+  operation); the workspace root itself is never removed;
+* ``archive`` never overwrites (`` (2)`` suffix), never follows symlinks, copies + verifies (size
+  and sha256 of audio) + deletes across devices and rolls the copy back on any failure, keeping
+  the source. The destination directories are checked with the overlap guard right before writing.
 """
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import hashlib
 import os
+import posixpath
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,12 +34,23 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from ..db.models import Album, Change, Changeset, ExportItem, ExportRun, Track, Workspace
+from ..db.models import (
+    Album,
+    ArchiveMove,
+    Change,
+    Changeset,
+    ExportItem,
+    ExportRun,
+    Track,
+    Workspace,
+)
 from ..settings import Settings
-from . import overlay
+from . import general, overlay
+from .export import destinations as dst
 from .paths import is_inside, resolve_inside, to_rel
 
-MODES = ("keep", "delete")
+MODES = ("keep", "archive", "delete")
+AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv")
 EXTRA_CAP = 200
 
 
@@ -209,7 +228,9 @@ def plan_cleanup(
     ws: Workspace,
     run: ExportRun,
     include_unverified: bool = False,
+    allow_forced: bool = False,
 ) -> CleanupPlan:
+    """``allow_forced``: albums with forced tracks take part in the filesystem plan (archive)."""
     ok, unverified, modified, failed = classify_albums(session, settings, ws, run)
     root = _ws_root(settings, ws)
     forced_rows = session.exec(
@@ -219,7 +240,7 @@ def plan_cleanup(
     fs_albums = [
         a
         for a in [*ok, *([u["album_id"] for u in unverified] if include_unverified else [])]
-        if a not in forced_ids
+        if allow_forced or a not in forced_ids
     ]
     plan = CleanupPlan(
         fs_albums, track_ids=[], blocked=[*failed, *modified], whole_folders=[], files=[], left=[],
@@ -229,7 +250,7 @@ def plan_cleanup(
     names = {r.album_id: r.album_name for r in forced_rows}
     plan.forced_albums = [
         {"album_id": a, "name": names.get(a, ""),
-         "reason": "contiene tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare"}
+         "reason": "contiene tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare o archiviare"}
         for a in sorted(forced_ids, key=lambda x: x or 0)
         if a in {*ok, *(u["album_id"] for u in unverified)}
     ]
@@ -316,6 +337,263 @@ def _prune_empty(start: Path, root: Path) -> None:
         cur = cur.parent
 
 
+# ------------------------------------------------------------------ archive (DESIGN 12.7)
+
+
+def archive_preview(
+    session: Session,
+    settings: Settings,
+    ws: Workspace,
+    run: ExportRun,
+    include_unverified: bool = False,
+) -> dict[str, Any]:
+    """What ``archive`` would do: eligibility as for delete but forced albums are allowed."""
+    root = _ws_root(settings, ws)
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=True)
+    raw = general.get_archive_dir(session)
+    archive_dir, err = general.validate_archive_dir(session, settings, raw, root) if raw else (None, None)
+    moves: list[dict[str, Any]] = []
+    if archive_dir is not None:
+        for key in (*plan.whole_folders, *plan.files):
+            path = resolve_inside(settings.source, key)
+            if not is_inside(root, path) or path == root:
+                continue
+            moves.append({
+                "from": key,
+                "to": str(_unique(archive_dir / _archive_rel(path, root))),
+                "kind": "folder" if key in plan.whole_folders else "file",
+            })
+    return {
+        "roots_configured": bool(settings.archive_root_paths),
+        "configured": archive_dir is not None,
+        "archive_dir": str(archive_dir) if archive_dir is not None else raw,
+        "error": err,
+        "allowed": archive_dir is not None and bool(plan.album_ids),
+        "album_ids": plan.album_ids,
+        "track_count": plan.track_count,
+        "file_count": plan.file_count,
+        "moves": moves,
+        "left": plan.left,
+        "extra_files": plan.extra_files,
+        "extra_files_more": plan.extra_files_more,
+    }
+
+
+def _unique(path: Path) -> Path:
+    """``path`` or, when something is there already (a symlink counts), ``name (2)``, ``(3)``..."""
+    if not os.path.lexists(path):
+        return path
+    stem, suffix = (path.name, "") if path.is_dir() else (path.stem, path.suffix)
+    n = 2
+    while True:
+        cand = path.with_name(f"{stem} ({n}){suffix}")
+        if not os.path.lexists(cand):
+            return cand
+        n += 1
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _copy_file_verified(src: Path, dest: Path) -> None:
+    if src.is_symlink():
+        raise CleanupError(f"collegamento simbolico non seguito: {src.name}")
+    shutil.copy2(src, dest)
+    if dest.stat().st_size != src.stat().st_size:
+        raise CleanupError(f"verifica della copia fallita (dimensione): {src.name}")
+    if src.name.lower().endswith(AUDIO_EXT) and _sha256(src) != _sha256(dest):
+        raise CleanupError(f"verifica della copia fallita (sha256): {src.name}")
+
+
+def _copy_verified(src: Path, dest: Path) -> int:
+    """Copy a file or a tree (never following symlinks) to the not yet existing ``dest`` and
+    verify it. Returns the number of files; raises ``CleanupError`` / ``OSError`` on any problem
+    (the caller rolls ``dest`` back)."""
+    if not src.is_dir() or src.is_symlink():
+        _copy_file_verified(src, dest)
+        return 1
+    n = 0
+    dest.mkdir()
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        here = Path(dirpath)
+        target = dest / here.relative_to(src)
+        for d in dirnames:
+            if (here / d).is_symlink():
+                raise CleanupError(f"collegamento simbolico non seguito: {d}")
+            (target / d).mkdir()
+        for f in filenames:
+            _copy_file_verified(here / f, target / f)
+            n += 1
+    seen = sum(len(fs) for _, _, fs in os.walk(src))
+    if seen != n or sum(len(fs) for _, _, fs in os.walk(dest)) != n:
+        raise CleanupError("verifica della copia fallita (numero di file)")
+    return n
+
+
+def _mkdirs(path: Path, stop: Path) -> list[Path]:
+    """``mkdir -p`` for ``path`` (inside ``stop``); returns the directories it created."""
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists() and cur != stop and is_inside(stop, cur):
+        missing.append(cur)
+        cur = cur.parent
+    for d in reversed(missing):
+        d.mkdir()
+    return missing
+
+
+def _rollback(dest: Path, created: list[Path]) -> None:
+    try:
+        if dest.is_dir() and not dest.is_symlink():
+            shutil.rmtree(dest, ignore_errors=True)
+        else:
+            dest.unlink(missing_ok=True)
+    finally:
+        for d in created:  # deepest first; only those this move created
+            with contextlib.suppress(OSError):
+                d.rmdir()
+
+
+def _move_into_archive(src: Path, dest: Path, stop: Path) -> tuple[int, bool]:
+    """Move ``src`` to ``dest`` (not existing, parent inside ``stop`` possibly missing).
+
+    Same device: one atomic rename. Another device (``EXDEV``): copy + verify + delete the
+    source; any failure before the source is removed rolls the copy back and keeps the source.
+    Returns ``(files, copied)``. A failure *while deleting the source after a verified copy*
+    raises ``PartialMove`` (the archived copy is complete and is kept)."""
+    if os.path.lexists(dest):  # lost a race with another writer: never overwrite
+        raise FileExistsError(errno.EEXIST, "la destinazione esiste già", str(dest))
+    created = _mkdirs(dest.parent, stop)
+    try:
+        files = sum(len(fs) for _, _, fs in os.walk(src)) if src.is_dir() else 1
+        try:
+            os.rename(src, dest)
+            return files, False
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+        files = _copy_verified(src, dest)
+    except BaseException:
+        _rollback(dest, created)
+        raise
+    try:
+        if src.is_dir() and not src.is_symlink():
+            shutil.rmtree(src)
+        else:
+            src.unlink()
+    except OSError as exc:
+        raise PartialMove(str(exc)) from exc
+    return files, True
+
+
+class PartialMove(CleanupError):
+    """The copy in the archive is complete and verified, the source could not be removed fully."""
+
+
+def _archive_rel(path: Path, root: Path) -> Path:
+    """Destination of ``path`` inside the archive, relative to the archive folder.
+
+    The structure relative to the workspace root is kept. Files lying directly in the workspace
+    root (the workspace *is* the album folder) keep the album folder's name, so they never land
+    loose in the archive folder.
+    """
+    rel = path.relative_to(root)
+    if len(rel.parts) == 1 and not path.is_dir():
+        return Path(root.name) / rel
+    return rel
+
+
+def _archive_targets(
+    session: Session,
+    settings: Settings,
+    ws: Workspace,
+    run: ExportRun,
+    plan: CleanupPlan,
+    root: Path,
+    report: dict[str, Any],
+) -> set[int]:
+    """Move every plan target into the archive folder; returns the ids of the handled tracks."""
+    raw = general.get_archive_dir(session)
+    if not raw:
+        raise CleanupError("Cartella d'archivio non configurata: sceglila in Impostazioni → Generali.")
+    archive_dir, err = general.validate_archive_dir(session, settings, raw, root)
+    if archive_dir is None:
+        raise CleanupError(err or "Cartella d'archivio non valida.")
+    guard = dst.archive_guard(settings, session, root)
+    if (problem := guard.dir_problem(archive_dir)) is not None:
+        raise CleanupError(problem)
+    try:
+        archive_dir.mkdir(parents=True, exist_ok=True)  # only below the (existing) archive root
+    except OSError as exc:
+        raise CleanupError(
+            f"Impossibile creare la cartella d'archivio: {exc.strerror or exc}"
+        ) from exc
+    report["archive_dir"] = str(archive_dir)
+    report["moved"] = []
+    report["failed"] = []
+    handled: set[int] = set()
+    for key in (*plan.whole_folders, *plan.files):
+        path = resolve_inside(settings.source, key)
+        rel = to_rel(settings.source, path)
+
+        def fail(reason: str, rel: str = rel) -> None:
+            report["failed"].append({"from": rel, "reason": reason})
+            report["errors"].append(f"{rel}: {reason}")
+
+        if not is_inside(root, path) or path == root:
+            fail("fuori dal workspace: ignorato")
+            continue
+        if path.is_symlink():
+            fail("è un collegamento simbolico: non viene seguito")
+            continue
+        if not path.exists():
+            fail("assente: ignorato")
+            handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
+            continue
+        dest = _unique(archive_dir / _archive_rel(path, root))
+        # identity re-check right before writing (the mounts may have changed since validation)
+        problem = guard.dir_problem(dest.parent)
+        if problem:
+            fail(problem)
+            continue
+        try:
+            files, _copied = _move_into_archive(path, dest, archive_dir)
+        except PartialMove as exc:
+            fail(
+                f"copiato e verificato in «{dest}», ma la sorgente non è stata rimossa del tutto: {exc}"
+            )
+            continue
+        except (OSError, CleanupError, shutil.Error) as exc:
+            fail(f"non spostato, la sorgente è rimasta dov'era ({getattr(exc, 'strerror', None) or exc})")
+            continue
+        session.add(
+            ArchiveMove(
+                export_run_id=run.id,
+                history_run_id=run.hist_run_id,
+                workspace_rel=ws.root_rel,
+                src_rel=rel,
+                is_dir=dest.is_dir(),
+                archived_path=str(dest),
+                archive_dir=str(archive_dir),
+                archive_rel=posixpath.relpath(str(dest), str(archive_dir)),
+                files=files,
+            )
+        )
+        session.commit()  # the move happened: record it even if a later one fails
+        report["moved"].append(
+            {"from": rel, "to": str(dest), "kind": "folder" if dest.is_dir() else "file",
+             "files": files, "renamed": dest.name != path.name}
+        )
+        handled.update(plan.target_tracks.get(key, []))
+        _prune_empty(path.parent, root)
+    return handled
+
+
 @overlay.locked
 def execute_cleanup(
     session: Session,
@@ -330,7 +608,7 @@ def execute_cleanup(
     """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report."""
     if mode not in MODES:
         raise CleanupError(f"Modalità non valida: {mode}")
-    plan = plan_cleanup(session, settings, ws, run, include_unverified)
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=mode == "archive")
     if plan.errors:
         raise CleanupError(" ".join(plan.errors))
     root = _ws_root(settings, ws)
@@ -350,7 +628,7 @@ def execute_cleanup(
         return report
     if not plan.album_ids:
         raise CleanupError(
-            "Nessun album eliminabile: sono esportati con successo, verificati e senza tracce forzate."
+            "Nessun album idoneo: devono essere esportati con successo, verificati e non modificati dopo l'export."
         )
     if mode == "delete" and not plan.has_flac and not allow_delete_without_flac:
         raise ConfirmationError(
@@ -364,26 +642,29 @@ def execute_cleanup(
         )
     report["albums"] = len(plan.album_ids)
     handled: set[int] = set()
-    targets = [(resolve_inside(settings.source, r), r) for r in (*plan.whole_folders, *plan.files)]
-    for path, key in targets:
-        if not is_inside(root, path) or path == root:
-            report["errors"].append(f"Ignorato (fuori dal workspace): {path.name}")
-            continue
-        if not (path.exists() or path.is_symlink()):
-            report["errors"].append(f"Ignorato (assente): {path.name}")
-            handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
-            continue
-        rel = to_rel(settings.source, path)
-        try:
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
-            report["deleted"].append(rel)
-            handled.update(plan.target_tracks.get(key, []))
-            _prune_empty(path.parent, root)
-        except (OSError, CleanupError, shutil.Error) as exc:
-            report["errors"].append(f"{rel}: {exc}")
+    if mode == "archive":
+        handled = _archive_targets(session, settings, ws, run, plan, root, report)
+    else:
+        targets = [(resolve_inside(settings.source, r), r) for r in (*plan.whole_folders, *plan.files)]
+        for path, key in targets:
+            if not is_inside(root, path) or path == root:
+                report["errors"].append(f"Ignorato (fuori dal workspace): {path.name}")
+                continue
+            if not (path.exists() or path.is_symlink()):
+                report["errors"].append(f"Ignorato (assente): {path.name}")
+                handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
+                continue
+            rel = to_rel(settings.source, path)
+            try:
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+                report["deleted"].append(rel)
+                handled.update(plan.target_tracks.get(key, []))
+                _prune_empty(path.parent, root)
+            except (OSError, CleanupError, shutil.Error) as exc:
+                report["errors"].append(f"{rel}: {exc}")
     report["tracks"] = len(handled)
     _forget(session, ws, sorted(handled))
     run.cleanup = dict(report)

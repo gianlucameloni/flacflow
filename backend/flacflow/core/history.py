@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Engine, case, func
 from sqlmodel import Session, col, select
 
-from ..db.models import Change, Changeset, HistoryFile, HistoryRun, Track, utcnow
+from ..db.models import ArchiveMove, Change, Changeset, HistoryFile, HistoryRun, Track, utcnow
 from .paths import UnsafePathError, resolve_inside
 
 CHUNK = 400
@@ -189,6 +189,71 @@ def mark_removed(engine: Engine, ids: Iterable[int], reason: str) -> None:
 # ------------------------------------------------------------------ "already exported" marks
 
 
+class ArchiveMap:
+    """Where the originals went (DESIGN 12.7): turns a source path of a *later* workspace (the
+    archive opened or mounted as a source) back into the path the export history knows.
+
+    ``lookup`` finds the recorded moves whose archive-relative path is the given source path (or
+    an ancestor of it). ``strict`` is True when the path starts with that archive-relative path
+    (the archive folder is the source root); otherwise the archive-relative path only matches the
+    tail of the source path (the archive is mounted at a parent of the archive folder), which
+    callers must confirm by another identity (the audio MD5)."""
+
+    def __init__(self, session: Session) -> None:
+        self.moves = [
+            m for m in session.exec(select(ArchiveMove).order_by(col(ArchiveMove.id).desc())).all()
+            if m.archive_rel
+        ]
+
+    def __bool__(self) -> bool:
+        return bool(self.moves)
+
+    @staticmethod
+    def _rest(rel: str, ar: str, is_dir: bool, strict: bool) -> str | None:
+        if strict:
+            if rel == ar:
+                return ""
+            return rel[len(ar):] if is_dir and rel.startswith(ar + "/") else None
+        hay = "/" + rel
+        needle = "/" + ar
+        if hay.endswith(needle):
+            return ""
+        i = hay.find(needle + "/") if is_dir else -1
+        return hay[i + len(needle):] if i >= 0 else None
+
+    def lookup(self, rel: str, strict_only: bool = False) -> list[tuple[str, bool]]:
+        out: list[tuple[str, bool]] = []
+        for m in self.moves:
+            for strict in (True, False):
+                if not strict and strict_only:
+                    continue
+                rest = self._rest(rel, m.archive_rel, m.is_dir, strict)
+                if rest is not None:
+                    hit = (m.src_rel + rest, strict)
+                    if hit not in out:
+                        out.append(hit)
+                    break
+        return out
+
+    def folder_aliases(self, folders: dict[str, datetime]) -> dict[str, datetime]:
+        """The history folders (source-relative) that were archived, under their archive paths."""
+        out: dict[str, datetime] = {}
+        for m in self.moves:
+            if m.is_dir:
+                for f, d in folders.items():
+                    if f == m.src_rel or f.startswith(m.src_rel + "/"):
+                        key = m.archive_rel + f[len(m.src_rel):]
+                        if key not in out or d > out[key]:
+                            out[key] = d
+            else:
+                parent = posixpath.dirname(m.src_rel)
+                if parent in folders:
+                    key = posixpath.dirname(m.archive_rel)
+                    if key not in out or folders[parent] > out[key]:
+                        out[key] = folders[parent]
+        return out
+
+
 def _run_date():  # noqa: ANN202
     return func.coalesce(HistoryRun.finished_at, HistoryRun.started_at)
 
@@ -205,6 +270,9 @@ def exported_folders(session: Session) -> dict[str, datetime]:
     for folder, dt in rows:
         if dt is not None:
             out[folder] = datetime.fromisoformat(dt) if isinstance(dt, str) else dt
+    for key, d in ArchiveMap(session).folder_aliases(out).items():
+        if key not in out or d > out[key]:
+            out[key] = d
     return out
 
 
@@ -246,7 +314,13 @@ def folder_badge(album_dirs: set[str], matcher: FolderMatcher) -> dict[str, Any]
 
 def album_exports(session: Session, src_rels_by_album: dict[int, list[str]]) -> dict[int, dict[str, Any]]:
     """Per workspace album: latest export date and how many of its tracks are in the history."""
-    all_rels = sorted({r for rels in src_rels_by_album.values() for r in rels})
+    amap = ArchiveMap(session)
+    alias = {  # rel in this workspace -> where the history knows it from (archived originals)
+        r: hit[0][0]
+        for rels in src_rels_by_album.values() for r in rels
+        if amap and (hit := amap.lookup(r, strict_only=True))
+    }
+    all_rels = sorted({r for rels in src_rels_by_album.values() for r in rels} | set(alias.values()))
     seen: dict[str, datetime] = {}
     for chunk in _chunks(all_rels):
         for rel, dt in session.exec(
@@ -257,6 +331,9 @@ def album_exports(session: Session, src_rels_by_album: dict[int, list[str]]) -> 
         ).all():
             if dt is not None:
                 seen[rel] = datetime.fromisoformat(dt) if isinstance(dt, str) else dt
+    for new, old in alias.items():
+        if new not in seen and old in seen:
+            seen[new] = seen[old]
     out: dict[int, dict[str, Any]] = {}
     for aid, rels in src_rels_by_album.items():
         hit = [seen[r] for r in rels if r in seen]
@@ -457,6 +534,26 @@ def find_previous(
         for h, w in query((HistoryFile.kind == "track") & col(HistoryFile.src_rel).in_(list(chunk))):
             by_src.setdefault(h.src_rel, []).append((h, w))
 
+    # archived originals (DESIGN 12.7): the track is the one the history knows under its old path,
+    # because FlacFlow itself moved it. Exact (``match="path"``); when only the tail of the path
+    # matches (archive mounted above the archive folder) the audio MD5 must agree as well.
+    amap = ArchiveMap(session)
+    if amap:
+        for t in tracks:
+            if t["src_rel"] in by_src:
+                continue
+            for old_rel, strict in amap.lookup(t["src_rel"]):
+                group = query((HistoryFile.kind == "track") & (HistoryFile.src_rel == old_rel))
+                if not group:
+                    continue
+                if not strict:
+                    mine = streaminfo_md5(t["src_path"]) if t["src_path"] is not None else None
+                    theirs = {h.src_md5 for h, _ in group if h.src_md5}
+                    if not mine or theirs != {mine}:
+                        continue
+                by_src[t["src_rel"]] = group
+                break
+
     # MD5 fallback: only for tracks without a path match, only when unambiguous, and only when the
     # old source path is gone (not under /source, not in the workspace)
     md5_matched: set[str] = set()
@@ -529,12 +626,20 @@ def find_previous(
                     state_of(h), iso(w), h.size, h.sha256, "md5" if is_md5 else "path",
                 ))
 
-    folders = sorted({c["folder_rel"] for c in covers})
+    # archived album folders: the covers were recorded under the old folder
+    folder_of: dict[str, str] = {}
+    if amap:
+        for c in covers:
+            hit = amap.lookup(c["folder_rel"], strict_only=True)
+            if hit:
+                folder_of[c["folder_rel"]] = hit[0][0]
+    folders = sorted({folder_of.get(c["folder_rel"], c["folder_rel"]) for c in covers})
     by_folder: dict[str, list[tuple[HistoryFile, datetime | None]]] = {}
     for chunk in _chunks(folders):
         for h, w in query((HistoryFile.kind == "cover") & col(HistoryFile.album_folder_rel).in_(list(chunk))):
             by_folder.setdefault(h.album_folder_rel, []).append((h, w))
     for c in covers:
+        qfolder = folder_of.get(c["folder_rel"], c["folder_rel"])
         for d in dests:
             new = c["planned"].get(d, "")
             if not new:
@@ -542,7 +647,7 @@ def find_previous(
             new_key = resolved_key(new)
             dirs = album_dirs.get((c["album_id"], d), {})
             rows = [
-                (h, w) for h, w in by_folder.get(c["folder_rel"], [])
+                (h, w) for h, w in by_folder.get(qfolder, [])
                 if h.destination == d
                 and resolved_key(posixpath.dirname(h.dest_path) + "/x") in dirs
             ]
@@ -619,6 +724,13 @@ def run_views(session: Session) -> list[dict[str, Any]]:
         ).group_by(HistoryFile.run_id, HistoryFile.destination)
     ).all():
         stats[(rid, dest)] = [int(total), int(removed or 0)]
+    archived: dict[int, int] = {}
+    for hid, n in session.exec(
+        select(ArchiveMove.history_run_id, func.count())
+        .where(col(ArchiveMove.history_run_id).is_not(None))
+        .group_by(ArchiveMove.history_run_id)
+    ).all():
+        archived[hid] = int(n)
     out = []
     for r in runs:
         counts = {}
@@ -633,6 +745,7 @@ def run_views(session: Session) -> list[dict[str, Any]]:
             "profile_name": r.profile_name,
             "destinations": r.destinations,
             "counts": counts,
+            "archived": archived.get(r.id, 0),
         })
     return out
 
@@ -656,10 +769,31 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
     }
 
 
+def archive_views(session: Session, limit: int = 500) -> list[dict[str, Any]]:
+    rows = session.exec(
+        select(ArchiveMove).order_by(col(ArchiveMove.id).desc()).limit(limit)
+    ).all()
+    return [
+        {
+            "id": m.id,
+            "moved_at": iso(m.moved_at),
+            "export_run_id": m.export_run_id,
+            "history_run_id": m.history_run_id,
+            "from": m.src_rel,
+            "to": m.archived_path,
+            "kind": "folder" if m.is_dir else "file",
+            "files": m.files,
+        }
+        for m in rows
+    ]
+
+
 def forget_run(session: Session, run_id: int) -> bool:
     run = session.get(HistoryRun, run_id)
     if run is None:
         return False
+    for m in session.exec(select(ArchiveMove).where(ArchiveMove.history_run_id == run_id)).all():
+        session.delete(m)
     for f in session.exec(select(HistoryFile).where(HistoryFile.run_id == run_id)).all():
         session.delete(f)
     session.delete(run)
@@ -674,6 +808,8 @@ def forget_all(session: Session) -> int:
         n += 1
     for r in session.exec(select(HistoryRun)).all():
         session.delete(r)
+    for m in session.exec(select(ArchiveMove)).all():
+        session.delete(m)
     session.commit()
     return n
 

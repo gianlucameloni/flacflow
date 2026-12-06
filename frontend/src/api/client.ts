@@ -10,6 +10,7 @@ import type {
   BrowseResult,
   BulkAction,
   BulkPreview,
+  ArchiveMoveInfo,
   CleanupPreview,
   CleanupReport,
   DeletePrevious,
@@ -199,14 +200,15 @@ export const api = {
   duplicateExportProfile: (id: number) =>
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
-  exportFolders: (path: string) => request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}`),
-  createExportFolder: (parent: string, name: string) =>
-    request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name }) }),
+  exportFolders: (path: string, kind: "export" | "archive" = "export") =>
+    request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}&kind=${kind}`),
+  createExportFolder: (parent: string, name: string, kind: "export" | "archive" = "export") =>
+    request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name, kind }) }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
   putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
-  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; auto_analyze?: boolean }) =>
+  putGeneralSettings: (b: { disc_regex?: string; cover_names?: string[]; auto_analyze?: boolean; archive_dir?: string }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
@@ -273,14 +275,14 @@ export const api = {
   cancelExport: (id: number) => request<unknown>(`api/export/runs/${id}/cancel`, { method: "POST" }),
   cleanupPreview: (id: number, include_unverified = false) =>
     request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
-  exportHistory: () => request<{ runs: HistoryRunInfo[] }>("api/export-history"),
+  exportHistory: () => request<{ runs: HistoryRunInfo[]; archive: ArchiveMoveInfo[] }>("api/export-history"),
   exportHistoryFiles: (id: number, offset = 0) =>
     request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
   cleanup: (
     id: number,
-    mode: "keep" | "delete",
+    mode: "keep" | "archive" | "delete",
     opts: { confirm_count?: number; include_unverified?: boolean; allow_delete_without_flac?: boolean } = {},
   ) => request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
 };

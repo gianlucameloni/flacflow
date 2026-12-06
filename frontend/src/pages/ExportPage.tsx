@@ -8,6 +8,7 @@ import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExportedBadges } from "../components/ExportedBadges";
+import { CleanupReportView } from "../components/CleanupReportView";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { IntegrityBadge } from "../components/IntegrityBadge";
 import { STOP_EXPORT_MESSAGE, fmtEta } from "../components/JobsBar";
@@ -1180,13 +1181,9 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
-      <Section step={4} title="Pulizia" subtitle="Rimuovi dal workspace gli album esportati, lasciando o eliminando i file sorgente." testId="export-step-4" className={running ? "opacity-70" : ""}>
+      <Section step={4} title="Pulizia" subtitle="Rimuovi dal workspace gli album esportati, lasciando, archiviando o eliminando i file sorgente." testId="export-step-4" className={running ? "opacity-70" : ""}>
         {cleaned ? (
-          <p className="text-sm" data-testid="cleanup-done">
-            Pulizia eseguita ({cleaned.mode === "keep" ? "file sorgente lasciati" : `${plural(cleaned.deleted.length, "elemento eliminato", "elementi eliminati")}`}
-            {cleaned.left.length > 0 ? `, ${cleaned.left.length} file audio non esportati rimasti` : ""}
-            {cleaned.errors.length > 0 ? `, ${cleaned.errors.length} errori: ${cleaned.errors.join("; ")}` : ""}).
-          </p>
+          <CleanupReportView report={cleaned} />
         ) : running ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">Disponibile a export concluso.</p>
         ) : exportedSomething ? (

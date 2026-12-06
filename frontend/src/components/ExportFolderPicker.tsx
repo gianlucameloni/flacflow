@@ -5,17 +5,20 @@ import { api } from "../api/client";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
-/** Modal folder picker limited to the allowed export roots (with "new folder"). */
+/** Modal folder picker limited to the allowed export or archive roots (with "new folder"). */
 export function ExportFolderPicker({
   open,
   initial,
   title,
+  kind = "export",
   onPick,
   onCancel,
 }: {
   open: boolean;
   initial: string;
   title: string;
+  /** which roots the picker is limited to: the export roots or the archive roots */
+  kind?: "export" | "archive";
   onPick: (path: string) => void;
   onCancel: () => void;
 }) {
@@ -30,8 +33,8 @@ export function ExportFolderPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const q = useQuery({
-    queryKey: ["export-folders", path],
-    queryFn: () => api.exportFolders(path),
+    queryKey: ["export-folders", kind, path],
+    queryFn: () => api.exportFolders(path, kind),
     enabled: open,
     retry: false,
   });
@@ -40,7 +43,7 @@ export function ExportFolderPicker({
     if (open && q.error && path !== "") setPath("");
   }, [open, q.error, path]);
   const create = useMutation({ meta: { inline: true },
-    mutationFn: () => api.createExportFolder(path, name.trim()),
+    mutationFn: () => api.createExportFolder(path, name.trim(), kind),
     onSuccess: (r) => {
       setName("");
       void qc.invalidateQueries({ queryKey: ["export-folders"] });
@@ -66,7 +69,7 @@ export function ExportFolderPicker({
       }
     >
       <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="picker-path">
-        {atRoots ? "Radici di export consentite" : data?.path ?? path}
+        {atRoots ? (kind === "archive" ? "Radici d'archivio consentite" : "Radici di export consentite") : data?.path ?? path}
       </p>
       {q.error && path === "" && <p className="text-sm text-red-700 dark:text-red-400">{q.error.message}</p>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">

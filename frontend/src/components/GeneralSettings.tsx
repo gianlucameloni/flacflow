@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Folder } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Spinner } from "./ui/Spinner";
 import { useFormGuard } from "../hooks/useUnsaved";
 
@@ -18,6 +20,8 @@ export function GeneralSettingsPanel() {
   const [regex, setRegex] = useState("");
   const [covers, setCovers] = useState("");
   const [auto, setAuto] = useState(false);
+  const [archiveDir, setArchiveDir] = useState("");
+  const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
 
@@ -26,6 +30,7 @@ export function GeneralSettingsPanel() {
       setRegex(q.data.disc_regex);
       setCovers(q.data.cover_names.join(", "));
       setAuto(q.data.auto_analyze);
+      setArchiveDir(q.data.archive_dir);
     }
   }, [q.data]);
 
@@ -40,16 +45,17 @@ export function GeneralSettingsPanel() {
 
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim() }),
     onSuccess: () => {
       toast("Impostazioni salvate");
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
+      void qc.invalidateQueries({ queryKey: ["cleanup-preview"] });
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: "Impostazioni generali",
@@ -62,6 +68,7 @@ export function GeneralSettingsPanel() {
       setRegex(d.disc_regex);
       setCovers(d.cover_names.join(", "));
       setAuto(d.auto_analyze);
+      setArchiveDir(d.archive_dir);
     },
   });
   if (!d)
@@ -134,6 +141,58 @@ export function GeneralSettingsPanel() {
           del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
         </p>
       </div>
+      <div className="card space-y-3 p-4" data-testid="archive-settings">
+        <h2 className="text-lg font-semibold">Archivio degli originali</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          «Archivia originali» (Pulisci workspace) sposta gli acquisti già esportati in questa cartella, così come sono arrivati, invece di
+          eliminarli. La struttura relativa al workspace resta la stessa; se il nome esiste già si aggiunge «(2)».
+        </p>
+        {d.archive_roots.length === 0 ? (
+          <Alert tone="info" data-testid="archive-no-roots">
+            Nessuna radice d&apos;archivio configurata. Monta un volume dedicato (es. <code>/mnt/user/Music/Originali:/archive</code>) e imposta{" "}
+            <code>FLACFLOW_ARCHIVE_ROOTS=/archive</code>.
+          </Alert>
+        ) : (
+          <>
+            {d.archive_roots.map((r) => (
+              <Alert key={r.path} tone={r.error ? "error" : "info"}>
+                <span className="font-mono">{r.path}</span>: {r.error ?? "radice d'archivio disponibile"}
+              </Alert>
+            ))}
+            {d.archive_error && <Alert tone="error" data-testid="archive-error">La cartella impostata non è più utilizzabile: {d.archive_error}</Alert>}
+            <Field label="Cartella d'archivio" hint="Vuoto = archiviazione non configurata. Deve stare dentro una radice d'archivio e fuori da sorgente, configurazione, workspace e cartelle di export.">
+              <div className="flex gap-2">
+                <input
+                  className="input font-mono"
+                  spellCheck={false}
+                  value={archiveDir}
+                  data-testid="archive-dir"
+                  aria-label="Cartella d'archivio"
+                  placeholder="Non configurata"
+                  onChange={(e) => setArchiveDir(e.target.value)}
+                />
+                <Button className="whitespace-nowrap" icon={Folder} data-testid="pick-archive" onClick={() => setPicking(true)}>
+                  Sfoglia…
+                </Button>
+                <Button onClick={() => setArchiveDir("")} disabled={archiveDir === ""}>
+                  Nessuna
+                </Button>
+              </div>
+            </Field>
+          </>
+        )}
+      </div>
+      <ExportFolderPicker
+        open={picking}
+        kind="archive"
+        initial={archiveDir}
+        title="Cartella d'archivio"
+        onCancel={() => setPicking(false)}
+        onPick={(p) => {
+          setArchiveDir(p);
+          setPicking(false);
+        }}
+      />
     </div>
   );
 }

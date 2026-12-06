@@ -49,7 +49,8 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
    (1 Workspace → 2 Export → 3 Pulizia) mostra i conteggi e il passo corrente; una barra di stato sotto
    l'header elenca i lavori in corso (integrità, analisi, export, confronto) con *Interrompi*, su ogni pagina.
    La vista **Storico** della stessa pagina elenca le esecuzioni registrate.
-5. **Pulisci workspace** — *Rimuovi dal workspace* (i file sorgente restano) oppure *Elimina sorgenti e rimuovi*
+5. **Pulisci workspace** — *Rimuovi dal workspace* (i file sorgente restano), *Archivia originali* (li sposta,
+   senza modificarli, nella cartella d'archivio) oppure *Elimina sorgenti e rimuovi*
    (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
    segno «già esportato» (vedi *Storico degli export*).
 
@@ -370,11 +371,12 @@ profilo); i file saltati o con verifica fallita non entrano nello storico. Non c
 ### Pulizia del workspace
 
 Dopo l'export, *Pulisci workspace…* agisce solo sugli album esportati **con successo e verificati**.
-Le modalità sono due:
+Le modalità sono tre:
 
 | Modo | Effetto |
 |---|---|
 | **Rimuovi dal workspace** | I file sorgente restano dove sono; gli album esportati vengono tolti dal workspace |
+| **Archivia originali** | Le cartelle sorgente vengono spostate, senza modificarle, nella cartella d'archivio (vedi sotto); preselezionata se l'archivio è configurato |
 | **Elimina sorgenti e rimuovi** | Cancellazione definitiva, con seconda conferma digitando il numero di file |
 
 (La cartella *Processati* e la modalità «Sposta» non esistono più. Un file di impostazioni importato
@@ -383,8 +385,9 @@ nell'anteprima.)
 
 Regole di sicurezza:
 
-- Gli album con **tracce forzate** (sorgente corrotta esportata su richiesta) si possono solo lasciare:
-  per loro «Elimina sorgenti e rimuovi» è disattivato, con spiegazione nel dialog.
+- Gli album con **tracce forzate** (sorgente corrotta esportata su richiesta) si possono lasciare o archiviare
+  (spostare non distrugge nulla), ma non eliminare: per loro «Elimina sorgenti e rimuovi» non li riguarda,
+  con spiegazione nel dialog.
 - Un file conta come esportato solo se è stato **scritto e verificato** da quell'export (*scritto* basta
   solo se la verifica era disattivata per quella destinazione in quel run; *verifica fallita* non conta
   mai, e blocca l'album anche per «Rimuovi dal workspace»). I file *saltati* perché già
@@ -402,6 +405,41 @@ Regole di sicurezza:
   mostrato per nome (fino a 200). Altrimenti si toccano solo le tracce esportate.
 - Dal workspace vengono dimenticate solo le tracce i cui file sono stati davvero eliminati:
   se un'operazione fallisce, quelle tracce restano.
+
+### Archiviazione degli originali
+
+Per conservare gli acquisti «così come sono arrivati», separati dai FLAC/MP3 processati.
+
+- **Radici d'archivio**: `FLACFLOW_ARCHIVE_ROOTS` (percorsi del container separati da virgola, nessuna di
+  default), es. un volume dedicato `/mnt/user/Music/Originali:/archive` con `FLACFLOW_ARCHIVE_ROOTS=/archive`.
+  All'avvio vengono create se mancano e controllate (scrivibili, senza sovrapposizioni): `/api/config` e
+  Impostazioni → Generali ne mostrano lo stato. Una radice d'archivio non può sovrapporsi a `/source`,
+  `/config` né alle radici di export (e viceversa).
+- **Cartella d'archivio**: Impostazioni → Generali → *Archivio degli originali*, con lo stesso browser di
+  cartelle degli export (*Nuova cartella* inclusa). Deve stare dentro una radice e fuori da sorgente,
+  configurazione, workspace e cartelle base di export, e non può contenerli: il controllo confronta i percorsi
+  e anche dispositivo/inode (stessa cartella montata due volte con nomi diversi). Vuota = archiviazione non
+  configurata (in *Pulisci workspace…* l'opzione è disattivata con un link alle impostazioni).
+  Il file delle impostazioni la include; importata su un'installazione dove non è utilizzabile diventa vuota,
+  con un avviso (come le cartelle base).
+- **Cosa fa «Archivia originali»**: per gli album idonei (le stesse regole di *Elimina*: esportati e
+  verificati, non modificati dopo l'export) sposta la cartella sorgente intera, o i soli file esportati se
+  nella cartella restano altre tracce, in `<cartella d'archivio>/<percorso relativo alla cartella del workspace>`,
+  ad esempio `Acquisti/2026-12 OTOTOY/Night Signals` → `<archivio>/2026-12 OTOTOY/Night Signals`.
+  Non sovrascrive mai (se il nome esiste aggiunge ` (2)`), non segue i collegamenti simbolici e ricontrolla la
+  sovrapposizione subito prima di scrivere. Sullo stesso disco è un unico spostamento; su dischi diversi copia,
+  verifica (dimensione e sha256 dei file audio) e solo dopo cancella la sorgente: se qualcosa fallisce la
+  copia viene annullata e la sorgente resta dov'era. Le cartelle rimaste vuote vengono rimosse fino alla
+  cartella del workspace, esclusa. Se la cartella del workspace è essa stessa l'album, i file finiscono
+  direttamente nella cartella d'archivio.
+- **Storico**: ogni spostamento è registrato (percorso originale → percorso in archivio, data, esecuzione).
+  Se in seguito l'archivio viene aperto come sorgente (`FLACFLOW_SOURCE` o un volume `/source` che punta
+  all'archivio), i badge «già esportato» e gli export precedenti riconoscono gli album con certezza
+  (corrispondenza per percorso, non «probabile» per MD5). Anche se l'archivio è montato un livello sopra la
+  cartella d'archivio il riconoscimento funziona, a condizione che l'MD5 dell'audio coincida. I badge delle
+  cartelle richiedono invece che l'archivio sia la radice della sorgente. *Dimentica* cancella anche queste voci.
+- Il **report** della pulizia elenca ogni spostamento (da → a) e gli eventuali fallimenti con il motivo, nella
+  vista dell'esecuzione e in Export › Storico (*Originali archiviati*).
 
 ### Impostazioni
 
@@ -431,12 +469,16 @@ Volumi del container:
 
 | Percorso nel container | Contenuto | Esempio Unraid |
 |---|---|---|
-| `/source` | Album acquistati (letti; scritti solo dalla pulizia) | `/mnt/user/Music/Acquisti` |
+| `/source` | Album acquistati (letti; modificati solo dalla pulizia: elimina o archivia) | `/mnt/user/Music/Acquisti` |
 | `/export/flac` | Destinazione FLAC (radice e cartella base predefinite) | `/mnt/user/Music/FLAC` |
 | `/export/mp3` | Destinazione MP3 (radice e cartella base predefinite) | `/mnt/user/Music/MP3` |
 
 In alternativa, un **volume unico** (es. `/mnt/user/Music/Esportati:/export`) con
 `FLACFLOW_EXPORT_ROOTS=/export`: le cartelle base si scelgono poi nei profili di export.
+
+Facoltativo, per «Archivia originali»: un volume dedicato **separato** dagli export e dalla sorgente, ad
+esempio `/mnt/user/Music/Originali:/archive` con `FLACFLOW_ARCHIVE_ROOTS=/archive` (nel `compose.yaml` le
+due righe sono già pronte, commentate); la cartella d'archivio si sceglie poi in Impostazioni → Generali.
 | `/config` | Database SQLite, copertine, miniature | `/mnt/user/appdata/flacflow` |
 
 Variabili d'ambiente:
@@ -449,6 +491,7 @@ Variabili d'ambiente:
 | `TZ` | — | Fuso orario, es. `Europe/Rome` |
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Radici di export consentite (percorsi del container, separati da virgola); vedi *Radici e cartelle base di export* |
+| `FLACFLOW_ARCHIVE_ROOTS` | vuoto | Radici d'archivio consentite per «Archivia originali» (percorsi del container, separati da virgola); vedi *Archiviazione degli originali* |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Elenco (separato da virgole) di header `Host` accettati: protezione da DNS rebinding. **Imposta sempre**, es. `flacflow.home.lan,192.168.1.10` (nome sul proxy Caddy + IP/nome LAN con cui apri la UI); `*` = nessun controllo |
 
@@ -536,7 +579,7 @@ cd frontend && mise exec -- npm run build     # tsc -b && vite build
 ```
 
 Variabili d'ambiente (i default puntano a `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
-`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
+`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
 `FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
 `FLACFLOW_STATIC` (frontend compilato; rilevato in automatico in `frontend/dist`).
 Documentazione interattiva delle API: `/docs`.

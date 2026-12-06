@@ -29,6 +29,10 @@ services:
       # (the two volumes below). With the single-volume alternative below set it to "/export".
       # Each export profile then picks its own "Cartella base" inside a root.
       # FLACFLOW_EXPORT_ROOTS: "/export"
+      # Archive of the originals ("Archivia originali"): comma-separated container paths, none by
+      # default. Needs the dedicated volume below; the archive folder is then chosen in
+      # Impostazioni -> Generali. It must NOT overlap /source, /config or the export folders.
+      # FLACFLOW_ARCHIVE_ROOTS: "/archive"
     volumes:
       - /mnt/user/Music/Acquisti:/source          # purchased albums (written only by "Pulisci workspace")
       - /mnt/user/Music/FLAC:/export/flac         # FLAC destination (default base path)
@@ -38,6 +42,8 @@ services:
       # for both FLAC and MP3). Do NOT mount a folder that contains /source (or /config) as an export
       # root: FlacFlow refuses base paths that overlap them, also when the same disk is mounted twice.
       # - /mnt/user/Music/Esportati:/export
+      # Optional: dedicated volume for the archived originals (see FLACFLOW_ARCHIVE_ROOTS above).
+      # - /mnt/user/Music/Originali:/archive
       - /mnt/user/appdata/flacflow:/config        # SQLite db, pictures, thumbnails
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]
