@@ -84,6 +84,10 @@ Container
 - Calcolo EBU R128 con ffmpeg (traccia e album in concat), cache, opzione per destinazione nel profilo, scrittura dei tag in MP3 e FLAC.
 - Test sui valori attesi con segnali di loudness nota.
 
+## Fase 8b — Cartelle di export configurabili (DESIGN §12.6)
+
+- `FLACFLOW_EXPORT_ROOTS` con compatibilità verso le vecchie variabili, cartella base per destinazione nel profilo (migrazione), browser di cartelle limitato alle radici, controllo di sovrapposizione con `samefile`/inode, destinazioni condivise, storico e pulizia basati sulla cartella effettiva, aggiornamento di compose e README.
+
 ## Fase 9 — Schermata Confronto (DESIGN §12.4-B)
 
 - Riferimenti da upload o dal browser in sola lettura di `/export/*`, abbinamento automatico e manuale, export in memoria, confronto di formato, tag, copertina e audio (allineamento, null test, SNR rispetto alla sorgente, spettro), verdetto, riepilogo JSON.

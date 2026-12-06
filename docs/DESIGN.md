@@ -137,7 +137,7 @@ Due **destinazioni**, attivabili indipendentemente a ogni export:
 
 | | FLAC | MP3 |
 |---|---|---|
-| Radice | `/export/flac` | `/export/mp3` |
+| Cartella base | configurabile nel profilo (default `/export/flac`) | configurabile nel profilo (default `/export/mp3`) |
 | Template percorso | configurabile | configurabile |
 | Copertina | come sorgente / max N px | come sorgente / max N px |
 | Audio | stream copiato byte per byte (solo metadati riscritti) | encoder con profilo (§6.3) |
@@ -347,3 +347,16 @@ Lo storico si consulta e si sfoltisce da *Impostazioni → Storico export*. Si p
 Se il percorso nuovo coincide con quello vecchio vale il comportamento già esistente: il file risulta presente, e l'utente sceglie se saltarlo o sovrascriverlo con conferma.
 
 **Pulizia.** Restano due modalità, *Lascia* ed *Elimina*. "Sposta in Processati" e la relativa impostazione vengono rimossi. Un'importazione di impostazioni che contiene ancora `processed_dir` lo ignora con un avviso. Gli album che hanno tracce **forzate** (§12.1) possono solo essere lasciati: *Elimina* è disattivato.
+
+### 12.6 Cartelle di export configurabili
+
+Decisa il 2026-12-06. Sostituisce le radici fisse `/export/flac` e `/export/mp3`.
+
+- **Radici consentite.** I volumi in cui l'app può scrivere sono dichiarati con `FLACFLOW_EXPORT_ROOTS`: percorsi del container separati da virgola. Il default è `/export/flac,/export/mp3`, per compatibilità con le installazioni esistenti. Si può anche montare un unico volume (es. `/mnt/user/Music:/export`) e dichiarare `FLACFLOW_EXPORT_ROOTS=/export`.
+- **Cartella base per destinazione nel profilo di export.** FLAC e MP3 hanno ciascuno la propria cartella base, che deve stare dentro una delle radici consentite. Si sceglie con un browser di cartelle limitato alle radici, e la cartella viene creata se non esiste.
+  - Le due cartelle base **possono coincidere**, ad esempio `/export/Musica` per entrambe. Possono anche essere annidate l'una nell'altra.
+  - I template restano distinti per destinazione, quindi nome e struttura dei file si definiscono separatamente.
+  - Default dei profili esistenti: FLAC → `/export/flac`, MP3 → `/export/mp3`.
+- **Destinazioni condivise.** Se FLAC e MP3 producono lo stesso percorso a meno dell'estensione non c'è conflitto. Se producono esattamente lo stesso percorso, il che può succedere solo con template che forzano l'estensione, è un errore bloccante. Se entrambe le destinazioni devono scrivere `cover.jpg` nella stessa cartella, viene scritto una sola volta.
+- **Sicurezza.** Ogni cartella base deve essere esterna a `/source`, a `/config` e alla cartella del workspace. Il controllo non confronta solo i percorsi, ma usa anche dispositivo e inode (`samefile` risalendo le cartelle). Così viene intercettato anche il caso in cui lo stesso disco di Unraid è montato due volte con nomi diversi, ad esempio `/mnt/user/Music` su `/export` e `/mnt/user/Music/Acquisti` su `/source`.
+- **Storico, export precedenti, pulizia dei temporanei e rimozione delle cartelle vuote** usano la cartella base effettiva di ogni file. Per questo lo storico salva il percorso assoluto nel container. Un profilo modificato non rende "orfani" i file già esportati: la loro rimozione resta limitata alla cartella base in cui erano stati scritti.
