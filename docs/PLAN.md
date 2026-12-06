@@ -103,3 +103,9 @@ Container
 - Griglia con colonne sticky, pannello richiudibile, toolbar a tre zone.
 - Avanzamento unificato in una barra di stato globale.
 - Salvataggio nelle Impostazioni, gestione degli errori, scorciatoie.
+
+## Fase 10 — Archiviazione degli originali (DESIGN §12.7, §13.1)
+## Fase 11 — Import di archivi ZIP (§13.2)
+## Fase 12 — Regole di normalizzazione, coerenza, split_feat e costruttore di pattern (§13.3–13.5)
+## Fase 13 — Nuovi acquisti, notifiche, file extra, manifest (§13.6–13.8)
+## Fase 14 — Verifica degli export, acquisto doppio, terza destinazione Opus/AAC e playlist (§13.9–13.11)

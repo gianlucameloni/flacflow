@@ -360,3 +360,48 @@ Decisa il 2026-12-06. Sostituisce le radici fisse `/export/flac` e `/export/mp3`
 - **Destinazioni condivise.** Se FLAC e MP3 producono lo stesso percorso a meno dell'estensione non c'è conflitto. Se producono esattamente lo stesso percorso, il che può succedere solo con template che forzano l'estensione, è un errore bloccante. Se entrambe le destinazioni devono scrivere `cover.jpg` nella stessa cartella, viene scritto una sola volta.
 - **Sicurezza.** Ogni cartella base deve essere esterna a `/source`, a `/config` e alla cartella del workspace. Il controllo non confronta solo i percorsi, ma usa anche dispositivo e inode (`samefile` risalendo le cartelle). Così viene intercettato anche il caso in cui lo stesso disco di Unraid è montato due volte con nomi diversi, ad esempio `/mnt/user/Music` su `/export` e `/mnt/user/Music/Acquisti` su `/source`.
 - **Storico, export precedenti, pulizia dei temporanei e rimozione delle cartelle vuote** usano la cartella base effettiva di ogni file. Per questo lo storico salva il percorso assoluto nel container. Un profilo modificato non rende "orfani" i file già esportati: la loro rimozione resta limitata alla cartella base in cui erano stati scritti.
+
+### 12.7 Archiviazione degli originali
+
+Decisa il 2026-12-06. Serve a conservare gli acquisti "così come sono arrivati", separati dai FLAC e MP3 processati.
+
+- **Radici d'archivio.** `FLACFLOW_ARCHIVE_ROOTS` è un elenco di volumi dedicati, separati da virgola, ad esempio `/mnt/user/Music/Originali → /archive`. Nessuna radice è configurata di default. Nelle impostazioni generali si sceglie la **cartella d'archivio** dentro una radice, con lo stesso browser di cartelle usato per gli export. Valgono gli stessi controlli di sovrapposizione del §12.6, anche per identità (st_dev/st_ino): la cartella non può stare dentro `/source`, `/config`, il workspace o una cartella base di export, né contenerli.
+- **Pulizia.** Le modalità diventano tre: *Rimuovi dal workspace* / **Archivia originali** / *Elimina sorgenti e rimuovi*.
+  - Se è configurata una cartella d'archivio, *Archivia originali* è preselezionata.
+  - Sposta la cartella sorgente dell'album senza modificarla. La struttura resta quella relativa alla cartella del workspace: `Acquisti/2026-12 OTOTOY/Night Signals` → `<archivio>/2026-12 OTOTOY/Night Signals`.
+  - Se il nome esiste già, aggiunge un suffisso ` (2)`. Con radici su dischi diversi fa copia, verifica e solo dopo cancella. Poi rimuove le cartelle rimaste vuote fino alla cartella del workspace, che non viene toccata.
+  - Valgono le stesse regole di idoneità della pulizia: album esportati e verificati, non modificati dopo l'export.
+  - Gli album con tracce **forzate** possono essere archiviati, perché spostarli non distrugge nulla.
+- **Storico.** Registra la nuova posizione degli originali, così badge ed export precedenti riconoscono l'album con certezza, senza ricorrere all'abbinamento MD5 "probabile". Il report della pulizia elenca origine e destinazione di ogni spostamento.
+
+## 13. Roadmap v1.2
+
+Decisa il 2026-12-06, in ordine di priorità. Valgono sempre i principi del §1: ETL e non libreria, anteprima sempre, originali intoccabili salvo pulizia esplicita.
+
+1. **Archiviazione degli originali** (§12.7).
+2. **Import di archivi ZIP.**
+   - Il browser di `/source` mostra anche i file `.zip`. *Apri come workspace* verifica lo ZIP (CRC, protezione dallo zip-slip, nessun symlink) e lo estrae in un'area di staging configurabile (`FLACFLOW_STAGING`, default `/config/staging`), con un controllo preventivo dello spazio libero.
+   - Il workspace lavora sui file estratti e lo ZIP resta intatto.
+   - Dopo la pulizia, i file estratti vengono sempre cancellati. Elimina e Archivia agiscono sullo **ZIP**.
+   - Nello storico la sorgente è registrata come `percorso dello zip!percorso interno`.
+3. **Regole di normalizzazione e coerenza.**
+   - `normalize_unicode`: NFC sempre; NFKC opzionale, solo per i caratteri latini e i numeri a larghezza piena; pulizia degli spazi doppi e di quelli a inizio o fine valore.
+   - `check_consistency`: segnala i valori diversi tra le tracce di uno stesso album per i campi d'album (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE…) e propone come correzione il valore più frequente.
+   - Il planner normalizza in NFC anche i percorsi di export.
+4. **Regola `split_feat`.** Riconosce gli artisti ospiti in ARTIST: `feat.`, `ft.`, `featuring`; anche `with` e `&` se attivati. Modalità:
+   - spostarli nel titolo come «(feat. X)»;
+   - spostarli in un tag ARTISTS multi-valore lasciando in ARTIST solo l'artista principale;
+   - solo avviso.
+
+   Ha anteprima come ogni regola.
+5. **Costruttore visuale dei pattern.** Nell'editor di `tag_from_path` si parte da un nome file d'esempio del workspace e si selezionano le sue parti assegnandole a un tag. L'app genera la regex con i gruppi nominati e mostra subito l'anteprima sugli altri file dell'album.
+6. **Nuovi acquisti e notifiche.**
+   - Un controllo periodico di `/source` segnala le cartelle e gli ZIP nuovi: badge nell'header e apertura come workspace con un clic.
+   - Notifiche a fine export, a errore e ai nuovi acquisti tramite ntfy, Gotify o webhook generico, configurabili.
+7. **File extra nell'export FLAC.** Un'opzione del profilo indica quali estensioni copiare accanto all'album (default `pdf`; opzionali `cue`, `log`, `txt`, `jpg`). I file non vengono rinominati, salvo la sanificazione del nome. Valgono le stesse regole di conflitto e storico degli altri file.
+8. **Manifest di provenienza.** Un'opzione del profilo FLAC scrive `flacflow.json` nella cartella dell'album con: provider, cartella sorgente, data, versione di FlacFlow, MD5 dell'audio e sha256 di ogni file, riepilogo delle regole applicate. È incluso nella verifica e nello storico.
+9. **Verifica degli export.** Un job ricontrolla i file già esportati confrontandoli con size e sha256 dello storico, su tutto lo storico o su un'esecuzione. Gli stati possibili sono integro / modificato / mancante. È un controllo di sola lettura dei file scritti da FlacFlow, non una funzione di libreria.
+10. **Acquisto doppio.** Il planner segnala, come avviso non bloccante, le tracce il cui audio (MD5) risulta già esportato da un'altra sorgente, ad esempio un album ricomprato.
+11. **Altri formati.** Una terza destinazione opzionale Opus o AAC, pensata per il telefono, con il proprio profilo encoder, cartella base e template. In più, una playlist `.m3u8` per album, opzionale per ogni destinazione.
+
+Esclusa: l'integrazione con MusicBrainz e l'arricchimento automatico dei metadati, rimandati.
