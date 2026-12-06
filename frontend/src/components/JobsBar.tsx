@@ -56,6 +56,12 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     queryFn: api.compareState,
     refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false),
   });
+  const audit = useQuery({
+    queryKey: ["audit"],
+    queryFn: api.auditState,
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
+  const stopAudit = useMutation({ mutationFn: api.auditCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["audit"] }) });
   const [confirmStop, setConfirmStop] = useState(false);
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
@@ -105,6 +111,20 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       ),
     });
   }
+  if (audit.data?.running)
+    jobs.push({
+      key: "audit",
+      label: "Verifica export",
+      done: audit.data.done,
+      total: audit.data.total,
+      onStop: () => stopAudit.mutate(),
+      stopping: stopAudit.isPending,
+      link: (
+        <Link to="/export" className="link text-xs">
+          Apri
+        </Link>
+      ),
+    });
   if (compare.data?.status === "running" && compare.data.progress)
     jobs.push({ key: "compare", label: "Confronto", done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });
 

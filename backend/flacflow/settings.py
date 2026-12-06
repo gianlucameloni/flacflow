@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     def default_base(self, destination: str) -> Path:
         """Base path of a destination when a profile has none: the legacy variable, or - when
         ``FLACFLOW_EXPORT_ROOTS`` does not cover it - a ``flac``/``mp3`` folder in the first root."""
+        if destination == "opus":  # the phone destination sits next to the MP3s by default
+            destination = "mp3"
         p = self.export_flac if destination == "flac" else self.export_mp3
         p = Path(os.path.normpath(p.absolute()))
         roots = self.allowed_roots

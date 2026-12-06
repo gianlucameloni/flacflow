@@ -405,3 +405,11 @@ Decisa il 2026-12-06, in ordine di priorità. Valgono sempre i principi del §1:
 11. **Altri formati.** Una terza destinazione opzionale Opus o AAC, pensata per il telefono, con il proprio profilo encoder, cartella base e template. In più, una playlist `.m3u8` per album, opzionale per ogni destinazione.
 
 Esclusa: l'integrazione con MusicBrainz e l'arricchimento automatico dei metadati, rimandati.
+
+### 13.9-13.11 Decisioni di implementazione
+
+- Verifica degli export: colonne `audit_state`, `audit_at`, `audit_detail` su `HistoryFile` (ultimo risultato per file) e riepilogo dell'ultima verifica nell'impostazione `audit_last`. Stati `intact | modified | missing | outside`; modalità `quick` (size + mtime, sha256 solo se l'mtime differisce) e `full` (sempre sha256). Job `AuditManager` con lo stesso `ProcessGate`, SSE `audit.*`, evento di notifica `audit_problems`. Non parte durante un export e viceversa.
+- Acquisto doppio: `Track.audio_md5` (STREAMINFO, `""` se tutto zeri, `NULL` per i workspace precedenti, riempito al primo uso) contro `HistoryFile.src_md5` (indicizzato), escludendo lo stesso percorso sorgente e gli originali archiviati da FlacFlow (`core/duplicates.py`). Il piano espone `duplicates` e aggiunge le frasi a `warnings`; la lista album espone `duplicate`.
+- Terza destinazione: id `opus`, con `codec` `opus | aac`. Le impostazioni dell'encoder stanno nel blocco JSON `ExportProfile.opus` (migrazione 0016, disattivata di default) e non in un profilo encoder, perché c'è un solo codec per volta. Cartella base di default = quella dell'MP3. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) per Opus, `----:com.apple.iTunes:replaygain_*` per AAC. Niente file extra né manifest su questa destinazione. Il Confronto resta limitato a MP3 e FLAC.
+- Playlist: opzione `playlist` di ogni destinazione, elemento `kind=playlist` del piano, dell'export e dello storico, trattato come il manifest per gli export precedenti.
+

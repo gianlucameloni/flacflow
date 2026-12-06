@@ -23,6 +23,7 @@ from sqlalchemy import Engine, case, func
 from sqlmodel import Session, col, select
 
 from ..db.models import ArchiveMove, Change, Changeset, HistoryFile, HistoryRun, Track, utcnow
+from .export.profiles import DESTINATIONS, dest_label
 from .paths import UnsafePathError, resolve_inside, split_zip_rel
 
 CHUNK = 400
@@ -399,7 +400,7 @@ class PreviousExport:
     base_path: str
     history_id: int
     destination: str
-    kind: str  # track | cover | extra | manifest
+    kind: str  # track | cover | extra | manifest | playlist
     album_id: int
     album_name: str
     track_id: int | None
@@ -667,7 +668,7 @@ def find_previous(
         afolders = sorted({folder_of.get(a["folder_rel"], a["folder_rel"]) for a in aux})
         for chunk in _chunks(afolders):
             for h, w in query(
-                col(HistoryFile.kind).in_(("extra", "manifest"))
+                col(HistoryFile.kind).in_(("extra", "manifest", "playlist"))
                 & col(HistoryFile.album_folder_rel).in_(list(chunk))
             ):
                 by_aux_folder.setdefault(h.album_folder_rel, []).append((h, w))
@@ -796,13 +797,29 @@ def run_views(session: Session) -> list[dict[str, Any]]:
         .group_by(ArchiveMove.history_run_id)
     ).all():
         archived[hid] = int(n)
+    labels: dict[int, str] = {}
+    for rid, path in session.exec(
+        select(HistoryFile.run_id, func.min(HistoryFile.dest_path)).where(
+            HistoryFile.destination == "opus", HistoryFile.kind == "track"
+        ).group_by(HistoryFile.run_id)
+    ).all():
+        labels[rid] = dest_label("opus", None, path)
+    audits: dict[int, dict[str, int]] = {}
+    for rid, state, n in session.exec(
+        select(HistoryFile.run_id, HistoryFile.audit_state, func.count())
+        .where(col(HistoryFile.audit_state).is_not(None), col(HistoryFile.removed_at).is_(None))
+        .group_by(HistoryFile.run_id, HistoryFile.audit_state)
+    ).all():
+        audits.setdefault(rid, {})[state] = int(n)
     out = []
     for r in runs:
         counts = {}
-        for d in ("flac", "mp3"):
+        for d in DESTINATIONS:
             tot, rem = stats.get((r.id, d), [0, 0])  # type: ignore[arg-type]
             if tot:
                 counts[d] = {"files": tot, "removed": rem, "present": tot - rem}
+                if d == "opus":
+                    counts[d]["label"] = labels.get(r.id) or "Opus/AAC"
         out.append({
             "id": r.id,
             "finished_at": iso(r.finished_at or r.started_at),
@@ -811,6 +828,7 @@ def run_views(session: Session) -> list[dict[str, Any]]:
             "destinations": r.destinations,
             "counts": counts,
             "archived": archived.get(r.id, 0),
+            "audit": audits.get(r.id, {}),
         })
     return out
 
@@ -820,6 +838,7 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
         "id": h.id,
         "kind": h.kind,
         "destination": h.destination,
+        "label": dest_label(h.destination, None, h.dest_path),
         "dest_path": h.dest_path,
         "base_path": h.base_path,
         "size": h.size,
@@ -831,6 +850,9 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
         "status": h.status,
         "removed_at": iso(h.removed_at),
         "removed_reason": h.removed_reason,
+        "audit_state": h.audit_state,
+        "audit_at": iso(h.audit_at),
+        "audit_detail": h.audit_detail,
     }
 
 

@@ -120,7 +120,7 @@ def _apply_profile(
     if enc_id is not None and session.get(EncoderProfile, enc_id) is None:
         raise HTTPException(400, "Profilo encoder inesistente")
     guard = dst.Guard(settings)
-    cfgs = {"flac": body.flac.model_dump(), "mp3": body.mp3.model_dump()}
+    cfgs = {"flac": body.flac.model_dump(), "mp3": body.mp3.model_dump(), "opus": body.opus.model_dump()}
     for d, cfg in cfgs.items():
         base, err = dst.validate_base(settings, guard, cfg["base_path"], d)
         if base is None:
@@ -129,6 +129,7 @@ def _apply_profile(
     p.name = body.name
     p.flac = cfgs["flac"]
     p.mp3 = cfgs["mp3"]
+    p.opus = cfgs["opus"]
 
 
 @router.get("/export-profiles")
@@ -185,7 +186,7 @@ def duplicate_export_profile(
     name, n = f"{p.name} (copia)", 2
     while name in names:
         name, n = f"{p.name} (copia {n})", n + 1
-    q = ExportProfile(name=name, flac=dict(p.flac), mp3=dict(p.mp3))
+    q = ExportProfile(name=name, flac=dict(p.flac), mp3=dict(p.mp3), opus=dict(p.opus or {}))
     session.add(q)
     session.commit()
     session.refresh(q)
@@ -216,7 +217,7 @@ def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
         "default_replacements": DEFAULT_REPLACEMENTS,
         "source_name": settings.source.name or "source",
         "roots": [r.view() for r in dst.check_roots(settings)],
-        "default_bases": {d: str(settings.default_base(d)) for d in ("flac", "mp3")},
+        "default_bases": {d: str(settings.default_base(d)) for d in prof.DESTINATIONS},
         "cover_presets": list(prof.COVER_PRESETS),
         "lame_bitrates": list(prof.LAME_BITRATES),
     }
@@ -320,7 +321,7 @@ def _guard(
 
 class PlanRequest(BaseModel):
     profile_id: int
-    destinations: list[Literal["flac", "mp3"]] = Field(min_length=1)
+    destinations: list[Literal["flac", "mp3", "opus"]] = Field(min_length=1)
     album_ids: list[int] | None = None
     # tracks whose failed integrity check is accepted (their export is "forced")
     force_tracks: list[int] = Field(default_factory=list)
@@ -331,6 +332,7 @@ class DeletePrevious(BaseModel):
 
     flac: bool = False
     mp3: bool = False
+    opus: bool = False
     # old paths to keep ("dest:path" or the bare path)
     exclude: list[str] = Field(default_factory=list)
     # "probable" (audio-MD5) matches are never deleted unless listed here ("dest:path" or bare path)
@@ -384,7 +386,9 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         snap = summarize([tuple(r) for r in rows])  # type: ignore[misc]
         snap["current"] = []
         snap["eta_seconds"] = None
+    labels = {d: prof.dest_label(d, None, _sample_path(session, run.id, d)) for d in run.destinations}
     out: dict[str, Any] = {
+        "labels": labels,
         "id": run.id,
         "status": run.status,
         "error": run.error,
@@ -416,6 +420,17 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
     return out
 
 
+def _sample_path(session: Session, run_id: int | None, destination: str) -> str | None:
+    """A file path of the destination in the run: its extension tells Opus from AAC."""
+    if destination != "opus" or run_id is None:
+        return None
+    return session.exec(
+        select(ExportItem.path).where(
+            ExportItem.run_id == run_id, ExportItem.destination == "opus", ExportItem.kind == "track"
+        ).limit(1)
+    ).first()
+
+
 def _item_view(i: ExportItem) -> dict[str, Any]:
     return {
         "id": i.id,
@@ -435,6 +450,7 @@ def _item_view(i: ExportItem) -> dict[str, Any]:
 
 @router.post("/export/runs", status_code=202)
 def start_run(
+    request: Request,
     body: RunRequest,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -443,6 +459,9 @@ def start_run(
 ) -> dict[str, Any]:
     if exporter.is_running():
         raise HTTPException(409, "Un export è già in corso")
+    audit = getattr(request.app.state, "audit", None)
+    if audit is not None and audit.is_running():
+        raise HTTPException(409, "Verifica export in corso: attendi la fine o annullala")
     plan, profile = _plan(session, ws, settings, body)
     if plan.token != body.token:
         raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")

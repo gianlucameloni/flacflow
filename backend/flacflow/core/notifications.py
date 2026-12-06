@@ -34,6 +34,7 @@ EVENTS: dict[str, str] = {
     "cleanup_done": "Pulizia completata",
     "purchases_new": "Nuovi acquisti trovati",
     "integrity_problems": "Problemi di integrità trovati",
+    "audit_problems": "Verifica export: file cambiati o mancanti",
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -239,6 +240,17 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
                if data.get("error") else "")
             + f" nel workspace «{data.get('workspace', '')}»."
         )
+    elif event == "audit_problems":
+        bits = [
+            _plural(int(data[k]), one, many)
+            for k, one, many in (
+                ("modified", "file modificato", "file modificati"),
+                ("missing", "file mancante", "file mancanti"),
+                ("outside", "file fuori radice", "file fuori radice"),
+            )
+            if data.get(k)
+        ]
+        body = ", ".join(bits) + f" su {_plural(int(data.get('checked', 0)), 'file controllato', 'file controllati')}."
     elif event == "test":
         title = "Notifica di prova"
         body = "FlacFlow riesce a raggiungere questo servizio."

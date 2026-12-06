@@ -98,6 +98,9 @@ class Track(SQLModel, table=True):
     analysis_size: int | None = None
     analysis_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     analysis_checked_at: datetime | None = None
+    # STREAMINFO audio MD5 (hex) for the "acquisto doppio" check (DESIGN 13.10): None = not read
+    # yet (workspaces opened before it existed), "" = the source has no MD5 (all zero)
+    audio_md5: str | None = None
 
 
 class Changeset(SQLModel, table=True):
@@ -168,14 +171,15 @@ class EncoderProfile(SQLModel, table=True):
 
 
 class ExportProfile(SQLModel, table=True):
-    """Per-destination options live in two JSON blobs (``flac`` / ``mp3``), validated by
-    ``core.export.profiles``."""
+    """Per-destination options live in JSON blobs (``flac`` / ``mp3`` / ``opus``), validated by
+    ``core.export.profiles``. ``opus`` is the optional third destination (Opus or AAC, 13.11)."""
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
     position: int = 0
     flac: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     mp3: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    opus: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
 
 
 class ExportRun(SQLModel, table=True):
@@ -208,7 +212,7 @@ class ExportItem(SQLModel, table=True):
     album_name: str = ""
     track_id: int | None = None  # None for cover.jpg items
     kind: str = "track"  # track | cover
-    destination: str  # flac | mp3
+    destination: str  # flac | mp3 | opus
     src_rel: str = ""
     path: str = ""  # relative to the destination base path
     base_path: str = ""  # absolute destination base path used by the run ("" = legacy root)
@@ -246,8 +250,8 @@ class HistoryFile(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     run_id: int = Field(foreign_key="historyrun.id", index=True)
-    kind: str = "track"  # track | cover
-    destination: str  # flac | mp3
+    kind: str = "track"  # track | cover | extra | manifest | playlist
+    destination: str  # flac | mp3 | opus
     dest_path: str  # absolute container path of the file (DESIGN 12.6)
     base_path: str = ""  # absolute base path it was written under: deletion/pruning never go above
     size: int = 0
@@ -262,6 +266,10 @@ class HistoryFile(SQLModel, table=True):
     status: str = "verified"  # verified | written (verification disabled)
     removed_at: datetime | None = None
     removed_reason: str | None = None
+    # last export audit of this file (DESIGN 13.9): intact | modified | missing | outside
+    audit_state: str | None = Field(default=None, index=True)
+    audit_at: datetime | None = None
+    audit_detail: str | None = None
 
 
 class ArchiveMove(SQLModel, table=True):

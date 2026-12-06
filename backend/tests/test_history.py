@@ -256,7 +256,7 @@ def test_default_keeps_everything_and_switch_deletes_only_mp3(client, library, s
     assert {p["state"] for d in ("flac", "mp3") for p in prev(pl, d)} == {"unchanged"}
     run = run_export(client, pl, delete_previous={"mp3": True})
     rep = run["previous"]
-    assert rep["requested"] == {"flac": False, "mp3": True}
+    assert rep["requested"] == {"flac": False, "mp3": True, "opus": False}
     assert rep["counts"]["failed"] == 0 and rep["counts"]["deleted"] >= 2  # 2 mp3 tracks of the 2 old paths (+cover)
     mp3_deleted = [i for i in rep["items"] if i["outcome"] == "deleted"]
     assert all(i["destination"] == "mp3" for i in mp3_deleted)

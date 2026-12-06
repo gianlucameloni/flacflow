@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { AnalysisState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import type { AnalysisState, AuditStatus, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -79,6 +79,18 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["analysis"] });
+    });
+    // export audit: live progress in the jobs bar, results refresh the Storico
+    es.addEventListener("audit.started", () => void qc.invalidateQueries({ queryKey: ["audit"] }));
+    es.addEventListener("audit.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Partial<AuditStatus>;
+      qc.setQueryData<AuditStatus>(["audit"], (prev) => (prev ? { ...prev, ...d } : (d as AuditStatus)));
+    });
+    es.addEventListener("audit.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["audit"] });
+      void qc.invalidateQueries({ queryKey: ["export-history"] });
+      void qc.invalidateQueries({ queryKey: ["history-files"] });
+      void qc.invalidateQueries({ queryKey: ["history-search"] });
     });
     // validation screen
     for (const ev of ["compare.started", "compare.progress", "compare.changed"])

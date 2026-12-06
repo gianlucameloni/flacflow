@@ -600,10 +600,16 @@ def test_migration_0006_mp3_cover_source(tmp_path, modified):
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "0005")
     mp3 = {"enabled": True, "cover_mode": "max", "cover_max_px": 800 if modified else 1000, "jpeg_quality": 90}
-    with Session(engine) as s:
-        s.add(ExportProfile(name="Standard", flac={}, mp3=mp3))
-        s.add(ExportProfile(name="Other", flac={}, mp3=dict(mp3, cover_max_px=1000)))
-        s.commit()
+    import json
+
+    from sqlalchemy import text
+
+    with engine.begin() as conn:  # raw SQL: the model has columns this old schema lacks
+        for name, blob in (("Standard", mp3), ("Other", dict(mp3, cover_max_px=1000))):
+            conn.execute(
+                text('INSERT INTO exportprofile (name, position, flac, mp3) VALUES (:n, 0, :f, :m)'),
+                {"n": name, "f": "{}", "m": json.dumps(blob)},
+            )
     run_migrations(engine)
     got = _mp3_cover(engine)
     assert got["cover_mode"] == ("max" if modified else "source")

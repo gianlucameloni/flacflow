@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
+from .. import duplicates as dup
 from .. import history as hist
 from .. import sources
 from .. import tags as T
@@ -28,11 +29,23 @@ from ..providers import load_book
 from ..summary import album_summary
 from . import destinations as dst
 from . import extras as ex
-from .profiles import MANIFEST_NAME, DestinationConfig, FlacConfig, Mp3Config, sanitize_config
+from . import lossy_encoder as lossy
+from .profiles import (
+    DESTINATIONS,
+    MANIFEST_NAME,
+    PLAYLIST_EXT,
+    FlacConfig,
+    Mp3Config,
+    OpusConfig,
+    dest_label,
+    load_configs,
+    sanitize_config,
+)
 
-DESTINATIONS = ("flac", "mp3")
-EXT = {"flac": "flac", "mp3": "mp3"}
 REQUIRED_VARS = {"title", "track"}  # an empty value for these is always an error
+
+
+EXT = {"flac": "flac", "mp3": "mp3"}  # the Opus/AAC extension depends on the profile's codec
 
 
 class PlanError(Exception):
@@ -136,6 +149,28 @@ class ManifestItem:
 
 
 @dataclass
+class PlaylistItem:
+    """``<album>.m3u8`` of one album folder of a destination (DESIGN 13.11). ``folder`` is relative
+    to the base path; the playlist lists only the tracks written under that folder."""
+
+    album_id: int
+    destination: str
+    folder: str
+    path: str
+    errors: list[str] = field(default_factory=list)
+    exists: bool = False
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album_id,
+            "destination": self.destination,
+            "path": self.path,
+            "errors": self.errors,
+            "exists": self.exists,
+        }
+
+
+@dataclass
 class AlbumSplit:
     """One album that would be written to more than one folder for a destination."""
 
@@ -175,13 +210,16 @@ class ExportPlan:
     bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
     extras: list[ExtraItem] = field(default_factory=list)
     manifests: list[ManifestItem] = field(default_factory=list)
+    playlists: list[PlaylistItem] = field(default_factory=list)
+    labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
+    duplicates: list[dict[str, Any]] = field(default_factory=list)  # possible repeated purchases
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
         and already-existing ones included)."""
         out = [str(self.bases[i.destination] / i.path) for i in self.items if i.path and i.destination in self.bases]
         out += [str(self.bases[c.destination] / c.path) for c in self.covers if c.path and c.destination in self.bases]
-        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests)
+        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests, *self.playlists)
                 if e.path and e.destination in self.bases]
         return out
 
@@ -191,7 +229,7 @@ class ExportPlan:
             len(self.errors)
             + sum(1 for i in self.items if i.errors)
             + sum(1 for c in self.covers if c.errors)
-            + sum(1 for e in (*self.extras, *self.manifests) if e.errors)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists) if e.errors)
         )
 
     @property
@@ -199,7 +237,7 @@ class ExportPlan:
         return (
             sum(1 for i in self.items if i.exists)
             + sum(1 for c in self.covers if c.exists and not c.shared)
-            + sum(1 for e in (*self.extras, *self.manifests) if e.exists)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists) if e.exists)
         )
 
     def view(self) -> dict[str, Any]:
@@ -224,6 +262,9 @@ class ExportPlan:
             "covers": [c.view() for c in self.covers],
             "extras": [e.view() for e in self.extras],
             "manifests": [m.view() for m in self.manifests],
+            "playlists": [m.view() for m in self.playlists],
+            "labels": self.labels,
+            "duplicates": self.duplicates,
             "ok": self.error_count == 0,
         }
 
@@ -495,9 +536,11 @@ def make_plan(
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
         raise PlanError("Nessuna destinazione selezionata")
-    cfgs: dict[str, DestinationConfig] = {
-        "flac": FlacConfig(**profile.flac),
-        "mp3": Mp3Config(**profile.mp3),
+    cfgs = load_configs(profile)
+    labels = {d: dest_label(d, cfgs[d]) for d in destinations}
+    exts = {
+        **EXT,
+        "opus": cfgs["opus"].ext if isinstance(cfgs["opus"], OpusConfig) else "opus",
     }
     cfg = sanitize_config(session)
     plan_errors: list[str] = []
@@ -512,11 +555,17 @@ def make_plan(
             continue
         problem = base_problem(base)
         if problem:
-            plan_errors.append(f"La cartella base {d.upper()} ({base}) {problem}.")
+            plan_errors.append(f"La cartella base {labels[d]} ({base}) {problem}.")
             continue
         bases[d] = base
 
     enc: EncoderProfile | None = None
+    if "opus" in destinations:
+        ocfg = cfgs["opus"]
+        assert isinstance(ocfg, OpusConfig)
+        missing = lossy.encoder_missing(ocfg.codec)
+        if missing:
+            plan_errors.append(missing)
     if "mp3" in destinations:
         mp3cfg = cfgs["mp3"]
         assert isinstance(mp3cfg, Mp3Config)
@@ -553,6 +602,7 @@ def make_plan(
     covers: list[CoverItem] = []
     extra_items: list[ExtraItem] = []
     manifest_items: list[ManifestItem] = []
+    playlist_items: list[PlaylistItem] = []
     album_names: dict[int, str] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
@@ -569,6 +619,17 @@ def make_plan(
         if folder not in dir_checked:
             dir_checked[folder] = guard.dir_problem(Path(folder))
         return dir_checked[folder]
+
+    def reserve(d: str, rel: str, errors: list[str]) -> tuple[str, bool]:
+        real, there = caches[d].canonical(rel)
+        caches[d].reserve(real)
+        if (why := dir_problem(d, real)) is not None:
+            errors.append(why)
+            return real, False
+        if there and caches[d].is_dir(real):
+            errors.append("A destinazione esiste una cartella con questo nome")
+            return real, False
+        return real, there
 
     zip_err = sources.zip_problem(settings, ws)  # a ZIP replaced/modified after opening
     for album in albums:
@@ -601,7 +662,7 @@ def make_plan(
                  src_errors, [integ == "corrupt", is_forced]]
             )
             for d in destinations:
-                ext = EXT[d]
+                ext = exts[d]
                 ctx = _track_context(t, album, multidisc, prov.name if prov else "", ext)
                 path, errors, warnings = render_output(cfgs[d].template, ctx, cfg, ext)
                 errors = [*src_errors, *errors]
@@ -683,17 +744,6 @@ def make_plan(
             found, warns = ex.collect(settings, album, tracks, fcfg.extra_ext_set(), skip_files)
             plan_warnings.extend(f"{album_names[album.id]}: {w}" for w in warns)  # type: ignore[index]
 
-            def reserve(d: str, rel: str, errors: list[str]) -> tuple[str, bool]:
-                real, there = caches[d].canonical(rel)
-                caches[d].reserve(real)
-                if (why := dir_problem(d, real)) is not None:
-                    errors.append(why)
-                    return real, False
-                if there and caches[d].is_dir(real):
-                    errors.append("A destinazione esiste una cartella con questo nome")
-                    return real, False
-                return real, there
-
             for folder in ftargets or [""]:
                 if not folder:
                     if found:
@@ -731,6 +781,42 @@ def make_plan(
                         mi.path, mi.exists = reserve("flac", mi.path, mi.errors)
                     manifest_items.append(mi)
 
+        # playlists: one <album>.m3u8 per album folder (group) of every destination that asks
+        shared_first: dict[tuple[str, str], str] = {}  # (base, folder) -> first destination there
+        for d in destinations:
+            if not getattr(cfgs[d], "playlist", False) or d not in bases:
+                continue
+            dpaths = [i.path for i in items[first_item:] if i.destination == d and i.path]
+            dfolders = [posixpath.dirname(p) for p in dpaths]
+            dcommon = posixpath.commonpath(dfolders) if dfolders else ""
+            dtargets = [dcommon] if dcommon else _split_cover_folders(dfolders)
+            aname = summary["name"] or summary["folder_name"] or "playlist"
+            for folder in dtargets or [""]:
+                if not folder:
+                    playlist_items.append(PlaylistItem(
+                        album.id, d, "", "",  # type: ignore[arg-type]
+                        ["Impossibile determinare la cartella dell'album per la playlist"],
+                    ))
+                    continue
+                key = (str(bases[d]), folder)
+                # two destinations writing into the same folder: the first keeps the plain name,
+                # the others get their label (the playlists list different files)
+                first = shared_first.setdefault(key, d)
+                fname = f"{aname}.{PLAYLIST_EXT}" if first == d else f"{aname} ({labels[d]}).{PLAYLIST_EXT}"
+                rel, err = ex.dest_name(fname, cfg)
+                pi = PlaylistItem(
+                    album.id, d, folder, posixpath.join(folder, rel) if rel else "",  # type: ignore[arg-type]
+                )
+                if err:
+                    pi.errors.append(err)
+                else:
+                    try:
+                        resolve_inside(bases[d], pi.path)
+                    except UnsafePathError as exc:
+                        pi.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                    pi.path, pi.exists = reserve(d, pi.path, pi.errors)
+                playlist_items.append(pi)
+
     # collisions (case-insensitive, across destinations: they may share a base path)
     for group in seen.values():
         if len(group) > 1:
@@ -759,15 +845,15 @@ def make_plan(
                 c.errors.append("cover.jpg coincide con il file di una traccia")
 
     # extras and manifests: collisions with tracks, covers and each other (case-insensitive)
-    aux_seen: dict[str, list[ExtraItem | ManifestItem]] = {}
-    for a in (*extra_items, *manifest_items):
+    aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem]] = {}
+    for a in (*extra_items, *manifest_items, *playlist_items):
         if a.path and a.destination in bases:
             aux_seen.setdefault(full_key(a.destination, a.path), []).append(a)
     for k, group in aux_seen.items():
         for a in group:
             if len(group) > 1:
                 a.errors.append(
-                    "Stesso file di destinazione di un altro file extra o manifest"
+                    "Stesso file di destinazione di un altro file extra, manifest o playlist"
                     if len({g.album_id for g in group}) == 1
                     else "Più album scrivono lo stesso file nella stessa cartella di destinazione"
                 )
@@ -804,7 +890,7 @@ def make_plan(
                 "planned": {c.destination: str(bases[c.destination] / c.path)},
             })
     prev_aux: dict[int, dict[str, Any]] = {}
-    for a in (*extra_items, *manifest_items):
+    for a in (*extra_items, *manifest_items, *playlist_items):
         if a.path and a.destination in bases:
             e = prev_aux.setdefault(a.album_id, {
                 "album_id": a.album_id, "album_name": album_names[a.album_id],
@@ -827,11 +913,15 @@ def make_plan(
     for d in destinations:
         mode = cfgs[d].replaygain
         if mode != "off":
+            tag_kind = "R128_*" if d == "opus" and cfgs[d].codec == "opus" else "ReplayGain"  # type: ignore[attr-defined]
             plan_warnings.append(
-                f"ReplayGain {'traccia + album' if mode == 'album' else 'traccia'} attivo per {d.upper()}: "
-                "i tag ReplayGain dell'overlay vengono sostituiti da quelli calcolati"
+                f"ReplayGain {'traccia + album' if mode == 'album' else 'traccia'} attivo per {labels[d]}: "
+                f"i tag {tag_kind} dell'overlay vengono sostituiti da quelli calcolati"
                 + (" (l'album è quello del workspace, con tutte le sue tracce)." if mode == "album" else ".")
             )
+
+    duplicates = find_duplicates(session, settings, by_album, albums, album_names)
+    plan_warnings.extend(d["warning"] for d in duplicates)
 
     by_integrity: dict[str, set[int]] = {}
     for i in items:
@@ -847,7 +937,7 @@ def make_plan(
 
     token = _digest(
         {
-            "profile": [profile.id, profile.flac, profile.mp3],
+            "profile": [profile.id, profile.flac, profile.mp3, profile.opus],
             "enc": None
             if enc is None
             else [enc.id, enc.mode, enc.vbr_quality, enc.min_bitrate, enc.max_bitrate,
@@ -862,6 +952,7 @@ def make_plan(
             "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.exists, e.errors]
                        for e in extra_items],
             "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
+            "playlists": [[m.album_id, m.destination, m.path, m.exists, m.errors] for m in playlist_items],
             "errors": plan_errors,
             "previous": [[p.history_id, p.new_path, p.state, p.match] for p in previous],
         }
@@ -882,4 +973,39 @@ def make_plan(
         bases,
         extra_items,
         manifest_items,
+        playlist_items,
+        labels,
+        duplicates,
     )
+
+
+# ------------------------------------------------------------------ duplicate purchase (13.10)
+
+
+def find_duplicates(
+    session: Session,
+    settings: Settings,
+    by_album: dict[int, list[Track]],
+    albums: list[Album],
+    album_names: dict[int, str],
+) -> list[dict[str, Any]]:
+    """Possible repeated purchases: tracks whose audio MD5 was already exported from ANOTHER
+    source path. Never blocking; one entry per (workspace album, previous source album)."""
+    hits = dup.duplicate_purchases(
+        session, settings, {a.id: by_album[a.id] for a in albums}  # type: ignore[misc]
+    )
+    out: list[dict[str, Any]] = []
+    for aid, groups in hits.items():
+        for g in groups:
+            n = g["tracks"]
+            who = " — ".join(x for x in (g["album_artist"], g["album_title"]) if x) or g["folder"] or "?"
+            when = g["at"][:10] if g.get("at") else "?"
+            d, m, y = (when[8:10], when[5:7], when[0:4]) if len(when) == 10 else ("?", "?", "?")
+            out.append({
+                **g, "album_id": aid, "album_name": album_names.get(aid, ""),
+                "warning": (
+                    f"Possibile acquisto doppio: {n} {'traccia già esportata' if n == 1 else 'tracce già esportate'} "
+                    f"da «{who}» il {d}/{m}/{y} (sorgente «{g['folder']}»)."
+                ),
+            })
+    return out

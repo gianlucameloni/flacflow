@@ -8,6 +8,7 @@ gestore di libreria.
  EXTRACT                     TRANSFORM                          LOAD
  scelgo una sottocartella →  regole del provider + modifiche →  export FLAC  (template)
  di /source = workspace      manuali nella tag grid             export MP3   (template + encoder)
+                                                                 export Opus o AAC per il telefono (opzionale)
                                                                  → pulizia del workspace, si ricomincia
 ```
 
@@ -145,9 +146,10 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 
 ### Profili di export e profili encoder
 
-- Il profilo di export salva, per ciascuna destinazione (FLAC, MP3), se è attiva di default, la
+- Il profilo di export salva, per ciascuna destinazione (FLAC, MP3 e, opzionale, Opus o AAC), se è attiva di default, la
   cartella base (vedi *Radici e cartelle base di export*), il template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
-  nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default);
+  nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default),
+  se scrivere una playlist per album (vedi *Terza destinazione e playlist*);
   per il FLAC anche i file extra e il manifest (vedi *File extra e manifest di provenienza*); per l'MP3 anche il profilo encoder. Predefinito: «Standard»
   (FLAC e MP3 con copertina originale).
 - Il profilo encoder MP3 imposta `lame` in VBR (`-V`, bitrate min/max), CBR o ABR, CRC, ID3v2.3 / 2.4,
@@ -160,6 +162,47 @@ temporaneo (`.fftmp-<uuid>.<ext>`, nome corto fisso: anche i nomi finali vicini 
 i vecchi `.<nome>.flacflow-tmp-*` residui vengono comunque ripuliti all'avvio) e rinominato in modo atomico: un export interrotto non lascia file a metà.
 Eventuali tag ID3v2/ID3v1 presenti nei FLAC sorgente non vengono copiati nei FLAC esportati.
 `cover.jpg` è sempre un vero JPEG (un PNG trovato nella cartella viene convertito).
+
+### Terza destinazione e playlist
+
+La terza destinazione, pensata per il telefono, è Opus o AAC. Nel profilo di export ha il proprio blocco
+(*Opus / AAC*), spento di default: i profili esistenti la ricevono disattivata con la migrazione. Nella pagina
+Export compare come terza casella accanto a FLAC e MP3, con il nome del codec scelto. Nel codice e nelle API
+la destinazione si chiama `opus` e copre entrambi i codec, che si scelgono con l'impostazione *Codec*.
+
+- Impostazioni encoder: stanno nella destinazione e non in un profilo encoder condiviso, perché c'è un solo codec per volta
+  e poche opzioni. Opus: libopus in VBR (`-vbr on`, `-compression_level 10`), 160 kbps di default, sempre a 48 kHz (anche da sorgenti a
+  44,1 o 96 kHz). AAC: encoder nativo `aac` di ffmpeg in un file `.m4a`, CBR 256 kbps di default oppure VBR con
+  qualità `-q:a` (0,1-2). Più di due canali vengono mixati su due. Anche questa destinazione scrive su un file temporaneo
+  e rinomina in modo atomico.
+- Cartella base e template: propri, dentro le radici di export (stessi controlli delle altre destinazioni). La
+  cartella base di default è quella dell'MP3 e può coincidere con quella di FLAC e MP3: i file hanno un'altra estensione
+  (`.opus` o `.m4a`), quindi non c'è conflitto. Il template di default è lo stesso dell'MP3, con l'estensione del codec.
+- Copertina: la copertina frontale (come sorgente o ridimensionata, come per l'MP3) è incorporata in
+  `METADATA_BLOCK_PICTURE` per Opus e nell'atomo `covr` per AAC. `cover.jpg` si può scrivere anche qui.
+- Tag: Opus usa i Vorbis comment come il FLAC. AAC usa gli atomi MP4: `©nam`, `©ART`, `©alb`, `aART`, `©gen`, `©wrt`,
+  `cprt`, `©cmt`, `©lyr`, `©day`, le coppie `trkn` e `disk` (numero e totale), e per ogni altro tag
+  (ISRC, LABEL, valori multipli…) un atomo `----:com.apple.iTunes:<NOME>`.
+- ReplayGain (stessa opzione delle altre destinazioni): per Opus si scrivono `R128_TRACK_GAIN` e, in modalità
+  album, `R128_ALBUM_GAIN`, come numeri interi in Q7.8 dB relativi a −23 LUFS (RFC 7845), cioè il guadagno ReplayGain 2.0
+  della traccia meno 5 dB. Non si scrivono tag `REPLAYGAIN_*`, né il picco (Opus non lo prevede), e l'header Opus
+  resta con guadagno 0: sono i lettori ad applicare il tag. Per AAC si scrivono i quattro tag come
+  `----:com.apple.iTunes:replaygain_track_gain` e simili, in minuscolo come fanno Picard e foobar2000.
+- Verifica: decodifica completa con ffmpeg senza errori; durata decodificata entro 0,15 s dalla sorgente; tag e copertina riletti
+  uguali a quelli attesi.
+- Storico, export precedenti e conflitti: come per le altre destinazioni (nello storico il file ha destinazione `opus`, l'etichetta
+  Opus o AAC viene dall'estensione). I file extra e il manifest non vengono scritti su questa destinazione.
+- Confronto: la schermata Confronto continua ad accettare solo riferimenti MP3 e FLAC.
+- Requisiti: ffmpeg con `libopus` (Opus) o con l'encoder `aac` (AAC, sempre presente). Se manca, l'anteprima lo segnala come errore.
+  L'immagine del container (ffmpeg statico) li include entrambi.
+
+Playlist (opzione di ogni destinazione, spenta di default). Scrive `<nome album>.m3u8` nella cartella dell'album:
+UTF-8, `#EXTM3U`, per ogni traccia `#EXTINF:<secondi>,<artista> - <titolo>` e il percorso relativo con la barra normale, in ordine
+disco e traccia. Si scrive dopo la verifica di tutte le tracce della cartella: se una è fallita o non è stata scritta la playlist
+viene saltata con il motivo, mentre una traccia già presente (saltata) non la blocca. Un album scritto in più cartelle
+riceve una playlist per ogni cartella, con le sole tracce di quella cartella. Se due destinazioni scrivono nella stessa cartella,
+la prima (nell'ordine FLAC, MP3, Opus/AAC) si chiama `<album>.m3u8` e le altre `<album> (MP3).m3u8`, `<album> (Opus).m3u8` o `<album> (AAC).m3u8`. Nello storico è un file
+di tipo `playlist` e, come il manifest, i vecchi file in altri percorsi compaiono tra gli export precedenti.
 
 ### Controllo di integrità dei sorgenti
 
@@ -381,10 +424,33 @@ profilo); i file saltati o con verifica fallita non entrano nello storico. Non c
     o non riuscito, con il motivo.
   - Se il percorso nuovo coincide con quello vecchio vale il comportamento di sempre (salta /
     sovrascrivi).
+- Acquisto doppio: l'anteprima segnala, come avviso non bloccante, le tracce il cui audio (MD5 dello STREAMINFO, mai quello
+  tutto zeri) risulta già esportato da un'*altra* sorgente: per esempio un album ricomprato o scaricato due volte. L'avviso è
+  raggruppato per album («Possibile acquisto doppio: 6 tracce già esportate da «Artista — Album» il 06/12/2026») e si apre sul
+  dettaglio: cartella sorgente di allora, data, e per ogni file esportato il percorso con lo stato *presente*, *mancante* o *rimosso*.
+  La stessa sorgente riesportata non conta come doppio, e nemmeno un originale che FlacFlow stessa ha spostato nell'archivio.
+  Nella lista album compare il segno «possibile acquisto doppio». L'MD5 delle tracce è memorizzato al caricamento (un workspace
+  aperto con una versione precedente lo legge la prima volta che serve) e si cerca nell'indice dello storico.
 - Export → Storico (con un collegamento da Impostazioni): elenco delle esecuzioni (data, cartella del workspace, profilo,
   file presenti / rimossi per destinazione), espandibile fino ai singoli file. *Dimentica questa
   esecuzione* e *Dimentica tutto* cancellano solo le voci del database (con conferma): i file
   esportati non vengono mai toccati.
+
+### Verifica degli export
+
+Export → Storico → *Verifica export* ricontrolla i file che FlacFlow ha scritto, confrontandoli con dimensione, mtime e sha256
+dello storico. Si può lanciare su tutto lo storico o su una sola esecuzione (pulsante *Verifica* della riga). È un controllo di sola
+lettura sui file esportati: non è una funzione di libreria e non cerca altri file.
+
+- Modalità *Rapida*: se dimensione e data di modifica coincidono il file è integro senza leggerlo; se la data è diversa si calcola
+  lo sha256 per distinguere un file solo «toccato» da uno cambiato. *Completa*: lo sha256 di ogni file.
+- Stati: *integro*; *modificato* (altra dimensione, altro contenuto, non è più un file); *mancante*; *fuori radice* (il percorso
+  registrato non sta in una radice di export consentita, o esce dalla cartella base tramite un collegamento: il file non viene nemmeno
+  guardato). Si controllano i file ancora validi dello storico, non quelli già rimossi o sostituiti da un export successivo.
+- Il job usa gli stessi slot di `MAX_ENCODERS` degli altri, si interrompe con *Interrompi*, mostra l'avanzamento nella barra dei lavori
+  e non parte durante un export (e viceversa). L'ultimo risultato è memorizzato per ogni file: lo Storico mostra i segni sulle
+  esecuzioni e sui file, con filtri per stato e ricerca nel percorso.
+- Notifica `audit_problems` («Verifica export: file cambiati o mancanti») se trova file modificati, mancanti o fuori radice.
 
 ### Pulizia del workspace
 
@@ -576,7 +642,7 @@ scrittura) e segnala le cartelle e gli ZIP nuovi con FLAC, non ancora esportati 
 ### Notifiche
 
 Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
-export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati.
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, file esportati cambiati o mancanti (verifica export).
 
 - ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
 - Gotify: URL, token dell'applicazione, priorità 0-10.
