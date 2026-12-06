@@ -303,6 +303,24 @@ Esempi:
   `ALBUMARTIST` sull'album; quando il primo segmento del template usa solo `albumartist`/`artist` c'è il
   pulsante *Imposta ALBUMARTIST su tutto l'album* (usa il valore più frequente; annullabile con `⌘Z`).
 
+### Confronto con il flusso precedente
+
+La voce **Confronto** del menu serve a validare FlacFlow rispetto a quello che si faceva prima (MP3 prodotti da altri programmi, FLAC ripuliti con script). Richiede un workspace aperto. Non scrive mai nulla nelle cartelle di export e nei sorgenti.
+
+1. **Riferimenti**: si trascinano uno o più file `.mp3`/`.flac` (caricati in streaming in `/config/tmp/compare/<sessione>/`, max 300 MB per file; il limite di 25 MB delle immagini non cambia), oppure si scelgono file o intere cartelle nel browser in sola lettura delle radici di `FLACFLOW_EXPORT_ROOTS`. Il formato è verificato dal contenuto, non dall'estensione.
+2. **Abbinamento** alle tracce del workspace: per tag (album + disco + traccia), poi titolo simile (somiglianza ≥ 0,85 dopo aver tolto maiuscole, punteggiatura e suffissi come «(Album Version)»), infine durata (±1,5 s). Ogni riga mostra confidenza e motivo; si può correggere con il menu a tendina con ricerca o escludere. Le coppie con confidenza sotto il 50 % partono escluse.
+3. **Confronto**: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, copertina e ReplayGain compresi). FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e Annulla.
+4. **Risultati**: riepilogo per album e una riga per traccia con il verdetto; espandendo si vedono le schede *Formato*, *Tag*, *Copertina* e *Audio* (con il grafico dello spettro medio di riferimento, FlacFlow e sorgente). **Scarica report JSON** salva tutto; **Scarta sessione** cancella i file temporanei (le sessioni scadono comunque dopo 24 ore e all'avvio i residui vengono eliminati).
+
+Cosa si confronta:
+
+- *Formato MP3*: versione/layer, sample rate, canali e modalità stereo, CRC, Xing (VBR/ABR) o Info (CBR), frame, bitrate minimo/massimo/medio e, dal LAME tag, versione dell'encoder, metodo VBR, livello `-V` (dal campo preset, con ripiego sul campo qualità), `-q`, lowpass, bitrate minimo o ABR, encoder delay e padding, CRC del tag e della musica. *FLAC*: sample rate, bit, canali, campioni, MD5 dello STREAMINFO, vendor.
+- *Tag*: versione ID3, codifica del testo, ogni frame (i TXXX per descrizione) o campo Vorbis: uguale / equivalente / diverso / solo nel riferimento / solo in FlacFlow. «Equivalente» segnala differenze solo di forma (data `2020` contro `2020-01-01`, spazi finali, `3` contro `3/12`, valori multipli uniti da `/`); nulla viene normalizzato di nascosto. Anche ID3v1 e APEv2.
+- *Copertina*: presenza, formato, dimensioni, peso, tipo, sha256 uguale oppure distanza dell'hash percettivo (aHash/dHash).
+- *Audio*: per il FLAC, MD5 uguale. Per l'MP3 si decodificano riferimento, output FlacFlow e sorgente a float32 alla stessa frequenza (stessa regola dell'encoder: 96/192 kHz → 48, 88,2/176,4 → 44,1). ffmpeg rispetta l'encoder delay/padding del LAME tag, poi un allineamento fine per cross-correlazione (FFT, ±4096 campioni, su un segmento di 10 s del brano) assorbe le differenze residue, per esempio un riferimento senza info di gapless. Si misurano loudness integrata (LUFS) e true peak, il residuo del *null test* (riferimento − FlacFlow, in dBFS e rispetto al segnale), la **fedeltà rispetto alla sorgente** (SNR del residuo di ciascun MP3 contro il FLAC), la frequenza di taglio e lo spettro medio.
+
+Verdetto per traccia: **equivalente** (stessa modalità/qualità VBR/bitrate minimo o target, sample rate, canali, versione ID3; |ΔSNR| ≤ 1 dB; |ΔLUFS| ≤ 0,2 LU; tag e copertina senza differenze reali), **differenze nei metadati** (audio equivalente ma tag, copertina o versione ID3 diversi), **differenze audio** (con le cause, per esempio «qualità VBR diversa»). Le soglie sono costanti in `backend/flacflow/core/compare/verdict.py`. Due MP3 della stessa sorgente non sono mai identici byte per byte (dither, versione di lame): per questo conta la fedeltà rispetto alla sorgente, non l'uguaglianza dei file.
+
 ### Storico degli export e export precedenti
 
 FlacFlow ricorda in modo **persistente** (sopravvive alla chiusura del workspace e alla pulizia) ogni

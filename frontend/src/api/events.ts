@@ -74,6 +74,13 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["analysis"] });
     });
+    // validation screen
+    for (const ev of ["compare.started", "compare.progress", "compare.changed"])
+      es.addEventListener(ev, () => void qc.invalidateQueries({ queryKey: ["compare-session"] }));
+    es.addEventListener("compare.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["compare-session"] });
+      void qc.invalidateQueries({ queryKey: ["compare-report"] });
+    });
     // After a reconnect we may have missed events.
     es.addEventListener("hello", () => void qc.invalidateQueries());
     return () => {

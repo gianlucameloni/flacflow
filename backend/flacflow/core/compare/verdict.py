@@ -1,0 +1,114 @@
+"""Per-track verdict and album summary.
+
+Thresholds (constants, documented):
+
+``SNR_TOLERANCE_DB``
+    |SNR(reference vs source) - SNR(FlacFlow vs source)| up to this is "same fidelity".
+``LUFS_TOLERANCE``
+    |integrated loudness reference - FlacFlow| up to this (LU) is "same loudness".
+
+Verdicts
+    ``equivalent``          settings equal on what matters (VBR mode / quality / minimum bitrate or
+                            CBR-ABR bitrate, sample rate, channels), audio within both tolerances,
+                            tags and cover without real differences (``equivalent`` formatting
+                            variants of a tag are accepted) and the same ID3 version;
+    ``metadata_differences`` audio equivalent but tags, cover or ID3 version differ;
+    ``audio_differences``   a critical setting differs, or fidelity / loudness out of tolerance
+                            (the causes are listed).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .covercmp import SIMILAR_DISTANCE  # noqa: F401
+from .fmt import critical_causes
+from .tagscmp import tags_have_real_differences
+
+SNR_TOLERANCE_DB = 1.0
+LUFS_TOLERANCE = 0.2
+
+VERDICT_LABEL = {
+    "equivalent": "Equivalente",
+    "metadata_differences": "Differenze nei metadati",
+    "audio_differences": "Differenze audio",
+    "error": "Errore",
+}
+
+
+def audio_causes(kind: str, audio: dict[str, Any]) -> list[str]:
+    causes: list[str] = []
+    if kind == "flac":
+        if not audio.get("md5_equal") and not (audio.get("metrics") or {}).get("identical_pcm"):
+            causes.append("audio diverso (MD5 diverso)")
+        return causes
+    m = audio.get("metrics") or {}
+    a, b = m.get("snr_ref_db"), m.get("snr_ours_db")
+    if a is not None and b is not None:
+        d = b - a
+        audio["delta_snr_db"] = round(d, 2)
+        if abs(d) > SNR_TOLERANCE_DB:
+            causes.append(f"fedeltà rispetto alla sorgente diversa (ΔSNR {d:+.1f} dB)")
+    ll = audio.get("loudness") or {}
+    lr, lo = (ll.get("ref") or {}).get("lufs"), (ll.get("ours") or {}).get("lufs")
+    if lr is not None and lo is not None:
+        d = lo - lr
+        audio["delta_lufs"] = round(d, 2)
+        if abs(d) > LUFS_TOLERANCE:
+            causes.append(f"loudness diversa (Δ {d:+.2f} LU)")
+    pr, po = (ll.get("ref") or {}).get("true_peak_db"), (ll.get("ours") or {}).get("true_peak_db")
+    if pr is not None and po is not None:
+        audio["delta_peak_db"] = round(po - pr, 2)
+    return causes
+
+
+def decide(
+    kind: str, fmt: dict[str, Any], tags: dict[str, Any], cover: dict[str, Any], audio: dict[str, Any]
+) -> dict[str, Any]:
+    causes = critical_causes(fmt)
+    acauses = audio_causes(kind, audio)
+    meta: list[str] = []
+    if tags_have_real_differences(tags):
+        meta.append("tag diversi")
+    if cover["status"] not in ("identical", "none"):
+        meta.append("copertina diversa")
+    id3 = next((r for r in fmt["rows"] if r["key"] == "id3_version"), None)
+    if id3 and id3["status"] == "different":
+        meta.append("versione ID3 diversa")
+    if causes or acauses:
+        verdict = "audio_differences"
+    elif meta:
+        verdict = "metadata_differences"
+    else:
+        verdict = "equivalent"
+    return {"verdict": verdict, "label": VERDICT_LABEL[verdict],
+            "audio_causes": causes + acauses, "metadata_causes": meta}  # fmt: skip
+
+
+def album_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = {"equivalent": 0, "metadata_differences": 0, "audio_differences": 0, "error": 0}
+    snr_d, lufs_d, snr_ref, snr_ours = [], [], [], []
+    for it in items:
+        counts[it.get("verdict", {}).get("verdict", "error")] += 1
+        a = it.get("audio") or {}
+        if a.get("delta_snr_db") is not None:
+            snr_d.append(a["delta_snr_db"])
+        if a.get("delta_lufs") is not None:
+            lufs_d.append(a["delta_lufs"])
+        m = a.get("metrics") or {}
+        if m.get("snr_ref_db") is not None:
+            snr_ref.append(m["snr_ref_db"])
+        if m.get("snr_ours_db") is not None:
+            snr_ours.append(m["snr_ours_db"])
+
+    def mean(v: list[float]) -> float | None:
+        return round(sum(v) / len(v), 2) if v else None
+
+    total = len(items)
+    return {
+        "tracks": total, "counts": counts,
+        "equivalent_pct": round(100 * counts["equivalent"] / total) if total else 0,
+        "mean_delta_snr_db": mean(snr_d), "worst_delta_snr_db": max(snr_d, key=abs) if snr_d else None,
+        "mean_delta_lufs": mean(lufs_d), "worst_delta_lufs": max(lufs_d, key=abs) if lufs_d else None,
+        "mean_snr_ref_db": mean(snr_ref), "mean_snr_ours_db": mean(snr_ours),
+    }  # fmt: skip

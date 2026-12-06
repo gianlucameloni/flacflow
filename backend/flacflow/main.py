@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.analysis_routes import router as analysis_router
+from .api.compare_routes import router as compare_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.history_routes import router as history_router
@@ -21,6 +22,7 @@ from .api.pipeline_routes import router as pipeline_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
+from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.events import EventBus
 from .core.export import destinations as dst
@@ -42,11 +44,12 @@ class UploadCapMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] == "http"
-            and scope["method"] == "POST"
-            and scope["path"].endswith("/pictures/upload")
-        ):
+        cap, msg = MAX_IMAGE_BYTES, "Immagine troppo grande"
+        if scope["type"] == "http" and scope["path"].endswith("/compare/session/references/upload"):
+            cap, msg = MAX_UPLOAD_BYTES, "File troppo grande"  # route-specific: audio files
+        elif not (scope["type"] == "http" and scope["path"].endswith("/pictures/upload")):
+            cap = -1
+        if cap >= 0 and scope["method"] == "POST":
             length = 0
             for k, v in scope["headers"]:
                 if k == b"content-length":
@@ -54,8 +57,8 @@ class UploadCapMiddleware:
                         length = int(v)
                     except ValueError:
                         length = 0
-            if length > MAX_IMAGE_BYTES + 64 * 1024:
-                resp = JSONResponse({"detail": "Immagine troppo grande"}, status_code=413)
+            if length > cap + 64 * 1024:
+                resp = JSONResponse({"detail": msg}, status_code=413)
                 await resp(scope, receive, send)
                 return
         await self.app(scope, receive, send)
@@ -104,6 +107,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # synchronous, before the first request: no export can be running yet, so the purge can
         # never race with (or delete the temp files of) a new run
         exporter.purge_stale_temps()
+        compare = CompareManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        compare.purge_stale(all_=True)  # sessions are in memory: leftovers are orphans
+        app.state.compare = compare
         app.state.settings = settings
         app.state.engine = engine
         app.state.bus = bus
@@ -115,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         integrity.cancel()
         analysis.cancel()
+        compare.shutdown()
         exporter.shutdown()
         manager._cancel.set()
         engine.dispose()
@@ -135,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(settings_router)
     app.include_router(history_router)
+    app.include_router(compare_router)
 
     static = _static_dir(settings)
     if static is not None:

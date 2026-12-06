@@ -1,4 +1,8 @@
 import type {
+  CompareBrowse,
+  CompareReport,
+  CompareState,
+  CompareWsTrack,
   AlbumDiff,
   AlbumSummary,
   AlbumTracks,
@@ -215,6 +219,29 @@ export const api = {
   analysisRun: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[]; force?: boolean }) =>
     request<{ queued: number; matched: number }>("api/analysis/run", { method: "POST", ...json(b) }),
   analysisCancel: () => request<unknown>("api/analysis/cancel", { method: "POST" }),
+  compareBrowse: (path: string) => request<CompareBrowse>(`api/compare/browse?path=${encodeURIComponent(path)}`),
+  compareState: () => request<CompareState>("api/compare/session"),
+  compareTracks: () => request<CompareWsTrack[]>("api/compare/tracks"),
+  compareAdd: (paths: string[]) =>
+    request<{ added: number; skipped: { name: string; error: string }[] }>("api/compare/session/references", { method: "POST", ...json({ paths }) }),
+  compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: string }[] }> => {
+    const fd = new FormData();
+    fd.append("files", file, file.name);
+    const res = await fetch("api/compare/session/references/upload", { method: "POST", body: fd });
+    const body = (await res.json().catch(() => ({}))) as { detail?: string; added?: number; errors?: { name: string; error: string }[] };
+    if (!res.ok) throw new ApiError(res.status, body.detail ?? res.statusText);
+    return { added: body.added ?? 0, errors: body.errors ?? [] };
+  },
+  compareRemove: (id: string) => request<void>(`api/compare/session/references/${id}`, { method: "DELETE" }),
+  compareMatch: (id: string, body: { track_id?: number | null; included?: boolean; clear?: boolean }) =>
+    request<unknown>(`api/compare/session/references/${id}/match`, { method: "PUT", ...json(body) }),
+  compareRematch: () => request<unknown>("api/compare/session/rematch", { method: "POST" }),
+  compareRun: (profile_id: number | null) => request<unknown>("api/compare/session/run", { method: "POST", ...json({ profile_id }) }),
+  compareCancel: () => request<unknown>("api/compare/session/cancel", { method: "POST" }),
+  compareDiscard: () => request<void>("api/compare/session", { method: "DELETE" }),
+  compareReport: () => request<CompareReport>("api/compare/session/report"),
+  compareReportDownloadUrl: "api/compare/session/report?download=1",
+  compareCoverUrl: (id: string, side: "ref" | "ours") => `api/compare/session/references/${id}/cover?side=${side}&t=${Date.now() >> 14}`,
   spectrogramUrl: (trackId: number, w = 1000, h = 500) => `api/tracks/${trackId}/spectrogram?w=${w}&h=${h}`,
   integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),
   exportPlan: (b: {

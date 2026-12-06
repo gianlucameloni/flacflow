@@ -722,3 +722,127 @@ export interface HistoryFileInfo {
   removed_at: string | null;
   removed_reason: string | null;
 }
+
+// ---------------------------------------------------------------- compare (Confronto, DESIGN 12.4-B)
+
+export interface CompareTrackLabel {
+  id: number;
+  title: string;
+  album: string;
+  artist: string;
+  disc: string;
+  track: string;
+}
+export interface CompareRef {
+  id: string;
+  kind: "upload" | "export";
+  name: string;
+  display: string;
+  format: "mp3" | "flac";
+  size: number;
+  duration: number;
+  info: { title: string; album: string; track: string; disc: string; artist: string };
+  track_id: number | null;
+  track: CompareTrackLabel | null;
+  confidence: number;
+  reason: string;
+  candidates: number[];
+  included: boolean;
+  manual: boolean;
+  verdict: CompareVerdictKind | null;
+}
+export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_differences" | "error";
+export interface CompareState {
+  exists: boolean;
+  status: "idle" | "running" | "done" | "cancelled" | "error";
+  message?: string | null;
+  refs: CompareRef[];
+  workspace_open?: boolean;
+  profiles?: { id: number; name: string }[];
+  profile_id?: number | null;
+  profile_name?: string;
+  progress?: { done: number; total: number; current: string | null; stage: string | null };
+  has_results?: boolean;
+  expires_hours?: number;
+}
+export interface CompareBrowse {
+  path: string;
+  parent: string | null;
+  is_root: boolean;
+  entries: { name: string; path: string; dir: boolean; size: number }[];
+}
+export interface CompareWsTrack {
+  id: number;
+  title: string;
+  album: string;
+  artist: string;
+  disc: string;
+  track: string;
+  duration: number;
+}
+export interface CmpFormatRow {
+  key: string;
+  label: string;
+  ref: string | number | boolean | null;
+  ours: string | number | boolean | null;
+  status: "equal" | "different";
+  severity: "critical" | "info" | null;
+  unit: string;
+}
+export interface CmpTagRow {
+  key: string;
+  ref: string[] | null;
+  ours: string[] | null;
+  ref_encoding: string | null;
+  ours_encoding: string | null;
+  status: "equal" | "equivalent" | "different" | "only_ref" | "only_ours";
+}
+export interface CmpCoverSide {
+  present: boolean;
+  mime?: string;
+  bytes?: number;
+  type?: number;
+  count?: number;
+  sha256?: string;
+  width?: number;
+  height?: number;
+}
+export interface CmpSpectrum {
+  freqs: number[];
+  ref: (number | null)[] | null;
+  ours: (number | null)[] | null;
+  src: (number | null)[] | null;
+}
+export interface CmpLoud {
+  lufs: number | null;
+  true_peak_db: number | null;
+}
+export interface CompareItem {
+  ref_id: string;
+  name: string;
+  display: string;
+  kind: "mp3" | "flac";
+  size: number;
+  match: { track: CompareTrackLabel | null; confidence: number; reason: string; manual: boolean };
+  error?: string;
+  verdict: { verdict: CompareVerdictKind; label: string; audio_causes: string[]; metadata_causes: string[] };
+  [k: string]: any;
+}
+export interface CompareReport {
+  generated_at: string;
+  profile: { id: number; name: string };
+  status: string;
+  thresholds: Record<string, number>;
+  summary: {
+    tracks: number;
+    counts: Record<CompareVerdictKind, number>;
+    equivalent_pct: number;
+    mean_delta_snr_db: number | null;
+    worst_delta_snr_db: number | null;
+    mean_delta_lufs: number | null;
+    worst_delta_lufs: number | null;
+    mean_snr_ref_db: number | null;
+    mean_snr_ours_db: number | null;
+  };
+  items: CompareItem[];
+}

@@ -6,6 +6,7 @@ import { Toaster } from "./Toast";
 const navItems = [
   { to: "/", label: "Workspace" },
   { to: "/export", label: "Export" },
+  { to: "/compare", label: "Confronto" },
   { to: "/settings", label: "Impostazioni" },
 ] as const;
 

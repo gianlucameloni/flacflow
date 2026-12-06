@@ -8,6 +8,26 @@ body {
   @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
 }
 
+/* Vertical centering, shared by the whole UI: table cells, flex rows (unless an explicit
+   items-* utility says otherwise, utilities win over this base layer), badges and chips. */
+@layer base {
+  td,
+  th {
+    vertical-align: middle;
+  }
+  :where(.flex:not(.flex-col):not(.flex-col-reverse)),
+  :where(.inline-flex) {
+    align-items: center;
+  }
+}
+
+/* children of a grid (div-based table) cell: centred by the cell, truncate instead of growing */
+[data-cell] > *,
+[data-cell] input {
+  min-width: 0;
+  max-width: 100%;
+}
+
 @layer components {
   .btn {
     @apply inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
@@ -22,7 +42,7 @@ body {
     @apply rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900;
   }
   .badge {
-    @apply inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300;
+    @apply inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs leading-4 font-medium whitespace-nowrap text-amber-800 dark:bg-amber-900/40 dark:text-amber-300;
   }
 }
 

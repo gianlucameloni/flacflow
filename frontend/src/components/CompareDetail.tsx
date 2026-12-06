@@ -1,0 +1,348 @@
+import { useState } from "react";
+import { api } from "../api/client";
+import type { CmpCoverSide, CmpFormatRow, CmpSpectrum, CmpTagRow, CompareItem } from "../api/types";
+
+const TABS = ["Formato", "Tag", "Copertina", "Audio"] as const;
+type Tab = (typeof TABS)[number];
+
+const fmtVal = (v: unknown, unit = ""): string => {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "boolean") return v ? "sì" : "no";
+  return unit ? `${v} ${unit}` : String(v);
+};
+const num = (v: number | null | undefined, d = 2, unit = "") => (v === null || v === undefined ? "—" : `${v.toFixed(d)}${unit}`);
+const signed = (v: number | null | undefined, d = 2, unit = "") => (v === null || v === undefined ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${unit}`);
+
+const DIFF_CLS = "bg-red-50 dark:bg-red-950/30";
+const INFO_CLS = "bg-amber-50 dark:bg-amber-950/20";
+
+export function VerdictBadge({ kind, label }: { kind: string; label?: string }) {
+  const tone =
+    kind === "equivalent"
+      ? "!bg-green-100 !text-green-800 dark:!bg-green-900/40 dark:!text-green-300"
+      : kind === "metadata_differences"
+        ? "!bg-amber-100 !text-amber-800 dark:!bg-amber-900/40 dark:!text-amber-300"
+        : "!bg-red-100 !text-red-800 dark:!bg-red-900/40 dark:!text-red-300";
+  const text = label ?? { equivalent: "Equivalente", metadata_differences: "Differenze nei metadati", audio_differences: "Differenze audio", error: "Errore" }[kind] ?? kind;
+  return (
+    <span className={`badge ${tone}`} data-verdict={kind}>
+      {text}
+    </span>
+  );
+}
+
+function FormatTab({ rows }: { rows: CmpFormatRow[] }) {
+  return (
+    <table className="w-full text-sm" data-testid="cmp-format">
+      <thead className="text-left text-xs uppercase text-zinc-500">
+        <tr>
+          <th className="px-2 py-1">Voce</th>
+          <th className="px-2 py-1">Riferimento</th>
+          <th className="px-2 py-1">FlacFlow</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key} className={`border-t border-zinc-100 dark:border-zinc-800 ${r.status === "different" ? (r.severity === "critical" ? DIFF_CLS : INFO_CLS) : ""}`} data-diff={r.status === "different" ? r.severity : undefined}>
+            <td className="px-2 py-1 text-zinc-600 dark:text-zinc-400">
+              {r.label}
+              {r.status === "different" && r.severity === "critical" && <span className="ml-2 text-xs text-red-600">influisce sull'audio</span>}
+            </td>
+            <td className="px-2 py-1 font-mono text-xs">{fmtVal(r.ref, r.unit)}</td>
+            <td className="px-2 py-1 font-mono text-xs">{fmtVal(r.ours, r.unit)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const TAG_LABEL: Record<CmpTagRow["status"], string> = {
+  equal: "uguale",
+  equivalent: "equivalente",
+  different: "diverso",
+  only_ref: "solo riferimento",
+  only_ours: "solo FlacFlow",
+};
+const TAG_CLS: Record<CmpTagRow["status"], string> = {
+  equal: "text-zinc-400",
+  equivalent: "text-sky-700 dark:text-sky-300",
+  different: "font-semibold text-red-700 dark:text-red-300",
+  only_ref: "font-semibold text-amber-700 dark:text-amber-300",
+  only_ours: "font-semibold text-amber-700 dark:text-amber-300",
+};
+
+function TagsTab({ tags }: { tags: CompareItem["tags"] }) {
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const rows: CmpTagRow[] = tags.rows;
+  const shown = onlyDiff ? rows.filter((r) => r.status !== "equal") : rows;
+  return (
+    <div className="space-y-2" data-testid="cmp-tags">
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">
+        Versione: riferimento <b>{tags.ref.version ?? "—"}</b> · FlacFlow <b>{tags.ours.version ?? "—"}</b> · ID3v1: {tags.ref.id3v1 ? "sì" : "no"} / {tags.ours.id3v1 ? "sì" : "no"} · APEv2: {tags.ref.apev2 ? "sì" : "no"} /{" "}
+        {tags.ours.apev2 ? "sì" : "no"} · codifica testo: {tags.encodings.ref.join(", ") || "—"} / {tags.encodings.ours.join(", ") || "—"}
+      </p>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} /> Solo differenze
+      </label>
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs uppercase text-zinc-500">
+          <tr>
+            <th className="px-2 py-1">Frame / campo</th>
+            <th className="px-2 py-1">Riferimento</th>
+            <th className="px-2 py-1">FlacFlow</th>
+            <th className="px-2 py-1">Esito</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.key} className={`border-t border-zinc-100 dark:border-zinc-800 ${r.status === "different" ? DIFF_CLS : r.status.startsWith("only") ? INFO_CLS : ""}`} data-tag-status={r.status}>
+              <td className="px-2 py-1 font-mono text-xs">{r.key}</td>
+              <td className="max-w-[24rem] break-words px-2 py-1 text-xs">{r.ref ? r.ref.join(" ␟ ") : "—"}</td>
+              <td className="max-w-[24rem] break-words px-2 py-1 text-xs">{r.ours ? r.ours.join(" ␟ ") : "—"}</td>
+              <td className={`whitespace-nowrap px-2 py-1 text-xs ${TAG_CLS[r.status]}`}>{TAG_LABEL[r.status]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const COVER_LABEL: Record<string, string> = {
+  none: "Nessuna copertina in entrambi",
+  identical: "Identiche (sha256 uguale)",
+  similar: "Simili (hash percettivo vicino) ma non identiche",
+  different: "Diverse",
+  only_ref: "Solo nel riferimento",
+  only_ours: "Solo in FlacFlow",
+};
+
+function CoverBox({ id, side, c }: { id: string; side: "ref" | "ours"; c: CmpCoverSide }) {
+  return (
+    <div className="space-y-1">
+      <h4 className="text-xs font-medium uppercase text-zinc-500">{side === "ref" ? "Riferimento" : "FlacFlow"}</h4>
+      {c.present ? (
+        <img src={api.compareCoverUrl(id, side)} alt={`Copertina ${side}`} className="h-44 w-44 rounded border border-zinc-200 object-contain dark:border-zinc-700" data-testid={`cmp-cover-${side}`} />
+      ) : (
+        <div className="flex h-44 w-44 items-center justify-center rounded border border-dashed border-zinc-300 text-sm text-zinc-400 dark:border-zinc-700">Assente</div>
+      )}
+      {c.present && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-2 text-xs">
+          <dt className="text-zinc-500">Formato</dt>
+          <dd>{c.mime}</dd>
+          <dt className="text-zinc-500">Dimensioni</dt>
+          <dd>
+            {c.width}×{c.height}
+          </dd>
+          <dt className="text-zinc-500">Peso</dt>
+          <dd>{((c.bytes ?? 0) / 1024).toFixed(1)} KiB</dd>
+          <dt className="text-zinc-500">Tipo</dt>
+          <dd>{c.type === 3 ? "frontale (3)" : c.type}</dd>
+          <dt className="text-zinc-500">sha256</dt>
+          <dd className="font-mono">{c.sha256?.slice(0, 16)}…</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function CoverTab({ id, cover }: { id: string; cover: CompareItem["cover"] }) {
+  const bad = !["identical", "none"].includes(cover.status);
+  return (
+    <div className="space-y-3" data-testid="cmp-cover">
+      <p className={`text-sm ${bad ? "font-medium text-amber-700 dark:text-amber-300" : ""}`} data-cover-status={cover.status}>
+        {COVER_LABEL[cover.status]}
+        {cover.dhash_distance !== undefined && ` · distanza hash: dHash ${cover.dhash_distance}/64, aHash ${cover.ahash_distance}/64`}
+      </p>
+      <div className="flex flex-wrap gap-6">
+        <CoverBox id={id} side="ref" c={cover.ref} />
+        <CoverBox id={id} side="ours" c={cover.ours} />
+      </div>
+    </div>
+  );
+}
+
+const SERIES = [
+  { key: "ref", label: "Riferimento", color: "#d97706", dash: undefined },
+  { key: "ours", label: "FlacFlow", color: "#4f46e5", dash: undefined },
+  { key: "src", label: "Sorgente", color: "#059669", dash: "5 3" },
+] as const;
+
+/** Average spectra on a log frequency axis (plain SVG). */
+export function SpectrumChart({ sp }: { sp: CmpSpectrum }) {
+  const W = 760;
+  const H = 300;
+  const L = 48;
+  const R = 12;
+  const T = 12;
+  const B = 32;
+  const vals = SERIES.flatMap((s) => (sp[s.key] ?? []).filter((v): v is number => v !== null));
+  if (vals.length === 0) return <p className="text-sm text-zinc-500">Spettro non disponibile (traccia troppo corta).</p>;
+  const hi = Math.ceil(Math.max(...vals) / 10) * 10;
+  const lo = Math.max(hi - 120, Math.floor(Math.min(...vals) / 10) * 10);
+  const fmin = sp.freqs[0] ?? 40;
+  const fmax = sp.freqs[sp.freqs.length - 1] ?? 20000;
+  const x = (f: number) => L + ((Math.log10(f) - Math.log10(fmin)) / (Math.log10(fmax) - Math.log10(fmin))) * (W - L - R);
+  const y = (v: number) => T + ((hi - Math.max(lo, v)) / (hi - lo)) * (H - T - B);
+  const xt = [100, 1000, 5000, 10000, 16000, 20000].filter((f) => f >= fmin && f <= fmax);
+  const yt: number[] = [];
+  for (let v = hi; v >= lo; v -= 20) yt.push(v);
+  const path = (arr: (number | null)[]) => {
+    let d = "";
+    let pen = false;
+    arr.forEach((v, i) => {
+      if (v === null) {
+        pen = false;
+        return;
+      }
+      d += `${pen ? "L" : "M"}${x(sp.freqs[i] ?? fmin).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  return (
+    <figure data-testid="cmp-spectrum">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-3xl" role="img" aria-label="Spettro medio: riferimento, FlacFlow e sorgente">
+        <rect x={L} y={T} width={W - L - R} height={H - T - B} className="fill-white stroke-zinc-300 dark:fill-zinc-950 dark:stroke-zinc-700" />
+        {yt.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="stroke-zinc-200 dark:stroke-zinc-800" />
+            <text x={L - 6} y={y(v) + 3} textAnchor="end" className="fill-zinc-500 text-[10px]">
+              {v}
+            </text>
+          </g>
+        ))}
+        {xt.map((f) => (
+          <g key={f}>
+            <line y1={T} y2={H - B} x1={x(f)} x2={x(f)} className="stroke-zinc-200 dark:stroke-zinc-800" />
+            <text x={x(f)} y={H - B + 14} textAnchor="middle" className="fill-zinc-500 text-[10px]">
+              {f >= 1000 ? `${f / 1000} k` : f}
+            </text>
+          </g>
+        ))}
+        <text x={W / 2} y={H - 4} textAnchor="middle" className="fill-zinc-500 text-[10px]">
+          Hz (scala logaritmica) · livello in dB
+        </text>
+        {SERIES.map((s) => sp[s.key] && <path key={s.key} d={path(sp[s.key] as (number | null)[])} fill="none" stroke={s.color} strokeWidth={1.6} strokeDasharray={s.dash} data-series={s.key} />)}
+      </svg>
+      <figcaption className="mt-1 flex flex-wrap gap-4 text-xs">
+        {SERIES.map((s) => (
+          <span key={s.key} className="flex items-center gap-1.5">
+            <svg width="22" height="8" aria-hidden>
+              <line x1="0" x2="22" y1="4" y2="4" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash} />
+            </svg>
+            {s.label}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
+
+function Row({ label, a, b, d, tone }: { label: string; a: string; b: string; d?: string; tone?: boolean }) {
+  return (
+    <tr className={`border-t border-zinc-100 dark:border-zinc-800 ${tone ? DIFF_CLS : ""}`}>
+      <td className="px-2 py-1 text-zinc-600 dark:text-zinc-400">{label}</td>
+      <td className="px-2 py-1 font-mono text-xs">{a}</td>
+      <td className="px-2 py-1 font-mono text-xs">{b}</td>
+      <td className="px-2 py-1 font-mono text-xs">{d ?? ""}</td>
+    </tr>
+  );
+}
+
+function AudioTab({ item }: { item: CompareItem }) {
+  const a = item.audio;
+  const m = a.metrics;
+  const ld = a.loudness;
+  const cut = a.cutoff;
+  const th = item.verdict;
+  const hz = (c: { cutoff_hz: number | null } | null | undefined) => (c?.cutoff_hz ? `${(c.cutoff_hz / 1000).toFixed(1)} kHz` : "—");
+  return (
+    <div className="space-y-4" data-testid="cmp-audio">
+      {item.kind === "flac" && (
+        <p className="text-sm">
+          MD5 audio: <b className={a.md5_equal ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>{a.md5_equal ? "uguale" : "diverso"}</b>
+        </p>
+      )}
+      {m && (
+        <>
+          <table className="w-full max-w-3xl text-sm">
+            <thead className="text-left text-xs uppercase text-zinc-500">
+              <tr>
+                <th className="px-2 py-1">Metrica</th>
+                <th className="px-2 py-1">Riferimento</th>
+                <th className="px-2 py-1">FlacFlow</th>
+                <th className="px-2 py-1">Δ (FlacFlow − rif.)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <Row label="Fedeltà rispetto alla sorgente (SNR)" a={num(m.snr_ref_db, 1, " dB")} b={num(m.snr_ours_db, 1, " dB")} d={signed(a.delta_snr_db, 2, " dB")} tone={th.audio_causes.some((c) => c.includes("ΔSNR"))} />
+              <Row label="Loudness integrata" a={num(ld.ref.lufs, 1, " LUFS")} b={num(ld.ours.lufs, 1, " LUFS")} d={signed(a.delta_lufs, 2, " LU")} tone={th.audio_causes.some((c) => c.includes("loudness"))} />
+              <Row label="True peak" a={num(ld.ref.true_peak_db, 2, " dBTP")} b={num(ld.ours.true_peak_db, 2, " dBTP")} d={signed(a.delta_peak_db, 2, " dB")} />
+              <Row label="Taglio spettrale" a={hz(cut.ref)} b={hz(cut.ours)} d={`sorgente ${hz(cut.src)}`} />
+            </tbody>
+          </table>
+          <dl className="grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
+            <dt className="text-zinc-500">Sorgente: loudness / peak</dt>
+            <dd className="font-mono text-xs">
+              {num(ld.src.lufs, 1, " LUFS")} · {num(ld.src.true_peak_db, 2, " dBTP")}
+            </dd>
+            <dt className="text-zinc-500">Null test (rif. − FlacFlow)</dt>
+            <dd className="font-mono text-xs" data-testid="cmp-null">
+              {num(m.null_residual_dbfs, 1, " dBFS")} (RMS) · {num(m.null_residual_rel_db, 1, " dB")} rispetto al segnale · picco {m.null_max_abs}
+              {m.identical_pcm && " · PCM identico"}
+            </dd>
+            <dt className="text-zinc-500">Allineamento</dt>
+            <dd className="font-mono text-xs">
+              rif. {a.alignment.ref_lag} campioni (conf. {a.alignment.ref_confidence}) · FlacFlow {a.alignment.ours_lag} (conf. {a.alignment.ours_confidence}) · finestra ±{a.alignment.max_lag}
+            </dd>
+            <dt className="text-zinc-500">Regione confrontata</dt>
+            <dd className="font-mono text-xs">
+              {m.region_seconds} s a {a.rate} Hz, {a.channels} can.
+            </dd>
+          </dl>
+          <SpectrumChart sp={a.spectrum} />
+        </>
+      )}
+      {th.audio_causes.length > 0 && (
+        <ul className="list-disc pl-5 text-sm text-red-700 dark:text-red-300">
+          {th.audio_causes.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function CompareDetail({ item }: { item: CompareItem }) {
+  const [tab, setTab] = useState<Tab>("Formato");
+  if (item.error)
+    return (
+      <p className="p-3 text-sm text-red-700 dark:text-red-300" data-testid="cmp-error">
+        {item.error}
+      </p>
+    );
+  return (
+    <div className="space-y-3 p-3" data-testid="cmp-detail">
+      <div role="tablist" className="flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={`-mb-px rounded-t-md border px-3 py-1.5 text-sm ${tab === t ? "border-zinc-200 border-b-white bg-white font-medium dark:border-zinc-700 dark:border-b-zinc-900 dark:bg-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"}`}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === "Formato" && <FormatTab rows={item.format.rows} />}
+      {tab === "Tag" && <TagsTab tags={item.tags} />}
+      {tab === "Copertina" && <CoverTab id={item.ref_id} cover={item.cover} />}
+      {tab === "Audio" && <AudioTab item={item} />}
+    </div>
+  );
+}

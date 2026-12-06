@@ -1065,7 +1065,7 @@ export function TrackGrid({
                       data-cell={`${t.id}:${colId}`}
                       data-active={isActive ? "1" : undefined}
                       style={{ width: cell.column.getSize() }}
-                      className={`h-full shrink-0 overflow-hidden px-2 leading-8 ${
+                      className={`flex h-full shrink-0 items-center overflow-hidden px-2 ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
                       } ${copied && copied.col === colId && copied.ids.has(t.id) ? "copied-cell" : ""}`}
                       onClick={(e) => cellClick(e, t.id, colId)}

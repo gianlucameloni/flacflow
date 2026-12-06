@@ -10,7 +10,7 @@ function ExportedBadge({ info }: { info: { last_at: string; exported: number; to
     <span
       data-testid="exported-badge"
       title={`Ultimo export: ${fmtDateTime(info.last_at)}`}
-      className={`rounded-full px-2 py-0.5 text-xs ${full ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 align-middle text-xs leading-4 whitespace-nowrap ${full ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
     >
       {full ? `esportato il ${fmtDay(info.last_at)}` : `parzialmente (${info.exported}/${info.total})`}
     </span>

@@ -19,7 +19,7 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
     <div className="space-y-1 px-3 pb-3" data-testid="history-files">
       <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
         {d.files.map((f) => (
-          <li key={f.id} className="flex flex-wrap items-baseline gap-2 px-2 py-1">
+          <li key={f.id} className="flex flex-wrap items-center gap-2 px-2 py-1">
             <span className="rounded bg-zinc-200 px-1 uppercase dark:bg-zinc-700">{f.destination}</span>
             <span className="min-w-0 flex-1 break-all font-mono">
               {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500">(copertina)</span>}

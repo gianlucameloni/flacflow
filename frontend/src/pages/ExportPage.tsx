@@ -111,7 +111,7 @@ function PlanTable({
           </thead>
           <tbody>
             {rows.slice(0, limit).map((r, idx) => (
-              <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
+              <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-middle dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
                 <td className="px-2 py-1 font-mono text-zinc-500" title={albumNames[String(r.album_id)]}>
                   {r.src_rel}
                 </td>
@@ -245,7 +245,7 @@ function PreviousSection({
                       const st = PREV_STATE[p.state]!;
                       const can = p.state === "unchanged";
                       return (
-                        <li key={prevKey(p)} className="flex items-start gap-2 border-t border-zinc-100 px-2 py-1 text-xs dark:border-zinc-800" data-state={p.state}>
+                        <li key={prevKey(p)} className="flex items-center gap-2 border-t border-zinc-100 px-2 py-1 text-xs dark:border-zinc-800" data-state={p.state}>
                           {del[d] && (
                             <input
                               type="checkbox"

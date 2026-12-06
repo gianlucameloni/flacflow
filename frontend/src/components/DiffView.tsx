@@ -5,7 +5,7 @@ const join = (v: string[]) => v.join(" ; ");
 function Entry({ e }: { e: TagDiffEntry }) {
   const respelled = e.old_key !== null && e.old_key !== e.key;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
+    <div className="flex flex-wrap items-center gap-x-2 font-mono text-xs">
       <span className="w-40 shrink-0 truncate font-semibold" title={respelled ? `${e.old_key} → ${e.key}` : e.key}>
         {respelled ? (
           <>
@@ -76,7 +76,7 @@ export function DiffView({ albums }: { albums: AlbumDiff[] }) {
     <div className="space-y-4">
       {albums.map((a) => (
         <section key={a.album_id} className="rounded-md border border-zinc-200 dark:border-zinc-700">
-          <header className="flex flex-wrap items-baseline gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800/50">
+          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800/50">
             <h3 className="font-medium">{a.album_name}</h3>
             <span className="text-xs text-zinc-500">
               {a.provider_name ?? "nessun provider"} · {a.tracks.length} / {a.track_count} tracce da modificare
