@@ -13,6 +13,7 @@ import { WorkspacePage } from "./pages/WorkspacePage";
 const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
 const ExportPage = lazy(() => import("./pages/ExportPage").then((m) => ({ default: m.ExportPage })));
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
+const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const lazyPage = (node: ReactNode) => (
   <Suspense
@@ -50,13 +51,18 @@ const compareRoute = createRoute({
   path: "/compare",
   component: () => lazyPage(<ComparePage />),
 });
+const toolsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tools",
+  component: () => lazyPage(<ToolsPage />),
+});
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
   component: () => lazyPage(<SettingsPage />),
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, compareRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, compareRoute, toolsRoute, settingsRoute]);
 
 // Hash history keeps every URL relative to the page, so the app works behind any reverse-proxy path.
 export const router = createRouter({ routeTree, history: createHashHistory() });

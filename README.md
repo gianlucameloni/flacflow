@@ -50,8 +50,9 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
    conferma e lascia su disco i file già scritti) e 4 *Pulizia*. A export concluso una barra in cima offre
    *Pulisci workspace…*, *Confronta con i riferimenti* e *Nuovo export*. L'indicatore nell'header
    (1 Workspace → 2 Export → 3 Pulizia) mostra i conteggi e il passo corrente; una barra di stato sotto
-   l'header elenca i lavori in corso (integrità, analisi, controllo delle destinazioni, export, verifica cartella, confronto) con *Interrompi*, su ogni pagina.
+   l'header elenca i lavori in corso (integrità, analisi, controllo delle destinazioni, export, verifica cartella, applica struttura, confronto) con *Interrompi*, su ogni pagina.
    Le viste *Verifica cartella* e *Storico* della stessa pagina controllano una cartella esportata ed elencano le esecuzioni registrate.
+   *Strumenti → Applica struttura* riorganizza una cartella già esportata con un template.
 5. In Pulisci workspace si sceglie tra *Rimuovi dal workspace* (i file sorgente restano), *Archivia originali* (li sposta,
    senza modificarli, nella cartella d'archivio) oppure *Elimina sorgenti e rimuovi*
    (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. FlacFlow non ricorda cosa è già
@@ -443,6 +444,33 @@ export, limitato alle radici; accetta anche le cartelle dentro `FLACFLOW_REFEREN
 Il report resta in memoria (non è salvato) e si scarica come JSON; la vista mostra prima i file con problemi. Il lavoro usa gli stessi slot
 di `MAX_ENCODERS` degli altri, si interrompe con *Interrompi*, mostra l'avanzamento nella barra dei lavori e non parte durante un export.
 Se trova errori manda la notifica `audit_problems` («Verifica cartella: problemi trovati»).
+
+### Applica struttura
+
+Strumenti → *Applica struttura* riorganizza una cartella già esportata (o creata a mano) con un template, senza passare dal workspace. Non
+usa lo storico: guarda solo i file che ci sono.
+
+1. Si sceglie una cartella dentro le radici di export (le radici di riferimento sono in sola lettura e vengono rifiutate, come la sorgente,
+   la cartella di configurazione, la staging e le radici d'archivio) e un template: quello di una destinazione di un profilo, oppure uno
+   scritto lì (con la stessa validazione in tempo reale delle impostazioni di export). Il percorso è relativo alla cartella scelta.
+2. *Analizza cartella* avvia un lavoro in background (barra dei lavori, con i file letti, *Interrompi*) che legge i tag di ogni file `.flac`, `.mp3`, `.opus` e `.m4a` (sottocartelle comprese; i collegamenti simbolici si saltano)
+   e calcola il nuovo percorso con lo stesso motore dei template e la stessa sanificazione dell'export. L'estensione di ogni file resta
+   quella che ha. `multidisc` e il numero del disco vengono dai tag (`DISCNUMBER`, `DISCTOTAL`) o, in loro assenza, dai dischi distinti
+   trovati per lo stesso album e lo stesso album artist nell'insieme analizzato (anche dal nome di una cartella come `CD2`).
+3. L'anteprima mostra vecchio → nuovo raggruppato per album, con una spunta per file e per album. Restano fuori, in elenchi a parte: i file
+   già al loro posto, quelli con variabili del template mancanti, i conflitti (con un file che esiste e non si sposta, oppure fra due file
+   spostati, senza distinguere maiuscole e minuscole) e i file illeggibili.
+4. Quando la cartella di un album (o le cartelle dei suoi dischi) finisce in una sola cartella nuova, i file collegati la seguono: immagini
+   `.jpg` e `.png`, extra `.pdf`, `.cue`, `.log` e `.txt`, `flacflow.json` e le playlist `.m3u8`. Le playlist e il manifest si riscrivono con
+   i nuovi percorsi relativi. Se l'album non si sposta per intero (file deselezionati, conflitti) i file collegati restano dove sono; un file
+   collegato che troverebbe il posto occupato non si sposta e il report lo dice.
+5. *Applica* avvia un lavoro in background (barra dei lavori, *Interrompi*). Sullo stesso filesystem è una rinomina; fra filesystem diversi
+   il file si copia, si verifica (dimensione e sha256) e solo allora si elimina l'originale. Non si sovrascrive mai niente: se la destinazione
+   esiste il file non si sposta. Al termine le cartelle rimaste vuote si eliminano fino alla cartella scelta, esclusa.
+
+Se la cartella cambia fra l'anteprima e l'avvio (file aggiunti, tolti o modificati) l'avvio risponde con un errore e va rigenerata l'anteprima. L'avvio non rilegge i tag: usa il piano del lavoro di analisi e controlla di nuovo solo l'elenco dei file.
+Il report finale è nella pagina e si scarica come JSON; l'esecuzione compare anche nello storico, solo come informazione. Analisi e spostamento non partono durante
+un export o una verifica cartella (e viceversa).
 
 ### Pulizia del workspace
 

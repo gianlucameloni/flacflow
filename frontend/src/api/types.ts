@@ -877,8 +877,76 @@ export interface FolderCheckState {
   folder: string;
   has_report: boolean;
 }
+export interface RestructureFile {
+  id: string;
+  from: string;
+  to: string;
+}
+export interface RestructureRelated {
+  from: string;
+  to: string;
+  kind: "image" | "extra" | "manifest" | "playlist";
+  skip: string | null;
+}
+export interface RestructureAlbum {
+  key: string;
+  label: string;
+  files: RestructureFile[];
+  related: RestructureRelated[];
+}
+export interface RestructurePreview {
+  token: string;
+  root: string;
+  template: string;
+  albums: RestructureAlbum[];
+  in_place: string[];
+  missing: { path: string; reasons: string[] }[];
+  conflicts: { path: string; to: string; reason: string }[];
+  unreadable: { path: string; error: string }[];
+  warnings: string[];
+  totals: {
+    audio: number;
+    movable: number;
+    albums: number;
+    in_place: number;
+    missing: number;
+    conflicts: number;
+    unreadable: number;
+    related: number;
+    related_skipped: number;
+    symlinks_skipped: number;
+  };
+}
+export interface RestructureState {
+  running: boolean;
+  done: number;
+  total: number;
+  counts: Record<string, number>;
+  folder: string;
+  has_report: boolean;
+  /** "scan" = the preview job (total 0 while the folder is being listed), "move" = the run */
+  phase: "scan" | "move";
+  has_preview: boolean;
+  preview_error: string | null;
+  preview_cancelled: boolean;
+}
+export interface RestructureReport {
+  folder: string;
+  template: string;
+  started_at: string;
+  finished_at: string;
+  cancelled: boolean;
+  error: string | null;
+  totals: Record<string, number>;
+  excluded: Record<string, number>;
+  files: { from: string; to: string; kind: string; status: "moved" | "failed" | "skipped" | "cancelled"; method: string | null; error: string | null }[];
+  removed_folders: string[];
+}
 export interface HistoryRunInfo {
   id: number;
+  /** "restructure" = an Applica struttura run (information only) */
+  kind?: "export" | "restructure";
+  restructured?: number;
   finished_at: string | null;
   workspace_rel: string;
   profile_name: string;

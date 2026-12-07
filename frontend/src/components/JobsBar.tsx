@@ -34,7 +34,7 @@ interface Job {
   link?: ReactNode;
 }
 
-/** Running long jobs (integrity, analysis, destination check, export, verifica cartella, compare) of every page. */
+/** Running long jobs (integrity, analysis, destination check, export, verifica cartella, applica struttura, compare) of every page. */
 export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const qc = useQueryClient();
   const integrity = useIntegrityState();
@@ -62,6 +62,12 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
   });
   const stopFolderCheck = useMutation({ mutationFn: api.folderCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }) });
+  const restructure = useQuery({
+    queryKey: ["restructure"],
+    queryFn: api.restructureState,
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
+  const stopRestructure = useMutation({ mutationFn: api.restructureCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["restructure"] }) });
   const wsStatus = useQuery({ queryKey: ["workspace"], queryFn: api.workspace }).data?.status;
   const destCheck = useQuery({
     queryKey: ["dest-check"],
@@ -129,6 +135,21 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       stopping: stopFolderCheck.isPending,
       link: (
         <Link to="/export" search={{ view: "verify" }} className="link text-xs">
+          Apri
+        </Link>
+      ),
+    });
+  if (restructure.data?.running)
+    jobs.push({
+      key: "restructure",
+      label: restructure.data.phase === "scan" ? "Analisi cartella" : "Applica struttura",
+      done: restructure.data.done,
+      total: restructure.data.total,
+      detail: restructure.data.phase === "scan" ? `${restructure.data.done}${restructure.data.total ? `/${restructure.data.total}` : ""} file letti` : undefined,
+      onStop: () => stopRestructure.mutate(),
+      stopping: stopRestructure.isPending,
+      link: (
+        <Link to="/tools" className="link text-xs">
           Apri
         </Link>
       ),

@@ -172,7 +172,14 @@ export function HistoryPanel() {
                   {open === r.id ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {fmtDateTime(r.finished_at)}
                 </button>
                 <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{r.workspace_rel || "(radice sorgente)"}</span>
-                <span className="text-zinc-500 dark:text-zinc-400">Profilo «{r.profile_name}»</span>
+                {r.kind === "restructure" ? (
+                  <>
+                    <Badge tone="info">Applica struttura</Badge>
+                    <span className="text-xs">{plural(r.restructured ?? 0, "file spostato", "file spostati")}</span>
+                  </>
+                ) : (
+                  <span className="text-zinc-500 dark:text-zinc-400">Profilo «{r.profile_name}»</span>
+                )}
                 {DESTINATIONS.map((d) => {
                   const c = r.counts[d];
                   return (
