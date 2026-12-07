@@ -201,3 +201,18 @@ def test_only_cleanup_module_writes_to_source():
         text = p.read_text()
         assert not pat.search(text), p
         assert p.name in allowed_tree_ops or not tree_ops.search(text), p
+
+
+def test_cleanup_waits_for_the_export_tail(client, library, settings):
+    """The run row is final before the thread sends notifications and the media hook: a cleanup
+    arriving in that window waits for the tail instead of answering 409."""
+    import threading
+
+    exporter = client.app.state.exporter
+    release = threading.Event()
+    exporter.on_done = lambda *_a: release.wait(2)  # a slow tail
+    open_ws(client)
+    run = export(client)
+    r = do_cleanup(client, run, "keep")
+    assert r.status_code == 200, r.text
+    assert r.json()["workspace_closed"] is True

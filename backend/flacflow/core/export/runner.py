@@ -241,6 +241,8 @@ class ExportManager:
     gate: ProcessGate | None = None
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
+    # set once the run row is final: the thread only sends events, notifications and the media hook
+    _finalizing: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _start_lock: threading.Lock = field(default_factory=threading.Lock)
     _tmps: set[Path] = field(default_factory=set)
@@ -264,7 +266,13 @@ class ExportManager:
     # -------------------------------------------------------------- queries
 
     def is_running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        t = self._thread
+        if t is None or not t.is_alive():
+            return False
+        if self._finalizing.is_set():
+            # the run is already closed; its tail (events, notifications, media hook) is short
+            t.join(timeout=5)
+        return t.is_alive()
 
     @property
     def active_run_id(self) -> int | None:
@@ -635,6 +643,7 @@ class ExportManager:
             self._run_id = run.id
             self._started = time.monotonic()
         self._cancel.clear()
+        self._finalizing.clear()
         self._rg = None
         self._rg_report = None
         self._thread = threading.Thread(
@@ -802,6 +811,7 @@ class ExportManager:
                     run.replaygain_report = self._rg_report
                     s.add(run)
                     s.commit()
+            self._finalizing.set()
             if cfg.hist_run_id is not None:
                 hist.finish_run(self.engine, cfg.hist_run_id)
             self._emit(run_id, force=True)
