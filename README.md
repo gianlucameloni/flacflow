@@ -192,7 +192,7 @@ la destinazione si chiama `opus` e copre entrambi i codec, che si scelgono con l
   uguali a quelli attesi.
 - Storico, export precedenti e conflitti: come per le altre destinazioni (nello storico il file ha destinazione `opus`, l'etichetta
   Opus o AAC viene dall'estensione). I file extra e il manifest non vengono scritti su questa destinazione.
-- Confronto: la schermata Confronto continua ad accettare solo riferimenti MP3 e FLAC.
+- Confronto: la schermata Confronto accetta riferimenti MP3, FLAC, Opus (`.opus`) e AAC (`.m4a`).
 - Requisiti: ffmpeg con `libopus` (Opus) o con l'encoder `aac` (AAC, sempre presente). Se manca, l'anteprima lo segnala come errore.
   L'immagine del container (ffmpeg statico) li include entrambi.
 
@@ -383,7 +383,7 @@ La voce Confronto del menu valida FlacFlow rispetto a quello che si faceva prima
 
 1. Riferimenti: si trascinano uno o più file `.mp3`/`.flac` (caricati in streaming in `/config/tmp/compare/<sessione>/`, max 300 MB per file; il limite di 25 MB delle immagini non cambia), oppure si scelgono file o intere cartelle nel browser in sola lettura delle radici di `FLACFLOW_EXPORT_ROOTS`. Il formato è verificato dal contenuto, non dall'estensione.
 2. Abbinamento alle tracce del workspace: per tag (album + disco + traccia), poi titolo simile (somiglianza ≥ 0,85 dopo aver tolto maiuscole, punteggiatura e suffissi come «(Album Version)»), infine durata (±1,5 s). Ogni riga mostra confidenza e motivo; si può correggere con il menu a tendina con ricerca o escludere. Le coppie con confidenza sotto il 50 % partono escluse.
-3. Confronto: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, copertina e ReplayGain compresi). FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e *Interrompi confronto*.
+3. Confronto: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, per Opus e AAC quelle della destinazione Opus/AAC, copertina e ReplayGain compresi). Per Opus e AAC il verdetto usa soglie di fedeltà più larghe (ΔSNR 2,0 dB per Opus e 1,5 dB per AAC contro 1,0 dB per l'MP3) e il bitrate medio entro il 15%. FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e *Interrompi confronto*.
 4. Risultati: riepilogo per album e una riga per traccia con il verdetto; espandendo si vedono le schede *Formato*, *Tag*, *Copertina* e *Audio* (con il grafico dello spettro medio di riferimento, FlacFlow e sorgente). Scarica report JSON salva tutto; Scarta sessione (con conferma) elimina i file temporanei (le sessioni scadono comunque dopo 24 ore e all'avvio i residui vengono eliminati).
 
 Cosa si confronta:

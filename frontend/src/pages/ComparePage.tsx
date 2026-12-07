@@ -72,7 +72,7 @@ function ExportBrowser({ onAdd, busy }: { onAdd: (paths: string[]) => void; busy
             {!e.dir && <span className="text-xs text-zinc-500 dark:text-zinc-400">{mb(e.size)}</span>}
           </li>
         ))}
-        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessun file .mp3/.flac né sottocartelle.</li>}
+        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessun file .mp3/.flac/.opus/.m4a né sottocartelle.</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || sel.size === 0} onClick={() => onAdd([...sel])} data-testid="cmp-add-selected">
@@ -106,12 +106,12 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
       }}
       className={`flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-4 text-center text-sm ${over ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30" : "border-zinc-300 dark:border-zinc-700"}`}
     >
-      <p>Trascina qui file .mp3 o .flac</p>
+      <p>Trascina qui file .mp3, .flac, .opus o .m4a</p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">oppure</p>
       <Button icon={Upload} disabled={busy} onClick={() => input.current?.click()}>
         Scegli file…
       </Button>
-      <input ref={input} type="file" multiple accept=".mp3,.flac,audio/mpeg,audio/flac" className="hidden" data-testid="cmp-file-input" onChange={(e) => onFiles([...(e.target.files ?? [])])} />
+      <input ref={input} type="file" multiple accept=".mp3,.flac,.opus,.m4a,audio/mpeg,audio/flac,audio/ogg,audio/opus,audio/mp4,audio/x-m4a" className="hidden" data-testid="cmp-file-input" onChange={(e) => onFiles([...(e.target.files ?? [])])} />
       <p className="text-xs text-zinc-500 dark:text-zinc-400">Max 300 MB per file. I file caricati restano nella sessione per al massimo 24 ore.</p>
     </div>
   );
@@ -407,7 +407,7 @@ export function ComparePage() {
     <div className="space-y-4" data-testid="compare-page">
       <PageHeader title="Confronto" subtitle="Confronta gli export di altri strumenti con quello che produrrebbe FlacFlow dalla stessa sorgente." />
       <p className="max-w-4xl text-sm text-zinc-600 dark:text-zinc-400">
-        Due MP3 della stessa sorgente non sono mai identici byte per byte (dither, versione di lame): la metrica chiave è la <b>fedeltà rispetto alla sorgente FLAC</b> (SNR del residuo), non l'uguaglianza dei file. I riferimenti non vengono mai modificati.
+        Due file lossy (MP3, Opus, AAC) della stessa sorgente non sono mai identici byte per byte (dither, versione dell'encoder): la metrica chiave è la <b>fedeltà rispetto alla sorgente FLAC</b> (SNR del residuo), non l'uguaglianza dei file. I riferimenti non vengono mai modificati.
       </p>
       {!wsOpen ? (
         <div className="card p-4 text-sm" data-testid="cmp-no-workspace">
@@ -449,7 +449,7 @@ export function ComparePage() {
                   ))}
                 </select>
               </label>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">Per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC (copertina, ReplayGain).</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, per Opus e AAC quelle della destinazione Opus/AAC (copertina, ReplayGain).</span>
               {running ? (
                 <Button variant="danger-ghost" icon={Square} onClick={() => cancel.mutate()} data-testid="cmp-cancel">
                   Interrompi confronto
