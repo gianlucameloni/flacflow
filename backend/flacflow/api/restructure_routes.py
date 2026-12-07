@@ -83,7 +83,7 @@ def preview(
                 raise HTTPException(409, "Elaborazione automatica in corso: attendi la fine")
             folder, _guard, cfg = _prepare(body, session, settings, manager)
             disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
-            mgr.start_preview(folder, body.template, cfg, disc_re)
+            mgr.start_preview(folder, body.template, cfg, disc_re, _guard)
     except RestructureBusy as exc:
         raise HTTPException(409, str(exc)) from exc
     except RestructureError as exc:

@@ -369,10 +369,19 @@ def test_cross_filesystem_copy_verify_delete(client: TestClient, root: Path, mak
     def exdev(src, dst, *a, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
         raise OSError(errno.EXDEV, "Invalid cross-device link")
 
+    real_link = os.link
+
+    def link_exdev(src, dst, *a, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
+        if ".flacflow-" in str(src):  # publishing the verified copy works (same folder)
+            return real_link(src, dst, *a, **kw)
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
     monkeypatch.setattr(os, "rename", exdev)
+    monkeypatch.setattr(os, "link", link_exdev)
     assert run(client, root).status_code == 202
     rep = wait_job(client)
     monkeypatch.setattr(os, "rename", real)
+    monkeypatch.setattr(os, "link", real_link)
     t = rep["totals"]
     assert (t["moved"], t["copied"], t["renamed"], t["failed"]) == (2, 2, 0, 0)
     assert rep["files"][0]["method"] == "copy"

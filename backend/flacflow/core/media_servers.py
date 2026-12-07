@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
@@ -98,6 +98,21 @@ def clean_path_map(raw: Any) -> list[dict[str, str]]:
     return out
 
 
+def origin(url: Any) -> tuple[str, str, int | None]:
+    """``(scheme, host, port)`` of a URL (default ports filled in), for the "same server?" check."""
+    parts = urlsplit(str(url or "").strip())
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port or {"http": 80, "https": 443}.get(scheme)
+    except ValueError:
+        port = None
+    return scheme, (parts.hostname or "").lower(), port
+
+
+def same_origin(a: Any, b: Any) -> bool:
+    return origin(a) == origin(b)
+
+
 def clean_config(
     kind: str, cfg: dict[str, Any], old: dict[str, Any] | None = None, require_secret: bool = True
 ) -> dict[str, Any]:
@@ -109,8 +124,15 @@ def clean_config(
         raise ValueError("tipo di media server sconosciuto")
     out: dict[str, Any] = {"url": validate_url(cfg.get("url"), "URL del server")}
     secret = cfg.get("secret")
-    out["secret"] = old.get("secret", "") if secret is None else str(secret).strip()
+    # the stored secret is only kept for the same server: another scheme / host / port would
+    # receive it (the credentials are never sent to an address the user did not enter them for)
+    moved = bool(old.get("url")) and not same_origin(old.get("url"), out["url"])
+    out["secret"] = (
+        ("" if moved else old.get("secret", "")) if secret is None else str(secret).strip()
+    )
     if not out["secret"] and require_secret:
+        if moved and secret is None:
+            raise ValueError("l'indirizzo del server è cambiato: inserisci di nuovo la password o la chiave")
         raise ValueError(
             {"navidrome": "password mancante", "jellyfin": "chiave API mancante", "plex": "token mancante"}[kind]
         )
@@ -290,12 +312,28 @@ def build_test(kind: str, cfg: dict[str, Any], salt: str | None = None) -> list[
 # ------------------------------------------------------------------ transport
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the tokens are in the request headers / query and must not be
+    forwarded to another address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]  # noqa: ANN001, ANN201
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def http_send(req: Req, timeout: float) -> tuple[int, bytes]:
     r = urllib.request.Request(req.url, data=req.body, headers=req.headers, method=req.method)  # noqa: S310
     try:
-        with urllib.request.urlopen(r, timeout=timeout) as resp:  # noqa: S310
+        with OPENER.open(r, timeout=timeout) as resp:
             return resp.status, resp.read(1 << 20)
     except urllib.error.HTTPError as exc:
+        if exc.code in (301, 302, 303, 307, 308):
+            raise MediaServerError(
+                f"il server risponde con un reindirizzamento (HTTP {exc.code}): "
+                "controlla l'URL (http/https, porta, percorso); FlacFlow non lo segue"
+            ) from exc
         return exc.code, exc.read(4096) if exc.fp else b""
 
 

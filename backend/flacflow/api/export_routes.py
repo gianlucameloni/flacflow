@@ -18,9 +18,18 @@ from ..core.export import planner
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.jobslot import JOB_SLOT
+from ..core.providers import auto_of
 from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
-from ..db.models import EncoderProfile, ExportItem, ExportProfile, ExportRun, Track, Workspace
+from ..db.models import (
+    EncoderProfile,
+    ExportItem,
+    ExportProfile,
+    ExportRun,
+    Provider,
+    Track,
+    Workspace,
+)
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 
@@ -208,15 +217,25 @@ def duplicate_export_profile(
     return prof.export_profile_view(q, settings)
 
 
-@router.delete("/export-profiles/{profile_id}", status_code=204)
-def delete_export_profile(profile_id: int, session: Session = Depends(get_session)) -> None:
+@router.delete("/export-profiles/{profile_id}")
+def delete_export_profile(profile_id: int, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Delete a profile. The providers whose automatic mode used it lose the profile and the mode
+    is switched off (never a silent fallback to another profile); their names are returned."""
     p = session.get(ExportProfile, profile_id)
     if p is None:
         raise HTTPException(404, "Profilo di export non trovato")
     if session.exec(select(func.count()).select_from(ExportProfile)).one() <= 1:
         raise HTTPException(409, "Deve esistere almeno un profilo di export")
+    disabled: list[str] = []
+    for prov in session.exec(select(Provider).order_by(col(Provider.id))).all():
+        auto = auto_of(prov)
+        if auto["export_profile_id"] == profile_id:
+            prov.auto = {**auto, "export_profile_id": None, "enabled": False}
+            session.add(prov)
+            disabled.append(prov.name)
     session.delete(p)
     session.commit()
+    return {"auto_disabled": disabled}
 
 
 # ------------------------------------------------------------------ settings

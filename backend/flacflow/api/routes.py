@@ -237,24 +237,27 @@ def close_workspace(
 ) -> None:
     """Close the workspace: the session (overlay, changesets, analysis, comparisons) is discarded
     (DESIGN 14.1). With unexported changes the client must confirm with ``discard=true``."""
-    if request.app.state.exporter.is_running():
-        raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
-    if manager.current(session) is None and manager.automatic_active():
-        raise HTTPException(409, "Elaborazione automatica in corso: nessun workspace da chiudere")
-    ws = manager.current(session)
-    if ws is not None and ws.status == "loaded" and not discard:
-        pending = overlay.unexported_changes(session, ws)
-        if pending:
-            raise HTTPException(
-                409,
-                {
-                    "code": "unexported_changes",
-                    "message": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
-                    "tracks": sum(pending.values()),
-                    "albums": len(pending),
-                },
-            )
-    manager.close()
+    with JOB_SLOT:  # a job (automatic, export...) cannot start between the checks and the close
+        if request.app.state.exporter.is_running():
+            raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
+        if request.app.state.automatic.is_active() or (
+            manager.current(session) is None and manager.automatic_active()
+        ):
+            raise HTTPException(409, "Elaborazione automatica in corso: nessun workspace da chiudere")
+        ws = manager.current(session)
+        if ws is not None and ws.status == "loaded" and not discard:
+            pending = overlay.unexported_changes(session, ws)
+            if pending:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "unexported_changes",
+                        "message": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
+                        "tracks": sum(pending.values()),
+                        "albums": len(pending),
+                    },
+                )
+        manager.close()
 
 
 @router.get("/history")

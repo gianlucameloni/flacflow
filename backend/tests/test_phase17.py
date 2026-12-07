@@ -574,13 +574,13 @@ def test_secrets_not_exported_unless_asked_and_import_keeps_them(client):
     full = client.get("/api/settings/file?include_secrets=true").json()
     assert full["media_servers"][0]["secret"] == "S3cretValue"
     # importing the secret-less file over the existing server keeps the stored secret
-    entry["url"] = "http://nd2:4533"
+    entry["url"] = "http://nd:4533/music"
     doc["media_servers"] = [entry]
     r = client.post("/api/settings/file/import", json={"mode": "merge", "document": doc})
     assert r.status_code == 200, r.text
     with Session(client.app.state.engine) as sess:
         row = sess.exec(select(MediaServer)).one()
-        assert row.config["secret"] == "S3cretValue" and row.config["url"] == "http://nd2:4533"
+        assert row.config["secret"] == "S3cretValue" and row.config["url"] == "http://nd:4533/music"
     # ... and a new server from such a file starts disabled
     entry2 = {**entry, "name": "Nuovo"}
     r = client.post("/api/settings/file/import", json={"mode": "merge", "document": {**doc, "media_servers": [entry2]}})

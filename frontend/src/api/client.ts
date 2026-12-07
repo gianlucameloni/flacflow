@@ -227,7 +227,8 @@ export const api = {
     request<ExportProfile>(`api/export-profiles/${id}`, { method: "PUT", ...json(b) }),
   duplicateExportProfile: (id: number) =>
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
-  deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
+  deleteExportProfile: (id: number) =>
+    request<{ auto_disabled: string[] }>(`api/export-profiles/${id}`, { method: "DELETE" }),
   exportFolders: (path: string, kind: "export" | "archive" | "reference" | "check" = "export") =>
     request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}&kind=${kind}`),
   createExportFolder: (parent: string, name: string, kind: "export" | "archive" | "check" = "export") =>

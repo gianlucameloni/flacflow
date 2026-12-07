@@ -306,9 +306,13 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
   const dup = useMutation({ mutationFn: () => api.duplicateExportProfile(profile.id), onSuccess: inv });
   const del = useMutation({
     mutationFn: () => api.deleteExportProfile(profile.id),
-    onSuccess: () => {
+    onSuccess: (r) => {
       setConfirmDelete(false);
       inv();
+      if (r.auto_disabled.length > 0) {
+        void qc.invalidateQueries({ queryKey: ["providers"] });
+        toast(`Modalità automatica disattivata per: ${r.auto_disabled.join(", ")} (il profilo non esiste più)`);
+      }
     },
     onError: (e) => toast(errMsg(e), "error"),
   });

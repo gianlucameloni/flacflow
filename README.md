@@ -500,7 +500,8 @@ Strumenti → *Applica struttura* riorganizza una cartella già esportata (o cre
 usa lo storico: guarda solo i file che ci sono.
 
 1. Si sceglie una cartella dentro le radici di export (le radici di riferimento sono in sola lettura e vengono rifiutate, come la sorgente,
-   la cartella di configurazione, la staging e le radici d'archivio) e un template: quello di una destinazione di un profilo, oppure uno
+   la cartella di configurazione, la staging e le radici d'archivio; si rifiuta anche una cartella che ne *contiene* una, per esempio
+   `/source` montata dentro la cartella scelta, e le cartelle protette sotto la cartella scelta non vengono lette né toccate) e un template: quello di una destinazione di un profilo, oppure uno
    scritto lì (con la stessa validazione in tempo reale delle impostazioni di export). Il percorso è relativo alla cartella scelta.
 2. *Analizza cartella* avvia un lavoro in background (barra dei lavori, con i file letti, *Interrompi*) che legge i tag di ogni file `.flac`, `.mp3`, `.opus` e `.m4a` (sottocartelle comprese; i collegamenti simbolici si saltano)
    e calcola il nuovo percorso con lo stesso motore dei template e la stessa sanificazione dell'export. L'estensione di ogni file resta
@@ -711,6 +712,9 @@ ciò che è in `/source` è da processare, e la pulizia (*Archivia originali* o 
 
 Opzione per provider (Impostazioni › Provider › Modalità automatica), spenta di default, con: interruttore, «esporta anche se ci sono avvisi»,
 profilo di export (se non scelto, il primo) e pulizia (Lascia oppure Archivia; l'eliminazione degli originali non esiste in automatico).
+Se il profilo scelto viene eliminato, la modalità automatica di quel provider si spegne e FlacFlow lo segnala; un profilo scelto che non esiste
+più ferma comunque l'acquisto con un motivo, senza ripiegare su un altro. Il controllo di integrità parte solo dopo che l'acquisto è stato
+riconosciuto come automatico.
 
 Quando arriva un nuovo acquisto (dopo l'avvio: quelli già presenti in `/source` al riavvio non partono da soli) e un provider ha la modalità
 accesa, un job lo elabora in un workspace interno, che il tuo workspace non vede e non può toccare:
@@ -751,7 +755,9 @@ export terminato (con conteggi ed errori), export fallito o interrotto, pulizia 
 ### Media server
 
 Impostazioni › Media server. Dopo un export riuscito FlacFlow chiede ai server configurati di aggiornare la libreria. Si possono
-aggiungere più server, ciascuno con il proprio interruttore.
+aggiungere più server, ciascuno con il proprio interruttore. Se si cambia schema, host o porta dell'URL, il segreto salvato non viene
+riusato: va inserito di nuovo (con l'importazione il server resta spento finché non lo si fa). FlacFlow non segue i reindirizzamenti dei
+server: un reindirizzamento è un errore, così le chiavi non finiscono su un altro indirizzo.
 
 - Navidrome: API Subsonic `startScan` con nome utente e password (autenticazione con token e sale, la password non viaggia mai in
   chiaro). Navidrome non ha scansioni parziali: parte una scansione della libreria.
@@ -838,7 +844,7 @@ Variabili d'ambiente:
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Radici di export consentite (percorsi del container, separati da virgola); vedi *Radici e cartelle base di export* |
 | `FLACFLOW_ARCHIVE_ROOTS` | vuoto | Radici d'archivio consentite per «Archivia originali» (percorsi del container, separati da virgola); vedi *Archiviazione degli originali* |
-| `FLACFLOW_REFERENCE_ROOTS` | vuoto | Radici di riferimento in sola lettura per Confronto e Verifica cartella (percorsi del container, separati da due punti o da virgola); vedi *Volumi* |
+| `FLACFLOW_REFERENCE_ROOTS` | vuoto | Radici di riferimento in sola lettura per Confronto e Verifica cartella (percorsi del container, separati da due punti o da virgola); vedi *Volumi*. Una radice ignorata perché si sovrappone a un'altra non si legge più, ma FlacFlow non vi scrive comunque |
 | `FLACFLOW_STAGING` | `/config/staging` | Area dove vengono estratti gli ZIP aperti come workspace; vedi *Archivi ZIP come sorgente* |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Limiti di sicurezza all'apertura di uno ZIP (byte per `_MAX_BYTES` e `_FREE_MARGIN`) |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |

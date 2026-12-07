@@ -286,6 +286,32 @@ class AutoManager:
             if ws.track_count == 0:
                 raise NotAutomatic
 
+        with Session(self.engine) as s:
+            ws = s.get(Workspace, ws_id)
+            assert ws is not None
+            # ---- provider (DESIGN 14.10): certain, one, and with the mode on
+            self._stage_to("riconoscimento")
+            auto_assign_providers(s, ws)
+            albums = list(s.exec(select(Album).where(Album.workspace_id == ws_id).order_by(col(Album.position))).all())
+            by_album = tracks_by_album(s, ws)
+            albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]
+            providers = {p.id: p for p in s.exec(select(Provider)).all()}
+            ids = {a.provider_id for a in albums}
+            on = {pid for pid in ids if pid is not None and auto_of(providers[pid])["enabled"]}
+            if not on:
+                raise NotAutomatic
+            if None in ids:
+                names = [a.folder_rel.rsplit("/", 1)[-1] for a in albums if a.provider_id is None]
+                raise Stop("Provider non riconosciuto con certezza per: " + ", ".join(names[:3]))
+            if len(ids) > 1:
+                raise Stop("Nell'acquisto ci sono album di provider diversi: elaboralo a mano")
+            prov_id = next(iter(ids))
+            prov = providers[prov_id]  # type: ignore[index]
+            info["provider"] = prov.name
+            reasons = sorted({a.provider_reason or "" for a in albums if a.provider_reason})
+            info["reason"] = ", ".join(reasons)
+            self._set(path, provider=prov.name)
+
         # ---- integrity (DESIGN 12.1)
         self._stage_to("integrità")
         self.integrity.enqueue_workspace()
@@ -306,28 +332,12 @@ class AutoManager:
         with Session(self.engine) as s:
             ws = s.get(Workspace, ws_id)
             assert ws is not None
-            # ---- provider (DESIGN 14.10): certain, one, and with the mode on
-            self._stage_to("riconoscimento")
-            auto_assign_providers(s, ws)
             albums = list(s.exec(select(Album).where(Album.workspace_id == ws_id).order_by(col(Album.position))).all())
             by_album = tracks_by_album(s, ws)
             albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]
             providers = {p.id: p for p in s.exec(select(Provider)).all()}
-            ids = {a.provider_id for a in albums}
-            on = {pid for pid in ids if pid is not None and auto_of(providers[pid])["enabled"]}
-            if not on:
-                raise NotAutomatic
-            if None in ids:
-                names = [a.folder_rel.rsplit("/", 1)[-1] for a in albums if a.provider_id is None]
-                raise Stop("Provider non riconosciuto con certezza per: " + ", ".join(names[:3]))
-            if len(ids) > 1:
-                raise Stop("Nell'acquisto ci sono album di provider diversi: elaboralo a mano")
-            prov = providers[next(iter(ids))]  # type: ignore[arg-type]
+            prov = providers[prov_id]
             conf = auto_of(prov)
-            info["provider"] = prov.name
-            reasons = sorted({a.provider_reason or "" for a in albums if a.provider_reason})
-            info["reason"] = ", ".join(reasons)
-            self._set(path, provider=prov.name)
 
             # ---- integrity verdict
             tracks = list(s.exec(select(Track).where(Track.workspace_id == ws_id)).all())
@@ -438,9 +448,14 @@ class AutoManager:
 
 
 def _profile_of(session: Session, profile_id: int | None) -> ExportProfile:
-    p = session.get(ExportProfile, profile_id) if profile_id is not None else None
-    if p is None:
-        p = session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).first()
+    """The export profile of the provider's automatic mode. Without a configured id the first
+    profile is used; a configured id that no longer exists stops the job (never a silent fallback)."""
+    if profile_id is not None:
+        p = session.get(ExportProfile, profile_id)
+        if p is None:
+            raise Stop("Il profilo di export scelto per questo provider non esiste più: sceglilo di nuovo")
+        return p
+    p = session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).first()
     if p is None:
         raise Stop("Nessun profilo di export")
     return p
