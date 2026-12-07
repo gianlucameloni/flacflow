@@ -38,6 +38,7 @@ EVENTS: dict[str, str] = {
     "media_server_failed": "Media server: scansione non riuscita",
     "auto_done": "Modalità automatica: acquisto elaborato",
     "auto_attention": "Richiede intervento",
+    "backup_failed": "Backup non riuscito",
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -278,6 +279,8 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
         title = "Richiede intervento"
         prov = f" ({data['provider']})" if data.get("provider") else ""
         body = f"{data.get('name', '')}{prov}: {str(data.get('reason') or 'motivo non indicato')[:300]}"
+    elif event == "backup_failed":
+        body = "Backup della configurazione non riuscito: " + str(data.get("error") or "errore sconosciuto")[:300]
     elif event == "test":
         title = "Notifica di prova"
         body = "FlacFlow riesce a raggiungere questo servizio."

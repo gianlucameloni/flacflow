@@ -20,7 +20,7 @@ from ..db.models import (
     Rule,
 )
 from ..settings import Settings
-from . import general, history, purchases
+from . import backup, general, history, purchases
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
@@ -138,6 +138,7 @@ def export_document(
             "archive_dir": general.get_archive_dir(session),
             "purchases_interval_min": purchases.get_interval(session),
             "history_retention_days": history.get_retention_days(session),
+            **backup.get_config(session),
             "detect_threshold": providers_mod.get_detect_params(session)[0],
             "detect_margin": providers_mod.get_detect_params(session)[1],
         },
@@ -276,6 +277,9 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["history_retention_days"] = history.validate_retention_days(
                         g["history_retention_days"]
                     )
+                for bk, check in backup.VALIDATORS.items():
+                    if bk in g:
+                        out[bk] = check(g[bk])
                 for gk, what in (("detect_threshold", "soglia di riconoscimento"),
                                  ("detect_margin", "margine di riconoscimento")):
                     if gk in g:
@@ -758,6 +762,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "history_retention_days": history.SETTING_RETENTION,
             "detect_threshold": providers_mod.SETTING_THRESHOLD,
             "detect_margin": providers_mod.SETTING_MARGIN,
+            **backup.KEYS,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)

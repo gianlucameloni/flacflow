@@ -557,6 +557,16 @@ Opzione per provider, spenta di default.
 - Conservazione: ultime N copie (default 7).
 - Il ripristino del JSON passa dall'import delle impostazioni; quello del database è una procedura manuale documentata nel README.
 
+Decisioni di implementazione (fase 19):
+
+- Un backup è una coppia di file in `<config>/backups`: `flacflow-backup-AAAAMMGG-HHMMSS.db` (API di backup di sqlite3, `journal_mode=DELETE` sulla copia, controllo `quick_check`) e `.json` (export delle impostazioni). Scrittura con nome temporaneo e `os.replace`; i temporanei orfani si eliminano al backup successivo. L'elenco considera solo nomi ben formati; download ed eliminazione accettano solo quei nomi (nessun percorso libero, nessun link simbolico).
+- Impostazioni nel database (`app_setting`, nessuna migrazione): `backup_enabled` (default vero), `backup_time` (`03:30`), `backup_keep` (7, da 1), `backup_include_secrets` (falso), più l'ultimo esito `backup_last`. Fanno parte della sezione `general` dell'export/import, quindi compaiono nell'anteprima dell'import.
+- Pianificazione: thread demone `BackupManager` che ogni 30 s confronta l'ultimo orario previsto con l'ultimo controllo; scatta una volta sola e segue subito le modifiche di orario. Fuso del container (`TZ`). Un backup mancato perché il container era spento non viene recuperato.
+- Concorrenza: un `threading.Lock` non bloccante; il backup non usa lo slot dei lavori. La richiesta manuale concorrente risponde 409.
+- Errori: log, ultimo esito nella scheda e notifica `backup_failed`.
+- I segreti di notifiche e media server sono nel database (`config` JSON), quindi la copia del database li contiene sempre; l'opzione riguarda solo il JSON, e la UI lo dichiara.
+- API: `GET /api/backup`, `PUT /api/backup/settings`, `POST /api/backup/run`, `GET /api/backup/{nome}/{db|json}`, `DELETE /api/backup/{nome}`. UI: scheda Impostazioni › Backup.
+
 Le funzioni già presenti che non sono citate qui restano come sono.
 
 ### 14.13 Cartelle di riferimento

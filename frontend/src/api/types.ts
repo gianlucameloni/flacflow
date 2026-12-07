@@ -843,6 +843,26 @@ export interface CleanupPreview {
   errors: string[];
 }
 
+export interface BackupInfo {
+  name: string;
+  /** local time, ISO */
+  created: string;
+  size: number;
+  files: { db?: number; json?: number };
+}
+
+export interface BackupView {
+  backup_enabled: boolean;
+  backup_time: string;
+  backup_keep: number;
+  backup_include_secrets: boolean;
+  backups: BackupInfo[];
+  last: { ok: boolean; at: string; trigger: string; error?: string } | null;
+  running: boolean;
+  next_run: string | null;
+  directory: string;
+}
+
 export interface GeneralSettings {
   disc_regex: string;
   default_disc_regex: string;

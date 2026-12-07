@@ -7,6 +7,7 @@ import type { AutoOptions, Hints, ProviderDef } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PipelineEditor } from "../components/PipelineEditor";
 import { AutoModeEditor, HintsEditor, HintsTester, hintsInvalid } from "../components/ProviderDetection";
+import { BackupSettingsPanel } from "../components/BackupSettings";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
 import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
@@ -202,12 +203,12 @@ function ProviderSettings() {
   );
 }
 
-type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "file" | "template";
+type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "backup" | "file" | "template";
 
 function SettingsContent() {
   const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
   // "history" used to be a tab here: it moved to Export › Storico
-  const tab = (["providers", "export", "general", "notifications", "media", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
+  const tab = (["providers", "export", "general", "notifications", "media", "backup", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
   const leave = useLeave();
   const panel = (v: SettingsTab, node: React.ReactNode) => (
     <TabPanel idPrefix="settings" value={v} active={tab === v}>
@@ -236,6 +237,7 @@ function SettingsContent() {
           { value: "general", label: "Generali" },
           { value: "notifications", label: "Notifiche" },
           { value: "media", label: "Media server" },
+          { value: "backup", label: "Backup" },
           { value: "file", label: "Importa / esporta" },
           { value: "template", label: "Prova template" },
         ]}
@@ -245,6 +247,7 @@ function SettingsContent() {
       {panel("general", <GeneralSettingsPanel />)}
       {panel("notifications", <NotificationSettingsPanel />)}
       {panel("media", <MediaServerSettingsPanel />)}
+      {panel("backup", <BackupSettingsPanel onOpenImport={() => leave(() => setTab("file"))} />)}
       {panel("file", <SettingsFilePanel />)}
       {panel("template", <TemplateTester />)}
     </div>
