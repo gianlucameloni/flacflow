@@ -425,3 +425,93 @@ Esclusa: l'integrazione con MusicBrainz e l'arricchimento automatico dei metadat
 - Terza destinazione: id `opus`, con `codec` `opus | aac`. Le impostazioni dell'encoder stanno nel blocco JSON `ExportProfile.opus` (migrazione 0016, disattivata di default) e non in un profilo encoder, perché c'è un solo codec per volta. Cartella base di default = quella dell'MP3. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) per Opus, `----:com.apple.iTunes:replaygain_*` per AAC. Niente file extra né manifest su questa destinazione. Il Confronto accetta anche riferimenti Opus e AAC (12.4-B).
 - Playlist: opzione `playlist` di ogni destinazione, elemento `kind=playlist` del piano, dell'export e dello storico, trattato come il manifest per gli export precedenti.
 
+
+## 14. Revisione stateless e roadmap v1.3
+
+Decisa il 2026-12-07. FlacFlow carica, modifica ed esporta: nessuna funzione dipende da ciò che è stato fatto in passato. Lo stato che resta tra un acquisto e l'altro è solo configurazione (provider, regole, profili, impostazioni, notifiche) più lo storico, che è informativo. Dove questa sezione contraddice §3.3, §12.5, §12.7, §13.6, §13.9 e §13.10, vale questa sezione.
+
+### 14.1 Il workspace è una sessione
+
+- Overlay, changeset, analisi (integrità, spettro, ReplayGain in cache) e sessioni di Confronto restano nel database mentre si lavora, quindi sopravvivono a un riavvio del container.
+- Vengono scartati quando il workspace si chiude o dopo la pulizia che segue l'export. Chiudere un workspace con modifiche non esportate chiede conferma ("Scarta le modifiche").
+- Al prossimo caricamento della stessa cartella si riparte dai file originali.
+
+### 14.2 Export senza storico
+
+- I conflitti si decidono solo guardando la destinazione: se il file esiste, si sceglie fra salta e sovrascrivi (con conferma), come oggi.
+- Si rimuovono gli *export precedenti in altri percorsi* (§12.5): sezione dell'anteprima, interruttori, eliminazione, abbinamento MD5 "probabile". Per riorganizzare export già fatti c'è *Applica struttura* (§14.7).
+- Si rimuovono i badge "già esportato" del browser di `/source` e della lista album.
+- La pulizia (Lascia / Archivia / Elimina) non legge lo storico. Gli spostamenti dell'archivio finiscono nel report e, come informazione, nello storico.
+
+### 14.3 Controllo delle destinazioni al caricamento
+
+Sostituisce l'avviso di acquisto doppio basato sullo storico (§13.10). Parte al caricamento del workspace come job in background (barra dei job) e si ripete quando cambiano profilo o template.
+- **Percorso già occupato.** Per ogni album e destinazione attiva, il percorso calcolato dal template contiene già file: badge "Già presente in FLAC/MP3/…" sull'album, con l'elenco.
+- **Stesso audio altrove (solo FLAC).** Nella cartella del primo livello del template (di solito l'artista) si cercano FLAC con lo stesso MD5 audio dello STREAMINFO. Si legge solo l'header, con un limite di file per album. Badge "Probabile doppione" con il percorso trovato.
+- Avvisi non bloccanti, ricalcolati e mostrati di nuovo nell'anteprima di export. Nulla viene salvato oltre la vita del workspace.
+
+### 14.4 Verifica cartella
+
+Sostituisce la *Verifica export* basata sugli hash dello storico (§13.9).
+- Si sceglie una cartella dentro le radici di export. Il job controlla ogni file audio: `flac -t` per i FLAC, decodifica completa con ffmpeg per MP3, Opus e AAC, segnalando gli errori.
+- Controlla anche i tag obbligatori (configurazione di `check_required`) e la presenza della copertina.
+- Se nella cartella dell'album c'è un `flacflow.json`, confronta dimensione e sha256 dei file con il manifest. È un'informazione che viaggia con i file, non memoria dell'app.
+- Il risultato è un report scaricabile (JSON). Le colonne `audit_*` di `HistoryFile` si eliminano.
+
+### 14.5 Storico solo informativo
+
+- Elenco consultabile di esecuzioni e file scritti, nella pagina Export. Nessuna funzione lo legge per decidere qualcosa.
+- *Svuota storico* (con conferma) ed eliminazione della singola esecuzione restano.
+- Nuova impostazione: conservazione massima in giorni (default 90; 0 = senza limite). Le voci più vecchie si eliminano all'avvio e una volta al giorno.
+
+### 14.6 Nuovi acquisti senza memoria
+
+- Un acquisto è una cartella o uno ZIP con FLAC presente in `/source` (stessi livelli di §13.6), stabile da qualche secondo. Non si guarda lo storico: ciò che è in `/source` è da processare, e la pulizia o l'archiviazione lo tolgono.
+- Gli acquisti già annunciati si ricordano solo in memoria (si elimina la tabella `SeenPurchase`). Dopo un riavvio si manda una sola notifica riassuntiva: "N acquisti da processare".
+
+### 14.7 Applica struttura
+
+Nuova voce *Strumenti → Applica struttura*.
+- Si sceglie una cartella dentro le radici di export e un template: quello di una destinazione di un profilo, oppure uno scritto al momento.
+- Per ogni file audio (FLAC, MP3, Opus, M4A) si leggono i tag e si calcola il nuovo percorso con lo stesso motore dei template, sanificazione compresa. `multidisc` e i totali derivano dai tag (`DISCTOTAL`) o dal numero di dischi trovati per album (stesso album e album artist nella stessa cartella).
+- Anteprima vecchio → nuovo con selezione per file e per album. Sono esclusi i file già al loro posto, quelli con variabili mancanti (elencati a parte) e i conflitti (anche solo di maiuscole/minuscole).
+- I file collegati seguono l'album quando la sua cartella corrisponde a una sola cartella nuova: copertine, extra, `flacflow.json`. Le playlist `.m3u8` si riscrivono con i nuovi percorsi.
+- Lo spostamento è una rinomina sullo stesso filesystem. Fra filesystem diversi si copia, si verifica e poi si elimina. Le cartelle rimaste vuote si rimuovono fino alla cartella scelta, esclusa.
+- Job con report; nello storico solo come informazione.
+
+### 14.8 FLAC ridotto
+
+Quarta destinazione, `flac_lite`, spenta di default, con cartella base, template, copertina, ReplayGain e playlist propri come le altre.
+- Frequenza massima 44,1 o 48 kHz secondo la famiglia (88,2/176,4 → 44,1; 96/192 → 48, come per gli MP3), profondità massima 16 bit con dither, ricampionamento con soxr. Si possono scegliere i limiti (per esempio solo 16 bit).
+- I file già entro i limiti si trattano come nella destinazione FLAC (metadati riscritti, audio identico). Livello di compressione configurabile (default 8).
+- Verifica dopo la scrittura con `flac -t`.
+
+### 14.9 Avviso ai media server
+
+Dopo un export riuscito, FlacFlow chiede una scansione ai server configurati.
+- Navidrome (API Subsonic `startScan`), Jellyfin (`/Library/Media/Updated` con i percorsi, oppure refresh completo), Plex (`/library/sections/{id}/refresh?path=`).
+- Per ogni server: quali destinazioni lo attivano e la mappatura dei percorsi (prefisso nel container → prefisso sul server) per le scansioni parziali.
+- Credenziali in sola scrittura e fuori dall'export delle impostazioni, come per le notifiche. Pulsante *Prova*. Un errore è un avviso nel report e una notifica, mai un errore dell'export.
+
+### 14.10 Riconoscimento del provider
+
+Estende §4.4.
+- Ogni provider ha indizi modificabili: tag tipici (per esempio il `COMMENT` di Bandcamp con l'URL dello store, i tag di OTOTOY o Qobuz), pattern dei nomi di file e cartelle, nome dello ZIP. I provider predefiniti arrivano con indizi già compilati.
+- Al caricamento il provider si assegna da solo se il punteggio supera una soglia e stacca il secondo di un margine. Altrimenti resta un suggerimento. Il motivo si vede sull'album ("tag COMMENT: bandcamp.com").
+
+### 14.11 Modalità automatica
+
+Opzione per provider, spenta di default.
+- Quando arriva un nuovo acquisto (§14.6) riconosciuto con certezza (§14.10) come provider automatico, un job lo elabora in un workspace proprio, separato da quello dell'utente: integrità, pipeline del provider e Common, validazione.
+- Se non ci sono errori (e nessun avviso, a meno che il provider non permetta gli avvisi), esporta con il profilo predefinito del provider, verifica, esegue la pulizia scelta per il provider (Lascia o Archivia, mai Elimina) e manda una notifica.
+- Non sovrascrive mai: un percorso già occupato (§14.3) ferma l'elaborazione.
+- Se si ferma, non tocca niente e notifica "Richiede intervento" con il motivo. L'acquisto resta nella campanella con quel motivo.
+- Il workspace automatico si scarta alla fine. Se l'architettura ammette un solo workspace, i job automatici restano in coda finché quello dell'utente è chiuso.
+
+### 14.12 Backup della configurazione
+
+- Backup pianificato (giornaliero, orario configurabile) e manuale in `/config/backups`: copia coerente del database SQLite (API di backup) più l'export JSON delle impostazioni.
+- Conservazione: ultime N copie (default 7).
+- Il ripristino del JSON passa dall'import delle impostazioni; quello del database è una procedura manuale documentata nel README.
+
+Le funzioni già presenti che non sono citate qui restano come sono.

@@ -109,3 +109,12 @@ Container
 ## Fase 12 — Regole di normalizzazione, coerenza, split_feat e costruttore di pattern (§13.3–13.5)
 ## Fase 13 — Nuovi acquisti, notifiche, file extra, manifest (§13.6–13.8)
 ## Fase 14 — Verifica degli export, acquisto doppio, terza destinazione Opus/AAC e playlist (§13.9–13.11)
+
+## Fase 15 — Revisione stateless (DESIGN §14.1–14.6)
+
+- Workspace come sessione, export senza storico, controllo delle destinazioni al caricamento, Verifica cartella, storico informativo con conservazione, nuovi acquisti senza memoria. Migrazioni per le tabelle e colonne eliminate.
+
+## Fase 16 — Applica struttura (§14.7)
+## Fase 17 — FLAC ridotto e avviso ai media server (§14.8–14.9)
+## Fase 18 — Riconoscimento del provider e modalità automatica (§14.10–14.11)
+## Fase 19 — Backup della configurazione (§14.12)
