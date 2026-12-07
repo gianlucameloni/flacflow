@@ -576,3 +576,42 @@ Decided on 2026-12-07. They allow comparing exports with files produced outside 
 - FlacFlow never writes to the reference roots: no write feature accepts them as a destination. At startup a root that coincides or overlaps with `/source`, `/config`, the ZIP staging, the export roots or the archive roots is rejected (warning, root ignored), with the same path and inode check as §12.6.
 - Compare: a third source, "Riferimenti" (References), next to upload and export, with the same read-only browser and the same automatic matching. Formats as in §12.4-B (FLAC, MP3, Opus, M4A).
 - Folder check (§14.4): it can also pick a folder in the reference roots.
+
+## 15. Interface languages (v1.4)
+
+Decided on 2026-12-07. The interface is available in Italian and English; the documentation is English only and quotes the English UI labels.
+
+### 15.1 Choosing the language
+
+- Default: the browser language (`navigator.languages`): Italian if the first supported match is `it`, English otherwise.
+- Impostazioni › Generali (Settings › General) gets a "Language" selector: Automatic (browser), Italiano, English. The choice is stored in the browser (`localStorage`), so each device can differ; it is not part of the settings export.
+- The `<html lang>` attribute, number and date formatting (`Intl`) follow the active language.
+
+### 15.2 Frontend
+
+- Every user-visible string moves to message catalogs (`frontend/src/i18n/it.ts`, `en.ts`) with typed keys: a missing key in either catalog is a TypeScript error. Plurals and interpolation are supported (`Intl.PluralRules`). A small in-house helper is enough (no runtime fetching of catalogs; both are bundled).
+- The Italian catalog keeps today's wording and the glossary in docs/UX_REVIEW.md. The English catalog follows an English glossary added next to it (same concepts: Undo / Redo / Stop / Remove / Delete / Forget / Discard / Revert to original / Defaults…).
+- Strings the backend sends are rendered through the catalogs (§15.3); free text the backend cannot classify is shown as is.
+
+### 15.3 Backend messages
+
+- Every message produced for the user (HTTP errors, validation and plan errors and warnings, rule results and check reasons, destination and folder check results, job progress labels, reports, history labels, notification titles and bodies) gets a stable code and parameters: `{"code": "export.path_exists", "params": {"path": "…"}, "message": "<text in the request language>"}`.
+- The request language comes from an `X-FlacFlow-Lang` header the frontend always sends (`it` or `en`), else `Accept-Language`, else the default language setting. `message` is rendered on the server with the backend catalogs (`backend/flacflow/i18n/it.py`, `en.py`), so clients that ignore `code` still get a readable text.
+- Persisted results (export runs, cleanup and restructure reports, folder check reports, history, purchases, automatic mode outcomes) store codes and parameters, never rendered text, so they display in the viewer's language. Rows written by earlier versions keep their Italian text and are shown as is.
+- Notifications (ntfy, Gotify, webhook) have no browser: they use a "Notification language" setting (default Italian, stored in the database and included in the settings export). Webhook payloads also carry `code` and `params`.
+- Downloaded file names (reports, backups) stay language neutral (`flacflow-folder-check-YYYY-MM-DD.json`).
+- Tag names, template variables, rule identifiers, log messages and API field names are not translated.
+
+### 15.4 Built-in data
+
+- Seeded names that users can edit (built-in providers, the Comune pipeline, the default export and encoder profiles) keep their current names; they are data, not UI. Only their descriptions shown in the UI come from the catalogs.
+
+### 15.5 Quality checks
+
+- A test fails when the two catalogs (frontend or backend) do not have the same keys, or when a placeholder used in one is missing in the other.
+- A static check fails on Italian or English literal strings left in JSX text and in `HTTPException` details outside the catalogs (with an allow-list for code-like values).
+- The end-to-end browser pass runs in both languages at 1024 and 1440 px; English strings are usually longer, so layout must hold.
+
+### 15.6 Documentation
+
+- README and docs quote the English UI labels; the Italian labels are no longer mentioned, except in docs/UX_REVIEW.md, which keeps the Italian glossary next to the English one.

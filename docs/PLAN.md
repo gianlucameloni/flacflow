@@ -120,3 +120,9 @@ Container
 ## Phase 17: Reduced FLAC and media server notification (§14.8-14.9)
 ## Phase 18: Provider recognition and automatic mode (§14.10-14.11)
 ## Phase 19: Configuration backup (§14.12)
+
+## Phase 20: Interface languages (§15)
+
+- 20a: i18n infrastructure in frontend and backend, language selection, catalogs and checks; frontend strings moved to catalogs.
+- 20b: backend message codes, persisted results with codes, notification language.
+- 20c: English catalogs and glossary, end-to-end pass in both languages, documentation switched to English UI labels.
