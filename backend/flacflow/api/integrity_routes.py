@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core.integrity import IntegrityManager, album_integrity
 from ..db.models import Track, Workspace
+from ..i18n import fail
 from .deps import get_session, require_workspace
 
 router = APIRouter(prefix="/api")
@@ -46,13 +47,13 @@ def integrity_check(
     q = select(Track.id).where(Track.workspace_id == ws.id)
     if not body.all:
         if not body.album_ids and not body.track_ids:
-            raise HTTPException(400, "Nessuna traccia o album indicato")
+            raise fail(400, "integrity.none_given")
         q = q.where(
             col(Track.album_id).in_(body.album_ids or [-1]) | col(Track.id).in_(body.track_ids or [-1])
         )
     ids = [i for i in session.exec(q).all() if i is not None]
     if not ids:
-        raise HTTPException(404, "Nessuna traccia corrispondente")
+        raise fail(404, "integrity.none_matching")
     return {"queued": mgr.enqueue(ids, body.force), "matched": len(ids)}
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import wait_loaded
+from conftest import txt, wait_loaded
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -49,7 +49,7 @@ def test_tag_hint_score_reason_and_fraction():
     ev = pv.provider_evidence(all_tracks, p, [])
     assert [e.kind for e in ev] == ["tag"]
     assert ev[0].contribution == pytest.approx(0.8)
-    assert ev[0].text == "tag COMMENT: bandcamp.com"
+    assert txt(ev[0].text) == "tag COMMENT: bandcamp.com"
     half = ctx(ts(1, {"COMMENT": ["bandcamp.com"]}), ts(2, {}))
     assert pv.provider_score(half, p, []) == pytest.approx(0.4)
     assert pv.provider_score(ctx(ts(1), ts(2)), p, []) == 0
@@ -59,7 +59,7 @@ def test_tag_hint_without_key_looks_at_every_tag():
     p = prov(1, "Q", tags=[{"key": "", "regex": "qobuz"}])
     c = ctx(ts(1, {"COPYRIGHT": ["bought on Qobuz"]}))
     ev = pv.provider_evidence(c, p, [])
-    assert ev and ev[0].text.startswith("un tag: qobuz")
+    assert ev and txt(ev[0].text).startswith("un tag: qobuz")
 
 
 def test_file_folder_and_zip_hints():
@@ -67,8 +67,8 @@ def test_file_folder_and_zip_hints():
     c = ctx(ts(1, filename="1_01_a.flac"), ts(2, filename="1_02_b.flac"), folder="2026 OTOTOY/Night", zip_name="Yuki - Night.zip")
     ev = {e.kind: e for e in pv.provider_evidence(c, p, [])}
     assert ev["file"].contribution == pytest.approx(0.5)
-    assert ev["folder"].contribution == pytest.approx(0.4) and "OTOTOY" in ev["folder"].text
-    assert ev["zip"].contribution == pytest.approx(0.4) and "ZIP" in ev["zip"].text
+    assert ev["folder"].contribution == pytest.approx(0.4) and "OTOTOY" in txt(ev["folder"].text)
+    assert ev["zip"].contribution == pytest.approx(0.4) and "ZIP" in txt(ev["zip"].text)
     assert pv.provider_score(c, p, []) == pytest.approx(1 - 0.5 * 0.6 * 0.6)
     # a ZIP hint needs a ZIP, a folder hint a matching path
     assert pv.provider_score(ctx(ts(1, filename="x.flac")), p, []) == 0
@@ -99,7 +99,7 @@ def test_auto_vs_suggestion_threshold_and_margin():
     c = ctx(ts(1, {"COMMENT": ["aaa"]}), ts(2, {"COMMENT": ["aaa"]}), ts(3, {"COMMENT": ["aaa"]}))
     d = pv.detect(c, book_of(a, b))
     assert d.provider_id == 1 and d.score == pytest.approx(0.8) and d.auto
-    assert d.reason == "tag COMMENT: aaa"
+    assert txt(d.reason) == "tag COMMENT: aaa"
     # file names alone never reach the default threshold: only a suggestion
     only_b = ctx(ts(1, filename="01 x.flac"), ts(2, filename="01 y.flac"))
     d2 = pv.detect(only_b, book_of(a, b))
@@ -391,6 +391,7 @@ def test_stops_on_warning_unless_allowed(aclient, aset, make_flac):
     before = [(p.name, p.stat().st_mtime_ns) for p in flacs(src)]
     submit(aclient, "Acquisti/Glass - Tidal")
     reason = attention(aclient, "Acquisti/Glass - Tidal")
+    reason = txt(reason)
     assert "DATE" in reason or "Avviso" in reason or "mancan" in reason.lower()
     assert flacs(aset.export_flac) == [] and [(p.name, p.stat().st_mtime_ns) for p in flacs(src)] == before
     # the purchase stays in the bell with the reason (memory only)
@@ -414,6 +415,7 @@ def test_stops_on_validation_error_in_the_export_plan(aclient, aset, make_flac):
     src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", comment="bought on Qobuz", TITLE=1)
     submit(aclient, "Acquisti/Glass - Tidal")
     reason = attention(aclient, "Acquisti/Glass - Tidal")
+    reason = txt(reason)
     assert "errori" in reason.lower() or "errore" in reason.lower()
     assert flacs(aset.export_flac) == [] and len(flacs(src)) == 2
 
@@ -427,7 +429,7 @@ def test_stops_on_occupied_destination_and_never_overwrites(aclient, aset, make_
     stamp = [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in first]
     submit(aclient, "Acquisti/Glass - Tidal")  # Lascia: the source is still there, so is the export
     reason = attention(aclient, "Acquisti/Glass - Tidal")
-    assert "occupato" in reason and "non sovrascrivo" in reason
+    assert "occupato" in txt(reason) and "non sovrascrivo" in txt(reason)
     assert [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in flacs(aset.export_flac)] == stamp
 
 
@@ -441,7 +443,7 @@ def test_stops_on_integrity_failure(aclient, aset, make_flac):
     bad.write_bytes(bytes(data))
     submit(aclient, "Acquisti/Glass - Tidal")
     reason = attention(aclient, "Acquisti/Glass - Tidal")
-    assert "integrità" in reason
+    assert "integrità" in txt(reason)
     assert flacs(aset.export_flac) == []
 
 

@@ -17,13 +17,13 @@ const AUTO_LABEL = labelMap<NonNullable<PurchaseItem["auto"]>["status"]>("purcha
 
 /** Outcome of the automatic mode (DESIGN 14.11), with the reason when it stopped. */
 function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
-  useT();
+  const t = useT();
   const tone = auto.status === "needs_attention" ? "warn" : auto.status === "done" ? "ok" : "info";
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5 pl-6 text-xs" data-testid="purchase-auto">
       <Badge tone={tone}>{AUTO_LABEL[auto.status]}</Badge>
       {auto.provider && <span className="text-zinc-500 dark:text-zinc-400">{auto.provider}</span>}
-      {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{auto.reason}</span>}
+      {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{t.msg(auto.reason)}</span>}
     </div>
   );
 }
@@ -168,7 +168,7 @@ export function PurchasesBell() {
                 ))}
               </ul>
             )}
-            {data?.error && <p className="border-t border-zinc-200 px-3 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{data.error}</p>}
+            {data?.error && <p className="border-t border-zinc-200 px-3 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{t.msg(data.error)}</p>}
             {data?.last_check && (
               <p className="border-t border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                 {t("common.lastCheck", { when: fmtDateTime(data.last_check) })}

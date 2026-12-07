@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ...i18n import LocalizedError, Msg, error_msg, join, raw
 from .. import tags as T
 from .base import AlbumContext, RuleWarning, TrackState
 
@@ -25,13 +26,14 @@ class PipelineResult:
     warnings: list[RuleWarning]
 
 
-def format_validation_error(exc: ValidationError) -> str:
-    parts = []
+def format_validation_error(exc: ValidationError) -> Msg:
+    parts: list[Msg] = []
     for e in exc.errors():
         loc = ".".join(str(x) for x in e["loc"])
-        msg = str(e["msg"]).removeprefix("Value error, ")
-        parts.append(f"{loc}: {msg}" if loc else msg)
-    return "; ".join(parts)
+        err = (e.get("ctx") or {}).get("error")
+        inner = error_msg(err) if isinstance(err, LocalizedError) else raw(str(e["msg"]).removeprefix("Value error, "))
+        parts.append(Msg("rule.val_at", loc=loc, message=inner) if loc else inner)
+    return join(parts)
 
 
 def run_pipeline(
@@ -50,7 +52,7 @@ def run_pipeline(
             continue
         rt = get_rule_type(spec.type)
         if rt is None:
-            warnings.append(RuleWarning(None, spec.type, "Tipo di regola sconosciuto", "error"))
+            warnings.append(RuleWarning(None, spec.type, Msg("rule.unknown_type"), "error"))
             continue
         if only_checks and not rt.is_check:
             continue
@@ -58,7 +60,7 @@ def run_pipeline(
             params = rt.params_model(**spec.params)
         except ValidationError as exc:
             warnings.append(
-                RuleWarning(None, spec.type, f"Parametri non validi: {format_validation_error(exc)}", "error")
+                RuleWarning(None, spec.type, Msg("rule.params_invalid", error=format_validation_error(exc)), "error")
             )
             continue
         res = rt.run(current, params)

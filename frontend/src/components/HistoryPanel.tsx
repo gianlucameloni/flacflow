@@ -11,7 +11,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { Spinner } from "./ui/Spinner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
-import { useT } from "../i18n";
+import { msgCode, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmtSize = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
@@ -20,7 +20,7 @@ function FileRow({ f }: { f: HistoryFileInfo }) {
   const t = useT();
   return (
     <li className="flex flex-wrap items-center gap-2 px-2 py-1">
-      <span className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">{f.label}</span>
+      <span className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">{t.msg(f.label)}</span>
       <span className="min-w-0 flex-1 break-all font-mono">
         {f.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.cover")}</span>}
         {f.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.extra")}</span>}
@@ -182,14 +182,14 @@ export function HistoryPanel() {
                     <span className="text-xs">{t("tools.filesMovedN", { n: r.restructured ?? 0 })}</span>
                   </>
                 ) : (
-                  <span className="text-zinc-500 dark:text-zinc-400">{t("tools.profileNamed", { name: r.profile_name ?? "" })}</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">{t("tools.profileNamed", { name: t.msg(r.profile_name) })}</span>
                 )}
                 {DESTINATIONS.map((d) => {
                   const c = r.counts[d];
                   return (
                     c && (
                       <span key={d} className="text-xs">
-                        <strong>{d === "opus" ? (c.label ?? destLabel(d)) : destLabel(d)}</strong> {t("tools.presentN", { n: c.present })}
+                        <strong>{d === "opus" ? (c.label ? t.msg(c.label) : destLabel(d)) : destLabel(d)}</strong> {t("tools.presentN", { n: c.present })}
                         {c.removed > 0 && <span className="text-zinc-500 dark:text-zinc-400"> · {t("tools.removedN", { n: c.removed })}</span>}
                       </span>
                     )
@@ -197,8 +197,8 @@ export function HistoryPanel() {
                 })}
                 {r.automatic && (
                   <>
-                    <Badge tone={r.auto_outcome?.startsWith("Richiede") ? "warn" : "info"}>{t("tools.automaticMode")}</Badge>
-                    {r.auto_outcome && <span className="text-xs text-zinc-600 dark:text-zinc-400">{r.auto_outcome}</span>}
+                    <Badge tone={msgCode(r.auto_outcome) === "auto.needs_attention" ? "warn" : "info"}>{t("tools.automaticMode")}</Badge>
+                    {r.auto_outcome && <span className="text-xs text-zinc-600 dark:text-zinc-400">{t.msg(r.auto_outcome)}</span>}
                   </>
                 )}
                 {(r.archived ?? 0) > 0 && <Badge tone="info">{t("tools.originalsArchivedN", { n: r.archived! })}</Badge>}

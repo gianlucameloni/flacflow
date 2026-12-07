@@ -354,7 +354,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         </p>
         {settings.roots.filter((r) => r.error).map((r) => (
           <p key={r.path} className="flex items-center gap-1 text-red-700 dark:text-red-400">
-            <X size={12} aria-hidden /> {r.path}: {r.error}
+            <X size={12} aria-hidden /> {r.path}: {t.msg(r.error)}
           </p>
         ))}
       </div>

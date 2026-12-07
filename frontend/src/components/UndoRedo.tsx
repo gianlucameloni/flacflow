@@ -14,7 +14,7 @@ export function UndoRedo() {
         icon={Undo2}
         disabled={!h.canUndo}
         onClick={h.undo}
-        title={w?.undo_label ? t("workspace.undoLabel", { label: w.undo_label }) : t("workspace.nothingToUndo")}
+        title={w?.undo_label ? t("workspace.undoLabel", { label: t.msg(w.undo_label) }) : t("workspace.nothingToUndo")}
       >
         {t("workspace.undo")}
       </Button>
@@ -22,7 +22,7 @@ export function UndoRedo() {
         icon={Redo2}
         disabled={!h.canRedo}
         onClick={h.redo}
-        title={w?.redo_label ? t("workspace.redoLabel", { label: w.redo_label }) : t("workspace.nothingToRedo")}
+        title={w?.redo_label ? t("workspace.redoLabel", { label: t.msg(w.redo_label) }) : t("workspace.nothingToRedo")}
       >
         {t("workspace.redo")}
       </Button>

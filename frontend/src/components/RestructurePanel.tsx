@@ -14,7 +14,7 @@ import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Progress } from "./ui/Progress";
 import { Section } from "./ui/Section";
-import { labelMap, useT } from "../i18n";
+import { labelMap, tMsg, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // i18n-ignore (template syntax)
@@ -42,10 +42,10 @@ function AlbumRow({ album, off, setOff }: { album: RestructureAlbum; off: Set<st
   return (
     <li data-testid="restructure-album">
       <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
-        <input ref={box} type="checkbox" checked={selected === ids.length} onChange={(e) => setOff(ids, e.target.checked)} aria-label={t("tools.selectAlbumNamed", { name: album.label })} />
+        <input ref={box} type="checkbox" checked={selected === ids.length} onChange={(e) => setOff(ids, e.target.checked)} aria-label={t("tools.selectAlbumNamed", { name: t.msg(album.label) })} />
         <button className="inline-flex min-w-0 items-center gap-1 text-left font-medium hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-          <span className="truncate">{album.label}</span>
+          <span className="truncate">{t.msg(album.label)}</span>
         </button>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">
           {t("tools.selectedOfFiles", { selected, n: ids.length })}
@@ -110,9 +110,9 @@ function Preview({ pv, off, setOff }: { pv: RestructurePreview; off: Set<string>
         {tot.unreadable > 0 && <Badge tone="error">{t("tools.unreadableN", { n: tot.unreadable })}</Badge>}
         {tot.symlinks_skipped > 0 && <Badge>{t("tools.symlinksSkippedN", { n: tot.symlinks_skipped })}</Badge>}
       </div>
-      {pv.warnings.map((w) => (
-        <Alert key={w} tone="warn">
-          {w}
+      {pv.warnings.map((w, i) => (
+        <Alert key={i} tone="warn">
+          {t.msg(w)}
         </Alert>
       ))}
       {tot.movable === 0 ? (
@@ -145,14 +145,14 @@ function Preview({ pv, off, setOff }: { pv: RestructurePreview; off: Set<string>
             <span className="break-all font-mono">
               {c.path} <ArrowRight size={12} aria-hidden className="inline" /> {c.to}
             </span>
-            <span className="block text-red-700 dark:text-red-400">{c.reason}</span>
+            <span className="block text-red-700 dark:text-red-400">{t.msg(c.reason)}</span>
           </li>
         ))}
       </Excluded>
       <Excluded title={t("tools.unreadableFiles2")} count={tot.unreadable} tone="error">
         {pv.unreadable.map((u) => (
           <li key={u.path} className="break-all font-mono">
-            {u.path} <span className="font-sans text-red-700 dark:text-red-400">{u.error}</span>
+            {u.path} <span className="font-sans text-red-700 dark:text-red-400">{t.msg(u.error)}</span>
           </li>
         ))}
       </Excluded>
@@ -177,7 +177,7 @@ function Report({ rep }: { rep: RestructureReport }) {
           <Download size={14} aria-hidden /> {t("tools.downloadTheReport")}
         </a>
       </div>
-      {rep.error && <Alert tone="error">{rep.error}</Alert>}
+      {rep.error && <Alert tone="error">{t.msg(rep.error)}</Alert>}
       <p className="text-sm" data-testid="restructure-totals">
         {t("tools.reportTotals", {
           moved: t("tools.filesMovedN", { n: tot.moved ?? 0 }),
@@ -200,7 +200,7 @@ function Report({ rep }: { rep: RestructureReport }) {
             <Badge tone={f.status === "moved" ? "ok" : f.status === "failed" ? "error" : "warn"}>{t.dyn("restructureStatus", f.status, t("tools.notDone"))}</Badge>
             <span className="min-w-0 flex-1 break-all font-mono">
               {f.from} <ArrowRight size={12} aria-hidden className="inline" /> {f.to}
-              {f.error && <span className="ml-2 font-sans text-red-700 dark:text-red-400">{f.error}</span>}
+              {f.error && <span className="ml-2 font-sans text-red-700 dark:text-red-400">{t.msg(f.error)}</span>}
             </span>
           </li>
         ))}
@@ -265,7 +265,7 @@ export function RestructurePanel() {
     const d = st.data;
     if (!waiting || !d || d.running) return;
     setWaiting(false);
-    if (d.preview_error) toast(d.preview_error, "error");
+    if (d.preview_error) toast(tMsg(d.preview_error), "error");
     else if (d.preview_cancelled) toast(t("tools.analysisStopped"), "info");
     else if (d.has_preview)
       api

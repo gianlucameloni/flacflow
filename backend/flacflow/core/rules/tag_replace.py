@@ -6,6 +6,7 @@ import re
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, check_regex, clone_tracks, param
 
@@ -38,7 +39,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             try:
                 t.tags = T.set_values(t.tags, key, [rx.sub(params.replace, v) for v in t.tags[key]])
             except (re.error, IndexError) as exc:
-                warnings.append(RuleWarning(t.id, "tag_replace", f"Sostituzione non valida: {exc}", "error"))
+                warnings.append(RuleWarning(t.id, "tag_replace", Msg("rule.replace_invalid", error=str(exc)), "error"))
                 break
     return RuleResult(tracks, warnings)
 

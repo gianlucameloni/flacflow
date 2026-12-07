@@ -228,7 +228,7 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
               {last?.at ? (
                 <>
                   {t.rich("settings.lastRequest", { badge: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? t("settings.succeeded") : t("settings.failed")}</Badge>, when: fmtDateTime(last.at) })}
-                  {!last.ok && last.message ? ` · ${last.message}` : ""}
+                  {!last.ok && last.message ? ` · ${t.msg(last.message)}` : ""}
                 </>
               ) : (
                 t("settings.noRequestsYet")

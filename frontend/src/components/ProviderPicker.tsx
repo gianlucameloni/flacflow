@@ -47,12 +47,12 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       )}
       {showSuggestion && album.suggestion_reason && (
         <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="suggestion-reason">
-          {album.suggestion_reason}
+          {t.msg(album.suggestion_reason)}
         </span>
       )}
       {album.provider_reason && (
         <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="provider-reason">
-          {t("workspace.autoAssigned", { reason: album.provider_reason })}
+          {t("workspace.autoAssigned", { reason: t.msg(album.provider_reason) })}
         </span>
       )}
     </div>

@@ -50,7 +50,7 @@ import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "
 import { toastUndoable } from "../hooks/useHistory";
 import { toast } from "./Toast";
 import { EmptyState } from "./ui/EmptyState";
-import { useT } from "../i18n";
+import { tMsg, useT, type Msg } from "../i18n";
 
 /**
  * Shared, virtualized, editable track grid (album view and all-tracks view).
@@ -580,7 +580,7 @@ export function TrackGrid({
   };
 
   /** a tag edit: the copy outline goes away (the paste itself calls `actions.edit` directly) */
-  const edit = (items: EditItem[], label?: string) => {
+  const edit = (items: EditItem[], label?: Msg) => {
     setCopied(null);
     return actions.edit(items, label);
   };
@@ -594,7 +594,7 @@ export function TrackGrid({
     if (cur.join("\u0000") === values.join("\u0000")) return;
     await edit(
       [{ track_id: pos.id, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
-      values.length ? t("workspace.editKey", { key }) : t("workspace.removeKey", { key }),
+      values.length ? { code: "label.edit_key", params: { key } } : { code: "label.op_remove", params: { key } },
     );
   };
 
@@ -629,7 +629,7 @@ export function TrackGrid({
 
   /** Remove a tag from the given tracks as one undo step, with a toast offering "Annulla modifica". */
   const removeTag = async (ids: number[], key: string) => {
-    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), t("workspace.removeKey", { key }));
+    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), { code: "label.op_remove", params: { key } });
     if (ok) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key, n: ids.length }));
   };
 
@@ -694,7 +694,7 @@ export function TrackGrid({
     if (meta.kind === "album") return t.album_name ?? "";
     if (meta.kind === "path") return t.rel_path;
     if (meta.kind === "analysis") return t.analysis.data ? `${t.analysis.data.title}: ${t.analysis.data.explanation}` : t.analysis.status;
-    if (meta.kind === "integrity") return t.integrity.message ? `${t.integrity.status}: ${t.integrity.message}` : t.integrity.status;
+    if (meta.kind === "integrity") return t.integrity.message ? `${t.integrity.status}: ${tMsg(t.integrity.message)}` : t.integrity.status;
     return "";
   };
 
@@ -826,7 +826,7 @@ export function TrackGrid({
     if (skippedReadOnly) toast(t("workspace.readOnlyColumns"), "warn");
     else if (inSel && !fill && cells.length !== targets.length)
       toast(t("workspace.pastedNOnM", { n, m: targets.length }), "warn");
-    const ok = await actions.edit(items, t("workspace.pasteRows", { n: items.length }));
+    const ok = await actions.edit(items, { code: "label.paste_rows", params: { n: items.length } });
     if (ok) toast(t("workspace.pastedInRows", { n: items.length }), "info", { label: t("workspace.undo"), onClick: undoLast });
   };
 

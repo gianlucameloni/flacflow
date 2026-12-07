@@ -6,6 +6,7 @@ import re
 
 from pydantic import BaseModel
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks, param
 
@@ -43,7 +44,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                     RuleWarning(
                         t.id,
                         "split_total",
-                        f"{total_key} esistente ({existing}) diverso da {total}: mantenuto",
+                        Msg("rule.total_differs", key=total_key, existing=existing, total=total),
                     )
                 )
     return RuleResult(tracks, warnings)

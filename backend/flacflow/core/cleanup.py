@@ -44,6 +44,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
+from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import general, overlay, sources, zipimport
 from .export import destinations as dst
@@ -55,7 +56,7 @@ AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", 
 EXTRA_CAP = 200
 
 
-class CleanupError(Exception):
+class CleanupError(LocalizedError):
     pass
 
 
@@ -166,7 +167,7 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
-MODIFIED_REASON = "modificato dopo l'export: riesporta"
+MODIFIED_REASON = Msg("cleanup.modified")
 
 
 def classify_albums(
@@ -191,9 +192,7 @@ def classify_albums(
         bad = [r for r in rows if r.status != "skipped" and not counts_as_exported(r)]
         if bad:
             vf = sum(1 for r in bad if r.status == "verify_failed")
-            reason = f"{len(bad)} file non esportati con successo"
-            if vf:
-                reason += f" ({vf} con verifica fallita)"
+            reason = Msg("cleanup.not_exported_vf", n=len(bad), vf=vf) if vf else Msg("cleanup.not_exported", n=len(bad))
             failed.append({"album_id": aid, "name": name, "kind": "failed", "reason": reason})
             continue
         track_rows = [r for r in rows if r.kind == "track"]
@@ -207,7 +206,7 @@ def classify_albums(
         if skipped:
             unverified.append(
                 {"album_id": aid, "name": name,
-                 "reason": f"{len(skipped)} file già presenti a destinazione e non verificabili",
+                 "reason": Msg("cleanup.unverifiable", n=len(skipped)),
                  "files": [r.path for r in skipped][:20]}
             )
             continue
@@ -259,7 +258,7 @@ def plan_cleanup(
     names = {r.album_id: r.album_name for r in forced_rows}
     plan.forced_albums = [
         {"album_id": a, "name": names.get(a, ""),
-         "reason": "contiene tracce forzate (sorgente corrotta): i file sorgente si possono solo lasciare o archiviare"}
+         "reason": Msg("cleanup.forced")}
         for a in sorted(forced_ids, key=lambda x: x or 0)
         if a in {*ok, *(u["album_id"] for u in unverified)}
     ]
@@ -352,11 +351,7 @@ def _plan_zip(
         pass
     reason = sources.zip_problem(settings, ws)
     if reason is None and (not tracks or not albums <= fs_albums):
-        reason = (
-            f"Lo ZIP è indivisibile: Archivia ed Elimina richiedono che tutti i {len(albums)} album "
-            f"al suo interno siano esportati e verificati ({len(albums & fs_albums)} idonei). "
-            "Si può solo lasciare lo ZIP dov'è."
-        )
+        reason = Msg("cleanup.zip_indivisible", n=len(albums), eligible=len(albums & fs_albums))
     plan.zip = {
         "rel": ws.root_rel, "name": ws.name, "size": size, "inner_files": inner,
         "albums": len(albums), "eligible": len(albums & fs_albums), "reason": reason,
@@ -465,12 +460,12 @@ def _sha256(path: Path) -> str:
 
 def _copy_file_verified(src: Path, dest: Path) -> None:
     if src.is_symlink():
-        raise CleanupError(f"collegamento simbolico non seguito: {src.name}")
+        raise CleanupError(Msg("cleanup.symlink_skipped", name=src.name))
     shutil.copy2(src, dest)
     if dest.stat().st_size != src.stat().st_size:
-        raise CleanupError(f"verifica della copia fallita (dimensione): {src.name}")
+        raise CleanupError(Msg("cleanup.copy_size", name=src.name))
     if src.name.lower().endswith(AUDIO_EXT) and _sha256(src) != _sha256(dest):
-        raise CleanupError(f"verifica della copia fallita (sha256): {src.name}")
+        raise CleanupError(Msg("cleanup.copy_sha", name=src.name))
 
 
 def _copy_verified(src: Path, dest: Path) -> int:
@@ -487,14 +482,14 @@ def _copy_verified(src: Path, dest: Path) -> int:
         target = dest / here.relative_to(src)
         for d in dirnames:
             if (here / d).is_symlink():
-                raise CleanupError(f"collegamento simbolico non seguito: {d}")
+                raise CleanupError(Msg("cleanup.symlink_skipped", name=d))
             (target / d).mkdir()
         for f in filenames:
             _copy_file_verified(here / f, target / f)
             n += 1
     seen = sum(len(fs) for _, _, fs in os.walk(src))
     if seen != n or sum(len(fs) for _, _, fs in os.walk(dest)) != n:
-        raise CleanupError("verifica della copia fallita (numero di file)")
+        raise CleanupError(Msg("cleanup.copy_count"))
     return n
 
 
@@ -530,7 +525,7 @@ def _move_into_archive(src: Path, dest: Path, stop: Path) -> tuple[int, bool]:
     Returns ``(files, copied)``. A failure *while deleting the source after a verified copy*
     raises ``PartialMove`` (the archived copy is complete and is kept)."""
     if os.path.lexists(dest):  # lost a race with another writer: never overwrite
-        raise FileExistsError(errno.EEXIST, "la destinazione esiste già", str(dest))
+        raise FileExistsError(errno.EEXIST, "destination exists", str(dest))
     created = _mkdirs(dest.parent, stop)
     try:
         files = sum(len(fs) for _, _, fs in os.walk(src)) if src.is_dir() else 1
@@ -550,7 +545,7 @@ def _move_into_archive(src: Path, dest: Path, stop: Path) -> tuple[int, bool]:
         else:
             src.unlink()
     except OSError as exc:
-        raise PartialMove(str(exc)) from exc
+        raise PartialMove(Msg("raw", text=str(exc))) from exc
     return files, True
 
 
@@ -585,19 +580,17 @@ def _archive_targets(
     """Move every plan target into the archive folder; returns the ids of the handled tracks."""
     raw = general.get_archive_dir(session)
     if not raw:
-        raise CleanupError("Cartella d'archivio non configurata: sceglila in Impostazioni → Generali.")
+        raise CleanupError(Msg("cleanup.no_archive_dir"))
     archive_dir, err = general.validate_archive_dir(session, settings, raw, root)
     if archive_dir is None:
-        raise CleanupError(err or "Cartella d'archivio non valida.")
+        raise CleanupError(err or Msg("cleanup.archive_invalid"))
     guard = dst.archive_guard(settings, session, root)
     if (problem := guard.dir_problem(archive_dir)) is not None:
         raise CleanupError(problem)
     try:
         archive_dir.mkdir(parents=True, exist_ok=True)  # only below the (existing) archive root
     except OSError as exc:
-        raise CleanupError(
-            f"Impossibile creare la cartella d'archivio: {exc.strerror or exc}"
-        ) from exc
+        raise CleanupError(Msg("cleanup.archive_mkdir", error=exc.strerror or str(exc))) from exc
     report["archive_dir"] = str(archive_dir)
     report["moved"] = []
     report["failed"] = []
@@ -606,18 +599,18 @@ def _archive_targets(
         path = resolve_inside(settings.source, key)
         rel = to_rel(settings.source, path)
 
-        def fail(reason: str, rel: str = rel) -> None:
+        def fail(reason: Any, rel: str = rel) -> None:
             report["failed"].append({"from": rel, "reason": reason})
-            report["errors"].append(f"{rel}: {reason}")
+            report["errors"].append(Msg("cleanup.error_line", path=rel, reason=reason))
 
         if not is_inside(root, path) or path == root:
-            fail("fuori dal workspace: ignorato")
+            fail(Msg("cleanup.outside_ws"))
             continue
         if path.is_symlink():
-            fail("è un collegamento simbolico: non viene seguito")
+            fail(Msg("cleanup.is_symlink"))
             continue
         if not path.exists():
-            fail("assente: ignorato")
+            fail(Msg("cleanup.absent"))
             handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
             continue
         dest = _unique(archive_dir / _archive_rel(path, root, sources.is_zip(ws)))
@@ -629,12 +622,10 @@ def _archive_targets(
         try:
             files, _copied = _move_into_archive(path, dest, archive_dir)
         except PartialMove as exc:
-            fail(
-                f"copiato e verificato in «{dest}», ma la sorgente non è stata rimossa del tutto: {exc}"
-            )
+            fail(Msg("cleanup.partial", dest=str(dest), error=error_msg(exc)))
             continue
         except (OSError, CleanupError, shutil.Error) as exc:
-            fail(f"non spostato, la sorgente è rimasta dov'era ({getattr(exc, 'strerror', None) or exc})")
+            fail(Msg("cleanup.not_moved", error=getattr(exc, "strerror", None) or error_msg(exc)))
             continue
         session.add(
             ArchiveMove(
@@ -681,10 +672,10 @@ def execute_cleanup(
 ) -> dict[str, Any]:
     """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report."""
     if mode not in MODES:
-        raise CleanupError(f"Modalità non valida: {mode}")
+        raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
     plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=mode == "archive")
     if plan.errors:
-        raise CleanupError(" ".join(plan.errors))
+        raise CleanupError(join(plan.errors, sep=" "))
     root = _ws_root(settings, ws)
     report: dict[str, Any] = {
         "mode": mode, "deleted": [], "left": plan.left, "errors": [],
@@ -692,7 +683,7 @@ def execute_cleanup(
     }
     if mode == "keep":
         if not plan.keep_track_ids:
-            raise CleanupError("Nessun album esportato da lasciare.")
+            raise CleanupError(Msg("cleanup.nothing_to_keep"))
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)
@@ -702,19 +693,11 @@ def execute_cleanup(
         session.commit()
         return report
     if not plan.album_ids:
-        raise CleanupError(
-            "Nessun album idoneo: devono essere esportati con successo, verificati e non modificati dopo l'export."
-        )
+        raise CleanupError(Msg("cleanup.no_eligible"))
     if mode == "delete" and not plan.has_flac and not allow_delete_without_flac:
-        raise ConfirmationError(
-            "L'export non contiene una destinazione FLAC: eliminare i sorgenti FLAC senza una "
-            "copia FLAC esportata richiede una conferma esplicita."
-        )
+        raise ConfirmationError(Msg("cleanup.no_flac_confirm"))
     if mode == "delete" and confirm_count != plan.file_count:
-        raise ConfirmationError(
-            f"Conferma errata: l'eliminazione riguarda {plan.file_count} file "
-            f"(ricevuto {confirm_count})."
-        )
+        raise ConfirmationError(Msg("cleanup.wrong_confirm", n=plan.file_count, received=confirm_count))
     report["albums"] = len(plan.album_ids)
     handled: set[int] = set()
     if mode == "archive":
@@ -723,10 +706,10 @@ def execute_cleanup(
         targets = [(resolve_inside(settings.source, r), r) for r in (*plan.whole_folders, *plan.files)]
         for path, key in targets:
             if not is_inside(root, path) or path == root:
-                report["errors"].append(f"Ignorato (fuori dal workspace): {path.name}")
+                report["errors"].append(Msg("cleanup.ignored_outside", name=path.name))
                 continue
             if not (path.exists() or path.is_symlink()):
-                report["errors"].append(f"Ignorato (assente): {path.name}")
+                report["errors"].append(Msg("cleanup.ignored_absent", name=path.name))
                 handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
                 continue
             rel = to_rel(settings.source, path)
@@ -739,7 +722,7 @@ def execute_cleanup(
                 handled.update(plan.target_tracks.get(key, []))
                 _prune_empty(path.parent, root)
             except (OSError, CleanupError, shutil.Error) as exc:
-                report["errors"].append(f"{rel}: {exc}")
+                report["errors"].append(Msg("cleanup.error_line", path=rel, reason=error_msg(exc)))
     report["tracks"] = len(handled)
     _forget(session, ws, sorted(handled))
     _drop_staging_if_empty(session, ws, report)

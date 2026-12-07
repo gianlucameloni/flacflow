@@ -33,6 +33,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from ..db.models import ReplayGainCache
+from ..i18n import LocalizedError, Msg, error_msg, is_msg
 from . import tags as T
 from .export.flac_writer import Cancelled
 from .export.mp3_encoder import ProcessRegistry
@@ -57,7 +58,7 @@ R128_OFFSET_DB = -23.0 - REFERENCE_LUFS  # RG 2.0 gain (-18 LUFS) -> RFC 7845 ga
 LAYOUTS = {1: "mono", 2: "stereo", 3: "3.0", 4: "quad", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 
 
-class MeasureError(RuntimeError):
+class MeasureError(LocalizedError, RuntimeError):
     pass
 
 
@@ -136,7 +137,7 @@ def apply_r128(
 def _ffmpeg() -> str:
     exe = shutil.which("ffmpeg")
     if exe is None:
-        raise MeasureError("ffmpeg non trovato nel PATH")
+        raise MeasureError(Msg("encode.ffmpeg_missing"))
     return exe
 
 
@@ -169,7 +170,7 @@ def run_ffmpeg(
         if rc != 0:
             err.seek(0)
             msg = err.read().decode(errors="replace").strip()
-            raise MeasureError(msg[-300:] or f"ffmpeg ha restituito {rc}")
+            raise MeasureError(raw(msg[-300:]) if msg[-300:] else Msg("rg.ffmpeg_returned", rc=rc))
     return last
 
 
@@ -211,7 +212,7 @@ def measure_track(
     """``{"i": LUFS | None, "peak": linear}``; ``i`` is None for digital silence."""
     vals = run_ffmpeg(track_cmd(path), registry, cancel)
     if "lavfi.r128.I" not in vals or "lavfi.r128.true_peak" not in vals:
-        raise MeasureError("nessuna misura di loudness (file vuoto o senza audio?)")
+        raise MeasureError(Msg("rg.no_loudness"))
     i = vals["lavfi.r128.I"]
     peak = vals["lavfi.r128.true_peak"] / (10 ** (PEAK_BOOST_DB / 20))
     return {"i": i if math.isfinite(i) and i > SILENCE_LUFS else None, "peak": round(peak, 6)}
@@ -223,7 +224,7 @@ def measure_album(
 ) -> dict[str, Any]:
     vals = run_ffmpeg(album_cmd(paths, rate, channels), registry, cancel)
     if "lavfi.r128.I" not in vals:
-        raise MeasureError("nessuna misura di loudness per l'album")
+        raise MeasureError(Msg("rg.no_album_loudness"))
     i = vals["lavfi.r128.I"]
     return {"i": i if math.isfinite(i) and i > SILENCE_LUFS else None}
 
@@ -344,7 +345,7 @@ class ReplayGainCalculator:
             self._put(key, "track", data)
             return data
         except MeasureError as exc:
-            return str(exc)
+            return error_msg(exc)
         finally:
             self._tick()
 
@@ -357,7 +358,7 @@ class ReplayGainCalculator:
             self._put(key, "album", data)
             return data
         except MeasureError as exc:
-            return str(exc)
+            return error_msg(exc)
         finally:
             self._tick()
 
@@ -413,7 +414,7 @@ class ReplayGainCalculator:
                 try:
                     k = track_key(*self._stat(src))
                 except OSError as exc:
-                    errors[(r.album_id, src.rel)] = f"file non leggibile ({exc.strerror or exc})"
+                    errors[(r.album_id, src.rel)] = Msg("rg.unreadable", error=exc.strerror or str(exc))
                     continue
                 stats[(r.album_id, src.rel)] = k
                 cached = self._get(k)
@@ -466,17 +467,17 @@ class ReplayGainCalculator:
                 data = None
                 if err is None:
                     data = track_data.get(stats[(r.album_id, src.rel)])
-                    if isinstance(data, str):
+                    if is_msg(data):
                         err, data = data, None
                 if err is not None or data is None:
                     if exported:
-                        res.warnings.append(f"{src.rel}: calcolo ReplayGain non riuscito ({err})")
+                        res.warnings.append(Msg("rg.track_failed", file=src.rel, error=err))
                     album_ok = False
                     continue
                 silent = is_silent(data["i"], data["peak"])
                 if silent:
                     if exported:
-                        res.warnings.append(f"{src.rel}: traccia silenziosa, ReplayGain non scritto")
+                        res.warnings.append(Msg("rg.track_silent", file=src.rel))
                     continue
                 peaks.append(float(data["peak"]))
                 if exported:
@@ -484,13 +485,11 @@ class ReplayGainCalculator:
             if r.want_album:
                 ad = album_data.get(album_keys.get(r.album_id, ""))
                 if not album_ok:
-                    res.warnings.append(
-                        "ReplayGain d'album non scritto: una o più tracce dell'album non sono state misurate"
-                    )
-                elif isinstance(ad, str) or ad is None:
-                    res.warnings.append(f"ReplayGain d'album non calcolato ({ad or 'file non leggibile'})")
+                    res.warnings.append(Msg("rg.album_not_written"))
+                elif is_msg(ad) or ad is None:
+                    res.warnings.append(Msg("rg.album_failed", error=ad or Msg("rg.unreadable_plain")))
                 elif ad["i"] is None or not peaks:
-                    res.warnings.append("Album silenzioso: ReplayGain d'album non scritto")
+                    res.warnings.append(Msg("rg.album_silent"))
                 else:
                     res.album = (gain_db(ad["i"]), max(peaks))
             out.append(res)

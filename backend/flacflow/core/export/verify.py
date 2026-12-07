@@ -33,6 +33,7 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
+from ...i18n import LocalizedError, Msg, error_msg, join
 from .. import tags as T
 from .flac_lite import LiteDecision
 from .flac_writer import PictureSpec, prepare_pictures
@@ -49,7 +50,7 @@ class VerifyCancelled(Exception):
     pass
 
 
-class VerifyError(Exception):
+class VerifyError(LocalizedError):
     """Raised internally with a user-facing message."""
 
 
@@ -62,7 +63,7 @@ def _run(
 ) -> tuple[int, str, str, int]:
     """``(returncode, stderr, sha256 hex of stdout, stdout bytes)``; stdout is streamed."""
     if shutil.which(cmd[0]) is None:
-        raise VerifyError(f"{cmd[0]} non trovato nel PATH")
+        raise VerifyError(Msg("encode.tool_missing", tool=cmd[0]))
     proc = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
@@ -98,7 +99,7 @@ def _pcm_hash(
         cmd.append("--decode-through-errors")
     rc, err, digest, _ = _run([*cmd, "--", str(path)], registry, cancel, hash_stdout=True)
     if rc != 0 and not through:
-        raise VerifyError(f"decodifica fallita ({path.name}): {err[-200:]}")
+        raise VerifyError(Msg("verify.decode_failed", name=path.name, error=err[-200:]))
     return digest
 
 
@@ -125,21 +126,21 @@ def verify_flac(
         if not forced:
             rc, err, _, _ = _run(["flac", "--test", "--silent", "--", str(dest)], registry, cancel)
             if rc != 0:
-                return False, f"flac -t sul file esportato: {err[-250:] or rc}"
+                return False, Msg("verify.flac_t", error=err[-250:] or rc)
         src_md5, dst_md5 = _md5(src), _md5(dest)
         if src_md5 and not forced:
             if dst_md5 != src_md5:
-                return False, "MD5 dell'audio diverso dalla sorgente"
+                return False, Msg("verify.md5_differs")
         else:
             if _pcm_hash(src, registry, cancel, forced) != _pcm_hash(dest, registry, cancel, forced):
-                return False, "L'audio decodificato è diverso dalla sorgente"
+                return False, Msg("verify.audio_differs")
         return _verify_flac_meta(dest, tags, pictures, cover)
     except VerifyCancelled:
         raise
     except VerifyError as exc:
-        return False, str(exc)
+        return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
-        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
 def _verify_flac_meta(
@@ -155,14 +156,14 @@ def _verify_flac_meta(
         return False, _tag_diff(want, got)
     expected = prepare_pictures(pictures, cover)
     if len(f.pictures) != len(expected):
-        return False, f"Immagini: attese {len(expected)}, trovate {len(f.pictures)}"
+        return False, Msg("verify.pictures_count", expected=len(expected), found=len(f.pictures))
     for i, (pic, (spec, prep)) in enumerate(zip(f.pictures, expected, strict=True), 1):
         if (
             bytes(pic.data) != prep.data
             or int(pic.type) != spec.pic_type
             or (pic.desc or "") != spec.description
         ):
-            return False, f"Immagine {i} diversa da quella attesa"
+            return False, Msg("verify.picture_differs", i=i)
     return True, None
 
 
@@ -189,36 +190,36 @@ def verify_flac_lite(
     try:
         rc, err, _, _ = _run(["flac", "--test", "--silent", "--", str(dest)], registry, cancel)
         if rc != 0:
-            return False, f"flac -t sul file esportato: {err[-250:] or rc}"
+            return False, Msg("verify.flac_t", error=err[-250:] or rc)
         info = FLAC(dest).info
         if int(info.sample_rate) != decision.rate:
-            return False, f"Frequenza {info.sample_rate} Hz invece di {decision.rate} Hz"
+            return False, Msg("verify.rate", got=info.sample_rate, want=decision.rate)
         if int(info.bits_per_sample) != decision.depth:
-            return False, f"Profondità {info.bits_per_sample} bit invece di {decision.depth} bit"
+            return False, Msg("verify.depth", got=info.bits_per_sample, want=decision.depth)
         if src_channels and int(info.channels) != src_channels:
-            return False, f"Canali {info.channels} invece di {src_channels}"
+            return False, Msg("verify.channels", got=info.channels, want=src_channels)
         if not int(info.md5_signature or 0):
-            return False, "MD5 dell'audio assente nel file esportato"
+            return False, Msg("verify.md5_missing")
         if abs(float(info.length) - src_duration) > DURATION_TOLERANCE_S:
-            return False, f"Durata {info.length:.2f}s diversa dalla sorgente ({src_duration:.2f}s)"
+            return False, Msg("verify.duration", got=f"{info.length:.2f}", src=f"{src_duration:.2f}")
         return _verify_flac_meta(dest, tags, pictures, cover)
     except VerifyCancelled:
         raise
     except VerifyError as exc:
-        return False, str(exc)
+        return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
-        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
-def _tag_diff(want: list[tuple[str, str]], got: list[tuple[str, str]]) -> str:
+def _tag_diff(want: list[tuple[str, str]], got: list[tuple[str, str]]) -> Msg:
     missing = [k for k in want if k not in got]
     extra = [k for k in got if k not in want]
     parts = []
     if missing:
-        parts.append("mancanti: " + ", ".join(k for k, _ in missing[:5]))
+        parts.append(Msg("verify.missing", items=", ".join(k for k, _ in missing[:5])))
     if extra:
-        parts.append("in più: " + ", ".join(k for k, _ in extra[:5]))
-    return "Tag riletti diversi dall'atteso (" + "; ".join(parts or ["valori diversi"]) + ")"
+        parts.append(Msg("verify.extra", items=", ".join(k for k, _ in extra[:5])))
+    return Msg("verify.tags_differ", details=join(parts or [Msg("verify.different_values")]))
 
 
 # ------------------------------------------------------------------ MP3
@@ -254,21 +255,18 @@ def verify_mp3(
             registry, cancel,
         )
         if rc != 0 or err:
-            return False, f"Decodifica MP3 con errori: {err[-250:] or rc}"
+            return False, Msg("verify.mp3_decode_errors", error=err[-250:] or rc)
         decoded = nbytes / (2 * max(1, ch) * sr)
         tol = DURATION_TOLERANCE_S + DURATION_TOLERANCE_FRAMES * FRAME_SAMPLES / sr
         if abs(decoded - src_duration) > tol:
-            return False, (
-                f"Durata {decoded:.2f}s diversa dalla sorgente ({src_duration:.2f}s, "
-                f"tolleranza {tol:.2f}s)"
-            )
+            return False, Msg("verify.duration_tol", got=f"{decoded:.2f}", src=f"{src_duration:.2f}", tol=f"{tol:.2f}")
         return _verify_id3(dest, tags, cover, id3_version, id3v1)
     except VerifyCancelled:
         raise
     except VerifyError as exc:
-        return False, str(exc)
+        return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
-        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
 
 
 def _verify_id3(
@@ -277,15 +275,15 @@ def _verify_id3(
     try:
         got = ID3(dest)
     except ID3NoHeaderError:
-        return False, "Nessun tag ID3 nel file esportato"
+        return False, Msg("verify.id3_missing")
     want_ver = (2, 3, 0) if version == "2.3" else (2, 4, 0)
     if tuple(got.version) != want_ver:
-        return False, f"Versione ID3 {'.'.join(map(str, got.version))} invece di {version}"
+        return False, Msg("verify.id3_version", got=".".join(map(str, got.version)), want=version)
     with open(dest, "rb") as fh:
         fh.seek(-128, 2)
         has_v1 = fh.read(3) == b"TAG"
     if has_v1 != v1:
-        return False, "ID3v1 presente ma non richiesto" if has_v1 else "ID3v1 richiesto ma assente"
+        return False, Msg("verify.id3v1_unwanted" if has_v1 else "verify.id3v1_missing")
     expected = build_id3(tags, cover, version)
     if version == "2.3":
         # v2.3 stores the date as TYER/TDAT/TIME: only the day resolution round-trips
@@ -298,19 +296,19 @@ def _verify_id3(
     if missing or extra:
         bits = []
         if missing:
-            bits.append("mancanti: " + ", ".join(missing[:6]))
+            bits.append(Msg("verify.missing", items=", ".join(missing[:6])))
         if extra:
-            bits.append("inattesi: " + ", ".join(extra[:6]))
-        return False, "Frame ID3 diversi dall'atteso (" + "; ".join(bits) + ")"
+            bits.append(Msg("verify.unexpected", items=", ".join(extra[:6])))
+        return False, Msg("verify.id3_frames", details=join(bits))
     for key, frame in expected.items():
         if key.startswith("APIC"):
             a = got[key]
             if a.data != frame.data or a.mime != frame.mime:
-                return False, "Copertina ID3 diversa da quella attesa"
+                return False, Msg("verify.id3_cover_differs")
         elif _frame_value(frame) != _frame_value(got[key]):
-            return False, f"Valore del frame {key} diverso dall'atteso"
+            return False, Msg("verify.id3_frame_value", key=key)
     if (cover is None) != (not any(k.startswith("APIC") for k in got)):
-        return False, "Copertina ID3 presente/assente in modo inatteso"
+        return False, Msg("verify.id3_cover_unexpected")
     return True, None
 
 
@@ -347,13 +345,10 @@ def verify_lossy(
         )
         label = "Opus" if codec == "opus" else "AAC"
         if rc != 0 or err:
-            return False, f"Decodifica {label} con errori: {err[-250:] or rc}"
+            return False, Msg("verify.lossy_decode_errors", label=label, error=err[-250:] or rc)
         decoded = nbytes / (2 * ch * _DECODE_RATE)
         if abs(decoded - src_duration) > LOSSY_TOLERANCE_S:
-            return False, (
-                f"Durata {decoded:.2f}s diversa dalla sorgente ({src_duration:.2f}s, "
-                f"tolleranza {LOSSY_TOLERANCE_S:.2f}s)"
-            )
+            return False, Msg("verify.duration_tol", got=f"{decoded:.2f}", src=f"{src_duration:.2f}", tol=f"{LOSSY_TOLERANCE_S:.2f}")
         if codec == "opus":
             pairs = [(str(k), str(v)) for k, v in (audio.tags or [])]
             want_pic = [picture_block(cover)] if cover is not None else []
@@ -365,7 +360,7 @@ def verify_lossy(
             if got != want:
                 return False, _tag_diff(want, got)
             if got_pic != want_pic:
-                return False, "Copertina riletta diversa dall'attesa" if got_pic else "Copertina assente"
+                return False, Msg("verify.cover_differs" if got_pic else "verify.cover_missing")
             return True, None
         atoms = normalize_atoms(audio.tags or {})
         expected = normalize_atoms(build_mp4_atoms(tags))
@@ -375,21 +370,21 @@ def verify_lossy(
             diff = sorted(k for k in expected if k in atoms and atoms[k] != expected[k])
             bits = []
             if missing:
-                bits.append("mancanti: " + ", ".join(missing[:6]))
+                bits.append(Msg("verify.missing", items=", ".join(missing[:6])))
             if extra:
-                bits.append("inattesi: " + ", ".join(extra[:6]))
+                bits.append(Msg("verify.unexpected", items=", ".join(extra[:6])))
             if diff:
-                bits.append("valori diversi: " + ", ".join(diff[:6]))
-            return False, "Tag MP4 diversi dall'atteso (" + "; ".join(bits) + ")"
+                bits.append(Msg("verify.values_differ", items=", ".join(diff[:6])))
+            return False, Msg("verify.mp4_tags", details=join(bits))
         covr = (audio.tags or {}).get("covr") or []
         if cover is None and covr:
-            return False, "Copertina presente ma non attesa"
+            return False, Msg("verify.cover_unexpected")
         if cover is not None and (len(covr) != 1 or bytes(covr[0]) != cover.data):
-            return False, "Copertina riletta diversa dall'attesa" if covr else "Copertina assente"
+            return False, Msg("verify.cover_differs" if covr else "verify.cover_missing")
         return True, None
     except VerifyCancelled:
         raise
     except VerifyError as exc:
-        return False, str(exc)
+        return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
-        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))

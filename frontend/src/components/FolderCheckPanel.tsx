@@ -18,6 +18,7 @@ const TONE = { ok: "ok", warning: "warn", error: "error" } as const;
 const LABEL = labelMap<"ok" | "warning" | "error">("checkStatus");
 
 function FileRow({ f }: { f: FolderCheckFile }) {
+  const t = useT();
   return (
     <li className="flex flex-wrap items-start gap-2 px-2 py-1" data-testid="check-file" data-status={f.status}>
       <Badge tone={TONE[f.status]}>{LABEL[f.status]}</Badge>
@@ -27,7 +28,7 @@ function FileRow({ f }: { f: FolderCheckFile }) {
         <ul className="w-full list-disc pl-6 text-zinc-600 dark:text-zinc-400">
           {f.issues.map((i, n) => (
             <li key={n} className={i.level === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}>
-              {i.message}
+              {t.msg(i.message)}
             </li>
           ))}
         </ul>
@@ -55,7 +56,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
           <Download size={14} aria-hidden /> {t("tools.downloadTheReport")}
         </a>
       </div>
-      {rep.error && <Alert tone="error">{rep.error}</Alert>}
+      {rep.error && <Alert tone="error">{t.msg(rep.error)}</Alert>}
       <p className="text-sm" data-testid="check-totals">
         {t("tools.checkedSummary", { files: t("tools.filesCheckedN", { n: tot.files }), ok: tot.ok, warnings: t("count.warning", { n: tot.warnings }), errors: t("count.error", { n: tot.errors }) })}
         {rep.manifests.length > 0 && `; ${t("tools.manifestDiffs", { n: tot.manifest_problems })}`}.
@@ -73,12 +74,12 @@ function Report({ rep }: { rep: FolderCheckReport }) {
               <strong>flacflow.json</strong> <span className="font-mono">{m.folder}</span>
               <Badge tone={bad ? "error" : "ok"}>{bad ? t("count.difference", { n: bad }) : t("tools.filesMatch", { ok: x.ok, checked: x.checked })}</Badge>
             </div>
-            {x.error && <div className="text-red-700 dark:text-red-400">{x.error}</div>}
+            {x.error && <div className="text-red-700 dark:text-red-400">{t.msg(x.error)}</div>}
             {x.mismatched.length > 0 && (
               <ul className="list-disc pl-5">
                 {x.mismatched.map((e) => (
                   <li key={e.path} className="break-all">
-                    <span className="font-mono">{e.path}</span>: {e.reason}
+                    <span className="font-mono">{e.path}</span>: {t.msg(e.reason)}
                   </li>
                 ))}
               </ul>

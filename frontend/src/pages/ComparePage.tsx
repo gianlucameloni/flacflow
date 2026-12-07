@@ -231,7 +231,7 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
                 <Confidence v={r.confidence} />
               </td>
               <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                {r.reason}
+                {t.msg(r.reason)}
                 {r.manual && <Badge className="ml-1">{t("compare.manual")}</Badge>}
               </td>
               <td className="px-2 py-1.5">
@@ -314,8 +314,8 @@ function Results() {
                     <td className="whitespace-nowrap px-2 py-1.5">
                       <VerdictBadge kind={it.verdict.verdict} label={it.verdict.label} />
                     </td>
-                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ?? (causes.join(" · ") || "—")}</td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.includes("migliore")) ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
+                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ? t.msg(it.error) : causes.map((c) => t.msg(c)).join(" · ") || "—"}</td>
+                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.code === "cmp.cause_snr_better") ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
                   </tr>
                   {open === it.ref_id && (
@@ -379,7 +379,7 @@ export function ComparePage() {
       try {
         const r = await api.compareUpload(f);
         added += r.added;
-        for (const e of r.errors) toast(`${e.name}: ${e.error}`, "error");
+        for (const e of r.errors) toast(`${e.name}: ${t.msg(e.error)}`, "error");
       } catch (e) {
         toast(`${f.name}: ${errMsg(e)}`, "error");
       }
@@ -496,7 +496,7 @@ export function ComparePage() {
                 testId="cmp-progress"
                 done={p.done}
                 total={p.total}
-                label={`${p.stage ?? t("compare.compare")}${p.current ? ` · ${p.current}` : ""}`}
+                label={`${p.stage ? t.msg(p.stage) : t("compare.compare")}${p.current ? ` · ${p.current}` : ""}`}
                 detail={`${p.done}/${p.total}`}
               />
             )}

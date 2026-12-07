@@ -41,8 +41,8 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
     <div className="space-y-3" data-testid="import-preview">
       {(pv.warnings?.length ?? 0) > 0 && (
         <Alert tone="warn" data-testid="import-warnings">
-          {pv.warnings!.map((w) => (
-            <p key={w}>{w}</p>
+          {pv.warnings!.map((w, i) => (
+            <p key={i}>{t.msg(w)}</p>
           ))}
         </Alert>
       )}
@@ -192,7 +192,7 @@ export function SettingsFilePanel() {
           <Alert tone="error" title={t("settings.fileInvalid", { n: pv.errors.length })} data-testid="import-errors">
             <ul className="list-disc pl-5">
               {pv.errors.map((e, i) => (
-                <li key={i}>{e}</li>
+                <li key={i}>{t.msg(e)}</li>
               ))}
             </ul>
           </Alert>

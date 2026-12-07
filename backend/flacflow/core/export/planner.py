@@ -16,6 +16,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
+from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
 from .. import sources
 from .. import tags as T
@@ -48,7 +49,7 @@ REQUIRED_VARS = {"title", "track"}  # an empty value for these is always an erro
 EXT = {"flac": "flac", "mp3": "mp3", "flac_lite": "flac"}  # the Opus/AAC extension depends on the profile's codec
 
 
-class PlanError(Exception):
+class PlanError(LocalizedError):
     pass
 
 
@@ -189,7 +190,7 @@ class AlbumSplit:
             "folders": self.folders,
             "culprits": self.culprits,
             "fixable": self.fixable,
-            "hint": "Imposta ALBUMARTIST sull'album per scrivere tutte le tracce nella stessa cartella.",
+            "hint": Msg("plan.split_hint"),
         }
 
 
@@ -268,7 +269,7 @@ def _norm_key(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
-def base_problem(root: Path) -> str | None:
+def base_problem(root: Path) -> Msg | None:
     """Why files cannot be written under ``root`` (None if they can).
 
     A missing root is fine when its nearest existing ancestor is writable (it gets created).
@@ -276,12 +277,12 @@ def base_problem(root: Path) -> str | None:
     cur = root
     while not cur.exists():
         if cur.parent == cur:
-            return "non esiste"
+            return Msg("path.missing")
         cur = cur.parent
     if not cur.is_dir():
-        return "non è una cartella"
+        return Msg("path.not_dir")
     if not os.access(cur, os.W_OK | os.X_OK):
-        return "non è scrivibile (controlla permessi, PUID/PGID e il montaggio del volume)"
+        return Msg("path.not_writable")
     return None
 
 
@@ -376,35 +377,33 @@ def render_output(
     segments = list(res.segments)
     for seg in segments:
         if "/" in seg or "\\" in seg or "\x00" in seg or seg in (".", ".."):
-            errors.append(f"Segmento di percorso non valido: «{seg}»")
+            errors.append(Msg("plan.invalid_segment", segment=seg))
     required = [v for v in res.empty_vars if {n.strip().casefold() for n in v.split("|")} & REQUIRED_VARS]
     for v in required:
-        errors.append(f"Tag obbligatorio mancante per il template: {{{v}}}")
+        errors.append(Msg("plan.missing_tag", var=v))
     for v in res.sanitized_empty:
-        errors.append(f"Il valore di {{{v}}} diventa vuoto dopo la sanificazione del nome")
+        errors.append(Msg("plan.empty_after_sanitize", var=v))
     others = [v for v in res.empty_vars if v not in required]
     if res.dropped and others:
-        errors.append(
-            "Segmento di percorso vuoto perché mancano: " + ", ".join(f"{{{v}}}" for v in others)
-        )
+        errors.append(Msg("plan.empty_segment", vars=", ".join(f"{{{v}}}" for v in others)))
     elif others:
-        warnings.append("Valori vuoti: " + ", ".join(f"{{{v}}}" for v in others))
+        warnings.append(Msg("plan.empty_values", vars=", ".join(f"{{{v}}}" for v in others)))
     if not segments:
-        errors.append("Il template produce un percorso vuoto")
+        errors.append(Msg("plan.empty_path"))
         return "", errors, warnings
     segments[-1] = f"{segments[-1]}.{ext}"
     return "/".join(segments), errors, warnings
 
 
-def _integrity_notes(status: str, message: str | None, forced: bool) -> list[str]:
+def _integrity_notes(status: str, message: Any, forced: bool) -> list[Msg]:
     if status == "corrupt" and forced:
-        return ["Forzato: la sorgente è corrotta" + (f" ({message})" if message else "")]
+        return [Msg("plan.note_forced_detail", message=message) if message else Msg("plan.note_forced")]
     if status == "unverifiable":
-        return ["Sorgente non verificabile: l'MD5 dello STREAMINFO è assente"]
+        return [Msg("plan.note_unverifiable")]
     if status in ("pending", "running"):
-        return ["Controllo di integrità non ancora completato"]
+        return [Msg("plan.note_pending")]
     if status == "error":
-        return ["Controllo di integrità non riuscito" + (f": {message}" if message else "")]
+        return [Msg("plan.note_error_detail", message=message) if message else Msg("plan.note_error")]
     return []
 
 
@@ -529,7 +528,7 @@ def make_plan(
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
-        raise PlanError("Nessuna destinazione selezionata")
+        raise PlanError(Msg("plan.no_destination"))
     cfgs = load_configs(profile)
     labels = {d: dest_label(d, cfgs[d]) for d in destinations}
     exts = {
@@ -545,11 +544,11 @@ def make_plan(
     for d in destinations:
         base, err = dst.validate_base(settings, guard, cfgs[d].base_path, d)
         if base is None:
-            plan_errors.append(f"{err}.")
+            plan_errors.append(Msg("plan.sentence", text=err))
             continue
         problem = base_problem(base)
         if problem:
-            plan_errors.append(f"La cartella base {labels[d]} ({base}) {problem}.")
+            plan_errors.append(Msg("plan.base_problem", label=labels[d], path=base, problem=problem))
             continue
         bases[d] = base
 
@@ -570,7 +569,7 @@ def make_plan(
         if mp3cfg.encoder_profile_id is not None:
             enc = session.get(EncoderProfile, mp3cfg.encoder_profile_id)
         if enc is None:
-            plan_errors.append("Il profilo di export non ha un profilo encoder MP3 valido.")
+            plan_errors.append(Msg("plan.no_mp3_encoder"))
 
     by_album: dict[int, list[Track]] = {}
     for t in session.exec(
@@ -588,10 +587,10 @@ def make_plan(
         wanted = set(album_ids)
         unknown = wanted - {a.id for a in albums}
         if unknown:
-            raise PlanError(f"Album sconosciuti: {sorted(unknown)}")
+            raise PlanError(Msg("plan.unknown_albums", ids=str(sorted(unknown))))
         albums = [a for a in albums if a.id in wanted]
     if not albums:
-        raise PlanError("Nessun album da esportare")
+        raise PlanError(Msg("plan.no_albums"))
     all_tracks = [t for a in albums for t in by_album[a.id]]  # type: ignore[index]
 
     book = load_book(session)
@@ -625,7 +624,7 @@ def make_plan(
             errors.append(why)
             return real, False
         if there and caches[d].is_dir(real):
-            errors.append("A destinazione esiste una cartella con questo nome")
+            errors.append(Msg("plan.dir_at_dest"))
             return real, False
         return real, there
 
@@ -645,14 +644,14 @@ def make_plan(
             try:
                 st = sources.resolve_source(settings, t.rel_path).stat()
                 if st.st_size != t.size or st.st_mtime_ns != t.mtime_ns:
-                    src_errors.append("Il file sorgente è cambiato dopo il caricamento")
+                    src_errors.append(Msg("plan.source_changed"))
             except (OSError, UnsafePathError):
-                src_errors.append("Il file sorgente non è più disponibile")
+                src_errors.append(Msg("plan.source_missing"))
             for key in t.current_tags:
                 try:
                     validate_key(key)
                 except OverlayError:
-                    src_errors.append(f"Nome tag non valido: «{key}»")
+                    src_errors.append(Msg("plan.tag_name_invalid", key=key))
             integ = effective_status(t)
             is_forced = t.id in forced_ids and integ == "corrupt"
             state.append(
@@ -666,11 +665,7 @@ def make_plan(
                 errors = [*src_errors, *errors]
                 warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
                 if integ == "corrupt" and not is_forced:
-                    errors.append(
-                        "File sorgente corrotto: "
-                        + (t.integrity_message or "il controllo di integrità è fallito")
-                        + " (puoi forzare l'export della traccia)"
-                    )
+                    errors.append(Msg("plan.source_corrupt", detail=t.integrity_message or Msg("plan.integrity_failed_default")))
                 item = PlanItem(
                     t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
                     integrity=integ, forced=is_forced,
@@ -680,7 +675,7 @@ def make_plan(
                         try:
                             resolve_inside(bases[d], path)
                         except UnsafePathError as exc:
-                            item.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                            item.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
                     # the item carries the path as it really is on disk (existing casing, or the
                     # spelling another destination sharing this base path already planned)
                     real, there = caches[d].canonical(path)
@@ -691,7 +686,7 @@ def make_plan(
                         item.errors.append(why)
                     elif there:
                         if caches[d].is_dir(real):
-                            item.errors.append("A destinazione esiste una cartella con questo nome")
+                            item.errors.append(Msg("plan.dir_at_dest"))
                         else:
                             item.exists = True
                 items.append(item)
@@ -715,7 +710,7 @@ def make_plan(
             for folder in targets or [""]:
                 ci = CoverItem(album.id, d, posixpath.join(folder, "cover.jpg") if folder else "")  # type: ignore[arg-type]
                 if not folder:
-                    ci.errors.append("Impossibile determinare la cartella dell'album per cover.jpg")
+                    ci.errors.append(Msg("plan.cover_folder_unknown"))
                 elif d in caches:
                     ci.path, there = caches[d].canonical(ci.path)
                     caches[d].reserve(ci.path)
@@ -724,7 +719,7 @@ def make_plan(
                     elif there:
                         ci.exists = not caches[d].is_dir(ci.path)
                         if not ci.exists:
-                            ci.errors.append("A destinazione esiste una cartella chiamata cover.jpg")
+                            ci.errors.append(Msg("plan.cover_dir_exists"))
                 covers.append(ci)
 
         # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
@@ -740,7 +735,7 @@ def make_plan(
                 with contextlib.suppress(UnsafePathError, OSError):
                     skip_files.append(sources.resolve_source(settings, album.cover_file))
             found, warns = ex.collect(settings, album, tracks, fcfg.extra_ext_set(), skip_files)
-            plan_warnings.extend(f"{album_names[album.id]}: {w}" for w in warns)  # type: ignore[index]
+            plan_warnings.extend(Msg("plan.album_prefix", album=album_names[album.id], warning=w) for w in warns)  # type: ignore[index]
 
             for folder in ftargets or [""]:
                 if not folder:
@@ -748,12 +743,12 @@ def make_plan(
                         extra_items.append(ExtraItem(
                             album.id, "flac", found[0].src_rel, found[0].src, found[0].size,  # type: ignore[arg-type]
                             found[0].mtime_ns, "",
-                            ["Impossibile determinare la cartella dell'album per i file extra"],
+                            [Msg("plan.extras_folder_unknown")],
                         ))
                     if fcfg.manifest:
                         manifest_items.append(ManifestItem(
                             album.id, "flac", "", "",  # type: ignore[arg-type]
-                            ["Impossibile determinare la cartella dell'album per flacflow.json"],
+                            [Msg("plan.manifest_folder_unknown")],
                         ))
                     continue
                 for x in found:
@@ -768,7 +763,7 @@ def make_plan(
                         try:
                             resolve_inside(bases["flac"], it.path)
                         except UnsafePathError as exc:
-                            it.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                            it.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
                         it.path, it.exists = reserve("flac", it.path, it.errors)
                     extra_items.append(it)
                 if fcfg.manifest:
@@ -793,7 +788,7 @@ def make_plan(
                 if not folder:
                     playlist_items.append(PlaylistItem(
                         album.id, d, "", "",  # type: ignore[arg-type]
-                        ["Impossibile determinare la cartella dell'album per la playlist"],
+                        [Msg("plan.playlist_folder_unknown")],
                     ))
                     continue
                 key = (str(bases[d]), folder)
@@ -811,7 +806,7 @@ def make_plan(
                     try:
                         resolve_inside(bases[d], pi.path)
                     except UnsafePathError as exc:
-                        pi.errors.append(f"Percorso di destinazione non sicuro: {exc}")
+                        pi.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
                     pi.path, pi.exists = reserve(d, pi.path, pi.errors)
                 playlist_items.append(pi)
 
@@ -820,12 +815,12 @@ def make_plan(
         if len(group) > 1:
             for it in group:
                 others = [o for o in group if o is not it]
-                first = others[0].src_rel + (
-                    f" ({dest_label(others[0].destination, cfgs[others[0].destination])})"
-                    if others[0].destination != it.destination else ""
-                )
+                first: Any = others[0].src_rel
+                if others[0].destination != it.destination:
+                    first = Msg("plan.file_of", file=first, label=dest_label(others[0].destination, cfgs[others[0].destination]))
                 it.errors.append(
-                    f"Stesso file di destinazione di {first}" + (f" (+{len(others)-1})" if len(others) > 1 else "")
+                    Msg("plan.same_dest_more", first=first, more=len(others) - 1)
+                    if len(others) > 1 else Msg("plan.same_dest", first=first)
                 )
     cover_seen: dict[str, list[CoverItem]] = {}
     for c in covers:
@@ -834,14 +829,14 @@ def make_plan(
     for k, group in cover_seen.items():
         if len({c.album_id for c in group}) > 1:
             for c in group:
-                c.errors.append("cover.jpg: più album nella stessa cartella di destinazione")
+                c.errors.append(Msg("plan.cover_multi_album"))
         else:  # the same album asked by both destinations: written once, by the first
             for c in group[1:]:
                 c.shared = True
                 c.exists = False
         if k in seen:
             for c in group:
-                c.errors.append("cover.jpg coincide con il file di una traccia")
+                c.errors.append(Msg("plan.cover_clash_track"))
 
     # extras and manifests: collisions with tracks, covers and each other (case-insensitive)
     aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem]] = {}
@@ -852,23 +847,21 @@ def make_plan(
         for a in group:
             if len(group) > 1:
                 a.errors.append(
-                    "Stesso file di destinazione di un altro file extra, manifest o playlist"
+                    Msg("plan.extra_same_dest")
                     if len({g.album_id for g in group}) == 1
-                    else "Più album scrivono lo stesso file nella stessa cartella di destinazione"
+                    else Msg("plan.extra_multi_album")
                 )
             if k in seen:
-                a.errors.append("Coincide con il file di una traccia")
+                a.errors.append(Msg("plan.clash_track"))
             if k in cover_seen:
-                a.errors.append("Coincide con cover.jpg")
+                a.errors.append(Msg("plan.clash_cover"))
 
     for d in destinations:
         mode = cfgs[d].replaygain
         if mode != "off":
             tag_kind = "R128_*" if d == "opus" and cfgs[d].codec == "opus" else "ReplayGain"  # type: ignore[attr-defined]
             plan_warnings.append(
-                f"ReplayGain {'traccia + album' if mode == 'album' else 'traccia'} attivo per {labels[d]}: "
-                f"i tag {tag_kind} dell'overlay vengono sostituiti da quelli calcolati"
-                + (" (l'album è quello del workspace, con tutte le sue tracce)." if mode == "album" else ".")
+                Msg("plan.replaygain_album" if mode == "album" else "plan.replaygain_track", label=labels[d], tags=tag_kind)
             )
 
     if "flac_lite" in destinations:
@@ -884,22 +877,21 @@ def make_plan(
                 n_pass += 1
         if counts:
             plan_warnings.append(
-                f"{labels['flac_lite']}: {sum(counts.values())} tracce vengono ricampionate o ridotte ("
-                + "; ".join(f"{n} × {k}" for k, n in counts.most_common())
-                + f"), {n_pass} restano com'è il file originale."
+                Msg("plan.lite_reduced", label=labels["flac_lite"], n=sum(counts.values()),
+                    detail="; ".join(f"{n} × {k}" for k, n in counts.most_common()), rest=n_pass)
             )
 
     by_integrity: dict[str, set[int]] = {}
     for i in items:
         by_integrity.setdefault(i.integrity, set()).add(i.track_id)
     if n := len(by_integrity.get("unverifiable", set())):
-        plan_warnings.append(f"{n} tracce sorgente non verificabili (MD5 dello STREAMINFO assente).")
+        plan_warnings.append(Msg("plan.unverifiable_n", n=n))
     if n := len(by_integrity.get("pending", set()) | by_integrity.get("running", set())):
-        plan_warnings.append(f"Controllo di integrità non ancora completato per {n} tracce.")
+        plan_warnings.append(Msg("plan.integrity_pending_n", n=n))
     if n := len(by_integrity.get("error", set())):
-        plan_warnings.append(f"Controllo di integrità non riuscito per {n} tracce.")
+        plan_warnings.append(Msg("plan.integrity_error_n", n=n))
     if n := len({i.track_id for i in items if i.forced}):
-        plan_warnings.append(f"{n} tracce corrotte esportate su richiesta (forzate).")
+        plan_warnings.append(Msg("plan.forced_n", n=n))
 
     token = _digest(
         {

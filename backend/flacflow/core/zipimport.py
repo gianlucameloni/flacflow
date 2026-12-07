@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import LocalizedError, Msg
 from ..settings import Settings
 
 AUDIO_EXT = (".flac",)
@@ -35,7 +36,7 @@ _DRIVE = re.compile(r"^[A-Za-z]:")
 BOMB_MIN_ENTRY = 8 * 1024**2  # the per-entry ratio guard ignores small members
 
 
-class ZipImportError(Exception):
+class ZipImportError(LocalizedError):
     """The ZIP cannot be opened as a workspace (message is shown to the user)."""
 
 
@@ -64,13 +65,13 @@ def normalize_member(name: str) -> str | None:
 
     Backslashes count as separators (Windows-made archives and traversal tricks alike)."""
     if "\x00" in name:
-        raise ZipImportError(f"nome non sicuro nello ZIP: {name!r}")
+        raise ZipImportError(Msg("zip.unsafe_name", name=repr(name)))
     n = name.replace("\\", "/")
     if n.startswith("/") or _DRIVE.match(n):
-        raise ZipImportError(f"percorso assoluto nello ZIP: {name!r}")
+        raise ZipImportError(Msg("zip.absolute_path", name=repr(name)))
     parts = [p for p in n.split("/") if p not in ("", ".")]
     if ".." in parts:
-        raise ZipImportError(f"percorso con «..» nello ZIP: {name!r}")
+        raise ZipImportError(Msg("zip.dotdot_path", name=repr(name)))
     return "/".join(parts)
 
 
@@ -86,7 +87,7 @@ def _open(path: Path) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError, EOFError, ValueError, NotImplementedError) as exc:
-        raise ZipImportError("File ZIP non valido o danneggiato") from exc
+        raise ZipImportError(Msg("zip.invalid")) from exc
 
 
 def inspect_zip(path: Path, settings: Settings) -> ZipPlan:
@@ -95,9 +96,7 @@ def inspect_zip(path: Path, settings: Settings) -> ZipPlan:
     with zf:
         infos = zf.infolist()
         if len(infos) > settings.zip_max_entries:
-            raise ZipImportError(
-                f"Lo ZIP contiene troppi elementi ({len(infos)}, massimo {settings.zip_max_entries})"
-            )
+            raise ZipImportError(Msg("zip.too_many_entries", n=len(infos), max=settings.zip_max_entries))
         plan = ZipPlan(entry_count=len(infos))
         seen: set[str] = set()
         total_all = 0
@@ -105,7 +104,7 @@ def inspect_zip(path: Path, settings: Settings) -> ZipPlan:
         zip_size = max(path.stat().st_size, 1)
         for info in infos:
             if info.flag_bits & 0x1:
-                raise ZipImportError("Lo ZIP è protetto da password (membri cifrati): non supportato")
+                raise ZipImportError(Msg("zip.encrypted"))
             dest = normalize_member(info.filename)
             if info.is_dir() or not dest:
                 continue
@@ -113,7 +112,7 @@ def inspect_zip(path: Path, settings: Settings) -> ZipPlan:
             if info.file_size >= BOMB_MIN_ENTRY and info.file_size > settings.zip_max_ratio * max(
                 info.compress_size, 1
             ):
-                raise ZipImportError(f"Rapporto di compressione sospetto («{dest}»): ZIP rifiutato")
+                raise ZipImportError(Msg("zip.ratio_member", dest=dest))
             if _is_symlink(info):
                 symlinks += 1
                 continue
@@ -123,22 +122,20 @@ def inspect_zip(path: Path, settings: Settings) -> ZipPlan:
                 continue
             key = dest.casefold()
             if key in seen:
-                raise ZipImportError(f"Nome duplicato nello ZIP: «{dest}»")
+                raise ZipImportError(Msg("zip.duplicate", dest=dest))
             seen.add(key)
             plan.members.append(Member(info, dest))
             plan.total_bytes += info.file_size
             if dest.lower().endswith(AUDIO_EXT):
                 plan.flac_count += 1
         if total_all > settings.zip_max_bytes:
-            raise ZipImportError(
-                f"Lo ZIP è troppo grande ({_gb(total_all)} decompresso, massimo {_gb(settings.zip_max_bytes)})"
-            )
+            raise ZipImportError(Msg("zip.too_big", size=_gb(total_all), max=_gb(settings.zip_max_bytes)))
         if total_all > settings.zip_max_ratio * zip_size and total_all >= BOMB_MIN_ENTRY:
-            raise ZipImportError("Rapporto di compressione sospetto: ZIP rifiutato")
+            raise ZipImportError(Msg("zip.ratio"))
         if symlinks:
-            plan.warnings.append(f"{symlinks} collegamenti simbolici nello ZIP ignorati")
+            plan.warnings.append(Msg("zip.symlinks", n=symlinks))
         if plan.flac_count == 0:
-            raise ZipImportError("Lo ZIP non contiene file FLAC")
+            raise ZipImportError(Msg("zip.no_flac"))
         return plan
 
 
@@ -153,9 +150,7 @@ def check_free_space(settings: Settings, plan: ZipPlan) -> None:
     free = shutil.disk_usage(base).free
     need = plan.total_bytes + settings.zip_free_margin
     if free < need:
-        raise ZipImportError(
-            f"Spazio insufficiente nell'area di staging: servono {_gb(need)}, disponibili {_gb(free)}"
-        )
+        raise ZipImportError(Msg("zip.no_space", need=_gb(need), free=_gb(free)))
 
 
 def check_staging_location(settings: Settings) -> None:
@@ -163,7 +158,7 @@ def check_staging_location(settings: Settings) -> None:
     st = settings.staging_dir.resolve()
     src = settings.source.resolve()
     if st == src or st.is_relative_to(src) or src.is_relative_to(st):
-        raise ZipImportError("FLACFLOW_STAGING non valida: non può sovrapporsi alla cartella sorgente")
+        raise ZipImportError(Msg("zip.staging_overlap"))
 
 
 def new_staging_dir(settings: Settings, ws_id: int) -> Path:
@@ -220,7 +215,7 @@ def extract(
                 raise ZipCancelled
             target = Path(os.path.normpath(root / m.dest))
             if not target.is_relative_to(root) or posixpath.isabs(m.dest):
-                raise ZipImportError(f"percorso non sicuro nello ZIP: {m.dest!r}")
+                raise ZipImportError(Msg("zip.unsafe_member", dest=repr(m.dest)))
             target.parent.mkdir(parents=True, exist_ok=True)
             written = 0
             try:
@@ -228,7 +223,7 @@ def extract(
                     while chunk := src.read(1 << 20):
                         written += len(chunk)
                         if written > m.info.file_size:  # the directory lied about the size
-                            raise ZipImportError(f"Dimensione incoerente nello ZIP: «{m.dest}»")
+                            raise ZipImportError(Msg("zip.size_mismatch", dest=m.dest))
                         out.write(chunk)
                         done += len(chunk)
                         if on_progress:
@@ -236,11 +231,11 @@ def extract(
                         if cancelled():
                             raise ZipCancelled
             except zipfile.BadZipFile as exc:  # CRC mismatch, truncated data
-                raise ZipImportError(f"ZIP danneggiato («{m.dest}»: {exc})") from exc
+                raise ZipImportError(Msg("zip.damaged", dest=m.dest, error=str(exc))) from exc
             except (RuntimeError, NotImplementedError, EOFError, zlib.error) as exc:
-                raise ZipImportError(f"ZIP non leggibile («{m.dest}»: {exc})") from exc
+                raise ZipImportError(Msg("zip.unreadable", dest=m.dest, error=str(exc))) from exc
             if written != m.info.file_size:
-                raise ZipImportError(f"Dimensione incoerente nello ZIP: «{m.dest}»")
+                raise ZipImportError(Msg("zip.size_mismatch", dest=m.dest))
             with contextlib.suppress(OSError, ValueError, OverflowError):
                 ts = time.mktime((*m.info.date_time, 0, 0, -1))
                 os.utime(target, (ts, ts))

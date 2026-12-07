@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...i18n import Msg
 from .. import tags as T
 from .flac_writer import PictureSpec, rewrite_metadata, tmp_path_for, write_flac
 from .images import CoverOptions
@@ -75,11 +76,11 @@ def decide(cfg: FlacLiteConfig, sample_rate: int, bit_depth: int) -> LiteDecisio
     return LiteDecision(rate, depth, resample, reduce)
 
 
-def lite_problem() -> str | None:
+def lite_problem() -> Msg | None:
     """A plan error when a tool this destination needs is missing (None when all there)."""
     for tool in ("ffmpeg", "flac"):
         if shutil.which(tool) is None:
-            return f"{tool} non trovato nel PATH (serve alla destinazione FLAC ridotto)."
+            return Msg("encode.lite_tool_missing", tool=tool)
     return None
 
 
@@ -113,7 +114,7 @@ def encode(
     check_cancel: Callable[[], None] | None = None,
 ) -> None:
     if shutil.which("ffmpeg") is None:
-        raise EncodeError("ffmpeg non trovato nel PATH")
+        raise EncodeError(Msg("encode.ffmpeg_missing"))
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
             ffmpeg_args(src, out, cfg, d), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err
@@ -130,7 +131,7 @@ def encode(
         if rc != 0:
             err.seek(0)
             msg = err.read().decode(errors="replace").strip()
-            raise EncodeError(f"codifica FLAC ridotto fallita (ffmpeg={rc}): {msg[-300:]}")
+            raise EncodeError(Msg("encode.failed_lite", rc=rc, output=msg[-300:]))
 
 
 def write_flac_lite(

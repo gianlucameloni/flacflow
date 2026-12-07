@@ -224,7 +224,7 @@ def test_plan_path_escape_via_tags(client, library, settings):
     cfg = SanitizeConfig(replacements={":": "/x"})
     ctx = TemplateContext(tags={"TITLE": ["a:b"], "TRACKNUMBER": ["1"]})
     path, errors, _ = planner.render_output("{title}", ctx, cfg, "flac")
-    assert errors and "non valido" in errors[0]
+    assert errors and errors[0]["code"] == "plan.invalid_segment"
 
 
 def test_root_overlapping_source_is_blocked(tmp_path, make_flac, library):

@@ -41,7 +41,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
     <div className="card mx-auto max-w-xl space-y-3 p-6">
       <h1 className="text-lg font-semibold">{t("workspace.loadingTheWorkspace")}</h1>
       <p className="text-sm text-zinc-500 dark:text-zinc-400">
-        {progress ? (STAGE_LABELS[progress.stage] ?? progress.message) : t("workspace.starting")}
+        {progress ? (STAGE_LABELS[progress.stage] ?? t.msg(progress.message)) : t("workspace.starting")}
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${t("workspace.filesFoundN", { n: progress.done })}` : ""}
         {progress && progress.stage === "reading" ? ` — ${progress.done} / ${progress.total}` : ""}
         {progress && progress.stage === "extracting" && progress.total > 0 ? ` — ${fmtSize(progress.done)} / ${fmtSize(progress.total)}` : ""}
@@ -318,7 +318,7 @@ export function WorkspacePage() {
     return (
       <div className="card mx-auto max-w-xl space-y-3 p-6">
         <h1 className="text-lg font-semibold text-red-700 dark:text-red-400">{t("workspace.loadingError")}</h1>
-        <p className="text-sm">{w.error}</p>
+        <p className="text-sm">{t.msg(w.error)}</p>
         {closeButton}
         {dialog}
       </div>
@@ -351,7 +351,7 @@ export function WorkspacePage() {
         <Alert tone="warn" title={`${w.source_kind === "zip" ? t("count.warning", { n: w.warnings.length }) : t("workspace.unreadableFilesN", { n: w.warnings.length })}:`}>
           <ul className="mt-1 list-disc pl-5">
             {w.warnings.slice(0, 5).map((m, i) => (
-              <li key={i}>{m}</li>
+              <li key={i}>{t.msg(m)}</li>
             ))}
           </ul>
         </Alert>

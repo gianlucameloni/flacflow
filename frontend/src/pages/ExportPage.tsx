@@ -32,14 +32,18 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
-import { labelMap, useT, type MessageKey } from "../i18n";
+import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const STATUS_LABEL = labelMap("runStatus");
 
+const sameMsg = (a: MsgText, b: MsgText) => JSON.stringify(a) === JSON.stringify(b);
+/** Plan warnings that the destination check did not already show. */
+const planOnlyWarnings = (plan: ExportPlan) => plan.warnings.filter((w) => !plan.destination_check?.warnings.some((x) => sameMsg(x, w)));
+
 /** FLAC / MP3 / Opus / AAC of the plan or run on screen (the third destination depends on the codec). */
-const DestLabelCtx = createContext<Partial<Record<Destination, string>>>({});
+const DestLabelCtx = createContext<Partial<Record<Destination, MsgText>>>({});
 const useDestLabel = () => {
   const labels = useContext(DestLabelCtx);
   return (d: Destination) => destLabel(d, labels);
@@ -57,9 +61,9 @@ const DestChips = ({ dests }: { dests: Destination[] }) => {
 };
 
 /** A plan message; the technical part (raw flac text) goes into <details>. */
-function PlanMessage({ msg, tone }: { msg: string; tone: "error" | "warn" }) {
+function PlanMessage({ msg, tone }: { msg: MsgText; tone: "error" | "warn" }) {
   const t = useT();
-  const { summary, detail } = tone === "error" ? splitTechnical(msg) : { summary: msg, detail: null };
+  const { summary, detail } = tone === "error" ? splitTechnical(msg) : { summary: t.msg(msg), detail: null };
   const Icon = tone === "error" ? X : AlertTriangle;
   return (
     <div className={`font-sans ${tone === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
@@ -251,9 +255,9 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
                       <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{label(x.destination)}</span>
                       {x.path || t("export.noPath")}
                       {x.exists && ` (${t("export.exists")})`}
-                      {x.errors.map((e) => (
-                        <span key={e} className="ml-2 font-sans">
-                          {e}
+                      {x.errors.map((e, i) => (
+                        <span key={i} className="ml-2 font-sans">
+                          {t.msg(e)}
                         </span>
                       ))}
                     </li>
@@ -299,12 +303,12 @@ function DestCheckWarnings({ plan }: { plan: ExportPlan }) {
             <summary className="cursor-pointer">
               <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
               «{check.name}»:{" "}
-              {[...check.present.map((p) => t("export.alreadyPresentIn", { label: p.label })), ...(check.duplicates.length ? [t("export.likelyDuplicate")] : [])].join(", ")}
+              {[...check.present.map((p) => t("export.alreadyPresentIn", { label: t.msg(p.label) })), ...(check.duplicates.length ? [t("export.likelyDuplicate")] : [])].join(", ")}
             </summary>
             <div className="ml-5 mt-1 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
               {check.present.map((p) => (
                 <div key={p.destination}>
-                  {t.rich("export.folderContains", { label: p.label, folder: <code className="break-all">{p.folder}</code>, n: p.total })}
+                  {t.rich("export.folderContains", { label: t.msg(p.label), folder: <code className="break-all">{p.folder}</code>, n: p.total })}
                   <ul className="list-disc font-mono">
                     {p.files.map((f) => (
                       <li key={f} className="break-all">{f}</li>
@@ -360,7 +364,7 @@ function PlanTable({
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
     const aux = <K extends "cover" | "extra" | "manifest" | "playlist">(
       kind: K,
-      list: { album_id: number; destination: Destination; path: string; errors: string[]; exists: boolean; src_rel?: string; shared?: boolean }[],
+      list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean }[],
       label: string,
     ) =>
       list.map((c) => ({
@@ -449,11 +453,11 @@ function PlanTable({
                     </td>
                     <td className="px-2 py-1 font-mono">
                       {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>}
-                      {r.errors.map((e) => (
-                        <PlanMessage key={e} msg={e} tone="error" />
+                      {r.errors.map((e, i) => (
+                        <PlanMessage key={i} msg={e} tone="error" />
                       ))}
-                      {r.warnings.map((e) => (
-                        <PlanMessage key={e} msg={e} tone="warn" />
+                      {r.warnings.map((e, i) => (
+                        <PlanMessage key={i} msg={e} tone="warn" />
                       ))}
                     </td>
                     <td className="whitespace-nowrap px-2 py-1">
@@ -509,7 +513,7 @@ function MediaScanCard({ rep }: { rep: MediaScanReport }) {
         {rep.servers.map((s) => (
           <li key={s.id} className={s.ok ? "" : "text-amber-700 dark:text-amber-400"}>
             <span className="font-medium">{s.name}</span>{" "}
-            {s.ok ? <Badge tone="ok">{t("export.scanRequested")}</Badge> : <Badge tone="warn">{t("export.scanFailed")}</Badge>} {s.message}
+            {s.ok ? <Badge tone="ok">{t("export.scanRequested")}</Badge> : <Badge tone="warn">{t("export.scanFailed")}</Badge>} {t.msg(s.message)}
           </li>
         ))}
       </ul>
@@ -537,7 +541,7 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
       {rep.warnings.length > 0 && (
         <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="replaygain-warnings">
           {rep.warnings.map((w, i) => (
-            <li key={i}>{w}</li>
+            <li key={i}>{t.msg(w)}</li>
           ))}
         </ul>
       )}
@@ -853,9 +857,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             <ExtrasSummary plan={plan} />
 
             {/* 1. blocking errors */}
-            {plan.errors.map((e) => (
-              <Alert key={e} tone="error">
-                {e}
+            {plan.errors.map((e, i) => (
+              <Alert key={i} tone="error">
+                {t.msg(e)}
               </Alert>
             ))}
             {groups.length > 0 && (
@@ -886,11 +890,11 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                 <div className="mt-2 space-y-3">
                   <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
                   <DestCheckWarnings plan={plan} />
-                  {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).length > 0 && (
+                  {planOnlyWarnings(plan).length > 0 && (
                     <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-                      {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).map((w) => (
-                        <li key={w} className="flex items-center gap-1">
-                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
+                      {planOnlyWarnings(plan).map((w, i) => (
+                        <li key={i} className="flex items-center gap-1">
+                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
                         </li>
                       ))}
                     </ul>
@@ -1110,7 +1114,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             <span key={c.key}>{c.node}</span>
           ))}
         </div>
-        {r.error && <Alert tone="error">{r.error}</Alert>}
+        {r.error && <Alert tone="error">{t.msg(r.error)}</Alert>}
         {running && r.rg_progress?.active && r.rg_progress.total > 0 && (
           <p className="text-sm text-indigo-700 dark:text-indigo-300" data-testid="rg-stage">
             <Badge tone="accent" className="mr-1">ReplayGain</Badge>
@@ -1156,7 +1160,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
                     {e.path || e.src_rel}
                     {e.status === "verify_failed" && <Badge tone="error" className="ml-2">{t("export.verificationFailed")}</Badge>}
                   </div>
-                  <div className="text-red-700 dark:text-red-400">{e.message}</div>
+                  <div className="text-red-700 dark:text-red-400">{t.msg(e.message)}</div>
                 </li>
               ))}
             </ul>
@@ -1177,7 +1181,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
                   <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                   {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? t("export.verifiedWord") : e.status === "verify_failed" ? t("export.verificationFailed") : e.status})</span>
                 </div>
-                {e.message && <div className="text-amber-800 dark:text-amber-300">{e.message}</div>}
+                {e.message && <div className="text-amber-800 dark:text-amber-300">{t.msg(e.message)}</div>}
               </li>
             ))}
           </ul>

@@ -324,7 +324,7 @@ def test_leading_dots_and_vanishing_values_in_paths():
     assert res.segments[0] == "_hidden"
     assert res.sanitized_empty == ["album"]
     out, errors, _w = planner.render_output("{album}/{title}", ctx, tpl.SanitizeConfig(), "flac")
-    assert any("diventa vuoto" in e for e in errors)
+    assert any(e["code"] == "plan.empty_after_sanitize" for e in errors)
     out, errors, _w = planner.render_output("..{title}/x", ctx, tpl.SanitizeConfig(), "flac")
     assert out.startswith("__") and not errors
     # plain-text mode (rules/tag_set) is not path mode: nothing is rewritten

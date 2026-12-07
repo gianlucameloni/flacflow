@@ -24,6 +24,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import Track, Workspace, utcnow
+from ..i18n import Msg, raw
 from ..settings import Settings
 from . import overlay, sources
 from .events import EventBus
@@ -33,14 +34,14 @@ from .procgate import ProcessGate
 
 FINAL = ("ok", "corrupt", "unverifiable", "error")
 PROBLEMS = ("corrupt", "unverifiable", "error")
-UNVERIFIABLE_MSG = "L'MD5 dello STREAMINFO è assente: il file si decodifica ma non si può confrontare l'audio"
+UNVERIFIABLE_MSG = Msg("integrity.unverifiable")
 _OPEN_FAILURES = ("can't open", "cannot open", "no such file", "permission denied", "not a regular")
 
 
 @dataclass
 class CheckResult:
     status: str  # ok | corrupt | unverifiable | error
-    message: str | None = None
+    message: Any = None
 
 
 def effective_status(t: Track) -> str:
@@ -59,8 +60,8 @@ _SIGNAL = re.compile(r"(?i)error|mismatch|state =|\*\*\*|warning")
 def _tail(text: str, name: str = "", limit: int = 300) -> str:
     """The informative lines of a ``flac`` error output (file name and boilerplate removed)."""
     lines: list[str] = []
-    for raw in text.replace("\r", "\n").split("\n"):
-        ln = raw.strip()
+    for row in text.replace("\r", "\n").split("\n"):
+        ln = row.strip()
         if name and ln.startswith(name + ":"):
             ln = ln[len(name) + 1 :].strip()
         ln = re.sub(r"^\*\*\* Got error code \d+:", "", ln).strip()
@@ -77,7 +78,7 @@ def run_flac_test(
     """``flac -t -s`` on ``path``; raises ``InterruptedError`` when cancelled."""
     exe = shutil.which("flac")
     if exe is None:
-        return CheckResult("error", "Comando flac non trovato nel PATH")
+        return CheckResult("error", Msg("integrity.flac_missing"))
     try:
         proc = subprocess.Popen(
             [exe, "--test", "--silent", "--", str(path)],
@@ -86,7 +87,7 @@ def run_flac_test(
             stderr=subprocess.PIPE,
         )
     except OSError as exc:
-        return CheckResult("error", f"Impossibile avviare flac: {exc}")
+        return CheckResult("error", Msg("integrity.start_failed", error=str(exc)))
     if registry is not None:
         registry.add(proc)
     try:
@@ -98,15 +99,16 @@ def run_flac_test(
         raise InterruptedError
     if proc.returncode != 0:
         if proc.returncode < 0:  # killed by a signal that was not our cancel
-            return CheckResult("error", f"flac terminato dal segnale {-proc.returncode}")
-        msg = _tail(err, path.name) or f"flac ha restituito {proc.returncode}"
+            return CheckResult("error", Msg("integrity.signal", sig=-proc.returncode))
+        tail = _tail(err, path.name)
+        msg = raw(tail) if tail else Msg("integrity.returned", rc=proc.returncode)
         if any(m in err.lower() for m in _OPEN_FAILURES):
             return CheckResult("error", msg)
         return CheckResult("corrupt", msg)
     try:
         md5 = int(FLAC(path).info.md5_signature or 0)
     except Exception as exc:  # noqa: BLE001 - decodable by flac but not parseable
-        return CheckResult("error", f"Metadati non leggibili: {exc}")
+        return CheckResult("error", Msg("integrity.metadata", error=str(exc)))
     if md5 == 0:
         return CheckResult("unverifiable", UNVERIFIABLE_MSG)
     return CheckResult("ok")
@@ -328,7 +330,7 @@ class IntegrityManager:
             rel = t.rel_path
         st = self._stat(rel)
         if st is None:
-            self._store(tid, CheckResult("error", "Il file sorgente non è più disponibile"), None)
+            self._store(tid, CheckResult("error", Msg("plan.source_missing")), None)
             return
         path, size, mtime = st
         self._set_status([tid], "running")

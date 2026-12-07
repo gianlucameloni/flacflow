@@ -4,6 +4,7 @@ import contextlib
 import copy
 
 import pytest
+from conftest import txt
 
 from flacflow.core.providers import SEED_COMMON, SEED_PROVIDERS, provider_score
 from flacflow.core.rules import (
@@ -320,7 +321,7 @@ def test_picture_policy():
 def test_check_required():
     ctx = album(track(1, {"TITLE": ["a"], "ARTIST": [" "]}), track(2, {"title": ["b"], "ARTIST": ["x"]}))
     res = run("check_required", ctx, tags=["TITLE", "ARTIST"])
-    assert [(w.track_id, w.message) for w in res.warnings] == [(1, "Tag mancante: ARTIST")]
+    assert [(w.track_id, txt(w.message)) for w in res.warnings] == [(1, "Tag mancante: ARTIST")]
     assert res.tracks[0].tags == ctx.tracks[0].tags  # state unchanged
 
 
@@ -331,14 +332,14 @@ def test_check_numbering():
         track(3, {"TRACKNUMBER": ["4"], "TRACKTOTAL": ["4"]}),
         track(4, {"TITLE": ["no number"]}),
     )
-    msgs = [w.message for w in run("check_numbering", ctx).warnings]
+    msgs = [txt(w.message) for w in run("check_numbering", ctx).warnings]
     assert "Numero di traccia mancante" in msgs
     assert any("duplicato (1)" in m for m in msgs)
     assert any("tracce mancanti: 2, 3" in m for m in msgs)
     ok = album(*(track(i, {"TRACKNUMBER": [str(i)], "TRACKTOTAL": ["3"]}) for i in (1, 2, 3)))
     assert run("check_numbering", ok).warnings == []
     wrong_total = album(*(track(i, {"TRACKNUMBER": [str(i)], "TRACKTOTAL": ["5"]}) for i in (1, 2)))
-    assert any("TRACKTOTAL (5)" in w.message for w in run("check_numbering", wrong_total).warnings)
+    assert any("TRACKTOTAL (5)" in txt(w.message) for w in run("check_numbering", wrong_total).warnings)
 
 
 def test_check_numbering_per_disc_and_disctotal():
@@ -347,7 +348,7 @@ def test_check_numbering_per_disc_and_disctotal():
         track(2, {"DISCNUMBER": ["2"], "TRACKNUMBER": ["1"], "DISCTOTAL": ["3"]}),
         track(3, {"DISCNUMBER": ["2"], "TRACKNUMBER": ["3"], "DISCTOTAL": ["3"]}),
     )
-    msgs = [w.message for w in run("check_numbering", ctx).warnings]
+    msgs = [txt(w.message) for w in run("check_numbering", ctx).warnings]
     assert "Disco 2: tracce mancanti: 2" in msgs
     assert any("DISCTOTAL (3)" in m for m in msgs)
 
@@ -378,7 +379,7 @@ def test_only_checks_mode():
     ctx = album(track(1, {"Artist": ["x"]}))
     res = run_pipeline(ctx, [RuleSpec("normalize_keys"), RuleSpec("check_required", {"tags": ["TITLE"]})], only_checks=True)
     assert res.tracks[0].tags == {"Artist": ["x"]}
-    assert [w.message for w in res.warnings] == ["Tag mancante: TITLE"]
+    assert [txt(w.message) for w in res.warnings] == ["Tag mancante: TITLE"]
 
 
 def test_diff_track_kinds():

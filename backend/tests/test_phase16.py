@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import txt
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import COMM, ID3, TALB, TIT2, TPE1, TPE2, TPOS, TRCK, TXXX
@@ -231,9 +232,9 @@ def test_conflicts_existing_pair_and_case_only(root: Path, make_flac):
     make_flac(root / "b" / "2.flac", tags(title="TWIN", track="2"))  # twin of the previous, case only
     make_flac(root / "c" / "1.flac", tags(title="Free", track="3"))
     plan = plan_of(root)
-    assert "a/1.flac" in plan.conflicts and "esiste già" in plan.conflicts["a/1.flac"][1]
+    assert "a/1.flac" in plan.conflicts and "esiste già" in txt(plan.conflicts["a/1.flac"][1])
     assert {"b/1.flac", "b/2.flac"} <= set(plan.conflicts)
-    assert "altro file spostato" in plan.conflicts["b/1.flac"][1]
+    assert "altro file spostato" in txt(plan.conflicts["b/1.flac"][1])
     assert set(plan.new_path) == {"c/1.flac"}
 
 

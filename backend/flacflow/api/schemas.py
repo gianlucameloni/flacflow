@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,7 +17,7 @@ class TagOpModel(BaseModel):
 class EditTagsRequest(BaseModel):
     track_ids: list[int] = Field(min_length=1)
     ops: list[TagOpModel] = Field(min_length=1)
-    label: str | None = None
+    label: Any = None  # a message {code, params} (or a plain text)
 
 
 class RestoreRequest(BaseModel):

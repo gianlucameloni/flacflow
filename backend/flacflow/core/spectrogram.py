@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
+from ..i18n import LocalizedError, Msg, raw
 from .export.mp3_encoder import ProcessRegistry
 from .procgate import ProcessGate
 
@@ -105,7 +106,11 @@ def prune_cache(cache_dir: Path, max_bytes: int | None = None, keep: Path | None
 WAIT_TIMEOUT_S = 15.0  # how long a request waits for a free process slot
 
 
-class Busy(RuntimeError):
+class SpectrogramError(LocalizedError, RuntimeError):
+    pass
+
+
+class Busy(LocalizedError, RuntimeError):
     """No process slot became free in time (the caller answers 503 "retry")."""
 
 
@@ -147,7 +152,7 @@ def generate(
                     stderr=subprocess.PIPE,
                 )
             except OSError as exc:
-                raise RuntimeError(f"Impossibile avviare ffmpeg: {exc}") from exc
+                raise SpectrogramError(Msg("analysis.start_failed", error=str(exc))) from exc
             if registry is not None:
                 registry.add(proc)
             try:
@@ -156,13 +161,13 @@ def generate(
                 if registry is not None:
                     registry.remove(proc)
             if proc.returncode != 0 or not tmp.is_file():
-                raise RuntimeError(err.strip()[-300:] or "ffmpeg ha fallito")
+                raise SpectrogramError(raw(err.strip()[-300:]) if err.strip() else Msg("analysis.ffmpeg_failed"))
 
         try:
             if gate is not None:
                 with gate.slot(timeout=WAIT_TIMEOUT_S if wait_timeout is None else wait_timeout) as got:
                     if not got:
-                        raise Busy("Occupato, riprova tra qualche istante")
+                        raise Busy(Msg("spectrogram.busy"))
                     run()
             else:
                 run()

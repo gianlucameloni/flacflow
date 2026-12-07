@@ -73,7 +73,7 @@ export function TemplateTester() {
       {data && !data.ok && data.error && (
         <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
           <div>
-            {data.error.message} ({t("export.position", { n: data.error.position })})
+            {t.msg(data.error.message)} ({t("export.position", { n: data.error.position })})
           </div>
           <pre className="font-mono text-xs">
             {debounced}
@@ -82,9 +82,9 @@ export function TemplateTester() {
           </pre>
         </div>
       )}
-      {data?.warnings.map((w) => (
-        <p key={w} className="flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400">
-          <AlertTriangle size={14} aria-hidden /> {w}
+      {data?.warnings.map((w, i) => (
+        <p key={i} className="flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400">
+          <AlertTriangle size={14} aria-hidden /> {t.msg(w)}
         </p>
       ))}
       {data?.ok && (

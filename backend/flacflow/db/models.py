@@ -5,11 +5,43 @@ Tags are stored as JSON ``{key: [values...]}``; pictures as JSON lists of refs
 Each track has both an ``original_*`` snapshot (immutable) and ``current_*`` state (overlay).
 """
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Column, Index
+from sqlalchemy import JSON, BigInteger, Column, Index, String
+from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field, SQLModel
+
+from ..i18n import Msg, is_msg
+
+
+class MsgText(TypeDecorator):  # type: ignore[type-arg]
+    """A text column that may hold a message (DESIGN 15.3): stored as ``{"code", "params"}`` JSON text and read
+    back as a :class:`Msg`; a plain text written by an earlier version is read back unchanged. Same column
+    type as before (VARCHAR), so no migration is needed."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        if isinstance(value, dict):
+            return json.dumps(value, ensure_ascii=False)
+        return value
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        if isinstance(value, str) and value.startswith('{"code"'):
+            try:
+                data = json.loads(value)
+            except ValueError:
+                return value
+            if is_msg(data):
+                return Msg(data["code"], **data["params"])
+        return value
+
+
+def msg_column() -> Column:  # type: ignore[type-arg]
+    return Column(MsgText, nullable=True)
 
 
 def utcnow() -> datetime:
@@ -25,8 +57,8 @@ class Workspace(SQLModel, table=True):
     root_rel: str  # relative to FLACFLOW_SOURCE ('' = the source root itself)
     name: str
     status: str = "loading"  # loading | loaded | error
-    error: str | None = None
-    warnings: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    error: Any = Field(default=None, sa_column=msg_column())
+    warnings: list[Any] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=utcnow)
     loaded_at: datetime | None = None
     track_count: int = 0
@@ -51,7 +83,7 @@ class Album(SQLModel, table=True):
     cover_file: str | None = None  # folder image (cover.jpg...) relative to FLACFLOW_SOURCE
     provider_id: int | None = Field(default=None, foreign_key="provider.id")
     # why the provider was assigned automatically (DESIGN 14.10); None = chosen by the user
-    provider_reason: str | None = None
+    provider_reason: Any = Field(default=None, sa_column=msg_column())
 
 
 class Picture(SQLModel, table=True):
@@ -91,14 +123,14 @@ class Track(SQLModel, table=True):
     )
     # integrity check cache (DESIGN 12.1): valid only for the size/mtime recorded here
     integrity_status: str = "pending"  # pending | running | ok | corrupt | unverifiable | error
-    integrity_message: str | None = None
+    integrity_message: Any = Field(default=None, sa_column=msg_column())
     integrity_size: int | None = None
     integrity_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     integrity_checked_at: datetime | None = None
     # spectral analysis cache (DESIGN 12.2): valid only for the size/mtime recorded here
     analysis_status: str = "pending"  # pending | running | done | error
     analysis_data: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
-    analysis_message: str | None = None
+    analysis_message: Any = Field(default=None, sa_column=msg_column())
     analysis_size: int | None = None
     analysis_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     analysis_checked_at: datetime | None = None
@@ -113,7 +145,7 @@ class Changeset(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     seq: int  # 1-based position in the linear history
-    label: str
+    label: Any = Field(sa_column=Column(MsgText, nullable=False))
     kind: str = "edit"  # edit | restore | rule | ... (future phases)
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -199,7 +231,7 @@ class ExportRun(SQLModel, table=True):
     destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     policy: str = "skip"  # skip | overwrite (what to do with existing files)
     status: str = "running"  # running | done | cancelled | error | interrupted
-    error: str | None = None
+    error: Any = Field(default=None, sa_column=msg_column())
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     cleanup: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
@@ -226,7 +258,7 @@ class ExportItem(SQLModel, table=True):
     base_path: str = ""  # absolute destination base path used by the run ("" = legacy root)
     # pending | running | written | verified | verify_failed | skipped | error | cancelled
     status: str = "pending"
-    message: str | None = None
+    message: Any = Field(default=None, sa_column=msg_column())
     # state captured when the run started (track items): lets cleanup detect later edits
     track_digest: str | None = None
     src_size: int | None = None
@@ -247,11 +279,11 @@ class HistoryRun(SQLModel, table=True):
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     workspace_rel: str = ""  # workspace folder, relative to the source root
-    profile_name: str = ""
+    profile_name: Any = Field(default="", sa_column=Column(MsgText, nullable=False, default=""))
     destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     # produced by the automatic mode (DESIGN 14.11); ``auto_outcome`` is the informational result
     automatic: bool = False
-    auto_outcome: str | None = None
+    auto_outcome: Any = Field(default=None, sa_column=msg_column())
 
 
 class HistoryFile(SQLModel, table=True):
@@ -276,7 +308,7 @@ class HistoryFile(SQLModel, table=True):
     album_artist: str = ""
     status: str = "verified"  # verified | written (verification disabled)
     removed_at: datetime | None = None
-    removed_reason: str | None = None
+    removed_reason: Any = Field(default=None, sa_column=msg_column())
 
 
 class ArchiveMove(SQLModel, table=True):
@@ -324,7 +356,7 @@ class NotificationTarget(SQLModel, table=True):
     position: int = 0
     last_at: datetime | None = None
     last_ok: bool | None = None
-    last_message: str | None = None
+    last_message: Any = Field(default=None, sa_column=msg_column())
 
 
 class MediaServer(SQLModel, table=True):
@@ -342,4 +374,4 @@ class MediaServer(SQLModel, table=True):
     position: int = 0
     last_at: datetime | None = None
     last_ok: bool | None = None
-    last_message: str | None = None
+    last_message: Any = Field(default=None, sa_column=msg_column())

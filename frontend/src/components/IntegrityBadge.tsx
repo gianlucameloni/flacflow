@@ -4,7 +4,7 @@ import type { AlbumIntegrity, TrackIntegrity } from "../api/types";
 import { INTEGRITY_LABEL, flacSummary, hasTechnicalDetail } from "../lib";
 import { IntegrityIcon } from "./StatusIcons";
 import { Badge } from "./ui/Badge";
-import { translate, useT } from "../i18n";
+import { msgText, translate, useT } from "../i18n";
 
 /** Album-list badge: corrupt / failed / unverifiable / in progress / ok. Icon + text, never colour alone. */
 export function IntegrityBadge({ integrity }: { integrity: AlbumIntegrity }) {
@@ -64,7 +64,8 @@ export function IntegrityCell({ integrity }: { integrity: TrackIntegrity }) {
 /** Tooltip text: status, summary and (when translated) the raw technical message. */
 export function integrityTitle(integrity: TrackIntegrity): string {
   const head = INTEGRITY_LABEL[integrity.status] ?? integrity.status;
-  const sum = flacSummary(integrity.message);
+  const text = msgText(integrity.message);
+  const sum = flacSummary(text);
   if (!sum) return head;
-  return hasTechnicalDetail(integrity.message) ? `${head}: ${sum}\n${translate("common.technicalDetail")}: ${integrity.message}` : `${head}: ${sum}`;
+  return hasTechnicalDetail(text) ? `${head}: ${sum}\n${translate("common.technicalDetail")}: ${text}` : `${head}: ${sum}`;
 }

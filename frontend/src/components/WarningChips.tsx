@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { translate, useT } from "../i18n";
+import { tMsg, translate, useT } from "../i18n";
 import { AlertTriangle, ChevronDown, ChevronRight, Equal, Info, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
@@ -50,7 +50,7 @@ export function albumWarningItems(a: AlbumSummary): Item[] {
   for (const [i, c] of a.check_warnings.entries())
     items.push({
       key: `c:${i}`,
-      text: `${c.message}${c.count > 1 ? ` (×${c.count})` : ""}`,
+      text: `${tMsg(c.message)}${c.count > 1 ? ` (×${c.count})` : ""}`,
       tone: c.severity === "error" ? "error" : c.severity === "info" ? "info" : "warn",
       fix: c.data?.fix,
     });

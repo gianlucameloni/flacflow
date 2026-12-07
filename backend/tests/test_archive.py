@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree
+from conftest import hash_tree, txt
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_cleanup import album_id, do_cleanup, export, open_ws, tree
@@ -100,11 +100,11 @@ def test_archive_root_overlapping_export_source_config_is_flagged(tmp_path, sett
         s = Settings(source=settings.source, config=settings.config, export_roots=str(export),
                      archive_roots=root)
         st = dst.check_roots(s, kind="archive")[0]
-        assert st.error and "si sovrappone" in st.error, label
+        assert st.error and "si sovrappone" in txt(st.error), label
     # the export side refuses to sit in the archive as well
     s = Settings(source=settings.source, config=settings.config, export_roots=str(tmp_path / "a" / "e"),
                  archive_roots=str(tmp_path / "a"))
-    assert "si sovrappone" in (dst.check_roots(s)[0].error or "")
+    assert "si sovrappone" in txt(dst.check_roots(s)[0].error or "")
     base, err = dst.validate_base(s, dst.Guard(s), str(tmp_path / "a" / "e" / "x"), "flac")
     assert base is None or err is None  # inside its own root, but the root already reports the clash
 
@@ -517,7 +517,7 @@ def test_view_reports_a_stored_dir_that_stopped_validating(aclient, arch, asetti
     with Session(aclient.app.state.engine) as s:
         other = Settings(source=asettings.source, config=asettings.config, archive_roots=str(arch.parent / "other"))
         v = general.view(s, other)
-        assert v["archive_dir"] == str(arch / "x") and "fuori dalle radici" in v["archive_error"]
+        assert v["archive_dir"] == str(arch / "x") and "fuori dalle radici" in txt(v["archive_error"])
 
 
 def test_archive_rel_keeps_album_folder_when_workspace_is_the_album(tmp_path):

@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ...i18n import Msg
+
 BITRATES = {
     (1, 1): [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
     (1, 2): [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
@@ -39,11 +41,11 @@ BITRATES = {
 SAMPLE_RATES = {1: [44100, 48000, 32000], 2: [22050, 24000, 16000], 25: [11025, 12000, 8000]}
 CHANNEL_MODES = ["stereo", "joint stereo", "dual channel", "mono"]
 VBR_METHODS = {
-    0: "sconosciuto", 1: "CBR", 2: "ABR", 3: "VBR (vecchio, rh)", 4: "VBR (nuovo, mtrh)",
+    0: "?", 1: "CBR", 2: "ABR", 3: "VBR (vecchio, rh)", 4: "VBR (nuovo, mtrh)",
     5: "VBR (mt)", 6: "VBR (mtrh, 4)", 8: "CBR (2 passate)", 9: "ABR (2 passate)",
 }  # fmt: skip
 LAME_STEREO_MODES = ["mono", "stereo", "dual", "joint", "force", "auto", "intensity", "undefined"]
-SOURCE_RATES = ["≤ 32 kHz", "44,1 kHz", "48 kHz", "> 48 kHz"]
+SOURCE_RATES = ["≤ 32 kHz", "44.1 kHz", "48 kHz", "> 48 kHz"]
 PRESETS = {
     1000: "r3mix", 1001: "standard", 1002: "extreme", 1003: "insane",
     1004: "standard (fast)", 1005: "extreme (fast)", 1006: "medium", 1007: "medium (fast)",
@@ -185,7 +187,7 @@ def _lame_block(b: bytes, frame: bytes) -> dict[str, Any] | None:
         "encoder": enc,
         "info_tag_revision": rev,
         "vbr_method": method,
-        "vbr_method_name": VBR_METHODS.get(method, f"metodo {method}"),
+        "vbr_method_name": VBR_METHODS.get(method, f"#{method}"),
         "lowpass_hz": lowpass,
         "peak_amplitude": round(peak, 6) if peak == peak else None,
         "radio_gain": rg(struct.unpack(">H", b[15:17])[0]),
@@ -253,7 +255,7 @@ def parse_mp3(path: Path) -> Mp3Info:
         end = max(0, end - size)
     start = _find_first_frame(data[:end], info.id3v2_size)
     if start is None:
-        info.warnings.append("nessun frame MP3 trovato")
+        info.warnings.append(Msg("cmp.mp3_no_frames"))
         return info
     h = parse_header(data[start : start + 4])
     assert h is not None
@@ -292,7 +294,7 @@ def parse_mp3(path: Path) -> Mp3Info:
         if fh is None or fh.layer != 3 or fh.sample_rate != h.sample_rate:
             break
         if pos + fh.length > end:
-            info.warnings.append("ultimo frame troncato")
+            info.warnings.append(Msg("cmp.mp3_truncated"))
             break
         if first_audio is None:
             first_audio = fh
@@ -302,7 +304,7 @@ def parse_mp3(path: Path) -> Mp3Info:
         pos += fh.length
         last_end = pos
     if pos < end and n:
-        info.warnings.append(f"{end - pos} byte non riconosciuti dopo l'ultimo frame")
+        info.warnings.append(Msg("cmp.mp3_trailing", n=end - pos))
     info.frames, info.audio_bytes = n, total
     info.crc_protected = first_audio.crc_protected if first_audio else h.crc_protected
     if rates:

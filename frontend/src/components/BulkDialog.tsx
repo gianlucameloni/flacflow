@@ -365,7 +365,7 @@ export function BulkDialog({
             {preview.warnings.length > 0 && (
               <ul className="mt-1 list-disc pl-5 text-xs text-amber-700 dark:text-amber-400">
                 {preview.warnings.slice(0, 5).map((w, i) => (
-                  <li key={i}>{w}</li>
+                  <li key={i}>{t.msg(w)}</li>
                 ))}
               </ul>
             )}

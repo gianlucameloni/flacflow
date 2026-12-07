@@ -146,7 +146,7 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
                   <span className="text-zinc-500 dark:text-zinc-400">{t("workspace.confidenceLevel", { level: CONFIDENCE_LABEL[d.confidence] ?? "" })}</span>
                   {d.findings.length > 1 && <span className="text-zinc-500 dark:text-zinc-400">· {t("common.detected", { list: d.findings.map((f) => VERDICT_LABEL[f]).join(", ") })}</span>}
                 </div>
-                <p>{d.explanation}</p>
+                <p>{t.msg(d.explanation)}</p>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   {t("common.cutoffValue", { value: formatKhz(d.cutoff_hz) })}
                   {d.steepness_db_khz != null ? ` · ${t("common.steepness", { value: d.steepness_db_khz })}${d.brick_wall ? t("common.sharpCutoff") : ""}` : ""}
@@ -154,7 +154,7 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
                 </p>
               </div>
             ) : a?.status === "error" ? (
-              <p className="text-red-700 dark:text-red-400">{t("common.analysisFailedMsg", { message: a.message ?? "" })}</p>
+              <p className="text-red-700 dark:text-red-400">{t("common.analysisFailedMsg", { message: t.msg(a.message) })}</p>
             ) : (
               <div className="flex items-center gap-3">
                 <span className="text-zinc-500 dark:text-zinc-400">{a?.status === "running" ? t("common.analysing") : t("common.trackNotAnalysed")}</span>

@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree
+from conftest import hash_tree, txt
 from fastapi.testclient import TestClient
 from test_cleanup import album_id, open_ws  # noqa: F401
 from test_compare import lame_ref, lib, run_compare, wsc  # noqa: F401
@@ -56,7 +56,7 @@ def test_valid_reference_root_is_effective(settings: Settings, ref: Path):
 def test_missing_reference_root_is_ignored(tmp_path: Path):
     s = Settings(reference_roots=str(tmp_path / "nope"), source=tmp_path / "s", config=tmp_path / "c")
     assert dst.effective_reference_roots(s) == []
-    assert "non esiste" in dst.reference_status(s)[0].error
+    assert "non esiste" in txt(dst.reference_status(s)[0].error)
 
 
 def test_overlapping_roots_are_ignored_with_warning(tmp_path: Path, caplog):
@@ -148,14 +148,14 @@ def test_guard_blocks_reference_even_when_export_roots_cover_it(tmp_path: Path):
                  reference_roots=str(exp / "ref"))
     assert dst.effective_reference_roots(s) == []
     # ignored for reading, but never written (fail closed)
-    assert "sola lettura" in (dst.Guard(s).dir_problem(exp / "ref" / "x") or "")
+    assert "sola lettura" in txt(dst.Guard(s).dir_problem(exp / "ref" / "x") or "")
     ok = tmp_path / "ref"
     ok.mkdir()
     s2 = Settings(source=tmp_path / "s", config=tmp_path / "c", export_roots=str(exp),
                   reference_roots=str(ok))
     g = dst.Guard(s2)
-    assert "sola lettura" in (g.dir_problem(ok / "x") or "")
-    assert "sovrappone" in (g.static_problem(ok) or "")
+    assert "sola lettura" in txt(g.dir_problem(ok / "x") or "")
+    assert "sovrappone" in txt(g.static_problem(ok) or "")
     _, err = dst.validate_base(s2, g, str(ok / "x"), "flac")
     assert err
     # symlink / bind mount of the reference root under another name

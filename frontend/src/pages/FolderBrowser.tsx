@@ -93,7 +93,7 @@ export function FolderBrowser() {
                     <span className="font-medium">{e.name}</span>
                     <Badge tone="info">{t("common.zip")}</Badge>
                     {e.error ? (
-                      <Badge tone="error" title={e.error}>
+                      <Badge tone="error" title={t.msg(e.error)}>
                         {t("workspace.notReadable")}
                       </Badge>
                     ) : (

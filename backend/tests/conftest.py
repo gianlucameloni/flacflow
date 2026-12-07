@@ -161,3 +161,42 @@ def _testclient_init(self, *a, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
 
 
 TestClient.__init__ = _testclient_init  # type: ignore[method-assign]
+
+
+# API messages are {"code", "params", "message"} (DESIGN 15.3). Tests that check the wording read the
+# Italian rendering (no X-FlacFlow-Lang header = the default language): ``Response.json()`` replaces every
+# message by its text; ``Response.json(raw=True)`` returns the structure with the codes.
+import httpx  # noqa: E402
+
+_orig_json = httpx.Response.json
+
+
+def _flatten(obj):  # noqa: ANN001, ANN202
+    if isinstance(obj, dict):
+        if set(obj) == {"code", "params", "message"}:
+            return obj["message"]
+        return {k: _flatten(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_flatten(v) for v in obj]
+    return obj
+
+
+def _response_json(self, *a, raw=False, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
+    data = _orig_json(self, *a, **kw)
+    return data if raw else _flatten(data)
+
+
+httpx.Response.json = _response_json  # type: ignore[method-assign]
+
+
+def txt(obj):  # noqa: ANN001, ANN201
+    """Italian text of a message (or of a list / dict of messages) built by the core code."""
+    from flacflow.i18n import is_msg, render
+
+    if is_msg(obj):
+        return render(obj, "it")
+    if isinstance(obj, dict):
+        return {k: txt(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [txt(v) for v in obj]
+    return obj

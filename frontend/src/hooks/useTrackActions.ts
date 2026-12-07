@@ -3,12 +3,12 @@ import { useMemo } from "react";
 import { ApiError, api } from "../api/client";
 import type { AlbumTracks, AllTracks, BulkAction, EditItem, HistoryResult, PictureAction, TrackRow, WorkspaceInfo } from "../api/types";
 import { toast } from "../components/Toast";
-import { translate } from "../i18n";
+import { tMsg, translate, type Msg } from "../i18n";
 import { applyOpsLocal, modifiedKeys } from "../grid/tags";
 
 export interface TrackActions {
   /** Per-track tag ops as ONE changeset (optimistic, reconciled with the server). */
-  edit(items: EditItem[], label?: string): Promise<boolean>;
+  edit(items: EditItem[], label?: Msg): Promise<boolean>;
   bulk(action: BulkAction, ids: number[], params: Record<string, unknown>): Promise<HistoryResult | null>;
   pictures(body: {
     track_ids: number[];
@@ -88,7 +88,7 @@ export function useTrackActions(): TrackActions {
       async bulk(action, ids, params) {
         try {
           const res = await api.bulk(action, ids, params);
-          done(res, `${res.changeset?.label ?? translate("workspace.noChanges")}${res.changeset ? ` — ${translate("count.track", { n: res.changed_tracks ?? 0 })}` : ""}`, res.changeset ? "info" : "warn");
+          done(res, `${res.changeset ? tMsg(res.changeset.label) : translate("workspace.noChanges")}${res.changeset ? ` — ${translate("count.track", { n: res.changed_tracks ?? 0 })}` : ""}`, res.changeset ? "info" : "warn");
           return res;
         } catch (e) {
           fail(e);

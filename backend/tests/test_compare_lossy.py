@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import txt
 from fastapi.testclient import TestClient
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
@@ -137,7 +138,7 @@ def test_bitrate_tolerance():
     ok = fmt.compare_format(a, {**a, "avg_bitrate": 170.0})
     assert fmt.critical_causes(ok) == []
     bad = fmt.compare_format(a, {**a, "avg_bitrate": 96.0})
-    assert "bitrate medio diverso" in fmt.critical_causes(bad)[0]
+    assert "bitrate medio diverso" in txt(fmt.critical_causes(bad)[0])
 
 
 # ------------------------------------------------------------------ end to end
@@ -157,8 +158,8 @@ def test_e2e_opus_and_aac_references(wsc: TestClient, lib: Path, settings: Setti
     assert it["Alpha"]["audio"]["delta_snr_db"] == 0 and it["Alpha"]["cover"]["status"] == "identical"
     assert it["Beta"]["kind"] == "aac" and it["Beta"]["verdict"]["verdict"] == "equivalent", it["Beta"]["verdict"]
     g = it["Gamma"]["verdict"]
-    assert g["verdict"] == "metadata_differences" and "tag diversi" in g["metadata_causes"]
-    assert "copertina diversa" in g["metadata_causes"]
+    assert g["verdict"] == "metadata_differences" and "tag diversi" in txt(g["metadata_causes"])
+    assert "copertina diversa" in txt(g["metadata_causes"])
     assert rep["thresholds"]["snr_tolerance_opus_db"] == 2.0
     rid = it["Gamma"]["ref_id"]
     assert wsc.get(f"/api/compare/session/references/{rid}/cover?side=ours").headers["content-type"] == "image/jpeg"
@@ -174,7 +175,7 @@ def test_e2e_lower_bitrate_opus_and_codec_mismatch_profile(wsc: TestClient, lib:
     rep = run_compare(wsc, [str(d)])
     it = by_title(rep)
     assert it["Alpha"]["verdict"]["verdict"] == "audio_differences"
-    assert any("bitrate medio diverso" in c for c in it["Alpha"]["verdict"]["audio_causes"])
+    assert any("bitrate medio diverso" in c for c in txt(it["Alpha"]["verdict"]["audio_causes"]))
     assert it["Beta"]["verdict"]["verdict"] == "audio_differences"
     assert it["Beta"]["format"]["ours"]["avg_bitrate"] > 200  # AAC default CBR 256
 
@@ -217,9 +218,9 @@ def test_better_fidelity_is_an_improvement_not_a_difference():
                "ours": {"id3v1": None, "apev2": None, "version": "2.3"}}
     cover = {"status": "identical"}
     better = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0))
-    assert better["verdict"] == "audio_better" and "migliore" in better["audio_causes"][0]
+    assert better["verdict"] == "audio_better" and "migliore" in txt(better["audio_causes"][0])
     worse = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(-5.0))
-    assert worse["verdict"] == "audio_differences" and "peggiore" in worse["audio_causes"][0]
+    assert worse["verdict"] == "audio_differences" and "peggiore" in txt(worse["audio_causes"][0])
     both = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0, 0.5))  # louder as well: still a difference
     assert both["verdict"] == "audio_differences"
     assert verdict.album_summary([{"verdict": better}])["counts"]["audio_better"] == 1

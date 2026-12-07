@@ -20,10 +20,11 @@ from sqlalchemy import Engine, case, func
 from sqlmodel import Session, col, select
 
 from ..db.models import ArchiveMove, HistoryFile, HistoryRun, utcnow
+from ..i18n import LocalizedValueError, Msg
 from .export import profiles as prof
 from .export.profiles import DESTINATIONS, dest_label
 
-PRUNE_REASON_OVERWRITTEN = "sovrascritto da un export successivo"
+PRUNE_REASON_OVERWRITTEN = "history.pruned_overwritten"
 SETTING_RETENTION = "history_retention_days"
 DEFAULT_RETENTION_DAYS = 90
 MAX_RETENTION_DAYS = 36500
@@ -38,9 +39,7 @@ def get_retention_days(session: Session) -> int:
 
 def validate_retention_days(v: Any) -> int:
     if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_RETENTION_DAYS:
-        raise ValueError(
-            f"conservazione dello storico non valida: indica i giorni (0 = senza limite, massimo {MAX_RETENTION_DAYS})"
-        )
+        raise LocalizedValueError(Msg("history.retention_invalid", max=MAX_RETENTION_DAYS))
     return v
 
 
@@ -103,7 +102,7 @@ def record_file(engine: Engine, run_id: int, **fields: Any) -> int:
             )
         ).all():
             old.removed_at = now
-            old.removed_reason = PRUNE_REASON_OVERWRITTEN
+            old.removed_reason = Msg(PRUNE_REASON_OVERWRITTEN)
             s.add(old)
         row = HistoryFile(run_id=run_id, **fields)
         s.add(row)
@@ -125,7 +124,7 @@ def record_restructure(
         return None
     with Session(engine) as s:
         run = HistoryRun(
-            workspace_rel=folder, profile_name=f"Applica struttura: {template}",
+            workspace_rel=folder, profile_name=Msg("history.restructure", template=template),
             destinations=[RESTRUCTURE], started_at=started_at, finished_at=utcnow(),
         )
         s.add(run)
@@ -140,7 +139,7 @@ def record_restructure(
         return run.id
 
 
-def record_automatic(engine: Engine, workspace_rel: str, profile_name: str, outcome: str) -> int:
+def record_automatic(engine: Engine, workspace_rel: str, profile_name: str, outcome: Any) -> int:
     """Informational entry of an automatic run that stopped (DESIGN 14.11): nothing was written, so
     it has no files; ``auto_outcome`` says why. Nothing reads it back."""
     with Session(engine) as s:
@@ -153,7 +152,7 @@ def record_automatic(engine: Engine, workspace_rel: str, profile_name: str, outc
         return run.id  # type: ignore[return-value]
 
 
-def mark_automatic(engine: Engine, run_id: int, outcome: str) -> None:
+def mark_automatic(engine: Engine, run_id: int, outcome: Any) -> None:
     """Flag an export run as produced by the automatic mode (information only)."""
     with Session(engine) as s:
         run = s.get(HistoryRun, run_id)
@@ -247,7 +246,7 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
         "id": h.id,
         "kind": h.kind,
         "destination": h.destination,
-        "label": "Spostato" if h.destination == RESTRUCTURE else dest_label(h.destination, None, h.dest_path),
+        "label": Msg("history.moved") if h.destination == RESTRUCTURE else dest_label(h.destination, None, h.dest_path),
         "dest_path": h.dest_path,
         "base_path": h.base_path,
         "size": h.size,

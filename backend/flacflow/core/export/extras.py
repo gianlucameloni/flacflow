@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ...db.models import Album, Track
+from ...i18n import Msg
 from ...settings import Settings
 from .. import sources
 from ..paths import UnsafePathError
@@ -93,7 +94,7 @@ def collect(
             if p.resolve() in skipped:
                 continue
             if len(out) >= MAX_EXTRAS_PER_ALBUM:
-                warnings.append(f"Più di {MAX_EXTRAS_PER_ALBUM} file extra: i restanti sono ignorati")
+                warnings.append(Msg("extras.too_many", max=MAX_EXTRAS_PER_ALBUM))
                 return out, warnings
             sub = p.relative_to(base).as_posix()
             out.append(SourceExtra(sub, p, sources.source_rel(settings, p), st.st_size, st.st_mtime_ns))
@@ -115,7 +116,7 @@ def dest_name(sub: str, cfg: SanitizeConfig) -> tuple[str, str | None]:
             room = SanitizeConfig(cfg.replacements, max(1, cfg.max_bytes - len(ext.encode())))
             seg = sanitize_segment(stem, room) + ext
         if not seg or seg in (".", ".."):
-            return "", f"Nome non utilizzabile dopo la sanificazione: «{sub}»"
+            return "", Msg("extras.bad_name", name=sub)
         out.append(seg)
     return "/".join(out), None
 

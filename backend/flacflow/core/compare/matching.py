@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
+from ...i18n import Msg
+
 TITLE_RATIO = 0.85
 DURATION_TOLERANCE = 1.5  # seconds
 MIN_AUTO_CONFIDENCE = 0.5  # below this a match is proposed but not included by default
@@ -81,10 +83,10 @@ def match_one(ref: Key, tracks: list[tuple[int, Key]]) -> dict[str, Any]:
         tid, k = exact[0]
         r = title_ratio(ref.title, k.title)
         if r >= TITLE_RATIO or not ref.title or not k.title:
-            return _res(tid, 0.97 if dur_ok(k) else 0.92, "album + disco + traccia" + (" + titolo" if r >= TITLE_RATIO else ""))
+            return _res(tid, 0.97 if dur_ok(k) else 0.92, Msg("cmp.match_adtt" if r >= TITLE_RATIO else "cmp.match_adt"))
         if dur_ok(k):
-            return _res(tid, 0.8, "album + disco + traccia + durata (titolo diverso)")
-        return _res(tid, 0.45, "album + disco + traccia, ma titolo e durata diversi")
+            return _res(tid, 0.8, Msg("cmp.match_dur"))
+        return _res(tid, 0.45, Msg("cmp.match_weak"))
     # 2. fuzzy title
     fuzzy = sorted(
         ((title_ratio(ref.title, k.title), tid, k) for tid, k in tracks if ref.title and k.title),
@@ -96,20 +98,20 @@ def match_one(ref: Key, tracks: list[tuple[int, Key]]) -> dict[str, Any]:
         pool = same_album or good
         by_dur = [x for x in pool if dur_ok(x[2])]
         if len(by_dur) == 1:
-            return _res(by_dur[0][1], 0.85, f"titolo simile ({by_dur[0][0]:.2f}) + durata")
+            return _res(by_dur[0][1], 0.85, Msg("cmp.match_title_dur", r=f"{by_dur[0][0]:.2f}"))
         if len(pool) == 1:
             conf = 0.75 if same_album else 0.6
-            return _res(pool[0][1], conf, f"titolo simile ({pool[0][0]:.2f})" + (" nello stesso album" if same_album else ""))
+            return _res(pool[0][1], conf, Msg("cmp.match_title_album" if same_album else "cmp.match_title", r=f"{pool[0][0]:.2f}"))
         best = pool[0]
-        return _res(best[1], 0.35, f"ambiguo: {len(pool)} tracce con titolo simile", [x[1] for x in pool[:5]])
+        return _res(best[1], 0.35, Msg("cmp.match_ambiguous_title", n=len(pool)), [x[1] for x in pool[:5]])
     # 3. duration fallback
     cand = sorted((abs(k.duration - ref.duration), tid) for tid, k in tracks if dur_ok(k))
     if len(cand) == 1:
         # the duration alone is a weak hint: proposed as a suggestion, never included by default
-        return _res(cand[0][1], DURATION_ONLY_CONFIDENCE, "solo la durata coincide (da confermare)")
+        return _res(cand[0][1], DURATION_ONLY_CONFIDENCE, Msg("cmp.match_dur_only"))
     if cand:
-        return _res(cand[0][1], 0.25, f"ambiguo: {len(cand)} tracce con durata simile", [t for _, t in cand[:5]])
-    return _res(None, 0.0, "nessuna corrispondenza")
+        return _res(cand[0][1], 0.25, Msg("cmp.match_ambiguous_dur", n=len(cand)), [t for _, t in cand[:5]])
+    return _res(None, 0.0, Msg("cmp.match_none"))
 
 
 def _res(tid: int | None, conf: float, reason: str, cands: list[int] | None = None) -> dict[str, Any]:
@@ -125,7 +127,7 @@ def match_all(refs: list[tuple[str, Key]], tracks: list[tuple[int, Key]]) -> dic
         if tid is None:
             continue
         if tid in taken:
-            res[rid] = _res(None, 0.0, "traccia già abbinata a un altro file")
+            res[rid] = _res(None, 0.0, Msg("cmp.match_taken"))
         else:
             taken[tid] = rid
     return res

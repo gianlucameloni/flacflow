@@ -32,6 +32,7 @@ from ...db.models import (
     Workspace,
     utcnow,
 )
+from ...i18n import LocalizedError, Msg, code_of, error_msg
 from ...settings import Settings
 from .. import history as hist
 from .. import overlay, sources
@@ -58,11 +59,11 @@ from .verify import VerifyCancelled, verify_flac, verify_flac_lite, verify_lossy
 TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
 
 
-class ExportBusy(Exception):
+class ExportBusy(LocalizedError):
     pass
 
 
-class ExportError(Exception):
+class ExportError(LocalizedError):
     pass
 
 
@@ -304,19 +305,19 @@ class ExportManager:
                 interrupted.append(run.profile_name)
                 run.status = "interrupted"
                 run.finished_at = utcnow()
-                run.error = "Export interrotto da un riavvio."
+                run.error = Msg("export.interrupted_restart")
                 s.add(run)
                 for it in s.exec(
                     select(ExportItem).where(ExportItem.run_id == run.id)
                 ).all():
                     if it.status in ("pending", "running"):
                         it.status = "cancelled"
-                        it.message = "Interrotto"
+                        it.message = Msg("export.item_interrupted")
                         s.add(it)
             s.commit()
         for name in interrupted:
             self._notify("export_failed", {"status": "interrupted", "profile_name": name,
-                                           "error": "Export interrotto da un riavvio."})
+                                           "error": Msg("export.interrupted_restart")})
 
     def _notify(self, event: str, data: dict[str, Any]) -> None:
         if self.on_event is None:
@@ -331,7 +332,7 @@ class ExportManager:
             run = s.get(ExportRun, run_id)
             name = run.profile_name if run is not None else ""
             errs = [
-                f"{i.path}: {i.message}" if i.message else i.path
+                Msg("export.item_error", path=i.path, message=i.message) if i.message else i.path
                 for i in s.exec(
                     select(ExportItem).where(
                         ExportItem.run_id == run_id, col(ExportItem.status).in_(("error", "verify_failed"))
@@ -371,7 +372,7 @@ class ExportManager:
         # both pass ``is_running()``
         with self._start_lock:
             if self.is_running():
-                raise ExportBusy("Un export è già in corso.")
+                raise ExportBusy(Msg("export.busy"))
             return self._start(session, ws, plan, profile, policy, encoder)
 
     def _start(
@@ -492,7 +493,7 @@ class ExportManager:
             )
             if c.shared:  # the other destination writes this very file: once is enough
                 row.status = "skipped"
-                row.message = "Condiviso: cover.jpg scritto una sola volta (altra destinazione)"
+                row.message = Msg("export.cover_shared")
             session.add(row)
             session.flush()
             if c.shared:
@@ -793,7 +794,7 @@ class ExportManager:
         except Cancelled:
             pass  # cancelled during the ReplayGain stage: everything is still pending
         except Exception as exc:  # noqa: BLE001 - never leave the run in 'running'
-            error = f"{type(exc).__name__}: {exc}"
+            error = Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
             self._rg = None
             cancelled = self._cancel.is_set()
@@ -909,7 +910,7 @@ class ExportManager:
         fp: tuple[int, int, str] | None = None
         try:
             if job.dest.exists() and cfg.policy != "overwrite":
-                status, message = "skipped", "Già presente"
+                status, message = "skipped", Msg("export.already_present")
             elif isinstance(job, TrackJob):
                 assert self.gate is not None
                 with self.gate.slot(self._cancel) as got:
@@ -941,11 +942,11 @@ class ExportManager:
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
         except (Cancelled, VerifyCancelled):
-            status, message = "cancelled", "Annullato"
+            status, message = "cancelled", Msg("export.item_cancelled")
             if wrote:
-                message = "Annullato durante la verifica (file scritto, non verificato)"
+                message = Msg("export.verify_cancelled")
         except Exception as exc:  # noqa: BLE001
-            status, message = "error", f"{type(exc).__name__}: {exc}"
+            status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
             with self._lock:
                 self._running.pop(job.item_id, None)
@@ -1076,7 +1077,7 @@ class ExportManager:
             )
         if not ok:
             return "verify_failed", msg
-        return "verified", "Forzato: la sorgente non supera il controllo di integrità" if job.forced else None
+        return "verified", Msg("export.forced_integrity") if job.forced else None
 
     def _export_cover(self, job: CoverJob, cfg: RunConfig) -> tuple[str, str | None]:
         dcfg = cfg.cfgs[job.destination]
@@ -1090,7 +1091,7 @@ class ExportManager:
             data = job.fallback_file.read_bytes()
             mime = None  # unknown: prepare_cover_jpg detects the real format from the bytes
         if data is None:
-            return "skipped", "Nessuna copertina disponibile"
+            return "skipped", Msg("export.no_cover")
         out = prepare_cover_jpg(data, mime or "image/jpeg", opts)
         job.dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = tmp_path_for(job.dest)
@@ -1109,7 +1110,7 @@ class ExportManager:
                 same = job.dest.read_bytes() == out
             except OSError:
                 same = False
-            return ("verified", None) if same else ("verify_failed", "cover.jpg riletto diverso dall'atteso")
+            return ("verified", None) if same else ("verify_failed", Msg("export.cover_reread_differs"))
         return "written", None
 
 
@@ -1119,9 +1120,9 @@ class ExportManager:
         try:
             st = job.src.stat()
         except OSError:
-            return "error", "Il file sorgente non è più disponibile"
+            return "error", Msg("plan.source_missing")
         if st.st_size != job.src_size or st.st_mtime_ns != job.src_mtime_ns:
-            return "error", "Il file sorgente è cambiato dopo l'anteprima"
+            return "error", Msg("export.src_changed_preview")
         job.dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
@@ -1143,7 +1144,7 @@ class ExportManager:
         job.fp = hist.fingerprint(job.dest)
         if job.fp[0] == job.src_size and job.fp[2] == digest.hexdigest():
             return "verified", None
-        return "verify_failed", "File extra riletto diverso dalla sorgente"
+        return "verify_failed", Msg("export.extra_reread_differs")
 
     def _export_playlist(self, job: PlaylistJob, cfg: RunConfig) -> tuple[str, str | None]:
         """Write the ``.m3u8`` only when every track of the folder is in place and verified (or
@@ -1151,11 +1152,11 @@ class ExportManager:
         self._check_cancel()
         dcfg = cfg.cfgs[job.destination]
         if not job.members:
-            return "skipped", "Nessuna traccia da elencare"
+            return "skipped", Msg("export.no_tracks_playlist")
         for m in job.members:
-            there = m.status == "skipped" and m.message == "Già presente"
+            there = m.status == "skipped" and code_of(m.message) == "export.already_present"
             if not (there or _counts_as_exported(m.status, cfg.cfgs[m.destination].verify)):
-                return "skipped", "Non scritta: non tutti i file dell'album sono stati scritti e verificati"
+                return "skipped", Msg("export.playlist_not_written")
         data = _playlist_bytes(job)
         job.dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = tmp_path_for(job.dest)
@@ -1174,7 +1175,7 @@ class ExportManager:
                 same = job.dest.read_bytes() == data
             except OSError:
                 same = False
-            return ("verified", None) if same else ("verify_failed", "Playlist riletta diversa dall'attesa")
+            return ("verified", None) if same else ("verify_failed", Msg("export.playlist_reread_differs"))
         return "written", None
 
     def _export_manifest(self, job: ManifestJob, cfg: RunConfig) -> tuple[str, str | None]:
@@ -1184,13 +1185,14 @@ class ExportManager:
         files: list[dict[str, Any]] = []
         prefix = job.folder + "/"
         for m in job.members:
-            ignorable = isinstance(m, CoverJob) and m.status == "skipped" and m.fp is None and (
-                m.message or ""
-            ).startswith("Nessuna copertina")
+            ignorable = (
+                isinstance(m, CoverJob) and m.status == "skipped" and m.fp is None
+                and code_of(m.message) == "export.no_cover"
+            )
             if ignorable:
                 continue
             if m.fp is None or not _counts_as_exported(m.status, cfg.cfgs[m.destination].verify):
-                return "skipped", "Non scritto: non tutti i file dell'album sono stati scritti in questo export"
+                return "skipped", Msg("export.manifest_not_written")
             kind = "track" if isinstance(m, TrackJob) else "cover" if isinstance(m, CoverJob) else "extra"
             entry: dict[str, Any] = {
                 "path": m.path[len(prefix):], "kind": kind, "size": m.fp[0], "sha256": m.fp[2],
@@ -1226,7 +1228,7 @@ class ExportManager:
                 same = job.dest.read_bytes() == data
             except OSError:
                 same = False
-            return ("verified", None) if same else ("verify_failed", f"{MANIFEST_NAME} riletto diverso dall'atteso")
+            return ("verified", None) if same else ("verify_failed", Msg("export.manifest_reread_differs", name=MANIFEST_NAME))
         return "written", None
 
 

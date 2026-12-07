@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...i18n import Msg
 from .covercmp import SIMILAR_DISTANCE  # noqa: F401
 from .fmt import critical_causes
 from .tagscmp import tags_have_real_differences
@@ -42,20 +43,14 @@ CODEC_TOLERANCES: dict[str, tuple[float, float]] = {
     "opus": (2.0, 0.3),
 }
 
-VERDICT_LABEL = {
-    "equivalent": "Equivalente",
-    "metadata_differences": "Differenze nei metadati",
-    "audio_differences": "Differenze audio",
-    "audio_better": "Audio migliore del riferimento",
-    "error": "Errore",
-}
+VERDICT_LABEL = {v: f"cmp.verdict.{v}" for v in ("equivalent", "metadata_differences", "audio_differences", "audio_better", "error")}
 
 
-def audio_causes(kind: str, audio: dict[str, Any]) -> list[str]:
-    causes: list[str] = []
+def audio_causes(kind: str, audio: dict[str, Any]) -> list[Any]:
+    causes: list[Any] = []
     if kind == "flac":
         if not audio.get("md5_equal") and not (audio.get("metrics") or {}).get("identical_pcm"):
-            causes.append("audio diverso (MD5 diverso)")
+            causes.append(Msg("cmp.cause_md5"))
         return causes
     snr_tol, lufs_tol = CODEC_TOLERANCES.get(kind, (SNR_TOLERANCE_DB, LUFS_TOLERANCE))
     m = audio.get("metrics") or {}
@@ -65,16 +60,16 @@ def audio_causes(kind: str, audio: dict[str, Any]) -> list[str]:
         audio["delta_snr_db"] = round(d, 2)
         if d > snr_tol:
             audio["snr_better"] = True
-            causes.append(f"fedeltà migliore del riferimento (ΔSNR {d:+.1f} dB)")
+            causes.append(Msg("cmp.cause_snr_better", d=f"{d:+.1f}"))
         elif d < -snr_tol:
-            causes.append(f"fedeltà rispetto alla sorgente peggiore del riferimento (ΔSNR {d:+.1f} dB)")
+            causes.append(Msg("cmp.cause_snr_worse", d=f"{d:+.1f}"))
     ll = audio.get("loudness") or {}
     lr, lo = (ll.get("ref") or {}).get("lufs"), (ll.get("ours") or {}).get("lufs")
     if lr is not None and lo is not None:
         d = lo - lr
         audio["delta_lufs"] = round(d, 2)
         if abs(d) > lufs_tol:
-            causes.append(f"loudness diversa (Δ {d:+.2f} LU)")
+            causes.append(Msg("cmp.cause_loudness", d=f"{d:+.2f}"))
     pr, po = (ll.get("ref") or {}).get("true_peak_db"), (ll.get("ours") or {}).get("true_peak_db")
     if pr is not None and po is not None:
         audio["delta_peak_db"] = round(po - pr, 2)
@@ -86,14 +81,14 @@ def decide(
 ) -> dict[str, Any]:
     causes = critical_causes(fmt)
     acauses = audio_causes(kind, audio)
-    meta: list[str] = []
+    meta: list[Any] = []
     if tags_have_real_differences(tags):
-        meta.append("tag diversi")
+        meta.append(Msg("cmp.meta_tags"))
     if cover["status"] not in ("identical", "none"):
-        meta.append("copertina diversa")
+        meta.append(Msg("cmp.meta_cover"))
     id3 = next((r for r in fmt["rows"] if r["key"] == "id3_version"), None)
     if id3 and id3["status"] == "different":
-        meta.append("versione ID3 diversa")
+        meta.append(Msg("cmp.meta_id3"))
     only_better = not causes and len(acauses) == 1 and bool(audio.get("snr_better"))
     if only_better:
         verdict = "audio_better"
@@ -103,7 +98,7 @@ def decide(
         verdict = "metadata_differences"
     else:
         verdict = "equivalent"
-    return {"verdict": verdict, "label": VERDICT_LABEL[verdict],
+    return {"verdict": verdict, "label": Msg(VERDICT_LABEL[verdict]),
             "audio_causes": causes + acauses, "metadata_causes": meta}  # fmt: skip
 
 

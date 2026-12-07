@@ -41,6 +41,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from ..db.models import Rule
+from ..i18n import LocalizedError, Msg, error_msg, os_msg, raw
 from ..settings import Settings
 from . import general
 from .compare.tagscmp import read_tags
@@ -65,11 +66,11 @@ ID3_FRAMES = {
 MAX_ISSUES_FILES = 5000  # files kept in the report (problems first); the totals count them all
 
 
-class FolderCheckBusy(Exception):
+class FolderCheckBusy(LocalizedError):
     pass
 
 
-class FolderCheckError(Exception):
+class FolderCheckError(LocalizedError):
     pass
 
 
@@ -95,12 +96,12 @@ def safe_folder(settings: Settings, raw: str) -> Path:
     """An absolute container path of an existing folder inside an export root or a valid reference root
     (symlinks resolved)."""
     if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
-        raise FolderCheckError("Percorso non valido")
+        raise FolderCheckError(Msg("path.invalid"))
     p = Path(os.path.normpath(raw)).resolve()
     if not any(dst.inside(r.resolve(), p) for r in dst.readable_roots(settings)):
-        raise FolderCheckError("La cartella è fuori dalle radici di export e di riferimento")
+        raise FolderCheckError(Msg("fcheck.outside_roots"))
     if not p.is_dir():
-        raise FolderCheckError("Cartella non trovata")
+        raise FolderCheckError(Msg("browse.folder_not_found"))
     return p
 
 
@@ -119,7 +120,7 @@ def _sha256(path: Path, cancel: threading.Event) -> str:
 
 def decode_check(
     path: Path, kind: str, registry: ProcessRegistry, cancel: threading.Event
-) -> tuple[str, str | None]:
+) -> tuple[str, Any]:
     """``(status, message)``: ``ok`` / ``error`` (corrupt or undecodable) / ``warning``
     (a FLAC that decodes but has no MD5 to compare). Raises InterruptedError when cancelled."""
     if kind == "flac":
@@ -137,9 +138,9 @@ def decode_check(
     except VerifyCancelled as exc:
         raise InterruptedError from exc
     except VerifyError as exc:
-        return "error", str(exc)
+        return "error", error_msg(exc)
     if rc != 0 or err:
-        return "error", (err[-300:] or f"ffmpeg ha restituito {rc}")
+        return "error", (raw(err[-300:]) if err[-300:] else Msg("rg.ffmpeg_returned", rc=rc))
     return "ok", None
 
 
@@ -194,7 +195,7 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
         files = doc["files"]
         assert isinstance(files, list)
     except (OSError, ValueError, KeyError, AssertionError) as exc:
-        res["error"] = f"Manifest illeggibile: {type(exc).__name__}"
+        res["error"] = Msg("fcheck.manifest_unreadable", type=type(exc).__name__)
         return res
     for f in files:
         if cancel.is_set():
@@ -202,7 +203,7 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
         rel = str(f.get("path", ""))
         p = (folder / rel)
         if not rel or ".." in Path(rel).parts or Path(rel).is_absolute():
-            res["mismatched"].append({"path": rel, "reason": "percorso non valido nel manifest"})
+            res["mismatched"].append({"path": rel, "reason": Msg("fcheck.manifest_bad_path")})
             continue
         res["checked"] += 1
         if not p.is_file():
@@ -211,13 +212,13 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
         try:
             size = p.stat().st_size
             if size != f.get("size"):
-                res["mismatched"].append({"path": rel, "reason": f"dimensione {size} invece di {f.get('size')}"})
+                res["mismatched"].append({"path": rel, "reason": Msg("fcheck.manifest_size", got=size, want=f.get("size"))})
             elif _sha256(p, cancel) != f.get("sha256"):
-                res["mismatched"].append({"path": rel, "reason": "sha256 diverso"})
+                res["mismatched"].append({"path": rel, "reason": Msg("fcheck.manifest_sha")})
             else:
                 res["ok"] += 1
         except OSError as exc:
-            res["mismatched"].append({"path": rel, "reason": f"illeggibile: {exc.strerror or exc}"})
+            res["mismatched"].append({"path": rel, "reason": Msg("fcheck.unreadable_file", error=os_msg(exc))})
     return res
 
 
@@ -273,7 +274,7 @@ class FolderCheckManager:
         folder = safe_folder(self.settings, raw_path)
         with self._start_lock:
             if self.is_running():
-                raise FolderCheckBusy("Una verifica cartella è già in corso.")
+                raise FolderCheckBusy(Msg("fcheck.busy"))
             files, manifests = self._collect(folder)
             if not files:
                 return 0
@@ -345,19 +346,19 @@ class FolderCheckManager:
             except InterruptedError:
                 return None
             except Exception as exc:  # noqa: BLE001 - one odd file must not stop the check
-                status, msg = "error", f"Controllo non riuscito: {type(exc).__name__}: {exc}"
+                status, msg = "error", Msg("fcheck.check_failed", type=type(exc).__name__, error=str(exc))
         if status != "ok":
             issues.append({"kind": "decode" if status == "error" else "md5", "level": status,
-                           "message": msg or "Decodifica non riuscita"})
+                           "message": msg or Msg("fcheck.decode_failed")})
         try:
             miss = missing_tags(path, kind, required)
         except Exception as exc:  # noqa: BLE001
-            issues.append({"kind": "tags", "level": "error", "message": f"Tag illeggibili: {type(exc).__name__}"})
+            issues.append({"kind": "tags", "level": "error", "message": Msg("restructure.tags_unreadable", type=type(exc).__name__)})
             miss = []
         if miss:
-            issues.append({"kind": "tags", "level": "warning", "message": "Tag mancanti: " + ", ".join(miss)})
+            issues.append({"kind": "tags", "level": "warning", "message": Msg("fcheck.tags_missing", tags=", ".join(miss))})
         if not has_embedded_cover(path, kind) and folder_covers.get(path.parent) is None:
-            issues.append({"kind": "cover", "level": "error", "message": "Copertina assente"})
+            issues.append({"kind": "cover", "level": "error", "message": Msg("verify.cover_missing")})
         if any(i["level"] == "error" for i in issues):
             entry["status"] = "error"
         elif issues:
@@ -371,7 +372,7 @@ class FolderCheckManager:
         started = datetime.now(UTC)
         results: list[dict[str, Any]] = []
         albums: list[dict[str, Any]] = []
-        error: str | None = None
+        error: Any = None
         try:
             folder_covers = {d: folder_cover(d, cover_names) for d in {f.parent for f in files}}
             n = max(1, self.settings.max_encoders)
@@ -398,7 +399,7 @@ class FolderCheckManager:
         except InterruptedError:
             pass
         except Exception as exc:  # noqa: BLE001
-            error = f"{type(exc).__name__}: {exc}"
+            error = Msg("error.exception", type=type(exc).__name__, error=str(exc))
         cancelled = cancel.is_set()
         with self._lock:
             counts = dict(self._counts)

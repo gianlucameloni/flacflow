@@ -19,6 +19,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlmodel import Session, col, select
 
 from ..db.models import Album, Changeset, Picture, Track, Workspace
+from ..i18n import LocalizedValueError, Msg
 from . import overlay
 from . import tags as T
 from .paths import UnsafePathError, parent_rel
@@ -33,7 +34,7 @@ _PREFERRED_STEMS = ["cover", "folder", "front", "album", "artwork", "albumart"]
 PictureAction = Literal["set_front", "add", "remove", "remove_front", "remove_all"]
 
 
-class CoverError(ValueError):
+class CoverError(LocalizedValueError):
     pass
 
 
@@ -48,18 +49,18 @@ class ImageInfo:
 def inspect_image(data: bytes) -> ImageInfo:
     """Validate with Pillow; only JPEG and PNG are accepted."""
     if not data:
-        raise CoverError("empty file")
+        raise CoverError(Msg("cover.empty_file"))
     if len(data) > MAX_IMAGE_BYTES:
-        raise CoverError("image too large (max 25 MB)")
+        raise CoverError(Msg("cover.too_large"))
     try:
         with Image.open(io.BytesIO(data)) as im:
             fmt = im.format or ""
             if fmt not in _FORMATS:
-                raise CoverError("only JPEG and PNG images are supported")
+                raise CoverError(Msg("cover.format"))
             im.load()  # decode fully: catches truncated files
             width, height = im.size
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise CoverError("not a valid image") from exc
+        raise CoverError(Msg("cover.invalid")) from exc
     mime, ext = _FORMATS[fmt]
     return ImageInfo(mime, ext, width, height)
 
@@ -106,11 +107,11 @@ def safe_source_image(source: Path, ws: Workspace, rel: str) -> Path:
         raise CoverError(str(exc)) from exc
     root = workspace_root(source, ws)
     if not (path == root or path.is_relative_to(root)):
-        raise CoverError("path outside the workspace")
+        raise CoverError(Msg("cover.outside"))
     if path.suffix.lower() not in IMAGE_EXTS or not path.is_file():
-        raise CoverError("not an image file")
+        raise CoverError(Msg("cover.not_image"))
     if path.name.startswith("."):
-        raise CoverError("not an image file")
+        raise CoverError(Msg("cover.not_image"))
     return path
 
 
@@ -201,17 +202,17 @@ def _picture_change(
 
 def _check_picture_action(session: Session, action: str, pic_hash: str | None) -> None:
     if action in ("set_front", "add") and (not pic_hash or session.get(Picture, pic_hash) is None):
-        raise CoverError("unknown picture")
+        raise CoverError(Msg("cover.unknown_picture"))
     if action == "remove" and not pic_hash:
-        raise CoverError("picture hash required")
+        raise CoverError(Msg("cover.hash_required"))
 
 
 _NAMES = {
-    "set_front": "Imposta copertina",
-    "add": "Aggiungi immagine",
-    "remove": "Rimuovi immagine",
-    "remove_front": "Rimuovi copertina",
-    "remove_all": "Rimuovi tutte le immagini",
+    "set_front": "label.pic_set_front",
+    "add": "label.pic_add",
+    "remove": "label.pic_remove",
+    "remove_front": "label.pic_remove_front",
+    "remove_all": "label.pic_remove_all",
 }
 
 
@@ -241,7 +242,7 @@ def edit_pictures(
         for track in overlay.load_tracks(session, ws, track_ids)
         if (c := _picture_change(track, action, pic_hash, pic_type, description))
     ]
-    return overlay.record_changeset(session, ws, label or _NAMES[action], changes, kind="pictures")
+    return overlay.record_changeset(session, ws, label or Msg(_NAMES[action]), changes, kind="pictures")
 
 
 @overlay.locked
@@ -254,7 +255,7 @@ def edit_combined(
 ) -> Changeset | None:
     """Per-track tag ops AND per-track picture ops as ONE changeset (one undo step)."""
     if not tag_items and not picture_items:
-        raise overlay.OverlayError("no operations")
+        raise overlay.OverlayError(Msg("overlay.no_ops"))
     for _, pop in picture_items:
         _check_picture_action(session, pop.action, pop.hash)
     merged: dict[int, overlay.TrackChange] = {}
@@ -276,7 +277,7 @@ def edit_combined(
             prev.after.update(c.after)
     kind = "pictures" if not tag_items else "edit"
     return overlay.record_changeset(
-        session, ws, label or "Modifica celle", list(merged.values()), kind=kind
+        session, ws, label or Msg("label.edit_cells"), list(merged.values()), kind=kind
     )
 
 

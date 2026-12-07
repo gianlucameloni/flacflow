@@ -32,6 +32,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from ..db.models import ExportProfile, Track, Workspace
+from ..i18n import Msg, error_msg
 from ..settings import Settings
 from . import history, sources
 from .events import EventBus
@@ -55,7 +56,7 @@ class _State:
     running: bool = False
     done: int = 0
     total: int = 0
-    error: str | None = None
+    error: Any = None
     finished_at: float | None = None
     albums: dict[int, dict[str, Any]] = field(default_factory=dict)
 
@@ -220,14 +221,10 @@ class DestinationCheckManager:
         warnings: list[str] = []
         for entry in albums.values():
             for p in entry.get("present", []):
-                warnings.append(
-                    f"«{entry['name']}»: già presente in {p['label']} ({p['total']} file in {p['folder']})."
-                )
+                warnings.append(Msg("destcheck.already_present", name=entry["name"], label=p["label"], total=p["total"], folder=p["folder"]))
             for d in entry.get("duplicates", []):
                 where = ", ".join(d["paths"][:2])
-                warnings.append(
-                    f"«{entry['name']}»: probabile doppione, {d['tracks']} tracce con lo stesso audio in {where}."
-                )
+                warnings.append(Msg("destcheck.duplicate", name=entry["name"], tracks=d["tracks"], where=where))
         return {"state": state, "albums": albums, "warnings": warnings}
 
     # -------------------------------------------------------------- the job
@@ -244,13 +241,13 @@ class DestinationCheckManager:
         return not cancel.is_set() and self._state is st
 
     def _run(self, st: _State, cancel: threading.Event) -> None:
-        error: str | None = None
+        error: Any = None
         try:
             self._check(st, cancel)
         except planner.PlanError as exc:
-            error = str(exc)
+            error = error_msg(exc)
         except Exception as exc:  # noqa: BLE001 - a background check never breaks anything
-            error = f"{type(exc).__name__}: {exc}"
+            error = Msg("error.exception", type=type(exc).__name__, error=str(exc))
         with self._lock:
             if self._state is st:
                 st.running = False

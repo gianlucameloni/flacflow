@@ -3,6 +3,7 @@ import {
   getLang,
   hasKey,
   lookup,
+  msgText,
   pick,
   readChoice,
   setLangChoice,
@@ -12,10 +13,11 @@ import {
   type Lang,
   type LangChoice,
   type MessageKey,
+  type MsgText,
   type Params,
 } from "./core";
 
-export { detectBrowserLang, getLang, hasKey, setLangChoice, translate, type Lang, type LangChoice, type MessageKey, type Params } from "./core";
+export { detectBrowserLang, getLang, hasKey, msgCode, msgParamOf, msgText, setLangChoice, translate, type Lang, type LangChoice, type MessageKey, type Msg, type MsgText, type Params } from "./core";
 export { fmtDateTime, fmtDay, fmtNumber, fmtSize, fmtTime, formatKhz } from "./format";
 
 export interface TFn {
@@ -24,6 +26,8 @@ export interface TFn {
   dyn(prefix: string, value: string | null | undefined, fallback?: string): string;
   /** Message with rich placeholders: `{name}` is replaced by the matching node. */
   rich(key: MessageKey, nodes: Record<string, ReactNode>): ReactNode;
+  /** Text of a backend message (code + params) in the active language; legacy plain text is shown as is. */
+  msg(m: MsgText): string;
   lang: Lang;
 }
 
@@ -34,6 +38,7 @@ function makeT(lang: Lang): TFn {
     const k = `${prefix}.${value ?? ""}`;
     return hasKey(k) ? translate(k, undefined, lang) : (fallback ?? value ?? "");
   };
+  t.msg = (m) => msgText(m, lang);
   t.rich = (key, nodes) => {
     const parts = templateParts(key, lang);
     return parts.map((p, i) => {
@@ -50,6 +55,8 @@ export function tNow(): TFn {
   const l = getLang();
   return (tCache[l] ??= makeT(l));
 }
+/** Text of a backend message in the active language (non-React code: toasts, query callbacks). */
+export const tMsg = (m: MsgText) => msgText(m);
 /** Same as `tNow()(key, params)`. */
 export const t = (key: MessageKey, params?: Params) => translate(key, params);
 

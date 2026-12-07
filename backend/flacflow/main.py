@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -51,10 +52,38 @@ from .core.purchases import PurchaseWatcher
 from .core.restructure import RestructureManager
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
+from .i18n import Msg, detail, localize, reset_lang, resolve_lang, set_lang
 from .settings import REPO_ROOT, Settings, get_settings
 
 CSRF_HEADER = b"x-flacflow"
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class LangMiddleware:
+    """Pure ASGI. Sets the request language (DESIGN 15.3): ``X-FlacFlow-Lang``, else the ``lang`` query
+    parameter (an EventSource cannot send headers), else ``Accept-Language``, else the default."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("lang", [None])[0]
+        token = set_lang(resolve_lang(headers.get("x-flacflow-lang"), query, headers.get("accept-language")))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_lang(token)
+
+
+class LocalizedJSONResponse(JSONResponse):
+    """JSON whose stored messages (``{"code", "params"}``) get a ``message`` in the request language."""
+
+    def render(self, content: Any) -> bytes:
+        return super().render(localize(content))
 
 
 class CustomHeaderMiddleware:
@@ -72,11 +101,7 @@ class CustomHeaderMiddleware:
             and "/api/" in scope["path"] + "/"
             and dict(scope["headers"]).get(CSRF_HEADER) != b"1"
         ):
-            resp = JSONResponse(
-                {"detail": "Intestazione «X-FlacFlow: 1» mancante: richiesta rifiutata "
-                           "(protezione contro richieste da altri siti)."},
-                status_code=403,
-            )
+            resp = JSONResponse({"detail": detail(Msg("http.csrf"))}, status_code=403)
             await resp(scope, receive, send)
             return
         await self.app(scope, receive, send)
@@ -90,9 +115,9 @@ class UploadCapMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        cap, msg = MAX_IMAGE_BYTES, "Immagine troppo grande"
+        cap, msg = MAX_IMAGE_BYTES, Msg("http.image_too_big")
         if scope["type"] == "http" and scope["path"].endswith("/compare/session/references/upload"):
-            cap, msg = MAX_UPLOAD_BYTES, "File troppo grande"  # route-specific: audio files
+            cap, msg = MAX_UPLOAD_BYTES, Msg("cmp.upload_too_big")  # route-specific: audio files
         elif not (scope["type"] == "http" and scope["path"].endswith("/pictures/upload")):
             cap = -1
         if cap >= 0 and scope["method"] == "POST":
@@ -105,12 +130,12 @@ class UploadCapMiddleware:
                         length = None
             if length is None and cap == MAX_UPLOAD_BYTES:
                 # a chunked body has no declared size: the comparison upload needs it up front
-                resp = JSONResponse({"detail": "Content-Length richiesto per il caricamento"}, status_code=411)
+                resp = JSONResponse({"detail": detail(Msg("cmp.length_required"))}, status_code=411)
                 await resp(scope, receive, send)
                 return
             length = length or 0
             if length > cap + 64 * 1024:
-                resp = JSONResponse({"detail": msg}, status_code=413)
+                resp = JSONResponse({"detail": detail(msg)}, status_code=413)
                 await resp(scope, receive, send)
                 return
         await self.app(scope, receive, send)
@@ -243,10 +268,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(
-        title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan
+        title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan,
+        default_response_class=LocalizedJSONResponse,
     )
     app.add_middleware(UploadCapMiddleware)
     app.add_middleware(CustomHeaderMiddleware)
+    app.add_middleware(LangMiddleware)
     hosts = settings.allowed_host_list
     if hosts != ["*"]:  # added last = outermost: the Host check runs first
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)

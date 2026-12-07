@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks, param
 
@@ -17,7 +18,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
     for t in ctx.tracks:
         for tag in params.tags:
             if not any(v.strip() for v in T.get_values(t.tags, tag)):
-                warnings.append(RuleWarning(t.id, "check_required", f"Tag mancante: {tag.upper()}"))
+                warnings.append(RuleWarning(t.id, "check_required", Msg("rule.tag_missing", tag=tag.upper())))
     return RuleResult(clone_tracks(ctx), warnings)
 
 

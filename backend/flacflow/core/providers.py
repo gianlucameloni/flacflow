@@ -11,6 +11,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import Provider, Rule
+from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
 from .rules import AlbumContext, get_rule_type
 from .rules.pipeline import RuleSpec
@@ -52,18 +53,18 @@ def normalize_hints(raw: Any) -> dict[str, Any]:
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
-        raise ValueError("gli indizi devono essere un oggetto")
+        raise LocalizedValueError(Msg("prov.hints_object"))
     out: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
     tags = raw.get("tags") or []
     if not isinstance(tags, list) or len(tags) > MAX_TAG_HINTS:
-        raise ValueError(f"indizi sui tag: al massimo {MAX_TAG_HINTS}")
+        raise LocalizedValueError(Msg("prov.hints_max", max=MAX_TAG_HINTS))
     for t in tags:
         if not isinstance(t, dict):
-            raise ValueError("ogni indizio sui tag deve avere nome e regex")
+            raise LocalizedValueError(Msg("prov.hint_row"))
         key, rx = str(t.get("key") or "").strip(), str(t.get("regex") or "")
         if not rx:
             continue  # an empty row is just not filled in
-        out["tags"].append({"key": key, "regex": _compiled(rx, "regex del tag")})
+        out["tags"].append({"key": key, "regex": _compiled(rx, Msg("prov.what_tag_regex"))})
     if raw.get("tag_regex") and not out["tags"]:
         out["tags"].append({"key": str(raw.get("tag_key") or "").strip(), "regex": _compiled(str(raw["tag_regex"]), "tag_regex")})
     for k in ("file_regex", "folder_regex", "zip_regex"):
@@ -73,12 +74,12 @@ def normalize_hints(raw: Any) -> dict[str, Any]:
     return out
 
 
-def _compiled(rx: str, what: str) -> str:
+def _compiled(rx: str, what: Any) -> str:
     if rx:
         try:
             re.compile(rx)
         except re.error as exc:
-            raise ValueError(f"{what}: regex non valida ({exc})") from exc
+            raise LocalizedValueError(Msg("prov.regex_bad", what=what, error=str(exc))) from exc
     return rx
 
 
@@ -87,13 +88,13 @@ def normalize_auto(raw: Any) -> dict[str, Any]:
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
-        raise ValueError("le opzioni della modalità automatica devono essere un oggetto")
+        raise LocalizedValueError(Msg("prov.auto_object"))
     cleanup = raw.get("cleanup", "keep")
     if cleanup not in AUTO_CLEANUPS:
-        raise ValueError("la pulizia automatica può essere solo «Lascia» o «Archivia»")
+        raise LocalizedValueError(Msg("prov.auto_cleanup"))
     pid = raw.get("export_profile_id")
     if pid is not None and (isinstance(pid, bool) or not isinstance(pid, int)):
-        raise ValueError("profilo di export non valido")
+        raise LocalizedValueError(Msg("prov.auto_profile"))
     return {
         "enabled": bool(raw.get("enabled", False)),
         "allow_warnings": bool(raw.get("allow_warnings", False)),
@@ -244,14 +245,14 @@ DEFAULT_MARGIN = 0.2  # the runner-up must stay clearly behind
 class Evidence:
     kind: str  # tag | file | folder | zip
     contribution: float
-    text: str  # short reason, e.g. "tag COMMENT: bandcamp.com"
+    text: Any  # short reason (a message), e.g. "tag COMMENT: bandcamp.com"
 
 
 @dataclass
 class Detection:
     provider_id: int | None
     score: float
-    reason: str
+    reason: Any
     auto: bool  # certain enough to be assigned without asking
     runner_up: float = 0.0
 
@@ -292,13 +293,14 @@ def provider_evidence(ctx: AlbumContext, provider: Provider, rules: list[RuleSpe
                     sample = sample or m.group(0)
                     break
         if hits:
-            label = f"tag {key.upper()}" if key else "un tag"
-            out.append(Evidence("tag", W_TAG * hits / n, f"{label}: {_short(sample.lower())}"))
-    file_best, file_text = 0.0, ""
+            ev = (Msg("prov.ev_tag", key=key.upper(), sample=_short(sample.lower())) if key
+                  else Msg("prov.ev_tag_any", sample=_short(sample.lower())))
+            out.append(Evidence("tag", W_TAG * hits / n, ev))
+    file_best, file_text = 0.0, None
     if hints["file_regex"]:
         hits = sum(1 for t in ctx.tracks if _matches(hints["file_regex"], t.stem))
         if hits:
-            file_best, file_text = hits / n, f"nomi dei file: {_short(hints['file_regex'])}"
+            file_best, file_text = hits / n, Msg("prov.ev_file", regex=_short(hints["file_regex"]))
     rt = get_rule_type("tag_from_path")
     for spec in rules:
         if spec.type != "tag_from_path" or not spec.enabled or rt is None:
@@ -309,13 +311,13 @@ def provider_evidence(ctx: AlbumContext, provider: Provider, rules: list[RuleSpe
             continue
         frac = sum(1 for t in ctx.tracks if match_track(params, t) is not None) / n
         if frac > file_best:
-            file_best, file_text = frac, "nomi dei file come da regole del provider"
+            file_best, file_text = frac, Msg("prov.ev_file_rules")
     if file_best > 0:
         out.append(Evidence("file", W_FILE * file_best, file_text))
     if hints["folder_regex"] and (m := _search(hints["folder_regex"], ctx.folder_rel)):
-        out.append(Evidence("folder", W_FOLDER, f"cartella: {_short(m.group(0))}"))
+        out.append(Evidence("folder", W_FOLDER, Msg("prov.ev_folder", text=_short(m.group(0)))))
     if hints["zip_regex"] and ctx.zip_name and _matches(hints["zip_regex"], ctx.zip_name):
-        out.append(Evidence("zip", W_ZIP, f"nome dello ZIP: {_short(ctx.zip_name)}"))
+        out.append(Evidence("zip", W_ZIP, Msg("prov.ev_zip", name=_short(ctx.zip_name))))
     out.sort(key=lambda e: -e.contribution)
     return out
 
@@ -343,7 +345,7 @@ def get_detect_params(session: Session) -> tuple[float, float]:
 
 def validate_fraction(v: Any, what: str) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
-        raise ValueError(f"{what}: indica un numero tra 0 e 1 (0 escluso)")
+        raise LocalizedValueError(Msg("prov.fraction", what=what))
     return round(float(v), 2)
 
 
@@ -368,7 +370,7 @@ def detect(
     second = scored[1][0] if len(scored) > 1 else 0.0
     if top[0] == second:
         return Detection(None, 0.0, "", False, second)
-    reason = ", ".join(e.text for e in top[2][:2])
+    reason = join([e.text for e in top[2][:2]], sep=", ") if top[2] else ""
     return Detection(top[1], top[0], reason, top[0] >= threshold and top[0] - second >= margin, second)
 
 

@@ -19,7 +19,7 @@ export function DestCheckBadges({ check }: { check: DestAlbumCheck | null | unde
       {check.present.map((p) => (
         <Badge key={`${p.destination}:${p.folder}`} tone="warn" title={presentTitle(t, p)} data-testid="album-present">
           <FolderCheck size={12} aria-hidden />
-          {t("workspace.alreadyPresentIn", { label: p.label })}
+          {t("workspace.alreadyPresentIn", { label: t.msg(p.label) })}
         </Badge>
       ))}
       {check.duplicates.map((d) => (

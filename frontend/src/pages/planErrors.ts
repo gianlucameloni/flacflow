@@ -1,5 +1,5 @@
 import type { AlbumSummary, Destination, ExportPlan } from "../api/types";
-import { translate } from "../i18n";
+import { msgCode, msgParamOf, msgText, translate, type MsgText } from "../i18n";
 import { albumTitle, flacSummary } from "../lib";
 
 export type CauseKind = "missing-tag" | "corrupt" | "empty-name" | "empty-segment" | "collision" | "source" | "other";
@@ -16,7 +16,7 @@ export interface ErrorGroup {
   trackIds: number[];
   destinations: Destination[];
   /** the raw messages the group was built from (first few) */
-  messages: string[];
+  messages: MsgText[];
   hasCover: boolean;
   /** corrupt tracks that can be forced */
   forceable: number[];
@@ -33,20 +33,35 @@ interface Classified {
 const VAR_TAG: Record<string, string> = { track: "TRACKNUMBER", disc: "DISCNUMBER", year: "DATE", tracktotal: "TRACKTOTAL", disctotal: "DISCTOTAL" };
 const tagOf = (v: string) => v.split("|").map((x) => VAR_TAG[x.trim().toLowerCase()] ?? x.trim().toUpperCase()).join(" / ");
 
-export function classify(msg: string): Classified {
-  let m = /^Tag obbligatorio mancante per il template: \{(.+)\}$/.exec(msg);
-  if (m) {
-    const v = m[1] as string;
-    return { kind: "missing-tag", key: `missing:${v}`, phrase: (n) => translate("planErr.missingTag", { n, tag: tagOf(v) }) };
+const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+const paramText = (m: MsgText, name: string) => String(msgParamOf(m, name) ?? "");
+
+/** Groups a plan message by its code (never by its wording): `plan.*` codes come from backend/flacflow/i18n. */
+export function classify(msg: MsgText): Classified {
+  switch (msgCode(msg)) {
+    case "plan.missing_tag": {
+      const v = paramText(msg, "var");
+      return { kind: "missing-tag", key: `missing:${v}`, phrase: (n) => translate("planErr.missingTag", { n, tag: tagOf(v) }) };
+    }
+    case "plan.source_corrupt":
+      return { kind: "corrupt", key: "corrupt", phrase: (n) => translate("common.corruptTracksN", { n }) };
+    case "plan.empty_after_sanitize": {
+      const v = paramText(msg, "var");
+      return { kind: "empty-name", key: `empty:${v}`, phrase: (n) => translate("planErr.emptyName", { n, name: `{${v}}` }) };
+    }
+    case "plan.empty_segment": {
+      const vars = paramText(msg, "vars");
+      return { kind: "empty-segment", key: `seg:${vars}`, phrase: (n) => translate("planErr.emptySegment", { n, vars }) };
+    }
+    case "plan.same_dest":
+    case "plan.same_dest_more":
+      return { kind: "collision", key: "collision", phrase: (n) => translate("planErr.collision", { n }) };
+    case "plan.source_changed":
+    case "plan.source_missing":
+      return { kind: "source", key: `src:${msgCode(msg)}`, phrase: (n) => `${translate("count.track", { n })}: ${lowerFirst(msgText(msg))}` };
+    default:
+      return { kind: "other", key: `other:${JSON.stringify(msg)}`, phrase: (n) => `${msgText(msg)}${n > 1 ? ` (${translate("count.track", { n })})` : ""}` };
   }
-  if (msg.startsWith("File sorgente corrotto")) return { kind: "corrupt", key: "corrupt", phrase: (n) => translate("common.corruptTracksN", { n }) };
-  m = /^Il valore di \{(.+)\} diventa vuoto dopo la sanificazione del nome$/.exec(msg);
-  if (m) return { kind: "empty-name", key: `empty:${m[1]}`, phrase: (n) => translate("planErr.emptyName", { n, name: `{${m![1]}}` }) };
-  m = /^Segmento di percorso vuoto perché mancano: (.+)$/.exec(msg);
-  if (m) return { kind: "empty-segment", key: `seg:${m[1]}`, phrase: (n) => translate("planErr.emptySegment", { n, vars: m![1] ?? "" }) };
-  if (msg.startsWith("Stesso file di destinazione")) return { kind: "collision", key: "collision", phrase: (n) => translate("planErr.collision", { n }) };
-  if (msg.startsWith("Il file sorgente")) return { kind: "source", key: `src:${msg}`, phrase: (n) => `${translate("count.track", { n })}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}` };
-  return { kind: "other", key: `other:${msg}`, phrase: (n) => `${msg}${n > 1 ? ` (${translate("count.track", { n })})` : ""}` };
 }
 
 function probableCause(kind: CauseKind, album: AlbumSummary | undefined): string {
@@ -75,7 +90,7 @@ function probableCause(kind: CauseKind, album: AlbumSummary | undefined): string
 export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): ErrorGroup[] {
   const byAlbum = new Map(albums.map((a) => [a.id, a]));
   const groups = new Map<string, ErrorGroup & { tracks: Set<number>; dests: Set<Destination> }>();
-  const add = (albumId: number, msg: string, trackId: number | null, dest: Destination, forceable: boolean) => {
+  const add = (albumId: number, msg: MsgText, trackId: number | null, dest: Destination, forceable: boolean) => {
     const c = classify(msg);
     const key = `${albumId}|${c.key}`;
     let g = groups.get(key);
@@ -104,11 +119,11 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
       if (forceable) g.forceable.push(trackId);
     }
     g.dests.add(dest);
-    if (g.messages.length < 3 && !g.messages.includes(msg)) g.messages.push(msg);
+    if (g.messages.length < 3 && !g.messages.some((x) => JSON.stringify(x) === JSON.stringify(msg))) g.messages.push(msg);
     (g as { phraseFn?: (n: number) => string }).phraseFn = c.phrase;
   };
   for (const it of plan.items)
-    for (const e of it.errors) add(it.album_id, e, it.track_id, it.destination, e.startsWith("File sorgente corrotto") && it.integrity === "corrupt");
+    for (const e of it.errors) add(it.album_id, e, it.track_id, it.destination, msgCode(e) === "plan.source_corrupt" && it.integrity === "corrupt");
   for (const c of plan.covers) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
   for (const c of [...(plan.extras ?? []), ...(plan.manifests ?? [])]) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
   const out: ErrorGroup[] = [];
@@ -118,7 +133,7 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
     g.trackIds = [...g.tracks];
     g.destinations = (["flac", "mp3", "opus", "flac_lite"] as Destination[]).filter((d) => g.dests.has(d));
     g.forceable = [...new Set(g.forceable)];
-    g.title = n > 0 ? fn(n) : g.messages[0] ?? "";
+    g.title = n > 0 ? fn(n) : msgText(g.messages[0]);
     const { tracks: _t, dests: _d, ...rest } = g;
     void _t;
     void _d;
@@ -128,11 +143,10 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
   return out.sort((a, b) => a.albumName.localeCompare(b.albumName) || order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
-/** Splits «File sorgente corrotto: <flac -t text> (puoi forzare…)» into a short line and the technical text. */
-export function splitTechnical(msg: string): { summary: string; detail: string | null } {
-  const m = /^File sorgente corrotto: (.*?)( \(puoi forzare l'export della traccia\))?$/.exec(msg);
-  if (!m) return { summary: msg, detail: null };
-  const raw = m[1] as string;
+/** A plan message as a short line plus the technical text (the raw `flac -t` output of a corrupt source). */
+export function splitTechnical(msg: MsgText): { summary: string; detail: string | null } {
+  if (msgCode(msg) !== "plan.source_corrupt") return { summary: msgText(msg), detail: null };
+  const raw = msgText(msgParamOf(msg, "detail") as MsgText);
   const sum = flacSummary(raw);
-  return { summary: `${translate("planErr.corruptSource")}${sum && sum !== raw ? `: ${sum}` : ""}${m[2] ? ` (${translate("planErr.canForce")})` : ""}`, detail: sum && sum !== raw ? raw : sum === raw && raw ? raw : null };
+  return { summary: `${translate("planErr.corruptSource")}${sum && sum !== raw ? `: ${sum}` : ""} (${translate("planErr.canForce")})`, detail: sum && sum !== raw ? raw : sum === raw && raw ? raw : null };
 }

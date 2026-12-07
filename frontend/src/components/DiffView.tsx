@@ -1,6 +1,6 @@
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import type { AlbumDiff, PlanWarning, TagDiffEntry } from "../api/types";
-import { useT } from "../i18n";
+import { tMsg, useT } from "../i18n";
 
 const join = (v: string[]) => v.join(" ; ");
 
@@ -52,7 +52,7 @@ function Warnings({ warnings, names }: { warnings: PlanWarning[]; names: Record<
   // group identical messages
   const groups = new Map<string, { w: PlanWarning; tracks: string[] }>();
   for (const w of warnings) {
-    const key = `${w.severity}|${w.rule}|${w.message}`;
+    const key = `${w.severity}|${w.rule}|${tMsg(w.message)}`;
     const g = groups.get(key) ?? { w, tracks: [] };
     if (w.track_id !== null) g.tracks.push(names[String(w.track_id)] ?? `#${w.track_id}`);
     groups.set(key, g);
@@ -69,7 +69,7 @@ function Warnings({ warnings, names }: { warnings: PlanWarning[]; names: Record<
             <Info size={14} aria-label={t("workspace.information")} className="mt-0.5 shrink-0" />
           )}
           <span>
-            {w.message}
+            {t.msg(w.message)}
             {tracks.length > 0 && (
               <span className="text-zinc-500 dark:text-zinc-400" title={tracks.join("\n")}>
                 {" "}

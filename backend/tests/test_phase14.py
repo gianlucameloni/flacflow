@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import jpeg_bytes
+from conftest import jpeg_bytes, txt
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC, Picture
 from mutagen.mp4 import MP4
@@ -368,7 +368,7 @@ def test_settings_import_without_opus_and_with_foreign_base_path(client, setting
         assert not parsed.errors, parsed.errors
         port = next(x for x in parsed.exports if x["name"] == "Portable")
         assert port["opus"]["enabled"] is True and port["opus"]["base_path"] == str(settings.default_base("opus"))
-        assert any("Opus/AAC" in w for w in parsed.warnings)
+        assert any("Opus/AAC" in w for w in txt(parsed.warnings))
         std = next(x for x in parsed.exports if x["name"] == "Standard")
         assert std["opus"]["enabled"] is False  # an older document: the default, disabled
 

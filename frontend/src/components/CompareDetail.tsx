@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { CmpCoverSide, CmpFormatRow, CmpSpectrum, CmpTagRow, CompareItem } from "../api/types";
 import { Badge, type Tone } from "./ui/Badge";
 import { TabPanel, Tabs } from "./ui/Tabs";
-import { labelMap, translate, useT, type MessageKey, type TFn } from "../i18n";
+import { labelMap, translate, useT, type MessageKey, type MsgText, type TFn } from "../i18n";
 
 const TABS = ["format", "tags", "cover", "audio"] as const;
 type Tab = (typeof TABS)[number];
@@ -21,14 +21,14 @@ const yn = (t: TFn, v: unknown) => (v ? t("common.yes") : t("common.no"));
 const DIFF_CLS = "bg-red-50 dark:bg-red-950/30";
 const INFO_CLS = "bg-amber-50 dark:bg-amber-950/20";
 
-export function VerdictBadge({ kind, label }: { kind: string; label?: string }) {
+export function VerdictBadge({ kind, label }: { kind: string; label?: MsgText }) {
   const t = useT();
   const good = kind === "equivalent" || kind === "audio_better";
   const tone: Tone = good ? "ok" : kind === "metadata_differences" ? "warn" : "error";
   const Icon = good ? Check : kind === "metadata_differences" ? AlertTriangle : X;
   const text =
-    { equivalent: t("compare.equivalent"), metadata_differences: t("compare.metadataDifferences"), audio_differences: t("compare.audioDifferences"), audio_better: t("compare.audioBetterThan"), error: t("common.error") }[kind] ??
-    label ??
+    { equivalent: t("compare.equivalent"), metadata_differences: t("compare.metadataDifferences"), audio_differences: t("compare.audioDifferences"), audio_better: t("compare.audioBetterThan"), error: t("common.error") }[kind] ||
+    t.msg(label) ||
     kind;
   return (
     <Badge tone={tone} data-verdict={kind}>
@@ -285,8 +285,8 @@ function AudioTab({ item }: { item: CompareItem }) {
               </tr>
             </thead>
             <tbody>
-              <Row label={t("compare.fidelityToThe")} a={num(m.snr_ref_db, 1, " dB")} b={num(m.snr_ours_db, 1, " dB")} d={signed(a.delta_snr_db, 2, " dB")} tone={th.audio_causes.some((c) => c.includes("ΔSNR") && !c.includes("migliore"))} />
-              <Row label={t("compare.integratedLoudness")} a={num(ld.ref.lufs, 1, " LUFS")} b={num(ld.ours.lufs, 1, " LUFS")} d={signed(a.delta_lufs, 2, " LU")} tone={th.audio_causes.some((c) => c.includes("loudness"))} />
+              <Row label={t("compare.fidelityToThe")} a={num(m.snr_ref_db, 1, " dB")} b={num(m.snr_ours_db, 1, " dB")} d={signed(a.delta_snr_db, 2, " dB")} tone={th.audio_causes.some((c) => c.code === "cmp.cause_snr_worse")} />
+              <Row label={t("compare.integratedLoudness")} a={num(ld.ref.lufs, 1, " LUFS")} b={num(ld.ours.lufs, 1, " LUFS")} d={signed(a.delta_lufs, 2, " LU")} tone={th.audio_causes.some((c) => c.code === "cmp.cause_loudness")} />
               <Row label={t("compare.truePeak")} a={num(ld.ref.true_peak_db, 2, " dBTP")} b={num(ld.ours.true_peak_db, 2, " dBTP")} d={signed(a.delta_peak_db, 2, " dB")} />
               <Row label={t("compare.spectralCutoff")} a={hz(cut.ref)} b={hz(cut.ours)} d={t("compare.sourceValue", { value: hz(cut.src) })} />
             </tbody>
@@ -315,8 +315,8 @@ function AudioTab({ item }: { item: CompareItem }) {
       )}
       {th.audio_causes.length > 0 && (
         <ul className={`list-disc pl-5 text-sm ${th.verdict === "audio_better" ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-300"}`}>
-          {th.audio_causes.map((c) => (
-            <li key={c}>{c}</li>
+          {th.audio_causes.map((c, i) => (
+            <li key={i}>{t.msg(c)}</li>
           ))}
         </ul>
       )}
@@ -330,7 +330,7 @@ export function CompareDetail({ item }: { item: CompareItem }) {
   if (item.error)
     return (
       <p className="p-3 text-sm text-red-700 dark:text-red-300" data-testid="cmp-error">
-        {item.error}
+        {t.msg(item.error)}
       </p>
     );
   return (

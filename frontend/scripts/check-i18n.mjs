@@ -48,6 +48,7 @@ const files = [];
 const all = files.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 const prefixes = new Set([...all.matchAll(/(?:labelMap(?:<[^(]*?>)?|\bdyn)\(\s*["'`]([\w.]+)["'`]/g)].map((m) => m[1] + "."));
 for (const m of all.matchAll(/`([\w.]+\.)\$\{/g)) prefixes.add(m[1]);
+prefixes.add("be."); // backend messages: rendered by code (msgText), the catalogs mirror backend/flacflow/i18n
 for (const k of Object.keys(it)) {
   const used = all.includes(`"${k}"`) || all.includes(`'${k}'`) || [...prefixes].some((p) => k.startsWith(p));
   if (!used) errors.push(`unused key: ${k}`);

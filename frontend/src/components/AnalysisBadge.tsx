@@ -59,7 +59,7 @@ export function AnalysisCell({ analysis }: { analysis: TrackAnalysis }) {
   const t = useT();
   if (analysis.status !== "done" || !analysis.data) {
     return (
-      <span className="flex items-center gap-1.5 truncate text-xs text-zinc-500 dark:text-zinc-400" title={analysis.message ?? ANALYSIS_STATUS_LABEL[analysis.status]} data-analysis={analysis.status}>
+      <span className="flex items-center gap-1.5 truncate text-xs text-zinc-500 dark:text-zinc-400" title={t.msg(analysis.message) || ANALYSIS_STATUS_LABEL[analysis.status]} data-analysis={analysis.status}>
         {analysis.status === "running" && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin" />}
         {analysis.status === "error" && <CircleAlert size={14} aria-hidden className="shrink-0 text-red-700 dark:text-red-400" />}
         <span className="truncate">{ANALYSIS_STATUS_LABEL[analysis.status]}</span>

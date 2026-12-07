@@ -10,9 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
 from ..core import notifications as nt
+from ..core.export import profiles as prof
 from ..core.notifications import Notifier
 from ..core.purchases import PurchaseWatcher
 from ..db.models import NotificationTarget
+from ..i18n import Msg, detail, fail  # noqa: F401
 from .deps import get_session
 
 router = APIRouter(prefix="/api")
@@ -85,10 +87,10 @@ def _apply(t: NotificationTarget, body: TargetIn) -> None:
         cfg = nt.clean_config(body.kind, cfg_in, t.config if t.kind == body.kind else None)
         events = nt.clean_events(body.events)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     t.name = body.name.strip()
     if not t.name:
-        raise HTTPException(400, "Nome vuoto")
+        raise fail(400, "name.empty")
     t.kind = body.kind
     t.enabled = body.enabled
     t.config = cfg
@@ -100,7 +102,7 @@ def _commit(session: Session) -> None:
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(409, "Esiste già una notifica con questo nome") from exc
+        raise fail(409, "notify.exists") from exc
 
 
 @router.get("/notifications")
@@ -108,8 +110,25 @@ def list_targets(session: Session = Depends(get_session)) -> dict[str, Any]:
     rows = session.exec(
         select(NotificationTarget).order_by(col(NotificationTarget.position), col(NotificationTarget.id))
     ).all()
-    return {"targets": [nt.target_view(t) for t in rows], "events": nt.EVENTS,
-            "default_template": nt.DEFAULT_TEMPLATE, "placeholders": list(nt.PLACEHOLDERS)}
+    return {"targets": [nt.target_view(t) for t in rows], "events": {e: Msg(c) for e, c in nt.EVENTS.items()},
+            "default_template": nt.DEFAULT_TEMPLATE, "placeholders": list(nt.PLACEHOLDERS),
+            "language": nt.get_language(session)}
+
+
+class LanguageIn(BaseModel):
+    language: str
+
+
+@router.put("/notifications/language")
+def set_language(body: LanguageIn, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """The language of the notification titles and bodies (DESIGN 15.3)."""
+    try:
+        lang = nt.validate_language(body.language)
+    except ValueError as exc:
+        raise HTTPException(400, detail(exc)) from exc
+    prof.set_setting(session, nt.SETTING_LANGUAGE, lang)
+    session.commit()
+    return {"language": lang}
 
 
 @router.post("/notifications", status_code=201)
@@ -131,7 +150,7 @@ def update_target(
 ) -> dict[str, Any]:
     t = session.get(NotificationTarget, target_id)
     if t is None:
-        raise HTTPException(404, "Notifica non trovata")
+        raise fail(404, "notify.not_found")
     _apply(t, body)
     session.add(t)
     _commit(session)
@@ -143,7 +162,7 @@ def update_target(
 def delete_target(target_id: int, session: Session = Depends(get_session)) -> None:
     t = session.get(NotificationTarget, target_id)
     if t is None:
-        raise HTTPException(404, "Notifica non trovata")
+        raise fail(404, "notify.not_found")
     session.delete(t)
     session.commit()
 
@@ -155,7 +174,7 @@ def test_target(
     notifier: Notifier = Depends(notifier_dep),
 ) -> dict[str, Any]:
     if session.get(NotificationTarget, target_id) is None:
-        raise HTTPException(404, "Notifica non trovata")
+        raise fail(404, "notify.not_found")
     ok, message = notifier.send_test(target_id)
     session.expire_all()
     t = session.get(NotificationTarget, target_id)

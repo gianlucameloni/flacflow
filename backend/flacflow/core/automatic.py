@@ -19,6 +19,7 @@ Archivia). The outcomes live in memory like the purchases themselves.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import threading
 import time
@@ -41,6 +42,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
+from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import cleanup as cleanup_mod
 from . import history, integrity
@@ -66,7 +68,7 @@ QUEUED, RUNNING, DONE, ATTENTION = "queued", "running", "done", "needs_attention
 POLL_SECONDS = 2.0
 
 
-class Stop(Exception):
+class Stop(LocalizedError):
     """The job cannot go on: nothing more is touched; the text is the reason shown to the user."""
 
 
@@ -192,7 +194,7 @@ class AutoManager:
                 if not free or self._stop.is_set():
                     return None
                 self._queue.popleft()
-                self._active, self._stage = path, "apertura"
+                self._active, self._stage = path, "opening"
         return path
 
     # -------------------------------------------------------------- one job
@@ -217,7 +219,7 @@ class AutoManager:
                 with self._lock:
                     self._outcomes.pop(path, None)
                 return
-            self._stage_to("apertura")
+            self._stage_to("opening")
             try:
                 self.manager.open(path, automatic=True)
                 opened = True
@@ -227,29 +229,29 @@ class AutoManager:
                 self._set(path, status=QUEUED)
                 return
             except Exception as exc:  # noqa: BLE001 - unreadable ZIP, vanished folder...
-                raise Stop(f"Impossibile aprire l'acquisto: {exc}") from exc
+                raise Stop(Msg("auto.open_failed", error=error_msg(exc))) from exc
             self._process(path, info)
         except (NotAutomatic, Interrupted):
             with self._lock:
                 self._outcomes.pop(path, None)
         except Stop as stop:
-            self._finish_attention(path, info, str(stop))
+            self._finish_attention(path, info, stop.msg)
         except Exception as exc:  # noqa: BLE001
             log.exception("elaborazione automatica di %s", path)
-            self._finish_attention(path, info, f"Errore imprevisto: {type(exc).__name__}: {exc}")
+            self._finish_attention(path, info, Msg("auto.unexpected", type=type(exc).__name__, error=error_msg(exc)))
         finally:
             if opened:
-                self._stage_to("chiusura")
+                self._stage_to("closing")
                 try:
                     self.manager.close()  # the automatic workspace is always discarded
                 except Exception:  # noqa: BLE001
                     log.exception("chiusura del workspace automatico")
 
-    def _finish_attention(self, path: str, info: dict[str, Any], reason: str) -> None:
+    def _finish_attention(self, path: str, info: dict[str, Any], reason: Any) -> None:
         self._set(path, status=ATTENTION, reason=reason, provider=info.get("provider"))
         with contextlib.suppress(Exception):
             history.record_automatic(
-                self.engine, path, info.get("profile") or "", f"Richiede intervento: {reason}"
+                self.engine, path, info.get("profile") or "", Msg("auto.needs_attention", reason=reason)
             )
         if self.notify is not None:
             with contextlib.suppress(Exception):
@@ -271,7 +273,7 @@ class AutoManager:
             ws = self.manager.current_any(s)
             assert ws is not None
             ws_id = ws.id
-        self._stage_to("caricamento")
+        self._stage_to("loading")
 
         def ws_state() -> str:
             with Session(self.engine) as s2:
@@ -282,7 +284,7 @@ class AutoManager:
         with Session(self.engine) as s:
             ws = s.get(Workspace, ws_id)
             if ws is None or ws.status != "loaded":
-                raise Stop(ws.error if ws is not None and ws.error else "Caricamento non riuscito")
+                raise Stop(ws.error if ws is not None and ws.error else Msg("auto.load_failed"))
             if ws.track_count == 0:
                 raise NotAutomatic
 
@@ -290,7 +292,7 @@ class AutoManager:
             ws = s.get(Workspace, ws_id)
             assert ws is not None
             # ---- provider (DESIGN 14.10): certain, one, and with the mode on
-            self._stage_to("riconoscimento")
+            self._stage_to("recognition")
             auto_assign_providers(s, ws)
             albums = list(s.exec(select(Album).where(Album.workspace_id == ws_id).order_by(col(Album.position))).all())
             by_album = tracks_by_album(s, ws)
@@ -302,18 +304,18 @@ class AutoManager:
                 raise NotAutomatic
             if None in ids:
                 names = [a.folder_rel.rsplit("/", 1)[-1] for a in albums if a.provider_id is None]
-                raise Stop("Provider non riconosciuto con certezza per: " + ", ".join(names[:3]))
+                raise Stop(Msg("auto.provider_unknown", names=", ".join(names[:3])))
             if len(ids) > 1:
-                raise Stop("Nell'acquisto ci sono album di provider diversi: elaboralo a mano")
+                raise Stop(Msg("auto.mixed_providers"))
             prov_id = next(iter(ids))
             prov = providers[prov_id]  # type: ignore[index]
             info["provider"] = prov.name
-            reasons = sorted({a.provider_reason or "" for a in albums if a.provider_reason})
-            info["reason"] = ", ".join(reasons)
+            reasons = {json.dumps(a.provider_reason, sort_keys=True): a.provider_reason for a in albums if a.provider_reason}
+            info["reason"] = join([reasons[k] for k in sorted(reasons)], sep=", ") if reasons else ""
             self._set(path, provider=prov.name)
 
         # ---- integrity (DESIGN 12.1)
-        self._stage_to("integrità")
+        self._stage_to("integrity")
         self.integrity.enqueue_workspace()
 
         def integrity_done() -> bool:
@@ -344,19 +346,19 @@ class AutoManager:
             st = [integrity.effective_status(t) for t in tracks]
             bad = st.count("corrupt") + st.count("error")
             if bad:
-                raise Stop(f"Controllo di integrità: {bad} file corrotti o non controllabili")
-            warnings: list[str] = []
+                raise Stop(Msg("auto.integrity_bad", n=bad))
+            warnings: list[Any] = []
             unverifiable = st.count("unverifiable")
             if unverifiable:
-                warnings.append(f"{unverifiable} file senza MD5 nello STREAMINFO (non verificabili)")
+                warnings.append(Msg("auto.no_md5", n=unverifiable))
 
             # ---- provider pipeline + Common (DESIGN 4)
-            self._stage_to("regole")
+            self._stage_to("rules")
             plan = make_plan(s, ws, [a.id for a in albums], None)  # type: ignore[misc]
             errs = [w for ap in plan.albums for w in ap.warnings if w.severity == "error"]
             if errs:
-                raise Stop("Errore nelle regole: " + errs[0].message)
-            apply_plan(s, ws, plan, label=f"Pipeline automatica {prov.name}")
+                raise Stop(Msg("auto.rules_error", message=errs[0].message))
+            apply_plan(s, ws, plan, label=Msg("auto.pipeline_label", name=prov.name))
             s.expire_all()
 
             # ---- validation (DESIGN 12.4): what the checks of the pipeline say about the result
@@ -366,35 +368,34 @@ class AutoManager:
                 ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
                 for w in album_check_warnings(ctx, book, a.provider_id):
                     if w["severity"] == "error":
-                        raise Stop(f"Validazione: {w['message']}")
+                        raise Stop(Msg("auto.validation", message=w["message"]))
                     if w["severity"] == "warning":
                         warnings.append(w["message"])
 
             # ---- export plan, destination check (DESIGN 14.3)
-            self._stage_to("anteprima")
+            self._stage_to("preview")
             profile = _profile_of(s, conf["export_profile_id"])
             info["profile"] = profile.name
             cfgs = prof.load_configs(profile)
             dests = [d for d in prof.DESTINATIONS if cfgs[d].enabled]
             if not dests:
-                raise Stop(f"Il profilo «{profile.name}» non ha destinazioni attive")
+                raise Stop(Msg("auto.no_dests", name=profile.name))
             try:
                 eplan = planner.make_plan(s, ws, settings, profile, dests, None, [])
             except planner.PlanError as exc:
-                raise Stop(f"Piano di export non valido: {exc}") from exc
+                raise Stop(Msg("auto.plan_invalid", error=error_msg(exc))) from exc
             if eplan.error_count:
                 first = (eplan.errors or [e for i in eplan.items for e in i.errors])[:1]
-                raise Stop(f"Il piano di export ha {eplan.error_count} errori: {first[0] if first else ''}".strip(": "))
+                raise Stop(Msg("auto.plan_errors", n=eplan.error_count, first=first[0]) if first else Msg("auto.plan_errors_plain", n=eplan.error_count))
             if eplan.existing_count:
                 where = next((str(eplan.bases[i.destination] / i.path) for i in eplan.items if i.exists), "")
-                raise Stop(
-                    f"Percorso già occupato a destinazione ({eplan.existing_count} file): "
-                    f"non sovrascrivo. {where}".strip()
-                )
+                raise Stop(Msg("auto.path_taken", n=eplan.existing_count, where=where))
             warnings.extend(w for w in eplan.warnings if w not in warnings)
             if warnings and not conf["allow_warnings"]:
-                more = f" (e altri {len(warnings) - 1})" if len(warnings) > 1 else ""
-                raise Stop(f"Avviso: {warnings[0]}{more}. Il provider non permette gli avvisi")
+                raise Stop(
+                    Msg("auto.warning_stop_more", first=warnings[0], more=len(warnings) - 1)
+                    if len(warnings) > 1 else Msg("auto.warning_stop", first=warnings[0])
+                )
 
             # ---- export + verification (DESIGN 12.4-A)
             self._stage_to("export")
@@ -408,7 +409,7 @@ class AutoManager:
                         try:
                             run = self.exporter.start(s, ws, eplan, profile, "skip", enc)
                         except ExportBusy as exc:
-                            raise Stop(str(exc)) from exc
+                            raise Stop(error_msg(exc)) from exc
                 if run is None:
                     self._wait(lambda: not self.others_running())
             run_id = run.id
@@ -417,27 +418,27 @@ class AutoManager:
             run = s.get(ExportRun, run_id)
             assert run is not None
             if run.status != "done":
-                raise Stop(f"Export {run.status}: {run.error or 'non completato'}")
+                raise Stop(Msg("auto.export_status", status=run.status, error=run.error or Msg("auto.not_completed")))
             problems = _item_problems(s, run_id)
             if problems:
-                raise Stop(f"Export con problemi: {problems}")
+                raise Stop(Msg("auto.export_problems", problems=problems))
 
             # ---- cleanup chosen for the provider: Lascia or Archivia, never Elimina (DESIGN 12.7)
-            self._stage_to("pulizia")
+            self._stage_to("cleanup")
             mode = conf["cleanup"] if conf["cleanup"] in AUTO_CLEANUPS else "keep"
             try:
                 report = cleanup_mod.execute_cleanup(s, settings, ws, run, mode)
             except cleanup_mod.CleanupError as exc:
-                raise Stop(f"Pulizia non riuscita (l'export è stato scritto): {exc}") from exc
+                raise Stop(Msg("auto.cleanup_failed", error=error_msg(exc))) from exc
             if report.get("errors"):
-                raise Stop("Pulizia con errori: " + "; ".join(str(e) for e in report["errors"][:2]))
+                raise Stop(Msg("auto.cleanup_errors", errors=join(report["errors"][:2])))
             hist_id = run.hist_run_id
             summary = {
                 "albums": report.get("albums", len(albums)), "tracks": report.get("tracks", len(tracks)),
                 "mode": mode, "profile": profile.name, "provider": prov.name,
             }
         if hist_id is not None:
-            history.mark_automatic(self.engine, hist_id, f"Elaborato automaticamente ({prov.name})")
+            history.mark_automatic(self.engine, hist_id, Msg("auto.done_label", name=prov.name))
         self._set(path, status=DONE, reason=None, provider=prov.name)
         if self.notify is not None:
             with contextlib.suppress(Exception):
@@ -453,15 +454,15 @@ def _profile_of(session: Session, profile_id: int | None) -> ExportProfile:
     if profile_id is not None:
         p = session.get(ExportProfile, profile_id)
         if p is None:
-            raise Stop("Il profilo di export scelto per questo provider non esiste più: sceglilo di nuovo")
+            raise Stop(Msg("auto.profile_missing"))
         return p
     p = session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).first()
     if p is None:
-        raise Stop("Nessun profilo di export")
+        raise Stop(Msg("auto.no_profile"))
     return p
 
 
-def _item_problems(session: Session, run_id: int | None) -> str:
+def _item_problems(session: Session, run_id: int | None) -> Any:
     items = session.exec(
         select(ExportItem).where(
             ExportItem.run_id == run_id,
@@ -470,9 +471,8 @@ def _item_problems(session: Session, run_id: int | None) -> str:
     ).all()
     if not items:
         return ""
-    n = len(items)
     first = items[0]
-    return f"{first.path}: {first.message or first.status}" + (" (e altri)" if n > 1 else "")
+    return Msg("auto.item_problem_more" if len(items) > 1 else "auto.item_problem", path=first.path, what=first.message or first.status)
 
 
 def _name(path: str | None) -> str:

@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel import Session, col, func, select
 
 from ..core import history
 from ..db.models import HistoryFile, HistoryRun
+from ..i18n import fail
 from .deps import get_session
 
 router = APIRouter(prefix="/api/export-history")
@@ -50,7 +51,7 @@ def history_files(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     if session.get(HistoryRun, run_id) is None:
-        raise HTTPException(404, "Esecuzione non trovata nello storico")
+        raise fail(404, "history.run_not_found")
     q = select(HistoryFile).where(HistoryFile.run_id == run_id)
     total = session.exec(select(func.count()).select_from(q.subquery())).one()
     rows = session.exec(q.order_by(col(HistoryFile.id)).offset(offset).limit(limit)).all()
@@ -60,7 +61,7 @@ def history_files(
 def _no_export_running(request: Request) -> None:
     # the running export appends to the history: forgetting it meanwhile would orphan its rows
     if request.app.state.exporter.is_running():
-        raise HTTPException(409, "Export in corso: attendi la fine prima di dimenticare lo storico")
+        raise fail(409, "history.export_running")
 
 
 @router.delete("/{run_id}")
@@ -70,7 +71,7 @@ def forget_run(
     """Forget one run: only the database rows go away, files are never deleted."""
     _no_export_running(request)
     if not history.forget_run(session, run_id):
-        raise HTTPException(404, "Esecuzione non trovata nello storico")
+        raise fail(404, "history.run_not_found")
     return {"forgotten": run_id}
 
 

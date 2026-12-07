@@ -42,6 +42,7 @@ from typing import Any
 import mutagen
 from sqlalchemy import Engine
 
+from ..i18n import LocalizedError, LocalizedOSError, Msg, os_msg
 from ..settings import Settings
 from . import history
 from . import tags as T
@@ -70,15 +71,15 @@ ID3_TO_TAG = {
 }
 
 
-class RestructureError(Exception):
+class RestructureError(LocalizedError):
     """A request the tool refuses (bad folder, bad template...)."""
 
 
-class RestructureBusy(Exception):
+class RestructureBusy(LocalizedError):
     pass
 
 
-class StalePlan(Exception):
+class StalePlan(LocalizedError):
     pass
 
 
@@ -95,7 +96,7 @@ def restructure_guard(settings: Settings, ws_dir: Path | None) -> dst.Guard:
     roots are never written."""
     return dst.Guard(
         settings, ws_dir,
-        extra=[("alla cartella di staging", "la cartella di staging", settings.staging_dir)],
+        extra=[("staging", settings.staging_dir)],
     )
 
 
@@ -103,20 +104,20 @@ def safe_folder(settings: Settings, guard: dst.Guard, raw: str) -> Path:
     """Resolved path of an existing folder inside an *export* root and clear of everything the
     Guard protects. Reference roots (read-only, DESIGN 14.13) are refused with their own message."""
     if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
-        raise RestructureError("Percorso non valido")
+        raise RestructureError(Msg("path.invalid"))
     p = Path(os.path.normpath(raw)).resolve()
     if any(dst.inside(r.resolve(), p) for r in dst.forbidden_reference_roots(settings)):
-        raise RestructureError("La cartella è in una radice di riferimento: sola lettura, FlacFlow non vi scrive")
+        raise RestructureError(Msg("restructure.in_reference"))
     if not any(dst.inside(r.resolve(), p) for r in settings.allowed_roots):
-        raise RestructureError("La cartella è fuori dalle radici di export")
+        raise RestructureError(Msg("restructure.outside_roots"))
     if not p.is_dir():
-        raise RestructureError("Cartella non trovata")
+        raise RestructureError(Msg("browse.folder_not_found"))
     if (why := guard.dir_problem(p)) is not None:
         raise RestructureError(why)
     # a folder that CONTAINS a protected one (source, archive, staging...) would let the move
     # take originals out of it: refused by path and by identity
     if (why := guard.static_problem(p)) is not None:
-        raise RestructureError(f"La cartella {why}")
+        raise RestructureError(Msg("restructure.folder_problem", why=why))
     return p
 
 
@@ -224,7 +225,7 @@ def _read_one(root: Path, rel: str, size: int, mtime_ns: int) -> AudioFile:
     try:
         a.tags = read_audio_tags(path, a.kind)
     except Exception as exc:  # noqa: BLE001 - one odd file must not stop the scan
-        a.error = f"Tag illeggibili: {type(exc).__name__}"
+        a.error = Msg("restructure.tags_unreadable", type=type(exc).__name__)
         return a
     with contextlib.suppress(Exception):
         info = mutagen.File(path).info  # type: ignore[union-attr]
@@ -248,7 +249,7 @@ def _album_label(a: AudioFile) -> str:
     artist = T.get_first(a.tags, "ALBUMARTIST") or T.get_first(a.tags, "ARTIST") or ""
     album = T.get_first(a.tags, "ALBUM") or ""
     if not album.strip():
-        return posixpath.dirname(a.rel) or "(cartella scelta)"
+        return posixpath.dirname(a.rel) or Msg("restructure.chosen_folder")
     return f"{artist.strip()} — {album.strip()}" if artist.strip() else album.strip()
 
 
@@ -348,12 +349,12 @@ def build_plan(
 ) -> Plan:
     """Scan ``root`` and compute where every audio file goes. Pure read: nothing is touched."""
     if (err := tpl.validate(template)) is not None:
-        raise RestructureError(f"Template non valido: {err}")
+        raise RestructureError(Msg("restructure.template_invalid", error=err.msg))
     if not template.strip():
-        raise RestructureError("Template vuoto")
+        raise RestructureError(Msg("restructure.template_empty"))
     inv = scan_tree(root, cancel, (lambda n: on_progress(n, 0)) if on_progress else None, guard)
     if inv.truncated:
-        raise RestructureError(f"Troppi file nella cartella (oltre {MAX_FILES}): scegli una cartella più piccola")
+        raise RestructureError(Msg("restructure.too_many", max=MAX_FILES))
     token = _token(root, template, cfg.replacements, inv)
     audio_rels = sorted(
         r for r, (_s, _m) in inv.files.items()
@@ -433,17 +434,17 @@ def build_plan(
         parts = new.split("/")
         reason = None
         if k in occupied:
-            reason = "esiste già un file con questo nome che non viene spostato"
+            reason = Msg("restructure.conflict_file")
         elif len(claim[k]) > 1:
             others = [o for o in claim[k] if o != old]
-            reason = f"stesso percorso di un altro file spostato ({others[0]})"
+            reason = Msg("restructure.conflict_same", other=others[0])
         elif k in dir_keys:
-            reason = "esiste già una cartella con questo nome"
+            reason = Msg("restructure.conflict_dir")
         else:
             for i in range(1, len(parts)):
                 pk = norm_key("/".join(parts[:i]))
                 if pk in occupied:
-                    reason = f"«{'/'.join(parts[:i])}» è un file, non una cartella"
+                    reason = Msg("restructure.conflict_isfile", path="/".join(parts[:i]))
                     break
         if reason:
             conflicts[old] = (new, reason)
@@ -459,7 +460,7 @@ def build_plan(
         if norm_key(d) in spellings:
             spellings[norm_key(d)].add(d)
     case_warnings = [
-        "Cartelle che differiscono solo per maiuscole: " + ", ".join(sorted(v))
+        Msg("restructure.case_twins", list=", ".join(sorted(v)))
         for v in spellings.values() if len(v) > 1
     ]
     return Plan(
@@ -545,9 +546,9 @@ def compute_related(plan: Plan, selected: set[str]) -> tuple[list[RelatedMove], 
     for m in out:
         k = norm_key(m.dst)
         if k in occupied:
-            m.skip = "esiste già un file con questo nome"
+            m.skip = Msg("restructure.skip_exists")
         elif k in taken:
-            m.skip = "stesso percorso di un altro file spostato"
+            m.skip = Msg("restructure.skip_same")
         else:
             taken.add(k)
     return out, folder_map
@@ -654,9 +655,9 @@ def copy_verify_delete(src: Path, dstp: Path, cancel: threading.Event) -> None:
             fo.flush()
             os.fsync(fo.fileno())
         if os.path.getsize(tmp) != os.path.getsize(src):
-            raise OSError("copia incompleta: dimensione diversa")
+            raise LocalizedOSError(Msg("restructure.copy_incomplete"))
         if _sha256(tmp, cancel) != h.hexdigest():
-            raise OSError("copia non verificata: sha256 diverso")
+            raise LocalizedOSError(Msg("restructure.copy_sha"))
         with contextlib.suppress(OSError):
             st = os.stat(src)
             os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
@@ -749,7 +750,7 @@ class RestructureManager:
     _phase: str = "move"  # scan (the preview job) | move
     _plan: Plan | None = None
     _view: dict[str, Any] | None = None
-    _preview_error: str | None = None
+    _preview_error: Any = None
     _preview_cancelled: bool = False
 
     # -------------------------------------------------------------- queries
@@ -783,12 +784,12 @@ class RestructureManager:
     ) -> None:
         """Start the scan that builds the plan (a cancellable background job; read only)."""
         if (err := tpl.validate(template)) is not None:
-            raise RestructureError(f"Template non valido: {err}")
+            raise RestructureError(Msg("restructure.template_invalid", error=err.msg))
         if not template.strip():
-            raise RestructureError("Template vuoto")
+            raise RestructureError(Msg("restructure.template_empty"))
         with self._start_lock:
             if self.is_running():
-                raise RestructureBusy("Applica struttura è già in corso.")
+                raise RestructureBusy(Msg("restructure.busy"))
             self._cancel = threading.Event()
             with self._lock:
                 self._total, self._done, self._counts = 0, 0, Counter()
@@ -823,9 +824,9 @@ class RestructureManager:
         except Cancelled:
             plan = None
         except RestructureError as exc:
-            plan, err = None, str(exc)
+            plan, err = None, exc.msg
         except Exception as exc:  # noqa: BLE001
-            plan, err = None, f"{type(exc).__name__}: {exc}"
+            plan, err = None, Msg("error.exception", type=type(exc).__name__, error=str(exc))
         with self._lock:
             if plan is not None and not cancel.is_set():
                 self._plan, self._view = plan, view
@@ -842,7 +843,7 @@ class RestructureManager:
         """Start moving the ``files`` (old paths, relative to the chosen folder) of the plan the
         preview job built. Nothing is read but the folder listing: the token (path, template,
         sanitization, every file's size and mtime) must still match, or the plan is stale."""
-        stale = StalePlan("La cartella è cambiata dopo l'anteprima: rigenera l'anteprima.")
+        stale = StalePlan(Msg("restructure.stale"))
         with self._lock:
             plan = self._plan
         if plan is None or plan.token != token or plan.root != root or plan.template != template:
@@ -852,13 +853,13 @@ class RestructureManager:
             raise stale
         unknown = [f for f in files if f not in plan.new_path]
         if unknown:
-            raise RestructureError(f"File non spostabili: {unknown[0]}")
+            raise RestructureError(Msg("restructure.unmovable", file=unknown[0]))
         selected = sorted(set(files))
         if not selected:
-            raise RestructureError("Nessun file selezionato")
+            raise RestructureError(Msg("restructure.none_selected"))
         with self._start_lock:
             if self.is_running():
-                raise RestructureBusy("Applica struttura è già in corso.")
+                raise RestructureBusy(Msg("restructure.busy"))
             self._cancel = threading.Event()
             with self._lock:
                 self._total, self._done, self._counts = len(selected), 0, Counter()
@@ -901,11 +902,11 @@ class RestructureManager:
     def _run(self, plan: Plan, selected: list[str], guard: dst.Guard, cancel: threading.Event) -> None:
         started = datetime.now(UTC)
         report: dict[str, Any] = {}
-        error: str | None = None
+        error: Any = None
         try:
             report = self._execute(plan, selected, guard, cancel)
         except Exception as exc:  # noqa: BLE001
-            error = f"{type(exc).__name__}: {exc}"
+            error = Msg("error.exception", type=type(exc).__name__, error=str(exc))
             report = {"totals": {}, "excluded": {}, "files": [], "removed_folders": []}
         report = {
             "folder": str(plan.root), "template": plan.template, "started_at": started.isoformat(),
@@ -934,7 +935,7 @@ class RestructureManager:
             real = Path(os.path.realpath(d))
             if real not in dir_cache:
                 if not dst.inside(root_real, real):
-                    dir_cache[real] = f"la cartella di destinazione esce da «{root}»"
+                    dir_cache[real] = Msg("restructure.dest_escapes", root=str(root))
                 else:
                     dir_cache[real] = guard.dir_problem(real)
             return dir_cache[real]
@@ -946,7 +947,7 @@ class RestructureManager:
         old_dirs: set[str] = set()
 
         def entry(src: str, to: str, status: str, kind: str = "track", method: str | None = None,
-                  err: str | None = None) -> None:
+                  err: Any = None) -> None:
             if len(files) < MAX_REPORT_FILES:
                 files.append({"from": src, "to": to, "kind": kind, "status": status,
                               "method": method, "error": err})
@@ -970,7 +971,7 @@ class RestructureManager:
                 try:
                     st = os.lstat(src)
                     if (st.st_size, st.st_mtime_ns) != plan.inv.files[old]:
-                        raise OSError("il file è cambiato dopo l'anteprima")
+                        raise LocalizedOSError(Msg("restructure.changed_after_preview"))
                     method = move_file(src, target, cancel)
                 except FileExistsError:
                     deferred.append(old)
@@ -980,7 +981,7 @@ class RestructureManager:
                     continue
                 except OSError as exc:
                     counts["failed"] += 1
-                    entry(old, new, "failed", err=exc.strerror or str(exc))
+                    entry(old, new, "failed", err=os_msg(exc))
                     self._tick("failed")
                     continue
                 progress_made = True
@@ -1006,7 +1007,7 @@ class RestructureManager:
                 entry(old, new, "cancelled")
             else:
                 counts["failed"] += 1
-                entry(old, new, "failed", err="la destinazione esiste già: il file non viene sovrascritto")
+                entry(old, new, "failed", err=Msg("restructure.dest_exists"))
                 self._tick("failed")
 
         # ---- related files of the albums that moved completely
@@ -1023,7 +1024,7 @@ class RestructureManager:
             src, target = root / m.src, root / m.dst
             try:
                 if (why := dir_problem(src.parent) or dir_problem(target.parent)) is not None:
-                    raise OSError(why)
+                    raise LocalizedOSError(why)
                 if m.kind in ("playlist", "manifest"):
                     self._move_rewritten(root, m, src, target, follows, counts)
                     entry(m.src, m.dst, "moved", m.kind, "rewrite")
@@ -1038,10 +1039,10 @@ class RestructureManager:
                 break
             except FileExistsError:
                 counts["related_skipped"] += 1
-                entry(m.src, m.dst, "skipped", m.kind, err="esiste già: non viene sovrascritto")
+                entry(m.src, m.dst, "skipped", m.kind, err=Msg("restructure.exists_skip"))
             except OSError as exc:
                 counts["related_failed"] += 1
-                entry(m.src, m.dst, "failed", m.kind, err=exc.strerror or str(exc))
+                entry(m.src, m.dst, "failed", m.kind, err=os_msg(exc))
 
         # ---- folders left empty, up to the chosen folder (excluded)
         removed: list[str] = []

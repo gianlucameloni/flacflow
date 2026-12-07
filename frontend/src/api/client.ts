@@ -65,17 +65,33 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
-import { getLang } from "../i18n/core";
+import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 // Relative URLs on purpose: the app may be served behind a reverse proxy / under a path.
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** stable code of the server's message (DESIGN 15.3), "" for a plain text */
+  code: string;
+  constructor(status: number, message: string, code = "") {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+/** `detail` of an error response: a message `{code, params, message}` (rendered here by code), with optional
+ * `errors` (settings import: a list of messages); older servers sent plain text. */
+export function errorFromDetail(status: number, detail: unknown, fallback: string): ApiError {
+  const d = detail as (Msg & { errors?: Msg[] }) | string | null | undefined;
+  if (typeof d === "string") return new ApiError(status, d);
+  if (d && typeof d === "object" && typeof d.code === "string") {
+    const lines = [msgText(d), ...(Array.isArray(d.errors) ? d.errors.map((e) => msgText(e)) : [])].filter(Boolean);
+    return new ApiError(status, lines.join("\n"), d.code);
+  }
+  if (Array.isArray(d)) return new ApiError(status, d.map((e: { msg?: string }) => e.msg ?? JSON.stringify(e)).join("\n"));
+  return new ApiError(status, d ? JSON.stringify(d) : fallback);
 }
 
 /** Sent with every request. `X-FlacFlow` is the CSRF guard: the server refuses state-changing calls without it,
@@ -89,18 +105,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...apiHeaders(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    let msg = res.statusText;
+    let detail: unknown;
     try {
-      const body = (await res.json()) as { detail?: unknown };
-      const d = body.detail as { message?: string; errors?: string[] } | string | undefined;
-      if (typeof d === "string") msg = d;
-      else if (d && Array.isArray(d.errors)) msg = [d.message, ...d.errors].filter(Boolean).join("\n");
-      else if (d && typeof d.message === "string") msg = d.message;
-      else if (d) msg = JSON.stringify(d);
+      detail = ((await res.json()) as { detail?: unknown }).detail;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, msg);
+    throw errorFromDetail(res.status, detail, res.statusText);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -172,7 +183,7 @@ export const api = {
     `api/source-image?path=${encodeURIComponent(path)}&size=${size}`,
 
   // --- grid edits
-  editTracks: (items: EditItem[], label?: string) =>
+  editTracks: (items: EditItem[], label?: Msg) =>
     request<HistoryResult>("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
   bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
     request<HistoryResult>("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
@@ -186,14 +197,8 @@ export const api = {
     fd.append("file", file);
     const res = await fetch("api/pictures/upload", { method: "POST", headers: apiHeaders(), body: fd });
     if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const b = (await res.json()) as { detail?: unknown };
-        if (typeof b.detail === "string") msg = b.detail;
-      } catch {
-        /* not JSON */
-      }
-      throw new ApiError(res.status, msg);
+      const b = (await res.json().catch(() => ({}))) as { detail?: unknown };
+      throw errorFromDetail(res.status, b.detail, res.statusText);
     }
     return (await res.json()) as UploadedPicture;
   },
@@ -261,6 +266,8 @@ export const api = {
   ignorePurchases: (paths: string[] | null) =>
     request<PurchasesView>("api/purchases/ignore", { method: "POST", ...json({ paths }) }),
   notifications: () => request<NotificationsView>("api/notifications"),
+  setNotificationLanguage: (language: "it" | "en") =>
+    request<{ language: string }>("api/notifications/language", { method: "PUT", ...json({ language }) }),
   createNotification: (b: NotificationInput) =>
     request<NotificationTarget>("api/notifications", { method: "POST", ...json(b) }),
   updateNotification: (id: number, b: NotificationInput) =>
@@ -299,13 +306,13 @@ export const api = {
   compareState: () => request<CompareState>("api/compare/session"),
   compareTracks: () => request<CompareWsTrack[]>("api/compare/tracks"),
   compareAdd: (paths: string[]) =>
-    request<{ added: number; skipped: { name: string; error: string }[] }>("api/compare/session/references", { method: "POST", ...json({ paths }) }),
-  compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: string }[] }> => {
+    request<{ added: number; skipped: { name: string; error: MsgText }[] }>("api/compare/session/references", { method: "POST", ...json({ paths }) }),
+  compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: MsgText }[] }> => {
     const fd = new FormData();
     fd.append("files", file, file.name);
     const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: apiHeaders(), body: fd });
-    const body = (await res.json().catch(() => ({}))) as { detail?: string; added?: number; errors?: { name: string; error: string }[] };
-    if (!res.ok) throw new ApiError(res.status, body.detail ?? res.statusText);
+    const body = (await res.json().catch(() => ({}))) as { detail?: unknown; added?: number; errors?: { name: string; error: MsgText }[] };
+    if (!res.ok) throw errorFromDetail(res.status, body.detail, res.statusText);
     return { added: body.added ?? 0, errors: body.errors ?? [] };
   },
   compareRemove: (id: string) => request<void>(`api/compare/session/references/${id}`, { method: "DELETE" }),

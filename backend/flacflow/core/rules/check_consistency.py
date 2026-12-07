@@ -12,6 +12,7 @@ from collections import Counter
 
 from pydantic import BaseModel
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks, param
 
@@ -64,15 +65,17 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             top = max(n for n in present.values())
             suggestion = next(v for v in per_track if v and present[v] == top)  # first on ties
         only_form = len({_canon(v) for v in groups if v}) == 1 and all(groups)
+        data = None
+        top = {}
+        if suggestion is not None:
+            top = {"value": _show(suggestion), "count": present[suggestion], "total": len(ctx.tracks)}
+            data = {"fix": {"tag": up, "values": list(suggestion)}}
+        suffix = "_top" if suggestion is not None else ""
         if only_form:
             shown = " / ".join(f"«{_show(v)}»" for v in groups)
-            msg = f"{up}: valori che differiscono solo per maiuscole, spazi o forma Unicode: {shown}"
+            msg = Msg("rule.cons_form" + suffix, tag=up, shown=shown, **top)
         else:
-            msg = f"{up}: valori diversi tra le tracce ({len(groups)} varianti)"
-        data = None
-        if suggestion is not None:
-            msg += f"; il più frequente è «{_show(suggestion)}» ({present[suggestion]}/{len(ctx.tracks)})"
-            data = {"fix": {"tag": up, "values": list(suggestion)}}
+            msg = Msg("rule.cons_variants" + suffix, tag=up, n=len(groups), **top)
         warnings.append(RuleWarning(None, "check_consistency", msg, "warning", data))
     return RuleResult(clone_tracks(ctx), warnings)
 

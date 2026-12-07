@@ -27,6 +27,7 @@ from ..db.models import (
     Workspace,
     utcnow,
 )
+from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
 from . import general, overlay, sources, zipimport
 from . import tags as T
@@ -35,7 +36,7 @@ from .paths import resolve_inside, to_rel
 from .scan import ScannedAlbum, natural_key, scan_tree
 
 
-class WorkspaceError(Exception):
+class WorkspaceError(LocalizedError):
     pass
 
 
@@ -48,7 +49,7 @@ class Progress:
     stage: str = "idle"  # scanning | reading | saving | done
     done: int = 0
     total: int = 0
-    message: str = ""
+    message: Any = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -118,7 +119,7 @@ class WorkspaceManager:
             ws = self.current_any(s)
             if ws is not None and ws.status == "loading":
                 ws.status = "error"
-                ws.error = "Caricamento interrotto: richiudi il workspace e riaprilo."
+                ws.error = Msg("workspace.load_interrupted")
                 if ws.source_kind == "zip":
                     zipimport.remove_staging(ws.staging_dir)
                     ws.staging_dir = None
@@ -130,7 +131,7 @@ class WorkspaceManager:
                     keep = ws.staging_dir
                 else:
                     ws.status = "error"
-                    ws.error = "Staging mancante: riapri lo ZIP"
+                    ws.error = Msg("workspace.staging_missing")
                     ws.staging_dir = None
                     s.add(ws)
                     s.commit()
@@ -150,7 +151,7 @@ class WorkspaceManager:
             zip_plan = zipimport.inspect_zip(root, self.settings)
             zipimport.check_free_space(self.settings, zip_plan)
         elif not root.is_dir():
-            raise WorkspaceError("Cartella non trovata")
+            raise WorkspaceError(Msg("workspace.folder_not_found"))
         with self._lock:
             with Session(self.engine) as s:
                 if self.current_any(s) is not None:
@@ -182,9 +183,9 @@ class WorkspaceManager:
             # every load owns its cancel token and progress object: a stuck old loader can never
             # observe (or write into) a newer workspace
             cancel = threading.Event()
-            progress = Progress(stage="scanning", message="Scansione cartelle")
+            progress = Progress(stage="scanning", message=Msg("progress.scanning"))
             if zip_plan is not None:
-                progress = Progress(stage="extracting", message="Estrazione ZIP", total=zip_plan.total_bytes)
+                progress = Progress(stage="extracting", message=Msg("progress.extracting"), total=zip_plan.total_bytes)
             self._cancel = cancel
             self.progress = progress
             self._thread = threading.Thread(
@@ -203,10 +204,10 @@ class WorkspaceManager:
         with Session(self.engine) as s:
             return self.current_any(s) is not None
 
-    def _busy_message(self) -> str:
+    def _busy_message(self) -> Msg:
         if self.automatic_active():
-            return "Elaborazione automatica di un acquisto in corso: attendi la fine."
-        return "Un workspace è già aperto: chiudilo prima."
+            return Msg("workspace.busy_automatic")
+        return Msg("workspace.already_open")
 
     # -------------------------------------------------------------- close
 
@@ -277,15 +278,15 @@ class WorkspaceManager:
                 if ws is not None and not cancel.is_set():
                     ws.status = "error"
                     ws.error = (
-                        str(exc)
+                        error_msg(exc)
                         if isinstance(exc, zipimport.ZipImportError)
-                        else f"{type(exc).__name__}: {exc}"
+                        else Msg("workspace.exception", type=type(exc).__name__, error=str(exc))
                     )
                     if zip_job is not None:
                         ws.staging_dir = None
                     s.add(ws)
                     s.commit()
-                    self.progress = Progress(stage="error", message=str(exc))
+                    self.progress = Progress(stage="error", message=error_msg(exc))
                     self.bus.publish("workspace.changed", {"status": "error"})
 
     def _load(
@@ -307,7 +308,7 @@ class WorkspaceManager:
 
             self._emit_progress(p, force=True)
             zipimport.extract(zip_file, zplan, root, cancel.is_set, on_bytes)
-            p.stage, p.done, p.total, p.message = "scanning", 0, 0, "Scansione cartelle"
+            p.stage, p.done, p.total, p.message = "scanning", 0, 0, Msg("progress.scanning")
             self._emit_progress(p, force=True)
 
         def check() -> bool:
@@ -328,10 +329,10 @@ class WorkspaceManager:
         jobs: list[tuple[tuple[int, int], Path]] = [
             ((ai, ti), t.path) for ai, a in enumerate(scanned) for ti, t in enumerate(a.tracks)
         ]
-        p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), "Lettura tag"
+        p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), Msg("progress.reading")
         self._emit_progress(p, force=True)
 
-        warnings: list[str] = []
+        warnings: list[Any] = []
         results: dict[tuple[int, int], LoadedTrack] = {}
 
         def read_one(item: tuple[tuple[int, int], Path]) -> tuple[tuple[int, int], Any]:
@@ -345,20 +346,20 @@ class WorkspaceManager:
                     T.store_picture(settings.pictures_dir, pic)
                 return idx, LoadedTrack(idx, info, st.st_size, st.st_mtime_ns)
             except Exception as exc:  # noqa: BLE001
-                return idx, f"{path.name}: {exc}"
+                return idx, Msg("workspace.read_failed", name=path.name, error=str(exc))
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             for idx, res in pool.map(read_one, jobs):
                 if isinstance(res, LoadedTrack):
                     results[idx] = res
-                elif isinstance(res, str):
+                elif isinstance(res, dict):
                     warnings.append(res)
                 p.done += 1
                 self._emit_progress(p)
         if check():
             raise _Cancelled
 
-        p.stage, p.message = "saving", "Salvataggio"
+        p.stage, p.message = "saving", Msg("progress.saving")
         self._emit_progress(p, force=True)
         self._persist(ws_id, root, scanned, results, warnings, cancel)
         p.stage, p.message = "done", ""

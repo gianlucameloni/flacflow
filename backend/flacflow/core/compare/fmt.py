@@ -10,6 +10,7 @@ from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.mp4 import MP4, Atoms
 from mutagen.oggopus import OggOpus
 
+from ...i18n import Msg
 from .mp3info import Mp3Info, derive_quality, describe_mode, parse_mp3
 
 # row severity: "critical" differences change the audio (they feed the verdict); "info" ones do not
@@ -134,7 +135,7 @@ def flac_summary(path: Path) -> dict[str, Any]:
     }
 
 
-def _row(key: str, label: str, ref: Any, ours: Any, severity: str | None = None, unit: str = "") -> dict[str, Any]:
+def _row(key: str, label: Any, ref: Any, ours: Any, severity: str | None = None, unit: Any = "") -> dict[str, Any]:
     status = "equal" if ref == ours else "different"
     return {"key": key, "label": label, "ref": ref, "ours": ours, "status": status,
             "severity": severity, "unit": unit}  # fmt: skip
@@ -208,20 +209,21 @@ def bitrates_close(a: float, b: float) -> bool:
 def compare_format(ref: dict[str, Any], ours: dict[str, Any]) -> dict[str, Any]:
     spec = _SPECS[ref["kind"]]
     rows = []
-    for key, label, sev, unit in spec:
+    for key, _label, sev, unit in spec:
         a, b = ref.get(key), ours.get(key)
         if a is None and b is None:
             continue
-        row = _row(key, label, a, b, sev, unit)
+        unit = Msg("cmp.unit_samples") if unit == "campioni" else Msg("cmp.unit_bytes") if unit == "byte" else unit
+        row = _row(key, Msg(f"cmp.row.{ref['kind']}.{key}"), a, b, sev, unit)
         if key == "avg_bitrate" and ref["kind"] in LOSSY_KINDS and a and b and bitrates_close(a, b):
             row["status"] = "equal"  # within the bitrate tolerance
         rows.append(row)
     return {"kind": ref["kind"], "rows": rows, "ref": ref, "ours": ours}
 
 
-def critical_causes(fmt: dict[str, Any]) -> list[str]:
-    """Italian causes for the critical format differences (feed the verdict)."""
-    causes: list[str] = []
+def critical_causes(fmt: dict[str, Any]) -> list[Any]:
+    """Causes for the critical format differences (feed the verdict)."""
+    causes: list[Any] = []
     by = {r["key"]: r for r in fmt["rows"]}
 
     def diff(k: str) -> bool:
@@ -230,30 +232,28 @@ def critical_causes(fmt: dict[str, Any]) -> list[str]:
 
     if fmt["kind"] == "mp3":
         if diff("mode"):
-            causes.append(f"modalità diversa ({by['mode']['ref']} vs {by['mode']['ours']})")
+            causes.append(Msg("cmp.cause_mode", ref=by["mode"]["ref"], ours=by["mode"]["ours"]))
         if diff("v_level"):
-            causes.append("qualità VBR diversa")
+            causes.append(Msg("cmp.cause_vbr_quality"))
         if diff("min_bitrate") or diff("target_bitrate"):
-            causes.append("bitrate minimo/target diverso")
+            causes.append(Msg("cmp.cause_bitrate_min"))
         if diff("sample_rate"):
-            causes.append("sample rate diverso")
+            causes.append(Msg("cmp.cause_sample_rate"))
         if diff("channels"):
-            causes.append("numero di canali diverso")
+            causes.append(Msg("cmp.cause_channels"))
     elif fmt["kind"] in LOSSY_KINDS:
         if fmt["kind"] == "aac" and diff("codec"):
-            causes.append(f"profilo AAC diverso ({by['codec']['ref']} vs {by['codec']['ours']})")
+            causes.append(Msg("cmp.cause_aac_profile", ref=by["codec"]["ref"], ours=by["codec"]["ours"]))
         if diff("sample_rate") and fmt["kind"] == "aac":
-            causes.append("sample rate diverso")
+            causes.append(Msg("cmp.cause_sample_rate"))
         if diff("channels"):
-            causes.append("numero di canali diverso")
+            causes.append(Msg("cmp.cause_channels"))
         if diff("avg_bitrate"):
             r = by["avg_bitrate"]
-            causes.append(
-                f"bitrate medio diverso ({r['ref']:g} vs {r['ours']:g} kbps, tolleranza {BITRATE_TOLERANCE_PCT:g}%)"
-            )
+            causes.append(Msg("cmp.cause_avg_bitrate", ref=f"{r['ref']:g}", ours=f"{r['ours']:g}", tol=f"{BITRATE_TOLERANCE_PCT:g}"))
     else:
-        for k, msg in (("sample_rate", "sample rate diverso"), ("bits", "profondità in bit diversa"),
-                       ("channels", "numero di canali diverso")):  # fmt: skip
+        for k, code in (("sample_rate", "cmp.cause_sample_rate"), ("bits", "cmp.cause_bits"),
+                        ("channels", "cmp.cause_channels")):  # fmt: skip
             if diff(k):
-                causes.append(msg)
+                causes.append(Msg(code))
     return causes

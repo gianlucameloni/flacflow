@@ -96,7 +96,7 @@ function FieldRow({
           track_id: id,
           ops: [values.length ? { op: "set" as const, key: field.key, values } : { op: "remove" as const, key: field.key }],
         })),
-        values.length ? t("workspace.setKey", { key: field.key }) : t("workspace.removeKey", { key: field.key }),
+        values.length ? { code: "label.op_set", params: { key: field.key } } : { code: "label.op_remove", params: { key: field.key } },
       )
       .then((ok) => {
         if (ok && values.length === 0) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key: field.key, n: ids.length }));
@@ -289,7 +289,7 @@ export function SelectionPanel({
     }
     const exists = selected.some((t) => findKey(t.tags, key) !== undefined);
     void actions
-      .edit(ids.map((id) => ({ track_id: id, ops: [{ op: "set" as const, key, values }] })), t("workspace.setKey", { key }))
+      .edit(ids.map((id) => ({ track_id: id, ops: [{ op: "set" as const, key, values }] })), { code: "label.op_set", params: { key } })
       .then((ok) => {
         if (ok) {
           setNewKey("");

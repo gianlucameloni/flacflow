@@ -15,6 +15,7 @@ from sqlmodel import Session
 from ..core import general, history, providers, purchases, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
+from ..i18n import Msg, detail, error_msg, fail  # noqa: F401
 from ..settings import Settings
 from .deps import get_manager, get_session, get_settings_dep
 
@@ -59,7 +60,7 @@ def put_general(
     if body.archive_dir is not None:
         resolved, err = general.validate_archive_dir(session, settings, body.archive_dir, ws_dir)
         if err:
-            raise HTTPException(400, err)
+            raise HTTPException(400, detail(err))
         new_archive = str(resolved) if resolved is not None else ""
     new_interval: int | None = None
     new_retention: int | None = None
@@ -69,13 +70,13 @@ def put_general(
         if body.purchases_interval_min is not None:
             new_interval = purchases.validate_interval(body.purchases_interval_min)
         new_thr = None if body.detect_threshold is None else providers.validate_fraction(
-            body.detect_threshold, "soglia di riconoscimento")
+            body.detect_threshold, Msg("prov.what_threshold"))
         new_margin = None if body.detect_margin is None else providers.validate_fraction(
-            body.detect_margin, "margine di riconoscimento")
+            body.detect_margin, Msg("prov.what_margin"))
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     if new_thr is not None:
         prof.set_setting(session, providers.SETTING_THRESHOLD, new_thr)
     if new_margin is not None:
@@ -107,7 +108,7 @@ def test_regex(body: RegexTest) -> dict[str, Any]:
     try:
         return {"ok": True, "results": general.test_disc_regex(body.disc_regex, body.names[:200])}
     except ValueError as exc:
-        return {"ok": False, "error": str(exc), "results": []}
+        return {"ok": False, "error": error_msg(exc), "results": []}
 
 
 # ------------------------------------------------------------------ settings file
@@ -156,5 +157,5 @@ def import_settings(
     try:
         pv = settings_io.import_document(session, body.document, body.mode, settings)
     except settings_io.ImportInvalid as exc:
-        raise HTTPException(422, {"message": "Documento non valido", "errors": exc.errors}) from exc
+        raise HTTPException(422, detail(Msg("settings.invalid_document"), errors=exc.errors)) from exc
     return {"valid": True, "errors": [], **pv}

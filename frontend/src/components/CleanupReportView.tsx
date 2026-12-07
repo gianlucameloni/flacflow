@@ -49,7 +49,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
           <ul className="list-disc pl-4 text-xs">
             {failed.map((f) => (
               <li key={f.from}>
-                <span className="font-mono">{f.from}</span>: {f.reason}
+                <span className="font-mono">{f.from}</span>: {t.msg(f.reason)}
               </li>
             ))}
           </ul>
@@ -58,8 +58,8 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
       {otherErrors.length > 0 && (
         <Alert tone="warn">
           <ul className="list-disc pl-4 text-xs">
-            {otherErrors.map((e) => (
-              <li key={e}>{e}</li>
+            {otherErrors.map((e, i) => (
+              <li key={i}>{t.msg(e)}</li>
             ))}
           </ul>
         </Alert>

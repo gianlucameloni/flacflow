@@ -81,7 +81,7 @@ def guarded_tree(tmp_path: Path, make_flac) -> tuple[Settings, Path, Path, dst.G
     make_flac(keep / "01.flac", tags())
     make_flac(root / "Free" / "01.flac", tags(TITLE="Two"))
     s = Settings(source=tmp_path / "source", config=tmp_path / "config", export_roots=str(export))
-    guard = dst.Guard(s, extra=[("alla cartella protetta", "la cartella protetta", keep)])
+    guard = dst.Guard(s, extra=[("staging", keep)])
     return s, root, keep, guard
 
 

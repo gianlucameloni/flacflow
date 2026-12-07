@@ -12,6 +12,7 @@ from flacflow.core.template import (
     render_text,
     sanitize_segment,
 )
+from flacflow.i18n import render
 
 DESIGN = "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}"
 
@@ -192,27 +193,34 @@ def test_nested_close_with_double_brace_run():
 
 
 @pytest.mark.parametrize(
-    "src,pos,fragment",
+    "src,pos,code",
     [
-        ("{title", 0, "non chiusa"),
-        ("abc}", 3, "non bilanciata"),
-        ("{}", 1, "vuoto"),
-        ("{a|}", 1, "vuoto"),
-        ("{track:xx}", 1, "formato"),
-        ("{track:}", 1, "formato"),
-        ("{track:99999}", 1, "formato"),
-        ("{x?abc", 0, "non chiusa"),
-        ("{!x}", 0, "negazione"),
-        ("{x:02?a}", 1, "formato"),
-        ("{ti{tle}", 3, "inatteso"),
-        ("ok {x?{y}", 3, "non chiusa"),
+        ("{title", 0, "template.brace_unclosed"),
+        ("abc}", 3, "template.unbalanced_close"),
+        ("{}", 1, "template.var_empty"),
+        ("{a|}", 1, "template.var_empty"),
+        ("{track:xx}", 1, "template.format_invalid"),
+        ("{track:}", 1, "template.format_invalid"),
+        ("{track:99999}", 1, "template.format_invalid"),
+        ("{x?abc", 0, "template.cond_unclosed"),
+        ("{!x}", 0, "template.negation"),
+        ("{x:02?a}", 1, "template.format_cond"),
+        ("{ti{tle}", 3, "template.brace_unexpected"),
+        ("ok {x?{y}", 3, "template.cond_unclosed"),
     ],
 )
-def test_parse_errors(src, pos, fragment):
+def test_parse_errors(src, pos, code):
     with pytest.raises(TemplateError) as ei:
         parse(src)
     assert ei.value.position == pos
-    assert fragment in ei.value.message
+    assert ei.value.message["code"] == code
+
+
+def test_parse_error_text_in_both_languages():
+    with pytest.raises(TemplateError) as ei:
+        parse("{title")
+    assert render(ei.value.msg, "it") == "graffa '{' non chiusa (posizione 0)"
+    assert render(ei.value.msg, "en") == "unclosed '{' (position 0)"
 
 
 # ---------------------------------------------------------------- path rendering

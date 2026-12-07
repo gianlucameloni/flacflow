@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 
+from conftest import txt
 from test_rules import album, run, track
 
 from flacflow.core import template as tpl
@@ -90,7 +91,7 @@ def test_consistency_most_frequent_and_fix():
     (w,) = res.warnings
     assert w.track_id is None and w.severity == "warning" and w.rule == "check_consistency"
     assert w.data == {"fix": {"tag": "ALBUM", "values": ["B"]}}
-    assert "«B»" in w.message and "2/3" in w.message
+    assert "«B»" in txt(w.message) and "2/3" in txt(w.message)
     assert [t.tags for t in res.tracks] == [{"ALBUM": ["A"]}, {"ALBUM": ["B"]}, {"ALBUM": ["B"]}]  # never edits
 
 
@@ -107,23 +108,23 @@ def test_consistency_missing_policy():
     assert w.data["fix"] == {"tag": "GENRE", "values": ["Rock"]}
     # ALBUM missing on one track counts by default
     (w2,) = cons({"ALBUM": ["A"]}, {}, {"ALBUM": ["A"]}, tags=["ALBUM"]).warnings
-    assert "ALBUM" in w2.message and w2.data["fix"]["values"] == ["A"]
+    assert "ALBUM" in txt(w2.message) and w2.data["fix"]["values"] == ["A"]
     # all missing: nothing to report and no fix
     assert cons({}, {}, tags=["ALBUM"]).warnings == []
 
 
 def test_consistency_form_only_differences():
     (w,) = cons({"ALBUM": ["Café"]}, {"ALBUM": [unicodedata.normalize("NFD", "Café")]}, {"ALBUM": [" café "]}, tags=["ALBUM"]).warnings
-    assert "solo per maiuscole, spazi o forma Unicode" in w.message
+    assert "solo per maiuscole, spazi o forma Unicode" in txt(w.message)
     (w,) = cons({"ALBUM": ["A"]}, {"ALBUM": ["B"]}, tags=["ALBUM"]).warnings
-    assert "valori diversi" in w.message
+    assert "valori diversi" in txt(w.message)
 
 
 def test_consistency_multivalue_and_default_tags():
     (w,) = cons({"GENRE": ["a", "b"]}, {"GENRE": ["a"]}, {"GENRE": ["a", "b"]}, tags=["GENRE"]).warnings
     assert w.data["fix"]["values"] == ["a", "b"]
     res = cons({"COMPILATION": ["1"], "LABEL": ["L"]}, {"COMPILATION": ["0"], "LABEL": ["M"]})
-    assert {w.message.split(":")[0] for w in res.warnings} >= {"COMPILATION", "LABEL"}
+    assert {txt(w.message).split(":")[0] for w in res.warnings} >= {"COMPILATION", "LABEL"}
 
 
 # ---------------------------------------------------------------- split_feat

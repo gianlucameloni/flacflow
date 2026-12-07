@@ -114,6 +114,7 @@ def test_webhook_template_headers_and_escaping(client, rx):
     assert json.loads(req["body"]) == {
         "e": "test", "t": "Notifica di prova",
         "m": "FlacFlow riesce a raggiungere questo servizio.", "n": {"app": "FlacFlow"},
+        "code": "notify.body.test", "params": {},  # the webhook payload also carries the stable code
     }
     # quotes and newlines in a message must not break the JSON
     out = nt.render_template(tpl, {"event": "e", "title": 'a "b"', "message": "x\ny", "app": "A"})
@@ -121,19 +122,53 @@ def test_webhook_template_headers_and_escaping(client, rx):
 
 
 def test_message_texts():
+    from flacflow.i18n import render
+
+    def it(x):
+        return render(x, "it")
+
     m = nt.build_message("export_finished", {"profile_name": "Standard", "errors": ["a.flac: boom"],
                                              "totals": {"verified": 3, "written": 0, "skipped": 1, "error": 1}})
-    assert m.title == "Export terminato"
-    assert m.body.startswith("Profilo «Standard»: 3 file scritti, 1 saltato, 1 errore.")
-    assert "Primo errore: a.flac: boom" in m.body
+    assert m.title["code"] == "notify.event.export_finished" and it(m.title) == "Export terminato"
+    assert it(m.body).startswith("Profilo «Standard»: 3 file scritti, 1 saltato, 1 errore.")
+    assert "Primo errore: a.flac: boom" in it(m.body)
     m = nt.build_message("export_failed", {"status": "interrupted", "profile_name": "S", "error": "x"})
-    assert "interrotto" in m.body.lower()
+    assert "interrotto" in it(m.body).lower()
     m = nt.build_message("purchases_new", {"count": 7, "names": list("abcdefg")})
-    assert m.title == "Nuovi acquisti trovati" and m.body == "a, b, c, d, e e altri 2."
+    assert it(m.title) == "Nuovi acquisti trovati" and it(m.body) == "a, b, c, d, e e altri 2."
     m = nt.build_message("cleanup_done", {"mode": "archive", "albums": 2, "tracks": 9, "errors": 0})
-    assert m.body == "Archivia: 2 album, 9 tracce."
+    assert it(m.body) == "Archivia: 2 album, 9 tracce."
     m = nt.build_message("integrity_problems", {"corrupt": 1, "error": 0, "workspace": "Night"})
-    assert m.body == "1 file corrotto nel workspace «Night»."
+    assert it(m.body) == "1 file corrotto nel workspace «Night»."
+
+
+def test_message_texts_in_english():
+    from flacflow.i18n import render
+
+    m = nt.build_message("export_finished", {"profile_name": "Standard", "errors": [],
+                                             "totals": {"verified": 3, "written": 0, "skipped": 1, "error": 1}})
+    assert render(m.title, "en") == "Export finished"
+    assert render(m.body, "en") == "Profile “Standard”: 3 files written, 1 skipped, 1 error."
+    m = nt.build_message("purchases_new", {"count": 7, "names": list("abcdefg")})
+    assert render(m.body, "en") == "a, b, c, d, e and 2 more."
+    m = nt.build_message("integrity_problems", {"corrupt": 1, "error": 2, "workspace": "Night"})
+    assert render(m.body, "en") == "1 corrupt file, 2 checks failed in the workspace “Night”."
+
+
+def test_notification_language_setting_drives_ntfy_and_gotify(client):
+    sent: list = []
+    client.app.state.notifier.sender = lambda kind, cfg, msg, version: sent.append((kind, msg.title_text, msg.body_text))
+    assert client.get("/api/notifications").json()["language"] == "it"
+    t = make_target(client, name="n", url="http://127.0.0.1:9", events=["backup_failed"])
+    client.app.state.notifier.notify("backup_failed", {"error": "disk full"})
+    client.app.state.notifier.wait()
+    assert sent[-1][1:] == ("Backup non riuscito", "Backup della configurazione non riuscito: disk full")
+    assert client.put("/api/notifications/language", json={"language": "en"}).json() == {"language": "en"}
+    client.app.state.notifier.notify("backup_failed", {"error": "disk full"})
+    client.app.state.notifier.wait()
+    assert sent[-1][1:] == ("Backup failed", "Configuration backup failed: disk full")
+    assert client.put("/api/notifications/language", json={"language": "xx"}).status_code == 400
+    assert t["id"]
 
 
 def test_retry_once_then_success_and_failure_status(client, rx):

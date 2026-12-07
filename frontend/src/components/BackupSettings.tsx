@@ -136,7 +136,7 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
             </p>
           ) : (
             <Alert tone="error" data-testid="backup-last">
-              {t("settings.lastBackupFailed", { when: fmtDateTime(d.last.at), error: d.last.error ?? "" })}
+              {t("settings.lastBackupFailed", { when: fmtDateTime(d.last.at), error: t.msg(d.last.error) })}
             </Alert>
           ))}
       </div>

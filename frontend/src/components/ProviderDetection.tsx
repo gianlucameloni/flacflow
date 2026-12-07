@@ -103,7 +103,7 @@ export function HintsTester({ providerId, hints, hasWorkspace }: { providerId: n
                 <span className="tabular-nums text-xs">{Math.round(a.score * 100)}%</span>
                 <Badge tone={VERDICT[a.verdict].tone}>{t(VERDICT[a.verdict].label)}</Badge>
                 {a.verdict === "other" && a.winner_name && <span className="text-xs text-zinc-500 dark:text-zinc-400">{a.winner_name}</span>}
-                {a.reason && <span className="text-xs text-zinc-500 dark:text-zinc-400">{a.reason}</span>}
+                {a.reason && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.msg(a.reason)}</span>}
               </li>
             ))}
             {test.data.albums.length === 0 && <li className="px-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("settings.noAlbumsIn")}</li>}

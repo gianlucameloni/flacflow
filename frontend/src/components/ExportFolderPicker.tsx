@@ -91,7 +91,7 @@ export function ExportFolderPicker({
             <button
               className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800/60"
               disabled={!!e.blocked}
-              title={e.blocked ?? ""}
+              title={t.msg(e.blocked)}
               onClick={() => setPath(e.path)}
             >
               <Folder size={14} aria-hidden className="mr-1 inline" /> <span className={e.is_root ? "font-mono" : ""}>{e.name}</span>
@@ -116,7 +116,7 @@ export function ExportFolderPicker({
         </form>
       )}
       {create.error && <p className="text-sm text-red-700 dark:text-red-400">{create.error.message}</p>}
-      {data?.blocked && <p className="text-sm text-red-700 dark:text-red-400">{data.blocked}</p>}
+      {data?.blocked && <p className="text-sm text-red-700 dark:text-red-400">{t.msg(data.blocked)}</p>}
     </Dialog>
   );
 }

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlmodel import Session, select
 
 from ..db.models import Album, Changeset, Track, Workspace
+from ..i18n import LocalizedValueError, Msg
 from . import overlay
 from . import tags as T
 from .paths import logical_rel
@@ -33,7 +34,7 @@ Action = Literal[
 MAX_PREVIEW_TRACKS = 200
 
 
-class BulkError(ValueError):
+class BulkError(LocalizedValueError):
     pass
 
 
@@ -109,15 +110,9 @@ PARAMS: dict[str, type[BaseModel]] = {
     "totals": TotalsParams,
 }
 
-LABELS = {
-    "set_value": "Imposta valore",
-    "find_replace": "Cerca e sostituisci",
-    "case": "Maiuscole/minuscole",
-    "rename_tag": "Rinomina tag",
-    "renumber": "Rinumera tracce",
-    "from_filename": "Tag da nome file",
-    "totals": "Calcola totali",
-}
+LABELS = {a: f"label.bulk_{a}" for a in (
+    "set_value", "find_replace", "case", "rename_tag", "renumber", "from_filename", "totals",
+)}
 
 
 # ------------------------------------------------------------------ planning
@@ -126,7 +121,7 @@ LABELS = {
 @dataclass
 class Plan:
     action: str
-    label: str
+    label: Any
     before: dict[int, T.Tags]
     after: dict[int, T.Tags]  # only tracks whose tags actually change
     names: dict[int, str]
@@ -173,7 +168,7 @@ def _name(t: Track) -> str:
 def _parse_params(action: str, raw: dict[str, Any]) -> Any:
     model = PARAMS.get(action)
     if model is None:
-        raise BulkError(f"unknown action: {action}")
+        raise BulkError(Msg("bulk.unknown_action", action=action))
     try:
         return model(**raw)
     except ValidationError as exc:
@@ -204,7 +199,7 @@ def make_plan(
     params = _parse_params(action, raw_params)
     tracks = overlay.load_tracks(session, ws, track_ids)
     if not tracks:
-        raise BulkError("no tracks")
+        raise BulkError(Msg("bulk.no_tracks"))
     new_tags: dict[int, T.Tags] = {}
     warnings: list[str] = []
     matches = 0
@@ -223,7 +218,7 @@ def make_plan(
             state = next(s for s in ctx.tracks if s.id == t.id)
             rendered = render_text(params.value, ctx.template_ctx(state)).text.strip()
             if not rendered:
-                warnings.append(f"{_name(t)}: il template produce un valore vuoto (saltata)")
+                warnings.append(Msg("bulk.empty_template", name=_name(t)))
                 continue
             new_tags[t.id] = T.set_values(t.current_tags, params.tag, [rendered])  # type: ignore[index]
 
@@ -232,7 +227,7 @@ def make_plan(
         try:
             rx = re.compile(params.find if params.regex else re.escape(params.find), flags)
         except re.error as exc:
-            raise BulkError(f"regex non valida: {exc}") from exc
+            raise BulkError(Msg("bulk.invalid_regex", error=str(exc))) from exc
         repl: Any
         if params.regex:
             repl = re.sub(r"\$(\d+)", r"\\g<\1>", params.replace)  # $1 -> \g<1>
@@ -252,7 +247,7 @@ def make_plan(
                     try:
                         nv, n = rx.subn(repl, v)
                     except (re.error, IndexError) as exc:  # bad group reference in replacement
-                        raise BulkError(f"sostituzione non valida: {exc}") from exc
+                        raise BulkError(Msg("bulk.invalid_replacement", error=str(exc))) from exc
                     matches += n
                     vals.append(nv)
                 out = T.set_values(out, k, [v for v in vals if v != ""])
@@ -305,7 +300,7 @@ def make_plan(
                 if w.track_id in wanted:
                     warnings.append(f"{names[w.track_id]}: {w.message}")  # type: ignore[index]
     else:  # pragma: no cover
-        raise BulkError(f"unknown action: {action}")
+        raise BulkError(Msg("bulk.unknown_action", action=action))
 
     before = {t.id: t.current_tags for t in tracks}  # type: ignore[misc]
     after = {
@@ -313,11 +308,11 @@ def make_plan(
         for tid, tags in new_tags.items()
         if not overlay.tags_equal(tags, before[tid])
     }
-    label = LABELS[action]
+    label: Msg = Msg(LABELS[action])
     if action in ("set_value", "find_replace") and getattr(params, "tag", "*") not in ("", "*"):
-        label += f" {params.tag}"
+        label = Msg("label.bulk_with_tag", base=label, tag=params.tag)
     elif action == "rename_tag":
-        label += f" {params.key} → {params.new_key}"
+        label = Msg("label.bulk_rename", base=label, key=params.key, new_key=params.new_key)
     return Plan(action, label, before, after, {t.id: _name(t) for t in tracks}, warnings, matches)  # type: ignore[misc]
 
 

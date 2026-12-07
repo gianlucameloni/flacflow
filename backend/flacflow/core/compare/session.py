@@ -21,6 +21,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Picture, Track, Workspace
+from ...i18n import LocalizedError, LocalizedValueError, Msg, error_msg
 from ...settings import Settings
 from .. import replaygain as rgm
 from .. import sources
@@ -48,7 +49,7 @@ EXT_OF = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "m4a"}  # temp ou
 PROFILE_KEY = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "opus"}  # destination block per format
 
 
-class CompareError(Exception):
+class CompareError(LocalizedError):
     pass
 
 
@@ -69,7 +70,7 @@ def detect_format(path: Path) -> str:
     if head[4:8] == b"ftyp":
         info = MP4(path).info
         if not (info.codec or "").startswith("mp4a"):
-            raise ValueError(f"codec MP4 non supportato ({info.codec or 'sconosciuto'})")
+            raise LocalizedValueError(Msg("cmp.mp4_codec", codec=info.codec or Msg("cmp.codec_unknown")))
         return "aac"
     if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3"):
         MP3(path)
@@ -240,10 +241,10 @@ class CompareManager:
     def safe_export_path(self, raw: str, roots: list[Path] | None = None) -> Path:
         """An absolute container path inside an export or reference root (symlinks resolved)."""
         if "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
-            raise CompareError("Percorso non valido")
+            raise CompareError(Msg("path.invalid"))
         p = Path(os.path.normpath(raw)).resolve()
         if not any(dst.inside(r, p) for r in (roots if roots is not None else self._roots())):
-            raise CompareError("Percorso fuori dalle radici di export e di riferimento")
+            raise CompareError(Msg("fcheck.outside_roots"))
         return p
 
     def browse(self, path: str, scope: str = "export") -> dict[str, Any]:
@@ -288,13 +289,13 @@ class CompareManager:
             elif p.is_file() and p.name.lower().endswith(EXTS):
                 files.append(p)
             else:
-                raise CompareError(f"{p.name}: servono file .mp3, .flac, .opus o .m4a")
+                raise CompareError(Msg("cmp.only_audio_files", name=p.name))
         if len(files) > MAX_FOLDER_FILES:
-            raise CompareError(f"Troppi file ({len(files)}, massimo {MAX_FOLDER_FILES})")
+            raise CompareError(Msg("cmp.too_many_files", n=len(files), max=MAX_FOLDER_FILES))
         added, skipped = 0, []
         have = {r.path for r in s.refs.values() if r.kind == "export"}
         if len(s.refs) + len([f for f in files if f not in have]) > MAX_REFS:
-            raise CompareError(f"Troppi riferimenti nella sessione (massimo {MAX_REFS})")
+            raise CompareError(Msg("cmp.too_many_refs", max=MAX_REFS))
         for f in files:
             if f in have:
                 continue
@@ -302,7 +303,7 @@ class CompareManager:
                 self._register(s, "export", f, f.name, self._display(f))
                 added += 1
             except Exception as exc:  # noqa: BLE001
-                skipped.append({"name": f.name, "error": str(exc)[:200]})
+                skipped.append({"name": f.name, "error": error_msg(exc)})
         return {"added": added, "skipped": skipped}
 
     def _display(self, f: Path) -> str:
@@ -316,11 +317,11 @@ class CompareManager:
         self._not_running()
         ext = Path(name).suffix.lower()
         if ext not in EXTS:
-            raise CompareError("Sono accettati solo file .mp3, .flac, .opus e .m4a")
+            raise CompareError(Msg("cmp.only_audio_ext"))
         if len(s.refs) >= MAX_REFS:
-            raise CompareError(f"Troppi riferimenti nella sessione (massimo {MAX_REFS})")
+            raise CompareError(Msg("cmp.too_many_refs", max=MAX_REFS))
         if self.uploaded_bytes() >= MAX_SESSION_UPLOAD_BYTES:
-            raise CompareError("Spazio di caricamento della sessione esaurito")
+            raise CompareError(Msg("cmp.upload_full"))
         rid = uuid.uuid4().hex[:12]
         return rid, s.dir / "refs" / f"{rid}{ext}"
 
@@ -335,7 +336,7 @@ class CompareManager:
             return self._register(s, "upload", path, Path(name).name, Path(name).name, rid)
         except Exception as exc:
             path.unlink(missing_ok=True)
-            raise CompareError(f"{Path(name).name}: file audio non valido ({exc})") from exc
+            raise CompareError(Msg("cmp.invalid_audio", name=Path(name).name, error=error_msg(exc))) from exc
 
     def _register(self, s: CompareSession, kind: str, path: Path, name: str, display: str, rid: str | None = None) -> Ref:
         f = detect_format(path)
@@ -351,14 +352,14 @@ class CompareManager:
         self._not_running()
         ref = s.refs.pop(rid, None)
         if ref is None:
-            raise CompareError("Riferimento non trovato")
+            raise CompareError(Msg("cmp.ref_not_found"))
         if ref.kind == "upload":
             ref.path.unlink(missing_ok=True)  # only our own copy; export files are never touched
         s.results.pop(rid, None)
 
     def _not_running(self) -> None:
         if self.is_running():
-            raise CompareBusy("Confronto in corso")
+            raise CompareBusy(Msg("cmp.busy"))
 
     # ------------------------------------------------------------ matching
     def workspace_keys(self, session: Session, ws: Workspace) -> list[tuple[int, matching.Key]]:
@@ -381,15 +382,15 @@ class CompareManager:
         self._not_running()
         r = s.refs.get(rid)
         if r is None:
-            raise CompareError("Riferimento non trovato")
+            raise CompareError(Msg("cmp.ref_not_found"))
         if track_id is not None:
-            r.track_id, r.manual, r.confidence, r.reason = track_id, True, 1.0, "scelta manuale"
+            r.track_id, r.manual, r.confidence, r.reason = track_id, True, 1.0, Msg("cmp.match_manual")
             r.included = True
             for o in s.refs.values():  # a track belongs to one reference
                 if o is not r and o.track_id == track_id:
-                    o.track_id, o.included, o.confidence, o.reason = None, False, 0.0, "traccia riassegnata"
+                    o.track_id, o.included, o.confidence, o.reason = None, False, 0.0, Msg("cmp.match_reassigned")
         elif track_id is None and included is None:
-            r.track_id, r.manual, r.included, r.confidence, r.reason = None, True, False, 0.0, "nessun abbinamento (manuale)"
+            r.track_id, r.manual, r.included, r.confidence, r.reason = None, True, False, 0.0, Msg("cmp.match_manual_none")
         if included is not None:
             r.included = bool(included) and r.track_id is not None
         s.results.clear()
@@ -402,11 +403,11 @@ class CompareManager:
             self._not_running()
             pairs = [r for r in s.refs.values() if r.included and r.track_id is not None]
             if not pairs:
-                raise CompareError("Nessuna coppia selezionata da confrontare")
+                raise CompareError(Msg("cmp.no_pairs"))
             with Session(self.engine) as db:
                 prof = db.get(ExportProfile, profile_id) if profile_id else db.exec(select(ExportProfile).order_by("id")).first()  # type: ignore[arg-type]
                 if prof is None:
-                    raise CompareError("Profilo di export non trovato")
+                    raise CompareError(Msg("cmp.no_profile"))
                 flac, mp3 = DestinationConfig(**prof.flac), Mp3Config(**prof.mp3)
                 opus_raw = dict(prof.opus or {})
                 # the third destination serves one codec at a time: a reference of the other codec
@@ -421,7 +422,7 @@ class CompareManager:
                 if any(r.format == "mp3" for r in pairs):
                     enc = db.get(EncoderProfile, mp3.encoder_profile_id) if mp3.encoder_profile_id else None
                     if enc is None:
-                        raise CompareError("Il profilo non ha un profilo encoder MP3")
+                        raise CompareError(Msg("cmp.no_encoder"))
                     enc = EncoderProfile(
                         name=enc.name, mode=enc.mode, vbr_quality=enc.vbr_quality, min_bitrate=enc.min_bitrate,
                         max_bitrate=enc.max_bitrate, bitrate=enc.bitrate, crc=enc.crc,
@@ -433,7 +434,7 @@ class CompareManager:
             (s.dir / "out").mkdir(parents=True, exist_ok=True)
             s.results.clear()
             s.status, s.message, s.finished_at = "running", None, None
-            s.progress = {"done": 0, "total": len(pairs), "current": None, "stage": "preparazione"}
+            s.progress = {"done": 0, "total": len(pairs), "current": None, "stage": Msg("cmp.stage_prepare")}
             self._cancel.clear()
             self._thread = threading.Thread(
                 target=self._run, args=(s, pairs, cfgs, enc, ws_id), name="compare-run", daemon=True
@@ -472,12 +473,12 @@ class CompareManager:
             rgres = self._replaygain(s, [r for r in pairs if r not in stale], tracks, by_album, names, cfgs)
             for i, ref in enumerate(pairs):
                 self._check_cancel()
-                s.progress.update(done=i, current=ref.name, stage="confronto")
+                s.progress.update(done=i, current=ref.name, stage=Msg("cmp.stage_compare"))
                 self._emit(s)
                 if ref in stale:
                     s.results[ref.id] = {
-                        "error": "traccia non più nel workspace",
-                        "verdict": {"verdict": "error", "label": "Esclusa", "audio_causes": [], "metadata_causes": []},
+                        "error": Msg("cmp.stale_track"),
+                        "verdict": {"verdict": "error", "label": Msg("cmp.verdict.excluded"), "audio_causes": [], "metadata_causes": []},
                     }
                     s.progress["done"] = i + 1
                     self._emit(s)
@@ -488,16 +489,16 @@ class CompareManager:
                 except (Cancelled, InterruptedError):
                     raise Cancelled from None
                 except Exception as exc:  # noqa: BLE001
-                    msg = str(exc) if isinstance(exc, audio_mod.AudioCompareError) else f"{type(exc).__name__}: {exc}"
-                    s.results[ref.id] = {"error": msg[:400],
-                                         "verdict": {"verdict": "error", "label": "Errore", "audio_causes": [], "metadata_causes": []}}  # fmt: skip
+                    msg = error_msg(exc) if isinstance(exc, audio_mod.AudioCompareError) else Msg("error.exception", type=type(exc).__name__, error=str(exc)[:400])
+                    s.results[ref.id] = {"error": msg,
+                                         "verdict": {"verdict": "error", "label": Msg("cmp.verdict.error"), "audio_causes": [], "metadata_causes": []}}  # fmt: skip
                 s.progress["done"] = i + 1
                 self._emit(s)
             s.status = "done"
         except (Cancelled, InterruptedError):
-            s.status, s.message = "cancelled", "Annullato"
+            s.status, s.message = "cancelled", Msg("export.item_cancelled")
         except Exception as exc:  # noqa: BLE001
-            s.status, s.message = "error", f"{type(exc).__name__}: {exc}"[:400]
+            s.status, s.message = "error", Msg("error.exception", type=type(exc).__name__, error=str(exc)[:400])
         finally:
             s.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
             s.progress.update(current=None, stage=None)
@@ -548,7 +549,7 @@ class CompareManager:
                 data = (self.settings.pictures_dir / f"{p.hash}.{p.ext}").read_bytes()
                 specs.append(PictureSpec(data, p.mime, int(r.get("type", 3)), r.get("description", ""), p.hash))
         ours = s.dir / "out" / f"{ref.id}.{EXT_OF[ref.format]}"
-        s.progress["stage"] = "export FlacFlow"
+        s.progress["stage"] = Msg("cmp.stage_export")
         with self.gate.slot(self._cancel) as got:
             if not got:
                 raise Cancelled
@@ -564,14 +565,14 @@ class CompareManager:
                 else:
                     write_mp3(src, ours, tags, prepared, enc, t.sample_rate, t.channels,
                               registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
-            s.progress["stage"] = "formato, tag, copertina"
+            s.progress["stage"] = Msg("cmp.stage_format")
             self._emit(s)
             summary = {"mp3": fmt.mp3_summary, "flac": fmt.flac_summary,
                        "opus": fmt.opus_summary, "aac": fmt.aac_summary}[ref.format]  # fmt: skip
             f = fmt.compare_format(summary(ref.path), summary(ours))
             tg = tagscmp.compare_tags(tagscmp.read_tags(ref.path, ref.format), tagscmp.read_tags(ours, ref.format))
             cv = covercmp.compare_covers(covercmp.extract_cover(ref.path, ref.format), covercmp.extract_cover(ours, ref.format))
-            s.progress["stage"] = "audio"
+            s.progress["stage"] = Msg("cmp.stage_audio")
             self._emit(s)
             au: dict[str, Any] = {}
             if ref.format == "flac":
@@ -592,14 +593,14 @@ class CompareManager:
     def cover_bytes(self, rid: str, side: str) -> tuple[bytes, str]:
         s = self.current()
         if s is None or rid not in s.refs:
-            raise CompareError("Riferimento non trovato")
+            raise CompareError(Msg("cmp.ref_not_found"))
         ref = s.refs[rid]
         path = ref.path if side == "ref" else s.dir / "out" / f"{rid}.{EXT_OF[ref.format]}"
         if not path.is_file():
-            raise CompareError("File non disponibile")
+            raise CompareError(Msg("cmp.file_unavailable"))
         c = covercmp.extract_cover(path, ref.format)
         if c is None:
-            raise CompareError("Nessuna copertina")
+            raise CompareError(Msg("cover.none"))
         return c["data"], c["mime"] or "image/jpeg"
 
     def track_label(self, session: Session, ids: list[int]) -> dict[int, dict[str, Any]]:
@@ -633,7 +634,7 @@ class CompareManager:
     def report(self, session: Session | None) -> dict[str, Any]:
         s = self.current()
         if s is None:
-            raise CompareError("Nessuna sessione di confronto")
+            raise CompareError(Msg("cmp.no_session"))
         labels = self.track_label(session, [r.track_id for r in s.refs.values() if r.track_id]) if session else {}
         items = []
         for r in s.refs.values():

@@ -9,6 +9,15 @@ export type MessageKey = keyof typeof it;
 export type Message = string | { zero?: string; one: string; other: string };
 export type Params = Record<string, string | number>;
 
+/** A backend message (DESIGN 15.3): a stable `code` with parameters; `message` is the server's rendering in the
+ * request language (used when the catalog has no entry for the code). Rows stored by earlier versions are plain text. */
+export interface Msg {
+  code: string;
+  params?: Record<string, unknown>;
+  message?: string;
+}
+export type MsgText = Msg | string | null | undefined;
+
 const STORAGE_KEY = "flacflow.lang";
 const catalogs: Record<Lang, Record<string, Message>> = { it, en };
 
@@ -92,3 +101,39 @@ export function templateParts(key: MessageKey, lang: Lang = current): string[] {
 export function lookup(key: MessageKey, lang: Lang = current): Message {
   return catalogs[lang][key] ?? it[key] ?? key;
 }
+
+const isMsg = (v: unknown): v is Msg => typeof v === "object" && v !== null && typeof (v as Msg).code === "string";
+
+function msgParam(v: unknown, lang: Lang): string | number {
+  if (isMsg(v)) return msgText(v, lang);
+  if (typeof v === "object" && v !== null && "$num" in v) {
+    const n = String((v as { $num: unknown }).$num);
+    return lang === "it" ? n.replace(".", ",") : n;
+  }
+  if (typeof v === "number" || typeof v === "string") return v;
+  return v === null || v === undefined ? "" : String(v);
+}
+
+/** Text of a backend message in `lang`, from the frontend catalogs (keys `be.<code>`, generated from the backend
+ * catalogs). Falls back to the server's `message`, then to the code; a plain string (legacy row) is shown as is. */
+export function msgText(m: MsgText, lang: Lang = current): string {
+  if (m === null || m === undefined) return "";
+  if (typeof m === "string") return m;
+  const p = m.params ?? {};
+  if (m.code === "join") {
+    const items = Array.isArray(p.items) ? (p.items as unknown[]) : [];
+    return items.map((x) => msgParam(x, lang)).join(typeof p.sep === "string" ? p.sep : "; ");
+  }
+  if (m.code === "raw") return String(p.text ?? "");
+  const key = `be.${m.code}`;
+  const tpl = catalogs[lang][key];
+  if (tpl === undefined) return m.message ?? m.code;
+  const params: Params = {};
+  for (const [k, v] of Object.entries(p)) params[k] = msgParam(v, lang);
+  return pick(tpl, lang, params);
+}
+
+/** The code of a message ("" for a legacy plain text): behaviour is decided on codes, never on wording. */
+export const msgCode = (m: MsgText): string => (isMsg(m) ? m.code : "");
+/** A parameter of a message as text ("" when absent). */
+export const msgParamOf = (m: MsgText, name: string): unknown => (isMsg(m) ? m.params?.[name] : undefined);

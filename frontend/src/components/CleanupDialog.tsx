@@ -146,7 +146,7 @@ export function CleanupDialog({
                   albums: p.zip.albums,
                 })}
               </p>
-              {p.zip.reason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{p.zip.reason}</p>}
+              {p.zip.reason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(p.zip.reason)}</p>}
             </div>
           )}
           {p.blocked.length > 0 && (
@@ -155,7 +155,7 @@ export function CleanupDialog({
               <ul className="list-disc pl-4">
                 {p.blocked.map((b) => (
                   <li key={b.album_id}>
-                    {b.name}: {b.reason}
+                    {b.name}: {t.msg(b.reason)}
                   </li>
                 ))}
               </ul>
@@ -169,7 +169,7 @@ export function CleanupDialog({
               <ul className="list-disc pl-4">
                 {p.unverified.map((u) => (
                   <li key={u.album_id}>
-                    {u.name}: {u.reason}
+                    {u.name}: {t.msg(u.reason)}
                   </li>
                 ))}
               </ul>
@@ -179,9 +179,9 @@ export function CleanupDialog({
               </label>
             </div>
           )}
-          {p.errors.map((e) => (
-            <p key={e} className="text-sm text-red-700 dark:text-red-400">
-              {e}
+          {p.errors.map((e, i) => (
+            <p key={i} className="text-sm text-red-700 dark:text-red-400">
+              {t.msg(e)}
             </p>
           ))}
           <div className="space-y-2">
@@ -192,7 +192,7 @@ export function CleanupDialog({
               p.archive.configured ? (
                 <>
                   {t.rich(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders", { dir: <span className="break-all font-mono">{p.archive.archive_dir}</span> })}
-                  {p.archive.error && <span className="block text-red-700 dark:text-red-400">{p.archive.error}</span>}
+                  {p.archive.error && <span className="block text-red-700 dark:text-red-400">{t.msg(p.archive.error)}</span>}
                   {!p.archive.allowed && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
                 </>
               ) : (

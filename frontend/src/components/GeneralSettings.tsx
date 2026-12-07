@@ -9,7 +9,7 @@ import { Field } from "./ui/Field";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Spinner } from "./ui/Spinner";
 import { useFormGuard } from "../hooks/useUnsaved";
-import { setLangChoice, useLangChoice, useT, type LangChoice } from "../i18n";
+import { setLangChoice, useLangChoice, useT, type LangChoice, type MsgText } from "../i18n";
 
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -30,7 +30,7 @@ export function GeneralSettingsPanel() {
   const [margin, setMargin] = useState("0.2");
   const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
-  const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; error?: MsgText; results: { name: string; disc: number | null }[] } | null>(null);
 
   useEffect(() => {
     if (q.data) {
@@ -131,7 +131,7 @@ export function GeneralSettingsPanel() {
               {t("common.defaults")}
             </Button>
           </div>
-          {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{test.error}</span>}
+          {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{t.msg(test.error)}</span>}
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("settings.sampleNamesOne")}>
@@ -228,10 +228,10 @@ export function GeneralSettingsPanel() {
           <>
             {d.archive_roots.map((r) => (
               <Alert key={r.path} tone={r.error ? "error" : "info"}>
-                <span className="font-mono">{r.path}</span>: {r.error ?? t("settings.archiveRootAvailable")}
+                <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : t("settings.archiveRootAvailable")}
               </Alert>
             ))}
-            {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: d.archive_error })}</Alert>}
+            {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: t.msg(d.archive_error) })}</Alert>}
             <Field label={t("settings.archiveFolder")} hint={t("settings.emptyArchivingNot")}>
               <div className="flex gap-2">
                 <input

@@ -217,7 +217,7 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
           {Object.entries(view.events).map(([ev, label]) => (
             <label key={ev} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={d.events.includes(ev)} onChange={() => toggleEvent(ev)} data-testid={`event-${ev}`} />
-              {notificationEventLabel(ev, label)}
+              {notificationEventLabel(ev, t.msg(label))}
             </label>
           ))}
         </div>
@@ -240,7 +240,7 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
               {last?.at ? (
                 <>
                   {t.rich("settings.lastSend", { badge: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? t("settings.succeededM") : t("settings.failed2")}</Badge>, when: fmtDateTime(last.at) })}
-                  {!last.ok && last.message ? ` · ${last.message}` : ""}
+                  {!last.ok && last.message ? ` · ${t.msg(last.message)}` : ""}
                 </>
               ) : (
                 t("settings.nothingSentYet")
@@ -281,6 +281,19 @@ export function NotificationSettingsPanel() {
       <Alert tone="info">
         {t("settings.flacflowCanNotify")}
       </Alert>
+      <div className="card p-4">
+        <Field label={t("settings.notificationLanguage")} hint={t("settings.notificationLanguageHint")}>
+          <select
+            className="select w-auto"
+            value={view.language}
+            onChange={(e) => void api.setNotificationLanguage(e.target.value as "it" | "en").then(() => q.refetch())}
+            data-testid="notification-language"
+          >
+            <option value="it">Italiano</option>
+            <option value="en">English</option>
+          </select>
+        </Field>
+      </div>
       {view.targets.map((t) => (
         <TargetCard key={`${t.id}:${t.last.at ?? ""}`} target={t} view={view} onDone={() => undefined} />
       ))}
