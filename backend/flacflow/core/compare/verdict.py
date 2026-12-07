@@ -17,7 +17,9 @@ Verdicts
                             variants of a tag are accepted) and the same ID3 version;
     ``metadata_differences`` audio equivalent but tags, cover or ID3 version differ;
     ``audio_differences``   a critical setting differs, or fidelity / loudness out of tolerance
-                            (the causes are listed).
+                            (the causes are listed);
+    ``audio_better``        the only audio difference is FlacFlow's fidelity (SNR) being better than the
+                            reference beyond the tolerance: an improvement, not a defect.
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ VERDICT_LABEL = {
     "equivalent": "Equivalente",
     "metadata_differences": "Differenze nei metadati",
     "audio_differences": "Differenze audio",
+    "audio_better": "Audio migliore del riferimento",
     "error": "Errore",
 }
 
@@ -60,8 +63,11 @@ def audio_causes(kind: str, audio: dict[str, Any]) -> list[str]:
     if a is not None and b is not None:
         d = b - a
         audio["delta_snr_db"] = round(d, 2)
-        if abs(d) > snr_tol:
-            causes.append(f"fedeltà rispetto alla sorgente diversa (ΔSNR {d:+.1f} dB)")
+        if d > snr_tol:
+            audio["snr_better"] = True
+            causes.append(f"fedeltà migliore del riferimento (ΔSNR {d:+.1f} dB)")
+        elif d < -snr_tol:
+            causes.append(f"fedeltà rispetto alla sorgente peggiore del riferimento (ΔSNR {d:+.1f} dB)")
     ll = audio.get("loudness") or {}
     lr, lo = (ll.get("ref") or {}).get("lufs"), (ll.get("ours") or {}).get("lufs")
     if lr is not None and lo is not None:
@@ -88,7 +94,10 @@ def decide(
     id3 = next((r for r in fmt["rows"] if r["key"] == "id3_version"), None)
     if id3 and id3["status"] == "different":
         meta.append("versione ID3 diversa")
-    if causes or acauses:
+    only_better = not causes and len(acauses) == 1 and bool(audio.get("snr_better"))
+    if only_better:
+        verdict = "audio_better"
+    elif causes or acauses:
         verdict = "audio_differences"
     elif meta:
         verdict = "metadata_differences"
@@ -99,7 +108,7 @@ def decide(
 
 
 def album_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
-    counts = {"equivalent": 0, "metadata_differences": 0, "audio_differences": 0, "error": 0}
+    counts = {"equivalent": 0, "metadata_differences": 0, "audio_differences": 0, "audio_better": 0, "error": 0}
     snr_d, lufs_d, snr_ref, snr_ours = [], [], [], []
     for it in items:
         counts[it.get("verdict", {}).get("verdict", "error")] += 1

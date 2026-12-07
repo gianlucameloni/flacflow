@@ -205,3 +205,21 @@ def test_upload_and_browse_accept_opus_and_aac(wsc: TestClient, lib: Path, setti
     (d / "c.ogg").write_bytes(b"x")
     names = {e["name"] for e in wsc.get("/api/compare/browse", params={"path": str(d)}).json()["entries"]}
     assert names == {"a.opus", "b.m4a"}
+
+
+def test_better_fidelity_is_an_improvement_not_a_difference():
+    def audio(d_snr: float, d_lufs: float = 0.0) -> dict:
+        return {"metrics": {"snr_ref_db": 20.0, "snr_ours_db": 20.0 + d_snr}, "loudness": {
+            "ref": {"lufs": -14.0, "true_peak_db": -1}, "ours": {"lufs": -14.0 + d_lufs, "true_peak_db": -1}}}
+
+    ok_fmt = {"kind": "mp3", "rows": []}
+    ok_tags = {"counts": {}, "ref": {"id3v1": None, "apev2": None, "version": "2.3"},
+               "ours": {"id3v1": None, "apev2": None, "version": "2.3"}}
+    cover = {"status": "identical"}
+    better = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0))
+    assert better["verdict"] == "audio_better" and "migliore" in better["audio_causes"][0]
+    worse = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(-5.0))
+    assert worse["verdict"] == "audio_differences" and "peggiore" in worse["audio_causes"][0]
+    both = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0, 0.5))  # louder as well: still a difference
+    assert both["verdict"] == "audio_differences"
+    assert verdict.album_summary([{"verdict": better}])["counts"]["audio_better"] == 1

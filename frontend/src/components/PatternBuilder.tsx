@@ -9,6 +9,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 
 const SOURCE_LABEL: Record<string, string> = { filename: "nome file", folder: "nome cartella", path: "percorso relativo" };
 
@@ -32,7 +33,8 @@ interface Props {
 
 /** «Costruisci dal nome file»: select parts of a sample string, assign them to tags, get a regex (DESIGN 13.5). */
 export function PatternBuilder({ open, onClose, source, onUse }: Props) {
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: open });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: open && wsLoaded });
   const [albumPick, setAlbumPick] = useState<number | null>(null);
   const albumId = albumPick ?? albums.data?.[0]?.id ?? null;
   const [sampleIdx, setSampleIdx] = useState(0);

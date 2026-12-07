@@ -359,6 +359,7 @@ def list_albums(
 @router.get("/albums/{album_id}")
 def get_album(
     album_id: int,
+    request: Request,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -369,12 +370,14 @@ def get_album(
     return {
         **album_summary(album, list(tracks)),
         **album_extras(session, [album], {album_id: list(tracks)})[album_id],
+        "dest_check": request.app.state.dest_check.album(album_id),
     }
 
 
 @router.get("/albums/{album_id}/tracks")
 def album_tracks(
     album_id: int,
+    request: Request,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -397,6 +400,7 @@ def album_tracks(
         "album": {
             **album_summary(album, tracks),
             **album_extras(session, [album], {album_id: tracks})[album_id],
+            "dest_check": request.app.state.dest_check.album(album_id),
         },
         "tracks": [track_view(t, pics) for t in tracks],
     }

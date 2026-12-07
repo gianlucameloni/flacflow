@@ -15,10 +15,12 @@ export function useServerEvents() {
     });
     es.addEventListener("workspace.changed", () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
-      void qc.invalidateQueries({ queryKey: ["workspace"] });
-      void qc.invalidateQueries({ queryKey: ["albums"] });
-      void qc.invalidateQueries({ queryKey: ["album-tracks"] });
-      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+      // workspace first: the queries scoped to it are enabled only while it is loaded (no 404 on a closed one)
+      void qc.invalidateQueries({ queryKey: ["workspace"] }).then(() => {
+        void qc.invalidateQueries({ queryKey: ["albums"] });
+        void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+        void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+      });
     });
     // automatic mode (DESIGN 14.11): the job bar, the bell and the history follow its outcome
     es.addEventListener("automatic.changed", () => {
@@ -54,6 +56,7 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["albums"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
       void qc.invalidateQueries({ queryKey: ["history-files"] });
+      void qc.invalidateQueries({ queryKey: ["export-plan"] });
     });
     // integrity check: live progress; row data refreshed at most once a second
     let timer: number | undefined;
@@ -121,6 +124,7 @@ export function useServerEvents() {
       es.addEventListener(ev, () => {
         void qc.invalidateQueries({ queryKey: ["dest-check"] });
         void qc.invalidateQueries({ queryKey: ["albums"] });
+        void qc.invalidateQueries({ queryKey: ["album-tracks"] });
         void qc.invalidateQueries({ queryKey: ["export-plan"] });
       });
     }

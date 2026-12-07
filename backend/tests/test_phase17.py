@@ -379,6 +379,36 @@ def open_ws_library(client: TestClient) -> None:
     wait_loaded(client)
 
 
+def test_destination_check_reruns_after_an_export(client, library):
+    open_ws_library(client)
+    wait_dest_check(client)
+    rows = client.get("/api/albums").json()
+    assert all(a["dest_check"] is None for a in rows)  # nothing at the destination yet
+    run_export(client, plan(client, ("flac", "mp3")))
+    # no manual request: the server checks again by itself when the export finishes
+    end = time.time() + 20
+    while time.time() < end:
+        rows = client.get("/api/albums").json()
+        if any(a["dest_check"] for a in rows):
+            break
+        time.sleep(0.1)
+    exported = next(a for a in rows if a["dest_check"])
+    assert exported["dest_check"]["present"]
+    # the album page (track list and album summary) carries the same badges
+    tracks = client.get(f"/api/albums/{exported['id']}/tracks").json()
+    assert tracks["album"]["dest_check"] == exported["dest_check"]
+    assert client.get(f"/api/albums/{exported['id']}").json()["dest_check"] == exported["dest_check"]
+
+
+def wait_dest_check(client: TestClient) -> None:
+    end = time.time() + 20
+    while time.time() < end:
+        st = client.get("/api/destination-check").json()
+        if not st["running"] and st["signature"]:
+            return
+        time.sleep(0.05)
+
+
 def test_destination_check_and_overlap_with_flac_lite(client, hi_source, settings):
     # sharing the FLAC base with the same template: the planner reports the collision
     prof = put_lite(client, enabled=True, base_path=str(settings.export_flac))
@@ -502,6 +532,35 @@ def test_response_checks():
 
     ms.execute("jellyfin", [req], 1, flaky)
     assert len(calls) == 2  # one retry on a 5xx
+
+
+def test_network_errors_are_italian_without_python_details():
+    import socket
+    import ssl
+    import urllib.error
+
+    req = ms.Req("GET", "http://x/rest/ping.view")
+
+    def failing(exc):  # noqa: ANN001, ANN202
+        def send(r, t):  # noqa: ANN001, ANN202
+            raise exc
+
+        return send
+
+    cases = [
+        (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")), "connessione rifiutata"),
+        (urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided")), "indirizzo non trovato"),
+        (urllib.error.URLError(TimeoutError("timed out")), "tempo scaduto"),
+        (TimeoutError("timed out"), "tempo scaduto"),
+        (urllib.error.URLError(ssl.SSLCertVerificationError("bad cert")), "TLS"),
+        (OSError("boom"), "raggiungibile"),
+    ]
+    for exc, text in cases:
+        with pytest.raises(ms.MediaServerError) as e:
+            ms.execute("jellyfin", [req], 1, failing(exc))
+        assert text in str(e.value) and "Errno" not in str(e.value) and "Error" not in str(e.value)
+    with pytest.raises(ms.MediaServerError, match="indirizzo non trovato"):
+        ms.execute("jellyfin", [req], 1, lambda r, t: (404, b""))
 
 
 # ------------------------------------------------------------------ media servers: API

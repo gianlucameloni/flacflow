@@ -490,7 +490,10 @@ def assign_provider(
             det = detect(album_context(a, by_album.get(a.id, []), book), book, threshold, margin)  # type: ignore[arg-type]
             if det.provider_id is None:
                 continue
-            new, reason = det.provider_id, det.reason or None
+            if det.provider_id == a.provider_id:
+                continue  # already there (maybe assigned by itself: keep its explanation)
+            # the user accepted the suggestion: it is their choice now, not an automatic assignment
+            new, reason = det.provider_id, None
         else:
             new, reason = body.provider_id, None
         if a.provider_id != new or a.provider_reason != reason:

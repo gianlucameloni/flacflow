@@ -118,6 +118,7 @@ def test_suggestions_on_store_samples(client, store):
     assert r.json() == {"changed": 1}
     albums = albums_by_name(client)
     assert albums["Night Signals"]["provider_name"] == "OTOTOY"
+    assert albums["Night Signals"]["provider_reason"] is None  # accepted by the user: not "assegnato in automatico"
     assert albums["Aria Nova - Spectrum"]["provider_id"] is None
     r = client.post("/api/albums/assign-provider", json={"use_suggestions": True})
     assert r.json() == {"changed": 2}

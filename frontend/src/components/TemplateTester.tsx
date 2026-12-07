@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 
 const EXAMPLE = "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}";
 
@@ -15,7 +16,8 @@ export function TemplateTester() {
     const t = setTimeout(() => setDebounced(template), 250);
     return () => clearTimeout(t);
   }, [template]);
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
   const preview = useQuery({
     queryKey: ["template-preview", debounced, ext, albumId],
     queryFn: () => api.templatePreview({ template: debounced, ext, limit: 10, album_id: albumId === "" ? undefined : albumId }),

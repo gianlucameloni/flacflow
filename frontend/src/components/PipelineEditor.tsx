@@ -10,6 +10,7 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { RuleCard } from "./RuleCard";
 import { defaultParams } from "./RuleForm";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 
 interface Props {
   /** null = the Common pipeline */
@@ -21,7 +22,8 @@ interface Props {
 export function PipelineEditor({ providerId, rules }: Props) {
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ["rule-types"], queryFn: api.ruleTypes, staleTime: Infinity });
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
   const [picker, setPicker] = useState(false);
   const [albumId, setAlbumId] = useState<number | "">("");
   const [result, setResult] = useState<{ label: string; diff: AlbumDiff } | null>(null);

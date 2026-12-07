@@ -16,14 +16,14 @@ export function DestCheckBadges({ check }: { check: DestAlbumCheck | null | unde
   return (
     <>
       {check.present.map((p) => (
-        <Badge key={p.destination} tone="warn" title={presentTitle(p)} data-testid="album-present">
+        <Badge key={`${p.destination}:${p.folder}`} tone="warn" title={presentTitle(p)} data-testid="album-present">
           <FolderCheck size={12} aria-hidden />
           Già presente in {p.label}
         </Badge>
       ))}
       {check.duplicates.map((d) => (
         <Badge
-          key={d.destination}
+          key={`${d.destination}:${d.paths.join("|")}`}
           tone="warn"
           title={`${plural(d.tracks, "traccia", "tracce")} con lo stesso audio (MD5) in: ${d.paths.join("; ")}.${d.truncated ? ` Ricerca parziale: letti solo i primi file di ${d.search}.` : ""} È solo un avviso: puoi esportare comunque.`}
           data-testid="album-duplicate"
@@ -37,7 +37,7 @@ export function DestCheckBadges({ check }: { check: DestAlbumCheck | null | unde
 }
 
 /** Edits of the overlay not yet exported, and the destination check badges. */
-export function AlbumBadges({ album: a }: { album: AlbumSummary }) {
+export function AlbumBadges({ album: a, dest = true }: { album: AlbumSummary; dest?: boolean }) {
   return (
     <>
       {a.modified_tracks > 0 && (
@@ -45,7 +45,7 @@ export function AlbumBadges({ album: a }: { album: AlbumSummary }) {
           {a.modified_tracks} {a.modified_tracks === 1 ? "modificata" : "modificate"}
         </Badge>
       )}
-      <DestCheckBadges check={a.dest_check} />
+      {dest && <DestCheckBadges check={a.dest_check} />}
     </>
   );
 }

@@ -31,6 +31,7 @@ import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, plural } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -547,13 +548,13 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
   const warns = albumWarningItems(a);
   return (
     <li>
-      <label className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
         <input type="checkbox" checked={checked} onChange={onToggle} />
-        <span className="min-w-0 flex-1 basis-64 truncate">
+        <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
         </span>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
-        <span className="flex flex-wrap items-center gap-1">
+        <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
+        <span className="col-start-2 col-end-4 flex flex-wrap items-center gap-1" data-testid="export-album-badges">
           <IntegrityBadge integrity={a.integrity} />
           <AnalysisBadge analysis={a.analysis} />
           {a.provider_name ? (
@@ -607,7 +608,8 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
 function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const qc = useQueryClient();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
@@ -775,7 +777,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               {destLabel(d, undefined, profile.opus)}
             </label>
           ))}
-          <Link to="/settings" className="link pb-1.5 text-sm">
+          <Link to="/settings" search={{ tab: "export" }} className="link pb-1.5 text-sm">
             Modifica profili
           </Link>
         </div>

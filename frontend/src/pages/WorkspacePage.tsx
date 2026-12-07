@@ -27,6 +27,7 @@ import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
 
@@ -84,9 +85,9 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
           {albumTitle(a)}
         </Link>
         <div className="text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</div>
-        <AlbumBadges album={a} />
+        <AlbumBadges album={a} dest={false} />
       </td>
-      <td className="px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
+      <td className="min-w-[9rem] px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
       <td className="px-3 py-2">{a.year ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
       <td className="px-3 py-2 whitespace-nowrap">
         {plural(a.track_count, "traccia", "tracce")}
@@ -115,7 +116,8 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
 
 function AlbumList() {
   const qc = useQueryClient();
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const [bulk, setBulk] = useState("");
@@ -200,7 +202,7 @@ function AlbumList() {
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">Solo lettura (flac -t e analisi spettrale). L'avanzamento è nella barra in alto.</p>
         </Popover>
       )}
-      <div className="card overflow-x-auto">
+      <div className="card relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
@@ -211,7 +213,7 @@ function AlbumList() {
                 <span className="sr-only">Copertina</span>
               </th>
               <th className="px-3 py-2 font-medium">Album</th>
-              <th className="px-3 py-2 font-medium">Artista</th>
+              <th className="min-w-[9rem] px-3 py-2 font-medium">Artista</th>
               <th className="px-3 py-2 font-medium">Anno</th>
               <th className="px-3 py-2 font-medium">Tracce</th>
               <th className="px-3 py-2 font-medium">Formato</th>

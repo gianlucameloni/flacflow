@@ -20,9 +20,13 @@ const DIFF_CLS = "bg-red-50 dark:bg-red-950/30";
 const INFO_CLS = "bg-amber-50 dark:bg-amber-950/20";
 
 export function VerdictBadge({ kind, label }: { kind: string; label?: string }) {
-  const tone: Tone = kind === "equivalent" ? "ok" : kind === "metadata_differences" ? "warn" : "error";
-  const Icon = kind === "equivalent" ? Check : kind === "metadata_differences" ? AlertTriangle : X;
-  const text = label ?? { equivalent: "Equivalente", metadata_differences: "Differenze nei metadati", audio_differences: "Differenze audio", error: "Errore" }[kind] ?? kind;
+  const good = kind === "equivalent" || kind === "audio_better";
+  const tone: Tone = good ? "ok" : kind === "metadata_differences" ? "warn" : "error";
+  const Icon = good ? Check : kind === "metadata_differences" ? AlertTriangle : X;
+  const text =
+    label ??
+    { equivalent: "Equivalente", metadata_differences: "Differenze nei metadati", audio_differences: "Differenze audio", audio_better: "Audio migliore del riferimento", error: "Errore" }[kind] ??
+    kind;
   return (
     <Badge tone={tone} data-verdict={kind}>
       <Icon size={12} aria-hidden />
@@ -277,7 +281,7 @@ function AudioTab({ item }: { item: CompareItem }) {
               </tr>
             </thead>
             <tbody>
-              <Row label="Fedeltà rispetto alla sorgente (SNR)" a={num(m.snr_ref_db, 1, " dB")} b={num(m.snr_ours_db, 1, " dB")} d={signed(a.delta_snr_db, 2, " dB")} tone={th.audio_causes.some((c) => c.includes("ΔSNR"))} />
+              <Row label="Fedeltà rispetto alla sorgente (SNR)" a={num(m.snr_ref_db, 1, " dB")} b={num(m.snr_ours_db, 1, " dB")} d={signed(a.delta_snr_db, 2, " dB")} tone={th.audio_causes.some((c) => c.includes("ΔSNR") && !c.includes("migliore"))} />
               <Row label="Loudness integrata" a={num(ld.ref.lufs, 1, " LUFS")} b={num(ld.ours.lufs, 1, " LUFS")} d={signed(a.delta_lufs, 2, " LU")} tone={th.audio_causes.some((c) => c.includes("loudness"))} />
               <Row label="True peak" a={num(ld.ref.true_peak_db, 2, " dBTP")} b={num(ld.ours.true_peak_db, 2, " dBTP")} d={signed(a.delta_peak_db, 2, " dB")} />
               <Row label="Taglio spettrale" a={hz(cut.ref)} b={hz(cut.ours)} d={`sorgente ${hz(cut.src)}`} />
@@ -306,7 +310,7 @@ function AudioTab({ item }: { item: CompareItem }) {
         </>
       )}
       {th.audio_causes.length > 0 && (
-        <ul className="list-disc pl-5 text-sm text-red-700 dark:text-red-300">
+        <ul className={`list-disc pl-5 text-sm ${th.verdict === "audio_better" ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-300"}`}>
           {th.audio_causes.map((c) => (
             <li key={c}>{c}</li>
           ))}

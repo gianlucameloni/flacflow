@@ -167,11 +167,12 @@ export function HistoryPanel() {
         <ul className="card divide-y divide-zinc-100 dark:divide-zinc-800">
           {runs.map((r) => (
             <li key={r.id} data-testid="history-run">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm">
-                <button className="inline-flex items-center gap-1 font-medium hover:underline" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
+              <div className="flex items-center gap-4 px-3 py-2 text-sm">
+                <button className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium hover:underline" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
                   {open === r.id ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {fmtDateTime(r.finished_at)}
                 </button>
-                <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{r.workspace_rel || "(radice sorgente)"}</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="min-w-0 max-w-full truncate font-mono text-xs text-zinc-500 dark:text-zinc-400" title={r.workspace_rel || undefined}>{r.workspace_rel || "(radice sorgente)"}</span>
                 {r.kind === "restructure" ? (
                   <>
                     <Badge tone="info">Applica struttura</Badge>
@@ -198,7 +199,8 @@ export function HistoryPanel() {
                   </>
                 )}
                 {(r.archived ?? 0) > 0 && <Badge tone="info">{plural(r.archived!, "originale archiviato", "originali archiviati")}</Badge>}
-                <Button size="sm" variant="danger-ghost" className="ml-auto" onClick={() => setForget(r)}>
+                </div>
+                <Button size="sm" variant="danger-ghost" className="shrink-0" onClick={() => setForget(r)}>
                   Dimentica questa esecuzione
                 </Button>
               </div>

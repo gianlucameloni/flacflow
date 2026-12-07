@@ -69,8 +69,6 @@ export function ShortcutSheet({ open, onClose }: { open: boolean; onClose: () =>
 
 export function ShortcutButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button variant="ghost" size="sm" icon={Keyboard} onClick={onClick} title="Scorciatoie da tastiera (?)" data-testid="shortcuts-button">
-      Scorciatoie
-    </Button>
+    <Button variant="ghost" icon={Keyboard} iconOnly label="Scorciatoie da tastiera (?)" onClick={onClick} data-testid="shortcuts-button" />
   );
 }
