@@ -1,165 +1,165 @@
-# FlacFlow — Design
+# FlacFlow: design
 
-> Stato: **v1.1** — v1.0 implementata; §12 aggiunge qualità e validazione (vedi `docs/PLAN.md`, fasi 6–9).
+> Status: v1.1. v1.0 is implemented; §12 adds quality checks and validation (see `docs/PLAN.md`, phases 6-9).
 
-## 1. Obiettivo
+## 1. Goal
 
-FlacFlow è uno strumento **ETL** per album FLAC acquistati, non un gestore di libreria:
+FlacFlow is an ETL tool for purchased FLAC albums. It is not a library manager:
 
 ```
  EXTRACT                     TRANSFORM                          LOAD
- scelgo una sottocartella →  regole del provider + modifiche →  export FLAC  (template)
- di /source = workspace      manuali nella tag grid             export MP3   (template + encoder)
-                                                                 → pulizia workspace, si ricomincia
+ pick a subfolder        →   provider rules + manual edits  →  FLAC export  (template)
+ of /source = workspace      in the tag grid                   MP3 export   (template + encoder)
+                                                                → workspace cleanup, start over
 ```
 
-Sostituisce il flusso attuale:
+It replaces the current workflow:
 
-| Oggi | FlacFlow |
+| Today | FlacFlow |
 |---|---|
-| `rename_FLACs.sh --from <STORE>` | Template di export (i nomi file derivano dai tag) + regole di parsing del **Provider** se i tag mancano |
-| Tag Editor 2 | **Tag grid** (editor tipo foglio di calcolo) |
-| `sanitize_FLACs.sh` | Regole di pulizia del **Provider** / pipeline **Comune** |
-| To MP3 Converter 2 | **Export MP3** con profilo encoder |
+| `rename_FLACs.sh --from <STORE>` | Export templates (file names derive from the tags) + **Provider** parsing rules when tags are missing |
+| Tag Editor 2 | **Tag grid** (spreadsheet-style editor) |
+| `sanitize_FLACs.sh` | **Provider** cleanup rules / **Comune** (common) pipeline |
+| To MP3 Converter 2 | **MP3 export** with an encoder profile |
 
-Principi:
+Principles:
 
-1. **Gli originali non vengono mai modificati.** Tutte le trasformazioni vivono in un *overlay* (DB). I file nuovi vengono scritti solo all'export, nelle destinazioni.
-2. **Anteprima sempre.** Regole ed export calcolano un piano (diff / elenco file da scrivere) visibile prima di applicarlo.
-3. **Nessuna sovrascrittura silenziosa.** Conflitti di percorso (tra file dello stesso export o con file già presenti a destinazione) vengono mostrati e richiedono una scelta esplicita.
-4. **Tutto annullabile** nel workspace (undo/redo).
-5. **Nessun tag perso per errore**: nomi tag case-insensitive; `X/Y` diviso salva `Y` in `*TOTAL`.
+1. The originals are never modified. All transformations live in an *overlay* (DB). New files are written only at export time, in the destinations.
+2. Always preview. Rules and exports compute a plan (diff / list of files to write) that is shown before it is applied.
+3. No silent overwrites. Path conflicts (between files of the same export, or with files already present at the destination) are shown and require an explicit choice.
+4. Everything in the workspace can be undone (undo/redo).
+5. No tag lost by mistake: tag names are case-insensitive; a split `X/Y` stores `Y` in `*TOTAL`.
 
-## 2. Volumi
+## 2. Volumes
 
 ```
-/source      (rw)  es. "Acquisti". Letto per caricare un workspace; scritto SOLO dalla pulizia
-                   (elimina), sempre dopo conferma.
-/export/flac (rw)  radice di export FLAC
-/export/mp3  (rw)  radice di export MP3
-/config      (rw)  SQLite, impostazioni, copertine dell'overlay, file temporanei
+/source      (rw)  e.g. "Acquisti" (purchases). Read to load a workspace; written ONLY by cleanup
+                   (delete), always after confirmation.
+/export/flac (rw)  FLAC export root
+/export/mp3  (rw)  MP3 export root
+/config      (rw)  SQLite, settings, overlay covers, temporary files
 ```
 
 ## 3. Workspace
 
-### 3.1 Ciclo di vita
+### 3.1 Lifecycle
 
 ```
- [vuoto] ──Apri──► CARICATO ──► (regole / modifiche, undo/redo) ──Export──► ESPORTATO ──Pulisci──► [vuoto]
+ [empty] ──Apri──► LOADED ──► (rules / edits, undo/redo) ──Export──► EXPORTED ──Pulisci──► [empty]
 ```
 
-- **Apri**: browser di cartelle su `/source`; scelgo una sottocartella (es. `Acquisti/2026-12 OTOTOY`). Le altre cartelle non vengono toccate né lette.
-- **Caricamento**: scansione ricorsiva di tutti i `.flac` sotto la cartella scelta. Per ogni traccia salvo nel DB: percorso, dimensione/mtime, info stream (sample rate, bit depth, canali, durata), **tag originali** e **copertine originali** (blob per hash in `/config/pictures/`). Lo stato corrente parte uguale all'originale.
-- Un solo workspace attivo alla volta, **persistente**: se il container si riavvia ritrovo il lavoro com'era.
-- **Pulisci**: dopo l'export compare un dialog con due scelte: *lascia i file sorgente* (l'album esce solo dal workspace) / *elimina* (seconda conferma con il numero di file). La cartella "Processati" è stata eliminata (v1.1, §12.5): per sapere cosa è già stato fatto c'è il segno "già esportato" nel browser delle cartelle. In tutti i casi gli album puliti escono dal workspace.
+- "Apri" (Open): a folder browser on `/source`; the user picks a subfolder (e.g. `Acquisti/2026-12 OTOTOY`). The other folders are neither touched nor read.
+- Loading: a recursive scan of all `.flac` files under the chosen folder. For each track the DB stores the path, size/mtime, stream info (sample rate, bit depth, channels, duration), the original tags and the original covers (blobs by hash in `/config/pictures/`). The current state starts equal to the original.
+- Only one workspace is active at a time, and it is persistent: if the container restarts, the work is found as it was.
+- "Pulisci" (Clean up): after the export a dialog offers two choices: "leave the source files" (the album only leaves the workspace) or "delete" (second confirmation showing the number of files). The "Processati" (processed) folder has been removed (v1.1, §12.5): to see what has already been done, the folder browser shows an "already exported" mark. In every case the cleaned albums leave the workspace.
 
-### 3.2 Raggruppamento in album
+### 3.2 Grouping into albums
 
-La sottocartella può contenere artisti, album o file sparsi a qualunque profondità. Regole:
+The subfolder can contain artists, albums or loose files at any depth. Rules:
 
-- Un **album** è una cartella che contiene direttamente `.flac`, oppure una cartella le cui sottocartelle con audio hanno nomi da disco (`CD1`, `Disc 2`, `Disk 02`… regex configurabile): in quel caso le sottocartelle sono **dischi** dello stesso album e, se `DISCNUMBER` manca, lo si propone dal nome.
-- Nella GUI si possono **unire** due album o **spostare** tracce tra album (correzione manuale del raggruppamento).
+- An album is a folder that directly contains `.flac` files, or a folder whose audio subfolders have disc-style names (`CD1`, `Disc 2`, `Disk 02`…, configurable regex). In that case the subfolders are the discs of the same album and, if `DISCNUMBER` is missing, it is proposed from the folder name.
+- In the GUI two albums can be merged, or tracks moved between albums (manual correction of the grouping).
 
-### 3.3 Overlay e storico
+### 3.3 Overlay and history
 
-- Ogni modifica (regola applicata, edit manuale, copertina) è un **changeset** con valori prima/dopo per traccia → undo/redo illimitato nel workspace.
-- Pulsante "Ripristina originale" per traccia/album.
-- All'export si verifica che i file sorgente non siano cambiati (size/mtime) dal caricamento.
+- Every change (applied rule, manual edit, cover) is a changeset with before/after values per track, which gives unlimited undo/redo within the workspace.
+- A "Ripristina originale" (Restore original) button per track/album.
+- At export time the app checks that the source files have not changed (size/mtime) since loading.
 
-## 4. Provider e regole
+## 4. Providers and rules
 
-### 4.1 Modello
+### 4.1 Model
 
-- **Provider** (OTOTOY, Bandcamp, HDtracks, Qobuz, …): creato/modificato in GUI, ha una **pipeline** = lista ordinata di regole, anche vuota.
-- **Pipeline Comune**: eseguita *dopo* quella del provider; ogni provider ha uno switch "usa pipeline Comune" (default on).
-- Il provider si assegna **per album**, con suggerimento automatico (§4.4); "applica a tutti gli album del workspace" per il caso comune (cartella di acquisti di un solo store).
+- A **Provider** (OTOTOY, Bandcamp, HDtracks, Qobuz, …) is created and edited in the GUI. It has a **pipeline**, an ordered list of rules that may be empty.
+- The **Comune** pipeline runs after the provider's one. Each provider has a "use Comune pipeline" switch (default on).
+- The provider is assigned per album, with an automatic suggestion (§4.4). "Apply to all albums in the workspace" covers the common case of a purchases folder from a single store.
 
-### 4.2 Tipi di regola (v1)
+### 4.2 Rule types (v1)
 
-Le regole lavorano solo sui **tag** dell'overlay: i nomi dei file di output sono decisi dai template di export (§6).
+Rules work only on the overlay tags: the output file names are decided by the export templates (§6).
 
-| Tipo | Parametri | Note |
+| Type | Parameters | Notes |
 |---|---|---|
-| `tag_from_path` | regex con gruppi nominati applicata a nome file e/o nome cartella; modalità *solo se vuoto* / *sovrascrivi* | Gruppi = nomi tag (`disc`→DISCNUMBER, `track`→TRACKNUMBER, `title`, …). Sostituisce le logiche di `rename_FLACs.sh` quando i tag mancano o sono sbagliati. |
-| `normalize_keys` | — | Chiavi in maiuscolo (`Artist`→`ARTIST`), fusione duplicati. |
-| `split_total` | TRACK, DISC | `3/12` → `3` + `TRACKTOTAL=12`. Se `*TOTAL` esiste ed è diverso: avviso, non sovrascrive. |
-| `strip_patterns` | lista pattern (letterali o regex), tag su cui agire (default TITLE) | Ex lista suffissi `(192kHz24bit)`, `(Album Version)`… |
-| `tag_whitelist` | lista tag da tenere | Case-insensitive. Le copertine non sono tag: regola separata. |
-| `tag_blacklist` | lista tag da rimuovere | |
-| `tag_replace` | tag (o `*`), regex find, replace | |
-| `tag_case` | tag, modalità (Title Case, lower, UPPER, Sentence), eccezioni | |
-| `tag_set` | tag, valore (template §6.1 ammesso), *solo se vuoto* / *sovrascrivi* | Es. `ALBUMARTIST={artist}` se mancante. |
-| `compute_totals` | — | Calcola TRACKTOTAL per disco e DISCTOTAL dall'album se mancanti. |
-| `pad_numbers` | 0 / 2 cifre | Valore dei tag TRACKNUMBER/DISCNUMBER (non dei nomi file). |
-| `picture_policy` | tieni solo front cover / rimuovi tutte / tieni tutte | |
-| `check_required` | lista tag obbligatori | Solo avvisi. |
-| `check_numbering` | — | Tracce mancanti/duplicate per disco, totali incoerenti. Solo avvisi. |
+| `tag_from_path` | regex with named groups applied to the file name and/or folder name; mode *only if empty* / *overwrite* | Groups are tag names (`disc`→DISCNUMBER, `track`→TRACKNUMBER, `title`, …). Replaces the logic of `rename_FLACs.sh` when tags are missing or wrong. |
+| `normalize_keys` | — | Upper-case keys (`Artist`→`ARTIST`), merge duplicates. |
+| `split_total` | TRACK, DISC | `3/12` → `3` + `TRACKTOTAL=12`. If `*TOTAL` exists and differs: warning, no overwrite. |
+| `strip_patterns` | list of patterns (literal or regex), tags to act on (default TITLE) | Replaces the former suffix list `(192kHz24bit)`, `(Album Version)`… |
+| `tag_whitelist` | list of tags to keep | Case-insensitive. Covers are not tags: separate rule. |
+| `tag_blacklist` | list of tags to remove | |
+| `tag_replace` | tag (or `*`), find regex, replace | |
+| `tag_case` | tag, mode (Title Case, lower, UPPER, Sentence), exceptions | |
+| `tag_set` | tag, value (§6.1 template allowed), *only if empty* / *overwrite* | E.g. `ALBUMARTIST={artist}` if missing. |
+| `compute_totals` | — | Computes TRACKTOTAL per disc and DISCTOTAL from the album if missing. |
+| `pad_numbers` | 0 / 2 digits | Applies to the value of the TRACKNUMBER/DISCNUMBER tags (not to file names). |
+| `picture_policy` | keep only front cover / remove all / keep all | |
+| `check_required` | list of required tags | Warnings only. |
+| `check_numbering` | — | Missing/duplicate tracks per disc, inconsistent totals. Warnings only. |
 
-**Seed iniziale**:
-- Provider **OTOTOY**: `tag_from_path` sul nome file `^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$` (solo se vuoto).
-- Provider **Bandcamp**: `tag_from_path` `^.+? - .+? - (?P<track>\d+) (?P<title>.+)$` (solo se vuoto).
-- Provider **HDtracks**: `tag_from_path` `^(?P<track>\d+) - (?P<title>.+)$` (solo se vuoto).
-- Provider **Qobuz**: pipeline vuota.
-- **Comune** (= `sanitize` corretto): `normalize_keys`, `split_total`, `strip_patterns` con la lista attuale, `tag_whitelist` (ALBUM, ALBUMARTIST, ARTIST, DATE, DISCNUMBER, DISCTOTAL, TITLE, TRACKNUMBER, TRACKTOTAL), `check_required` (stessa lista).
+Initial seed:
+- Provider OTOTOY: `tag_from_path` on the file name `^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$` (only if empty).
+- Provider Bandcamp: `tag_from_path` `^.+? - .+? - (?P<track>\d+) (?P<title>.+)$` (only if empty).
+- Provider HDtracks: `tag_from_path` `^(?P<track>\d+) - (?P<title>.+)$` (only if empty).
+- Provider Qobuz: empty pipeline.
+- Comune (= the corrected `sanitize`): `normalize_keys`, `split_total`, `strip_patterns` with the current list, `tag_whitelist` (ALBUM, ALBUMARTIST, ARTIST, DATE, DISCNUMBER, DISCTOTAL, TITLE, TRACKNUMBER, TRACKTOTAL), `check_required` (same list).
 
-### 4.3 Esecuzione
+### 4.3 Execution
 
-`Esegui pipeline` (su album selezionati o tutto il workspace) → anteprima diff per traccia (tag aggiunti/modificati/rimossi + avvisi) → *Applica* crea un changeset. Le regole sono funzioni pure `(album) → modifiche`: niente I/O, facili da testare.
+"Esegui pipeline" (Run pipeline), on selected albums or the whole workspace, shows a per-track diff preview (tags added/changed/removed + warnings). "Applica" (Apply) creates a changeset. Rules are pure functions `(album) → changes`: no I/O, easy to test.
 
-### 4.4 Suggerimento provider
+### 4.4 Provider suggestion
 
-Per ogni provider: percentuale di file dell'album che corrispondono alle regex `tag_from_path` + indizi opzionali (regex sul percorso, valore di un tag, es. `COMMENT ~ bandcamp`). Si propone il punteggio più alto; l'utente conferma.
+For each provider, the app computes the percentage of the album's files that match its `tag_from_path` regexes, plus optional hints (a regex on the path, the value of a tag, e.g. `COMMENT ~ bandcamp`). The highest score is proposed; the user confirms.
 
-## 5. Tag grid (sostituto di Tag Editor 2)
+## 5. Tag grid (replaces Tag Editor 2)
 
-Vista principale. Due modalità, commutabili in qualunque momento dalla schermata Workspace:
+The main view. It has two modes, switchable at any time from the Workspace screen:
 
-- **Per album**: lista album → griglia delle tracce dell'album scelto.
-- **Tutte le tracce**: un'unica griglia con tutti i file audio del workspace (colonne album/percorso incluse, raggruppamento per album attivabile, con righe di intestazione album mostrabili o nascoste — nascoste: le tracce restano ordinate per album ma senza divisori —, filtro testuale e per album). Selezione, modifica in blocco, menu colonna, strumenti ed esecuzione della pipeline funzionano su qualunque selezione, anche trasversale a più album. Le operazioni "per disco/per album" (rinumera, calcola totali) vengono eseguite separatamente per ciascun album coinvolto.
+- By album: a list of albums → the track grid of the chosen album.
+- All tracks: a single grid with all the audio files of the workspace. It includes album/path columns, optional grouping by album (album header rows can be shown or hidden; when hidden, tracks stay sorted by album without dividers), and text and album filters. Selection, bulk edit, column menu, tools and pipeline execution work on any selection, including selections that span several albums. "Per disc/per album" operations (renumber, compute totals) run separately for each album involved.
 
-Le funzionalità della griglia sono identiche nelle due modalità:
+The grid features are identical in both modes:
 
-- **Righe** = tracce, raggruppate per album/disco. **Colonne** = nome file originale (sola lettura) + unione dei tag presenti + copertina. Colonne fisse: disco, traccia, titolo, artista. Colonne mostrabili/nascondibili e riordinabili.
-- **Selezione multipla** (click, shift, cmd/ctrl, tutto).
-- **Pannello laterale** della selezione: un campo per tag; `‹valori diversi›` se differiscono; scrivere imposta il valore su tutte le righe selezionate; cestino per rimuovere il tag dalle selezionate.
-- **Menu intestazione colonna**: *Cancella tag* (tutte / selezionate), *Rinomina tag*, *Imposta valore*, *Maiuscole/minuscole*, *Cerca e sostituisci*.
-- **Modifica in cella** (doppio click/Invio, Tab/frecce).
-- **Copia/incolla di celle** in stile foglio di calcolo, per qualunque colonna modificabile **inclusa la copertina**: ⌘C su una cella (o su più righe) copia i valori; ⌘V incolla nella colonna della cella attiva su tutte le righe selezionate — un solo valore riempie tutte le righe, N valori su N righe vengono distribuiti in ordine, più colonne si incollano a partire dalla colonna attiva. Si può incollare in una colonna diversa da quella di origine (es. ARTIST → ALBUMARTIST). All'interno dell'app il copia/incolla conserva i valori esatti (multi-valore, immagini); verso/da altre app si usa testo TSV. Un incolla = un changeset.
-- **+ Colonna** per tag custom, con autocompletamento (GENRE, COMPOSER, LABEL, ISRC, …).
-- **Strumenti**: rinumera tracce (per disco, ordine della griglia), tag da nome file (pattern), maiuscole/minuscole su più campi, calcola totali.
-- **Copertina**: miniatura per traccia; pannello con dimensioni/peso/formato/tipo; aggiungi (upload o `cover.jpg`/`folder.jpg` trovati nella cartella sorgente), sostituisci, rimuovi, applica a tutte le tracce dell'album.
-- **Evidenziazione**: celle diverse dall'originale colorate; tooltip con il valore originale.
-- Ogni modifica è subito un changeset (undo/redo `⌘Z`/`⇧⌘Z`): non serve "Salva" perché gli originali non vengono toccati.
+- Rows are tracks, grouped by album/disc. Columns are the original file name (read-only), the union of the tags present, and the cover. Fixed columns: disc, track, title, artist. Columns can be shown/hidden and reordered.
+- Multiple selection (click, shift, cmd/ctrl, select all).
+- Side panel for the selection: one field per tag; "‹valori diversi›" (‹different values›) if they differ; typing sets the value on all selected rows; a trash can removes the tag from the selected rows.
+- Column header menu: "Cancella tag" (Delete tag, all / selected), "Rinomina tag" (Rename tag), "Imposta valore" (Set value), "Maiuscole/minuscole" (Case), "Cerca e sostituisci" (Find and replace).
+- In-cell editing (double click/Enter, Tab/arrows).
+- Spreadsheet-style cell copy/paste, for any editable column including the cover. ⌘C on a cell (or on several rows) copies the values. ⌘V pastes into the column of the active cell on all selected rows: a single value fills all rows, N values on N rows are distributed in order, and multiple columns are pasted starting from the active column. Pasting into a column other than the source one is allowed (e.g. ARTIST → ALBUMARTIST). Inside the app, copy/paste keeps the exact values (multi-value, images); to and from other apps it uses TSV text. One paste is one changeset.
+- "+ Colonna" (+ Column) for custom tags, with autocomplete (GENRE, COMPOSER, LABEL, ISRC, …).
+- Tools: renumber tracks (per disc, in grid order), tags from file name (pattern), case change on several fields, compute totals.
+- Cover: a thumbnail per track; a panel with size/weight/format/type; add (upload, or `cover.jpg`/`folder.jpg` found in the source folder), replace, remove, apply to all tracks of the album.
+- Highlighting: cells that differ from the original are colored; a tooltip shows the original value.
+- Every edit immediately becomes a changeset (undo/redo `⌘Z`/`⇧⌘Z`). There is no "Save" because the originals are never touched.
 
 ## 6. Export
 
-Due **destinazioni**, attivabili indipendentemente a ogni export:
+There are two destinations, which can be enabled independently on each export:
 
 | | FLAC | MP3 |
 |---|---|---|
-| Cartella base | configurabile nel profilo (default `/export/flac`) | configurabile nel profilo (default `/export/mp3`) |
-| Template percorso | configurabile | configurabile |
-| Copertina | come sorgente / max N px | come sorgente / max N px |
-| Audio | stream copiato byte per byte (solo metadati riscritti) | encoder con profilo (§6.3) |
+| Base folder | configurable in the profile (default `/export/flac`) | configurable in the profile (default `/export/mp3`) |
+| Path template | configurable | configurable |
+| Cover | as source / max N px | as source / max N px |
+| Audio | stream copied byte for byte (only metadata rewritten) | encoder with a profile (§6.3) |
 
-Preset per la dimensione massima della copertina: **500, 600, 800, 1000, 1200, 1400, 1600, 3000 px** (lato maggiore, proporzioni mantenute, mai ingrandita), JPEG qualità 90 (configurabile). Opzione per destinazione: scrivere anche `cover.jpg` nella cartella dell'album (default off).
+Presets for the maximum cover size: 500, 600, 800, 1000, 1200, 1400, 1600, 3000 px (longer side, aspect ratio kept, never enlarged), JPEG quality 90 (configurable). Per-destination option: also write `cover.jpg` in the album folder (default off).
 
 ### 6.1 Template
 
-Sintassi:
+Syntax:
 
-| Elemento | Esempio | Significato |
+| Element | Example | Meaning |
 |---|---|---|
-| Variabile | `{album}` | Valore del tag (case-insensitive) o di una variabile derivata |
-| Formato numerico | `{track:02}` | Zero-padding |
-| Fallback | `{albumartist\|artist}` | Primo valore non vuoto |
-| Condizionale | `{multidisc?Disc {disc}/}` | Testo incluso solo se la condizione è vera/non vuota; può contenere variabili |
-| Negazione | `{!multidisc?…}` | |
-| Letterali | `[`, `]`, `(`, `-`… | Testo normale; `{{` e `}}` per graffe letterali |
+| Variable | `{album}` | Value of the tag (case-insensitive) or of a derived variable |
+| Numeric format | `{track:02}` | Zero-padding |
+| Fallback | `{albumartist\|artist}` | First non-empty value |
+| Conditional | `{multidisc?Disc {disc}/}` | Text included only if the condition is true/non-empty; it can contain variables |
+| Negation | `{!multidisc?…}` | |
+| Literals | `[`, `]`, `(`, `-`… | Plain text; `{{` and `}}` for literal braces |
 
-Variabili derivate: `year` (prime 4 cifre di DATE), `disc`, `disctotal`, `track`, `tracktotal` (numeri, anche se il tag era `3/12`), `multidisc` (vero se l'album ha più di un disco: DISCTOTAL > 1 o più valori distinti di DISCNUMBER), `ext`, `provider`, `samplerate`, `bitdepth`.
+Derived variables: `year` (first 4 digits of DATE), `disc`, `disctotal`, `track`, `tracktotal` (numbers, even if the tag was `3/12`), `multidisc` (true if the album has more than one disc: DISCTOTAL > 1 or more than one distinct DISCNUMBER value), `ext`, `provider`, `samplerate`, `bitdepth`.
 
-Esempi:
+Examples:
 
 ```
 {albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}
@@ -167,412 +167,412 @@ Esempi:
 → Pink Floyd/[1979] The Wall/Disc 2/01. Hey You.mp3
 ```
 
-L'estensione viene aggiunta automaticamente. Sanificazione per segmento (compatibile SMB/Windows): caratteri `/ \ : * ? " < > |` sostituiti secondo una tabella configurabile (default `:`→` -`, `/`→`-`, altri rimossi), niente punti/spazi finali, massimo 255 byte. I segmenti vuoti vengono eliminati.
+The extension is added automatically. Sanitization is per segment (SMB/Windows compatible): the characters `/ \ : * ? " < > |` are replaced according to a configurable table (default `:`→` -`, `/`→`-`, others removed), with no trailing dots/spaces and a maximum of 255 bytes. Empty segments are dropped.
 
-Nella GUI l'editor del template mostra un'**anteprima dal vivo** su tracce reali del workspace.
+In the GUI the template editor shows a live preview on real tracks of the workspace.
 
-### 6.2 Piano di export
+### 6.2 Export plan
 
-`Anteprima export` → elenco dei file da scrivere (sorgente → destinazione FLAC / MP3). Errori bloccanti:
-- due tracce verso lo stesso percorso;
-- tag necessari al template mancanti (es. `{title}` vuoto) → segnalati per traccia.
+"Anteprima export" (Export preview) lists the files to write (source → FLAC / MP3 destination). Blocking errors:
+- two tracks going to the same path;
+- tags required by the template are missing (e.g. empty `{title}`), reported per track.
 
-File già esistenti a destinazione: segnalati, con scelta esplicita per l'esecuzione: *salta* / *sovrascrivi* / *annulla*.
+Files already present at the destination are reported, with an explicit choice for the run: "salta" (skip) / "sovrascrivi" (overwrite) / "annulla" (cancel).
 
-### 6.3 Encoder MP3
+### 6.3 MP3 encoder
 
-Profilo di default (= impostazioni attuali di To MP3 Converter 2):
+Default profile (= the current settings of To MP3 Converter 2):
 
-| Parametro | Valore |
+| Parameter | Value |
 |---|---|
-| Pipeline | `ffmpeg` (decodifica) → `lame` (codifica), in pipe |
-| Modalità | VBR `-V 0`, min 64 kbps (`-b 64`), max 320 kbps (`-B 320`) |
+| Pipeline | `ffmpeg` (decode) → `lame` (encode), piped |
+| Mode | VBR `-V 0`, min 64 kbps (`-b 64`), max 320 kbps (`-B 320`) |
 | CRC | off |
-| Canali | come sorgente |
-| Sample rate | come sorgente fino a 48 kHz; 88.2/176.4 kHz → 44.1 kHz, 96/192 kHz → 48 kHz |
-| Bit depth | 24 → 16 bit con dither |
-| Tag | ID3v2.4 UTF-8, niente ID3v1 |
+| Channels | as source |
+| Sample rate | as source up to 48 kHz; 88.2/176.4 kHz → 44.1 kHz, 96/192 kHz → 48 kHz |
+| Bit depth | 24 → 16 bit with dither |
+| Tags | ID3v2.4 UTF-8, no ID3v1 |
 
-Altri profili si possono creare (es. CBR 320). Mappatura dei tag: `TRACKNUMBER`+`TRACKTOTAL` → `TRCK` `3/12`, `DISCNUMBER`+`DISCTOTAL` → `TPOS`, `DATE` → `TDRC`, `ALBUMARTIST` → `TPE2`, ecc. I tag non standard vanno in `TXXX`.
+Other profiles can be created (e.g. CBR 320). Tag mapping: `TRACKNUMBER`+`TRACKTOTAL` → `TRCK` `3/12`, `DISCNUMBER`+`DISCTOTAL` → `TPOS`, `DATE` → `TDRC`, `ALBUMARTIST` → `TPE2`, and so on. Non-standard tags go in `TXXX`.
 
-### 6.4 Esecuzione
+### 6.4 Execution
 
-- Job in background, `MAX_ENCODERS` encoder in parallelo, avanzamento in tempo reale (SSE): per file, per album, totale; annullabile.
-- Ogni file viene scritto in un file temporaneo nella stessa cartella di destinazione e poi rinominato in modo atomico. Un export interrotto non lascia file a metà.
-- FLAC: copia → riscrittura completa dei Vorbis comment e delle immagini secondo l'overlay (mutagen) → rename.
-- Report finale: file scritti / saltati / in errore. Poi si offre la pulizia del workspace (§3.1).
+- A background job runs `MAX_ENCODERS` encoders in parallel, with real-time progress (SSE) per file, per album and in total. It can be cancelled.
+- Each file is written to a temporary file in the same destination folder and then renamed atomically. An interrupted export leaves no half-written files.
+- FLAC: copy → full rewrite of the Vorbis comments and images according to the overlay (mutagen) → rename.
+- Final report: files written / skipped / failed. Workspace cleanup is then offered (§3.1).
 
-### 6.5 Profili di export
+### 6.5 Export profiles
 
-Il profilo salva template, opzioni copertina ed encoder per entrambe le destinazioni (es. "Standard", "Auto"). All'export si sceglie il profilo e quali destinazioni attivare.
+A profile stores the template, cover options and encoder for both destinations (e.g. "Standard", "Auto"). At export time the user picks the profile and which destinations to enable.
 
-## 7. Schermate
+## 7. Screens
 
-1. **Workspace**: vuoto → browser cartelle di `/source` → *Apri*. Se caricato: interruttore **Per album / Tutte le tracce**. *Per album*: lista album (copertina, artista, album, anno, n. tracce/dischi, formato, provider, avvisi). *Tutte le tracce*: griglia unica (§5). La scelta è ricordata.
-2. **Album / tag grid** (§5), con barra: provider, *Esegui pipeline*, undo/redo, avvisi.
-3. **Export**: scelta profilo e destinazioni → anteprima → esecuzione con avanzamento → report → pulizia.
-4. **Impostazioni**:
-   - Provider e pipeline (editor regole con test su tracce del workspace);
-   - Profili di export (editor template con anteprima);
-   - Profili encoder;
-   - Generali: regex dischi, nomi delle immagini di copertina, tabella di sanificazione dei caratteri.
-   - Import/export delle impostazioni in JSON (backup, versioning).
+1. Workspace: empty → `/source` folder browser → "Apri". When loaded: a **Per album / Tutte le tracce** (By album / All tracks) switch. "Per album" shows the album list (cover, artist, album, year, number of tracks/discs, format, provider, warnings). "Tutte le tracce" shows the single grid (§5). The choice is remembered.
+2. Album / tag grid (§5), with a bar: provider, "Esegui pipeline", undo/redo, warnings.
+3. Export: choose profile and destinations → preview → execution with progress → report → cleanup.
+4. Settings ("Impostazioni"):
+   - Providers and pipelines (rule editor with tests on workspace tracks);
+   - Export profiles (template editor with preview);
+   - Encoder profiles;
+   - General: disc regex, cover image names, character sanitization table.
+   - Settings import/export as JSON (backup, versioning).
 
-## 8. Architettura
+## 8. Architecture
 
 ```
 backend/   Python 3.12, FastAPI, uv
   flacflow/
-    api/            router REST + SSE
+    api/            REST router + SSE
     core/
-      scan.py       scansione + raggruppamento album/dischi
-      tags.py       wrapper mutagen: FLAC/Vorbis in lettura e scrittura, MP3/ID3 in scrittura
-      overlay.py    stato corrente, changeset, undo/redo
-      rules/        un modulo per tipo di regola, funzioni pure
-      template.py   parser/renderer dei template + sanificazione
-      export/       planner, writer FLAC, encoder MP3, copertine (Pillow)
-      jobs.py       coda job, ProcessPoolExecutor, eventi
-    db/             SQLModel + SQLite (WAL), migrazioni Alembic
-  tests/            pytest; FLAC sintetici generati con ffmpeg in fixture
+      scan.py       scan + album/disc grouping
+      tags.py       mutagen wrapper: FLAC/Vorbis read and write, MP3/ID3 write
+      overlay.py    current state, changesets, undo/redo
+      rules/        one module per rule type, pure functions
+      template.py   template parser/renderer + sanitization
+      export/       planner, FLAC writer, MP3 encoder, covers (Pillow)
+      jobs.py       job queue, ProcessPoolExecutor, events
+    db/             SQLModel + SQLite (WAL), Alembic migrations
+  tests/            pytest; synthetic FLACs generated with ffmpeg in fixtures
 frontend/  React 19, Vite, TypeScript, TanStack Table + Query, Tailwind
 Containerfile   multi-stage: node:22 build → python:3.12-slim + ffmpeg + lame
-compose.yaml    deploy (Portainer/Unraid); compose.dev.yaml per lo sviluppo con podman
+compose.yaml    deploy (Portainer/Unraid); compose.dev.yaml for development with podman
 ```
 
-- `core/` non dipende da FastAPI.
-- Entrypoint del container: applica `PUID`/`PGID`/`UMASK` (default 99/100/002) e poi lancia uvicorn come quell'utente.
-- **Dietro Caddy**: nessuna autenticazione; l'app usa URL relativi e funziona alla radice di un (sotto)dominio (`flacflow.lan { reverse_proxy unraid:8080 }`). SSE è compatibile con il reverse proxy di Caddy senza configurazione aggiuntiva. Variabile `ROOT_PATH` opzionale per servirla sotto un path.
+- `core/` does not depend on FastAPI.
+- Container entrypoint: applies `PUID`/`PGID`/`UMASK` (default 99/100/002) and then launches uvicorn as that user.
+- Behind Caddy: no authentication; the app uses relative URLs and works at the root of a (sub)domain (`flacflow.lan { reverse_proxy unraid:8080 }`). SSE works with Caddy's reverse proxy without extra configuration. An optional `ROOT_PATH` variable serves the app under a path.
 
-## 9. Sviluppo locale (Mac + Podman)
+## 9. Local development (Mac + Podman)
 
-- Backend: `uv run uvicorn flacflow.main:app --reload` con variabili d'ambiente che puntano a cartelle locali (`./dev/source`, `./dev/export/...`, `./dev/config`).
-- Frontend: `npm run dev` (Vite con proxy verso il backend).
-- Integrazione: `podman build -f Containerfile` + `podman compose -f compose.dev.yaml up`.
-- `scripts/make_samples.py`: genera un finto "Acquisti" con album di test (OTOTOY multi-disco con nomi `1_01_…`, Bandcamp, HDtracks hi-res 96/24, struttura mista, tag sporchi tipo `Artist=`, `3/12`, suffissi `(Album Version)`).
+- Backend: `uv run uvicorn flacflow.main:app --reload` with environment variables pointing to local folders (`./dev/source`, `./dev/export/...`, `./dev/config`).
+- Frontend: `npm run dev` (Vite with a proxy to the backend).
+- Integration: `podman build -f Containerfile` + `podman compose -f compose.dev.yaml up`.
+- `scripts/make_samples.py` generates a fake "Acquisti" with test albums: multi-disc OTOTOY with `1_01_…` names, Bandcamp, HDtracks hi-res 96/24, a mixed structure, and dirty tags such as `Artist=`, `3/12`, `(Album Version)` suffixes.
 
-## 10. Fuori ambito (v1)
+## 10. Out of scope (v1)
 
-Libreria/gestione collezione, MusicBrainz/AcoustID, download dagli store, autenticazione, formati sorgente diversi da FLAC, export in formati diversi da FLAC/MP3.
+Library/collection management, MusicBrainz/AcoustID, downloads from stores, authentication, source formats other than FLAC, export formats other than FLAC/MP3.
 
-## 11. Assunzioni (confermate)
+## 11. Assumptions (confirmed)
 
-1. Un solo workspace attivo alla volta (persistente ai riavvii).
-2. Si esporta tutto il workspace o un sottoinsieme di album selezionati; la pulizia riguarda solo gli album esportati.
-3. I file non FLAC nella cartella sorgente (`.jpg`, `.pdf` booklet, `.cue`, `.log`) vengono ignorati, tranne le immagini proposte come copertina. La copia dei "file extra" nell'export è rimandata a una versione futura.
-4. Nell'export FLAC l'audio non viene mai ricodificato (niente conversione 24→16 o di sample rate).
-5. Interfaccia in italiano; codice, commenti, nomi API e messaggi di commit in inglese.
+1. Only one workspace is active at a time (persistent across restarts).
+2. The user exports the whole workspace or a subset of selected albums; cleanup concerns only the exported albums.
+3. Non-FLAC files in the source folder (`.jpg`, `.pdf` booklets, `.cue`, `.log`) are ignored, except images proposed as covers. Copying "extra files" in the export is deferred to a future version.
+4. The FLAC export never re-encodes the audio (no 24→16 bit or sample-rate conversion).
+5. The interface is in Italian; code, comments, API names and commit messages are in English.
 
-## 12. Estensioni v1.1 — qualità e validazione
+## 12. v1.1 extensions: quality and validation
 
-Decise il 2026-12-06. Principio comune: le analisi **leggono** soltanto. Lavorano sulle sorgenti in sola lettura o su file temporanei in `/config/tmp`, che vengono cancellati alla fine. I risultati restano in cache nel DB, indicizzati per traccia e per size/mtime della sorgente.
+Decided on 2026-12-06. Common principle: the analyses only read. They work on sources opened read-only or on temporary files in `/config/tmp`, which are deleted at the end. Results stay cached in the DB, indexed per track and by the source's size/mtime.
 
-### 12.1 Controllo di integrità
+### 12.1 Integrity check
 
-- Dopo il caricamento del workspace parte in background un job che verifica ogni FLAC con `flac -t`. Il comando decodifica tutto il file e confronta l'audio con l'MD5 scritto nello STREAMINFO. I processi in parallelo sono al massimo `MAX_ENCODERS`. Il job si può rilanciare a mano su album o tracce.
-- Ogni traccia ha uno di questi stati: **ok** / **corrotto** (errore di decodifica o MD5 diverso; si mostra il messaggio) / **non verificabile** (MD5 assente nello STREAMINFO, ma decodifica riuscita) / *in corso*.
-- Nella UI lo stato compare come badge nella lista album e come colonna (nascosta di default) nella griglia. C'è anche un filtro "solo problemi".
-- **Export**: una traccia corrotta è un errore bloccante nel piano. L'utente può forzare l'export della singola traccia, e la forzatura resta registrata nel report. Una traccia non verificabile genera solo un avviso. Se il controllo non è ancora terminato, il piano lo segnala con un avviso.
+- After the workspace is loaded, a background job verifies every FLAC with `flac -t`. The command decodes the whole file and compares the audio with the MD5 stored in the STREAMINFO. At most `MAX_ENCODERS` processes run in parallel. The job can be restarted by hand on albums or tracks.
+- Each track has one of these states: ok / corrupt (decoding error or MD5 mismatch; the message is shown) / not verifiable (MD5 missing from the STREAMINFO, but decoding succeeded) / *in progress*.
+- In the UI the state appears as a badge in the album list and as a column (hidden by default) in the grid. There is also a "problems only" filter.
+- Export: a corrupt track is a blocking error in the plan. The user can force the export of a single track, and the forcing is recorded in the report. A not verifiable track only produces a warning. If the check has not finished yet, the plan flags it with a warning.
 
-### 12.2 Analisi spettrale e autenticità hi-res
+### 12.2 Spectral analysis and hi-res authenticity
 
-- Lo spettrogramma si genera su richiesta per una traccia, come PNG prodotto con `ffmpeg showspectrumpic` (scala log, legenda) e messo in cache. Si apre dal menu contestuale o dal pannello laterale.
-- Un'analisi automatica, lanciata su richiesta per una traccia, un album o tutto il workspace, calcola tre cose (numpy, finestre su più punti del brano):
-  - **frequenza di taglio**: la frequenza più alta con energia significativa sopra il rumore di fondo;
-  - **bit effettivi**: per i file a 24 bit, se gli 8 bit meno significativi sono sempre zero (cioè un 16 bit "imbottito");
-  - **verdetto** con livello di confidenza, tra questi:
-    - *hi-res autentico* (contenuto oltre 22–24 kHz);
-    - *probabile upsampling da 44.1/48 kHz* (taglio netto a circa 22/24 kHz in un file a 88.2 kHz o più);
-    - *probabile sorgente lossy* (taglio a circa 16/19/20 kHz);
-    - *falso 24 bit*.
-- Il verdetto è un'indicazione, non una certezza: la UI lo dice chiaramente. I risultati compaiono come badge per album e traccia. Non bloccano mai nulla.
+- The spectrogram is generated on demand for one track, as a PNG produced with `ffmpeg showspectrumpic` (log scale, legend) and cached. It opens from the context menu or the side panel.
+- An automatic analysis, started on demand for a track, an album or the whole workspace, computes three things (numpy, windows at several points of the track):
+  - cutoff frequency: the highest frequency with significant energy above the noise floor;
+  - effective bits: for 24-bit files, whether the 8 least significant bits are always zero (that is, a padded 16-bit file);
+  - verdict with a confidence level, among these:
+    - *hi-res autentico* (authentic hi-res: content beyond 22-24 kHz);
+    - *probabile upsampling da 44.1/48 kHz* (probable upsampling from 44.1/48 kHz: a sharp cutoff at about 22/24 kHz in a file at 88.2 kHz or more);
+    - *probabile sorgente lossy* (probable lossy source: cutoff at about 16/19/20 kHz);
+    - *falso 24 bit* (fake 24-bit).
+- The verdict is an indication, not a certainty, and the UI says so plainly. Results appear as badges per album and track. They never block anything.
 
 ### 12.3 ReplayGain
 
-- È un'opzione di ogni destinazione nel profilo di export: **off** (default) / **traccia** / **traccia + album**.
-- Il calcolo segue ReplayGain 2.0 (EBU R128, riferimento −18 LUFS) con `ffmpeg ebur128` sulla sorgente FLAC:
-  - il guadagno di traccia viene dalla loudness integrata della traccia, il picco dal true peak;
-  - il guadagno d'album viene dalla loudness integrata di tutte le tracce dell'album messe in sequenza (concat), non dalla media dei valori delle singole tracce.
-- I valori calcolati sono messi in cache.
-- Tag scritti:
-  - **MP3**: `TXXX:REPLAYGAIN_TRACK_GAIN`, `TXXX:REPLAYGAIN_TRACK_PEAK`, e `…ALBUM_GAIN/PEAK` se è attivo il guadagno d'album;
-  - **FLAC**: i Vorbis comment equivalenti.
-- I tag ReplayGain si aggiungono al momento dell'export e quindi non passano dalla whitelist della pipeline. Se l'overlay contiene già dei tag ReplayGain e l'opzione è attiva, vengono sostituiti; se l'opzione è *off*, restano quelli dell'overlay.
-- L'audio non viene mai modificato: niente `--scale` e niente mp3gain.
+- It is an option of each destination in the export profile: off (default) / track / track + album.
+- The calculation follows ReplayGain 2.0 (EBU R128, reference −18 LUFS) with `ffmpeg ebur128` on the FLAC source:
+  - the track gain comes from the track's integrated loudness, the peak from the true peak;
+  - the album gain comes from the integrated loudness of all the album's tracks played in sequence (concat), not from the average of the individual track values.
+- Calculated values are cached.
+- Tags written:
+  - MP3: `TXXX:REPLAYGAIN_TRACK_GAIN`, `TXXX:REPLAYGAIN_TRACK_PEAK`, and `…ALBUM_GAIN/PEAK` if album gain is enabled;
+  - FLAC: the equivalent Vorbis comments.
+- ReplayGain tags are added at export time and therefore do not go through the pipeline whitelist. If the overlay already contains ReplayGain tags and the option is on, they are replaced; if the option is *off*, the overlay's tags stay.
+- The audio is never modified: no `--scale` and no mp3gain.
 
-### 12.4 Validazione
+### 12.4 Validation
 
-**A. Verifica automatica dopo l'export.** È attiva di default e si può disattivare nel profilo. Dopo aver scritto un file, l'app lo rilegge e controlla:
-- **FLAC**: `flac -t` va a buon fine, l'MD5 dell'audio è uguale a quello della sorgente, e tag e immagini riletti sono identici all'overlay (più l'eventuale ReplayGain);
-- **MP3**: si decodifica per intero senza errori, la durata coincide con la sorgente entro la tolleranza dovuta a encoder delay e padding, i frame ID3 riletti corrispondono alla mappatura attesa, e la versione ID3 e l'assenza di ID3v1 sono quelle del profilo;
-- **esito**: ogni elemento del report ha lo stato *verificato* / *verifica fallita* (con dettaglio). Un file con verifica fallita non conta come esportato ai fini della pulizia.
+A. Automatic check after export. It is on by default and can be turned off in the profile. After writing a file, the app reads it back and checks:
+- FLAC: `flac -t` succeeds, the audio MD5 equals the source's, and the tags and images read back are identical to the overlay (plus any ReplayGain);
+- MP3: it decodes completely without errors, the duration matches the source within the tolerance due to encoder delay and padding, the ID3 frames read back match the expected mapping, and the ID3 version and the absence of ID3v1 are those of the profile;
+- outcome: each report item has the state *verificato* (verified) / *verifica fallita* (verification failed, with detail). A file whose verification failed does not count as exported for cleanup purposes.
 
-**B. Schermata "Confronto".** Serve a verificare il funzionamento dello strumento rispetto al flusso precedente.
-- **Riferimento**: uno o più file MP3, FLAC, Ogg Opus (`.opus`) o AAC in MP4 (`.m4a`), caricati dal browser oppure scelti in sola lettura nelle cartelle delle destinazioni (`/export/mp3`, `/export/flac`, la terza destinazione Opus/AAC). L'AAC ADTS grezzo (`.aac`) non è accettato: non ha tag né copertina e non è prodotto da FlacFlow. Si può scegliere anche un'intera cartella, cioè un album.
-- **Abbinamento** alle tracce del workspace: per tag (album + disco + traccia, poi titolo con confronto approssimato), con la durata come criterio di riserva. L'utente può correggerlo a mano.
-- **Export in memoria**: per ogni coppia FlacFlow esegue l'export della traccia con il profilo scelto in un file temporaneo, cancellato dopo il confronto.
-- **Cosa si confronta, fianco a fianco con le differenze evidenziate**:
-  - *Formato*: per l'MP3 versione/layer, sample rate, canali, modalità stereo, CBR/VBR/ABR, bitrate medio, durata, numero di frame, CRC e i dati del LAME tag (versione dell'encoder, qualità `-V`, lowpass, bitrate minimo, encoder delay/padding). Per il FLAC sample rate, bit, canali, durata e MD5 audio. Per Opus codec, canali, sample rate originale dell'header, pre-skip, guadagno di output, bitrate medio dell'audio ed encoder; per l'AAC profilo, sample rate, canali e bitrate medio dell'audio (senza tag e copertina). Il LAME tag riguarda solo l'MP3.
-  - *Tag*: versione ID3, Vorbis comment (FLAC e Opus) o atomi MP4 (AAC), ogni frame o campo (uguale / diverso / solo in uno dei due), codifica del testo, presenza di ID3v1 o APEv2.
-  - *Copertina*: presenza, formato, dimensioni, peso, tipo, e se è identica (hash) o solo simile (hash percettivo).
-  - *Audio*:
-    - per il FLAC, MD5 uguale o diverso;
-    - per l'MP3, entrambi decodificati e allineati (gapless dal LAME tag, poi cross-correlazione), con differenza di loudness (LUFS) e di picco, livello del residuo del *null test* tra i due, fedeltà di ciascuno rispetto alla sorgente FLAC (SNR del residuo), frequenza di taglio e grafico dello spettro medio dei due file e della sorgente.
-    - per Opus e AAC, la stessa procedura dell'MP3: ogni file è decodificato da ffmpeg e ricampionato alla frequenza comune (quella dell'export, ≤ 48 kHz) prima dell'SNR, quindi il file Opus a 48 kHz e la sorgente a 44,1 kHz sono confrontabili. Il pre-skip dell'Opus e il priming dell'AAC (1024-2112 campioni) sono assorbiti dal decoder quando l'header è corretto e, altrimenti, dalla cross-correlazione (finestra ±4096 campioni).
-  - *Tag* di Opus e AAC: riportati agli stessi campi normalizzati del FLAC con l'inversa della mappatura dell'export (`atoms_to_tags`: `trkn`/`disk` come «n/totale», atomi `----:com.apple.iTunes:*` col nome nudo, ReplayGain in maiuscolo). La copertina è `METADATA_BLOCK_PICTURE` (Opus) o `covr` (AAC, senza tipo: la prima vale come frontale).
-  - *Verdetto* per traccia: **equivalente** (impostazioni coincidenti e fedeltà rispetto alla sorgente entro una soglia) / **differenze nei metadati** / **differenze audio**, con le cause principali.
-- **Riepilogo** per album, esportabile in JSON.
+B. "Confronto" (Compare) screen. It checks how the tool behaves against the previous workflow.
+- Reference: one or more MP3, FLAC, Ogg Opus (`.opus`) or AAC in MP4 (`.m4a`) files, uploaded from the browser or picked read-only in the destination folders (`/export/mp3`, `/export/flac`, the third Opus/AAC destination). Raw ADTS AAC (`.aac`) is not accepted: it has no tags or cover and FlacFlow does not produce it. A whole folder, that is an album, can also be chosen.
+- Matching with the workspace tracks: by tags (album + disc + track, then title with fuzzy comparison), with duration as a fallback criterion. The user can correct it by hand.
+- In-memory export: for each pair FlacFlow exports the track with the chosen profile into a temporary file, deleted after the comparison.
+- What is compared, side by side with differences highlighted:
+  - Format: for MP3, version/layer, sample rate, channels, stereo mode, CBR/VBR/ABR, average bitrate, duration, frame count, CRC and the LAME tag data (encoder version, `-V` quality, lowpass, minimum bitrate, encoder delay/padding). For FLAC, sample rate, bits, channels, duration and audio MD5. For Opus, codec, channels, original sample rate from the header, pre-skip, output gain, average audio bitrate and encoder. For AAC, profile, sample rate, channels and average audio bitrate (without tags and cover). The LAME tag applies only to MP3.
+  - Tags: ID3 version, Vorbis comments (FLAC and Opus) or MP4 atoms (AAC), every frame or field (same / different / only in one of the two), text encoding, presence of ID3v1 or APEv2.
+  - Cover: presence, format, size, weight, type, and whether it is identical (hash) or only similar (perceptual hash).
+  - Audio:
+    - for FLAC, MD5 equal or different;
+    - for MP3, both files decoded and aligned (gapless from the LAME tag, then cross-correlation), with loudness (LUFS) and peak difference, residual level of the null test between the two, the fidelity of each to the FLAC source (residual SNR), cutoff frequency and a chart of the average spectrum of the two files and of the source;
+    - for Opus and AAC, the same procedure as MP3: each file is decoded by ffmpeg and resampled to the common rate (the export's, ≤ 48 kHz) before the SNR, so a 48 kHz Opus file and a 44.1 kHz source are comparable. The Opus pre-skip and the AAC priming (1024-2112 samples) are absorbed by the decoder when the header is correct and, otherwise, by the cross-correlation (±4096 sample window).
+  - Opus and AAC tags: mapped to the same normalized fields as FLAC with the inverse of the export mapping (`atoms_to_tags`: `trkn`/`disk` as "n/total", `----:com.apple.iTunes:*` atoms with the bare name, ReplayGain in upper case). The cover is `METADATA_BLOCK_PICTURE` (Opus) or `covr` (AAC, without type: the first one counts as front).
+  - Verdict per track: *equivalente* (equivalent: matching settings and fidelity to the source within a threshold) / *differenze nei metadati* (metadata differences) / *differenze audio* (audio differences), with the main causes.
+- Summary per album, exportable as JSON.
 
-Soglie del verdetto, per codec (`verdict.CODEC_TOLERANCES`, e per il bitrate `fmt.BITRATE_TOLERANCE_PCT`):
+Verdict thresholds, per codec (`verdict.CODEC_TOLERANCES`, and for bitrate `fmt.BITRATE_TOLERANCE_PCT`):
 
-| Codec | Tolleranza ΔSNR | Tolleranza loudness | Impostazioni critiche |
+| Codec | ΔSNR tolerance | Loudness tolerance | Critical settings |
 |---|---|---|---|
-| MP3 | 1,0 dB | 0,2 LU | modalità, qualità `-V`, bitrate, sample rate, canali |
-| AAC | 1,5 dB | 0,2 LU | profilo, sample rate, canali, bitrate medio entro il 15% |
-| Opus | 2,0 dB | 0,3 LU | canali, bitrate medio entro il 15% |
+| MP3 | 1.0 dB | 0.2 LU | mode, `-V` quality, bitrate, sample rate, channels |
+| AAC | 1.5 dB | 0.2 LU | profile, sample rate, channels, average bitrate within 15% |
+| Opus | 2.0 dB | 0.3 LU | channels, average bitrate within 15% |
 
-Per Opus e AAC il modo (VBR/CBR) e la qualità non si leggono dal file, quindi il bitrate medio dell'audio fa da indicatore. Le soglie sono più larghe perché questi codec non conservano la forma d'onda: l'SNR rispetto alla sorgente dipende dall'encoder e dal segnale più che per l'MP3 (per l'Opus può restare vicino a 0 dB anche con un file corretto), e il livello decodificato varia leggermente tra gli encoder. Per un riferimento Opus o AAC valgono le impostazioni della destinazione Opus/AAC del profilo; se il suo codec è l'altro, si usano i valori predefiniti del codec del riferimento (Opus VBR 160 kbps, AAC CBR 256 kbps) con le opzioni di copertina e ReplayGain della destinazione.
+For Opus and AAC the mode (VBR/CBR) and the quality cannot be read from the file, so the average audio bitrate serves as the indicator. The thresholds are wider because these codecs do not preserve the waveform: the SNR against the source depends on the encoder and the signal more than for MP3 (for Opus it can stay near 0 dB even with a correct file), and the decoded level varies slightly between encoders. For an Opus or AAC reference, the settings of the profile's Opus/AAC destination apply. If its codec is the other one, the app uses the default values of the reference's codec (Opus VBR 160 kbps, AAC CBR 256 kbps) with the destination's cover and ReplayGain options.
 
-Due MP3 codificati dalla stessa sorgente non saranno mai identici bit per bit, perché il dither e le eventuali versioni diverse di lame li fanno divergere. Per questo il confronto audio si basa sulla fedeltà rispetto all'originale e non sull'uguaglianza dei byte.
+Two MP3s encoded from the same source will never be bit-identical, because dither and possible differences in lame versions make them diverge. For this reason the audio comparison is based on fidelity to the original and not on byte equality.
 
-### 12.5 Storico degli export e pulizia semplificata
+### 12.5 Export history and simplified cleanup
 
-Decisa il 2026-12-06.
+Decided on 2026-12-06.
 
-**Storico persistente.** Lo storico sopravvive alla chiusura del workspace. Per ogni file scritto da FlacFlow registra:
-- destinazione (FLAC o MP3) e percorso relativo;
-- dimensione, mtime e sha256, calcolato durante la scrittura;
-- data e id dell'esecuzione;
-- identità della traccia sorgente: percorso relativo in `/source`, MD5 dell'audio dallo STREAMINFO, dimensione;
-- cartella del workspace da cui è stato esportato.
+Persistent history. The history survives closing the workspace. For each file written by FlacFlow it records:
+- destination (FLAC or MP3) and relative path;
+- size, mtime and sha256, computed during the write;
+- date and run id;
+- identity of the source track: relative path in `/source`, audio MD5 from the STREAMINFO, size;
+- workspace folder it was exported from.
 
-Lo storico si consulta e si sfoltisce da *Impostazioni → Storico export*. Si può dimenticare una singola esecuzione o tutto.
+The history is viewed and pruned from "Impostazioni → Storico export" (Settings → Export history). A single run or everything can be forgotten.
 
-**Segno "già esportato".** Il browser delle cartelle di `/source` mostra per ogni cartella un badge con la data dell'ultimo export, ad esempio "esportato il 06/12". Se il segno è parziale lo indica, per esempio "3/5 album". Anche la lista album del workspace mostra se l'album era già stato esportato e quando.
+"Already exported" mark. For each folder, the `/source` folder browser shows a badge with the date of the last export, for example "esportato il 06/12" (exported on 06/12). If the mark is partial it says so, for example "3/5 album" (3/5 albums). The workspace album list also shows whether, and when, the album was already exported.
 
-**Riesportare verso percorsi diversi.** Quando un album viene riesportato, il planner cerca nello storico gli export precedenti della stessa traccia sorgente: prima per percorso, poi per MD5 dell'audio se la cartella è stata spostata o rinominata. Per ogni destinazione, i file precedenti in un percorso **diverso** da quello nuovo diventano *export precedenti in altri percorsi*.
-- Di default **restano dove sono**.
-- Nell'anteprima, una sezione apposita li elenca per destinazione. Ci sono due interruttori, "Elimina i vecchi FLAC in percorsi diversi" ed "Elimina i vecchi MP3 in percorsi diversi" (default spento), e la scelta si può fare anche file per file.
-- Un vecchio file viene eliminato solo se è ancora identico a quello scritto da FlacFlow, cioè con la stessa dimensione e lo stesso sha256. Altrimenti risulta "modificato dopo l'export" e non è eliminabile.
-- L'eliminazione avviene solo **dopo** che il nuovo file è stato scritto e verificato. Le cartelle rimaste vuote vengono rimosse fino alla radice della destinazione, esclusa. Anche il `cover.jpg` vecchio segue la stessa regola.
-- Le stesse informazioni finiscono nel report dell'esecuzione.
+Re-exporting to different paths. When an album is re-exported, the planner looks in the history for earlier exports of the same source track: first by path, then by audio MD5 if the folder was moved or renamed. For each destination, previous files at a path different from the new one become *previous exports at other paths*.
+- By default they stay where they are.
+- In the preview, a dedicated section lists them by destination. There are two switches, "Elimina i vecchi FLAC in percorsi diversi" (Delete old FLACs at different paths) and "Elimina i vecchi MP3 in percorsi diversi" (Delete old MP3s at different paths), both off by default, and the choice can also be made file by file.
+- An old file is deleted only if it is still identical to the one FlacFlow wrote, that is with the same size and the same sha256. Otherwise it is marked "modificato dopo l'export" (modified after export) and cannot be deleted.
+- Deletion happens only after the new file has been written and verified. Folders left empty are removed up to the destination root, excluded. The old `cover.jpg` follows the same rule.
+- The same information goes in the run report.
 
-Se il percorso nuovo coincide con quello vecchio vale il comportamento già esistente: il file risulta presente, e l'utente sceglie se saltarlo o sovrascriverlo con conferma.
+If the new path coincides with the old one, the existing behavior applies: the file is reported as present, and the user chooses whether to skip it or overwrite it with confirmation.
 
-**Pulizia.** Restano due modalità, *Lascia* ed *Elimina*. "Sposta in Processati" e la relativa impostazione vengono rimossi. Un'importazione di impostazioni che contiene ancora `processed_dir` lo ignora con un avviso. Gli album che hanno tracce **forzate** (§12.1) possono solo essere lasciati: *Elimina* è disattivato.
+Cleanup. Two modes remain, "Lascia" (Leave) and "Elimina" (Delete). "Sposta in Processati" (Move to Processati) and its setting are removed. A settings import that still contains `processed_dir` ignores it with a warning. Albums that have forced tracks (§12.1) can only be left: "Elimina" is disabled.
 
-### 12.6 Cartelle di export configurabili
+### 12.6 Configurable export folders
 
-Decisa il 2026-12-06. Sostituisce le radici fisse `/export/flac` e `/export/mp3`.
+Decided on 2026-12-06. Replaces the fixed `/export/flac` and `/export/mp3` roots.
 
-- **Radici consentite.** I volumi in cui l'app può scrivere sono dichiarati con `FLACFLOW_EXPORT_ROOTS`: percorsi del container separati da virgola. Il default è `/export/flac,/export/mp3`, per compatibilità con le installazioni esistenti. Si può anche montare un unico volume (es. `/mnt/user/Music:/export`) e dichiarare `FLACFLOW_EXPORT_ROOTS=/export`.
-- **Cartella base per destinazione nel profilo di export.** FLAC e MP3 hanno ciascuno la propria cartella base, che deve stare dentro una delle radici consentite. Si sceglie con un browser di cartelle limitato alle radici, e la cartella viene creata se non esiste.
-  - Le due cartelle base **possono coincidere**, ad esempio `/export/Musica` per entrambe. Possono anche essere annidate l'una nell'altra.
-  - I template restano distinti per destinazione, quindi nome e struttura dei file si definiscono separatamente.
-  - Default dei profili esistenti: FLAC → `/export/flac`, MP3 → `/export/mp3`.
-- **Destinazioni condivise.** Se FLAC e MP3 producono lo stesso percorso a meno dell'estensione non c'è conflitto. Se producono esattamente lo stesso percorso, il che può succedere solo con template che forzano l'estensione, è un errore bloccante. Se entrambe le destinazioni devono scrivere `cover.jpg` nella stessa cartella, viene scritto una sola volta.
-- **Sicurezza.** Ogni cartella base deve essere esterna a `/source`, a `/config` e alla cartella del workspace. Il controllo non confronta solo i percorsi, ma usa anche dispositivo e inode (`samefile` risalendo le cartelle). Così viene intercettato anche il caso in cui lo stesso disco di Unraid è montato due volte con nomi diversi, ad esempio `/mnt/user/Music` su `/export` e `/mnt/user/Music/Acquisti` su `/source`.
-- **Storico, export precedenti, pulizia dei temporanei e rimozione delle cartelle vuote** usano la cartella base effettiva di ogni file. Per questo lo storico salva il percorso assoluto nel container. Un profilo modificato non rende "orfani" i file già esportati: la loro rimozione resta limitata alla cartella base in cui erano stati scritti.
+- Allowed roots. The volumes the app may write to are declared with `FLACFLOW_EXPORT_ROOTS`: container paths separated by commas. The default is `/export/flac,/export/mp3`, for compatibility with existing installations. A single volume can also be mounted (e.g. `/mnt/user/Music:/export`) and declared with `FLACFLOW_EXPORT_ROOTS=/export`.
+- Base folder per destination in the export profile. FLAC and MP3 each have their own base folder, which must be inside one of the allowed roots. It is chosen with a folder browser limited to the roots, and the folder is created if it does not exist.
+  - The two base folders can coincide, for example `/export/Musica` for both. They can also be nested inside each other.
+  - Templates stay separate per destination, so file names and structure are defined separately.
+  - Defaults of existing profiles: FLAC → `/export/flac`, MP3 → `/export/mp3`.
+- Shared destinations. If FLAC and MP3 produce the same path apart from the extension, there is no conflict. If they produce exactly the same path, which can only happen with templates that force the extension, it is a blocking error. If both destinations must write `cover.jpg` in the same folder, it is written only once.
+- Safety. Every base folder must be outside `/source`, `/config` and the workspace folder. The check does not only compare paths: it also uses device and inode (`samefile`, walking up the folders). This also catches the case where the same Unraid disk is mounted twice under different names, for example `/mnt/user/Music` on `/export` and `/mnt/user/Music/Acquisti` on `/source`.
+- History, previous exports, cleanup of temporary files and removal of empty folders use the effective base folder of each file. For this reason the history stores the absolute path inside the container. A modified profile does not "orphan" files already exported: their removal stays limited to the base folder where they were written.
 
-### 12.7 Archiviazione degli originali
+### 12.7 Archiving the originals
 
-Decisa il 2026-12-06. Serve a conservare gli acquisti "così come sono arrivati", separati dai FLAC e MP3 processati.
+Decided on 2026-12-06. It keeps purchases "as they arrived", separate from the processed FLAC and MP3 files.
 
-- **Radici d'archivio.** `FLACFLOW_ARCHIVE_ROOTS` è un elenco di volumi dedicati, separati da virgola, ad esempio `/mnt/user/Music/Originali → /archive`. Nessuna radice è configurata di default. Nelle impostazioni generali si sceglie la **cartella d'archivio** dentro una radice, con lo stesso browser di cartelle usato per gli export. Valgono gli stessi controlli di sovrapposizione del §12.6, anche per identità (st_dev/st_ino): la cartella non può stare dentro `/source`, `/config`, il workspace o una cartella base di export, né contenerli.
-- **Pulizia.** Le modalità diventano tre: *Rimuovi dal workspace* / **Archivia originali** / *Elimina sorgenti e rimuovi*.
-  - Se è configurata una cartella d'archivio, *Archivia originali* è preselezionata.
-  - Sposta la cartella sorgente dell'album senza modificarla. La struttura resta quella relativa alla cartella del workspace: `Acquisti/2026-12 OTOTOY/Night Signals` → `<archivio>/2026-12 OTOTOY/Night Signals`.
-  - Se il nome esiste già, aggiunge un suffisso ` (2)`. Con radici su dischi diversi fa copia, verifica e solo dopo cancella. Poi rimuove le cartelle rimaste vuote fino alla cartella del workspace, che non viene toccata.
-  - Valgono le stesse regole di idoneità della pulizia: album esportati e verificati, non modificati dopo l'export.
-  - Gli album con tracce **forzate** possono essere archiviati, perché spostarli non distrugge nulla.
-- **Storico.** Registra la nuova posizione degli originali, così badge ed export precedenti riconoscono l'album con certezza, senza ricorrere all'abbinamento MD5 "probabile". Il report della pulizia elenca origine e destinazione di ogni spostamento.
+- Archive roots. `FLACFLOW_ARCHIVE_ROOTS` is a comma-separated list of dedicated volumes, for example `/mnt/user/Music/Originali → /archive`. No root is configured by default. In the general settings the user picks the archive folder inside a root, with the same folder browser used for exports. The same overlap checks as §12.6 apply, including identity (st_dev/st_ino): the folder cannot be inside `/source`, `/config`, the workspace or an export base folder, nor contain them.
+- Cleanup. There are three modes: "Rimuovi dal workspace" (Remove from workspace) / "Archivia originali" (Archive originals) / "Elimina sorgenti e rimuovi" (Delete sources and remove).
+  - If an archive folder is configured, "Archivia originali" is preselected.
+  - It moves the album's source folder without modifying it. The structure stays relative to the workspace folder: `Acquisti/2026-12 OTOTOY/Night Signals` → `<archive>/2026-12 OTOTOY/Night Signals`.
+  - If the name already exists, it appends a suffix ` (2)`. With roots on different disks it copies, verifies and only then deletes. It then removes the folders left empty up to the workspace folder, which is not touched.
+  - The same eligibility rules as cleanup apply: albums exported and verified, not modified after the export.
+  - Albums with forced tracks can be archived, because moving them destroys nothing.
+- History. It records the new location of the originals, so badges and previous exports recognize the album with certainty, without falling back on the "probable" MD5 match. The cleanup report lists the origin and destination of every move.
 
-## 13. Roadmap v1.2
+## 13. v1.2 roadmap
 
-Decisa il 2026-12-06, in ordine di priorità. Valgono sempre i principi del §1: ETL e non libreria, anteprima sempre, originali intoccabili salvo pulizia esplicita.
+Decided on 2026-12-06, in priority order. The principles of §1 always apply: ETL and not a library, always preview, originals untouchable except for explicit cleanup.
 
-1. **Archiviazione degli originali** (§12.7).
-2. **Import di archivi ZIP.**
-   - Il browser di `/source` mostra anche i file `.zip`. *Apri come workspace* verifica lo ZIP (CRC, protezione dallo zip-slip, nessun symlink) e lo estrae in un'area di staging configurabile (`FLACFLOW_STAGING`, default `/config/staging`), con un controllo preventivo dello spazio libero.
-   - Il workspace lavora sui file estratti e lo ZIP resta intatto.
-   - Dopo la pulizia, i file estratti vengono sempre cancellati. Elimina e Archivia agiscono sullo **ZIP**.
-   - Nello storico la sorgente è registrata come `percorso dello zip!percorso interno`.
-3. **Regole di normalizzazione e coerenza.**
-   - `normalize_unicode`: NFC sempre; NFKC opzionale, solo per i caratteri latini e i numeri a larghezza piena; pulizia degli spazi doppi e di quelli a inizio o fine valore.
-   - `check_consistency`: segnala i valori diversi tra le tracce di uno stesso album per i campi d'album (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE…) e propone come correzione il valore più frequente.
-   - Il planner normalizza in NFC anche i percorsi di export.
-4. **Regola `split_feat`.** Riconosce gli artisti ospiti in ARTIST: `feat.`, `ft.`, `featuring`; anche `with` e `&` se attivati. Modalità:
-   - spostarli nel titolo come «(feat. X)»;
-   - spostarli in un tag ARTISTS multi-valore lasciando in ARTIST solo l'artista principale;
-   - solo avviso.
+1. Archiving the originals (§12.7).
+2. Import of ZIP archives.
+   - The `/source` browser also shows `.zip` files. "Apri come workspace" (Open as workspace) verifies the ZIP (CRC, zip-slip protection, no symlinks) and extracts it into a configurable staging area (`FLACFLOW_STAGING`, default `/config/staging`), with a prior check of the free space.
+   - The workspace works on the extracted files and the ZIP stays intact.
+   - After cleanup, the extracted files are always deleted. Elimina and Archivia act on the ZIP.
+   - In the history the source is recorded as `zip path!inner path`.
+3. Normalization and consistency rules.
+   - `normalize_unicode`: NFC always; NFKC optional, only for Latin characters and full-width numbers; cleanup of double spaces and of spaces at the start or end of a value.
+   - `check_consistency`: reports values that differ between the tracks of the same album for album-level fields (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE…) and proposes the most frequent value as the fix.
+   - The planner also normalizes export paths to NFC.
+4. `split_feat` rule. It recognizes guest artists in ARTIST: `feat.`, `ft.`, `featuring`; also `with` and `&` if enabled. Modes:
+   - move them into the title as "(feat. X)";
+   - move them into a multi-value ARTISTS tag, leaving only the main artist in ARTIST;
+   - warning only.
 
-   Ha anteprima come ogni regola.
-5. **Costruttore visuale dei pattern.** Nell'editor di `tag_from_path` si parte da un nome file d'esempio del workspace e si selezionano le sue parti assegnandole a un tag. L'app genera la regex con i gruppi nominati e mostra subito l'anteprima sugli altri file dell'album.
-6. **Nuovi acquisti e notifiche.**
-   - Un controllo periodico di `/source` segnala le cartelle e gli ZIP nuovi: badge nell'header e apertura come workspace con un clic.
-   - Notifiche a fine export, a errore e ai nuovi acquisti tramite ntfy, Gotify o webhook generico, configurabili.
-7. **File extra nell'export FLAC.** Un'opzione del profilo indica quali estensioni copiare accanto all'album (default: nessuna, quindi gli extra sono spenti e si abilitano per profilo; selezionabili `pdf`, `cue`, `log`, `txt`, `jpg`, `png`; la migrazione 0017 svuota l'elenco dei profili esistenti). I file non vengono rinominati, salvo la sanificazione del nome. Valgono le stesse regole di conflitto e storico degli altri file.
-8. **Manifest di provenienza.** Un'opzione del profilo FLAC scrive `flacflow.json` nella cartella dell'album con: provider, cartella sorgente, data, versione di FlacFlow, MD5 dell'audio e sha256 di ogni file, riepilogo delle regole applicate. È incluso nella verifica e nello storico.
-9. **Verifica degli export.** Un job ricontrolla i file già esportati confrontandoli con size e sha256 dello storico, su tutto lo storico o su un'esecuzione. Gli stati possibili sono integro / modificato / mancante. È un controllo di sola lettura dei file scritti da FlacFlow, non una funzione di libreria.
-10. **Acquisto doppio.** Il planner segnala, come avviso non bloccante, le tracce il cui audio (MD5) risulta già esportato da un'altra sorgente, ad esempio un album ricomprato.
-11. **Altri formati.** Una terza destinazione opzionale Opus o AAC, pensata per il telefono, con il proprio profilo encoder, cartella base e template. In più, una playlist `.m3u8` per album, opzionale per ogni destinazione.
+   It has a preview like every rule.
+5. Visual pattern builder. In the `tag_from_path` editor the user starts from a sample file name of the workspace and selects its parts, assigning each to a tag. The app generates the regex with named groups and immediately shows the preview on the other files of the album.
+6. New purchases and notifications.
+   - A periodic check of `/source` reports new folders and ZIPs: a badge in the header and opening as a workspace with one click.
+   - Notifications on export end, on error and on new purchases through ntfy, Gotify or a generic webhook, configurable.
+7. Extra files in the FLAC export. A profile option says which extensions to copy next to the album (default: none, so extras are off and are enabled per profile; `pdf`, `cue`, `log`, `txt`, `jpg`, `png` can be selected; migration 0017 empties the list of existing profiles). Files are not renamed, apart from file name sanitization. The same conflict and history rules as the other files apply.
+8. Provenance manifest. A FLAC profile option writes `flacflow.json` in the album folder with: provider, source folder, date, FlacFlow version, audio MD5 and sha256 of each file, and a summary of the applied rules. It is included in verification and in the history.
+9. Export verification. A job re-checks files already exported by comparing them with the size and sha256 in the history, over the whole history or one run. The possible states are intact / modified / missing. It is a read-only check of the files FlacFlow wrote, not a library feature.
+10. Duplicate purchase. The planner reports, as a non-blocking warning, tracks whose audio (MD5) has already been exported from another source, for example a repurchased album.
+11. Other formats. An optional third destination, Opus or AAC, meant for the phone, with its own encoder profile, base folder and template. In addition, an `.m3u8` playlist per album, optional for each destination.
 
-Esclusa: l'integrazione con MusicBrainz e l'arricchimento automatico dei metadati, rimandati.
+Excluded: MusicBrainz integration and automatic metadata enrichment, both deferred.
 
-### 13.9-13.11 Decisioni di implementazione
+### 13.9-13.11 Implementation decisions
 
-- Verifica degli export: colonne `audit_state`, `audit_at`, `audit_detail` su `HistoryFile` (ultimo risultato per file) e riepilogo dell'ultima verifica nell'impostazione `audit_last`. Stati `intact | modified | missing | outside`; modalità `quick` (size + mtime, sha256 solo se l'mtime differisce) e `full` (sempre sha256). Job `AuditManager` con lo stesso `ProcessGate`, SSE `audit.*`, evento di notifica `audit_problems`. Non parte durante un export e viceversa.
-- Acquisto doppio: `Track.audio_md5` (STREAMINFO, `""` se tutto zeri, `NULL` per i workspace precedenti, riempito al primo uso) contro `HistoryFile.src_md5` (indicizzato), escludendo lo stesso percorso sorgente e gli originali archiviati da FlacFlow (`core/duplicates.py`). Il piano espone `duplicates` e aggiunge le frasi a `warnings`; la lista album espone `duplicate`.
-- Terza destinazione: id `opus`, con `codec` `opus | aac`. Le impostazioni dell'encoder stanno nel blocco JSON `ExportProfile.opus` (migrazione 0016, disattivata di default) e non in un profilo encoder, perché c'è un solo codec per volta. Cartella base di default = quella dell'MP3. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) per Opus, `----:com.apple.iTunes:replaygain_*` per AAC. Niente file extra né manifest su questa destinazione. Il Confronto accetta anche riferimenti Opus e AAC (12.4-B).
-- Playlist: opzione `playlist` di ogni destinazione, elemento `kind=playlist` del piano, dell'export e dello storico, trattato come il manifest per gli export precedenti.
+- Export verification: columns `audit_state`, `audit_at`, `audit_detail` on `HistoryFile` (latest result per file) and a summary of the last check in the `audit_last` setting. States `intact | modified | missing | outside`; modes `quick` (size + mtime, sha256 only if the mtime differs) and `full` (always sha256). `AuditManager` job with the same `ProcessGate`, SSE `audit.*`, notification event `audit_problems`. It does not start during an export, and vice versa.
+- Duplicate purchase: `Track.audio_md5` (STREAMINFO, `""` if all zeros, `NULL` for earlier workspaces, filled at first use) against `HistoryFile.src_md5` (indexed), excluding the same source path and the originals archived by FlacFlow (`core/duplicates.py`). The plan exposes `duplicates` and adds the sentences to `warnings`; the album list exposes `duplicate`.
+- Third destination: id `opus`, with `codec` `opus | aac`. The encoder settings live in the JSON block `ExportProfile.opus` (migration 0016, disabled by default) and not in an encoder profile, because there is only one codec at a time. Default base folder = the MP3 one. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) for Opus, `----:com.apple.iTunes:replaygain_*` for AAC. No extra files and no manifest on this destination. Compare also accepts Opus and AAC references (12.4-B).
+- Playlist: `playlist` option on each destination, a `kind=playlist` element of the plan, the export and the history, treated like the manifest for previous exports.
 
 
-## 14. Revisione stateless e roadmap v1.3
+## 14. Stateless review and v1.3 roadmap
 
-Decisa il 2026-12-07. FlacFlow carica, modifica ed esporta: nessuna funzione dipende da ciò che è stato fatto in passato. Lo stato che resta tra un acquisto e l'altro è solo configurazione (provider, regole, profili, impostazioni, notifiche) più lo storico, che è informativo. Dove questa sezione contraddice §3.3, §12.5, §12.7, §13.6, §13.9 e §13.10, vale questa sezione.
+Decided on 2026-12-07. FlacFlow loads, edits and exports: no feature depends on what was done in the past. The state that remains between one purchase and the next is only configuration (providers, rules, profiles, settings, notifications) plus the history, which is informational. Where this section contradicts §3.3, §12.5, §12.7, §13.6, §13.9 and §13.10, this section prevails.
 
-### 14.1 Il workspace è una sessione
+### 14.1 The workspace is a session
 
-- Overlay, changeset, analisi (integrità, spettro, ReplayGain in cache) e sessioni di Confronto restano nel database mentre si lavora, quindi sopravvivono a un riavvio del container.
-- Vengono scartati quando il workspace si chiude o dopo la pulizia che segue l'export. Chiudere un workspace con modifiche non esportate chiede conferma ("Scarta le modifiche").
-- Al prossimo caricamento della stessa cartella si riparte dai file originali.
+- Overlay, changesets, analyses (integrity, spectrum, ReplayGain in cache) and Compare sessions stay in the database while the user works, so they survive a container restart.
+- They are discarded when the workspace is closed or after the cleanup that follows the export. Closing a workspace with unexported changes asks for confirmation ("Scarta le modifiche", Discard changes).
+- The next time the same folder is loaded, work restarts from the original files.
 
-### 14.2 Export senza storico
+### 14.2 Export without history
 
-- I conflitti si decidono solo guardando la destinazione: se il file esiste, si sceglie fra salta e sovrascrivi (con conferma), come oggi.
-- Si rimuovono gli *export precedenti in altri percorsi* (§12.5): sezione dell'anteprima, interruttori, eliminazione, abbinamento MD5 "probabile". Per riorganizzare export già fatti c'è *Applica struttura* (§14.7).
-- Si rimuovono i badge "già esportato" del browser di `/source` e della lista album.
-- La pulizia (Lascia / Archivia / Elimina) non legge lo storico. Gli spostamenti dell'archivio finiscono nel report e, come informazione, nello storico.
+- Conflicts are decided by looking only at the destination: if the file exists, the user chooses between skip and overwrite (with confirmation), as today.
+- The *previous exports at other paths* (§12.5) are removed: the preview section, the switches, the deletion, the "probable" MD5 match. To reorganize exports already made there is "Applica struttura" (Apply structure, §14.7).
+- The "already exported" badges of the `/source` browser and of the album list are removed.
+- Cleanup (Lascia / Archivia / Elimina) does not read the history. Archive moves go in the report and, as information, in the history.
 
-### 14.3 Controllo delle destinazioni al caricamento
+### 14.3 Destination check at load time
 
-Sostituisce l'avviso di acquisto doppio basato sullo storico (§13.10). Parte al caricamento del workspace come job in background (barra dei job) e si ripete quando cambiano profilo o template.
-- **Percorso già occupato.** Per ogni album e destinazione attiva, il percorso calcolato dal template contiene già file: badge "Già presente in FLAC/MP3/…" sull'album, con l'elenco.
-- **Stesso audio altrove (solo FLAC).** Nella cartella del primo livello del template (di solito l'artista) si cercano FLAC con lo stesso MD5 audio dello STREAMINFO. Si legge solo l'header, con un limite di file per album. Badge "Probabile doppione" con il percorso trovato.
-- Avvisi non bloccanti, ricalcolati e mostrati di nuovo nell'anteprima di export. Nulla viene salvato oltre la vita del workspace.
+Replaces the history-based duplicate purchase warning (§13.10). It starts when the workspace is loaded, as a background job (job bar), and repeats when the profile or the templates change.
+- Path already occupied. For each album and active destination, the path computed from the template already contains files: a badge "Già presente in FLAC/MP3/…" (Already present in FLAC/MP3/…) on the album, with the list.
+- Same audio elsewhere (FLAC only). In the first-level folder of the template (usually the artist), the app looks for FLACs with the same audio MD5 from the STREAMINFO. Only the header is read, with a limit on files per album. Badge "Probabile doppione" (Probable duplicate) with the path found.
+- Non-blocking warnings, recomputed and shown again in the export preview. Nothing is saved beyond the life of the workspace.
 
-### 14.4 Verifica cartella
+### 14.4 Folder check
 
-Sostituisce la *Verifica export* basata sugli hash dello storico (§13.9).
-- Si sceglie una cartella dentro le radici di export. Il job controlla ogni file audio: `flac -t` per i FLAC, decodifica completa con ffmpeg per MP3, Opus e AAC, segnalando gli errori.
-- Controlla anche i tag obbligatori (configurazione di `check_required`) e la presenza della copertina.
-- Se nella cartella dell'album c'è un `flacflow.json`, confronta dimensione e sha256 dei file con il manifest. È un'informazione che viaggia con i file, non memoria dell'app.
-- Il risultato è un report scaricabile (JSON). Le colonne `audit_*` di `HistoryFile` si eliminano.
+Replaces the *Verifica export* (Export verification) based on history hashes (§13.9).
+- The user picks a folder inside the export roots. The job checks every audio file: `flac -t` for FLACs, a full ffmpeg decode for MP3, Opus and AAC, reporting errors.
+- It also checks the required tags (`check_required` configuration) and the presence of the cover.
+- If the album folder contains a `flacflow.json`, it compares the files' size and sha256 with the manifest. This information travels with the files and is not app memory.
+- The result is a downloadable report (JSON). The `audit_*` columns of `HistoryFile` are dropped.
 
-### 14.5 Storico solo informativo
+### 14.5 History for information only
 
-- Elenco consultabile di esecuzioni e file scritti, nella pagina Export. Nessuna funzione lo legge per decidere qualcosa.
-- *Svuota storico* (con conferma) ed eliminazione della singola esecuzione restano.
-- Nuova impostazione: conservazione massima in giorni (default 90; 0 = senza limite). Le voci più vecchie si eliminano all'avvio e una volta al giorno.
+- A browsable list of runs and files written, in the Export page. No feature reads it to decide anything.
+- "Svuota storico" (Clear history, with confirmation) and deleting a single run remain.
+- New setting: maximum retention in days (default 90; 0 = no limit). Older entries are deleted at startup and once a day.
 
-### 14.6 Nuovi acquisti senza memoria
+### 14.6 New purchases without memory
 
-- Un acquisto è una cartella o uno ZIP con FLAC presente in `/source` (stessi livelli di §13.6), stabile da qualche secondo. Non si guarda lo storico: ciò che è in `/source` è da processare, e la pulizia o l'archiviazione lo tolgono.
-- Gli acquisti già annunciati si ricordano solo in memoria (si elimina la tabella `SeenPurchase`). Dopo un riavvio si manda una sola notifica riassuntiva: "N acquisti da processare".
+- A purchase is a folder or a ZIP with FLACs present in `/source` (same levels as §13.6), stable for a few seconds. The history is not consulted: whatever is in `/source` is to be processed, and cleanup or archiving removes it.
+- Purchases already announced are remembered only in memory (the `SeenPurchase` table is dropped). After a restart a single summary notification is sent: "N acquisti da processare" (N purchases to process).
 
-#### Decisioni di implementazione (fase 15)
+#### Implementation decisions (phase 15)
 
-- Modifiche non esportate (§14.1): una traccia conta se il suo overlay (tag, copertine, raggruppamento) è diverso da quello dell'ultimo export riuscito della traccia nel workspace (confronto del digest salvato in `ExportItem`, solo item verificati, o scritti se la verifica era spenta), oppure, se non è mai stata esportata, se tag o copertine sono diversi dagli originali. Non si confrontano date: un annulla che riporta allo stato esportato azzera il conteggio. `GET /api/workspace` e la lista album espongono `unexported_changes`; `DELETE /api/workspace` risponde 409 (`code: unexported_changes`) finché il client non passa `discard=true` (dialog «Scarta le modifiche»). Alla chiusura vanno via anche la cache ReplayGain, il controllo delle destinazioni e la sessione di Confronto; dopo la pulizia dell'export (anche parziale) si scartano la cache ReplayGain, il Confronto e il controllo delle destinazioni, che riparte per gli album rimasti.
-- Export senza storico (§14.2): `make_plan` e il runner non importano più lo storico; spariscono `previous_exports`, `delete_previous`, `ExportRun.previous_report` e i badge. Le voci di `HistoryFile` sovrascritte restano segnate (`removed_at`) solo come informazione.
-- Controllo delle destinazioni (§14.3): `core/dest_check.py`, un job per volta con stato in memoria. Usa `make_plan` per i percorsi (stesso template, sanificazione e maiuscole reali). Cartella dell'album = percorso comune delle tracce (o ognuna se non c'è); «già presente» elenca fino a 12 file e il totale (visita limitata a 5000 voci). Doppioni: solo FLAC, indice MD5 → percorsi della cartella del primo livello del template, al massimo 2000 FLAC per cartella cercata (`MAX_FLAC_SCAN`), con `truncated` quando il limite scatta; i file dentro la cartella dell'album sono esclusi. Parte al caricamento con il primo profilo e le sue destinazioni attive; `POST /api/destination-check` è idempotente per firma (profilo, template, base, destinazioni, sanificazione) e l'anteprima mostra l'esito solo se la firma coincide (altrimenti `stale`). Gli avvisi entrano anche in `warnings` dell'anteprima, senza cambiare il token.
-- Verifica cartella (§14.4): `core/folder_check.py`, endpoint `/api/folder-check`. Estensioni `.flac .mp3 .opus .m4a`. I tag obbligatori sono l'unione dei `tags` delle regole `check_required` abilitate della pipeline Comune, altrimenti `TITLE, ARTIST, ALBUM`. La copertina è presente se incorporata o se c'è un'immagine con un nome di copertina nella cartella. Il report è in memoria (nessuna tabella) e scaricabile; l'evento di notifica resta `audit_problems`, con nuovo testo. La migrazione 0018 elimina `audit_*` da `HistoryFile` e le impostazioni `audit_last` e `purchases_baseline_done`.
-- Storico (§14.5): `core/history.py` contiene solo registrazione, elenco, eliminazione e conservazione (`history_retention_days`, default 90, in `general` dell'export delle impostazioni; potatura all'avvio, ogni 24 ore e al salvataggio). Un test statico vieta ad altri moduli di leggere `HistoryFile`/`HistoryRun`.
-- Acquisti (§14.6): stato in memoria (`PurchaseWatcher`), niente baseline. Il primo passaggio dopo l'avvio manda una notifica `purchases_new` con `summary` («N acquisti da processare»); i passaggi successivi notificano i nuovi come prima. *Ignora* vale fino al riavvio. La migrazione 0018 elimina `SeenPurchase`.
+- Unexported changes (§14.1): a track counts if its overlay (tags, covers, grouping) differs from that of the track's last successful export in the workspace (comparison of the digest stored in `ExportItem`, only verified items, or written ones if verification was off), or, if it was never exported, if its tags or covers differ from the originals. Dates are not compared: an undo that returns to the exported state resets the count. `GET /api/workspace` and the album list expose `unexported_changes`; `DELETE /api/workspace` answers 409 (`code: unexported_changes`) until the client passes `discard=true` (dialog "Scarta le modifiche"). On closing, the ReplayGain cache, the destination check and the Compare session are also dropped; after the export cleanup (even partial) the ReplayGain cache, Compare and the destination check are discarded, and the check restarts for the remaining albums.
+- Export without history (§14.2): `make_plan` and the runner no longer import the history; `previous_exports`, `delete_previous`, `ExportRun.previous_report` and the badges disappear. `HistoryFile` entries that were overwritten stay marked (`removed_at`) for information only.
+- Destination check (§14.3): `core/dest_check.py`, one job at a time with in-memory state. It uses `make_plan` for the paths (same template, sanitization and real letter case). Album folder = common path of the tracks (or each one if there is none); "già presente" lists up to 12 files and the total (visit limited to 5000 entries). Duplicates: FLAC only, MD5 index → paths in the template's first-level folder, at most 2000 FLACs per folder searched (`MAX_FLAC_SCAN`), with `truncated` set when the limit is hit; files inside the album folder are excluded. It starts at load with the first profile and its active destinations; `POST /api/destination-check` is idempotent per signature (profile, template, base, destinations, sanitization) and the preview shows the result only if the signature matches (otherwise `stale`). The warnings also enter the preview's `warnings`, without changing the token.
+- Folder check (§14.4): `core/folder_check.py`, endpoint `/api/folder-check`. Extensions `.flac .mp3 .opus .m4a`. The required tags are the union of the `tags` of the enabled `check_required` rules of the Comune pipeline, otherwise `TITLE, ARTIST, ALBUM`. The cover is present if embedded or if the folder has an image with a cover name. The report is in memory (no table) and downloadable; the notification event stays `audit_problems`, with new text. Migration 0018 drops `audit_*` from `HistoryFile` and the settings `audit_last` and `purchases_baseline_done`.
+- History (§14.5): `core/history.py` contains only recording, listing, deletion and retention (`history_retention_days`, default 90, in `general` of the settings export; pruning at startup, every 24 hours and on save). A static test forbids other modules from reading `HistoryFile`/`HistoryRun`.
+- Purchases (§14.6): in-memory state (`PurchaseWatcher`), no baseline. The first pass after startup sends a `purchases_new` notification with `summary` ("N acquisti da processare"); later passes notify new purchases as before. "Ignora" (Ignore) lasts until the restart. Migration 0018 drops `SeenPurchase`.
 
 ### 14.7 Applica struttura
 
-Nuova voce *Strumenti → Applica struttura*.
-- Si sceglie una cartella dentro le radici di export e un template: quello di una destinazione di un profilo, oppure uno scritto al momento.
-- Per ogni file audio (FLAC, MP3, Opus, M4A) si leggono i tag e si calcola il nuovo percorso con lo stesso motore dei template, sanificazione compresa. `multidisc` e i totali derivano dai tag (`DISCTOTAL`) o dal numero di dischi trovati per album (stesso album e album artist nella stessa cartella).
-- Anteprima vecchio → nuovo con selezione per file e per album. Sono esclusi i file già al loro posto, quelli con variabili mancanti (elencati a parte) e i conflitti (anche solo di maiuscole/minuscole).
-- I file collegati seguono l'album quando la sua cartella corrisponde a una sola cartella nuova: copertine, extra, `flacflow.json`. Le playlist `.m3u8` si riscrivono con i nuovi percorsi.
-- Lo spostamento è una rinomina sullo stesso filesystem. Fra filesystem diversi si copia, si verifica e poi si elimina. Le cartelle rimaste vuote si rimuovono fino alla cartella scelta, esclusa.
-- Job con report; nello storico solo come informazione.
+A new item, "Strumenti → Applica struttura" (Tools → Apply structure).
+- The user picks a folder inside the export roots and a template: either that of a profile's destination, or one written on the spot.
+- For each audio file (FLAC, MP3, Opus, M4A) the tags are read and the new path is computed with the same template engine, sanitization included. `multidisc` and the totals derive from the tags (`DISCTOTAL`) or from the number of discs found per album (same album and album artist in the same folder).
+- Old → new preview with selection per file and per album. Excluded are files already in place, those with missing variables (listed separately) and conflicts (even case-only ones).
+- Linked files follow the album when its folder maps to a single new folder: covers, extras, `flacflow.json`. `.m3u8` playlists are rewritten with the new paths.
+- The move is a rename on the same filesystem. Across different filesystems the app copies, verifies and then deletes. Folders left empty are removed up to the chosen folder, excluded.
+- A job with a report; in the history for information only.
 
-#### Decisioni di implementazione (fase 16)
+#### Implementation decisions (phase 16)
 
-- Codice: `core/restructure.py` (scansione, piano, file collegati, job), `api/restructure_routes.py` (`/api/restructure`: `preview`, avvio, `cancel`, `report`, `template-check`), pagina `Strumenti` (`/tools`) con `RestructurePanel`. Un solo job per volta, stato in memoria; non parte durante un export o una verifica cartella (e viceversa).
-- Guard: la cartella deve stare in una radice di export. Le radici di riferimento si rifiutano con un messaggio proprio (sola lettura, §14.13); sorgente, configurazione, workspace, radici d'archivio e staging passano dal `Guard` (`dir_problem`). Durante l'esecuzione ogni cartella di destinazione è risolta con `realpath` (un collegamento che esce dalla cartella scelta blocca il file) e ricontrollata. I collegamenti simbolici non si seguono e non si spostano.
-- Tag: stessi lettori del Confronto (`read_tags`), con i frame ID3 riportati ai nomi Vorbis (`TIT2`→`TITLE`, `TXXX:x`→`X`, `TRCK`, `TPOS`, ...). `multidisc` e il disco usano `album_is_multidisc` sull'insieme dei file con stesso album artist (o artist) e album in tutta la cartella scelta, non solo nella stessa cartella: un album su `CD1`/`CD2` resta un album. Un file senza tag `ALBUM` forma un gruppo con la sua cartella. Provider, frequenza e profondità: provider vuoto, il resto dal file.
-- Esclusioni: tutti gli errori di `render_output` (tag obbligatori `title` e `track`, segmenti vuoti, valori che spariscono dopo la sanificazione) finiscono in «variabili mancanti». Conflitto = chiave NFC + `casefold` già occupata da un file che non si sposta, da una cartella, oppure richiesta da un altro file spostato (entrambi esclusi). Un file il cui nuovo percorso è il vecchio percorso di un altro file in movimento non è un conflitto: l'esecuzione procede a passate e rimanda il file finché il posto non si libera; uno scambio ciclico fallisce senza sovrascrivere. Le cartelle che differiscono solo per maiuscole sono un avviso.
-- Anteprima come job: `POST /api/restructure/preview` avvia la scansione in background (annullabile, nella barra dei lavori con i file letti) e risponde 202; il piano si legge con `GET /api/restructure/preview` a lavoro finito (409 mentre gira, 400 con l'errore, 404 se annullata o già usata). I tag si leggono con un pool di `MAX_ENCODERS` thread (ordine dei risultati deterministico). L'avvio usa il piano memorizzato e rifà solo l'elenco dei file per il controllo del token; il piano si usa una volta. Analisi, spostamento, export e Verifica cartella si escludono a vicenda (409).
-- Token: sha256 di radice, template, tabella di sanificazione e dell'inventario (percorso, dimensione, mtime di ogni file, cartelle, collegamenti). L'avvio ricalcola il piano e risponde 409 se il token non coincide; i file scelti devono essere fra quelli spostabili.
-- File collegati: una cartella con audio li porta con sé se tutti i suoi file audio si spostano in una sola cartella nuova. Una cartella senza audio proprio (l'album sopra `CD1`/`CD2`) li porta se tutto l'audio sotto di lei è dello stesso album e si sposta, nel genitore comune delle nuove cartelle (non la radice scelta). Un file collegato che troverebbe il posto occupato resta dov'è. Le playlist `.m3u8` (UTF-8) e `flacflow.json` si riscrivono con percorsi relativi aggiornati, anche per i file collegati spostati insieme; se non si leggono si spostano così come sono. Una playlist che resta nella sua cartella non si tocca.
-- Esecuzione: `os.rename`; su `EXDEV` copia in un file temporaneo nella cartella di destinazione, verifica dimensione e sha256 della copia, la pubblica con `os.replace` e solo dopo elimina l'originale (copia non verificata: si elimina la copia, l'originale resta). Prima di ogni spostamento si controlla che la destinazione non esista (se non è lo stesso file con maiuscole diverse) e che il file sorgente sia ancora quello dell'anteprima. Le cartelle vuote si tolgono solo risalendo dalle cartelle svuotate dal lavoro, fino alla cartella scelta esclusa.
-- Storico: nessuna migrazione. Una `HistoryRun` con `destinations = ["restructure"]` e `workspace_rel` = la cartella; un `HistoryFile` per file spostato (`destination = "restructure"`, `dest_path` = nuovo percorso assoluto, `src_rel` = vecchio). L'elenco espone `kind` e `restructured`. Si scrive solo da `core/history.py`: nessuna funzione lo legge.
+- Code: `core/restructure.py` (scan, plan, linked files, job), `api/restructure_routes.py` (`/api/restructure`: `preview`, start, `cancel`, `report`, `template-check`), page `Strumenti` (Tools, `/tools`) with `RestructurePanel`. Only one job at a time, in-memory state; it does not start during an export or a folder check (and vice versa).
+- Guard: the folder must be inside an export root. Reference roots are rejected with a dedicated message (read-only, §14.13); source, configuration, workspace, archive roots and staging go through the `Guard` (`dir_problem`). During execution every destination folder is resolved with `realpath` (a link that leaves the chosen folder blocks the file) and checked again. Symbolic links are neither followed nor moved.
+- Tags: the same readers as Compare (`read_tags`), with ID3 frames mapped to Vorbis names (`TIT2`→`TITLE`, `TXXX:x`→`X`, `TRCK`, `TPOS`, ...). `multidisc` and the disc use `album_is_multidisc` on the set of files with the same album artist (or artist) and album across the whole chosen folder, not only in the same folder: an album on `CD1`/`CD2` stays one album. A file without an `ALBUM` tag forms a group with its folder. Provider, rate and depth: provider empty, the rest from the file.
+- Exclusions: all `render_output` errors (required tags `title` and `track`, empty segments, values that vanish after sanitization) end up in "variabili mancanti" (missing variables). Conflict = NFC + `casefold` key already occupied by a file that does not move, by a folder, or requested by another moved file (both excluded). A file whose new path is the old path of another moving file is not a conflict: the run proceeds in passes and defers the file until the spot is free; a cyclic swap fails without overwriting. Folders that differ only by letter case are a warning.
+- Preview as a job: `POST /api/restructure/preview` starts the scan in the background (cancellable, shown in the job bar with files read) and answers 202; the plan is read with `GET /api/restructure/preview` when the job is done (409 while it runs, 400 with the error, 404 if cancelled or already used). Tags are read with a pool of `MAX_ENCODERS` threads (deterministic result order). Start uses the stored plan and redoes only the file listing for the token check; the plan is used once. Analysis, move, export and folder check exclude each other (409).
+- Token: sha256 of root, template, sanitization table and the inventory (path, size, mtime of each file, folders, links). Start recomputes the plan and answers 409 if the token does not match; the chosen files must be among the movable ones.
+- Linked files: a folder with audio carries them along if all its audio files move to a single new folder. A folder without audio of its own (the album above `CD1`/`CD2`) carries them if all the audio under it belongs to the same album and moves, into the common parent of the new folders (not the chosen root). A linked file that would find its spot occupied stays where it is. `.m3u8` playlists (UTF-8) and `flacflow.json` are rewritten with updated relative paths, also for linked files moved together; if they cannot be read they are moved as they are. A playlist that stays in its folder is not touched.
+- Execution: `os.rename`; on `EXDEV` it copies to a temporary file in the destination folder, verifies the copy's size and sha256, publishes it with `os.replace` and only then deletes the original (unverified copy: the copy is deleted, the original stays). Before each move the app checks that the destination does not exist (unless it is the same file with different letter case) and that the source file is still the one from the preview. Empty folders are removed only walking up from the folders emptied by the job, up to the chosen folder, excluded.
+- History: no migration. A `HistoryRun` with `destinations = ["restructure"]` and `workspace_rel` = the folder; a `HistoryFile` per moved file (`destination = "restructure"`, `dest_path` = new absolute path, `src_rel` = old). The list exposes `kind` and `restructured`. It is written only from `core/history.py`: no feature reads it.
 
-### 14.8 FLAC ridotto
+### 14.8 Reduced FLAC
 
-Quarta destinazione, `flac_lite`, spenta di default, con cartella base, template, copertina, ReplayGain e playlist propri come le altre.
-- Frequenza massima 44,1 o 48 kHz secondo la famiglia (88,2/176,4 → 44,1; 96/192 → 48, come per gli MP3), profondità massima 16 bit con dither, ricampionamento con soxr. Si possono scegliere i limiti (per esempio solo 16 bit).
-- I file già entro i limiti si trattano come nella destinazione FLAC (metadati riscritti, audio identico). Livello di compressione configurabile (default 8).
-- Verifica dopo la scrittura con `flac -t`.
+A fourth destination, `flac_lite`, off by default, with its own base folder, template, cover, ReplayGain and playlist like the others.
+- Maximum rate 44.1 or 48 kHz depending on the family (88.2/176.4 → 44.1; 96/192 → 48, as for MP3), maximum depth 16 bit with dither, resampling with soxr. The limits can be chosen (for example 16 bit only).
+- Files already within the limits are treated as in the FLAC destination (metadata rewritten, identical audio). Configurable compression level (default 8).
+- Verification after writing with `flac -t`.
 
-### 14.9 Avviso ai media server
+### 14.9 Media server notification
 
-Dopo un export riuscito, FlacFlow chiede una scansione ai server configurati.
-- Navidrome (API Subsonic `startScan`), Jellyfin (`/Library/Media/Updated` con i percorsi, oppure refresh completo), Plex (`/library/sections/{id}/refresh?path=`).
-- Per ogni server: quali destinazioni lo attivano e la mappatura dei percorsi (prefisso nel container → prefisso sul server) per le scansioni parziali.
-- Credenziali in sola scrittura e fuori dall'export delle impostazioni, come per le notifiche. Pulsante *Prova*. Un errore è un avviso nel report e una notifica, mai un errore dell'export.
+After a successful export, FlacFlow asks the configured servers for a scan.
+- Navidrome (Subsonic API `startScan`), Jellyfin (`/Library/Media/Updated` with the paths, or a full refresh), Plex (`/library/sections/{id}/refresh?path=`).
+- For each server: which destinations trigger it and the path mapping (container prefix → server prefix) for partial scans.
+- Credentials are write-only and kept out of the settings export, as for notifications. A "Prova" (Test) button. An error is a warning in the report and a notification, never an export error.
 
-#### Decisioni di implementazione (fase 17)
+#### Implementation decisions (phase 17)
 
-- Migrazione 0019, unica per tutta la fase: colonna JSON `exportprofile.flac_lite` (`{}` = tutti i default, destinazione spenta, quindi i profili esistenti non cambiano), colonna `exportrun.media_report` (JSON, nullable) e tabella `mediaserver`.
-- FLAC ridotto (§14.8): id `flac_lite` in `DESTINATIONS` (ordine flac, mp3, opus, flac_lite), `FlacLiteConfig` con `limit_rate`, `limit_depth` e `compression` (0-8, default 8). Estensione `.flac`, etichetta «FLAC ridotto». Cartella base di default `flac_lite` dentro una radice, solo se non contiene né sta dentro i default di FLAC e MP3 (`Settings.lite_default_base`); altrimenti nessun default: il profilo attivo senza cartella è rifiutato e l'anteprima risponde «Scegli una cartella base per FLAC ridotto». Regola generale `nested_problems`: la cartella base di una destinazione attiva non sta dentro quella di un'altra né la contiene (uguali = destinazione condivisa, ammesso); vale nel salvataggio del profilo e nel piano, per tutte le destinazioni (la regola prima non esisteva). `core/export/flac_lite.py`: `decide` (frequenza: fino a 48 kHz invariata, multipli di 44,1 kHz sopra → 44,1, il resto → 48; profondità > 16 → 16 con dither triangolare). Dentro i limiti si usa `write_flac` (copia con metadati riscritti, frame identici); altrimenti ffmpeg codifica FLAC (soxr se presente, `-compression_level`), con 16 o 24 bit in uscita, e i metadati si scrivono con `rewrite_metadata` (estratta da `write_flac`). Un file che deve solo cambiare frequenza con profondità non limitata esce a 24 bit (l'encoder FLAC di ffmpeg scrive 16 o 24).
-- Verifica: `verify_flac_lite`. Dentro i limiti equivale a `verify_flac`. Per i file ricodificati: `flac -t` (sempre, anche per una traccia forzata, perché l'uscita è appena stata prodotta), frequenza, profondità e canali dello STREAMINFO, MD5 presente, durata entro 0,1 s, poi tag e immagini (stesso codice del FLAC, `_verify_flac_meta`).
-- Il resto del sistema usa `DESTINATIONS`: piano, controllo delle destinazioni (§14.3: «Già presente in FLAC ridotto»; i doppioni per MD5 restano solo `flac`), storico (destinazione `flac_lite`), importazione ed esportazione delle impostazioni (blocco `flac_lite` nel profilo, assente = default), scelta del template in Applica struttura, collisioni e playlist condivise tra destinazioni con la stessa cartella base. La pulizia con Elimina continua a richiedere la destinazione `flac` (una copia ridotta non è una copia fedele). L'anteprima aggiunge un avviso con il numero di tracce ricampionate o ridotte.
-- Media server (§14.9): `core/media_servers.py`, tabella `MediaServer` (nome, tipo, attivo, `config` JSON con indirizzo, credenziale in `secret`, `username`, `scan`, `sections`; `destinations`, `path_map`, `timeout`, ultimo esito), API `/api/media-servers` (CRUD e `POST …/{id}/test`). La credenziale è in sola scrittura (`null` la conserva, `""` la rimuove) e nel file delle impostazioni sta solo con `include_secrets=true`, come per le notifiche; importando senza segreti si conservano quelli esistenti e un server nuovo parte spento.
-- Richieste: Navidrome `GET /rest/startScan.view` con `u`, `t = md5(password + sale)`, `s`, `v`, `c`, `f=json` (la risposta HTTP 200 con `status: failed` è un errore). Jellyfin: `X-Emby-Token`, `POST /Library/Media/Updated` con `{"Updates": [{"Path", "UpdateType": "Modified"}]}` oppure `POST /Library/Refresh`. Plex: `X-Plex-Token`, `GET /library/sections/{id}/refresh[?path=]` per sezione e cartella. Mappatura: prefisso più lungo su confine di segmento; se ci sono mappature e una cartella non è coperta, o le cartelle sono più di 50, si ricade sul refresh completo con una nota nel messaggio. Un tentativo in più solo per errori di rete e 5xx.
-- Quando: `ExportManager.on_done` scatta dopo `export.finished` e la notifica, solo per un run `done` (non annullato né in errore), con le cartelle degli album delle tracce `verified`/`written` per destinazione (cartella comune delle tracce, `album_folders`). `MediaServerHub.trigger` avvia un thread coordinatore con un thread per server e torna subito: l'export non aspetta. Il thread salva l'esito in `ExportRun.media_report`, pubblica `export.media` e, per ogni fallimento, la notifica `media_server_failed` (nuovo evento). Il timeout è per richiesta (socket), non totale.
-- *Prova*: richiesta di sola lettura (`ping.view`, `/System/Info`, `/library/sections`) senza avviare una scansione; per Plex segnala gli id di sezione inesistenti.
-- Interfaccia: scheda «Media server» in Impostazioni, scheda «Media server» nel report dell'export, blocco «FLAC ridotto» nel profilo e quarta casella nella pagina Export.
+- Migration 0019, a single one for the whole phase: JSON column `exportprofile.flac_lite` (`{}` = all defaults, destination off, so existing profiles do not change), column `exportrun.media_report` (JSON, nullable) and table `mediaserver`.
+- Reduced FLAC (§14.8): id `flac_lite` in `DESTINATIONS` (order flac, mp3, opus, flac_lite), `FlacLiteConfig` with `limit_rate`, `limit_depth` and `compression` (0-8, default 8). Extension `.flac`, label "FLAC ridotto" (reduced FLAC). Default base folder `flac_lite` inside a root, only if it neither contains nor lies inside the FLAC and MP3 defaults (`Settings.lite_default_base`); otherwise no default: an active profile without a folder is rejected and the preview answers "Scegli una cartella base per FLAC ridotto" (Choose a base folder for reduced FLAC). General rule `nested_problems`: the base folder of an active destination neither lies inside another's nor contains it (equal = shared destination, allowed); it applies when saving the profile and in the plan, for all destinations (the rule did not exist before). `core/export/flac_lite.py`: `decide` (rate: up to 48 kHz unchanged, multiples of 44.1 kHz above → 44.1, the rest → 48; depth > 16 → 16 with triangular dither). Within the limits `write_flac` is used (copy with rewritten metadata, identical frames); otherwise ffmpeg encodes FLAC (soxr if present, `-compression_level`), with 16 or 24 bit output, and the metadata is written with `rewrite_metadata` (extracted from `write_flac`). A file that only needs a rate change with unlimited depth comes out at 24 bit (ffmpeg's FLAC encoder writes 16 or 24).
+- Verification: `verify_flac_lite`. Within the limits it equals `verify_flac`. For re-encoded files: `flac -t` (always, even for a forced track, because the output has just been produced), rate, depth and channels from the STREAMINFO, MD5 present, duration within 0.1 s, then tags and images (same code as FLAC, `_verify_flac_meta`).
+- The rest of the system uses `DESTINATIONS`: plan, destination check (§14.3: "Già presente in FLAC ridotto"; MD5 duplicates stay `flac` only), history (destination `flac_lite`), settings import and export (`flac_lite` block in the profile, absent = default), template choice in Applica struttura, collisions and playlists shared between destinations with the same base folder. Cleanup with Elimina still requires the `flac` destination (a reduced copy is not a faithful copy). The preview adds a warning with the number of resampled or reduced tracks.
+- Media servers (§14.9): `core/media_servers.py`, table `MediaServer` (name, type, active, JSON `config` with address, credential in `secret`, `username`, `scan`, `sections`; `destinations`, `path_map`, `timeout`, last outcome), API `/api/media-servers` (CRUD and `POST …/{id}/test`). The credential is write-only (`null` keeps it, `""` removes it) and appears in the settings file only with `include_secrets=true`, as for notifications; importing without secrets keeps the existing ones and a new server starts off.
+- Requests: Navidrome `GET /rest/startScan.view` with `u`, `t = md5(password + salt)`, `s`, `v`, `c`, `f=json` (an HTTP 200 response with `status: failed` is an error). Jellyfin: `X-Emby-Token`, `POST /Library/Media/Updated` with `{"Updates": [{"Path", "UpdateType": "Modified"}]}` or `POST /Library/Refresh`. Plex: `X-Plex-Token`, `GET /library/sections/{id}/refresh[?path=]` per section and folder. Mapping: longest prefix on a segment boundary; if there are mappings and a folder is not covered, or there are more than 50 folders, it falls back to a full refresh with a note in the message. One extra attempt only for network errors and 5xx.
+- When: `ExportManager.on_done` fires after `export.finished` and the notification, only for a `done` run (not cancelled or failed), with the album folders of the `verified`/`written` tracks per destination (common folder of the tracks, `album_folders`). `MediaServerHub.trigger` starts a coordinator thread with one thread per server and returns immediately: the export does not wait. The thread saves the outcome in `ExportRun.media_report`, publishes `export.media` and, for each failure, the notification `media_server_failed` (new event). The timeout is per request (socket), not total.
+- "Prova": a read-only request (`ping.view`, `/System/Info`, `/library/sections`) that does not start a scan; for Plex it reports nonexistent section ids.
+- Interface: "Media server" tab in Settings, "Media server" tab in the export report, "FLAC ridotto" block in the profile and a fourth checkbox on the Export page.
 
-### 14.10 Riconoscimento del provider
+### 14.10 Provider recognition
 
-Estende §4.4.
-- Ogni provider ha indizi modificabili: tag tipici (per esempio il `COMMENT` di Bandcamp con l'URL dello store, i tag di OTOTOY o Qobuz), pattern dei nomi di file e cartelle, nome dello ZIP. I provider predefiniti arrivano con indizi già compilati.
-- Al caricamento il provider si assegna da solo se il punteggio supera una soglia e stacca il secondo di un margine. Altrimenti resta un suggerimento. Il motivo si vede sull'album ("tag COMMENT: bandcamp.com").
+Extends §4.4.
+- Each provider has editable hints: typical tags (for example Bandcamp's `COMMENT` with the store URL, the OTOTOY or Qobuz tags), file and folder name patterns, ZIP name. The default providers come with hints already filled in.
+- At load time the provider is assigned automatically if the score exceeds a threshold and leads the runner-up by a margin. Otherwise it stays a suggestion. The reason is shown on the album ("tag COMMENT: bandcamp.com").
 
-### 14.11 Modalità automatica
+### 14.11 Automatic mode
 
-Opzione per provider, spenta di default.
-- Quando arriva un nuovo acquisto (§14.6) riconosciuto con certezza (§14.10) come provider automatico, un job lo elabora in un workspace proprio, separato da quello dell'utente: integrità, pipeline del provider e Common, validazione.
-- Se non ci sono errori (e nessun avviso, a meno che il provider non permetta gli avvisi), esporta con il profilo predefinito del provider, verifica, esegue la pulizia scelta per il provider (Lascia o Archivia, mai Elimina) e manda una notifica.
-- Non sovrascrive mai: un percorso già occupato (§14.3) ferma l'elaborazione.
-- Se si ferma, non tocca niente e notifica "Richiede intervento" con il motivo. L'acquisto resta nella campanella con quel motivo.
-- Il workspace automatico si scarta alla fine. Se l'architettura ammette un solo workspace, i job automatici restano in coda finché quello dell'utente è chiuso.
+An option per provider, off by default.
+- When a new purchase (§14.6) is recognized with certainty (§14.10) as an automatic provider, a job processes it in a workspace of its own, separate from the user's: integrity, provider and Comune pipelines, validation.
+- If there are no errors (and no warnings, unless the provider allows warnings), it exports with the provider's default profile, verifies, runs the cleanup chosen for the provider (Lascia or Archivia, never Elimina) and sends a notification.
+- It never overwrites: an occupied path (§14.3) stops the processing.
+- If it stops, it touches nothing and notifies "Richiede intervento" (Needs attention) with the reason. The purchase stays in the bell with that reason.
+- The automatic workspace is discarded at the end. If the architecture allows only one workspace, automatic jobs stay queued until the user's one is closed.
 
-#### Decisioni di implementazione (fase 18)
+#### Implementation decisions (phase 18)
 
-- Migrazione 0020: `workspace.automatic`, `album.provider_reason`, `provider.auto` (JSON), `historyrun.automatic` e `auto_outcome`. Sono aggiunte di colonna semplici (niente ricostruzione delle tabelle). Gli indizi restano nella colonna JSON `provider.hints`, ora `{tags: [{key, regex}], file_regex, folder_regex, zip_regex}`; i vecchi `path_regex`, `tag_key`, `tag_regex` si convertono (alla migrazione, in lettura e nell'importazione).
-- Punteggio (`core/providers.py`): ogni indizio dà `peso × frazione` (tag 0,8 × quota di tracce con il tag, nomi dei file e regole `tag_from_path` 0,5 × quota, cartella 0,4, ZIP 0,4) e i contributi si combinano come probabilità indipendenti, `1 - Π(1 - c)`. Soglia 0,7 e margine 0,2 (impostazioni `detect_threshold` e `detect_margin`, anche nell'export delle impostazioni): un tag tipico su tutte le tracce passa da solo, i soli nomi dei file (0,5) no, perché schemi come `01 - Titolo` sono comuni; 0,2 evita di assegnare quando due provider hanno indizi quasi uguali, e due punteggi identici non assegnano mai. `suggest` resta (provider migliore senza parità); `detect` aggiunge motivo e assegnazione automatica. Il motivo dell'assegnazione si salva su `Album.provider_reason` e si azzera quando l'utente sceglie il provider. L'assegnazione parte a fine caricamento (hook `on_loaded`) solo per gli album senza provider; un album non riconosciuto resta un suggerimento. `POST /api/providers/{id}/test-hints` prova sul workspace aperto gli indizi salvati o quelli ancora in modifica.
-- Indizi iniziali: Bandcamp `COMMENT` ~ `bandcamp\.com` e ZIP `^.+ - .+\.zip$`; OTOTOY nomi `^\d+_\d+_` e un tag qualsiasi con «ototoy»; HDtracks e Qobuz solo un tag qualsiasi con il nome dello store. Non si inventano tag che non si conoscono con sicurezza.
-- Workspace dell'automatico: scelta (b) con un'aggiunta. L'app assume ovunque un solo `Workspace` (le rotte, i gestori dei job, `MUTATION_LOCK`, le tabelle di overlay senza filtro per workspace, la cache ReplayGain): una seconda riga sarebbe fragile. Il job usa quindi lo stesso posto, con `Workspace.automatic = True`. `WorkspaceManager.current` (usato da tutte le rotte) non lo restituisce mai, quindi l'utente vede «nessun workspace» e non può leggerlo né modificarlo; `current_any` è per chi deve vedere qualsiasi workspace (apertura, chiusura, ripristino). Al riavvio un workspace automatico residuo si scarta. Mentre il job lavora `open` risponde 409 con un messaggio dedicato e `DELETE /api/workspace` rifiuta. I job in coda partono solo con nessun workspace e nessun export, Verifica cartella o Applica struttura in corso; mentre uno è attivo (`AutoManager.is_active`) Verifica cartella e Applica struttura rispondono 409. Un job che trova occupato il posto (l'utente ha aperto un workspace per primo) torna in testa alla coda. Controllo e avvio sono atomici: `core/jobslot.py` ha un lock di processo (`JOB_SLOT`, rientrante) che prendono, solo per il controllo più l'avvio, l'apertura di un workspace, l'avvio dell'export, Verifica cartella, Applica struttura e la presa del posto da parte del job automatico (anche prima del suo export).
-- Archivia (§12.7): dopo lo spostamento si tolgono le cartelle rimaste vuote risalendo fino alla radice del workspace, e anche la radice, ma solo se è essa stessa la cartella di un album archiviato (l'acquisto aperto come workspace) e rimasta vuota. Un contenitore come `Acquisti` resta, come la radice della sorgente, ciò che sta sopra e la cartella che contiene uno ZIP. Vale per la pulizia manuale e per l'automatica.
-- Job (`core/automatic.py`, un thread con coda): apertura, attesa del caricamento, integrità (`corrupt`/`error` fermano, `unverifiable` è un avviso), assegnazione del provider (tutti gli album con lo stesso provider, con la modalità accesa; altrimenti, se nessun album è di un provider automatico, l'acquisto non è automatico e si lascia senza messaggio; se lo è solo in parte o i provider sono diversi si ferma), pipeline del provider e Comune applicata con un changeset, validazione (le verifiche della pipeline dopo l'applicazione: errori fermano, avvisi fermano salvo permesso), piano di export con tutte le destinazioni attive del profilo (errori bloccanti e percorsi già presenti, §14.3, fermano; gli avvisi del piano contano come avvisi), export con politica «salta» e verifica, controllo degli item (errori, verifica fallita, saltati), pulizia `keep` o `archive` (`delete` non si può salvare: 422, e letto dal DB vale «spenta»), notifica, chiusura. Il job non ripristina niente se si ferma dopo l'export (i file scritti restano; la sorgente non si tocca finché la pulizia non è riuscita). L'esito sta in memoria (`AutoManager.outcome`), mostrato nella campanella (`auto` di ogni acquisto) e, come informazione, in `HistoryRun.automatic` / `auto_outcome` (anche per i job fermati, senza file). Solo gli acquisti nuovi dopo l'avvio fanno partire un job: il passaggio che segue un riavvio manda la notifica riassuntiva e basta, altrimenti ogni acquisto lasciato con «Lascia» verrebbe rielaborato e fermato dal percorso occupato.
-- Notifiche: eventi `auto_done` e `auto_attention` («Richiede intervento»). Durante un job le notifiche di export, pulizia e integrità del workspace interno sono sospese (ne arriva una sola). Barra dei lavori: voce «Modalità automatica» con la fase (`GET /api/automatic`, evento `automatic.changed`).
+- Migration 0020: `workspace.automatic`, `album.provider_reason`, `provider.auto` (JSON), `historyrun.automatic` and `auto_outcome`. These are simple column additions (no table rebuild). The hints stay in the JSON column `provider.hints`, now `{tags: [{key, regex}], file_regex, folder_regex, zip_regex}`; the old `path_regex`, `tag_key`, `tag_regex` are converted (at migration, on read and on import).
+- Scoring (`core/providers.py`): each hint gives `weight × fraction` (tag 0.8 × share of tracks with the tag, file names and `tag_from_path` rules 0.5 × share, folder 0.4, ZIP 0.4) and the contributions combine as independent probabilities, `1 - Π(1 - c)`. Threshold 0.7 and margin 0.2 (settings `detect_threshold` and `detect_margin`, also in the settings export): a typical tag on all tracks passes alone, file names alone (0.5) do not, because patterns like `01 - Titolo` are common; 0.2 avoids assigning when two providers have nearly equal hints, and two identical scores never assign. `suggest` stays (best provider without a tie); `detect` adds the reason and the automatic assignment. The assignment reason is saved in `Album.provider_reason` and cleared when the user picks the provider. Assignment starts at the end of loading (`on_loaded` hook) only for albums without a provider; an unrecognized album stays a suggestion. `POST /api/providers/{id}/test-hints` tries the saved hints, or those still being edited, on the open workspace.
+- Initial hints: Bandcamp `COMMENT` ~ `bandcamp\.com` and ZIP `^.+ - .+\.zip$`; OTOTOY names `^\d+_\d+_` and any tag with "ototoy"; HDtracks and Qobuz only any tag with the store name. Tags that are not known for certain are not invented.
+- Workspace of the automatic mode: choice (b) with an addition. The app assumes a single `Workspace` everywhere (the routes, the job managers, `MUTATION_LOCK`, the overlay tables without a workspace filter, the ReplayGain cache): a second row would be fragile. The job therefore uses the same slot, with `Workspace.automatic = True`. `WorkspaceManager.current` (used by all routes) never returns it, so the user sees "nessun workspace" (no workspace) and can neither read nor edit it; `current_any` is for code that must see any workspace (open, close, restore). On restart a leftover automatic workspace is discarded. While the job works, `open` answers 409 with a dedicated message and `DELETE /api/workspace` refuses. Queued jobs start only with no workspace and no export, folder check or Applica struttura running; while one is active (`AutoManager.is_active`) folder check and Applica struttura answer 409. A job that finds the slot busy (the user opened a workspace first) goes back to the head of the queue. Check and start are atomic: `core/jobslot.py` has a process lock (`JOB_SLOT`, reentrant) that is taken, only for the check plus the start, by opening a workspace, starting the export, folder check, Applica struttura and the automatic job taking the slot (also before its export).
+- Archivia (§12.7): after the move, folders left empty are removed walking up to the workspace root, and also the root, but only if it is itself the folder of an archived album (the purchase opened as a workspace) and was left empty. A container such as `Acquisti` stays, like the source root, what lies above it and the folder that contains a ZIP. This applies to manual and automatic cleanup.
+- Job (`core/automatic.py`, one thread with a queue): open, wait for loading, integrity (`corrupt`/`error` stop, `unverifiable` is a warning), provider assignment (all albums with the same provider, with the mode on; otherwise, if no album belongs to an automatic provider, the purchase is not automatic and is left without a message; if only some do or the providers differ, it stops), provider and Comune pipeline applied with one changeset, validation (the pipeline checks after applying: errors stop, warnings stop unless permitted), export plan with all active destinations of the profile (blocking errors and already present paths, §14.3, stop; plan warnings count as warnings), export with the "skip" policy and verification, item check (errors, failed verification, skipped), cleanup `keep` or `archive` (`delete` cannot be saved: 422, and read from the DB it counts as "off"), notification, close. The job restores nothing if it stops after the export (written files stay; the source is not touched until cleanup has succeeded). The outcome is in memory (`AutoManager.outcome`), shown in the bell (`auto` of each purchase) and, as information, in `HistoryRun.automatic` / `auto_outcome` (also for stopped jobs, without files). Only purchases that are new after startup start a job: the pass that follows a restart sends the summary notification and nothing else, otherwise every purchase left with "Lascia" would be reprocessed and stopped by the occupied path.
+- Notifications: events `auto_done` and `auto_attention` ("Richiede intervento"). During a job the export, cleanup and integrity notifications of the internal workspace are suspended (only one arrives). Job bar: an entry "Modalità automatica" (Automatic mode) with the phase (`GET /api/automatic`, event `automatic.changed`).
 
-### 14.12 Backup della configurazione
+### 14.12 Configuration backup
 
-- Backup pianificato (giornaliero, orario configurabile) e manuale in `/config/backups`: copia coerente del database SQLite (API di backup) più l'export JSON delle impostazioni.
-- Conservazione: ultime N copie (default 7).
-- Il ripristino del JSON passa dall'import delle impostazioni; quello del database è una procedura manuale documentata nel README.
+- Scheduled backup (daily, configurable time) and manual backup in `/config/backups`: a consistent copy of the SQLite database (backup API) plus the JSON export of the settings.
+- Retention: the last N copies (default 7).
+- Restoring the JSON goes through the settings import; restoring the database is a manual procedure documented in the README.
 
-Decisioni di implementazione (fase 19):
+Implementation decisions (phase 19):
 
-- Un backup è una coppia di file in `<config>/backups`: `flacflow-backup-AAAAMMGG-HHMMSS.db` (API di backup di sqlite3, `journal_mode=DELETE` sulla copia, controllo `quick_check`) e `.json` (export delle impostazioni). Scrittura con nome temporaneo e `os.replace`; i temporanei orfani si eliminano al backup successivo. L'elenco considera solo nomi ben formati; download ed eliminazione accettano solo quei nomi (nessun percorso libero, nessun link simbolico).
-- Impostazioni nel database (`app_setting`, nessuna migrazione): `backup_enabled` (default vero), `backup_time` (`03:30`), `backup_keep` (7, da 1), `backup_include_secrets` (falso), più l'ultimo esito `backup_last`. Fanno parte della sezione `general` dell'export/import, quindi compaiono nell'anteprima dell'import.
-- Pianificazione: thread demone `BackupManager` che ogni 30 s confronta l'ultimo orario previsto con l'ultimo controllo; scatta una volta sola e segue subito le modifiche di orario. Fuso del container (`TZ`). Un backup mancato perché il container era spento non viene recuperato.
-- Concorrenza: un `threading.Lock` non bloccante; il backup non usa lo slot dei lavori. La richiesta manuale concorrente risponde 409.
-- Errori: log, ultimo esito nella scheda e notifica `backup_failed`.
-- I segreti di notifiche e media server sono nel database (`config` JSON), quindi la copia del database li contiene sempre; l'opzione riguarda solo il JSON, e la UI lo dichiara.
-- API: `GET /api/backup`, `PUT /api/backup/settings`, `POST /api/backup/run`, `GET /api/backup/{nome}/{db|json}`, `DELETE /api/backup/{nome}`. UI: scheda Impostazioni › Backup.
+- A backup is a pair of files in `<config>/backups`: `flacflow-backup-AAAAMMGG-HHMMSS.db` (sqlite3 backup API, `journal_mode=DELETE` on the copy, `quick_check` verification) and `.json` (settings export). Written under a temporary name and `os.replace`; orphaned temporary files are deleted at the next backup. The listing considers only well-formed names; download and deletion accept only those names (no free paths, no symbolic links).
+- Settings in the database (`app_setting`, no migration): `backup_enabled` (default true), `backup_time` (`03:30`), `backup_keep` (7, minimum 1), `backup_include_secrets` (false), plus the last outcome `backup_last`. They are part of the `general` section of the export/import, so they appear in the import preview.
+- Scheduling: daemon thread `BackupManager` that every 30 s compares the last scheduled time with the last check; it fires once and follows time changes immediately. Container time zone (`TZ`). A backup missed because the container was off is not made up.
+- Concurrency: a non-blocking `threading.Lock`; the backup does not use the job slot. A concurrent manual request answers 409.
+- Errors: log, last outcome in the tab, and `backup_failed` notification.
+- Notification and media server secrets are in the database (`config` JSON), so the database copy always contains them; the option concerns only the JSON, and the UI says so.
+- API: `GET /api/backup`, `PUT /api/backup/settings`, `POST /api/backup/run`, `GET /api/backup/{name}/{db|json}`, `DELETE /api/backup/{name}`. UI: Impostazioni › Backup tab.
 
-Le funzioni già presenti che non sono citate qui restano come sono.
+Existing features not mentioned here stay as they are.
 
-### 14.13 Cartelle di riferimento
+### 14.13 Reference folders
 
-Decisa il 2026-12-07. Servono a confrontare gli export con file prodotti fuori da FlacFlow (flusso precedente, altre librerie) senza montarli in una cartella dove FlacFlow scrive.
-- Variabile `FLACFLOW_REFERENCE_ROOTS` (elenco separato da virgole come `FLACFLOW_EXPORT_ROOTS`; si accettano anche i `:`), vuota di default; nel compose il volume `/reference:ro` è commentato.
-- FlacFlow non scrive mai nelle radici di riferimento: nessuna funzione di scrittura le accetta come destinazione. All'avvio si rifiuta (avviso e radice ignorata) una radice che coincide o si sovrappone con `/source`, `/config`, la staging degli ZIP, le radici di export o le radici di archivio, con lo stesso controllo su percorso e inode di §12.6.
-- Confronto: terza origine "Riferimenti" accanto a upload ed export, con lo stesso browser in sola lettura e lo stesso abbinamento automatico. Formati come §12.4-B (FLAC, MP3, Opus, M4A).
-- Verifica cartella (§14.4): può scegliere anche una cartella nelle radici di riferimento.
+Decided on 2026-12-07. They allow comparing exports with files produced outside FlacFlow (previous workflow, other libraries) without mounting them in a folder where FlacFlow writes.
+- Variable `FLACFLOW_REFERENCE_ROOTS` (comma-separated list like `FLACFLOW_EXPORT_ROOTS`; `:` is also accepted), empty by default; in the compose file the `/reference:ro` volume is commented out.
+- FlacFlow never writes to the reference roots: no write feature accepts them as a destination. At startup a root that coincides or overlaps with `/source`, `/config`, the ZIP staging, the export roots or the archive roots is rejected (warning, root ignored), with the same path and inode check as §12.6.
+- Compare: a third source, "Riferimenti" (References), next to upload and export, with the same read-only browser and the same automatic matching. Formats as in §12.4-B (FLAC, MP3, Opus, M4A).
+- Folder check (§14.4): it can also pick a folder in the reference roots.

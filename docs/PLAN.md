@@ -1,122 +1,122 @@
-# FlacFlow — Piano di implementazione
+# FlacFlow: implementation plan
 
-Riferimento funzionale: `docs/DESIGN.md` (v1.0). Ogni fase è implementata da un agente (Sonnet), revisionata e poi integrata su `main` (Conventional Commits) prima della successiva. Dalla v0.1.0 si usa GitHub Flow: ogni fase su un branch breve (`feat/…`, `fix/…`) con pull request; la CI deve essere verde e il merge su `main` produce la release (semantic-release, serie 0.x, immagine su GHCR). Ogni fase deve terminare con: test verdi, `ruff` pulito, `tsc` + build frontend senza errori, app avviabile.
+Functional reference: `docs/DESIGN.md` (v1.0). Each phase is implemented by an agent (Sonnet), reviewed and then merged into `main` (Conventional Commits) before the next one. Since v0.1.0 the project uses GitHub Flow: each phase lives on a short branch (`feat/…`, `fix/…`) with a pull request; CI must be green, and the merge into `main` produces the release (semantic-release, 0.x series, image on GHCR). Every phase must end with green tests, clean `ruff`, `tsc` + frontend build without errors, and a runnable app.
 
-## Convenzioni
+## Conventions
 
-- **Backend**: Python 3.12 (`uv`, `pyproject.toml`), FastAPI, SQLModel + SQLite (WAL), Alembic, mutagen, Pillow, pytest, ruff. Package `flacflow` in `backend/flacflow/`.
-- **Frontend**: React 19 + Vite + TypeScript strict, TanStack Query/Table/Router, Tailwind v4. In `frontend/`. Node 22 via `mise` (`mise.toml` nella root).
-- **Configurazione via env**: `FLACFLOW_SOURCE` (`/source`), `FLACFLOW_EXPORT_FLAC` (`/export/flac`), `FLACFLOW_EXPORT_MP3` (`/export/mp3`), `FLACFLOW_CONFIG` (`/config`), `MAX_ENCODERS`, `ROOT_PATH`, `PUID`/`PGID`/`UMASK`.
-- **Sicurezza percorsi**: ogni percorso ricevuto dall'API viene risolto e verificato come contenuto nella sua radice (niente `..`, symlink in uscita).
-- **Originali intoccabili**: nessun codice al di fuori di `core/cleanup.py` può scrivere, rinominare o cancellare sotto `FLACFLOW_SOURCE`. Un test lo verifica (hash dei file sorgente prima/dopo tutte le operazioni).
-- **API**: REST JSON sotto `/api`, eventi SSE sotto `/api/events`. Schemi Pydantic; client TS tipizzato a mano o generato da OpenAPI.
-- **UI** in italiano, codice in inglese.
-- Dev: `dev/` (gitignored) con `source/`, `export/flac`, `export/mp3`, `config/`.
+- Backend: Python 3.12 (`uv`, `pyproject.toml`), FastAPI, SQLModel + SQLite (WAL), Alembic, mutagen, Pillow, pytest, ruff. Package `flacflow` in `backend/flacflow/`.
+- Frontend: React 19 + Vite + TypeScript strict, TanStack Query/Table/Router, Tailwind v4. In `frontend/`. Node 22 via `mise` (`mise.toml` in the root).
+- Configuration via env: `FLACFLOW_SOURCE` (`/source`), `FLACFLOW_EXPORT_FLAC` (`/export/flac`), `FLACFLOW_EXPORT_MP3` (`/export/mp3`), `FLACFLOW_CONFIG` (`/config`), `MAX_ENCODERS`, `ROOT_PATH`, `PUID`/`PGID`/`UMASK`.
+- Path safety: every path received by the API is resolved and checked to be contained in its root (no `..`, no symlinks pointing outside).
+- Untouchable originals: no code outside `core/cleanup.py` may write, rename or delete under `FLACFLOW_SOURCE`. A test checks this (hash of the source files before/after all operations).
+- API: REST JSON under `/api`, SSE events under `/api/events`. Pydantic schemas; TS client typed by hand or generated from OpenAPI.
+- UI in Italian, code in English.
+- Dev: `dev/` (gitignored) with `source/`, `export/flac`, `export/mp3`, `config/`.
 
-## Fase 1 — Fondamenta, scansione, overlay
+## Phase 1: Foundations, scan, overlay
 
 Backend
-- Struttura progetto, `pyproject.toml`, settings (pydantic-settings), app FastAPI che serve anche i file statici del frontend (fallback SPA).
-- DB: modelli `Workspace`, `Album`, `Disc` (o campo disco sulla traccia), `Track` (percorso, size, mtime, info stream, tag originali JSON, tag correnti JSON), `Picture` (hash, mime, dimensioni, tipo; blob in `/config/pictures/<hash>`), `TrackPicture` (originali/correnti), `Changeset` + `Change` (prima/dopo per traccia) con puntatore undo/redo.
-- `core/tags.py`: lettura FLAC → dict multi-valore con chiavi normalizzate per lookup case-insensitive ma che conserva la chiave originale; estrazione copertine.
-- `core/scan.py`: scansione ricorsiva + raggruppamento album/dischi (§3.2 del design), regex dischi configurabile.
-- `core/overlay.py`: applicare un insieme di modifiche come changeset, undo, redo, ripristina originale (traccia/album).
-- API: browse di `/source` (solo cartelle, con conteggio flac), apertura workspace (job di caricamento con avanzamento), stato workspace, lista album, tracce di un album (tag correnti + originali + flag "modificato"), copertine (thumbnail), modifica tag di più tracce (set/remove/rename key), undo/redo, chiusura workspace (senza cleanup dei file per ora).
-- `scripts/make_samples.py`: genera `dev/source/Acquisti/...` con album di test (DESIGN §9) usando ffmpeg + mutagen.
-- Test: scansione/raggruppamento, tag case-insensitive, overlay undo/redo, sicurezza percorsi, originali intoccati.
+- Project structure, `pyproject.toml`, settings (pydantic-settings), a FastAPI app that also serves the frontend's static files (SPA fallback).
+- DB: models `Workspace`, `Album`, `Disc` (or a disc field on the track), `Track` (path, size, mtime, stream info, original tags JSON, current tags JSON), `Picture` (hash, mime, size, type; blob in `/config/pictures/<hash>`), `TrackPicture` (original/current), `Changeset` + `Change` (before/after per track) with an undo/redo pointer.
+- `core/tags.py`: FLAC reading → multi-value dict with keys normalized for case-insensitive lookup but keeping the original key; cover extraction.
+- `core/scan.py`: recursive scan + album/disc grouping (§3.2 of the design), configurable disc regex.
+- `core/overlay.py`: apply a set of changes as a changeset, undo, redo, restore original (track/album).
+- API: browse `/source` (folders only, with flac count), open workspace (loading job with progress), workspace state, album list, tracks of an album (current + original tags + "modified" flag), covers (thumbnails), multi-track tag edit (set/remove/rename key), undo/redo, close workspace (no file cleanup for now).
+- `scripts/make_samples.py`: generates `dev/source/Acquisti/...` with test albums (DESIGN §9) using ffmpeg + mutagen.
+- Tests: scan/grouping, case-insensitive tags, overlay undo/redo, path safety, untouched originals.
 
 Frontend
-- Scaffold, layout con navigazione (Workspace, Export, Impostazioni), client API, Query.
-- Schermata Workspace: browser cartelle → Apri (avanzamento) → lista album (copertina, artista, album, anno, tracce/dischi, formato, avvisi) → click apre una vista album *provvisoria* (tabella in sola lettura dei tag; la tag grid vera è la fase 3).
+- Scaffold, layout with navigation (Workspace, Export, Impostazioni (Settings)), API client, Query.
+- Workspace screen: folder browser → "Apri" (Open, with progress) → album list (cover, artist, album, year, tracks/discs, format, warnings) → a click opens a provisional album view (read-only table of the tags; the real tag grid is phase 3).
 
 Container
-- `Containerfile` multi-stage, `compose.yaml` (deploy), `compose.dev.yaml`, entrypoint con PUID/PGID/UMASK (gosu o `setpriv`), `.containerignore`.
+- Multi-stage `Containerfile`, `compose.yaml` (deploy), `compose.dev.yaml`, entrypoint with PUID/PGID/UMASK (gosu or `setpriv`), `.containerignore`.
 
-## Fase 2 — Vista "Tutte le tracce", template, provider e regole
+## Phase 2: "Tutte le tracce" view, templates, providers and rules
 
-- Vista **Tutte le tracce** (DESIGN §5/§7): endpoint per le tracce dell'intero workspace, interruttore *Per album / Tutte le tracce* nella schermata Workspace (scelta ricordata), griglia in sola lettura con colonne album/percorso, raggruppamento per album, filtro. Griglia virtualizzata e componente condiviso con la vista album, perché la fase 3 la renda editabile in entrambe le modalità.
+- "Tutte le tracce" (All tracks) view (DESIGN §5/§7): an endpoint for the tracks of the whole workspace, a *Per album / Tutte le tracce* (By album / All tracks) switch on the Workspace screen (choice remembered), a read-only grid with album/path columns, grouping by album, and a filter. The grid is virtualized and shared with the album view, so that phase 3 can make it editable in both modes.
 
-- `core/template.py`: parser + renderer (DESIGN §6.1), sanificazione percorsi, errori con posizione; test esaustivi.
-- `core/rules/`: tutti i tipi di regola §4.2 come funzioni pure, registro dei tipi con schema parametri (per generare i form in UI).
-- Provider + pipeline Comune nel DB, seed iniziale, suggerimento provider (§4.4), assegnazione per album / tutti.
-- API: CRUD provider/regole, test regola su tracce del workspace, anteprima pipeline (diff + avvisi), applica (→ changeset).
-- UI: Impostazioni → Provider (lista, editor pipeline con drag & drop, form per tipo di regola, test dal vivo); nella vista album: selettore provider, *Esegui pipeline* con dialog diff, pannello avvisi.
+- `core/template.py`: parser + renderer (DESIGN §6.1), path sanitization, errors with position; exhaustive tests.
+- `core/rules/`: all the §4.2 rule types as pure functions, with a type registry carrying the parameter schema (to generate the UI forms).
+- Provider + Comune pipeline in the DB, initial seed, provider suggestion (§4.4), assignment per album / all.
+- API: CRUD for providers/rules, rule test on workspace tracks, pipeline preview (diff + warnings), apply (→ changeset).
+- UI: Impostazioni → Provider (list, pipeline editor with drag & drop, a form per rule type, live test); in the album view: provider selector, "Esegui pipeline" (Run pipeline) with a diff dialog, warnings panel.
 
-## Fase 3 — Tag grid
+## Phase 3: Tag grid
 
-- Tutto DESIGN §5: griglia TanStack Table virtualizzata, selezione multipla, pannello laterale con `‹valori diversi›`, menu colonna (cancella/rinomina/imposta/case/cerca-sostituisci), modifica in cella con tastiera, + colonna con autocompletamento, strumenti (rinumera, tag da nome file, case, totali), copertine (upload, da file in cartella, rimuovi, applica a tutto l'album), evidenziazione modifiche con tooltip originale, undo/redo da tastiera, unione album / spostamento tracce.
+- All of DESIGN §5: virtualized TanStack Table grid, multiple selection, side panel with "‹valori diversi›" (‹different values›), column menu (delete/rename/set/case/find-replace), keyboard in-cell editing, + column with autocomplete, tools (renumber, tags from file name, case, totals), covers (upload, from a file in the folder, remove, apply to the whole album), highlighting of changes with an original-value tooltip, keyboard undo/redo, album merge / track move.
 
-## Fase 4 — Export e pulizia
+## Phase 4: Export and cleanup
 
-- Profili encoder e profili di export nel DB (seed "Standard" = DESIGN §6.3, template d'esempio §6.1).
-- Planner di export: percorsi, conflitti interni, file esistenti, tag mancanti.
-- Writer FLAC (copia + riscrittura metadati + immagini), encoder MP3 (`ffmpeg | lame`, resample per famiglia, dither 16 bit, ID3v2.4 con mutagen), copertine ridimensionate (Pillow), `cover.jpg` opzionale, scrittura temp + rename atomico.
-- Job runner con `ProcessPoolExecutor(MAX_ENCODERS)`, eventi SSE, annullamento, report.
-- `core/cleanup.py`: lascia / sposta in Processati / elimina, solo album esportati.
-- UI: schermata Export (profilo, destinazioni, selezione album, anteprima con conflitti e scelta salta/sovrascrivi, avanzamento, report, dialog pulizia); Impostazioni → profili export (editor template con anteprima dal vivo) ed encoder.
+- Encoder profiles and export profiles in the DB (seed "Standard" = DESIGN §6.3, sample template from §6.1).
+- Export planner: paths, internal conflicts, existing files, missing tags.
+- FLAC writer (copy + metadata and image rewrite), MP3 encoder (`ffmpeg | lame`, resample by family, 16-bit dither, ID3v2.4 with mutagen), resized covers (Pillow), optional `cover.jpg`, temp write + atomic rename.
+- Job runner with `ProcessPoolExecutor(MAX_ENCODERS)`, SSE events, cancellation, report.
+- `core/cleanup.py`: leave / move to Processati / delete, exported albums only.
+- UI: Export screen (profile, destinations, album selection, preview with conflicts and a skip/overwrite choice, progress, report, cleanup dialog); Impostazioni → export profiles (template editor with live preview) and encoders.
 
-## Fase 5 — Rifinitura
+## Phase 5: Polish
 
-- Import/export impostazioni JSON, impostazioni generali (regex dischi, cartella Processati, tabella sanificazione).
-- Verifica dei file sorgente cambiati prima dell'export.
-- Test end-to-end sul container con podman e cartelle di esempio; README con deploy Unraid/Portainer e Caddy.
+- JSON settings import/export, general settings (disc regex, Processati folder, sanitization table).
+- Check for changed source files before export.
+- End-to-end tests on the container with podman and sample folders; README with Unraid/Portainer and Caddy deployment.
 
-## Fase 6 — Integrità e verifica post-export (DESIGN §12.1, §12.4-A)
+## Phase 6: Integrity and post-export verification (DESIGN §12.1, §12.4-A)
 
-- `flac` CLI nell'immagine. Job di integrità dopo il caricamento (parallelo, annullabile, rilanciabile), stato per traccia in DB, badge e colonna nella griglia, filtro "solo problemi".
-- Planner: le tracce corrotte sono un errore bloccante, con possibilità di forzare per singola traccia (registrata nel report).
-- Verifica post-export per FLAC e MP3, opzione nel profilo (default on), stato `verified` / `verify_failed` negli item. La pulizia considera esportati solo gli item verificati, o scritti se la verifica è disattivata.
+- `flac` CLI in the image. Integrity job after loading (parallel, cancellable, restartable), per-track state in the DB, badge and column in the grid, "problems only" filter.
+- Planner: corrupt tracks are a blocking error, with the option to force a single track (recorded in the report).
+- Post-export verification for FLAC and MP3, a profile option (default on), `verified` / `verify_failed` state on the items. Cleanup counts only verified items as exported, or written ones if verification is off.
 
-## Fase 7 — Analisi spettrale e autenticità hi-res (DESIGN §12.2)
+## Phase 7: Spectral analysis and hi-res authenticity (DESIGN §12.2)
 
-- Spettrogramma PNG su richiesta (cache). Analisi del taglio in frequenza e dei bit effettivi con numpy, verdetto con confidenza, job su traccia, album o workspace, badge.
-- Test con segnali sintetici: hi-res reale, upsampling da 44.1, filtro passa-basso a 16 kHz, 16 bit imbottito a 24.
+- PNG spectrogram on demand (cache). Analysis of the frequency cutoff and effective bits with numpy, verdict with confidence, job on a track, album or workspace, badge.
+- Tests with synthetic signals: real hi-res, upsampling from 44.1, 16 kHz low-pass filter, 16-bit padded to 24.
 
-## Fase 7b — Storico export e pulizia semplificata (DESIGN §12.5)
+## Phase 7b: Export history and simplified cleanup (DESIGN §12.5)
 
-- Tabelle persistenti dello storico (indipendenti dal workspace) con sha256 calcolato in scrittura. Badge "già esportato" nel browser delle cartelle e nella lista album.
-- Il planner rileva gli export precedenti in altri percorsi. Gli interruttori di eliminazione per destinazione e per file (default spento) agiscono dopo la scrittura e la verifica, solo su file non modificati, e rimuovono le cartelle rimaste vuote.
-- Pulizia ridotta a Lascia/Elimina, rimozione di Processati (migrazione e import impostazioni). Per gli album con tracce forzate è possibile solo Lascia.
-- Impostazioni → Storico export.
+- Persistent history tables (independent of the workspace) with sha256 computed on write. "Already exported" badge in the folder browser and the album list.
+- The planner detects previous exports at other paths. The deletion switches per destination and per file (default off) act after writing and verification, only on unmodified files, and remove the folders left empty.
+- Cleanup reduced to Lascia/Elimina (Leave/Delete), removal of Processati (migration and settings import). For albums with forced tracks only Lascia is possible.
+- Impostazioni → Storico export (Export history).
 
-## Fase 8 — ReplayGain (DESIGN §12.3)
+## Phase 8: ReplayGain (DESIGN §12.3)
 
-- Calcolo EBU R128 con ffmpeg (traccia e album in concat), cache, opzione per destinazione nel profilo, scrittura dei tag in MP3 e FLAC.
-- Test sui valori attesi con segnali di loudness nota.
+- EBU R128 calculation with ffmpeg (track and album via concat), cache, per-destination option in the profile, tag writing in MP3 and FLAC.
+- Tests on expected values with signals of known loudness.
 
-## Fase 8b — Cartelle di export configurabili (DESIGN §12.6)
+## Phase 8b: Configurable export folders (DESIGN §12.6)
 
-- `FLACFLOW_EXPORT_ROOTS` con compatibilità verso le vecchie variabili, cartella base per destinazione nel profilo (migrazione), browser di cartelle limitato alle radici, controllo di sovrapposizione con `samefile`/inode, destinazioni condivise, storico e pulizia basati sulla cartella effettiva, aggiornamento di compose e README.
+- `FLACFLOW_EXPORT_ROOTS` with compatibility for the old variables, a per-destination base folder in the profile (migration), a folder browser limited to the roots, overlap check with `samefile`/inode, shared destinations, history and cleanup based on the effective folder, compose and README update.
 
-## Fase 9 — Schermata Confronto (DESIGN §12.4-B)
+## Phase 9: "Confronto" screen (DESIGN §12.4-B)
 
-- Riferimenti da upload o dal browser in sola lettura di `/export/*`, abbinamento automatico e manuale, export in memoria, confronto di formato, tag, copertina e audio (allineamento, null test, SNR rispetto alla sorgente, spettro), verdetto, riepilogo JSON.
+- References from upload or from the read-only browser of `/export/*`, automatic and manual matching, in-memory export, comparison of format, tags, cover and audio (alignment, null test, SNR against the source, spectrum), verdict, JSON summary.
 
-## Fase UX-A — Fondamenta del design system (docs/UX_REVIEW.md §1, §2, V*, T*, D*, A*)
+## Phase UX-A: Design system foundations (docs/UX_REVIEW.md §1, §2, V*, T*, D*, A*)
 
-- Componenti e classi condivisi: Button, Badge, Dialog, input, Field, Segmented/Tabs, PageHeader, Section, Alert, EmptyState, Spinner, link, focus.
-- Icone lucide-react, glossario applicato ovunque, migrazione di tutte le finestre e di tutti i badge, conferme e varianti danger, accessibilità.
+- Shared components and classes: Button, Badge, Dialog, input, Field, Segmented/Tabs, PageHeader, Section, Alert, EmptyState, Spinner, link, focus.
+- lucide-react icons, the glossary applied everywhere, migration of all dialogs and badges, confirmations and danger variants, accessibility.
 
-## Fase UX-B — Flusso, griglia e feedback (docs/UX_REVIEW.md F*, G*, S*)
+## Phase UX-B: Flow, grid and feedback (docs/UX_REVIEW.md F*, G*, S*)
 
-- Indicatore di fase, Export a sezioni numerate con errori azionabili e riepilogo, Storico nella pagina Export.
-- Griglia con colonne sticky, pannello richiudibile, toolbar a tre zone.
-- Avanzamento unificato in una barra di stato globale.
-- Salvataggio nelle Impostazioni, gestione degli errori, scorciatoie.
+- Phase indicator, Export with numbered sections, actionable errors and a summary, history in the Export page.
+- Grid with sticky columns, collapsible panel, three-zone toolbar.
+- Progress unified in a global status bar.
+- Saving in Settings, error handling, shortcuts.
 
-## Fase 10 — Archiviazione degli originali (DESIGN §12.7, §13.1)
-## Fase 11 — Import di archivi ZIP (§13.2)
-## Fase 12 — Regole di normalizzazione, coerenza, split_feat e costruttore di pattern (§13.3–13.5)
-## Fase 13 — Nuovi acquisti, notifiche, file extra, manifest (§13.6–13.8)
-## Fase 14 — Verifica degli export, acquisto doppio, terza destinazione Opus/AAC e playlist (§13.9–13.11)
+## Phase 10: Archiving the originals (DESIGN §12.7, §13.1)
+## Phase 11: ZIP archive import (§13.2)
+## Phase 12: Normalization and consistency rules, split_feat and pattern builder (§13.3-13.5)
+## Phase 13: New purchases, notifications, extra files, manifest (§13.6-13.8)
+## Phase 14: Export verification, duplicate purchase, third Opus/AAC destination and playlists (§13.9-13.11)
 
-## Fase 15 — Revisione stateless (DESIGN §14.1–14.6)
+## Phase 15: Stateless review (DESIGN §14.1-14.6)
 
-- Workspace come sessione, export senza storico, controllo delle destinazioni al caricamento, Verifica cartella, storico informativo con conservazione, nuovi acquisti senza memoria. Migrazioni per le tabelle e colonne eliminate.
+- Workspace as a session, export without history, destination check at load time, folder check, informational history with retention, new purchases without memory. Migrations for the dropped tables and columns.
 
-## Fase 15b — Cartelle di riferimento (§14.13)
+## Phase 15b: Reference folders (§14.13)
 
-## Fase 16 — Applica struttura (§14.7)
-## Fase 17 — FLAC ridotto e avviso ai media server (§14.8–14.9)
-## Fase 18 — Riconoscimento del provider e modalità automatica (§14.10–14.11)
-## Fase 19 — Backup della configurazione (§14.12)
+## Phase 16: Applica struttura (Apply structure, §14.7)
+## Phase 17: Reduced FLAC and media server notification (§14.8-14.9)
+## Phase 18: Provider recognition and automatic mode (§14.10-14.11)
+## Phase 19: Configuration backup (§14.12)
