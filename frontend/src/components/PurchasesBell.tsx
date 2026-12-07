@@ -97,7 +97,7 @@ export function PurchasesBell() {
                 <Button size="sm" icon={RefreshCw} disabled={check.isPending} onClick={() => check.mutate()} data-testid="purchases-check">
                   {check.isPending ? "Controllo…" : "Controlla ora"}
                 </Button>
-                <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} data-testid="purchases-ignore-all">
+                <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} title="Fino al prossimo riavvio di FlacFlow" data-testid="purchases-ignore-all">
                   Ignora tutti
                 </Button>
               </div>

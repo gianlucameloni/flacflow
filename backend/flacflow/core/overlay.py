@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from sqlmodel import Session, col, delete, select
 
-from ..db.models import Change, Changeset, Track, Workspace
+from ..db.models import Change, Changeset, ExportItem, Track, Workspace
 from . import tags as T
 
 
@@ -342,3 +342,31 @@ def history(session: Session, ws: Workspace) -> list[Changeset]:
             select(Changeset).where(Changeset.workspace_id == ws.id).order_by(col(Changeset.seq))
         ).all()
     )
+
+
+def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
+    """``{album id: tracks}`` with edits that no successful export carries (DESIGN 14.1).
+
+    A track counts when its overlay (tags, pictures, grouping) differs from the state last
+    exported with success (the newest ``verified`` item of the workspace's runs, or ``written``
+    when verification was off), or, when it was never exported, when its tags or pictures differ
+    from the originals. Undone changes do not count (the overlay already went back), and edits
+    that were exported afterwards do not either: no timestamps are compared."""
+    exported: dict[int, str] = {}  # track id -> digest of the newest successful export
+    for it in session.exec(
+        select(ExportItem)
+        .where(ExportItem.kind == "track", col(ExportItem.track_digest).is_not(None))
+        .order_by(col(ExportItem.id))
+    ).all():
+        ok = it.status == "verified" or (it.status == "written" and not it.verify_enabled)
+        if ok and it.track_id is not None:
+            exported[it.track_id] = it.track_digest  # type: ignore[assignment]
+    out: dict[int, int] = {}
+    for t in session.exec(select(Track).where(Track.workspace_id == ws.id)).all():
+        if t.id in exported:
+            dirty = track_digest(t) != exported[t.id]
+        else:
+            dirty = t.current_tags != t.original_tags or t.current_pictures != t.original_pictures
+        if dirty:
+            out[t.album_id] = out.get(t.album_id, 0) + 1
+    return out

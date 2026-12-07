@@ -1,29 +1,13 @@
-"""Regression tests for the second code review (previous-export safety, races, limits...)."""
+"""Regression tests for the second code review (races, limits...)."""
 
 from __future__ import annotations
-
-import os
-from pathlib import Path
 
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
 from test_export_roots import client1, one_root, put_bases, root  # noqa: F401
-from test_history import cover_profile, prev
+from test_history import cover_profile
 
 # ------------------------------------------------------------------ 1. md5 fallback
-
-
-def test_md5_fallback_never_hits_other_existing_album(library, make_flac, client, settings):
-    make_flac(library / "Nested" / "Rina" / "Blue Deluxe" / "01 a.flac",
-              [("artist", "Rina"), ("album", "Blue Deluxe"), ("title", "E=mc2"), ("TRACKNUMBER", "1/1")])
-    c = client
-    open_ws(c)
-    run_export(c, plan(c, ("flac",), [album_id(c, "Blue")]))
-    old = list(settings.export_flac.rglob("*.flac"))
-    pl = plan(c, ("flac",), [album_id(c, "Blue Deluxe")])
-    assert not prev(pl, "flac"), "the source of the old export still exists: no attribution"
-    run_export(c, pl, delete_previous={"flac": True, "mp3": False, "exclude": []})
-    assert all(p.exists() for p in old)
 
 
 # ------------------------------------------------------------------ 2. split album covers
@@ -47,110 +31,11 @@ def test_split_album_cover_not_claimed_by_sibling(library, client, settings):
     covers = sorted(settings.export_flac.rglob("cover.jpg"))
     assert covers
     pl = plan(c, ("flac",), [a], profile=p)
-    run_export(c, pl, conflict="overwrite", delete_previous={"flac": True, "mp3": False, "exclude": []})
+    run_export(c, pl, conflict="overwrite")
     assert all(x.exists() for x in covers), "other album's cover.jpg deleted"
 
 
 # ------------------------------------------------------------------ 3. cross-destination targets
-
-
-def test_cross_destination_cover_deleted_is_protected(library, client1, root: Path):  # noqa: F811
-    c = client1
-    open_ws(c)
-    p = cover_profile(c)
-    r = put_bases(c, str(root / "music"), str(root / "mp3"), p)
-    assert r.status_code == 200, r.text
-    p = r.json()
-    pl = plan(c, ("flac",), [album_id(c, "Blue")], profile=p)
-    assert pl["ok"], pl
-    run_export(c, pl)
-    cover = list((root / "music").rglob("cover.jpg"))[0]
-    r = put_bases(c, str(root / "flac"), str(root / "music"), p)
-    p = r.json()
-    pl = plan(c, ("flac", "mp3"), [album_id(c, "Blue")], profile=p)
-    run_export(c, pl, conflict="skip", delete_previous={"flac": True, "mp3": False, "exclude": []})
-    assert cover.exists(), "cover.jpg used by the MP3 library was deleted"
-
-
-def _moved_blue(client, settings):
-    from test_history import set_date
-
-    open_ws(client)
-    run_export(client, plan(client, ("flac",), [album_id(client, "Blue")]))
-    old = next(settings.export_flac.rglob("*.flac"))
-    client.delete("/api/workspace")
-    (settings.source / "Acquisti/Nested/Rina").rename(settings.source / "Acquisti/Nested/Rina2")
-    open_ws(client)
-    set_date(client, "Blue", "2021")
-    pl = plan(client, ("flac",), [album_id(client, "Blue")])
-    rows = prev(pl, "flac")
-    assert rows and all(r["match"] == "md5" for r in rows)
-    return old, pl
-
-
-def test_md5_match_is_probable_and_not_deleted_by_switch(client, library, settings):
-    old, pl = _moved_blue(client, settings)
-    run = run_export(client, pl, delete_previous={"flac": True, "mp3": False, "exclude": []})
-    assert old.exists() and run["previous"]["counts"]["deleted"] == 0
-    assert any("conferma" in (i["reason"] or "") for i in run["previous"]["items"])
-
-
-def test_md5_match_deleted_with_explicit_opt_in(client, library, settings):
-    old, pl = _moved_blue(client, settings)
-    run = run_export(
-        client, pl, delete_previous={"flac": True, "mp3": False, "exclude": [], "include_md5": [str(old)]}
-    )
-    assert not old.exists() and run["previous"]["counts"]["deleted"] == 1
-
-
-def test_path_match_is_not_probable(client, library):
-    from test_history import export_blue, set_date
-
-    open_ws(client)
-    export_blue(client, ("flac",))
-    set_date(client, "Blue", "2020")
-    pl = plan(client, ("flac",), [album_id(client, "Blue")])
-    assert prev(pl, "flac") and all(r["match"] == "path" for r in prev(pl, "flac"))
-
-
-def test_symlinked_legacy_root_does_not_duplicate_paths(library, client, settings, tmp_path):
-    """Legacy history rows hold the base normalized but not resolved (migration 0011): the same
-    file through a symlinked spelling is still the same file."""
-    from sqlmodel import Session, select
-
-    from flacflow.db.models import HistoryFile
-
-    open_ws(client)
-    run_export(client, plan(client, ("flac",), [album_id(client, "Blue")]))
-    link = tmp_path / "link"
-    link.symlink_to(settings.export_flac, target_is_directory=True)
-    with Session(client.app.state.engine) as s:
-        for h in s.exec(select(HistoryFile)).all():
-            h.dest_path = h.dest_path.replace(str(settings.export_flac), str(link), 1)
-            h.base_path = str(link)
-            s.add(h)
-        s.commit()
-    pl = plan(client, ("flac",), [album_id(client, "Blue")])
-    assert not prev(pl, "flac"), "same file through a symlinked root must not look like another path"
-
-
-def test_target_identity_protects_hardlinked_old_file(library, client, settings):
-    from test_history import hist_rows, set_date
-
-    open_ws(client)
-    run_export(client, plan(client, ("flac",), [album_id(client, "Blue")]))
-    row = next(r for r in hist_rows(client) if r.kind == "track")
-    old = Path(row.dest_path)
-    set_date(client, "Blue", "2020")
-    pl = plan(client, ("flac",), [album_id(client, "Blue")])
-    new = Path(next(i["path"] for i in pl["items"]))
-    new = settings.export_flac / new
-    new.parent.mkdir(parents=True, exist_ok=True)
-    os.link(old, new)  # the planned file already exists and is the same inode as the old one
-    pl = plan(client, ("flac",), [album_id(client, "Blue")])
-    assert [p["state"] for p in prev(pl, "flac") if p["kind"] == "track"] == ["target"]
-    run_export(client, pl, conflict="skip", delete_previous={"flac": True, "mp3": False, "exclude": []})
-    assert old.exists() and new.exists()
 
 
 # ------------------------------------------------------------------ 5. ID3 v2.3 multi-valued frames

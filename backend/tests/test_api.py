@@ -186,7 +186,8 @@ def test_sources_never_modified(client, library, settings):
     client.post("/api/workspace/undo")
     client.post("/api/workspace/redo")
     client.get("/api/browse", params={"path": "Acquisti"})
-    assert client.delete("/api/workspace").status_code == 204
+    assert client.delete("/api/workspace").status_code == 409  # unexported changes: confirm first
+    assert client.delete("/api/workspace", params={"discard": "true"}).status_code == 204
     assert hash_tree(settings.source) == before
 
 

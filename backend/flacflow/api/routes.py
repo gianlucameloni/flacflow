@@ -13,11 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, select
 
-from ..core import duplicates, general, history, overlay, sources, zipimport
+from ..core import general, overlay, sources, zipimport
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.export import destinations as dst
-from ..core.paths import UnsafePathError, join_zip_rel, resolve_inside, to_rel
+from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
 from ..core.scan import natural_key, scan_album_dirs
@@ -87,7 +87,6 @@ def browse(
     root = settings.source
     target = _safe(root, path)
     disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
-    matcher = history.FolderMatcher(history.exported_folders(session))
     if not target.is_dir():
         raise HTTPException(404, "Cartella non trovata")
     entries = []
@@ -95,7 +94,7 @@ def browse(
         if e.name.startswith(".") or e.name.startswith("._"):
             continue
         if e.name.lower().endswith(".zip") and e.is_file(follow_symlinks=True):
-            z = _browse_zip(e, root, disc_re, matcher)
+            z = _browse_zip(e, root, disc_re)
             if z is not None:
                 entries.append(z)
             continue
@@ -108,9 +107,7 @@ def browse(
             continue
         if not p.resolve().is_relative_to(root.resolve()):
             continue  # symlink escaping the source root
-        count, capped, album_dirs = scan_album_dirs(p, disc_re)
-        src_root = root.resolve()
-        rel_dirs = {to_rel(src_root, Path(d)) for d in album_dirs}
+        count, capped, _album_dirs = scan_album_dirs(p, disc_re)
         has_sub = any(
             c.is_dir(follow_symlinks=False) and not c.name.startswith(".") for c in os.scandir(p)
         )
@@ -122,7 +119,6 @@ def browse(
                 "flac_count": count,
                 "capped": capped,
                 "has_subdirs": has_sub,
-                "exported": history.folder_badge(rel_dirs, matcher),
             }
         )
     rel = to_rel(root, target)
@@ -140,18 +136,16 @@ def browse(
     }
 
 
-def _browse_zip(
-    e: os.DirEntry[str], root: Path, disc_re: re.Pattern[str], matcher: history.FolderMatcher
-) -> dict[str, Any] | None:
-    """A ZIP in the folder listing: FLAC count, uncompressed size and "already exported" badge
-    from the central directory only (never extracts anything)."""
+def _browse_zip(e: os.DirEntry[str], root: Path, disc_re: re.Pattern[str]) -> dict[str, Any] | None:
+    """A ZIP in the folder listing: FLAC count and uncompressed size from the central directory
+    only (never extracts anything)."""
     p = Path(e.path)
     if not p.resolve().is_relative_to(root.resolve()):
         return None  # symlink escaping the source root
     p_rel = to_rel(root, p)
     entry: dict[str, Any] = {
         "name": e.name, "path": p_rel, "kind": "zip", "flac_count": 0, "capped": False,
-        "has_subdirs": False, "exported": None, "size": 0, "error": None,
+        "has_subdirs": False, "size": 0, "error": None,
     }
     try:
         info = zipimport.browse_info(p, disc_re)
@@ -159,8 +153,6 @@ def _browse_zip(
         entry["error"] = str(exc)
         return entry
     entry.update(flac_count=info["flac_count"], capped=info["capped"], size=info["size"])
-    dirs = {join_zip_rel(p_rel, d) for d in info["album_dirs"]}  # type: ignore[attr-defined]
-    entry["exported"] = history.folder_badge(dirs, matcher)
     return entry
 
 
@@ -173,6 +165,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
     hist = overlay.history(session, ws)
     album_count = len(set(session.exec(select(Track.album_id).where(Track.workspace_id == ws.id)).all()))
     undo_label = next((c.label for c in hist if c.seq == ws.undo_cursor), None)
+    unexported = overlay.unexported_changes(session, ws) if ws.status == "loaded" else {}
     redo_label = next((c.label for c in hist if c.seq == ws.undo_cursor + 1), None)
     return {
         "status": ws.status,
@@ -191,6 +184,8 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "can_redo": overlay.can_redo(session, ws),
         "undo_label": undo_label,
         "redo_label": redo_label,
+        # edits no successful export carries (DESIGN 14.1): closing would discard them
+        "unexported_changes": {"tracks": sum(unexported.values()), "albums": len(unexported)},
     }
 
 
@@ -222,9 +217,29 @@ def open_workspace(
 
 
 @router.delete("/workspace", status_code=204)
-def close_workspace(request: Request, manager: WorkspaceManager = Depends(get_manager)) -> None:
+def close_workspace(
+    request: Request,
+    discard: bool = Query(False, description="close although there are unexported changes"),
+    manager: WorkspaceManager = Depends(get_manager),
+    session: Session = Depends(get_session),
+) -> None:
+    """Close the workspace: the session (overlay, changesets, analysis, comparisons) is discarded
+    (DESIGN 14.1). With unexported changes the client must confirm with ``discard=true``."""
     if request.app.state.exporter.is_running():
         raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
+    ws = manager.current(session)
+    if ws is not None and ws.status == "loaded" and not discard:
+        pending = overlay.unexported_changes(session, ws)
+        if pending:
+            raise HTTPException(
+                409,
+                {
+                    "code": "unexported_changes",
+                    "message": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
+                    "tracks": sum(pending.values()),
+                    "albums": len(pending),
+                },
+            )
     manager.close()
 
 
@@ -301,9 +316,9 @@ def _get_album(session: Session, ws: Workspace, album_id: int) -> Album:
 
 @router.get("/albums")
 def list_albums(
+    request: Request,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings_dep),
 ) -> list[dict[str, Any]]:
     by_album = _tracks_by_album(session, ws)
     albums = session.exec(
@@ -311,22 +326,14 @@ def list_albums(
     ).all()
     albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]  # empty = hidden
     extras = album_extras(session, list(albums), by_album)
-    exported = history.album_exports(
-        session, {a.id: [t.rel_path for t in by_album[a.id]] for a in albums}  # type: ignore[misc]
-    )
-    since = history.modified_since_export(
-        session, ws.id, ws.undo_cursor, by_album, exported  # type: ignore[arg-type]
-    )
-    dups = duplicates.duplicate_albums(
-        session, settings, {a.id: by_album[a.id] for a in albums}  # type: ignore[misc]
-    )
+    pending = overlay.unexported_changes(session, ws)  # album id -> tracks
+    check = request.app.state.dest_check
     return [
         {
             **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
             **extras[a.id],  # type: ignore[index]
-            "exported": exported.get(a.id),  # type: ignore[arg-type]
-            "modified_since_export": since.get(a.id, 0),  # type: ignore[arg-type]
-            "duplicate": dups.get(a.id),  # type: ignore[arg-type]
+            "unexported_changes": pending.get(a.id, 0),  # type: ignore[arg-type]
+            "dest_check": check.album(a.id),  # type: ignore[arg-type]
         }
         for a in albums
     ]

@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import general, purchases, settings_io, sources
+from ..core import general, history, purchases, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..settings import Settings
@@ -27,6 +27,7 @@ class GeneralIn(BaseModel):
     auto_analyze: bool | None = None
     archive_dir: str | None = None
     purchases_interval_min: int | None = None
+    history_retention_days: int | None = None
 
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
@@ -59,7 +60,10 @@ def put_general(
             raise HTTPException(400, err)
         new_archive = str(resolved) if resolved is not None else ""
     new_interval: int | None = None
+    new_retention: int | None = None
     try:
+        if body.history_retention_days is not None:
+            new_retention = history.validate_retention_days(body.history_retention_days)
         if body.purchases_interval_min is not None:
             new_interval = purchases.validate_interval(body.purchases_interval_min)
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
@@ -74,6 +78,9 @@ def put_general(
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:
         prof.set_setting(session, general.SETTING_ARCHIVE_DIR, new_archive)
+    if new_retention is not None:
+        prof.set_setting(session, history.SETTING_RETENTION, new_retention)
+        history.prune_old(session.get_bind())  # type: ignore[arg-type]
     if new_interval is not None:
         prof.set_setting(session, purchases.SETTING_INTERVAL, new_interval)
         request.app.state.purchases.poke()

@@ -98,8 +98,8 @@ class Track(SQLModel, table=True):
     analysis_size: int | None = None
     analysis_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     analysis_checked_at: datetime | None = None
-    # STREAMINFO audio MD5 (hex) for the "acquisto doppio" check (DESIGN 13.10): None = not read
-    # yet (workspaces opened before it existed), "" = the source has no MD5 (all zero)
+    # STREAMINFO audio MD5 (hex) for the destination check (DESIGN 14.3): None = not read yet,
+    # "" = the source has no MD5 (all zero)
     audio_md5: str | None = None
 
 
@@ -195,8 +195,6 @@ class ExportRun(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     cleanup: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
-    # previous exports in other paths (DESIGN 12.5): what was requested and what happened
-    previous_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # ReplayGain stage report (DESIGN 12.3): per-album gains and warnings
     replaygain_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # the persistent history run this export wrote into (DESIGN 12.7 links archive moves to it)
@@ -230,8 +228,8 @@ class ExportItem(SQLModel, table=True):
 
 
 class HistoryRun(SQLModel, table=True):
-    """Persistent export history (DESIGN 12.5): survives workspace close and cleanup, so it has no
-    foreign key to the workspace tables."""
+    """Export history (DESIGN 12.5, 14.5): informational only, nothing reads it to decide anything.
+    It survives workspace close and cleanup, so it has no foreign key to the workspace tables."""
 
     __table_args__ = {"sqlite_autoincrement": True}
 
@@ -266,10 +264,6 @@ class HistoryFile(SQLModel, table=True):
     status: str = "verified"  # verified | written (verification disabled)
     removed_at: datetime | None = None
     removed_reason: str | None = None
-    # last export audit of this file (DESIGN 13.9): intact | modified | missing | outside
-    audit_state: str | None = Field(default=None, index=True)
-    audit_at: datetime | None = None
-    audit_detail: str | None = None
 
 
 class ArchiveMove(SQLModel, table=True):
@@ -302,22 +296,6 @@ class ReplayGainCache(SQLModel, table=True):
     kind: str  # track | album
     data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=utcnow)
-
-
-class SeenPurchase(SQLModel, table=True):
-    """A folder or ZIP found under the source by the new-purchases poller (DESIGN 13.6). Persistent
-    so a restart does not announce it again. ``status``: new | ignored | exported."""
-
-    id: int | None = Field(default=None, primary_key=True)
-    path: str = Field(index=True, unique=True)  # relative to the source root
-    kind: str = "folder"  # folder | zip
-    status: str = "new"
-    first_seen: datetime = Field(default_factory=utcnow)
-    size: int = Field(default=0, sa_type=BigInteger)
-    mtime_ns: int = Field(default=0, sa_type=BigInteger)
-    flac_count: int = 0
-    # album folders (history identities) the item holds, to re-check "already exported" later
-    albums: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
 
 
 class NotificationTarget(SQLModel, table=True):

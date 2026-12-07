@@ -150,8 +150,9 @@ export function GeneralSettingsPanel() {
       <div className="card space-y-3 p-4" data-testid="purchases-settings">
         <h2 className="text-lg font-semibold">Nuovi acquisti</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          FlacFlow guarda ogni tanto i primi due livelli della cartella sorgente e segnala nell&apos;intestazione le cartelle e gli ZIP nuovi,
-          non ancora esportati. Legge soltanto l&apos;elenco dei file e non modifica mai la sorgente.
+          FlacFlow guarda ogni tanto i primi due livelli della cartella sorgente e segnala nell&apos;intestazione le cartelle e gli ZIP con FLAC
+          da processare: ciò che è nella sorgente è da processare, finché la pulizia non lo archivia o lo elimina. Non ricorda nulla tra un
+          riavvio e l&apos;altro (dopo un riavvio manda una sola notifica riassuntiva). Legge soltanto l&apos;elenco dei file e non modifica mai la sorgente.
         </p>
         <Field
           label="Controlla ogni (minuti)"

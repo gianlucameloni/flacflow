@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
 from ..core import cleanup as cleanup_mod
-from ..core import sources
+from ..core import dest_check, sources
 from ..core.events import EventBus
 from ..core.export import destinations as dst
 from ..core.export import planner
@@ -327,22 +327,9 @@ class PlanRequest(BaseModel):
     force_tracks: list[int] = Field(default_factory=list)
 
 
-class DeletePrevious(BaseModel):
-    """Which previous exports in other paths to delete after the new files are verified."""
-
-    flac: bool = False
-    mp3: bool = False
-    opus: bool = False
-    # old paths to keep ("dest:path" or the bare path)
-    exclude: list[str] = Field(default_factory=list)
-    # "probable" (audio-MD5) matches are never deleted unless listed here ("dest:path" or bare path)
-    include_md5: list[str] = Field(default_factory=list)
-
-
 class RunRequest(PlanRequest):
     token: str
     conflict: Literal["skip", "overwrite"] | None = None
-    delete_previous: DeletePrevious = Field(default_factory=DeletePrevious)
 
 
 def _plan(
@@ -365,13 +352,23 @@ def _plan(
 
 @router.post("/export/plan")
 def export_plan(
+    request: Request,
     body: PlanRequest,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     plan, _ = _plan(session, ws, settings, body)
-    return plan.view()
+    view = plan.view()
+    # DESIGN 14.3: what the destination check found, shown again in the preview (never blocking)
+    profile = session.get(ExportProfile, body.profile_id)
+    check = request.app.state.dest_check.for_plan(
+        dest_check.signature_for(session, profile, plan.destinations, ws.id),  # type: ignore[arg-type]
+        plan.album_ids,
+    )
+    view["destination_check"] = check
+    view["warnings"] = [*view["warnings"], *check["warnings"]]
+    return view
 
 
 def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_errors: bool = True) -> dict[str, Any]:
@@ -398,7 +395,6 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "created_at": run.created_at.isoformat(),
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "cleanup": run.cleanup,
-        "previous": run.previous_report,
         "replaygain": run.replaygain_report,
         **snap,
     }
@@ -459,9 +455,9 @@ def start_run(
 ) -> dict[str, Any]:
     if exporter.is_running():
         raise HTTPException(409, "Un export è già in corso")
-    audit = getattr(request.app.state, "audit", None)
-    if audit is not None and audit.is_running():
-        raise HTTPException(409, "Verifica export in corso: attendi la fine o annullala")
+    check = getattr(request.app.state, "folder_check", None)
+    if check is not None and check.is_running():
+        raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
     plan, profile = _plan(session, ws, settings, body)
     if plan.token != body.token:
         raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
@@ -477,7 +473,6 @@ def start_run(
     try:
         run = exporter.start(
             session, ws, plan, profile, body.conflict or "skip", enc,
-            body.delete_previous.model_dump(),
         )
     except ExportBusy as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -607,6 +602,10 @@ def cleanup_run(
         report["workspace_closed"] = True
     else:
         report["workspace_closed"] = False
+        # DESIGN 14.1: after the cleanup the session's comparisons and checks are discarded
+        request.app.state.compare.discard()
+        request.app.state.dest_check.reset()
+        request.app.state.dest_check.start_default()  # for the albums that are left
         bus.publish("workspace.changed", {"status": "loaded"})
     return report
 

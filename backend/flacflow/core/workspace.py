@@ -22,6 +22,7 @@ from ..db.models import (
     ExportItem,
     ExportRun,
     Picture,
+    ReplayGainCache,
     Track,
     Workspace,
     utcnow,
@@ -195,7 +196,12 @@ class WorkspaceManager:
             ws0 = self.current(s0)
             staging0 = ws0.staging_dir if ws0 is not None else None
         with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
-            for model in (ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, Workspace):
+            # the workspace is a session (DESIGN 14.1): overlay, changesets, analysis and integrity
+            # (columns of the tracks), the ReplayGain cache all go with it
+            for model in (
+                ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, ReplayGainCache,
+                Workspace,
+            ):
                 for row in s.exec(select(model)).all():
                     s.delete(row)
                 s.flush()
@@ -426,6 +432,13 @@ class WorkspaceManager:
             ws.warnings = [*ws.warnings, *warnings]  # keeps the ZIP's own (symlinks skipped...)
             s.add(ws)
             s.commit()
+
+
+def discard_session_cache(session: Session) -> None:
+    """Drop what only makes sense for the workspace being worked on (the ReplayGain cache); used
+    after a cleanup that follows an export (DESIGN 14.1). The caller commits."""
+    for row in session.exec(select(ReplayGainCache)).all():
+        session.delete(row)
 
 
 def _clone(obj: Any) -> Any:

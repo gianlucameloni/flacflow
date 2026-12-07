@@ -7,8 +7,8 @@ import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "..
 import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
-import { AnalysisCompact, ExportCompact, IntegrityCompact, WarningsCompact } from "../components/AlbumStatusCells";
-import { ExportedBadges } from "../components/ExportedBadges";
+import { AnalysisCompact, DestCheckCompact, IntegrityCompact, WarningsCompact } from "../components/AlbumStatusCells";
+import { AlbumBadges } from "../components/AlbumBadges";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
@@ -84,7 +84,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
           {albumTitle(a)}
         </Link>
         <div className="text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</div>
-        {a.modified_tracks > 0 && <ExportedBadges album={{ ...a, exported: null }} />}
+        <AlbumBadges album={a} />
       </td>
       <td className="px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
       <td className="px-3 py-2">{a.year ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
@@ -107,7 +107,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         <WarningsCompact a={a} />
       </td>
       <td className="px-2 py-2">
-        <ExportCompact a={a} />
+        <DestCheckCompact a={a} />
       </td>
     </tr>
   );
@@ -219,7 +219,7 @@ function AlbumList() {
               <th className="px-2 py-2 text-center font-medium" title="Integrità dei file (flac -t)">Integrità</th>
               <th className="px-2 py-2 text-center font-medium" title="Analisi spettrale">Analisi</th>
               <th className="px-2 py-2 text-center font-medium" title="Avvisi sui tag e controlli della pipeline">Avvisi</th>
-              <th className="px-2 py-2 font-medium" title="Ultimo export">Export</th>
+              <th className="px-2 py-2 font-medium" title="Controllo delle destinazioni: cosa c'è già dove l'export scriverebbe">Destinazioni</th>
             </tr>
           </thead>
           <tbody>
@@ -257,8 +257,10 @@ export function WorkspacePage() {
   const refresh = () => {
     void qc.invalidateQueries();
   };
+  const pending = ws.data?.unexported_changes?.tracks ?? 0;
   const close = useMutation({
-    mutationFn: api.closeWorkspace,
+    // with unexported changes the user has just confirmed "Scarta le modifiche" (DESIGN 14.1)
+    mutationFn: () => api.closeWorkspace(pending > 0),
     onSuccess: () => {
       setConfirmClose(false);
       qc.removeQueries({ queryKey: ["albums"] });
@@ -286,9 +288,13 @@ export function WorkspacePage() {
   const dialog = (
     <ConfirmDialog
       open={confirmClose}
-      title="Chiudere il workspace?"
-      message="Le modifiche non esportate (overlay e cronologia) andranno perse. I file sorgente non vengono toccati."
-      confirmLabel="Chiudi workspace"
+      title={pending > 0 ? "Scartare le modifiche non esportate?" : "Chiudere il workspace?"}
+      message={
+        pending > 0
+          ? `${plural(pending, "traccia ha", "tracce hanno")} modifiche che nessun export contiene (in ${plural(w.unexported_changes?.albums ?? 0, "album", "album")}). Chiudendo il workspace vanno perse insieme alla cronologia; ricaricando la cartella si riparte dai file originali. I file sorgente non vengono toccati.`
+          : "Il workspace è una sessione: chiudendolo si scartano cronologia, analisi e confronti. Ricaricando la cartella si riparte dai file originali. I file sorgente non vengono toccati."
+      }
+      confirmLabel={pending > 0 ? "Scarta le modifiche" : "Chiudi workspace"}
       danger
       onConfirm={() => close.mutate()}
       onCancel={() => setConfirmClose(false)}

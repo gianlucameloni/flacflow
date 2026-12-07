@@ -16,7 +16,7 @@ from test_export import plan, run_export, std_profile
 from test_export_roots import alias  # noqa: F401  (fixture)
 from test_integrity import corrupt_library
 
-from flacflow.core import cleanup, general, history
+from flacflow.core import cleanup, general
 from flacflow.core.export import destinations as dst
 from flacflow.db.models import ArchiveMove, ExportItem, HistoryFile
 from flacflow.main import create_app
@@ -467,70 +467,38 @@ def test_prune_stops_at_workspace_root(aclient, library, settings, arch):
 # ------------------------------------------------------------------ history
 
 
-def test_history_matches_archived_originals_exactly(tmp_path, asettings, library, settings, arch):
-    """After the archive is mounted as the source, the album is recognised through the recorded
-    move: exact path match for previous exports and the folder / album badges."""
+def test_archive_moves_are_information_only(tmp_path, asettings, library, settings, arch):
+    """The archive move is recorded in the report and, as information, in the history; nothing reads
+    it back (DESIGN 14.2, 14.5): a later workspace on the archive starts from scratch."""
     with TestClient(create_app(asettings)) as c:
         set_archive(c, str(arch))
         open_ws(c)
         pl = plan(c, ("flac",), [album_id(c, "Night")])
         run = run_export(c, pl)
-        rows = [r for r in _hist(c) if r.kind == "track"]
-        assert archive(c, run).status_code == 200
-        old_dest = {r.dest_path for r in rows}
+        r = archive(c, run)
+        assert r.status_code == 200 and r.json()["moved"]
+        info = c.get("/api/export-history").json()
+        assert info["archive"] and info["archive"][0]["to"].startswith(str(arch))
         assert c.delete("/api/workspace").status_code == 204
-    # a new installation whose source is the archive (same config, same history)
     s2 = Settings(source=arch, export_roots=str(settings.export_flac.parent), config=settings.config)
     with TestClient(create_app(s2)) as c2:
         b = {e["name"]: e for e in c2.get("/api/browse").json()["entries"]}
-        assert b["OTOTOY"]["exported"]["exported"] == 1  # badge through the recorded move
-        assert c2.get("/api/browse", params={"path": "OTOTOY"}).json()["entries"][0]["exported"]["exported"] == 1
+        assert "exported" not in b["OTOTOY"]
         open_ws(c2, "OTOTOY")
         night = next(a for a in c2.get("/api/albums").json() if a["name"] == "Night")
-        assert night["exported"] and night["exported"]["tracks"] == 4
-        # re-export to another base: the old files are previous exports matched by path
+        assert "exported" not in night
         p = std_profile(c2)
         other = settings.export_flac.parent / "flac2"
         r = c2.put(f"/api/export-profiles/{p['id']}", json={
             "name": p["name"], "flac": {**p["flac"], "base_path": str(other)}, "mp3": p["mp3"]})
         assert r.status_code == 200, r.text
-        prevs = plan(c2, ("flac",), [night["id"]])["previous_exports"]["flac"]
-        assert prevs and {x["old_path"] for x in prevs} == old_dest
-        assert {x["match"] for x in prevs} == {"path"}
-        # without the recorded move the album is not recognised (the audio MD5 is ambiguous here)
-        with Session(c2.app.state.engine) as s:
-            for m in s.exec(select(ArchiveMove)).all():
-                s.delete(m)
-            s.commit()
-        prevs = plan(c2, ("flac",), [night["id"]])["previous_exports"]["flac"]
-        assert prevs == []
-        assert not c2.get("/api/browse").json()["entries"][0]["exported"]
+        pl2 = plan(c2, ("flac",), [night["id"]])
+        assert "previous_exports" not in pl2 and pl2["existing_count"] == 0
 
 
 def _hist(c: TestClient) -> list[HistoryFile]:
     with Session(c.app.state.engine) as s:
         return list(s.exec(select(HistoryFile).order_by(HistoryFile.id)).all())
-
-
-def test_archive_map_strict_and_tail_matching(tmp_path):
-    from flacflow.db.session import make_engine, run_migrations
-
-    eng = make_engine(tmp_path / "x.db")
-    run_migrations(eng, {"flac": str(tmp_path / "f"), "mp3": str(tmp_path / "m")})
-    with Session(eng) as s:
-        s.add(ArchiveMove(src_rel="Acquisti/OTOTOY/Night", archive_rel="Pop/OTOTOY/Night", is_dir=True,
-                          archived_path="/archive/Pop/OTOTOY/Night"))
-        s.add(ArchiveMove(src_rel="Acquisti/Qobuz/Live/01.flac", archive_rel="Qobuz/Live/01.flac", is_dir=False))
-        s.commit()
-        m = history.ArchiveMap(s)
-        assert m.lookup("Pop/OTOTOY/Night/1_01.flac") == [("Acquisti/OTOTOY/Night/1_01.flac", True)]
-        assert m.lookup("Pop/OTOTOY/Night") == [("Acquisti/OTOTOY/Night", True)]
-        assert m.lookup("Pop/OTOTOY/Night2/x.flac") == []
-        # mounted one level above the archive folder: only the tail matches -> not strict
-        assert m.lookup("Archivio/Pop/OTOTOY/Night/a.flac") == [("Acquisti/OTOTOY/Night/a.flac", False)]
-        assert m.lookup("Archivio/Pop/OTOTOY/Night/a.flac", strict_only=False)
-        assert m.lookup("Qobuz/Live/01.flac") == [("Acquisti/Qobuz/Live/01.flac", True)]
-        assert m.lookup("Qobuz/Live/01.flac/x") == []  # a file move does not cover children
 
 
 def test_forgetting_history_drops_the_moves(aclient, library, arch):

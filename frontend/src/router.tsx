@@ -40,8 +40,9 @@ const albumRoute = createRoute({
 const exportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/export",
-  // ?view=history opens the "Storico" view of the Export page
-  validateSearch: (s: Record<string, unknown>): { view?: "history" } => (s.view === "history" ? { view: "history" } : {}),
+  // ?view=history opens the "Storico" view of the Export page, ?view=verify the "Verifica cartella" one
+  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify" } =>
+    s.view === "history" || s.view === "verify" ? { view: s.view } : {},
   component: () => lazyPage(<ExportPage />),
 });
 const compareRoute = createRoute({

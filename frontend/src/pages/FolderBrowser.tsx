@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowUp, Check, Folder } from "lucide-react";
+import { Archive, ArrowUp, Folder } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { Alert } from "../components/ui/Alert";
@@ -7,18 +7,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { fmtDateTime, fmtDay, fmtSize } from "../lib";
-
-function ExportedBadge({ info }: { info: { last_at: string; exported: number; total: number } | null }) {
-  if (!info) return null;
-  const full = info.exported >= info.total;
-  return (
-    <Badge data-testid="exported-badge" tone={full ? "ok" : "warn"} title={`Ultimo export: ${fmtDateTime(info.last_at)}`}>
-      {full && <Check size={12} aria-hidden />}
-      {full ? `esportato il ${fmtDay(info.last_at)}` : `parzialmente (${info.exported}/${info.total})`}
-    </Badge>
-  );
-}
+import { fmtSize } from "../lib";
 
 export function FolderBrowser() {
   const [path, setPath] = useState("");
@@ -111,7 +100,6 @@ export function FolderBrowser() {
                         {e.capped ? "+" : ""} FLAC · {fmtSize(e.size ?? 0)}
                       </span>
                     )}
-                    <ExportedBadge info={e.exported} />
                   </div>
                   <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
                     Apri come workspace
@@ -126,7 +114,6 @@ export function FolderBrowser() {
                     {e.flac_count}
                     {e.capped ? "+" : ""} FLAC
                   </span>
-                  <ExportedBadge info={e.exported} />
                 </button>
                 <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
                   Apri come workspace

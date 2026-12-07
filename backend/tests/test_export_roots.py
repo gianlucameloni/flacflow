@@ -9,15 +9,14 @@ from pathlib import Path
 import pytest
 from conftest import hash_tree
 from fastapi.testclient import TestClient
-from sqlmodel import Session, select
+from sqlmodel import Session
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export, std_profile
-from test_history import cover_profile, hist_rows, prev
+from test_history import cover_profile, hist_rows
 
 from flacflow.core.export import destinations as dst
 from flacflow.core.export import planner
 from flacflow.core.export.runner import purge_temp_files
-from flacflow.db.models import HistoryFile
 from flacflow.db.session import alembic_config, make_engine, run_migrations
 from flacflow.main import create_app
 from flacflow.settings import Settings
@@ -326,10 +325,9 @@ def test_same_base_for_both_destinations_exports_and_verifies(
     # history stores absolute paths + the base
     rows = hist_rows(client1)
     assert all(r.dest_path.startswith(str(base) + "/") and r.base_path == str(base) for r in rows)
-    # nothing is "previous" for the sibling destination's files
     again = plan(client1, profile=client1.get("/api/export-profiles").json()[-1])
     assert again["existing_count"] >= again["item_count"]
-    assert all(not v for v in again["previous_exports"].values())
+    assert "previous_exports" not in again  # DESIGN 14.2
 
 
 def test_identical_output_path_across_destinations_is_blocking(
@@ -365,77 +363,6 @@ def test_case_variant_folders_are_not_split_between_destinations(
     pl = plan(client1, album_ids=[album_id(client1, "Blue")])
     dirs = {os.path.dirname(i["path"]) for i in pl["items"]}
     assert len(dirs) == 1
-
-
-# ------------------------------------------------------------------ previous exports / history
-
-
-def test_changed_base_lists_old_exports_and_deletion_stays_inside_the_old_base(
-    client1: TestClient, library: Path, root: Path
-):
-    open_ws(client1)
-    base = root / "Musica"
-    assert put_bases(client1, str(base), str(base)).status_code == 200
-    blue = [album_id(client1, "Blue")]
-    run_export(client1, plan(client1, album_ids=blue))
-    old = {(r.destination, r.kind): r for r in hist_rows(client1)}
-    mp3_old = Path(old[("mp3", "track")].dest_path)
-    flac_old = Path(old[("flac", "track")].dest_path)
-    assert mp3_old.is_file() and flac_old.is_file()
-
-    new_mp3 = root / "MP3"
-    assert put_bases(client1, None, str(new_mp3)).status_code == 200
-    pl = plan(client1, album_ids=blue)
-    assert pl["ok"]
-    mp3_prev = prev(pl, "mp3")
-    assert mp3_prev and all(
-        p["base_path"] == str(base) and p["old_path"].startswith(str(base)) and p["state"] == "unchanged"
-        and p["new_path"].startswith(str(new_mp3)) for p in mp3_prev
-    )
-    assert prev(pl, "flac") == []  # the FLAC one did not move
-    run = run_export(client1, pl, conflict="skip", delete_previous={"mp3": True})
-    assert run["previous"]["counts"]["deleted"] == len(mp3_prev)
-    assert not mp3_old.exists() and flac_old.is_file()
-    assert base.is_dir()  # the old base itself is never pruned (it still holds the FLAC files)
-    assert (new_mp3 / mp3_old.relative_to(base)).is_file()
-    # empty folders were pruned below the old base only
-    assert not (base / "Rina/Blue").exists() or any((base / "Rina/Blue").iterdir())
-
-
-def test_pruning_never_goes_above_the_stored_base(client1: TestClient, library: Path, root: Path):
-    open_ws(client1)
-    base = root / "Musica" / "Deep" / "MP3"
-    assert put_bases(client1, None, str(base)).status_code == 200
-    blue = [album_id(client1, "Blue")]
-    run_export(client1, plan(client1, ("mp3",), blue))
-    assert put_bases(client1, None, str(root / "Elsewhere")).status_code == 200
-    run_export(client1, plan(client1, ("mp3",), blue), delete_previous={"mp3": True})
-    assert base.is_dir() and not any(base.iterdir())  # emptied, but the base and its parents stay
-    assert (root / "Musica" / "Deep").is_dir()
-
-
-def test_history_rows_outside_the_allowed_roots_are_never_touched(
-    client1: TestClient, library: Path, root: Path, tmp_path: Path
-):
-    open_ws(client1)
-    blue = [album_id(client1, "Blue")]
-    run_export(client1, plan(client1, ("mp3",), blue))
-    foreign = tmp_path / "foreign"
-    foreign.mkdir()
-    with Session(client1.app.state.engine) as s:
-        row = next(r for r in s.exec(select(HistoryFile)).all() if r.kind == "track")
-        victim = foreign / "x.mp3"
-        victim.write_bytes(b"data")
-        row.base_path, row.dest_path = str(foreign), str(victim)
-        row.size = 4
-        s.add(row)
-        s.commit()
-    assert put_bases(client1, None, str(root / "New")).status_code == 200
-    pl = plan(client1, ("mp3",), blue)
-    entry = prev(pl, "mp3")
-    assert entry and entry[0]["state"] == "outside"
-    run_export(client1, pl, delete_previous={"mp3": True})
-    assert victim.read_bytes() == b"data"
 
 
 # ------------------------------------------------------------------ temp purge

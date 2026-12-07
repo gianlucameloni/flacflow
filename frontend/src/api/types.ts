@@ -9,8 +9,6 @@ export interface BrowseEntry {
   flac_count: number;
   capped: boolean;
   has_subdirs: boolean;
-  /** export history mark: albums exported / albums found under the folder */
-  exported: { last_at: string; exported: number; total: number } | null;
 }
 
 export interface BrowseResult {
@@ -42,6 +40,8 @@ export interface WorkspaceInfo {
   track_count?: number;
   progress?: Progress | null;
   can_undo?: boolean;
+  /** edits no successful export carries: closing the workspace would discard them (DESIGN 14.1) */
+  unexported_changes?: { tracks: number; albums: number };
   can_redo?: boolean;
   undo_label?: string | null;
   redo_label?: string | null;
@@ -145,12 +145,48 @@ export interface AlbumSummary {
   check_count: number;
   integrity: AlbumIntegrity;
   analysis: AlbumAnalysis;
-  /** latest export of (some of) the album's tracks, from the persistent history */
-  exported: { at: string; tracks: number } | null;
-  /** tracks with an overlay change newer than the album's latest export (0 when never exported) */
-  modified_since_export: number;
-  /** tracks whose audio MD5 was already exported from another source path (possible repeated purchase) */
-  duplicate: { tracks: number; from: { folder: string; album: string; at: string | null }[] } | null;
+  /** tracks with edits that no successful export of this workspace carries (DESIGN 14.1) */
+  unexported_changes: number;
+  /** destination check (DESIGN 14.3): what is already where the export would write */
+  dest_check: DestAlbumCheck | null;
+}
+
+export interface DestPresent {
+  destination: Destination;
+  label: string;
+  folder: string;
+  files: string[];
+  total: number;
+}
+export interface DestDuplicate {
+  destination: Destination;
+  label: string;
+  tracks: number;
+  paths: string[];
+  search: string;
+  truncated: boolean;
+}
+export interface DestAlbumCheck {
+  name: string;
+  present: DestPresent[];
+  duplicates: DestDuplicate[];
+}
+export interface DestCheckState {
+  running: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+  profile_id: number | null;
+  destinations: Destination[];
+  signature: string;
+  finished_at: number | null;
+  albums: Record<string, DestAlbumCheck>;
+  max_flac_scan: number;
+}
+export interface PlanDestCheck {
+  state: "stale" | "running" | "done";
+  albums: Record<string, DestAlbumCheck>;
+  warnings: string[];
 }
 
 export interface CheckWarning {
@@ -545,19 +581,6 @@ export interface PlanPlaylist {
   errors: string[];
   exists: boolean;
 }
-export interface PlanDuplicate {
-  album_id: number;
-  album_name: string;
-  folder: string;
-  album_title: string;
-  album_artist: string;
-  at: string | null;
-  tracks: number;
-  total: number;
-  files_total: number;
-  files: { destination: Destination; label: string; path: string; status: "presente" | "rimosso" | "mancante" }[];
-  warning: string;
-}
 export interface PlanSplit {
   album_id: number;
   album_name: string;
@@ -589,49 +612,9 @@ export interface ExportPlan {
   playlists: PlanPlaylist[];
   /** FLAC / MP3 / Opus / AAC per destination */
   labels: Partial<Record<Destination, string>>;
-  /** possible repeated purchases (audio already exported from another source path) */
-  duplicates: PlanDuplicate[];
+  /** what the destination check found for these albums (DESIGN 14.3); only warnings */
+  destination_check: PlanDestCheck;
   ok: boolean;
-  previous_exports: Record<Destination, PreviousExport[]>;
-}
-
-export type PreviousState = "unchanged" | "modified" | "missing" | "target" | "outside";
-export interface PreviousExport {
-  id: number;
-  destination: Destination;
-  base_path: string;
-  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
-  album_id: number;
-  album_name: string;
-  track_id: number | null;
-  src_rel: string;
-  title: string;
-  old_path: string;
-  new_path: string;
-  state: PreviousState;
-  exported_at: string | null;
-  size: number;
-  /** "path": same source path; "md5": probable (source folder moved/renamed), never pre-selected */
-  match?: "path" | "md5";
-}
-export interface PreviousReportItem extends PreviousExport {
-  outcome: "deleted" | "kept" | "failed" | "gone";
-  reason: string | null;
-}
-export interface PreviousReport {
-  requested: Record<Destination, boolean>;
-  counts: { deleted: number; kept: number; failed: number; gone: number };
-  items: PreviousReportItem[];
-  truncated: number;
-}
-export interface DeletePrevious {
-  flac: boolean;
-  mp3: boolean;
-  opus: boolean;
-  /** "dest:old path" entries to keep */
-  exclude: string[];
-  /** "dest:old path" of the probable (md5) matches the user explicitly opted in to delete */
-  include_md5: string[];
 }
 
 export type ItemStatus =
@@ -728,7 +711,6 @@ export interface ExportRun {
   created_at: string;
   finished_at: string | null;
   cleanup: CleanupReport | null;
-  previous: PreviousReport | null;
   replaygain: ReplayGainReport | null;
   rg_progress?: { done: number; total: number; active: boolean } | null;
   totals: RunTotals;
@@ -799,6 +781,9 @@ export interface GeneralSettings {
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;
   default_purchases_interval_min: number;
+  /** days the export history is kept (0 = unlimited) */
+  history_retention_days: number;
+  default_history_retention_days: number;
   source_name: string;
   archive_dir: string;
   /** why the stored archive folder stopped being usable (environment changed) */
@@ -842,25 +827,48 @@ export interface HistoryCounts {
   /** Opus or AAC (third destination only) */
   label?: string;
 }
-export type AuditState = "intact" | "modified" | "missing" | "outside";
-export const AUDIT_LABEL: Record<AuditState, string> = { intact: "integro", modified: "modificato", missing: "mancante", outside: "fuori radice" };
-export interface AuditSummary {
-  at: string;
-  mode: "quick" | "full";
-  scope: { run_id: number | null; album_folder_rel: string | null };
-  total: number;
-  checked: number;
-  counts: Partial<Record<AuditState, number>>;
+export interface FolderCheckIssue {
+  kind: "decode" | "md5" | "tags" | "cover";
+  level: "error" | "warning";
+  message: string;
+}
+export interface FolderCheckFile {
+  path: string;
+  format: "flac" | "mp3" | "opus" | "aac";
+  status: "ok" | "warning" | "error";
+  issues: FolderCheckIssue[];
+}
+export interface FolderCheckManifest {
+  folder: string;
+  manifest: {
+    present: boolean;
+    checked: number;
+    ok: number;
+    mismatched: { path: string; reason: string }[];
+    missing: string[];
+    error: string | null;
+  };
+}
+export interface FolderCheckReport {
+  folder: string;
+  started_at: string;
+  finished_at: string;
   cancelled: boolean;
   error: string | null;
+  required_tags: string[];
+  required_tags_source: "common" | "default";
+  totals: { files: number; ok: number; warnings: number; errors: number; manifest_problems: number; of: number };
+  files: FolderCheckFile[];
+  truncated: number;
+  manifests: FolderCheckManifest[];
 }
-export interface AuditStatus {
+export interface FolderCheckState {
   running: boolean;
   done: number;
   total: number;
-  counts: Partial<Record<AuditState, number>>;
-  mode: "quick" | "full";
-  last: AuditSummary | null;
+  counts: Partial<Record<"ok" | "warning" | "error" | "manifest_problems", number>>;
+  folder: string;
+  has_report: boolean;
 }
 export interface HistoryRunInfo {
   id: number;
@@ -870,8 +878,6 @@ export interface HistoryRunInfo {
   destinations: Destination[];
   counts: Partial<Record<Destination, HistoryCounts>>;
   archived?: number;
-  /** last audit result of the run's live files, per state */
-  audit?: Partial<Record<AuditState, number>>;
 }
 export interface ArchiveMoveInfo {
   id: number;
@@ -898,9 +904,6 @@ export interface HistoryFileInfo {
   status: "verified" | "written";
   removed_at: string | null;
   removed_reason: string | null;
-  audit_state: AuditState | null;
-  audit_at: string | null;
-  audit_detail: string | null;
 }
 
 // ---------------------------------------------------------------- compare (Confronto, DESIGN 12.4-B)

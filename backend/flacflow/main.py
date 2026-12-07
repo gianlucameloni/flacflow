@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.analysis_routes import router as analysis_router
+from .api.check_routes import router as check_router
 from .api.compare_routes import router as compare_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
@@ -25,11 +26,13 @@ from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
 from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
+from .core.dest_check import DestinationCheckManager
 from .core.events import EventBus
 from .core.export import destinations as dst
 from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
-from .core.export_audit import AuditManager
+from .core.folder_check import FolderCheckManager
+from .core.history import RetentionPruner
 from .core.integrity import IntegrityManager
 from .core.notifications import Notifier
 from .core.procgate import ProcessGate
@@ -130,20 +133,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity = IntegrityManager(settings=settings, engine=engine, bus=bus, gate=gate)
         analysis = AnalysisManager(settings=settings, engine=engine, bus=bus, gate=gate)
 
+        dest_check = DestinationCheckManager(settings=settings, engine=engine, bus=bus)
+
         def after_load() -> None:
             integrity.enqueue_workspace()
             analysis.enqueue_if_auto()
+            dest_check.start_default()  # DESIGN 14.3: what is already at the destination
 
         def before_close() -> None:
+            # the workspace is a session (DESIGN 14.1): its background work and comparisons go too
             integrity.cancel()
             analysis.cancel()
+            dest_check.reset()
+            compare.discard()
 
         manager.on_loaded = after_load
         manager.on_close = before_close
         notifier = Notifier(engine, settings.version)
         integrity.on_event = notifier.notify
-        audit = AuditManager(settings=settings, engine=engine, bus=bus, gate=gate)
-        audit.on_event = notifier.notify
+        folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        folder_check.on_event = notifier.notify
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         exporter.on_event = notifier.notify
         exporter.recover()
@@ -160,17 +169,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.exporter = exporter
         app.state.integrity = integrity
         app.state.analysis = analysis
-        app.state.audit = audit
+        app.state.folder_check = folder_check
+        app.state.dest_check = dest_check
         app.state.gate = gate
         app.state.notifier = notifier
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
         app.state.purchases = purchases
         purchases.start()
+        pruner = RetentionPruner(engine)  # DESIGN 14.5: retention at startup and daily
+        pruner.start()
         yield
         purchases.stop()
         integrity.cancel()
         analysis.cancel()
-        audit.cancel(wait=True)
+        folder_check.cancel(wait=True)
+        dest_check.shutdown()
+        pruner.stop()
         compare.shutdown()
         exporter.shutdown()
         manager._cancel.set()
@@ -195,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router)
     app.include_router(history_router)
     app.include_router(compare_router)
+    app.include_router(check_router)
 
     static = _static_dir(settings)
     if static is not None:

@@ -81,7 +81,8 @@ Elimina tutti gli override `!bg-…` sparsi. Quando un contatore è a 0 il badge
 | fermare un lavoro in corso | Interrompi | Annulla |
 | togliere tag, valori o copertine | Rimuovi | Cancella |
 | file su disco ed entità di configurazione | Elimina, sempre con conferma | — |
-| storico | Dimentica | — |
+| storico | Svuota storico (tutto) / Dimentica (una esecuzione) | — |
+| chiudere il workspace con modifiche non esportate | Scarta le modifiche | — |
 | sessione di confronto | Scarta | — |
 | scartare le modifiche dell'overlay | Torna all'originale | Ripristina originale |
 | reset | Valori predefiniti | Ripristina predefiniti |
