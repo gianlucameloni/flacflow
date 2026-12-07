@@ -132,7 +132,7 @@ export function FolderCheckPanel() {
       <div className="card space-y-3 p-4">
         <h2 className="text-lg font-semibold">Verifica cartella</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Scegli una cartella dentro le radici di export. FlacFlow decodifica ogni file audio (<code>flac -t</code> per i FLAC, ffmpeg per MP3, Opus e M4A),
+          Scegli una cartella dentro le radici di export o di riferimento. FlacFlow decodifica ogni file audio (<code>flac -t</code> per i FLAC, ffmpeg per MP3, Opus e M4A),
           controlla i tag obbligatori e la copertina e, se nella cartella di un album c&apos;è un <code>flacflow.json</code>, confronta dimensione e sha256 dei
           file con il manifest. I file non vengono mai modificati; il report non viene salvato oltre la sessione, ma si può scaricare.
         </p>
@@ -164,6 +164,7 @@ export function FolderCheckPanel() {
         open={picker}
         initial={path}
         title="Cartella da verificare"
+        kind="check"
         onPick={(p) => {
           setPath(p);
           setPicker(false);

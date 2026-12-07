@@ -523,6 +523,13 @@ export interface ExportRoot {
   writable: boolean;
   error: string | null;
 }
+/** GET /api/config: the roots carry an error when they are ignored (DESIGN 12.6, 14.13). */
+export interface AppConfig {
+  version: string;
+  export_roots: ExportRoot[];
+  archive_roots: ExportRoot[];
+  reference_roots: ExportRoot[];
+}
 export interface FolderEntry {
   name: string;
   path: string;

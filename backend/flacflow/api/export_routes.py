@@ -251,7 +251,7 @@ def put_export_settings(
 @router.get("/export/folders")
 def export_folders(
     path: str = Query("", description="absolute container path inside a root; empty = roots"),
-    kind: Literal["export", "archive"] = Query("export"),
+    kind: Literal["export", "archive", "reference", "check"] = Query("export"),
     settings: Settings = Depends(get_settings_dep),
     manager: WorkspaceManager = Depends(get_manager),
     session: Session = Depends(get_session),
@@ -313,6 +313,8 @@ def _guard(
     ws_dir = sources.guard_dir(settings, ws)
     if kind == "archive":
         return dst.archive_guard(settings, session, ws_dir)
+    if kind in ("reference", "check"):  # read-only pickers: reference roots are not "blocked"
+        return dst.Guard(settings, ws_dir, with_reference=False)
     return dst.Guard(settings, ws_dir)
 
 

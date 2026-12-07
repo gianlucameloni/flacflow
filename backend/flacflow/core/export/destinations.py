@@ -84,6 +84,12 @@ def _find_below(root: Path, targets: dict[Ident, str]) -> str | None:
     return None
 
 
+def _never_written(name: str) -> str:
+    if "riferimento" in name:
+        return "le radici di riferimento sono in sola lettura"
+    return "non si scrive mai nella sorgente"
+
+
 class Guard:
     """Overlap checks against the source, config and workspace folders.
 
@@ -113,10 +119,12 @@ class Guard:
         ws_dir: Path | None = None,
         extra: Sequence[tuple[str, str, Path]] = (),
         with_archive: bool = True,
+        with_reference: bool = True,
     ) -> None:
         """``extra``: further ``(to-label "alla ...", name "la ...", path)`` entries that must stay
         clear (the archive checks pass the export roots and base paths); ``with_archive``: the
-        archive roots count as forbidden too (export side of DESIGN 12.7)."""
+        archive roots count as forbidden too (export side of DESIGN 12.7); the valid reference
+        roots (read-only, DESIGN 14.13) are always forbidden unless ``with_reference`` is off."""
         # (to-label "alla ...", name "la ...", resolved path)
         entries: list[tuple[str, str, Path]] = []
         src = settings.source.resolve()
@@ -129,6 +137,9 @@ class Guard:
         if with_archive:
             for ar in settings.archive_root_paths:
                 entries.append(("alla radice d'archivio", "la radice d'archivio", ar.resolve()))
+        if with_reference:
+            for rr in effective_reference_roots(settings):
+                entries.append(("alla radice di riferimento", "la radice di riferimento", rr.resolve()))
         for to, name, p in extra:
             entries.append((to, name, p.resolve()))
         self.entries = [(to, name, p, ident(p)) for to, name, p in entries]
@@ -176,7 +187,8 @@ class Guard:
         if aid is not None:
             to = self._identity_match(aid)
             if to is not None:
-                problem = f"Destinazione dentro {to.replace('alla ', 'la ', 1)} ({d}): non si scrive mai nella sorgente"
+                name = to.replace("alla ", "la ", 1)
+                problem = f"Destinazione dentro {name} ({d}): {_never_written(name)}"
         self._own[d] = problem
         return problem
 
@@ -185,7 +197,7 @@ class Guard:
         d = directory.resolve()
         for _to, name, f, _fid in self.entries:
             if inside(f, d):
-                return f"Destinazione dentro {name} ({f}): non si scrive mai nella sorgente"
+                return f"Destinazione dentro {name} ({f}): {_never_written(name)}"
         for anc in walk_up(d):
             if (p := self._own_problem(anc)) is not None:
                 return p
@@ -266,8 +278,11 @@ def export_base_paths(session: Session) -> list[str]:
 
 
 def check_roots(settings: Settings, create: bool = False, kind: str = "export") -> list[RootStatus]:
-    """Status of every allowed root of ``kind`` (``export`` | ``archive``); with ``create``
-    missing ones are created (startup). Archive roots also may not overlap the export roots."""
+    """Status of every allowed root of ``kind`` (``export`` | ``archive`` | ``reference``); with
+    ``create`` missing ones are created (startup, never the reference roots). Archive roots also
+    may not overlap the export roots; reference roots overlap none of them (DESIGN 14.13)."""
+    if kind == "reference":
+        return reference_status(settings)
     if kind == "archive":
         guard = Guard(settings, extra=export_extras(settings), with_archive=False)
     else:
@@ -294,6 +309,44 @@ def check_roots(settings: Settings, create: bool = False, kind: str = "export") 
     return out
 
 
+def _reference_guard(settings: Settings) -> Guard:
+    extra = export_extras(settings)
+    extra.append(("alla cartella di staging", "la cartella di staging", settings.staging_dir))
+    return Guard(settings, extra=extra, with_reference=False)
+
+
+def reference_status(settings: Settings) -> list[RootStatus]:
+    """Status of every configured reference root: read-only, so ``writable`` is always False and an
+    error means the root is ignored (missing, not readable, or overlapping /source, /config, the
+    staging, the export roots or the archive roots; by path and by inode like 12.6)."""
+    if not settings.reference_root_paths:
+        return []
+    guard = _reference_guard(settings)
+    out: list[RootStatus] = []
+    for root in settings.reference_root_paths:
+        error: str | None = None
+        if not root.exists():
+            error = "non esiste (controlla il montaggio del volume)"
+        elif not root.is_dir():
+            error = "non è una cartella"
+        elif not os.access(root, os.R_OK | os.X_OK):
+            error = "non è leggibile (controlla permessi, PUID/PGID e il montaggio del volume)"
+        else:
+            problem = guard.static_problem(root)
+            if problem:
+                error = f"la radice {problem}"
+        out.append(RootStatus(str(root), root.is_dir(), False, error))
+    return out
+
+
+def effective_reference_roots(settings: Settings) -> list[Path]:
+    """The reference roots that passed every check (the others are ignored)."""
+    if not settings.reference_root_paths:
+        return []
+    ok = {s.path for s in reference_status(settings) if s.error is None}
+    return [r for r in settings.reference_root_paths if str(r) in ok]
+
+
 def startup_check(settings: Settings) -> list[RootStatus]:
     """Create/validate the roots at startup; problems are logged, never fatal (they surface again
     as blocking plan errors and in the settings page)."""
@@ -308,15 +361,40 @@ def startup_check(settings: Settings) -> list[RootStatus]:
             log.error("Radice d'archivio %s: %s", s.path, s.error)
         else:
             log.info("Radice d'archivio %s: ok", s.path)
+    for s in reference_status(settings):
+        if s.error:
+            log.warning("Radice di riferimento %s ignorata: %s", s.path, s.error)
+        else:
+            log.info("Radice di riferimento %s: ok (sola lettura)", s.path)
     return statuses
+
+
+def readable_roots(settings: Settings) -> list[Path]:
+    """Folders FlacFlow may read for Confronto and Verifica cartella: export + valid reference."""
+    out = list(settings.allowed_roots)
+    out += [r for r in effective_reference_roots(settings) if r not in out]
+    return out
 
 
 def list_subfolders(
     settings: Settings, guard: Guard, path: str, kind: str = "export"
 ) -> dict[str, object]:
-    """Subfolders of ``path`` (inside an allowed root of ``kind``); empty ``path`` lists the roots."""
+    """Subfolders of ``path`` (inside an allowed root of ``kind``); empty ``path`` lists the roots.
+
+    ``kind`` is ``export``, ``archive``, ``reference`` (the valid reference roots only) or
+    ``check`` (export and reference roots: the read-only picker of Verifica cartella)."""
+    if kind == "reference":
+        roots_list = effective_reference_roots(settings)
+    elif kind == "check":
+        roots_list = readable_roots(settings)
+    else:
+        roots_list = settings.roots_for(kind)
     if not path.strip():
-        statuses = check_roots(settings, kind=kind)
+        if kind in ("reference", "check"):
+            statuses = [s for s in check_roots(settings) if kind == "check"]
+            statuses += [s for s in reference_status(settings) if s.error is None]
+        else:
+            statuses = check_roots(settings, kind=kind)
         return {
             "path": "",
             "parent": None,
@@ -330,7 +408,7 @@ def list_subfolders(
     if not _is_posix_abs(path) or ".." in Path(path).parts:
         raise ValueError("Percorso non valido")
     rp = p.resolve()
-    roots = [r.resolve() for r in settings.roots_for(kind)]
+    roots = [r.resolve() for r in roots_list]
     if not any(inside(r, rp) for r in roots):
         raise ValueError("Percorso fuori dalle radici consentite")
     if not rp.is_dir():

@@ -1,4 +1,5 @@
 import type {
+  AppConfig,
   CompareBrowse,
   CompareReport,
   CompareState,
@@ -214,9 +215,9 @@ export const api = {
   duplicateExportProfile: (id: number) =>
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) => request<void>(`api/export-profiles/${id}`, { method: "DELETE" }),
-  exportFolders: (path: string, kind: "export" | "archive" = "export") =>
+  exportFolders: (path: string, kind: "export" | "archive" | "reference" | "check" = "export") =>
     request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}&kind=${kind}`),
-  createExportFolder: (parent: string, name: string, kind: "export" | "archive" = "export") =>
+  createExportFolder: (parent: string, name: string, kind: "export" | "archive" | "check" = "export") =>
     request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name, kind }) }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
   putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
@@ -261,7 +262,9 @@ export const api = {
   analysisRun: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[]; force?: boolean }) =>
     request<{ queued: number; matched: number }>("api/analysis/run", { method: "POST", ...json(b) }),
   analysisCancel: () => request<unknown>("api/analysis/cancel", { method: "POST" }),
-  compareBrowse: (path: string) => request<CompareBrowse>(`api/compare/browse?path=${encodeURIComponent(path)}`),
+  compareBrowse: (path: string, scope: "export" | "reference" = "export") =>
+    request<CompareBrowse>(`api/compare/browse?path=${encodeURIComponent(path)}&scope=${scope}`),
+  appConfig: () => request<AppConfig>("api/config"),
   compareState: () => request<CompareState>("api/compare/session"),
   compareTracks: () => request<CompareWsTrack[]>("api/compare/tracks"),
   compareAdd: (paths: string[]) =>

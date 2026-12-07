@@ -114,6 +114,8 @@ Container
 
 - Workspace come sessione, export senza storico, controllo delle destinazioni al caricamento, Verifica cartella, storico informativo con conservazione, nuovi acquisti senza memoria. Migrazioni per le tabelle e colonne eliminate.
 
+## Fase 15b — Cartelle di riferimento (§14.13)
+
 ## Fase 16 — Applica struttura (§14.7)
 ## Fase 17 — FLAC ridotto e avviso ai media server (§14.8–14.9)
 ## Fase 18 — Riconoscimento del provider e modalità automatica (§14.10–14.11)

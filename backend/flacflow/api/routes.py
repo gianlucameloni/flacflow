@@ -75,6 +75,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "disc_regex": settings.disc_regex,
         "export_roots": [r.view() for r in dst.check_roots(settings)],
         "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
+        "reference_roots": [r.view() for r in dst.check_roots(settings, kind="reference")],
     }
 
 

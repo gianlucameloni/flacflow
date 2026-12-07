@@ -14,6 +14,7 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { Section } from "../components/ui/Section";
 import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
+import { Segmented } from "../components/ui/Tabs";
 import { plural } from "../lib";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -30,10 +31,10 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 // ------------------------------------------------------------------ step 1: references
 
-function ExportBrowser({ onAdd, busy }: { onAdd: (paths: string[]) => void; busy: boolean }) {
+function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: string[]) => void; busy: boolean; scope?: "export" | "reference" }) {
   const [path, setPath] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const q = useQuery({ queryKey: ["compare-browse", path], queryFn: () => api.compareBrowse(path), retry: false });
+  const q = useQuery({ queryKey: ["compare-browse", scope, path], queryFn: () => api.compareBrowse(path, scope), retry: false });
   useEffect(() => setSel(new Set()), [path]);
   const d = q.data;
   const toggle = (p: string) =>
@@ -46,7 +47,7 @@ function ExportBrowser({ onAdd, busy }: { onAdd: (paths: string[]) => void; busy
   return (
     <div className="space-y-2" data-testid="cmp-browser">
       <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="cmp-browser-path">
-        {path === "" ? "Radici di export (sola lettura)" : d?.path ?? path}
+        {path === "" ? (scope === "reference" ? "Cartelle di riferimento (sola lettura)" : "Radici di export (sola lettura)") : d?.path ?? path}
       </p>
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
@@ -333,6 +334,9 @@ export function ComparePage() {
   const st = useQuery({ queryKey: ["compare-session"], queryFn: api.compareState, refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false) });
   const s = st.data;
   const wsOpen = s?.workspace_open ?? false;
+  const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
+  const hasReference = (cfg.data?.reference_roots ?? []).some((r) => !r.error);
+  const [origin, setOrigin] = useState<"export" | "reference">("export");
   const tracks = useQuery({ queryKey: ["compare-tracks"], queryFn: api.compareTracks, enabled: wsOpen });
   const [profile, setProfile] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -422,7 +426,21 @@ export function ComparePage() {
           <Step n={1} title="Riferimenti">
             <div className="grid gap-4 md:grid-cols-2">
               <DropZone onFiles={(f) => void upload(f)} busy={busy || running} />
-              <ExportBrowser onAdd={(paths) => void addPaths(paths)} busy={busy || running} />
+              <div className="space-y-2">
+                {hasReference && (
+                  <Segmented
+                    size="sm"
+                    label="Origine dei riferimenti da cartella"
+                    value={origin}
+                    onChange={setOrigin}
+                    items={[
+                      { value: "export", label: "Cartelle di export" },
+                      { value: "reference", label: "Riferimenti" },
+                    ]}
+                  />
+                )}
+                <ExportBrowser key={origin} scope={hasReference ? origin : "export"} onAdd={(paths) => void addPaths(paths)} busy={busy || running} />
+              </div>
             </div>
           </Step>
           <Step n={2} title="Abbinamento alle tracce del workspace">

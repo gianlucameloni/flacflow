@@ -230,23 +230,30 @@ class CompareManager:
 
     # ------------------------------------------------------------ browsing / references
     def _roots(self) -> list[Path]:
+        return [r.resolve() for r in dst.readable_roots(self.settings)]
+
+    def _scope_roots(self, scope: str) -> list[Path]:
+        if scope == "reference":
+            return [r.resolve() for r in dst.effective_reference_roots(self.settings)]
         return [r.resolve() for r in self.settings.allowed_roots]
 
-    def safe_export_path(self, raw: str) -> Path:
-        """An absolute container path inside an allowed export root (symlinks resolved)."""
+    def safe_export_path(self, raw: str, roots: list[Path] | None = None) -> Path:
+        """An absolute container path inside an export or reference root (symlinks resolved)."""
         if "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
             raise CompareError("Percorso non valido")
         p = Path(os.path.normpath(raw)).resolve()
-        if not any(dst.inside(r, p) for r in self._roots()):
-            raise CompareError("Percorso fuori dalle radici di export")
+        if not any(dst.inside(r, p) for r in (roots if roots is not None else self._roots())):
+            raise CompareError("Percorso fuori dalle radici di export e di riferimento")
         return p
 
-    def browse(self, path: str) -> dict[str, Any]:
-        roots = self._roots()
+    def browse(self, path: str, scope: str = "export") -> dict[str, Any]:
+        """Read-only listing; ``scope`` ``export`` (export roots) or ``reference`` (valid
+        reference roots, DESIGN 14.13)."""
+        roots = self._scope_roots(scope)
         if not path.strip():
             return {"path": "", "parent": None, "is_root": False,
                     "entries": [{"name": str(r), "path": str(r), "dir": True, "size": 0} for r in roots]}  # fmt: skip
-        p = self.safe_export_path(path)
+        p = self.safe_export_path(path, roots)
         if not p.is_dir():
             raise FileNotFoundError(str(p))
         entries = []

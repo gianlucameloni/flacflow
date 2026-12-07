@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     archive_roots: str = Field(
         "", validation_alias=AliasChoices("FLACFLOW_ARCHIVE_ROOTS", "archive_roots")
     )
+    # read-only reference roots (DESIGN 14.13): ':' (or ',') separated container paths; empty = none
+    reference_roots: str = Field(
+        "", validation_alias=AliasChoices("FLACFLOW_REFERENCE_ROOTS", "reference_roots")
+    )
     config: Path = Field(
         DEV_DIR / "config", validation_alias=AliasChoices("FLACFLOW_CONFIG", "config")
     )
@@ -102,7 +106,22 @@ class Settings(BaseSettings):
                 out.append(q)
         return out
 
+    @property
+    def reference_root_paths(self) -> list[Path]:
+        """Configured reference roots, absolute and normalized (duplicates removed); not yet
+        validated: see ``destinations.effective_reference_roots``."""
+        out: list[Path] = []
+        for r in self.reference_roots.replace(",", ":").split(":"):
+            if not r.strip():
+                continue
+            q = Path(os.path.normpath(Path(r.strip()).absolute()))
+            if q not in out:
+                out.append(q)
+        return out
+
     def roots_for(self, kind: str) -> list[Path]:
+        if kind == "reference":
+            return self.reference_root_paths
         return self.archive_root_paths if kind == "archive" else self.allowed_roots
 
     def default_base(self, destination: str) -> Path:
