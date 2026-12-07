@@ -22,7 +22,7 @@ SETTING_REPLACEMENTS = "sanitize_replacements"
 
 # file types that can travel with a FLAC album (DESIGN 13.7); "jpg" also stands for ".jpeg"
 EXTRA_EXTENSIONS = ("pdf", "cue", "log", "txt", "jpg", "png")
-DEFAULT_EXTRA_EXTENSIONS = ["pdf"]
+DEFAULT_EXTRA_EXTENSIONS: list[str] = []  # extras are opt-in per profile (DESIGN 13.7)
 MANIFEST_NAME = "flacflow.json"
 PLAYLIST_EXT = "m3u8"
 

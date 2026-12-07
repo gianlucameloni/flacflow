@@ -575,7 +575,7 @@ la cartella parziale viene rimossa.
 
 Due opzioni del profilo di export, solo per la destinazione FLAC.
 
-- File extra (attiva di default, solo `pdf`). Copia accanto all'album i file con le estensioni scelte
+- File extra (spenti di default: nessuna estensione selezionata, si abilitano per profilo scegliendo le estensioni). Copia accanto all'album i file con le estensioni scelte
   (`pdf`, `cue`, `log`, `txt`, `jpg`, `png`; `jpg` comprende anche `.jpeg`). Li cerca nella cartella sorgente
   dell'album e nelle sottocartelle disco delle sue tracce (per uno ZIP, nelle copie estratte) e li scrive
   nella cartella dell'album di destinazione (la stessa di `cover.jpg`), mantenendo il percorso relativo
