@@ -119,7 +119,7 @@ def test_seeds_and_profile_crud(client):
     assert client.delete(f"/api/encoder-profiles/{v0['id']}").status_code == 409
     copy = client.post(f"/api/export-profiles/{std['id']}/duplicate").json()
     assert copy["name"] == "Standard (copia)"
-    assert client.delete(f"/api/export-profiles/{copy['id']}").status_code == 204
+    assert client.delete(f"/api/export-profiles/{copy['id']}").status_code == 200
 
 
 def test_settings_replacements(client):

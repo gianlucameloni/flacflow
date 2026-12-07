@@ -105,7 +105,7 @@ def safe_folder(settings: Settings, guard: dst.Guard, raw: str) -> Path:
     if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
         raise RestructureError("Percorso non valido")
     p = Path(os.path.normpath(raw)).resolve()
-    if any(dst.inside(r.resolve(), p) for r in dst.effective_reference_roots(settings)):
+    if any(dst.inside(r.resolve(), p) for r in dst.forbidden_reference_roots(settings)):
         raise RestructureError("La cartella è in una radice di riferimento: sola lettura, FlacFlow non vi scrive")
     if not any(dst.inside(r.resolve(), p) for r in settings.allowed_roots):
         raise RestructureError("La cartella è fuori dalle radici di export")
@@ -113,6 +113,10 @@ def safe_folder(settings: Settings, guard: dst.Guard, raw: str) -> Path:
         raise RestructureError("Cartella non trovata")
     if (why := guard.dir_problem(p)) is not None:
         raise RestructureError(why)
+    # a folder that CONTAINS a protected one (source, archive, staging...) would let the move
+    # take originals out of it: refused by path and by identity
+    if (why := guard.static_problem(p)) is not None:
+        raise RestructureError(f"La cartella {why}")
     return p
 
 
@@ -126,13 +130,16 @@ class Inventory:
     dirs: set[str] = field(default_factory=set)  # rels of the (non hidden) folders, root excluded
     symlinks: list[str] = field(default_factory=list)
     truncated: bool = False
+    blocked: list[str] = field(default_factory=list)  # protected folders below the root: not scanned
 
 
 def scan_tree(
-    root: Path, cancel: threading.Event | None = None, on_progress: Callable[[int], None] | None = None
+    root: Path, cancel: threading.Event | None = None, on_progress: Callable[[int], None] | None = None,
+    guard: dst.Guard | None = None,
 ) -> Inventory:
     """Every regular file and folder below ``root`` (links are listed apart and never followed;
-    hidden folders are ignored, hidden files count only as names that may be in the way)."""
+    hidden folders are ignored, hidden files count only as names that may be in the way). With a
+    ``guard`` every folder it protects (by path or identity) is skipped with everything below it."""
     inv = Inventory(root)
     stack = [""]
     while stack:
@@ -149,7 +156,9 @@ def scan_tree(
                 if e.is_symlink():
                     inv.symlinks.append(rel)
                 elif e.is_dir(follow_symlinks=False):
-                    if not e.name.startswith("."):
+                    if guard is not None and guard.dir_problem(Path(e.path)) is not None:
+                        inv.blocked.append(rel)
+                    elif not e.name.startswith("."):
                         inv.dirs.add(rel)
                         stack.append(rel)
                 elif e.is_file(follow_symlinks=False):
@@ -335,14 +344,14 @@ def _token(root: Path, template: str, replacements: dict[str, str], inv: Invento
 def build_plan(
     root: Path, template: str, cfg: tpl.SanitizeConfig, disc_re: re.Pattern[str] | None = None,
     workers: int = 4, cancel: threading.Event | None = None,
-    on_progress: Callable[[int, int], None] | None = None,
+    on_progress: Callable[[int, int], None] | None = None, guard: dst.Guard | None = None,
 ) -> Plan:
     """Scan ``root`` and compute where every audio file goes. Pure read: nothing is touched."""
     if (err := tpl.validate(template)) is not None:
         raise RestructureError(f"Template non valido: {err}")
     if not template.strip():
         raise RestructureError("Template vuoto")
-    inv = scan_tree(root, cancel, (lambda n: on_progress(n, 0)) if on_progress else None)
+    inv = scan_tree(root, cancel, (lambda n: on_progress(n, 0)) if on_progress else None, guard)
     if inv.truncated:
         raise RestructureError(f"Troppi file nella cartella (oltre {MAX_FILES}): scegli una cartella più piccola")
     token = _token(root, template, cfg.replacements, inv)
@@ -557,7 +566,11 @@ def _new_ref(old_dir: str, new_dir: str, line: str, moved: dict[str, str]) -> st
 
 def rewrite_playlist(text: str, old_dir: str, new_dir: str, moved: dict[str, str]) -> tuple[str, int]:
     """``(new text, changed lines)``: every entry (a relative path) is made relative to the new
-    folder and follows the files that moved. Comments, absolute paths and URLs are kept."""
+    folder and follows the files that moved. Comments, absolute paths and URLs are kept. A UTF-8 BOM
+    at the start is kept aside while parsing and written back."""
+    if text.startswith("\ufeff"):
+        body, n = rewrite_playlist(text[1:], old_dir, new_dir, moved)
+        return "\ufeff" + body, n
     out: list[str] = []
     changed = 0
     for raw in text.splitlines(keepends=True):
@@ -567,7 +580,7 @@ def rewrite_playlist(text: str, old_dir: str, new_dir: str, moved: dict[str, str
         if not s or s.startswith("#") or s.startswith("/") or "://" in s or re.match(r"^[A-Za-z]:[\\/]", s):
             out.append(raw)
             continue
-        new = _new_ref(old_dir, new_dir, s.lstrip("﻿"), moved)
+        new = _new_ref(old_dir, new_dir, s, moved)
         if new != s:
             changed += 1
         out.append(new + eol)
@@ -604,6 +617,28 @@ def _sha256(path: Path, cancel: threading.Event) -> str:
     return h.hexdigest()
 
 
+# link() errors that only mean "this filesystem has no hard links": fall back to check + rename
+_NO_LINK = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL, errno.EMLINK}
+
+
+def _publish_new(tmp: Path, dstp: Path) -> None:
+    """Give the file ``tmp`` the name ``dstp`` without ever replacing an existing file: a hard link
+    fails atomically when the name is taken (then ``tmp`` is removed). Filesystems without hard
+    links fall back to check + rename (not atomic, but still never knowingly overwriting)."""
+    try:
+        os.link(tmp, dstp)
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        if exc.errno not in _NO_LINK:
+            raise
+        if os.path.lexists(dstp):
+            raise FileExistsError(str(dstp)) from None
+        os.replace(tmp, dstp)
+        return
+    os.unlink(tmp)
+
+
 def copy_verify_delete(src: Path, dstp: Path, cancel: threading.Event) -> None:
     """Across filesystems: copy to a temporary file next to the target, check size and sha256 of
     the copy against the original, publish it under its name and only then delete the original."""
@@ -625,9 +660,7 @@ def copy_verify_delete(src: Path, dstp: Path, cancel: threading.Event) -> None:
         with contextlib.suppress(OSError):
             st = os.stat(src)
             os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
-        if os.path.lexists(dstp):
-            raise FileExistsError(str(dstp))
-        os.replace(tmp, dstp)
+        _publish_new(tmp, dstp)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -637,22 +670,52 @@ def copy_verify_delete(src: Path, dstp: Path, cancel: threading.Event) -> None:
 
 def move_file(src: Path, dstp: Path, cancel: threading.Event) -> str:
     """Move one file without ever overwriting: ``rename`` on the same filesystem, copy -> verify ->
-    delete otherwise. Returns ``rename`` or ``copy``."""
+    delete otherwise. Returns ``rename`` or ``copy``. The only existing target accepted is the same
+    file under a name that differs by case / Unicode form (a case-only rename); two hard links of
+    one inode are two files and the target is taken."""
+    case_only = False
     if os.path.lexists(dstp):
-        same = False
         with contextlib.suppress(OSError):
-            same = os.path.samefile(src, dstp) and str(src) != str(dstp)  # a case-only rename
-        if not same:
+            case_only = (
+                os.path.samefile(src, dstp) and str(src) != str(dstp) and norm_key(str(src)) == norm_key(str(dstp))
+            )
+        if not case_only:
             raise FileExistsError(str(dstp))
     dstp.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.rename(src, dstp)
+        if case_only:
+            os.rename(src, dstp)
+        else:
+            _link_move(src, dstp)
         return "rename"
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
     copy_verify_delete(src, dstp, cancel)
     return "copy"
+
+
+def _link_move(src: Path, dstp: Path) -> None:
+    """Same-filesystem move that fails atomically when the target name is taken (link + unlink);
+    plain ``rename`` where hard links are not supported."""
+    try:
+        os.link(src, dstp, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except NotImplementedError:
+        os.rename(src, dstp)
+        return
+    except OSError as exc:
+        if exc.errno not in _NO_LINK:
+            raise
+        os.rename(src, dstp)
+        return
+    try:
+        os.unlink(src)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(dstp)
+        raise
 
 
 def write_new(dstp: Path, data: bytes) -> None:
@@ -715,7 +778,8 @@ class RestructureManager:
     # -------------------------------------------------------------- control
 
     def start_preview(
-        self, root: Path, template: str, cfg: tpl.SanitizeConfig, disc_re: re.Pattern[str] | None
+        self, root: Path, template: str, cfg: tpl.SanitizeConfig, disc_re: re.Pattern[str] | None,
+        guard: dst.Guard | None = None,
     ) -> None:
         """Start the scan that builds the plan (a cancellable background job; read only)."""
         if (err := tpl.validate(template)) is not None:
@@ -732,7 +796,7 @@ class RestructureManager:
                 self._plan = self._view = self._preview_error = None
                 self._preview_cancelled = False
             self._thread = threading.Thread(
-                target=self._scan, args=(root, template, cfg, disc_re, self._cancel),
+                target=self._scan, args=(root, template, cfg, disc_re, self._cancel, guard),
                 name="restructure-scan", daemon=True,
             )
             self._thread.start()
@@ -741,7 +805,7 @@ class RestructureManager:
 
     def _scan(
         self, root: Path, template: str, cfg: tpl.SanitizeConfig, disc_re: re.Pattern[str] | None,
-        cancel: threading.Event,
+        cancel: threading.Event, guard: dst.Guard | None = None,
     ) -> None:
         def progress(done: int, total: int) -> None:
             with self._lock:
@@ -753,7 +817,7 @@ class RestructureManager:
         try:
             plan = build_plan(
                 root, template, cfg, disc_re, workers=max(1, self.settings.max_encoders),
-                cancel=cancel, on_progress=progress,
+                cancel=cancel, on_progress=progress, guard=guard,
             )
             view = plan.view()
         except Cancelled:
@@ -783,7 +847,7 @@ class RestructureManager:
             plan = self._plan
         if plan is None or plan.token != token or plan.root != root or plan.template != template:
             raise stale
-        inv = scan_tree(root)
+        inv = scan_tree(root, guard=guard)
         if inv.truncated or _token(root, template, cfg.replacements, inv) != token:
             raise stale
         unknown = [f for f in files if f not in plan.new_path]
@@ -898,7 +962,7 @@ class RestructureManager:
                     continue
                 new = plan.new_path[old]
                 src, target = root / old, root / new
-                if (why := dir_problem(target.parent)) is not None:
+                if (why := dir_problem(src.parent) or dir_problem(target.parent)) is not None:
                     counts["failed"] += 1
                     entry(old, new, "failed", err=why)
                     self._tick("failed")
@@ -958,7 +1022,7 @@ class RestructureManager:
                 continue
             src, target = root / m.src, root / m.dst
             try:
-                if (why := dir_problem(target.parent)) is not None:
+                if (why := dir_problem(src.parent) or dir_problem(target.parent)) is not None:
                     raise OSError(why)
                 if m.kind in ("playlist", "manifest"):
                     self._move_rewritten(root, m, src, target, follows, counts)
@@ -984,6 +1048,8 @@ class RestructureManager:
         for d in sorted(old_dirs, key=lambda x: -x.count("/")):
             cur = d
             while cur:
+                if dir_problem(root / cur) is not None:
+                    break
                 try:
                     os.rmdir(root / cur)
                 except OSError:

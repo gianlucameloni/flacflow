@@ -141,13 +141,14 @@ def test_reference_roots_are_never_a_write_target(client: TestClient, ref: Path,
 
 def test_guard_blocks_reference_even_when_export_roots_cover_it(tmp_path: Path):
     """A reference root that sits inside nothing else is guarded; a misconfigured overlap with an
-    export root makes the reference root (not the export root) the ignored one."""
+    export root makes the reference root ignored for reading while it stays write-protected."""
     exp = tmp_path / "export"
     (exp / "ref").mkdir(parents=True)
     s = Settings(source=tmp_path / "s", config=tmp_path / "c", export_roots=str(exp),
                  reference_roots=str(exp / "ref"))
     assert dst.effective_reference_roots(s) == []
-    assert dst.Guard(s).dir_problem(exp / "ref" / "x") is None  # still an export folder
+    # ignored for reading, but never written (fail closed)
+    assert "sola lettura" in (dst.Guard(s).dir_problem(exp / "ref" / "x") or "")
     ok = tmp_path / "ref"
     ok.mkdir()
     s2 = Settings(source=tmp_path / "s", config=tmp_path / "c", export_roots=str(exp),

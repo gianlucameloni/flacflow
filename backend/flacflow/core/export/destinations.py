@@ -138,7 +138,7 @@ class Guard:
             for ar in settings.archive_root_paths:
                 entries.append(("alla radice d'archivio", "la radice d'archivio", ar.resolve()))
         if with_reference:
-            for rr in effective_reference_roots(settings):
+            for rr in forbidden_reference_roots(settings):
                 entries.append(("alla radice di riferimento", "la radice di riferimento", rr.resolve()))
         for to, name, p in extra:
             entries.append((to, name, p.resolve()))
@@ -310,7 +310,9 @@ def check_roots(settings: Settings, create: bool = False, kind: str = "export") 
     if kind == "archive":
         guard = Guard(settings, extra=export_extras(settings), with_archive=False)
     else:
-        guard = Guard(settings)
+        # a reference root nested in an export root must not invalidate the export root itself:
+        # writes into the reference root stay refused by dir_problem / base path validation
+        guard = Guard(settings, with_reference=False)
     out: list[RootStatus] = []
     for root in settings.roots_for(kind):
         error: str | None = None
@@ -363,8 +365,15 @@ def reference_status(settings: Settings) -> list[RootStatus]:
     return out
 
 
+def forbidden_reference_roots(settings: Settings) -> list[Path]:
+    """Every configured reference root that exists: never written, whether or not it is usable for
+    reading (fail closed: an "ignored" root keeps its write protection)."""
+    return [r for r in settings.reference_root_paths if r.exists()]
+
+
 def effective_reference_roots(settings: Settings) -> list[Path]:
-    """The reference roots that passed every check (the others are ignored)."""
+    """The reference roots that passed every check (the others are ignored). For reading only: the
+    write protection uses :func:`forbidden_reference_roots`."""
     if not settings.reference_root_paths:
         return []
     ok = {s.path for s in reference_status(settings) if s.error is None}

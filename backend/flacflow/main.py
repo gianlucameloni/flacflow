@@ -150,9 +150,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ws = manager.current_any(s)
                 if ws is not None:
                     auto_assign_providers(s, ws)
-            integrity.enqueue_workspace()
             if manager.automatic_active():  # an automatic job (DESIGN 14.11) runs its own steps
-                return
+                return  # (integrity only once the purchase is recognised as automatic)
+            integrity.enqueue_workspace()
             analysis.enqueue_if_auto()
             dest_check.start_default()  # DESIGN 14.3: what is already at the destination
 

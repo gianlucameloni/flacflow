@@ -659,7 +659,12 @@ def _apply_media_servers(session: Session, items: list[dict[str, Any]], mode: Mo
             if not cfg.get("secret"):
                 enabled = False
         elif not d["has_secret"] and row.kind == d["kind"]:  # the file carries no secrets: keep ours
-            cfg["secret"] = (row.config or {}).get("secret", "")
+            old = row.config or {}
+            if ms.same_origin(old.get("url"), cfg.get("url")):
+                cfg["secret"] = old.get("secret", "")
+            else:  # another server: our secret must not go there; the user enters it again
+                cfg["secret"] = ""
+                enabled = False
         row.kind, row.enabled, row.config = d["kind"], enabled, cfg
         row.destinations, row.path_map, row.timeout = d["destinations"], d["path_map"], d["timeout"]
         session.add(row)
