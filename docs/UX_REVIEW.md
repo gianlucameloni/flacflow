@@ -1,220 +1,224 @@
-# Revisione UX/UI — 2026-12-06
+# UX/UI review, 2026-12-06
 
-Fonte: revisione Opus (screenshot in `/private/tmp/claude-501/ux-review/shots/`, potrebbero non essere più disponibili). Approvata dall'utente per intero, con le decisioni riportate in §0. Percorsi relativi a `frontend/src/`.
+Source: Opus review (screenshots in `/private/tmp/claude-501/ux-review/shots/`, which may no longer be available). Approved by the user in full, with the decisions listed in §0. Paths are relative to `frontend/src/`. The app UI is in Italian, so UI labels are quoted in Italian, with an English gloss in parentheses on first use.
 
-## 0. Decisioni dell'utente
+## 0. User decisions
 
-- Correggere **tutte** le osservazioni di priorità alta e media, più quelle basse a basso costo.
-- Icone: **lucide-react**, al posto di emoji e glifi Unicode.
-- Pannello laterale della griglia: **richiudibile**, con stato ricordato.
-- Storico export: **spostato nella pagina Export** come vista "Storico", con un collegamento rimasto in Impostazioni.
+- Fix all high and medium priority findings, plus the low priority ones that are cheap.
+- Icons: lucide-react, replacing emoji and Unicode glyphs.
+- Grid side panel: collapsible, with the state remembered.
+- Export history: moved to the Export page as a "Storico" (History) view, with a link left in Settings.
 
-## 1. Design system di base (da applicare ovunque)
+## 1. Base design system (to apply everywhere)
 
-**Pulsanti** (`index.css`, `@layer components`):
+Buttons (`index.css`, `@layer components`):
 
-| Classe | Uso |
+| Class | Use |
 |---|---|
-| `.btn` | Secondario neutro |
-| `.btn-primary` | Al massimo uno per area: è la prossima azione del flusso |
-| `.btn-danger` | Pieno, solo per la conferma dentro una finestra |
-| `.btn-danger-ghost` | Bordo e testo rossi su fondo neutro; apre una conferma |
-| `.btn-ghost` | Azioni di riga e pulsanti solo icona |
+| `.btn` | Neutral secondary |
+| `.btn-primary` | At most one per area: it is the next action of the flow |
+| `.btn-danger` | Filled, only for the confirmation inside a dialog |
+| `.btn-danger-ghost` | Red border and text on a neutral background; opens a confirmation |
+| `.btn-ghost` | Row actions and icon-only buttons |
 
-- Taglia `.btn-sm` (`px-2 py-0.5 text-xs`), che sostituisce gli override `!px-2 !py-0.5`.
-- Etichette nella forma verbo + oggetto. I puntini di sospensione "…" indicano che si apre una finestra o un'anteprima.
+- Size `.btn-sm` (`px-2 py-0.5 text-xs`), which replaces the `!px-2 !py-0.5` overrides.
+- Labels use the verb + object form. An ellipsis "…" means a dialog or a preview opens.
 
-**Badge**: componente `<Badge tone>`. Il tono di base è neutro, mai ambra.
+Badges: a `<Badge tone>` component. The base tone is neutral, never amber.
 
-| Tono | Colori | Significato |
+| Tone | Colors | Meaning |
 |---|---|---|
-| neutral | zinc | Informazioni: formato, "esiste", "manuale", "non conclusivo", contatori a 0 |
-| ok | green | Integro, verificato, Hi-Res o CD coerente, "Equivalente", export riuscito, già esportato (con icona) |
-| warn | amber | Avvisi non bloccanti: tag mancanti, sospetti spettrali, "modificato dopo l'export", differenze nei metadati |
-| error | red | Problemi bloccanti: corrotto, verifica fallita, differenze audio |
-| info | sky | Suggerimenti e lavori in corso |
-| accent | indigo | Modifiche nell'overlay ("N modificate") |
+| neutral | zinc | Information: format, "exists", "manual", "inconclusive", counters at 0 |
+| ok | green | Intact, verified, consistent Hi-Res or CD, "Equivalente" (equivalent), export succeeded, already exported (with icon) |
+| warn | amber | Non-blocking warnings: missing tags, spectral suspicions, "modified after export", metadata differences |
+| error | red | Blocking problems: corrupt, failed verification, audio differences |
+| info | sky | Suggestions and jobs in progress |
+| accent | indigo | Overlay changes ("N modificate", N modified) |
 
-Elimina tutti gli override `!bg-…` sparsi. Quando un contatore è a 0 il badge usa il tono neutro, oppure non viene mostrato.
+Remove all the scattered `!bg-…` overrides. When a counter is 0 the badge uses the neutral tone, or is not shown.
 
-**Finestre modali**: un solo componente `<Dialog title subtitle size footer>`, basato su `<dialog>` nativo.
-- Larghezze: `sm` = `max-w-md`, `md` = `max-w-xl`, `lg` = `max-w-4xl`, `full`.
-- Header con titolo. Per le conferme il titolo è una domanda, es. "Eliminare «X»?".
-- Corpo scorrevole.
-- Footer allineato a destra: prima il secondario, poi il primario, che sta a destra.
-- Azioni distruttive: verbo esplicito ("Elimina 20 file"), `.btn-danger`, focus iniziale sul pulsante secondario.
-- Esc chiude la finestra, tranne durante un'operazione in corso.
-- Etichetta del pulsante di uscita: "Chiudi" per le finestre di consultazione, "Annulla" per quelle che chiedono una scelta.
-- Il componente sostituisce `ConfirmDialog`, `Modal` (AlbumDialogs), `PipelineDialog`, `BulkDialog`, `CleanupDialog`, `ExportFolderPicker`, `SpectrogramDialog` e `FolderImages` (CoverPanel).
+Modal dialogs: a single `<Dialog title subtitle size footer>` component, based on the native `<dialog>`.
+- Widths: `sm` = `max-w-md`, `md` = `max-w-xl`, `lg` = `max-w-4xl`, `full`.
+- Header with the title. For confirmations the title is a question, e.g. "Eliminare «X»?" (Delete "X"?).
+- Scrollable body.
+- Right-aligned footer: the secondary button first, then the primary one, which sits on the right.
+- Destructive actions: explicit verb ("Elimina 20 file", Delete 20 files), `.btn-danger`, initial focus on the secondary button.
+- Esc closes the dialog, except while an operation is running.
+- Label of the exit button: "Chiudi" (Close) for consultation dialogs, "Annulla" (Cancel) for those that ask for a choice.
+- The component replaces `ConfirmDialog`, `Modal` (AlbumDialogs), `PipelineDialog`, `BulkDialog`, `CleanupDialog`, `ExportFolderPicker`, `SpectrogramDialog` and `FolderImages` (CoverPanel).
 
-**Campi**:
-- `.input` / `.select`: `rounded-md border-zinc-300 px-2 py-1 text-sm dark:bg-zinc-950`, più la variante `.input-sm`. Eliminare gli `inputCls` duplicati (`SelectField.tsx`, `BulkDialog.tsx`, `SettingsPage.tsx`).
-- Etichette con `Field` di `SelectField.tsx` (`text-xs font-medium text-zinc-700`). Il maiuscolo con spaziatura delle lettere si usa solo per le intestazioni di sezione.
+Fields:
+- `.input` / `.select`: `rounded-md border-zinc-300 px-2 py-1 text-sm dark:bg-zinc-950`, plus the `.input-sm` variant. Remove the duplicated `inputCls` (`SelectField.tsx`, `BulkDialog.tsx`, `SettingsPage.tsx`).
+- Labels with `Field` from `SelectField.tsx` (`text-xs font-medium text-zinc-700`). Upper case with letter spacing is used only for section headings.
 
-**Altri componenti da estrarre**:
-- `PageHeader`: titolo uguale alla voce di menu, sottotitolo di una riga sul ruolo della pagina nel flusso, azioni, breadcrumb.
-- `Section`: con numero di passo, riusa quello di ComparePage.
-- `Segmented` e `Tabs`: accessibili, con frecce da tastiera. Un solo colore per lo stato attivo. Le sotto-schede usano lo stile con sottolineatura.
-- `Progress`: unifica `JobProgress`, `Bar` di ExportPage e l'avanzamento del Confronto.
-- `Alert`: toni info, warn, error.
-- `EmptyState` e `Spinner`.
+Other components to extract:
+- `PageHeader`: title equal to the menu item, a one-line subtitle on the page's role in the flow, actions, breadcrumb.
+- `Section`: with a step number, reusing the one in ComparePage.
+- `Segmented` and `Tabs`: accessible, with keyboard arrows. A single color for the active state. Sub-tabs use the underline style.
+- `Progress`: unifies `JobProgress`, the `Bar` of ExportPage and the Compare progress.
+- `Alert`: info, warn, error tones.
+- `EmptyState` and `Spinner`.
 - `.link`: `text-indigo-700 hover:underline dark:text-indigo-300`.
 
-**Spaziature e tipografia**:
-- Spaziature con la scala 1, 2, 3, 4, 6. Card `p-4`, sezioni `space-y-4`, toolbar `gap-2`, righe della griglia 32 px.
+Spacing and typography:
+- Spacing on the scale 1, 2, 3, 4, 6. Cards `p-4`, sections `space-y-4`, toolbars `gap-2`, grid rows 32 px.
 - h1: `text-xl font-semibold`.
 - h2: `text-base font-semibold`.
-- Intestazioni di sezione: `text-xs uppercase tracking-wide text-zinc-500`.
-- Corpo: `text-sm`.
-- Testo secondario: `text-xs text-zinc-500`.
-- Font monospaziato solo per percorsi, nomi file e chiavi dei tag.
+- Section headings: `text-xs uppercase tracking-wide text-zinc-500`.
+- Body: `text-sm`.
+- Secondary text: `text-xs text-zinc-500`.
+- Monospaced font only for paths, file names and tag keys.
 
-**Focus**: su `.btn`, `.input`, `.link`, voci di menu e schede, `focus-visible:outline-2 outline-offset-2 outline-indigo-500`.
+Focus: on `.btn`, `.input`, `.link`, menu items and tabs, `focus-visible:outline-2 outline-offset-2 outline-indigo-500`.
 
-## 2. Glossario italiano
+## 2. Italian glossary
 
-| Concetto | Termine | Da evitare |
+The Italian terms are the canonical UI copy. The first column says what the term is for.
+
+| Concept | Term (Italian UI) | Avoid |
 |---|---|---|
-| undo | Annulla modifica (⌘Z), con icona e tooltip | Annulla da solo in contesti ambigui |
+| undo | Annulla modifica (⌘Z), with icon and tooltip | Annulla alone in ambiguous contexts |
 | redo | Ripeti (⇧⌘Z) | Ripristina |
-| chiudere una finestra senza agire | Annulla (finestre di scelta) / Chiudi (finestre di consultazione) | — |
-| fermare un lavoro in corso | Interrompi | Annulla |
-| togliere tag, valori o copertine | Rimuovi | Cancella |
-| file su disco ed entità di configurazione | Elimina, sempre con conferma | — |
-| storico | Svuota storico (tutto) / Dimentica (una esecuzione) | — |
-| chiudere il workspace con modifiche non esportate | Scarta le modifiche | — |
-| sessione di confronto | Scarta | — |
-| scartare le modifiche dell'overlay | Torna all'originale | Ripristina originale |
+| closing a dialog without acting | Annulla (choice dialogs) / Chiudi (consultation dialogs) | — |
+| stopping a running job | Interrompi | Annulla |
+| removing tags, values or covers | Rimuovi | Cancella |
+| files on disk and configuration entities | Elimina, always with confirmation | — |
+| history | Svuota storico (everything) / Dimentica (one run) | — |
+| closing the workspace with unexported changes | Scarta le modifiche | — |
+| Compare session | Scarta | — |
+| discarding the overlay changes | Torna all'originale | Ripristina originale |
 | reset | Valori predefiniti | Ripristina predefiniti |
-| pipeline | Esegui pipeline… → finestra di anteprima → Applica | — |
-| lavori lunghi | Avvia verifica integrità / Avvia analisi | — |
+| pipeline | Esegui pipeline… → preview dialog → Applica | — |
+| long jobs | Avvia verifica integrità / Avvia analisi | — |
 | export | Calcola anteprima → Avvia export → Pulisci workspace… | — |
-| pulizia | Rimuovi dal workspace / Elimina sorgenti e rimuovi | — |
-| stati | Integro / Corrotto / Non verificabile; Sospetto (analisi); Avviso / Errore bloccante | — |
+| cleanup | Rimuovi dal workspace / Elimina sorgenti e rimuovi | — |
+| states | Integro / Corrotto / Non verificabile; Sospetto (analysis); Avviso / Errore bloccante | — |
 
-Altri termini:
-- "Workspace" resta come termine tecnico, con il sottotitolo "Area di lavoro: Acquisti · 6 album".
-- "Copertina", non "Cover".
-- "Upsampling?" e "Possibile lossy".
-- Plurali con un helper `plural(n, "traccia", "tracce")`.
-- Date con l'anno.
-- Messaggi di flac in italiano, con il testo tecnico in un tooltip o dentro `<details>`.
-- Nessun controllo nativo in inglese: niente "Choose File".
+In English: Annulla modifica = undo edit; Ripeti = redo; Interrompi = stop; Rimuovi = remove; Elimina = delete; Svuota storico = clear history; Dimentica = forget; Scarta le modifiche = discard changes; Torna all'originale = back to original; Valori predefiniti = default values; Avvia verifica integrità = start integrity check; Avvia analisi = start analysis; Calcola anteprima = compute preview; Avvia export = start export; Pulisci workspace = clean up workspace; Integro = intact; Corrotto = corrupt; Non verificabile = not verifiable; Sospetto = suspect; Avviso = warning; Errore bloccante = blocking error.
 
-## 3. Osservazioni
+Other terms:
+- "Workspace" stays as a technical term, with the subtitle "Area di lavoro: Acquisti · 6 album" (Work area: Acquisti · 6 albums).
+- "Copertina" (cover), not "Cover".
+- "Upsampling?" and "Possibile lossy" (possibly lossy).
+- Plurals with a helper `plural(n, "traccia", "tracce")` (track, tracks).
+- Dates with the year.
+- flac messages in Italian, with the technical text in a tooltip or inside `<details>`.
+- No native control in English: no "Choose File".
 
-### A. Flusso e intento
-- **F1 (alta)** Gli errori del piano di export vanno raggruppati per causa e per album, es. «Night Signals: 6 tracce senza TRACKNUMBER», con la causa probabile («nessun provider / pipeline non eseguita») e le azioni «Apri album», «Esegui pipeline…», «Forza…». File: `pages/ExportPage.tsx` ~128-137, ~580-590.
-- **F2 (alta)** Nella lista album dell'Export vanno messi gli stessi badge della lista del Workspace (integrità, analisi, provider o "nessun provider", già esportato). Sopra la lista, un riepilogo del tipo «2 album senza provider · 1 traccia corrotta». Il badge "⚠ 30" va sostituito con qualcosa di comprensibile. File: ExportPage ~494-509.
-- **F3 (alta)**
-  - Indicatore di fase nell'header: «1 Workspace → 2 Export → 3 Pulizia», con conteggi.
-  - Pulsante «Vai all'export →» nella toolbar della lista album.
-  - Nel report finale, una barra azioni in cima: «Pulisci workspace…» come azione primaria, «Confronta con i riferimenti» e «Nuovo export» come secondarie.
-  - L'Export è diviso in sezioni numerate: 1 Profilo e album, 2 Anteprima, 3 Esecuzione, 4 Pulizia.
-- **F4 (alta)** Ordine nel piano: prima gli errori bloccanti, poi i conflitti, poi gli avvisi. Lo split FLAC/MP3 dello stesso album va unito in un solo blocco con i chip «FLAC · MP3». Il blocco degli avvisi è richiudibile (`<details>`) quando gli avvisi sono più di 2.
-- **F5 (media)** Lo storico export va spostato nella pagina Export, come da decisione utente.
-- **F6 (media)** ⌘Z/⇧⌘Z funzionano solo sulle route Workspace e Album. Ogni annullamento mostra un toast «Annullato: <etichetta>». In Export, un undo invalida il piano. File: `hooks/useHistory.ts`, `components/Layout.tsx`.
-- **F7 (media)** Copertina "da cartella" e copertina "incorporata" vanno distinte nella lista album, con l'avviso «Copertina solo nella cartella».
-- **F8 (media)** «N modificate dopo l'export» va mostrato solo se l'overlay è cambiato dopo l'export; altrimenti l'informazione confluisce nel badge "esportato".
+## 3. Findings
 
-### B. Coerenza visiva
-- **V1 (alta)** Toni dei badge come da tabella in §1. Lo stesso verdetto deve avere lo stesso colore ovunque (AnalysisBadge e SpectrogramDialog). Le card del Confronto con conteggio 0 usano il tono neutro.
-- **V2 (alta)** Un unico `<Dialog>`, vedi §1.
-- **V3 (media)** `.input` e `.select` unificati.
-- **V4 (media)** Un unico stile per le etichette (`Field`).
-- **V5 (media)** `Segmented` e `Tabs` unificati, con le sotto-schede in stile sottolineato.
-- **V6 (media)** `PageHeader` coerente. Il titolo della pagina Confronto deve essere uguale alla voce di menu. Breadcrumb «Workspace / Acquisti / Night Signals».
-- **V7 (bassa)** Icone lucide-react al posto di emoji e glifi, con `aria-hidden` più testo o `aria-label`.
-- **V8 (bassa)** Classe `.link` con variante per il tema scuro. File: `ExportPage.tsx` ~477, 486, 489, 838; `CoverPanel.tsx` ~81, 191; `MultiValueEditor.tsx` ~56.
+### A. Flow and intent
+- F1 (high) The export plan errors must be grouped by cause and by album, e.g. "Night Signals: 6 tracce senza TRACKNUMBER" (6 tracks without TRACKNUMBER), with the probable cause ("nessun provider / pipeline non eseguita", no provider / pipeline not run) and the actions "Apri album" (Open album), "Esegui pipeline…", "Forza…" (Force…). File: `pages/ExportPage.tsx` ~128-137, ~580-590.
+- F2 (high) The Export album list needs the same badges as the Workspace list (integrity, analysis, provider or "nessun provider", already exported). Above the list, a summary such as "2 album senza provider · 1 traccia corrotta" (2 albums without provider · 1 corrupt track). The "⚠ 30" badge must be replaced with something understandable. File: ExportPage ~494-509.
+- F3 (high)
+  - Phase indicator in the header: "1 Workspace → 2 Export → 3 Pulizia" (1 Workspace → 2 Export → 3 Cleanup), with counts.
+  - A "Vai all'export →" (Go to export →) button in the album list toolbar.
+  - In the final report, an action bar at the top: "Pulisci workspace…" as the primary action, "Confronta con i riferimenti" (Compare with references) and "Nuovo export" (New export) as secondary ones.
+  - Export is split into numbered sections: 1 Profilo e album (Profile and albums), 2 Anteprima (Preview), 3 Esecuzione (Execution), 4 Pulizia (Cleanup).
+- F4 (high) Order in the plan: blocking errors first, then conflicts, then warnings. The FLAC/MP3 split of the same album is merged into one block with "FLAC · MP3" chips. The warnings block is collapsible (`<details>`) when there are more than 2 warnings.
+- F5 (medium) The export history moves to the Export page, per the user's decision.
+- F6 (medium) ⌘Z/⇧⌘Z work only on the Workspace and Album routes. Every undo shows a toast "Annullato: <etichetta>" (Undone: <label>). In Export, an undo invalidates the plan. File: `hooks/useHistory.ts`, `components/Layout.tsx`.
+- F7 (medium) A cover "from folder" and an "embedded" cover must be told apart in the album list, with the warning "Copertina solo nella cartella" (Cover only in the folder).
+- F8 (medium) "N modificate dopo l'export" (N modified after export) is shown only if the overlay changed after the export; otherwise the information merges into the "esportato" (exported) badge.
 
-### C. Terminologia
-- **T1–T5:** applicare il glossario di §2 ovunque, inclusi menu, toast, report, README e i testi di aiuto. Casi noti:
+### B. Visual consistency
+- V1 (high) Badge tones as in the §1 table. The same verdict must have the same color everywhere (AnalysisBadge and SpectrogramDialog). Compare cards with a count of 0 use the neutral tone.
+- V2 (high) A single `<Dialog>`, see §1.
+- V3 (medium) `.input` and `.select` unified.
+- V4 (medium) A single style for labels (`Field`).
+- V5 (medium) `Segmented` and `Tabs` unified, with sub-tabs in the underline style.
+- V6 (medium) A consistent `PageHeader`. The Compare page title must equal the menu item. Breadcrumb "Workspace / Acquisti / Night Signals".
+- V7 (low) lucide-react icons instead of emoji and glyphs, with `aria-hidden` plus text or `aria-label`.
+- V8 (low) A `.link` class with a dark-theme variant. File: `ExportPage.tsx` ~477, 486, 489, 838; `CoverPanel.tsx` ~81, 191; `MultiValueEditor.tsx` ~56.
+
+### C. Terminology
+- T1-T5: apply the §2 glossary everywhere, including menus, toasts, reports, README and help texts. Known cases:
   - `UndoRedo.tsx` (Annulla/Ripristina);
-  - `TrackGrid.tsx`: "Cancella tag", "Ripristina originale", toast «Copiati 1 valori»;
+  - `TrackGrid.tsx`: "Cancella tag", "Ripristina originale", toast "Copiati 1 valori" (Copied 1 values);
   - `IntegrityBar.tsx` (Annulla → Interrompi);
-  - `ExportPage.tsx` ~693 (Annulla export → «Interrompi export…» con conferma), ~558 «1 tracce (anomala)»;
+  - `ExportPage.tsx` ~693 (Annulla export → "Interrompi export…" with confirmation), ~558 "1 tracce (anomala)" (1 tracks, anomalous);
   - `ComparePage`;
   - `SelectionPanel.tsx` ~118;
-  - `lib.ts` ~59-64 (verdetti in inglese);
-  - colonna «Cover» (`TrackWorkbench.tsx` ~27, `TrackGrid.tsx` ~315);
-  - `SettingsFile.tsx` ~142 (controllo file nativo);
-  - date senza anno.
-- **T6:** aggiungere il sottotitolo del Workspace.
+  - `lib.ts` ~59-64 (verdicts in English);
+  - the "Cover" column (`TrackWorkbench.tsx` ~27, `TrackGrid.tsx` ~315);
+  - `SettingsFile.tsx` ~142 (native file control);
+  - dates without the year.
+- T6: add the Workspace subtitle.
 
-### D. Feedback e stati
-- **S1 (media)** Un solo `Progress`. I lavori lunghi (integrità, analisi, export, confronto) compaiono in una barra di stato fissa sotto l'header globale, visibile da ogni pagina, con «Interrompi». Il badge «in corso» usa il tono info e non sposta la griglia.
-- **S2 (media)** Export completato con successo:
-  - barre verdi e ✓ nel titolo;
-  - contatori a zero nascosti;
-  - sezione Album richiudibile, chiusa di default alla fine.
-- **S3 (media)** Errori:
-  - inline con `Alert` per gli errori di validazione o di una sezione;
-  - toast per le azioni fuori contesto;
-  - un `onError` di default per tutte le mutation, tramite `QueryClient.defaultOptions`.
-  - Casi noti: `assign` e `close` in WorkspacePage, RuleCard.
-- **S4 (media)** Impostazioni:
-  - una barra sticky «Modifiche non salvate · Annulla modifiche · Salva» per i form lunghi;
-  - un avviso se si cambia scheda con modifiche pendenti;
-  - un'indicazione «Salvato» effimera per i campi che si salvano da soli.
-- **S5 (bassa)**
-  - «Aggiungi tutta questa cartella» va disabilitato se la cartella non contiene audio.
-  - Quando l'esito è problematico, il toast usa il tono warn.
-  - La posizione dei toast non deve coprire il pannello laterale.
-- **S6 (bassa)** `EmptyState` e `Spinner` coerenti.
+### D. Feedback and states
+- S1 (medium) A single `Progress`. Long jobs (integrity, analysis, export, compare) appear in a fixed status bar below the global header, visible from every page, with "Interrompi". The "in corso" (in progress) badge uses the info tone and does not shift the grid.
+- S2 (medium) Export completed successfully:
+  - green bars and ✓ in the title;
+  - zero counters hidden;
+  - the Album section is collapsible, closed by default at the end.
+- S3 (medium) Errors:
+  - inline with `Alert` for validation errors or errors of a section;
+  - toasts for out-of-context actions;
+  - a default `onError` for all mutations, through `QueryClient.defaultOptions`.
+  - Known cases: `assign` and `close` in WorkspacePage, RuleCard.
+- S4 (medium) Settings:
+  - a sticky bar "Modifiche non salvate · Annulla modifiche · Salva" (Unsaved changes · Undo changes · Save) for long forms;
+  - a warning when switching tab with pending changes;
+  - a short-lived "Salvato" (Saved) indication for fields that save themselves.
+- S5 (low)
+  - "Aggiungi tutta questa cartella" (Add this whole folder) must be disabled if the folder contains no audio.
+  - When the outcome is problematic, the toast uses the warn tone.
+  - The toast position must not cover the side panel.
+- S6 (low) Consistent `EmptyState` and `Spinner`.
 
-### E. Azioni distruttive
-- **D1 (alta)** «Elimina regola» deve chiedere conferma (`RuleCard.tsx` ~86-88).
-- **D2 (media)** Rimozioni in blocco:
-  - icona del cestino grigia, rossa all'hover;
-  - dopo ogni modifica di massa (pannello laterale, menu colonna, Canc/Backspace sulla griglia, «Rimuovi tutte» le copertine), un toast «TAG rimosso da N tracce · Annulla modifica», come per l'incolla.
-- **D3 (media)** I pulsanti che aprono una conferma di eliminazione usano `.btn-danger-ghost`, oppure stanno in un menu «⋯»: Elimina provider e profili, Dimentica tutto, Elimina regola. File: `SettingsPage`, `ExportSettings.tsx` ~194, ~445, `HistoryPanel.tsx` ~87.
-- **D4 (media)** «Interrompi export…» con una conferma che spiega cosa resta su disco.
-- **D5 (bassa)** Nel `CleanupDialog`, quando è selezionata l'opzione "delete", bordo e fondo diventano rossi.
-- **D6 (bassa)** Copertine:
-  - una sola checkbox «Ambito: tutto l'album» al posto del link duplicato;
-  - pulsanti piccoli uniformi;
-  - pulsanti di rimozione in stile danger-ghost.
+### E. Destructive actions
+- D1 (high) "Elimina regola" (Delete rule) must ask for confirmation (`RuleCard.tsx` ~86-88).
+- D2 (medium) Bulk removals:
+  - trash icon gray, red on hover;
+  - after every mass change (side panel, column menu, Del/Backspace on the grid, "Rimuovi tutte" (Remove all) covers), a toast "TAG rimosso da N tracce · Annulla modifica" (TAG removed from N tracks · Undo edit), as for paste.
+- D3 (medium) Buttons that open a delete confirmation use `.btn-danger-ghost`, or sit in a "⋯" menu: Elimina provider e profili, Dimentica tutto, Elimina regola. File: `SettingsPage`, `ExportSettings.tsx` ~194, ~445, `HistoryPanel.tsx` ~87.
+- D4 (medium) "Interrompi export…" with a confirmation that explains what remains on disk.
+- D5 (low) In `CleanupDialog`, when the "delete" option is selected, border and background turn red.
+- D6 (low) Covers:
+  - a single checkbox "Ambito: tutto l'album" (Scope: whole album) instead of the duplicated link;
+  - uniform small buttons;
+  - removal buttons in the danger-ghost style.
 
-### F. Densità e griglia
-- **G1 (alta)** Griglia:
-  - colonna di selezione e prima colonna di identità (Album o File) sticky a sinistra;
-  - etichetta dell'intestazione di gruppo sticky a sinistra, così non diventa una banda vuota scorrendo in orizzontale.
-- **G2 (alta)** Pannello laterale:
-  - richiudibile, con toggle e stato persistente;
-  - a 1280 px la griglia usa tutta la larghezza e il pannello si apre come drawer sovrapposto;
-  - intestazioni corte con larghezze minime: «Disco», «N.», icona per la copertina.
-- **G3 (media)** Toolbar divisa in tre zone fisse:
-  - sinistra: filtri, con il raggruppamento in un menu «Vista ▾»;
-  - centro: contatore della selezione e «Deseleziona»;
-  - destra: Strumenti ▾, Colonne ▾, «Controlli ▾» (verifica e analisi) e il primario «Esegui pipeline…».
-  - Annulla/Ripeti compaiono una sola volta, nell'header di pagina.
-- **G4 (media)** Gli avvisi della pagina album diventano una riga di chip richiudibile («5 avvisi ▸»).
-- **G5 (media)** Colonna Stato della lista album:
-  - colonne compatte e separate: Integrità, Analisi, Avvisi (contatore con popover), Export (icona e data);
-  - in alternativa, una pillola con il problema peggiore e un popover con i dettagli.
-- **G6 (media)** Scoperta delle funzioni:
-  - un foglio delle scorciatoie, aperto con `?` o con un pulsante;
-  - le scorciatoie mostrate nei menu (prop `hint`);
-  - «⋯» sostituito da un'icona elenco con tooltip «Più valori»;
-  - doppio clic sulla cella Analisi per aprire lo spettrogramma;
-  - legenda delle scorciatoie in alto, non in fondo alla pagina.
-- **G7 (bassa)** Righe del piano di export: la base del percorso compare una volta sola e nelle righe resta il percorso relativo; i messaggi tecnici vanno dentro `<details>`.
+### F. Density and grid
+- G1 (high) Grid:
+  - the selection column and the first identity column (Album or File) sticky on the left;
+  - the group header label sticky on the left, so it does not become an empty band when scrolling horizontally.
+- G2 (high) Side panel:
+  - collapsible, with a toggle and persistent state;
+  - at 1280 px the grid uses the full width and the panel opens as an overlaid drawer;
+  - short headers with minimum widths: "Disco", "N.", an icon for the cover.
+- G3 (medium) Toolbar split into three fixed zones:
+  - left: filters, with grouping in a "Vista ▾" (View) menu;
+  - center: the selection counter and "Deseleziona" (Deselect);
+  - right: Strumenti ▾ (Tools), Colonne ▾ (Columns), "Controlli ▾" (Checks: verification and analysis) and the primary "Esegui pipeline…".
+  - Annulla/Ripeti appear only once, in the page header.
+- G4 (medium) The album page warnings become a collapsible row of chips ("5 avvisi ▸", 5 warnings).
+- G5 (medium) The Stato (Status) column of the album list:
+  - compact, separate columns: Integrità, Analisi, Avvisi (counter with popover), Export (icon and date);
+  - alternatively, a pill with the worst problem and a popover with the details.
+- G6 (medium) Feature discovery:
+  - a shortcuts sheet, opened with `?` or with a button;
+  - shortcuts shown in the menus (`hint` prop);
+  - "⋯" replaced by a list icon with the tooltip "Più valori" (More values);
+  - double click on the Analisi cell to open the spectrogram;
+  - shortcut legend at the top, not at the bottom of the page.
+- G7 (low) Export plan rows: the path base appears once and the rows keep the relative path; technical messages go inside `<details>`.
 
-### G. Accessibilità
-- **A1 (media)** Stili di focus, vedi §1.
-- **A2 (media)** Schede accessibili: `tablist`/`tab`/`tabpanel`, `aria-controls`, frecce da tastiera. File: `WorkspacePage.tsx` ~310, `SettingsPage`.
-- **A3 (media)**
-  - Contrasto minimo `text-zinc-500` per il testo informativo.
-  - `aria-label` sui pulsanti solo icona (es. `RuleCard.tsx` ~71, il «+» del provider).
-  - Navigazione con le frecce su/giù nei menu (`Popover`).
-  - Gli stati di integrità e analisi non vanno affidati solo al colore.
+### G. Accessibility
+- A1 (medium) Focus styles, see §1.
+- A2 (medium) Accessible tabs: `tablist`/`tab`/`tabpanel`, `aria-controls`, keyboard arrows. File: `WorkspacePage.tsx` ~310, `SettingsPage`.
+- A3 (medium)
+  - Minimum contrast `text-zinc-500` for informational text.
+  - `aria-label` on icon-only buttons (e.g. `RuleCard.tsx` ~71, the provider "+").
+  - Up/down arrow navigation in menus (`Popover`).
+  - Integrity and analysis states must not rely on color alone.
 
-## 4. Da preservare
+## 4. To preserve
 
-- Sicurezza della pulizia: digitare il numero di file, il caso solo MP3, gli album forzati.
-- Il principio «anteprima sempre»: diff delle pipeline, finestre Bulk con anteprima dal vivo, prova di regole e template.
-- La struttura a passi della pagina Confronto, da prendere come modello per l'Export.
-- Le funzioni da power user della griglia.
-- I testi esplicativi onesti sui limiti.
-- Il tema scuro.
-- La palette zinc con un solo accento indaco.
+- Cleanup safety: typing the number of files, the MP3-only case, forced albums.
+- The "always preview" principle: pipeline diffs, Bulk dialogs with live preview, rule and template tests.
+- The step structure of the Compare page, to be taken as the model for Export.
+- The power-user features of the grid.
+- The honest explanatory texts about limits.
+- The dark theme.
+- The zinc palette with a single indigo accent.
