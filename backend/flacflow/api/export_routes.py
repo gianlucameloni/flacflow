@@ -460,6 +460,9 @@ def start_run(
     check = getattr(request.app.state, "folder_check", None)
     if check is not None and check.is_running():
         raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
+    moving = getattr(request.app.state, "restructure", None)
+    if moving is not None and moving.is_running():
+        raise HTTPException(409, "Applica struttura in corso: attendi la fine o annullala")
     plan, profile = _plan(session, ws, settings, body)
     if plan.token != body.token:
         raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")

@@ -15,6 +15,7 @@ const navItems = [
   { to: "/", label: "Workspace" },
   { to: "/export", label: "Export" },
   { to: "/compare", label: "Confronto" },
+  { to: "/tools", label: "Strumenti" },
   { to: "/settings", label: "Impostazioni" },
 ] as const;
 

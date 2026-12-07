@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { AnalysisState, DestCheckState, FolderCheckState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import type { AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -89,6 +89,17 @@ export function useServerEvents() {
     es.addEventListener("foldercheck.finished", () => {
       void qc.invalidateQueries({ queryKey: ["folder-check"] });
       void qc.invalidateQueries({ queryKey: ["folder-check-report"] });
+    });
+    // applica struttura: live progress in the jobs bar
+    es.addEventListener("restructure.started", () => void qc.invalidateQueries({ queryKey: ["restructure"] }));
+    es.addEventListener("restructure.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Partial<RestructureState>;
+      qc.setQueryData<RestructureState>(["restructure"], (prev) => (prev ? { ...prev, ...d } : (d as RestructureState)));
+    });
+    es.addEventListener("restructure.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["restructure"] });
+      void qc.invalidateQueries({ queryKey: ["restructure-report"] });
+      void qc.invalidateQueries({ queryKey: ["export-history"] });
     });
     // destination check: progress in the jobs bar, results on the albums and in the export preview
     es.addEventListener("destcheck.progress", (e) => {

@@ -111,6 +111,35 @@ def record_file(engine: Engine, run_id: int, **fields: Any) -> int:
         return row.id  # type: ignore[return-value]
 
 
+RESTRUCTURE = "restructure"  # destination / kind of the informational entry of Applica struttura
+
+
+def record_restructure(
+    engine: Engine, folder: str, template: str, moves: list[dict[str, Any]], started_at: datetime
+) -> int | None:
+    """Informational entry for an *Applica struttura* run (DESIGN 14.7): one run whose files are
+    the paths FlacFlow moved (``dest_path`` = new absolute path, ``src_rel`` = old absolute path).
+    No schema change: it reuses the run and file tables with ``destination = "restructure"``.
+    Nothing reads it back. Returns the run id (None when nothing was moved)."""
+    if not moves:
+        return None
+    with Session(engine) as s:
+        run = HistoryRun(
+            workspace_rel=folder, profile_name=f"Applica struttura: {template}",
+            destinations=[RESTRUCTURE], started_at=started_at, finished_at=utcnow(),
+        )
+        s.add(run)
+        s.flush()
+        for m in moves:
+            s.add(HistoryFile(
+                run_id=run.id, kind=m.get("kind", "track"), destination=RESTRUCTURE,
+                dest_path=m["to"], base_path=folder, size=int(m.get("size", 0)), src_rel=m["from"],
+                album_title=m.get("album", ""), album_artist=m.get("artist", ""), status="written",
+            ))
+        s.commit()
+        return run.id
+
+
 def finish_run(engine: Engine, run_id: int) -> None:
     """Stamp the end time; a run that recorded nothing leaves no trace."""
     with Session(engine) as s:
@@ -171,8 +200,11 @@ def run_views(session: Session) -> list[dict[str, Any]]:
                 counts[d] = {"files": tot, "removed": rem, "present": tot - rem}
                 if d == "opus":
                     counts[d]["label"] = labels.get(r.id) or "Opus/AAC"
+        is_restructure = list(r.destinations) == [RESTRUCTURE]
         out.append({
             "id": r.id,
+            "kind": "restructure" if is_restructure else "export",
+            "restructured": stats.get((r.id, RESTRUCTURE), [0, 0])[0],
             "finished_at": iso(r.finished_at or r.started_at),
             "workspace_rel": r.workspace_rel,
             "profile_name": r.profile_name,
@@ -188,7 +220,7 @@ def file_view(h: HistoryFile) -> dict[str, Any]:
         "id": h.id,
         "kind": h.kind,
         "destination": h.destination,
-        "label": dest_label(h.destination, None, h.dest_path),
+        "label": "Spostato" if h.destination == RESTRUCTURE else dest_label(h.destination, None, h.dest_path),
         "dest_path": h.dest_path,
         "base_path": h.base_path,
         "size": h.size,

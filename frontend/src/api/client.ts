@@ -18,6 +18,9 @@ import type {
   HistoryFileInfo,
   DestCheckState,
   FolderCheckReport,
+  RestructurePreview,
+  RestructureReport,
+  RestructureState,
   FolderCheckState,
   HistoryRunInfo,
   EncoderProfile,
@@ -322,6 +325,18 @@ export const api = {
     request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path }) }),
   folderCheckCancel: () => request<{ cancelling: boolean }>("api/folder-check/cancel", { method: "POST" }),
   folderCheckReport: () => request<FolderCheckReport>("api/folder-check/report"),
+  /** Applica struttura (DESIGN 14.7) */
+  restructureState: () => request<RestructureState>("api/restructure"),
+  restructureTemplateCheck: (template: string) =>
+    request<{ ok: boolean; error: { message: string; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
+  /** starts the scan job; the plan is fetched with restructurePlan() when it is done */
+  restructurePreview: (path: string, template: string) =>
+    request<{ started: boolean }>("api/restructure/preview", { method: "POST", ...json({ path, template }) }),
+  restructurePlan: () => request<RestructurePreview>("api/restructure/preview"),
+  restructureStart: (b: { path: string; template: string; token: string; files: string[] }) =>
+    request<{ started: boolean; total: number }>("api/restructure", { method: "POST", ...json(b) }),
+  restructureCancel: () => request<{ cancelling: boolean }>("api/restructure/cancel", { method: "POST" }),
+  restructureReport: () => request<RestructureReport>("api/restructure/report"),
   /** Controllo delle destinazioni (DESIGN 14.3) */
   destCheck: () => request<DestCheckState>("api/destination-check"),
   destCheckEnsure: (profile_id: number, destinations: string[]) =>

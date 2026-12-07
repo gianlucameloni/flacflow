@@ -46,6 +46,8 @@ def folder_check_start(
     """Check a folder inside the export roots (read-only on the files)."""
     if request.app.state.exporter.is_running():
         raise HTTPException(409, "Export in corso: attendi la fine prima di verificare")
+    if request.app.state.restructure.is_running():
+        raise HTTPException(409, "Applica struttura in corso: attendi la fine prima di verificare")
     try:
         n = mgr.start(body.path)
     except FolderCheckBusy as exc:

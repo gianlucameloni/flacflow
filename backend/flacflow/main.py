@@ -21,6 +21,7 @@ from .api.history_routes import router as history_router
 from .api.integrity_routes import router as integrity_router
 from .api.notify_routes import router as notify_router
 from .api.pipeline_routes import router as pipeline_router
+from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
@@ -38,6 +39,7 @@ from .core.notifications import Notifier
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
+from .core.restructure import RestructureManager
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .settings import REPO_ROOT, Settings, get_settings
@@ -153,6 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.on_event = notifier.notify
         folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
         folder_check.on_event = notifier.notify
+        restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         exporter.on_event = notifier.notify
         exporter.recover()
@@ -170,6 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.integrity = integrity
         app.state.analysis = analysis
         app.state.folder_check = folder_check
+        app.state.restructure = restructure
         app.state.dest_check = dest_check
         app.state.gate = gate
         app.state.notifier = notifier
@@ -183,6 +187,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.cancel()
         analysis.cancel()
         folder_check.cancel(wait=True)
+        restructure.cancel(wait=True)
         dest_check.shutdown()
         pruner.stop()
         compare.shutdown()
@@ -210,6 +215,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(history_router)
     app.include_router(compare_router)
     app.include_router(check_router)
+    app.include_router(restructure_router)
 
     static = _static_dir(settings)
     if static is not None:

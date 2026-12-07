@@ -192,7 +192,9 @@ def test_only_cleanup_module_writes_to_source():
     # moving / deleting whole trees is the same privilege: shutil.move/rmtree/copytree and os.rename
     # are confined to cleanup.py outside the cache/temp code that never receives a source path
     tree_ops = re.compile(r"shutil\.(move|copytree)\(|os\.rename\(|\b(ArchiveMove)\(")
-    allowed_tree_ops = {"cleanup.py"}
+    # restructure.py (Applica struttura, DESIGN 14.7) renames inside the export roots only: its folder
+    # is checked by the Guard, which refuses the source folder, the config folder and the others
+    allowed_tree_ops = {"cleanup.py", "restructure.py"}
     for p in pkg.rglob("*.py"):
         if p.name == "cleanup.py":
             continue
