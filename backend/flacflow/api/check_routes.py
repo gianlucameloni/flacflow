@@ -13,6 +13,7 @@ from sqlmodel import Session
 
 from ..core.dest_check import DestinationCheckManager
 from ..core.folder_check import FolderCheckBusy, FolderCheckError, FolderCheckManager
+from ..core.jobslot import JOB_SLOT
 from ..db.models import ExportProfile
 from .deps import get_session
 
@@ -44,16 +45,19 @@ def folder_check_start(
     body: FolderCheckRequest, request: Request, mgr: FolderCheckManager = Depends(folder_dep)
 ) -> dict[str, Any]:
     """Check a folder inside the export roots (read-only on the files)."""
-    if request.app.state.exporter.is_running():
-        raise HTTPException(409, "Export in corso: attendi la fine prima di verificare")
-    if request.app.state.restructure.is_running():
-        raise HTTPException(409, "Applica struttura in corso: attendi la fine prima di verificare")
-    try:
-        n = mgr.start(body.path)
-    except FolderCheckBusy as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except FolderCheckError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    with JOB_SLOT:
+        if request.app.state.exporter.is_running():
+            raise HTTPException(409, "Export in corso: attendi la fine prima di verificare")
+        if request.app.state.restructure.is_running():
+            raise HTTPException(409, "Applica struttura in corso: attendi la fine prima di verificare")
+        if request.app.state.automatic.is_active():
+            raise HTTPException(409, "Elaborazione automatica in corso: attendi la fine prima di verificare")
+        try:
+            n = mgr.start(body.path)
+        except FolderCheckBusy as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except FolderCheckError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if n == 0:
         raise HTTPException(404, "Nessun file audio (FLAC, MP3, Opus, M4A) in questa cartella")
     return {"started": True, "total": n}

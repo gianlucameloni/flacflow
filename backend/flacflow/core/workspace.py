@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from ..db.models import (
     Album,
@@ -83,7 +83,20 @@ class WorkspaceManager:
     # -------------------------------------------------------------- queries
 
     def current(self, session: Session) -> Workspace | None:
+        """The user's workspace. The internal workspace of an automatic job (DESIGN 14.11) is
+        never returned here, so no route can see or change it."""
+        return session.exec(
+            select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(Workspace.id)  # type: ignore[arg-type]
+        ).first()
+
+    def current_any(self, session: Session) -> Workspace | None:
+        """Whichever workspace exists (there is only one at a time), automatic or not."""
         return session.exec(select(Workspace).order_by(Workspace.id)).first()  # type: ignore[arg-type]
+
+    def automatic_active(self) -> bool:
+        with Session(self.engine) as s:
+            ws = self.current_any(s)
+            return ws is not None and ws.automatic
 
     def is_loading(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
@@ -97,7 +110,12 @@ class WorkspaceManager:
         workspace references are purged."""
         keep: str | None = None
         with Session(self.engine) as s:
-            ws = self.current(s)
+            ws = self.current_any(s)
+            leftover = ws is not None and ws.automatic
+        if leftover:  # an automatic job is not resumed: its workspace is discarded (DESIGN 14.11)
+            self.close()
+        with Session(self.engine) as s:
+            ws = self.current_any(s)
             if ws is not None and ws.status == "loading":
                 ws.status = "error"
                 ws.error = "Caricamento interrotto: richiudi il workspace e riaprilo."
@@ -121,12 +139,12 @@ class WorkspaceManager:
 
     # -------------------------------------------------------------- open
 
-    def open(self, rel: str) -> Workspace:
+    def open(self, rel: str, automatic: bool = False) -> Workspace:
         root = resolve_inside(self.settings.source, rel)
         zip_plan: zipimport.ZipPlan | None = None
         if root.is_file() and root.suffix.lower() == ".zip":
             if self.is_busy():
-                raise WorkspaceBusy("Un workspace è già aperto: chiudilo prima.")
+                raise WorkspaceBusy(self._busy_message())
             # raises ZipImportError (shown to the user) before anything is created
             zipimport.check_staging_location(self.settings)
             zip_plan = zipimport.inspect_zip(root, self.settings)
@@ -135,10 +153,12 @@ class WorkspaceManager:
             raise WorkspaceError("Cartella non trovata")
         with self._lock:
             with Session(self.engine) as s:
-                if self.current(s) is not None:
-                    raise WorkspaceBusy("Un workspace è già aperto: chiudilo prima.")
+                if self.current_any(s) is not None:
+                    raise WorkspaceBusy(self._busy_message())
                 rel_norm = to_rel(self.settings.source, root)
-                ws = Workspace(root_rel=rel_norm, name=root.name or "source", status="loading")
+                ws = Workspace(
+                    root_rel=rel_norm, name=root.name or "source", status="loading", automatic=automatic
+                )
                 if zip_plan is not None:
                     st = root.stat()
                     ws.source_kind = "zip"
@@ -181,7 +201,12 @@ class WorkspaceManager:
 
     def is_busy(self) -> bool:
         with Session(self.engine) as s:
-            return self.current(s) is not None
+            return self.current_any(s) is not None
+
+    def _busy_message(self) -> str:
+        if self.automatic_active():
+            return "Elaborazione automatica di un acquisto in corso: attendi la fine."
+        return "Un workspace è già aperto: chiudilo prima."
 
     # -------------------------------------------------------------- close
 
@@ -193,7 +218,7 @@ class WorkspaceManager:
         if self.on_close is not None:
             self.on_close()  # stops background jobs that read the tracks about to be deleted
         with Session(self.engine) as s0:
-            ws0 = self.current(s0)
+            ws0 = self.current_any(s0)
             staging0 = ws0.staging_dir if ws0 is not None else None
         with overlay.MUTATION_LOCK, self._lock, Session(self.engine) as s:
             # the workspace is a session (DESIGN 14.1): overlay, changesets, analysis and integrity

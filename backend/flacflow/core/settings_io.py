@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -24,9 +23,10 @@ from ..settings import Settings
 from . import general, history, purchases
 from . import media_servers as ms
 from . import notifications as nt
+from . import providers as providers_mod
 from .export import destinations as dst
 from .export import profiles as prof
-from .providers import COMMON, EMPTY_HINTS
+from .providers import COMMON, EMPTY_AUTO, EMPTY_HINTS, auto_of, normalize_auto, normalize_hints
 from .rules import get_rule_type
 from .rules.pipeline import format_validation_error
 
@@ -82,6 +82,21 @@ def _media_server_doc(x: MediaServer, include_secrets: bool) -> dict[str, Any]:
     return d
 
 
+def _hints_doc(p: Provider) -> dict[str, Any]:
+    try:
+        return normalize_hints(p.hints)
+    except ValueError:
+        return dict(EMPTY_HINTS)
+
+
+def _auto_doc(p: Provider, names: dict[int | None, str]) -> dict[str, Any]:
+    a = auto_of(p)
+    return {
+        "enabled": a["enabled"], "allow_warnings": a["allow_warnings"],
+        "export_profile": names.get(a["export_profile_id"]), "cleanup": a["cleanup"],
+    }
+
+
 def export_document(
     session: Session, settings: Settings, include_secrets: bool = False
 ) -> dict[str, Any]:
@@ -123,6 +138,8 @@ def export_document(
             "archive_dir": general.get_archive_dir(session),
             "purchases_interval_min": purchases.get_interval(session),
             "history_retention_days": history.get_retention_days(session),
+            "detect_threshold": providers_mod.get_detect_params(session)[0],
+            "detect_margin": providers_mod.get_detect_params(session)[1],
         },
         "notifications": [
             _notification_doc(t, include_secrets)
@@ -143,7 +160,8 @@ def export_document(
             {
                 "name": p.name,
                 "use_common": p.use_common,
-                "hints": {**EMPTY_HINTS, **(p.hints or {})},
+                "hints": _hints_doc(p),
+                "auto": _auto_doc(p, {x.id: x.name for x in exports}),
                 "rules": [_rule_doc(r) for r in by_prov.get(p.id, [])],  # type: ignore[arg-type]
             }
             for p in providers
@@ -258,6 +276,10 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["history_retention_days"] = history.validate_retention_days(
                         g["history_retention_days"]
                     )
+                for gk, what in (("detect_threshold", "soglia di riconoscimento"),
+                                 ("detect_margin", "margine di riconoscimento")):
+                    if gk in g:
+                        out[gk] = providers_mod.validate_fraction(g[gk], what)
                 if "processed_dir" in g:
                     p.warnings.append(PROCESSED_WARNING)
             except ValueError as exc:
@@ -357,19 +379,23 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     e.append(f"providers[{i}]: non valido")
                     continue
                 w = f"providers[{i}] «{pr.get('name')}»"
-                hints_raw = pr.get("hints") or {}
-                hints = {**EMPTY_HINTS}
-                if not isinstance(hints_raw, dict):
-                    e.append(f"{w}.hints: deve essere un oggetto")
-                    hints_raw = {}
-                for k in EMPTY_HINTS:
-                    hints[k] = str(hints_raw.get(k) or "")
-                for k in ("path_regex", "tag_regex"):
-                    if hints[k]:
-                        try:
-                            re.compile(hints[k])
-                        except re.error as exc:
-                            e.append(f"{w}.hints.{k}: regex non valida ({exc})")
+                try:
+                    hints = normalize_hints(pr.get("hints"))
+                except ValueError as exc:
+                    e.append(f"{w}.hints: {exc}")
+                    hints = dict(EMPTY_HINTS)
+                auto_raw = pr.get("auto") or {}
+                auto: dict[str, Any] = {**EMPTY_AUTO, "export_profile": None}
+                try:
+                    chk = normalize_auto({k: v for k, v in auto_raw.items() if k != "export_profile"}
+                                         if isinstance(auto_raw, dict) else auto_raw)
+                    name = auto_raw.get("export_profile") if isinstance(auto_raw, dict) else None
+                    if name is not None and not isinstance(name, str):
+                        raise ValueError("export_profile: deve essere un nome di profilo")
+                    auto = {"enabled": chk["enabled"], "allow_warnings": chk["allow_warnings"],
+                            "cleanup": chk["cleanup"], "export_profile": name}
+                except ValueError as exc:
+                    e.append(f"{w}.auto: {exc}")
                 use_common = pr.get("use_common", True)
                 if not isinstance(use_common, bool):
                     e.append(f"{w}.use_common: deve essere true/false")
@@ -379,6 +405,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                         "name": str(pr.get("name", "")).strip(),
                         "use_common": use_common,
                         "hints": hints,
+                        "auto": auto,
                         "rules": _rules(pr.get("rules", []), f"{w}.rules", e),
                     }
                 )
@@ -636,6 +663,7 @@ def _apply_media_servers(session: Session, items: list[dict[str, Any]], mode: Mo
 
 def apply(session: Session, p: Parsed, mode: Mode) -> None:
     """Apply a validated document. Does NOT commit: the caller owns the transaction."""
+    auto_rows: dict[str, tuple[Provider, dict[str, Any]]] = {}
     if p.providers is not None:
         existing = {x.name: x for x in session.exec(select(Provider)).all()}
         incoming = {x["name"] for x in p.providers}
@@ -659,6 +687,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             row.hints = d["hints"]
             session.add(row)
             session.flush()
+            auto_rows[row.name] = (row, d["auto"])
             _replace_rules(session, row.id, "provider", d["rules"])
     if p.common is not None and not (mode == "merge" and not p.common):
         _replace_rules(session, None, COMMON, p.common)
@@ -693,6 +722,18 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             row.flac_lite = d["flac_lite"]
             row.mp3 = {**d["mp3"], "encoder_profile_id": enc_ids.get(d["encoder_profile"] or "")}
             session.add(row)
+    # the automatic mode names its export profile: resolved now that the profiles are in place
+    profile_ids = {x.name: x.id for x in session.exec(select(ExportProfile)).all()}
+    for row, a in auto_rows.values():
+        pid = profile_ids.get(a["export_profile"] or "")
+        row.auto = {"enabled": a["enabled"] and pid is not None, "allow_warnings": a["allow_warnings"],
+                    "export_profile_id": pid, "cleanup": a["cleanup"]}
+        session.add(row)
+    for row in session.exec(select(Provider)).all():  # providers left alone: no dangling profile
+        a = auto_of(row)
+        if a["export_profile_id"] is not None and a["export_profile_id"] not in set(profile_ids.values()):
+            row.auto = {**a, "export_profile_id": None, "enabled": False}
+            session.add(row)
     # untouched export profiles must not point to encoders that no longer exist
     valid = set(enc_ids.values())
     for row in session.exec(select(ExportProfile)).all():
@@ -715,6 +756,8 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "purchases_interval_min": purchases.SETTING_INTERVAL,
             "history_retention_days": history.SETTING_RETENTION,
+            "detect_threshold": providers_mod.SETTING_THRESHOLD,
+            "detect_margin": providers_mod.SETTING_MARGIN,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)

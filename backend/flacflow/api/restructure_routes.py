@@ -17,6 +17,7 @@ from ..core import general, restructure, sources
 from ..core import template as tpl
 from ..core.export import destinations as dst
 from ..core.export.profiles import sanitize_config
+from ..core.jobslot import JOB_SLOT
 from ..core.restructure import RestructureBusy, RestructureError, RestructureManager, StalePlan
 from ..core.workspace import WorkspaceManager
 from ..settings import Settings
@@ -69,6 +70,7 @@ def template_check(body: TemplateCheck) -> dict[str, Any]:
 @router.post("/preview", status_code=202)
 def preview(
     body: PreviewRequest,
+    request: Request,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     manager: WorkspaceManager = Depends(get_manager),
@@ -76,9 +78,12 @@ def preview(
 ) -> dict[str, Any]:
     """Start the scan job that builds the plan; fetch it with GET /preview when it is done."""
     try:
-        folder, _guard, cfg = _prepare(body, session, settings, manager)
-        disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
-        mgr.start_preview(folder, body.template, cfg, disc_re)
+        with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+            if request.app.state.automatic.is_active():
+                raise HTTPException(409, "Elaborazione automatica in corso: attendi la fine")
+            folder, _guard, cfg = _prepare(body, session, settings, manager)
+            disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
+            mgr.start_preview(folder, body.template, cfg, disc_re)
     except RestructureBusy as exc:
         raise HTTPException(409, str(exc)) from exc
     except RestructureError as exc:
@@ -108,15 +113,18 @@ def start(
     manager: WorkspaceManager = Depends(get_manager),
     mgr: RestructureManager = Depends(mgr_dep),
 ) -> dict[str, Any]:
-    if mgr.is_running():
-        raise HTTPException(409, "Applica struttura è già in corso")
-    if request.app.state.exporter.is_running():
-        raise HTTPException(409, "Export in corso: attendi la fine")
-    if request.app.state.folder_check.is_running():
-        raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
     try:
-        folder, guard, cfg = _prepare(body, session, settings, manager)
-        n = mgr.start(folder, body.template, cfg, body.token, body.files, guard)
+        with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+            if mgr.is_running():
+                raise HTTPException(409, "Applica struttura è già in corso")
+            if request.app.state.automatic.is_active():
+                raise HTTPException(409, "Elaborazione automatica in corso: attendi la fine")
+            if request.app.state.exporter.is_running():
+                raise HTTPException(409, "Export in corso: attendi la fine")
+            if request.app.state.folder_check.is_running():
+                raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
+            folder, guard, cfg = _prepare(body, session, settings, manager)
+            n = mgr.start(folder, body.template, cfg, body.token, body.files, guard)
     except (StalePlan, RestructureBusy) as exc:
         raise HTTPException(409, str(exc)) from exc
     except RestructureError as exc:

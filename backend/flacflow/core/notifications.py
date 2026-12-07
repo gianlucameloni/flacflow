@@ -36,6 +36,8 @@ EVENTS: dict[str, str] = {
     "integrity_problems": "Problemi di integrità trovati",
     "audit_problems": "Verifica cartella: problemi trovati",
     "media_server_failed": "Media server: scansione non riuscita",
+    "auto_done": "Modalità automatica: acquisto elaborato",
+    "auto_attention": "Richiede intervento",
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -264,6 +266,18 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
             f"{str(data.get('error') or 'scansione non riuscita')[:250]}"
             + (f" Export «{data['profile_name']}»." if data.get("profile_name") else "")
         )
+    elif event == "auto_done":
+        mode = {"keep": "lasciato in /source", "archive": "archiviato"}.get(str(data.get("mode")), "")
+        body = (
+            f"{data.get('name', '')}: {_plural(int(data.get('albums', 0)), 'album', 'album')}, "
+            f"{_plural(int(data.get('tracks', 0)), 'traccia', 'tracce')} "
+            f"({data.get('provider', '')}, profilo «{data.get('profile', '')}»)"
+            + (f"; originale {mode}." if mode else ".")
+        )
+    elif event == "auto_attention":
+        title = "Richiede intervento"
+        prov = f" ({data['provider']})" if data.get("provider") else ""
+        body = f"{data.get('name', '')}{prov}: {str(data.get('reason') or 'motivo non indicato')[:300]}"
     elif event == "test":
         title = "Notifica di prova"
         body = "FlacFlow riesce a raggiungere questo servizio."

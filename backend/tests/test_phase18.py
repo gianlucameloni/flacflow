@@ -1,0 +1,591 @@
+"""Phase 18: provider detection (DESIGN 14.10) and automatic mode (DESIGN 14.11)."""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+from conftest import wait_loaded
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from flacflow.core import providers as pv
+from flacflow.core.rules import AlbumContext, TrackState
+from flacflow.core.rules.pipeline import RuleSpec
+from flacflow.db.models import Album, Provider, Track, Workspace
+from flacflow.db.session import alembic_config, make_engine, run_migrations
+from flacflow.main import create_app
+from flacflow.settings import Settings
+
+# ------------------------------------------------------------------ helpers
+
+
+def ts(i: int, tags: dict | None = None, filename: str | None = None) -> TrackState:
+    name = filename or f"{i:02d}.flac"
+    return TrackState(i, name, f"Album/{name}", "Album", None, None, tags or {}, [])
+
+
+def ctx(*tracks: TrackState, folder: str = "Store/Album", zip_name: str | None = None) -> AlbumContext:
+    return AlbumContext(1, folder, folder.rsplit("/", 1)[-1], None, list(tracks), zip_name=zip_name)
+
+
+def prov(pid: int, name: str, **hints) -> Provider:
+    return Provider(id=pid, name=name, hints=pv.normalize_hints(hints))
+
+
+def book_of(*providers: Provider, rules: dict | None = None) -> pv.PipelineBook:
+    return pv.PipelineBook({p.id: p for p in providers}, rules or {}, [])
+
+
+# ------------------------------------------------------------------ hint scoring per type
+
+
+def test_tag_hint_score_reason_and_fraction():
+    p = prov(1, "Bandcamp", tags=[{"key": "COMMENT", "regex": r"bandcamp\.com"}])
+    all_tracks = ctx(*[ts(i, {"comment": ["Visit https://x.Bandcamp.com"]}) for i in (1, 2)])
+    ev = pv.provider_evidence(all_tracks, p, [])
+    assert [e.kind for e in ev] == ["tag"]
+    assert ev[0].contribution == pytest.approx(0.8)
+    assert ev[0].text == "tag COMMENT: bandcamp.com"
+    half = ctx(ts(1, {"COMMENT": ["bandcamp.com"]}), ts(2, {}))
+    assert pv.provider_score(half, p, []) == pytest.approx(0.4)
+    assert pv.provider_score(ctx(ts(1), ts(2)), p, []) == 0
+
+
+def test_tag_hint_without_key_looks_at_every_tag():
+    p = prov(1, "Q", tags=[{"key": "", "regex": "qobuz"}])
+    c = ctx(ts(1, {"COPYRIGHT": ["bought on Qobuz"]}))
+    ev = pv.provider_evidence(c, p, [])
+    assert ev and ev[0].text.startswith("un tag: qobuz")
+
+
+def test_file_folder_and_zip_hints():
+    p = prov(1, "O", file_regex=r"^\d+_\d+_", folder_regex="ototoy", zip_regex=r"^.+ - .+\.zip$")
+    c = ctx(ts(1, filename="1_01_a.flac"), ts(2, filename="1_02_b.flac"), folder="2026 OTOTOY/Night", zip_name="Yuki - Night.zip")
+    ev = {e.kind: e for e in pv.provider_evidence(c, p, [])}
+    assert ev["file"].contribution == pytest.approx(0.5)
+    assert ev["folder"].contribution == pytest.approx(0.4) and "OTOTOY" in ev["folder"].text
+    assert ev["zip"].contribution == pytest.approx(0.4) and "ZIP" in ev["zip"].text
+    assert pv.provider_score(c, p, []) == pytest.approx(1 - 0.5 * 0.6 * 0.6)
+    # a ZIP hint needs a ZIP, a folder hint a matching path
+    assert pv.provider_score(ctx(ts(1, filename="x.flac")), p, []) == 0
+
+
+def test_provider_rules_count_as_file_evidence():
+    spec = RuleSpec("tag_from_path", {"pattern": r"^(?P<track>\d+) - (?P<title>.+)$"})
+    c = ctx(ts(1, filename="01 - a.flac"), ts(2, filename="zzz.flac"))
+    ev = pv.provider_evidence(c, prov(1, "H"), [spec])
+    assert ev[0].kind == "file" and ev[0].contribution == pytest.approx(0.25)
+
+
+def test_legacy_hints_are_converted_and_bad_regex_rejected():
+    h = pv.normalize_hints({"path_regex": "x", "tag_key": "COMMENT", "tag_regex": "bandcamp"})
+    assert h == {"tags": [{"key": "COMMENT", "regex": "bandcamp"}], "file_regex": "", "folder_regex": "x", "zip_regex": ""}
+    with pytest.raises(ValueError, match="regex non valida"):
+        pv.normalize_hints({"zip_regex": "(("})
+    with pytest.raises(ValueError):
+        pv.normalize_hints({"tags": [{"key": "A", "regex": "(("}]})
+
+
+# ------------------------------------------------------------------ threshold / margin
+
+
+def test_auto_vs_suggestion_threshold_and_margin():
+    a = prov(1, "A", tags=[{"key": "COMMENT", "regex": "aaa"}])
+    b = prov(2, "B", file_regex="^01")
+    c = ctx(ts(1, {"COMMENT": ["aaa"]}), ts(2, {"COMMENT": ["aaa"]}), ts(3, {"COMMENT": ["aaa"]}))
+    d = pv.detect(c, book_of(a, b))
+    assert d.provider_id == 1 and d.score == pytest.approx(0.8) and d.auto
+    assert d.reason == "tag COMMENT: aaa"
+    # file names alone never reach the default threshold: only a suggestion
+    only_b = ctx(ts(1, filename="01 x.flac"), ts(2, filename="01 y.flac"))
+    d2 = pv.detect(only_b, book_of(a, b))
+    assert d2.provider_id == 2 and d2.score == pytest.approx(0.5) and not d2.auto
+    # a lower threshold turns it into an assignment
+    assert pv.detect(only_b, book_of(a, b), threshold=0.5).auto
+    # too close to the runner-up: suggestion only
+    both = ctx(ts(1, {"COMMENT": ["aaa"]}, "01 x.flac"), ts(2, {"COMMENT": ["aaa"]}, "01 y.flac"))
+    b2 = prov(2, "B", tags=[{"key": "COMMENT", "regex": "aaa"}], file_regex="^01")
+    d3 = pv.detect(both, book_of(prov(1, "A", tags=[{"key": "COMMENT", "regex": "aaa"}]), b2))
+    assert d3.provider_id == 2 and not d3.auto  # 0.9 vs 0.8: inside the 0.2 margin
+    assert pv.detect(both, book_of(prov(1, "A", tags=[{"key": "COMMENT", "regex": "aaa"}]), b2), margin=0.05).auto
+    # a tie gives nothing
+    tie = pv.detect(c, book_of(a, prov(2, "A2", tags=[{"key": "COMMENT", "regex": "aaa"}])))
+    assert tie.provider_id is None and not tie.auto
+
+
+def test_seed_hints_are_conservative_and_editable(client):
+    by = {p["name"]: p for p in client.get("/api/providers").json()["providers"]}
+    assert by["Bandcamp"]["hints"]["tags"] == [{"key": "COMMENT", "regex": r"bandcamp\.com"}]
+    assert by["Bandcamp"]["hints"]["zip_regex"]
+    assert by["OTOTOY"]["hints"]["file_regex"] == r"^\d+_\d+_"
+    assert all(set(p["hints"]) == {"tags", "file_regex", "folder_regex", "zip_regex"} for p in by.values())
+    assert all(p["auto"] == {"enabled": False, "allow_warnings": False, "export_profile_id": None, "cleanup": "keep"} for p in by.values())
+    r = client.patch(f"/api/providers/{by['Qobuz']['id']}", json={"hints": {"tags": [{"key": "ISRC", "regex": "^FR"}], "zip_regex": "q"}})
+    assert r.status_code == 200 and r.json()["hints"]["tags"] == [{"key": "ISRC", "regex": "^FR"}]
+
+
+def bandcamp_album(make_flac, folder: Path, n: int = 2, comment="Visit https://x.bandcamp.com", **drop):
+    for i in range(1, n + 1):
+        tags = [
+            ("ARTIST", "Glass"), ("ALBUMARTIST", "Glass"), ("ALBUM", "Tidal"), ("TITLE", f"Song {i}"),
+            ("DATE", "2026"), ("DISCNUMBER", "1"), ("DISCTOTAL", "1"), ("TRACKNUMBER", str(i)),
+            ("TRACKTOTAL", str(n)), ("COMMENT", comment),
+        ]
+        tags = [t for t in tags if t[0] not in drop]
+        make_flac(folder / f"Glass - Tidal - {i:02d} Song {i}.flac", tags)
+    return folder
+
+
+def test_detection_at_load_assigns_and_explains(client, settings, make_flac):
+    bandcamp_album(make_flac, settings.source / "Acquisti" / "Glass - Tidal")
+    assert client.post("/api/workspace/open", json={"path": "Acquisti"}).status_code == 202
+    wait_loaded(client)
+    time.sleep(0.2)
+    (a,) = client.get("/api/albums").json()
+    # the hook runs after the load: refetch until it has assigned the provider
+    for _ in range(40):
+        if a["provider_id"] is not None:
+            break
+        time.sleep(0.1)
+        (a,) = client.get("/api/albums").json()
+    assert a["provider_name"] == "Bandcamp"
+    assert a["provider_reason"].startswith("tag COMMENT: bandcamp.com")
+    assert a["suggestion_reason"].startswith("tag COMMENT: bandcamp.com")
+
+
+def test_uncertain_album_stays_a_suggestion(client, settings, make_flac):
+    bandcamp_album(make_flac, settings.source / "Acquisti" / "Glass - Tidal", comment="nothing here")
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    (a,) = client.get("/api/albums").json()
+    assert a["provider_id"] is None and a["provider_reason"] is None
+    assert a["suggested_provider_name"] == "Bandcamp" and a["suggestion_score"] == pytest.approx(0.5)
+    assert a["suggestion_reason"]
+
+
+def test_thresholds_are_settings(client, settings, make_flac):
+    g = client.get("/api/settings/general").json()
+    assert g["detect_threshold"] == 0.7 and g["detect_margin"] == 0.2
+    r = client.put("/api/settings/general", json={"detect_threshold": 0.4, "detect_margin": 0.1})
+    assert r.json()["detect_threshold"] == 0.4 and r.json()["detect_margin"] == 0.1
+    assert client.put("/api/settings/general", json={"detect_threshold": 0}).status_code == 400
+    assert client.put("/api/settings/general", json={"detect_margin": 1.5}).status_code == 400
+    bandcamp_album(make_flac, settings.source / "Acquisti" / "A", comment="nothing here")
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    for _ in range(40):  # 0.5 now reaches the lowered threshold
+        (a,) = client.get("/api/albums").json()
+        if a["provider_id"]:
+            break
+        time.sleep(0.1)
+    assert a["provider_name"] == "Bandcamp"
+
+
+def test_hints_test_endpoint_uses_unsaved_hints(client, settings, make_flac):
+    bandcamp_album(make_flac, settings.source / "Acquisti" / "A", comment="nothing here")
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(client)
+    pid = {p["name"]: p["id"] for p in client.get("/api/providers").json()["providers"]}["Qobuz"]
+    r = client.post(f"/api/providers/{pid}/test-hints", json={"hints": None}).json()
+    assert r["albums"][0]["verdict"] in ("none", "other") and r["threshold"] == 0.7
+    trial = {"tags": [{"key": "ALBUM", "regex": "tidal"}]}
+    r = client.post(f"/api/providers/{pid}/test-hints", json={"hints": trial}).json()
+    row = r["albums"][0]
+    assert row["score"] == pytest.approx(0.8) and row["verdict"] == "auto" and row["reason"] == "tag ALBUM: tidal"
+    assert client.post(f"/api/providers/{pid}/test-hints", json={"hints": {"zip_regex": "(("}}).status_code == 422
+
+
+def test_settings_file_round_trip_with_hints_auto_and_thresholds(client):
+    by = {p["name"]: p for p in client.get("/api/providers").json()["providers"]}
+    prof = client.get("/api/export-profiles").json()[0]
+    client.put("/api/settings/general", json={"detect_threshold": 0.9})
+    r = client.patch(f"/api/providers/{by['OTOTOY']['id']}", json={"auto": {
+        "enabled": True, "allow_warnings": True, "export_profile_id": prof["id"], "cleanup": "archive"}})
+    assert r.status_code == 200
+    doc = client.get("/api/settings/file").json()
+    o = next(p for p in doc["providers"] if p["name"] == "OTOTOY")
+    assert o["auto"] == {"enabled": True, "allow_warnings": True, "export_profile": prof["name"], "cleanup": "archive"}
+    assert doc["general"]["detect_threshold"] == 0.9
+    client.patch(f"/api/providers/{by['OTOTOY']['id']}", json={"auto": {"enabled": False}})
+    client.put("/api/settings/general", json={"detect_threshold": 0.7})
+    assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
+    again = {p["name"]: p for p in client.get("/api/providers").json()["providers"]}["OTOTOY"]
+    assert again["auto"]["enabled"] and again["auto"]["cleanup"] == "archive" and again["auto"]["export_profile_id"] == (
+        {p["name"]: p["id"] for p in client.get("/api/export-profiles").json()}[prof["name"]])
+    assert client.get("/api/settings/general").json()["detect_threshold"] == 0.9
+    bad = {**doc, "providers": [{**o, "auto": {**o["auto"], "cleanup": "delete"}}]}
+    assert client.post("/api/settings/file/preview", json={"document": bad}).json()["valid"] is False
+
+
+# ------------------------------------------------------------------ migration 0020
+
+
+def test_migration_0020_converts_hints_and_seeds_builtin(tmp_path):
+    from alembic import command
+
+    engine = make_engine(tmp_path / "old.db")
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0019")
+        for pos, (name, hints) in enumerate([
+            ("OTOTOY", '{"path_regex": "", "tag_key": "", "tag_regex": ""}'),
+            ("Bandcamp", '{"path_regex": "", "tag_key": "COMMENT", "tag_regex": "bandcamp"}'),
+            ("Mine", '{"path_regex": "shop", "tag_key": "LABEL", "tag_regex": "^X"}'),
+            ("Qobuz", "{}"),
+        ]):
+            conn.execute(sa.text("INSERT INTO provider (name, use_common, hints, position) VALUES (:n, 1, :h, :p)"),
+                         {"n": name, "h": hints, "p": pos})
+        conn.execute(sa.text("INSERT INTO workspace (root_rel, name, status, warnings, created_at, track_count, album_count, undo_cursor, source_kind)"
+                             " VALUES ('x', 'x', 'loaded', '[]', '2020-01-01', 0, 0, 0, 'folder')"))
+    run_migrations(engine)
+    with Session(engine) as s:
+        rows = {p.name: p for p in s.exec(select(Provider)).all()}
+        assert rows["OTOTOY"].hints["file_regex"] == r"^\d+_\d+_"
+        assert rows["Bandcamp"].hints["tags"] == [{"key": "COMMENT", "regex": r"bandcamp\.com"}]
+        assert rows["Mine"].hints == {"tags": [{"key": "LABEL", "regex": "^X"}], "file_regex": "", "folder_regex": "shop", "zip_regex": ""}
+        assert rows["Qobuz"].hints["tags"][0]["regex"] == "qobuz"
+        assert all(p.auto == {} for p in rows.values())  # {} = off (normalised on read)
+        assert s.exec(select(Workspace)).one().automatic is False
+    with engine.connect() as conn:
+        cols = {r[1] for r in conn.execute(sa.text("PRAGMA table_info(historyrun)"))}
+        assert {"automatic", "auto_outcome"} <= cols
+        assert {r[1] for r in conn.execute(sa.text("PRAGMA table_info(album)"))} >= {"provider_reason"}
+        assert "AUTOINCREMENT" in conn.execute(sa.text("select sql from sqlite_master where name='workspace'")).scalar().upper()
+    engine.dispose()
+
+
+# ------------------------------------------------------------------ automatic mode
+
+
+@pytest.fixture
+def aset(tmp_path: Path, settings: Settings) -> Settings:
+    return Settings(
+        source=settings.source, export_flac=settings.export_flac, export_mp3=settings.export_mp3,
+        config=settings.config, archive_roots=str(tmp_path / "archive"),
+    )
+
+
+@pytest.fixture
+def aclient(aset: Settings):
+    with TestClient(create_app(aset)) as c:
+        auto = c.app.state.automatic
+        auto.poll = 0.05
+        auto.sent = []  # type: ignore[attr-defined]
+        auto.notify = lambda ev, d: auto.sent.append((ev, d))  # type: ignore[attr-defined]
+        c.app.state.purchases.scan()  # consumes the "first pass" (everything is new after a restart)
+        yield c
+
+
+def flac_only_profile(client: TestClient) -> dict:
+    p = client.get("/api/export-profiles").json()[0]
+    body = {"name": p["name"], "flac": {**p["flac"], "extra_files": False}, "mp3": {**p["mp3"], "enabled": False},
+            "opus": {**p["opus"], "enabled": False}}
+    r = client.put(f"/api/export-profiles/{p['id']}", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def enable(client: TestClient, name="Bandcamp", **auto) -> dict:
+    prof = flac_only_profile(client)
+    pid = {p["name"]: p["id"] for p in client.get("/api/providers").json()["providers"]}[name]
+    body = {"enabled": True, "allow_warnings": False, "export_profile_id": prof["id"], "cleanup": "keep", **auto}
+    r = client.patch(f"/api/providers/{pid}", json={"auto": body})
+    assert r.status_code == 200, r.text
+    return prof
+
+
+def wait_outcome(client: TestClient, path: str, status: set[str] | None = None, timeout: float = 60) -> dict:
+    auto = client.app.state.automatic
+    status = status or {"done", "needs_attention"}
+    end = time.time() + timeout
+    while time.time() < end:
+        o = auto.outcome(path)
+        if o and o["status"] in status and not auto.is_active():
+            return o
+        time.sleep(0.05)
+    raise TimeoutError(f"no outcome for {path}: {auto.outcome(path)}")
+
+
+def submit(client: TestClient, path: str) -> int:
+    return client.app.state.automatic.submit([path])
+
+
+def db_count(client: TestClient, model) -> int:  # noqa: ANN001
+    with Session(client.app.state.engine) as s:
+        return len(s.exec(select(model)).all())
+
+
+def flacs(root: Path) -> list[Path]:
+    return sorted(root.rglob("*.flac"))
+
+
+def test_never_delete_and_profile_validation(aclient):
+    pid = {p["name"]: p["id"] for p in aclient.get("/api/providers").json()["providers"]}["Bandcamp"]
+    assert aclient.patch(f"/api/providers/{pid}", json={"auto": {"enabled": True, "cleanup": "delete"}}).status_code == 422
+    assert aclient.patch(f"/api/providers/{pid}", json={"auto": {"enabled": True, "export_profile_id": 999}}).status_code == 422
+    assert aclient.patch(f"/api/providers/{pid}", json={"auto": {"cleanup": "keep"}}).json()["auto"]["enabled"] is False
+    # even a stored "delete" can never run: it reads back as off
+    with Session(aclient.app.state.engine) as s:
+        p = s.get(Provider, pid)
+        p.auto = {"enabled": True, "cleanup": "delete"}
+        s.add(p)
+        s.commit()
+        assert pv.auto_of(p)["enabled"] is False and pv.auto_of(p)["cleanup"] == "keep"
+
+
+def test_happy_path_keep(aclient, aset, make_flac):
+    prof = enable(aclient)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    before = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in flacs(src)]
+    assert submit(aclient, "Acquisti/Glass - Tidal") == 1
+    o = wait_outcome(aclient, "Acquisti/Glass - Tidal")
+    assert o["status"] == "done", o
+    out = flacs(aset.export_flac)
+    assert len(out) == 2
+    assert [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in flacs(src)] == before  # Lascia
+    ev = aclient.app.state.automatic.sent
+    assert [e for e, _ in ev] == ["auto_done"]
+    assert ev[0][1]["provider"] == "Bandcamp" and ev[0][1]["profile"] == prof["name"] and ev[0][1]["mode"] == "keep"
+    # the workspace was discarded, nothing of it is left
+    assert aclient.get("/api/workspace").json()["status"] == "empty"
+    assert db_count(aclient, Workspace) == 0 and db_count(aclient, Track) == 0 and db_count(aclient, Album) == 0
+    # history: informational entry flagged as automatic
+    runs = aclient.get("/api/export-history").json()["runs"]
+    assert runs[0]["automatic"] is True and "Bandcamp" in runs[0]["auto_outcome"]
+    # (the user's own notifications of export/cleanup were not sent for the internal run)
+
+
+def test_happy_path_archive(aclient, aset, make_flac):
+    enable(aclient, cleanup="archive")
+    arch = aset.archive_root_paths[0]
+    assert aclient.put("/api/settings/general", json={"archive_dir": str(arch / "Originali")}).status_code == 200
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    submit(aclient, "Acquisti/Glass - Tidal")
+    o = wait_outcome(aclient, "Acquisti/Glass - Tidal")
+    assert o["status"] == "done", o
+    assert not src.exists()  # moved to the archive; the emptied purchase folder is removed too
+    assert (aset.source / "Acquisti").is_dir()
+    assert len(flacs(arch)) == 2 and len(flacs(aset.export_flac)) == 2
+    assert [e for e, _ in aclient.app.state.automatic.sent] == ["auto_done"]
+    assert aclient.app.state.automatic.sent[0][1]["mode"] == "archive"
+
+
+def attention(client: TestClient, path: str) -> str:
+    o = wait_outcome(client, path)
+    assert o["status"] == "needs_attention", o
+    ev = client.app.state.automatic.sent
+    assert [e for e, _ in ev][-1] == "auto_attention" and ev[-1][1]["reason"] == o["reason"]
+    assert client.get("/api/workspace").json()["status"] == "empty"
+    assert db_count(client, Workspace) == 0 and db_count(client, Track) == 0
+    return o["reason"]
+
+
+def test_stops_on_warning_unless_allowed(aclient, aset, make_flac):
+    enable(aclient)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", DATE=1)  # DATE missing
+    before = [(p.name, p.stat().st_mtime_ns) for p in flacs(src)]
+    submit(aclient, "Acquisti/Glass - Tidal")
+    reason = attention(aclient, "Acquisti/Glass - Tidal")
+    assert "DATE" in reason or "Avviso" in reason or "mancan" in reason.lower()
+    assert flacs(aset.export_flac) == [] and [(p.name, p.stat().st_mtime_ns) for p in flacs(src)] == before
+    # the purchase stays in the bell with the reason (memory only)
+    aclient.app.state.purchases.settle_seconds = 0
+    aclient.app.state.purchases.on_new = None  # (the purchase was submitted by hand above)
+    aclient.app.state.purchases.scan(force=True)
+    item = next(i for i in aclient.get("/api/purchases").json()["items"] if i["path"] == "Acquisti/Glass - Tidal")
+    assert item["auto"]["status"] == "needs_attention" and item["auto"]["reason"] == reason
+    assert aclient.get("/api/export-history").json()["runs"][0]["auto_outcome"].startswith("Richiede intervento")
+    # with warnings allowed the same purchase goes through
+    enable(aclient, allow_warnings=True)
+    submit(aclient, "Acquisti/Glass - Tidal")
+    o = wait_outcome(aclient, "Acquisti/Glass - Tidal")
+    assert o["status"] == "done", o
+    assert len(flacs(aset.export_flac)) == 2
+
+
+def test_stops_on_validation_error_in_the_export_plan(aclient, aset, make_flac):
+    # Qobuz has no rule that fills TITLE from the file name, so the export plan cannot name the files
+    enable(aclient, "Qobuz", allow_warnings=True)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", comment="bought on Qobuz", TITLE=1)
+    submit(aclient, "Acquisti/Glass - Tidal")
+    reason = attention(aclient, "Acquisti/Glass - Tidal")
+    assert "errori" in reason.lower() or "errore" in reason.lower()
+    assert flacs(aset.export_flac) == [] and len(flacs(src)) == 2
+
+
+def test_stops_on_occupied_destination_and_never_overwrites(aclient, aset, make_flac):
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    submit(aclient, "Acquisti/Glass - Tidal")
+    assert wait_outcome(aclient, "Acquisti/Glass - Tidal")["status"] == "done"
+    first = flacs(aset.export_flac)
+    stamp = [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in first]
+    submit(aclient, "Acquisti/Glass - Tidal")  # Lascia: the source is still there, so is the export
+    reason = attention(aclient, "Acquisti/Glass - Tidal")
+    assert "occupato" in reason and "non sovrascrivo" in reason
+    assert [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in flacs(aset.export_flac)] == stamp
+
+
+def test_stops_on_integrity_failure(aclient, aset, make_flac):
+    enable(aclient)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    bad = flacs(src)[0]
+    data = bytearray(bad.read_bytes())
+    data[-30] ^= 0xFF
+    data[-31] ^= 0xFF
+    bad.write_bytes(bytes(data))
+    submit(aclient, "Acquisti/Glass - Tidal")
+    reason = attention(aclient, "Acquisti/Glass - Tidal")
+    assert "integrità" in reason
+    assert flacs(aset.export_flac) == []
+
+
+def test_not_recognised_or_provider_off_is_left_alone(aclient, aset, make_flac):
+    # nothing has the mode on: nothing is even queued
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    assert submit(aclient, "Acquisti/Glass - Tidal") == 0
+    # mode on for Bandcamp, but this purchase is not recognised with certainty: silently left to the user
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Other", comment="nothing")
+    submit(aclient, "Acquisti/Other")
+    time.sleep(0.2)
+    end = time.time() + 20
+    while time.time() < end and (aclient.app.state.automatic.is_active() or aclient.app.state.automatic.view()["queued"]):
+        time.sleep(0.05)
+    assert aclient.app.state.automatic.outcome("Acquisti/Other") is None
+    assert aclient.app.state.automatic.sent == [] and flacs(aset.export_flac) == []
+    assert db_count(aclient, Workspace) == 0
+
+
+def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac):
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    make_flac(aset.source / "Mine" / "x" / "01.flac", [("TITLE", "t"), ("ARTIST", "a")])
+    # the user's workspace is open: the job queues and the user's workspace is untouched
+    assert aclient.post("/api/workspace/open", json={"path": "Mine"}).status_code == 202
+    wait_loaded(aclient)
+    ws = aclient.get("/api/workspace").json()
+    submit(aclient, "Acquisti/Glass - Tidal")
+    time.sleep(0.6)
+    assert aclient.app.state.automatic.outcome("Acquisti/Glass - Tidal")["status"] == "queued"
+    assert aclient.app.state.automatic.view() == {"active": None, "queued": 1}
+    assert aclient.get("/api/workspace").json()["id"] == ws["id"]
+    assert flacs(aset.export_flac) == []
+    # closing the user's workspace lets the job start
+    assert aclient.delete("/api/workspace?discard=true").status_code == 204
+    assert wait_outcome(aclient, "Acquisti/Glass - Tidal")["status"] == "done"
+    assert len(flacs(aset.export_flac)) == 2
+
+
+def test_internal_workspace_is_invisible_and_excludes_other_jobs(aclient, aset, make_flac, monkeypatch):
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    auto = aclient.app.state.automatic
+    in_export, release = threading.Event(), threading.Event()
+    orig = auto._stage_to
+
+    def hold(stage: str) -> None:
+        orig(stage)
+        if stage == "export":
+            in_export.set()
+            release.wait(30)
+
+    monkeypatch.setattr(auto, "_stage_to", hold)
+    submit(aclient, "Acquisti/Glass - Tidal")
+    assert in_export.wait(30)
+    try:
+        assert auto.view()["active"]["stage"] == "export"
+        assert aclient.get("/api/automatic").json()["active"]["name"] == "Glass - Tidal"
+        assert aclient.get("/api/workspace").json() == {"status": "empty"}  # the user sees no workspace
+        assert aclient.get("/api/albums").status_code == 404
+        r = aclient.post("/api/workspace/open", json={"path": "Acquisti"})
+        assert r.status_code == 409 and "automatica" in r.json()["detail"]
+        assert aclient.delete("/api/workspace?discard=true").status_code == 409
+        # folder check / Applica struttura are refused while the job runs (mutual exclusion)
+        assert aclient.post("/api/folder-check", json={"path": str(aset.export_flac)}).status_code == 409
+        assert aclient.post("/api/restructure/preview", json={"path": str(aset.export_flac), "template": "{artist}/{title}"}).status_code == 409
+        # the bell shows the job as running
+        aclient.app.state.purchases.settle_seconds = 0
+        aclient.app.state.purchases.on_new = None
+        aclient.app.state.purchases.scan(force=True)
+        item = next(i for i in aclient.get("/api/purchases").json()["items"] if i["path"] == "Acquisti/Glass - Tidal")
+        assert item["auto"]["status"] == "running" and item["auto"]["provider"] == "Bandcamp"
+    finally:
+        release.set()
+    assert wait_outcome(aclient, "Acquisti/Glass - Tidal")["status"] == "done"
+
+
+def test_a_leftover_internal_workspace_is_discarded_at_startup(aset, make_flac):
+    make_flac(aset.source / "Acquisti" / "A" / "01.flac", [("TITLE", "t")])
+    engine = make_engine(aset.db_path)
+    run_migrations(engine)
+    with Session(engine) as s:
+        s.add(Workspace(root_rel="Acquisti/A", name="A", status="loaded", automatic=True))
+        s.commit()
+    engine.dispose()
+    with TestClient(create_app(aset)) as c:
+        assert c.get("/api/workspace").json() == {"status": "empty"}
+        assert c.post("/api/workspace/open", json={"path": "Acquisti/A"}).status_code == 202  # slot is free
+
+
+def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac):
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    with TestClient(create_app(aset)) as c:
+        calls: list[list[str]] = []
+        w = c.app.state.purchases
+        w.settle_seconds = 0
+        w.on_new = calls.append
+        w._first_pass = True  # (as right after a restart)
+        w.scan(force=True)
+        assert calls == []  # the summary notification only; nothing is processed
+        bandcamp_album(make_flac, aset.source / "Acquisti" / "Another")
+        w.scan(force=True)
+        assert calls == [["Acquisti/Another"]]
+
+
+def test_job_slot_is_atomic_between_the_automatic_claim_and_other_starters(aclient, aset, make_flac):
+    """Two starters race for the single slot: exactly one wins, whichever order the threads take."""
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    make_flac(aset.source / "Mine" / "x" / "01.flac", [("TITLE", "t"), ("ARTIST", "a")])
+    auto = aclient.app.state.automatic
+    for _ in range(5):
+        barrier = threading.Barrier(2)
+        results: dict[str, int] = {}
+
+        def opener(barrier=barrier, results=results) -> None:  # noqa: ANN001
+            barrier.wait()
+            results["open"] = aclient.post("/api/workspace/open", json={"path": "Mine"}).status_code
+
+        def claimer(barrier=barrier) -> None:  # noqa: ANN001
+            barrier.wait()
+            submit(aclient, "Acquisti/Glass - Tidal")
+
+        ts_ = [threading.Thread(target=opener), threading.Thread(target=claimer)]
+        for t in ts_:
+            t.start()
+        for t in ts_:
+            t.join(30)
+        end = time.time() + 40
+        while time.time() < end:
+            # the invariant: never the user's workspace and an active automatic job together
+            with Session(aclient.app.state.engine) as s:
+                rows = s.exec(select(Workspace)).all()
+            assert len(rows) <= 1
+            if not rows and not auto.is_active() and not auto.view()["queued"]:
+                break
+            if rows and not rows[0].automatic and rows[0].status == "loaded":
+                assert not auto.is_active()
+                aclient.delete("/api/workspace?discard=true")
+            time.sleep(0.05)
+        assert results["open"] in (202, 409)
+        wait_outcome(aclient, "Acquisti/Glass - Tidal")
+        for p in list(aset.export_flac.rglob("*")):
+            if p.is_file():
+                p.unlink()
+        auto._outcomes.clear()

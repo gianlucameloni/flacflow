@@ -457,7 +457,7 @@ def test_prune_stops_at_workspace_root(aclient, library, settings, arch):
     run = export(aclient)
     rep = archive(aclient, run).json()
     assert rep["errors"] == []
-    # workspace root is Acquisti/Nested: its content is gone, the root itself stays
+    # workspace root is Acquisti/Nested (a container, not an album): its content is gone, it stays
     assert (settings.source / "Acquisti/Nested").is_dir()
     assert not (settings.source / "Acquisti/Nested/Rina").exists()
     assert (settings.source / "Acquisti/Qobuz").is_dir()
@@ -531,3 +531,42 @@ def test_archive_rel_keeps_album_folder_when_workspace_is_the_album(tmp_path):
     assert _archive_rel(f, root) == Path("Night Signals/01 a.flac")
     # nested folders keep the structure relative to the workspace root
     assert _archive_rel(root / "CD1", root) == Path("CD1")
+
+
+def test_archive_removes_the_emptied_purchase_folder_but_not_a_non_empty_one(aclient, library, settings, arch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient, "Acquisti/Nested")
+    (settings.source / "Acquisti/Nested/Rina/notes.txt").write_text("keep me")  # not exported: not empty
+    run = export(aclient)
+    assert archive(aclient, run).json()["errors"] == []
+    assert (settings.source / "Acquisti/Nested/Rina").is_dir()  # still holds a file: nothing is forced
+    assert not list((settings.source / "Acquisti/Nested").rglob("*.flac"))
+
+
+def test_archive_never_removes_the_source_root(aclient, library, settings, arch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient, "")
+    run = export(aclient)
+    archive(aclient, run)
+    assert settings.source.is_dir()
+
+
+def test_archive_keeps_an_emptied_container_workspace_root(aclient, library, settings, arch):
+    set_archive(aclient, str(arch))
+    # container: "Acquisti" holds several albums; archiving them all leaves the inbox, empty
+    open_ws(aclient, "Acquisti")
+    run = export(aclient)
+    assert archive(aclient, run).json()["errors"] == []
+    acquisti = settings.source / "Acquisti"
+    assert acquisti.is_dir() and not list(acquisti.rglob("*.flac"))
+
+
+def test_archive_removes_an_album_folder_that_is_the_workspace_root(aclient, library, settings, arch):
+    set_archive(aclient, str(arch))
+    for extra in ("cover.jpg", "notes.pdf", "._01 a.flac"):  # leftovers keep a folder alive: remove them
+        (settings.source / "Acquisti/Nested/Rina/Blue" / extra).unlink()
+    open_ws(aclient, "Acquisti/Nested/Rina/Blue")
+    run = export(aclient)
+    assert archive(aclient, run).json()["errors"] == []
+    assert not (settings.source / "Acquisti/Nested/Rina/Blue").exists()
+    assert (settings.source / "Acquisti/Nested").is_dir()  # above the workspace root: untouched

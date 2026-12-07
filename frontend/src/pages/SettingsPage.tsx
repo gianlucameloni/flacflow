@@ -3,10 +3,10 @@ import { ArrowRight, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
-import type { Hints, ProviderDef } from "../api/types";
+import type { AutoOptions, Hints, ProviderDef } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PipelineEditor } from "../components/PipelineEditor";
-import { regexError } from "../components/RuleForm";
+import { AutoModeEditor, HintsEditor, HintsTester, hintsInvalid } from "../components/ProviderDetection";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
 import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
@@ -23,43 +23,27 @@ import { Spinner } from "../components/ui/Spinner";
 import { TabPanel, Tabs } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
 
-function HintField({
-  label,
-  value,
-  onChange,
-  regex,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  regex?: boolean;
-}) {
-  const err = regex ? regexError(value) : null;
-  return (
-    <Field label={label} error={err ? `Regex non valida: ${err}` : undefined}>
-      <input className={`input font-mono ${err ? "!border-red-500" : ""}`} value={value} onChange={(e) => onChange(e.target.value)} />
-    </Field>
-  );
-}
-
 function ProviderEditor({ provider }: { provider: ProviderDef }) {
   const qc = useQueryClient();
   const [name, setName] = useState(provider.name);
   const [hints, setHints] = useState<Hints>(provider.hints);
+  const [auto, setAuto] = useState<AutoOptions>(provider.auto);
+  const wsStatus = useQuery({ queryKey: ["workspace"], queryFn: api.workspace }).data?.status;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saved, flashSaved] = useSavedFlash();
   useEffect(() => {
     setName(provider.name);
     setHints(provider.hints);
-  }, [provider.id, provider.name, provider.hints]);
+    setAuto(provider.auto);
+  }, [provider.id, provider.name, provider.hints, provider.auto]);
   const invalidate = () => void qc.invalidateQueries();
   // name and "usa pipeline Comune" save on their own («Salvato»); the hints are a form with the sticky save bar
   const patch = useMutation({
     meta: { inline: true },
-    mutationFn: (p: { name?: string; use_common?: boolean; hints?: Hints }) => api.patchProvider(provider.id, p),
+    mutationFn: (p: { name?: string; use_common?: boolean; hints?: Hints; auto?: AutoOptions }) => api.patchProvider(provider.id, p),
     onSuccess: (_d, vars) => {
       invalidate();
-      if (!vars.hints) flashSaved();
+      if (!vars.hints && !vars.auto) flashSaved();
     },
   });
   const dup = useMutation({ meta: { inline: true }, mutationFn: () => api.duplicateProvider(provider.id), onSuccess: invalidate });
@@ -71,16 +55,19 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
       invalidate();
     },
   });
-  const hintsDirty = JSON.stringify(hints) !== JSON.stringify(provider.hints);
-  const hintsInvalid = !!regexError(hints.path_regex) || !!regexError(hints.tag_regex);
+  const hintsDirty = JSON.stringify(hints) !== JSON.stringify(provider.hints) || JSON.stringify(auto) !== JSON.stringify(provider.auto);
+  const invalid = hintsInvalid(hints);
   useFormGuard({
     id: `hints:${provider.id}`,
     label: `Indizi di «${provider.name}»`,
     dirty: hintsDirty,
     saving: patch.isPending,
-    valid: !hintsInvalid,
-    save: () => patch.mutateAsync({ hints }),
-    discard: () => setHints(provider.hints),
+    valid: !invalid,
+    save: () => patch.mutateAsync({ hints, auto }),
+    discard: () => {
+      setHints(provider.hints);
+      setAuto(provider.auto);
+    },
   });
 
   return (
@@ -110,16 +97,20 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
             Elimina provider
           </Button>
         </div>
-        <details>
-          <summary className="cursor-pointer rounded text-sm font-medium">Indizi per il suggerimento automatico</summary>
-          <div className="mt-2 grid gap-3 sm:grid-cols-3">
-            <HintField label="Percorso album (regex)" regex value={hints.path_regex} onChange={(v) => setHints({ ...hints, path_regex: v })} />
-            <HintField label="Tag (nome, es. COMMENT)" value={hints.tag_key} onChange={(v) => setHints({ ...hints, tag_key: v })} />
-            <HintField label="Valore del tag (regex)" regex value={hints.tag_regex} onChange={(v) => setHints({ ...hints, tag_regex: v })} />
+        <details data-testid="provider-hints">
+          <summary className="cursor-pointer rounded text-sm font-medium">Riconoscimento del provider (indizi)</summary>
+          <div className="mt-2 space-y-3">
+            <HintsEditor hints={hints} onChange={setHints} />
+            <HintsTester providerId={provider.id} hints={hints} hasWorkspace={wsStatus === "loaded"} />
           </div>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Punteggio = percentuale di file che corrispondono alle regex «Tag da percorso» + 0,25 per ogni indizio soddisfatto.
-          </p>
+        </details>
+        <details data-testid="provider-auto" open={provider.auto.enabled}>
+          <summary className="cursor-pointer rounded text-sm font-medium">
+            Modalità automatica {provider.auto.enabled ? "(attiva)" : "(spenta)"}
+          </summary>
+          <div className="mt-2">
+            <AutoModeEditor auto={auto} onChange={setAuto} />
+          </div>
         </details>
         {(patch.error || dup.error || del.error) && (
           <Alert tone="error">{(patch.error ?? dup.error ?? del.error)?.message}</Alert>

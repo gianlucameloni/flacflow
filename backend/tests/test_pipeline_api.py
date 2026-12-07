@@ -109,8 +109,9 @@ def test_suggestions_on_store_samples(client, store):
     assert albums["Glass Harbor - Tidal Maps"]["suggested_provider_name"] == "Bandcamp"
     assert albums["Aria Nova - Spectrum"]["suggested_provider_name"] == "HDtracks"
     assert albums["Marlowe - Live"]["suggested_provider_id"] is None
-    assert albums["Night Signals"]["suggestion_score"] == 1.0
-    assert all(a["provider_id"] is None for a in albums.values())  # never auto-assigned
+    assert albums["Night Signals"]["suggestion_score"] == 0.5  # file names alone: below the threshold
+    assert albums["Night Signals"]["suggestion_reason"]
+    assert all(a["provider_id"] is None for a in albums.values())  # not certain: only suggested
 
     ids = [albums["Night Signals"]["id"]]
     r = client.post("/api/albums/assign-provider", json={"use_suggestions": True, "album_ids": ids})
@@ -343,9 +344,9 @@ def test_provider_crud(client):
     pid = r.json()["id"]
     assert client.post("/api/providers", json={"name": "Mine"}).status_code == 409
     assert client.post("/api/providers", json={"name": "  "}).status_code == 422
-    r = client.patch(f"/api/providers/{pid}", json={"name": "Renamed", "use_common": False, "hints": {"path_regex": "x+"}})
-    assert r.json()["name"] == "Renamed" and r.json()["use_common"] is False and r.json()["hints"]["path_regex"] == "x+"
-    assert client.patch(f"/api/providers/{pid}", json={"hints": {"path_regex": "("}}).status_code == 422
+    r = client.patch(f"/api/providers/{pid}", json={"name": "Renamed", "use_common": False, "hints": {"folder_regex": "x+"}})
+    assert r.json()["name"] == "Renamed" and r.json()["use_common"] is False and r.json()["hints"]["folder_regex"] == "x+"
+    assert client.patch(f"/api/providers/{pid}", json={"hints": {"folder_regex": "("}}).status_code == 422
     assert client.patch(f"/api/providers/{pid}", json={"name": "OTOTOY"}).status_code == 409
     d = client.post(f"/api/providers/{providers_by_name(client)['OTOTOY']['id']}/duplicate").json()
     assert d["name"] == "OTOTOY (copia)" and len(d["rules"]) == 1 and d["rules"][0]["id"]

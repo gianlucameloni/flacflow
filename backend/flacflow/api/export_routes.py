@@ -17,6 +17,7 @@ from ..core.export import destinations as dst
 from ..core.export import planner
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
+from ..core.jobslot import JOB_SLOT
 from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
 from ..db.models import EncoderProfile, ExportItem, ExportProfile, ExportRun, Track, Workspace
@@ -470,32 +471,33 @@ def start_run(
     settings: Settings = Depends(get_settings_dep),
     exporter: ExportManager = Depends(exporter_dep),
 ) -> dict[str, Any]:
-    if exporter.is_running():
-        raise HTTPException(409, "Un export è già in corso")
-    check = getattr(request.app.state, "folder_check", None)
-    if check is not None and check.is_running():
-        raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
-    moving = getattr(request.app.state, "restructure", None)
-    if moving is not None and moving.is_running():
-        raise HTTPException(409, "Applica struttura in corso: attendi la fine o annullala")
-    plan, profile = _plan(session, ws, settings, body)
-    if plan.token != body.token:
-        raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
-    if plan.error_count:
-        raise HTTPException(400, f"Il piano ha {plan.error_count} errori bloccanti")
-    if plan.existing_count and body.conflict is None:
-        raise HTTPException(
-            400, f"{plan.existing_count} file esistono già a destinazione: scegli salta o sovrascrivi"
-        )
-    enc = None
-    if "mp3" in plan.destinations:
-        enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
-    try:
-        run = exporter.start(
-            session, ws, plan, profile, body.conflict or "skip", enc,
-        )
-    except ExportBusy as exc:
-        raise HTTPException(409, str(exc)) from exc
+    with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+        if exporter.is_running():
+            raise HTTPException(409, "Un export è già in corso")
+        check = getattr(request.app.state, "folder_check", None)
+        if check is not None and check.is_running():
+            raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
+        moving = getattr(request.app.state, "restructure", None)
+        if moving is not None and moving.is_running():
+            raise HTTPException(409, "Applica struttura in corso: attendi la fine o annullala")
+        plan, profile = _plan(session, ws, settings, body)
+        if plan.token != body.token:
+            raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
+        if plan.error_count:
+            raise HTTPException(400, f"Il piano ha {plan.error_count} errori bloccanti")
+        if plan.existing_count and body.conflict is None:
+            raise HTTPException(
+                400, f"{plan.existing_count} file esistono già a destinazione: scegli salta o sovrascrivi"
+            )
+        enc = None
+        if "mp3" in plan.destinations:
+            enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
+        try:
+            run = exporter.start(
+                session, ws, plan, profile, body.conflict or "skip", enc,
+            )
+        except ExportBusy as exc:
+            raise HTTPException(409, str(exc)) from exc
     return run_view(session, run, exporter)
 
 

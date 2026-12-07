@@ -24,11 +24,24 @@ from ..core.pipeline_service import (
     make_plan,
     tracks_by_album,
 )
-from ..core.providers import COMMON, EMPTY_HINTS, common_rules, load_book, provider_rules, suggest
+from ..core.providers import (
+    COMMON,
+    EMPTY_AUTO,
+    EMPTY_HINTS,
+    combine,
+    common_rules,
+    detect,
+    get_detect_params,
+    load_book,
+    normalize_auto,
+    normalize_hints,
+    provider_evidence,
+    provider_rules,
+)
 from ..core.rules import describe_rule_types, get_rule_type
 from ..core.rules.pipeline import RuleSpec, format_validation_error
 from ..core.workspace import WorkspaceManager
-from ..db.models import Album, Provider, Rule, Track, Workspace
+from ..db.models import Album, ExportProfile, Provider, Rule, Track, Workspace
 from .deps import get_bus, get_manager, get_session, require_workspace
 
 router = APIRouter(prefix="/api")
@@ -49,12 +62,27 @@ def rule_view(r: Rule) -> dict[str, Any]:
     }
 
 
+def _safe_hints(p: Provider) -> dict[str, Any]:
+    try:
+        return normalize_hints(p.hints)
+    except ValueError:
+        return dict(EMPTY_HINTS)
+
+
+def _safe_auto(p: Provider) -> dict[str, Any]:
+    try:
+        return normalize_auto(p.auto)
+    except ValueError:
+        return dict(EMPTY_AUTO)
+
+
 def provider_view(p: Provider, rules: list[Rule]) -> dict[str, Any]:
     return {
         "id": p.id,
         "name": p.name,
         "use_common": p.use_common,
-        "hints": {**EMPTY_HINTS, **(p.hints or {})},
+        "hints": _safe_hints(p),
+        "auto": _safe_auto(p),
         "position": p.position,
         "rules": [rule_view(r) for r in rules],
     }
@@ -82,18 +110,10 @@ def _provider(session: Session, provider_id: int) -> Provider:
 
 
 def _check_hints(hints: dict[str, Any]) -> dict[str, Any]:
-    import re
-
-    out = {**EMPTY_HINTS}
-    for k in EMPTY_HINTS:
-        out[k] = str(hints.get(k) or "")
-    for k in ("path_regex", "tag_regex"):
-        if out[k]:
-            try:
-                re.compile(out[k])
-            except re.error as exc:
-                raise HTTPException(422, f"Hint {k}: regex non valida ({exc})") from exc
-    return out
+    try:
+        return normalize_hints(hints)
+    except ValueError as exc:
+        raise HTTPException(422, f"Indizi: {exc}") from exc
 
 
 # ------------------------------------------------------------------ registry
@@ -129,6 +149,7 @@ class ProviderPatch(BaseModel):
     name: str | None = None
     use_common: bool | None = None
     hints: dict[str, Any] | None = None
+    auto: dict[str, Any] | None = None
 
 
 def _unique_name(session: Session, name: str, exclude: int | None = None) -> None:
@@ -171,6 +192,15 @@ def patch_provider(
         p.use_common = body.use_common
     if body.hints is not None:
         p.hints = _check_hints(body.hints)
+    if body.auto is not None:
+        try:
+            auto = normalize_auto(body.auto)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        pid = auto["export_profile_id"]
+        if pid is not None and session.get(ExportProfile, pid) is None:
+            raise HTTPException(422, "Profilo di export inesistente")
+        p.auto = auto
     session.add(p)
     session.commit()
     return provider_view(p, provider_rules(session, provider_id))
@@ -199,6 +229,7 @@ def duplicate_provider(provider_id: int, session: Session = Depends(get_session)
         name=name,
         use_common=src.use_common,
         hints=dict(src.hints or {}),
+        auto={**_safe_auto(src), "enabled": False},  # a copy never starts working by itself
         position=(last.position + 1) if last else 0,
     )
     session.add(dup)
@@ -451,23 +482,73 @@ def assign_provider(
         q = q.where(col(Album.id).in_(body.album_ids))
     albums = list(session.exec(q).all())
     book = load_book(session)
+    threshold, margin = get_detect_params(session)
     by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
     changed = 0
     for a in albums:
         if body.use_suggestions:
-            sid, _ = suggest(album_context(a, by_album.get(a.id, []), book), book)  # type: ignore[arg-type]
-            if sid is None:
+            det = detect(album_context(a, by_album.get(a.id, []), book), book, threshold, margin)  # type: ignore[arg-type]
+            if det.provider_id is None:
                 continue
-            new = sid
+            new, reason = det.provider_id, det.reason or None
         else:
-            new = body.provider_id
-        if a.provider_id != new:
+            new, reason = body.provider_id, None
+        if a.provider_id != new or a.provider_reason != reason:
             a.provider_id = new
+            a.provider_reason = reason
             session.add(a)
             changed += 1
     session.commit()
     bus.publish("history.changed", {})
     return {"changed": changed}
+
+
+class HintsTestRequest(BaseModel):
+    hints: dict[str, Any] | None = Field(default=None, description="unsaved hints to try; null = the stored ones")
+
+
+@router.post("/providers/{provider_id}/test-hints")
+def test_hints(
+    provider_id: int,
+    body: HintsTestRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """DESIGN 14.10: what the provider's hints (stored or still being edited) would give on each
+    album of the current workspace. Nothing is stored."""
+    prov = _provider(session, provider_id)
+    book = load_book(session)
+    if body.hints is not None:
+        trial = Provider(id=prov.id, name=prov.name, use_common=prov.use_common, hints=_check_hints(body.hints))
+        book.providers[provider_id] = trial
+    threshold, margin = get_detect_params(session)
+    albums = list(
+        session.exec(select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))).all()
+    )
+    by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
+    out = []
+    for a in albums:
+        tracks = by_album.get(a.id, [])  # type: ignore[arg-type]
+        if not tracks:
+            continue
+        ctx = album_context(a, tracks, book)
+        ev = provider_evidence(ctx, book.providers[provider_id], book.rules.get(provider_id, []))
+        det = detect(ctx, book, threshold, margin)
+        out.append({
+            "album_id": a.id,
+            "name": _label(session, a, ctx.tracks),
+            "score": combine(ev),
+            "reason": ", ".join(e.text for e in ev[:2]) or None,
+            "winner_id": det.provider_id,
+            "winner_name": book.providers[det.provider_id].name if det.provider_id is not None else None,
+            "assigned": det.auto and det.provider_id == provider_id,
+            "verdict": (
+                "auto" if det.auto and det.provider_id == provider_id
+                else "suggested" if det.provider_id == provider_id
+                else "other" if det.provider_id is not None else "none"
+            ),
+        })
+    return {"threshold": threshold, "margin": margin, "albums": out}
 
 
 # ------------------------------------------------------------------ template preview

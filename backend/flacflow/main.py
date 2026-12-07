@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.analysis_routes import router as analysis_router
@@ -26,6 +28,7 @@ from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
+from .core.automatic import AutoManager
 from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.dest_check import DestinationCheckManager
@@ -38,6 +41,7 @@ from .core.history import RetentionPruner
 from .core.integrity import IntegrityManager
 from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
+from .core.pipeline_service import auto_assign_providers
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
@@ -140,7 +144,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dest_check = DestinationCheckManager(settings=settings, engine=engine, bus=bus)
 
         def after_load() -> None:
+            with Session(engine) as s:  # DESIGN 14.10: the provider assigned by itself when certain
+                ws = manager.current_any(s)
+                if ws is not None:
+                    auto_assign_providers(s, ws)
             integrity.enqueue_workspace()
+            if manager.automatic_active():  # an automatic job (DESIGN 14.11) runs its own steps
+                return
             analysis.enqueue_if_auto()
             dest_check.start_default()  # DESIGN 14.3: what is already at the destination
 
@@ -154,15 +164,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager.on_loaded = after_load
         manager.on_close = before_close
         notifier = Notifier(engine, settings.version)
-        integrity.on_event = notifier.notify
+
+        def user_notify(event: str, data: dict[str, Any]) -> None:
+            # an automatic job sends its own single notification (DESIGN 14.11)
+            if not auto.is_active():
+                notifier.notify(event, data)
+
+        integrity.on_event = user_notify
         folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
         folder_check.on_event = notifier.notify
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
-        exporter.on_event = notifier.notify
+        exporter.on_event = user_notify
         media_servers = MediaServerHub(engine, notifier, bus)  # DESIGN 14.9
         exporter.on_done = lambda run_id, profile, folders: media_servers.trigger(
             Trigger(run_id, profile, folders)
+        )
+        auto = AutoManager(
+            settings=settings, engine=engine, bus=bus, manager=manager, integrity=integrity, exporter=exporter,
         )
         exporter.recover()
         # synchronous, before the first request: no export can be running yet, so the purge can
@@ -185,12 +204,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.notifier = notifier
         app.state.media_servers = media_servers
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
+        auto.notify = notifier.notify
+        auto.others_running = lambda: folder_check.is_running() or restructure.is_running()
+        purchases.on_new = auto.submit
+        purchases.auto_state = auto.outcome
         app.state.purchases = purchases
+        app.state.automatic = auto
+        auto.start()
         purchases.start()
         pruner = RetentionPruner(engine)  # DESIGN 14.5: retention at startup and daily
         pruner.start()
         yield
         purchases.stop()
+        auto.stop()
         integrity.cancel()
         analysis.cancel()
         folder_check.cancel(wait=True)

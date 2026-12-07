@@ -450,6 +450,19 @@ def _common(engine):
         return [r.type for r in rules], [r.position for r in rules]
 
 
+def _seed_old(engine, common):  # noqa: ANN001, ANN202
+    """Seed a database at an old revision with raw SQL: the ORM models describe the latest schema."""
+    import json
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("INSERT INTO provider (name, use_common, hints, position) VALUES ('P', 1, '{}', 0)")
+        for pos, r in enumerate(common):
+            conn.exec_driver_sql(
+                "INSERT INTO rule (provider_id, pipeline, position, type, params, enabled) "
+                "VALUES (NULL, 'common', ?, ?, ?, 1)", (pos, r["type"], json.dumps(r["params"])),
+            )
+
+
 def test_migration_0003_on_already_seeded_db(tmp_path, monkeypatch):
     from alembic import command
 
@@ -463,7 +476,7 @@ def test_migration_0003_on_already_seeded_db(tmp_path, monkeypatch):
     # seed as Phase 2 did (Common without compute_totals)
     old_common = [r for r in SEED_COMMON if r["type"] not in ("compute_totals", "normalize_unicode", "check_consistency")]
     monkeypatch.setattr(providers, "SEED_COMMON", old_common)
-    assert seed_providers(engine)
+    _seed_old(engine, old_common)
     assert _common(engine)[0] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
     run_migrations(engine)  # 0003 compute_totals, 0014 normalize_unicode + check_consistency
     types, positions = _common(engine)
@@ -504,7 +517,7 @@ def test_migration_0014_inserts_into_existing_common_and_is_idempotent(tmp_path,
         command.upgrade(cfg, "0013")
     old = [r for r in SEED_COMMON if r["type"] not in ("normalize_unicode", "check_consistency")]
     monkeypatch.setattr(providers, "SEED_COMMON", old)
-    assert seed_providers(engine)
+    _seed_old(engine, old)
     with Session(engine) as s:  # a user-disabled rule keeps its flag; extra user rule stays in place
         r = s.exec(select(Rule).where(Rule.type == "strip_patterns")).one()
         r.enabled = False

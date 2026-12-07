@@ -141,6 +141,10 @@ export interface AlbumSummary {
   suggested_provider_id: number | null;
   suggested_provider_name: string | null;
   suggestion_score: number;
+  /** why the best provider was proposed ("tag COMMENT: bandcamp.com") */
+  suggestion_reason: string | null;
+  /** why the provider was assigned by itself (null = chosen by the user) */
+  provider_reason: string | null;
   check_warnings: CheckWarning[];
   check_count: number;
   integrity: AlbumIntegrity;
@@ -290,10 +294,52 @@ export interface RuleDef {
   enabled: boolean;
 }
 
+/** Detection hints of a provider (DESIGN 14.10). */
+export interface TagHint {
+  key: string;
+  regex: string;
+}
 export interface Hints {
-  path_regex: string;
-  tag_key: string;
-  tag_regex: string;
+  tags: TagHint[];
+  file_regex: string;
+  folder_regex: string;
+  zip_regex: string;
+}
+
+/** Automatic mode of a provider (DESIGN 14.11). */
+export interface AutoOptions {
+  enabled: boolean;
+  allow_warnings: boolean;
+  export_profile_id: number | null;
+  cleanup: "keep" | "archive";
+}
+
+export interface HintsTestAlbum {
+  album_id: number;
+  name: string;
+  score: number;
+  reason: string | null;
+  winner_id: number | null;
+  winner_name: string | null;
+  assigned: boolean;
+  verdict: "auto" | "suggested" | "other" | "none";
+}
+export interface HintsTest {
+  threshold: number;
+  margin: number;
+  albums: HintsTestAlbum[];
+}
+
+/** The automatic job in progress (DESIGN 14.11). */
+export interface AutomaticState {
+  active: { path: string; name: string; stage: string } | null;
+  queued: number;
+}
+export interface PurchaseAuto {
+  status: "queued" | "running" | "done" | "needs_attention";
+  reason: string | null;
+  provider: string | null;
+  at: string;
 }
 
 export interface ProviderDef {
@@ -301,6 +347,7 @@ export interface ProviderDef {
   name: string;
   use_common: boolean;
   hints: Hints;
+  auto: AutoOptions;
   position: number;
   rules: RuleDef[];
 }
@@ -808,6 +855,11 @@ export interface GeneralSettings {
   /** days the export history is kept (0 = unlimited) */
   history_retention_days: number;
   default_history_retention_days: number;
+  /** provider detection (DESIGN 14.10) */
+  detect_threshold: number;
+  detect_margin: number;
+  default_detect_threshold: number;
+  default_detect_margin: number;
   source_name: string;
   archive_dir: string;
   /** why the stored archive folder stopped being usable (environment changed) */
@@ -970,6 +1022,9 @@ export interface HistoryRunInfo {
   destinations: Destination[];
   counts: Partial<Record<Destination, HistoryCounts>>;
   archived?: number;
+  /** produced (or stopped) by the automatic mode (DESIGN 14.11); information only */
+  automatic?: boolean;
+  auto_outcome?: string | null;
 }
 export interface ArchiveMoveInfo {
   id: number;
@@ -1140,6 +1195,8 @@ export interface PurchaseItem {
   size: number;
   flac_count: number;
   found_at: string;
+  /** outcome of the automatic mode, kept in memory (DESIGN 14.11) */
+  auto: PurchaseAuto | null;
 }
 export interface PurchasesView {
   items: PurchaseItem[];

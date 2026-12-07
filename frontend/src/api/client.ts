@@ -1,4 +1,7 @@
 import type {
+  AutoOptions,
+  AutomaticState,
+  HintsTest,
   AppConfig,
   CompareBrowse,
   CompareReport,
@@ -125,8 +128,11 @@ export const api = {
   providers: () => request<ProvidersResponse>("api/providers"),
   createProvider: (name: string) =>
     request<ProviderDef>("api/providers", { method: "POST", ...json({ name }) }),
-  patchProvider: (id: number, patch: { name?: string; use_common?: boolean; hints?: Hints }) =>
+  patchProvider: (id: number, patch: { name?: string; use_common?: boolean; hints?: Hints; auto?: AutoOptions }) =>
     request<ProviderDef>(`api/providers/${id}`, { method: "PATCH", ...json(patch) }),
+  testHints: (id: number, hints: Hints | null) =>
+    request<HintsTest>(`api/providers/${id}/test-hints`, { method: "POST", ...json({ hints }) }),
+  automatic: () => request<AutomaticState>("api/automatic"),
   deleteProvider: (id: number) => request<void>(`api/providers/${id}`, { method: "DELETE" }),
   duplicateProvider: (id: number) =>
     request<ProviderDef>(`api/providers/${id}/duplicate`, { method: "POST" }),
@@ -236,6 +242,8 @@ export const api = {
     archive_dir?: string;
     purchases_interval_min?: number;
     history_retention_days?: number;
+    detect_threshold?: number;
+    detect_margin?: number;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   purchases: () => request<PurchasesView>("api/purchases"),
