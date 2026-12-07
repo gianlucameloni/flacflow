@@ -9,12 +9,16 @@ import { Field } from "./ui/Field";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Spinner } from "./ui/Spinner";
 import { useFormGuard } from "../hooks/useUnsaved";
+import { setLangChoice, useLangChoice, useT, type LangChoice } from "../i18n";
 
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+// i18n-ignore (sample folder names)
 const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
 
 export function GeneralSettingsPanel() {
+  const [langChoice] = useLangChoice();
+  const t = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings });
   const [regex, setRegex] = useState("");
@@ -63,7 +67,7 @@ export function GeneralSettingsPanel() {
     mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
-      toast("Impostazioni salvate");
+      toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["general-settings"] });
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
       void qc.invalidateQueries({ queryKey: ["cleanup-preview"] });
@@ -74,7 +78,7 @@ export function GeneralSettingsPanel() {
   const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
-    label: "Impostazioni generali",
+    label: t("settings.generalSettings"),
     dirty,
     saving: save.isPending,
     valid: (test === null || test.ok) && intervalOk && detectOk,
@@ -93,46 +97,56 @@ export function GeneralSettingsPanel() {
   if (!d)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
 
   return (
     <div className="space-y-4" data-testid="general-settings">
-      <Alert tone="info">Le modifiche valgono dal prossimo caricamento di un workspace: un workspace già aperto non viene riscansionato.</Alert>
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">Scansione</h2>
+        <h2 className="text-lg font-semibold">{t("settings.language")}</h2>
+        <Field label={t("settings.interfaceLanguage")} hint={t("settings.languageHint")}>
+          <select className="select w-auto" value={langChoice} onChange={(e) => setLangChoice(e.target.value as LangChoice)} data-testid="language-select">
+            <option value="auto">{t("settings.languageAuto")}</option>
+            <option value="it">Italiano</option>
+            <option value="en">English</option>
+          </select>
+        </Field>
+      </div>
+      <Alert tone="info">{t("settings.changesApplyFrom")}</Alert>
+      <div className="card space-y-3 p-4">
+        <h2 className="text-lg font-semibold">{t("settings.scan")}</h2>
         <Field
-          label="Regex delle cartelle disco"
-          hint="Una sottocartella che corrisponde (senza distinzione maiuscole/minuscole) è un disco dell'album. Deve contenere un gruppo con nome «disc», es. (?P<disc>\d+)."
+          label={t("settings.discFolderRegex")}
+          hint={t("settings.aMatchingSubfolder")}
         >
           <div className="flex items-center gap-2">
             <input
               className={`input font-mono ${test && !test.ok ? "!border-red-500" : ""}`}
               value={regex}
-              aria-label="Regex disco"
+              aria-label={t("settings.discRegex")}
               onChange={(e) => setRegex(e.target.value)}
             />
             <Button onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex}>
-              Valori predefiniti
+              {t("common.defaults")}
             </Button>
           </div>
           {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{test.error}</span>}
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Nomi di esempio (uno per riga)">
+          <Field label={t("settings.sampleNamesOne")}>
             <textarea className={`input h-40 font-mono`} value={examples} onChange={(e) => setExamples(e.target.value)} />
           </Field>
           <div>
-            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">Risultato</div>
+            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("settings.result")}</div>
             <ul className="space-y-0.5 text-sm" data-testid="regex-results">
               {(test?.results ?? []).map((r, i) => (
                 <li key={i} className="flex gap-2">
                   <code className="min-w-28">{r.name}</code>
                   {r.disc != null ? (
-                    <span className="text-green-700 dark:text-green-400">→ disco {r.disc}</span>
+                    <span className="text-green-700 dark:text-green-400">→ {t("settings.discN", { n: r.disc })}</span>
                   ) : (
-                    <span className="text-zinc-500 dark:text-zinc-400">non è un disco</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">{t("settings.isNotA")}</span>
                   )}
                 </li>
               ))}
@@ -140,107 +154,100 @@ export function GeneralSettingsPanel() {
           </div>
         </div>
         <Field
-          label="Immagini considerate copertina"
-          hint="Nomi file senza estensione (jpg, jpeg, png), separati da virgola, in ordine di priorità. Usate quando i file non hanno una copertina incorporata."
+          label={t("settings.imagesTreatedAs")}
+          hint={t("settings.fileNamesWithout")}
         >
           <div className="flex items-center gap-2">
-            <input className={`input font-mono`} value={covers} aria-label="Nomi copertina" onChange={(e) => setCovers(e.target.value)} />
-            <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>Valori predefiniti</Button>
+            <input className={`input font-mono`} value={covers} aria-label={t("settings.coverNames")} onChange={(e) => setCovers(e.target.value)} />
+            <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>{t("common.defaults")}</Button>
           </div>
         </Field>
       </div>
       <div className="card space-y-2 p-4">
-        <h2 className="text-lg font-semibold">Analisi</h2>
+        <h2 className="text-lg font-semibold">{t("common.analysis")}</h2>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} data-testid="auto-analyze" />
-          Analizza automaticamente dopo il caricamento
+          {t("settings.analyseAutomaticallyAfter")}
         </label>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          L&apos;analisi spettrale (taglio in frequenza, bit effettivi, autenticità hi-res) legge alcune finestre di ogni brano ed è più pesante
-          del controllo di integrità, quindi di default parte solo su richiesta. È un&apos;euristica e non blocca mai l&apos;export.
+          {t("settings.spectralAnalysisCutoff")}
         </p>
       </div>
       <div className="card space-y-3 p-4" data-testid="purchases-settings">
-        <h2 className="text-lg font-semibold">Nuovi acquisti</h2>
+        <h2 className="text-lg font-semibold">{t("common.newPurchases")}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          FlacFlow guarda ogni tanto i primi due livelli della cartella sorgente e segnala nell&apos;intestazione le cartelle e gli ZIP con FLAC
-          da processare: ciò che è nella sorgente è da processare, finché la pulizia non lo archivia o lo elimina. Non ricorda nulla tra un
-          riavvio e l&apos;altro (dopo un riavvio manda una sola notifica riassuntiva). Legge soltanto l&apos;elenco dei file e non modifica mai la sorgente.
+          {t("settings.flacflowLooksNow")}
         </p>
         <Field
-          label="Controlla ogni (minuti)"
-          hint={`0 = controllo automatico spento: resta il pulsante «Controlla ora». Predefinito: ${d.default_purchases_interval_min}.`}
-          error={intervalOk ? undefined : "Indica un numero intero di minuti da 0 a 1440"}
+          label={t("settings.checkEveryMinutes")}
+          hint={t("settings.purchasesIntervalHint", { n: d.default_purchases_interval_min })}
+          error={intervalOk ? undefined : t("settings.enterAWhole")}
         >
           <input
             className="input w-28 tabular-nums"
             inputMode="numeric"
             value={interval}
             data-testid="purchases-interval"
-            aria-label="Intervallo di controllo dei nuovi acquisti, in minuti"
+            aria-label={t("settings.newPurchasesCheck")}
             onChange={(e) => setIntervalMin(e.target.value)}
           />
         </Field>
       </div>
       <div className="card space-y-3 p-4" data-testid="detect-settings">
-        <h2 className="text-lg font-semibold">Riconoscimento del provider</h2>
+        <h2 className="text-lg font-semibold">{t("settings.providerRecognition")}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Ogni indizio del provider (tag, nomi dei file, cartella, nome dello ZIP) dà un punteggio da 0 a 1; più indizi si sommano. Al caricamento
-          il provider si assegna da solo se il punteggio raggiunge la soglia e supera quello del secondo di almeno il margine. Altrimenti resta un
-          suggerimento da confermare. La modalità automatica agisce solo sui provider riconosciuti così.
+          {t("settings.eachProviderClue")}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
-            label="Soglia"
-            hint={`Punteggio minimo per l'assegnazione automatica (0 escluso, massimo 1). Predefinita: ${d.default_detect_threshold}. Un tag tipico presente in tutti i file vale 0,8; i soli nomi dei file valgono al massimo 0,5.`}
-            error={Number.isNaN(thrNum) ? "Indica un numero tra 0 e 1" : undefined}
+            label={t("settings.threshold")}
+            hint={t("settings.thresholdHint", { n: d.default_detect_threshold })}
+            error={Number.isNaN(thrNum) ? t("settings.enterANumber") : undefined}
           >
-            <input className="input w-28 tabular-nums" inputMode="decimal" value={threshold} aria-label="Soglia di riconoscimento" data-testid="detect-threshold" onChange={(e) => setThreshold(e.target.value)} />
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={threshold} aria-label={t("settings.recognitionThreshold")} data-testid="detect-threshold" onChange={(e) => setThreshold(e.target.value)} />
           </Field>
           <Field
-            label="Margine sul secondo"
-            hint={`Distacco minimo dal secondo provider. Predefinito: ${d.default_detect_margin}. Due provider alla pari non vengono mai assegnati.`}
-            error={Number.isNaN(marginNum) ? "Indica un numero tra 0 e 1" : undefined}
+            label={t("settings.marginOverThe")}
+            hint={t("settings.marginHint", { n: d.default_detect_margin })}
+            error={Number.isNaN(marginNum) ? t("settings.enterANumber") : undefined}
           >
-            <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label="Margine di riconoscimento" data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label={t("settings.recognitionMargin")} data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
           </Field>
         </div>
       </div>
       <div className="card space-y-3 p-4" data-testid="archive-settings">
-        <h2 className="text-lg font-semibold">Archivio degli originali</h2>
+        <h2 className="text-lg font-semibold">{t("settings.archiveOfOriginals")}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          «Archivia originali» (Pulisci workspace) sposta gli acquisti già esportati in questa cartella, così come sono arrivati, invece di
-          eliminarli. La struttura relativa al workspace resta la stessa; se il nome esiste già si aggiunge «(2)».
+          {t("settings.archiveOriginalsClean")}
         </p>
         {d.archive_roots.length === 0 ? (
           <Alert tone="info" data-testid="archive-no-roots">
-            Nessuna radice d&apos;archivio configurata. Monta un volume dedicato (es. <code>/mnt/user/Music/Originali:/archive</code>) e imposta{" "}
-            <code>FLACFLOW_ARCHIVE_ROOTS=/archive</code>.
+            {t.rich("settings.noArchiveRoots", { mount: <code>/mnt/user/Music/Originali:/archive</code>, env: <code>FLACFLOW_ARCHIVE_ROOTS=/archive</code> })}
           </Alert>
         ) : (
           <>
             {d.archive_roots.map((r) => (
               <Alert key={r.path} tone={r.error ? "error" : "info"}>
-                <span className="font-mono">{r.path}</span>: {r.error ?? "radice d'archivio disponibile"}
+                <span className="font-mono">{r.path}</span>: {r.error ?? t("settings.archiveRootAvailable")}
               </Alert>
             ))}
-            {d.archive_error && <Alert tone="error" data-testid="archive-error">La cartella impostata non è più utilizzabile: {d.archive_error}</Alert>}
-            <Field label="Cartella d'archivio" hint="Vuoto = archiviazione non configurata. Deve stare dentro una radice d'archivio e fuori da sorgente, configurazione, workspace e cartelle di export.">
+            {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: d.archive_error })}</Alert>}
+            <Field label={t("settings.archiveFolder")} hint={t("settings.emptyArchivingNot")}>
               <div className="flex gap-2">
                 <input
                   className="input font-mono"
                   spellCheck={false}
                   value={archiveDir}
                   data-testid="archive-dir"
-                  aria-label="Cartella d'archivio"
-                  placeholder="Non configurata"
+                  aria-label={t("settings.archiveFolder")}
+                  placeholder={t("settings.notConfigured")}
                   onChange={(e) => setArchiveDir(e.target.value)}
                 />
                 <Button className="whitespace-nowrap" icon={Folder} data-testid="pick-archive" onClick={() => setPicking(true)}>
-                  Sfoglia…
+                  {t("common.browse")}
                 </Button>
                 <Button onClick={() => setArchiveDir("")} disabled={archiveDir === ""}>
-                  Nessuna
+                  {t("settings.none")}
                 </Button>
               </div>
             </Field>
@@ -251,7 +258,7 @@ export function GeneralSettingsPanel() {
         open={picking}
         kind="archive"
         initial={archiveDir}
-        title="Cartella d'archivio"
+        title={t("settings.archiveFolder")}
         onCancel={() => setPicking(false)}
         onPick={(p) => {
           setArchiveDir(p);

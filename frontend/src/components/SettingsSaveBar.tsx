@@ -5,9 +5,11 @@ import { LeaveProvider, discardAll, hasDirtyForms, saveAll, useDirtyForms } from
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { useT } from "../i18n";
 
 /** «Modifiche non salvate · Annulla modifiche · Salva» sticky at the bottom, plus the leave warning dialog. */
 export function SettingsGuard({ children }: { children: ReactNode }) {
+  const t = useT();
   const dirty = useDirtyForms();
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,19 +44,19 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
         <div
           className="sticky bottom-3 z-20 mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50/95 px-4 py-2 shadow-lg backdrop-blur dark:border-amber-800 dark:bg-amber-950/90"
           role="region"
-          aria-label="Modifiche non salvate"
+          aria-label={t("settings.unsavedChanges")}
           data-testid="unsaved-bar"
         >
           <span className="text-sm font-medium text-amber-900 dark:text-amber-200">
-            Modifiche non salvate
+            {t("settings.unsavedChanges")}
             <span className="ml-2 font-normal text-amber-800/80 dark:text-amber-300/80">{dirty.map((d) => d.label).join(" · ")}</span>
           </span>
           <span className="ml-auto flex items-center gap-2">
             <Button icon={Undo2} onClick={discardAll} disabled={saveBusy} data-testid="unsaved-discard">
-              Annulla modifiche
+              {t("settings.cancelChanges")}
             </Button>
-            <Button variant="primary" icon={saveBusy ? undefined : Save} onClick={() => void doSave()} disabled={saveBusy || !valid} data-testid="unsaved-save" title={valid ? undefined : "Correggi i campi non validi"}>
-              {saveBusy && <Spinner size={14} />} Salva
+            <Button variant="primary" icon={saveBusy ? undefined : Save} onClick={() => void doSave()} disabled={saveBusy || !valid} data-testid="unsaved-save" title={valid ? undefined : t("settings.fixTheInvalid")}>
+              {saveBusy && <Spinner size={14} />} {t("common.save")}
             </Button>
           </span>
         </div>
@@ -62,14 +64,14 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
       <Dialog
         open={open}
         onClose={stay}
-        title="Uscire senza salvare?"
+        title={t("settings.leaveWithoutSaving")}
         size="sm"
         destructive
         busy={saving}
         footer={
           <>
             <Button onClick={stay} disabled={saving}>
-              Annulla
+              {t("common.cancel")}
             </Button>
             <Button
               variant="danger-ghost"
@@ -80,7 +82,7 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
               disabled={saving}
               data-testid="leave-discard"
             >
-              Scarta le modifiche
+              {t("common.discardChanges")}
             </Button>
             <Button
               variant="primary"
@@ -90,13 +92,13 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
               }}
               data-testid="leave-save"
             >
-              Salva e continua
+              {t("settings.saveAndContinue")}
             </Button>
           </>
         }
       >
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Hai modifiche non salvate: {dirty.map((d) => d.label).join(", ") || "impostazioni"}. Se esci ora andranno perse.
+          {t("settings.unsavedLeaveText", { list: dirty.map((d) => d.label).join(", ") || t("settings.settingsWord") })}
         </p>
       </Dialog>
     </LeaveProvider>
@@ -119,11 +121,12 @@ export function useSavedFlash(): [boolean, () => void] {
 }
 
 export function SavedMark({ show }: { show: boolean }) {
+  const t = useT();
   return (
     <span className={`inline-flex items-center gap-1 text-xs text-green-700 transition-opacity dark:text-green-400 ${show ? "opacity-100" : "opacity-0"}`} role="status" aria-live="polite">
       {show && (
         <>
-          <Check size={12} aria-hidden /> Salvato
+          <Check size={12} aria-hidden /> {t("settings.saved")}
         </>
       )}
     </span>

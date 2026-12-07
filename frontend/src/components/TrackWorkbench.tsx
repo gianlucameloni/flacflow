@@ -9,7 +9,6 @@ import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { SelectionPanel } from "./SelectionPanel";
 import { SpectrogramDialog } from "./SpectrogramDialog";
-import { plural } from "../lib";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import {
@@ -25,10 +24,11 @@ import {
 } from "./TrackGrid";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
+import { labelMap, useT } from "../i18n";
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
-  return { _cover: "Copertina", _file: "File", _album: "Album", _path: "Percorso", _integrity: "Integrità", _analysis: "Analisi" }[id] ?? id;
+  return labelMap("columnName")[id] ?? id;
 }
 
 /** Live `window.matchMedia` flag. */
@@ -84,6 +84,7 @@ export function TrackWorkbench({
   /** request for "Avvia verifica integrità" / "Avvia analisi" given the selected ids */
   checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
 }) {
+  const t = useT();
   const actions = useTrackActions();
   const [layout, setLayout] = usePersistentState<GridLayout>(`flacflow.grid.layout.${mode}`, EMPTY_LAYOUT);
   const orderRef = useRef<number[]>([]);
@@ -155,7 +156,7 @@ export function TrackWorkbench({
     const key = newCol.trim();
     if (!key) return;
     if (!isValidKey(key)) {
-      toast("Nome tag non valido: solo ASCII stampabile, senza «=»", "error");
+      toast(t("workspace.invalidTagName"), "error");
       return;
     }
     const id = tagColId(key);
@@ -168,7 +169,7 @@ export function TrackWorkbench({
     });
     setNewCol("");
     setMenu(null);
-    toast(exists ? `Colonna ${key} mostrata` : `Colonna ${key} aggiunta: modifica una cella per creare il tag`);
+    toast(exists ? t("workspace.columnShown", { key }) : t("workspace.columnAdded", { key }));
   };
 
   const albumIdsOfSelection = (): number[] => [
@@ -188,7 +189,7 @@ export function TrackWorkbench({
         <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 min-[1700px]:flex-1 min-[1700px]:basis-0" data-zone="filters">
           {filters}
           <Button icon={Eye} data-testid="view-button" aria-haspopup="menu" onClick={menuAt("view")}>
-            Vista <ChevronDown size={14} aria-hidden />
+            {t("workspace.view")} <ChevronDown size={14} aria-hidden />
           </Button>
           {countLabel && (
             <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-count">
@@ -198,22 +199,22 @@ export function TrackWorkbench({
         </div>
         <div className="flex shrink-0 items-center gap-2 text-sm" data-zone="selection">
           <span className="min-w-[6.5rem] text-right tabular-nums" data-testid="selection-count">
-            {plural(nSel, "selezionata", "selezionate")}
+            {t("count.selectedF", { n: nSel })}
           </span>
           {/* constant on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
           <Button size="sm" icon={X} disabled={nSel === 0} onClick={() => onSelectionChange(new Set())}>
-            Deseleziona
+            {t("workspace.deselect")}
           </Button>
         </div>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
           <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={menuAt("tools")}>
-            Strumenti <ChevronDown size={14} aria-hidden />
+            {t("common.tools")} <ChevronDown size={14} aria-hidden />
           </Button>
           <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
-            Colonne <ChevronDown size={14} aria-hidden />
+            {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
           </Button>
           <Button icon={ShieldCheck} data-testid="controls-button" aria-haspopup="menu" onClick={menuAt("controls")}>
-            Controlli <ChevronDown size={14} aria-hidden />
+            {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
           </Button>
           <Button
             variant="primary"
@@ -222,13 +223,13 @@ export function TrackWorkbench({
             onClick={() => onRunPipeline(idsForRun)}
             title={pipelineTitle?.(nSel)}
           >
-            Esegui pipeline…
+            {t("common.runPipeline2")}
           </Button>
           <Button
             variant={open ? "secondary" : "ghost"}
             icon={PanelRight}
             iconOnly
-            label={open ? "Chiudi il pannello laterale" : "Apri il pannello laterale"}
+            label={open ? t("workspace.closeTheSide") : t("workspace.openTheSide")}
             aria-pressed={open}
             data-testid="panel-toggle"
             onClick={() => setOpen(!open)}
@@ -257,7 +258,7 @@ export function TrackWorkbench({
           />
         </div>
         {wide && open && (
-          <aside className="w-96 shrink-0" aria-label="Pannello della selezione" data-testid="side-aside">
+          <aside className="w-96 shrink-0" aria-label={t("workspace.selectionPanel")} data-testid="side-aside">
             {sidePanel}
           </aside>
         )}
@@ -265,11 +266,11 @@ export function TrackWorkbench({
       {!wide && open && (
         <aside
           className="fixed bottom-0 right-0 top-14 z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
-          aria-label="Pannello della selezione"
+          aria-label={t("workspace.selectionPanel")}
           data-testid="side-drawer"
         >
           <Button className="absolute right-3 top-2" size="sm" icon={X} onClick={() => setDrawerOpen(false)}>
-            Chiudi
+            {t("common.close")}
           </Button>
           {sidePanel}
         </aside>
@@ -278,14 +279,14 @@ export function TrackWorkbench({
       <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
 
       {menu?.kind === "tools" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label="Strumenti">
-          <MenuHeading>{nSel > 0 ? `Su ${plural(nSel, "traccia selezionata", "tracce selezionate")}` : "Su tutte le righe visibili"}</MenuHeading>
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("common.tools")}>
+          <MenuHeading>{nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onAllVisible")}</MenuHeading>
           {(
             [
-              ["renumber", "Rinumera tracce…"],
-              ["from_filename", "Tag da nome file…"],
-              ["case", "Maiuscole/minuscole…"],
-              ["totals", "Calcola totali…"],
+              ["renumber", t("workspace.renumberTracks")],
+              ["from_filename", t("workspace.tagsFromFile")],
+              ["case", t("workspace.changeCase")],
+              ["totals", t("workspace.computeTotals")],
             ] as const
           ).map(([action, text]) => (
             <MenuItem
@@ -299,7 +300,7 @@ export function TrackWorkbench({
             </MenuItem>
           ))}
           <MenuSep />
-          <MenuHeading>Album</MenuHeading>
+          <MenuHeading>{t("common.album")}</MenuHeading>
           <MenuItem
             disabled={nSel === 0}
             onClick={() => {
@@ -307,7 +308,7 @@ export function TrackWorkbench({
               setMoveIds(selectedOrdered());
             }}
           >
-            Sposta tracce…
+            {t("workspace.moveTracks")}
           </MenuItem>
           <MenuItem
             onClick={() => {
@@ -315,13 +316,13 @@ export function TrackWorkbench({
               setMergeIds(albumIdsOfSelection());
             }}
           >
-            Unisci album…
+            {t("workspace.mergeAlbums2")}
           </MenuItem>
         </Popover>
       )}
 
       {menu?.kind === "columns" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label="Colonne">
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
           {order.map((id) => {
             const d = defById.get(id);
             const hidden = isColumnHidden(layout, id);
@@ -331,51 +332,51 @@ export function TrackWorkbench({
                   <input type="checkbox" checked={!hidden} onChange={(e) => setHidden(id, !e.target.checked)} />
                   <span className="truncate">{columnLabel(id, d?.key)}</span>
                 </label>
-                <Button variant="ghost" size="sm" iconOnly icon={ArrowUp} label={`Sposta ${columnLabel(id, d?.key)} a sinistra`} onClick={() => shift(id, -1)} />
-                <Button variant="ghost" size="sm" iconOnly icon={ArrowDown} label={`Sposta ${columnLabel(id, d?.key)} a destra`} onClick={() => shift(id, 1)} />
+                <Button variant="ghost" size="sm" iconOnly icon={ArrowUp} label={t("workspace.moveLeftNamed", { name: columnLabel(id, d?.key) })} onClick={() => shift(id, -1)} />
+                <Button variant="ghost" size="sm" iconOnly icon={ArrowDown} label={t("workspace.moveRightNamed", { name: columnLabel(id, d?.key) })} onClick={() => shift(id, 1)} />
               </div>
             );
           })}
           <MenuSep />
-          <MenuItem onClick={() => setMenu({ kind: "add", anchor: menu.anchor })}>Aggiungi colonna…</MenuItem>
-          <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>Valori predefiniti</MenuItem>
+          <MenuItem onClick={() => setMenu({ kind: "add", anchor: menu.anchor })}>{t("workspace.addColumn")}</MenuItem>
+          <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>{t("common.defaults")}</MenuItem>
         </Popover>
       )}
 
       {menu?.kind === "view" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label="Vista">
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.view")}>
           {view && (
             <>
-              <MenuHeading>Raggruppamento</MenuHeading>
+              <MenuHeading>{t("workspace.grouping")}</MenuHeading>
               <label className="flex items-center gap-2 px-3 py-1.5">
                 <input type="checkbox" checked={view.group} onChange={(e) => view.setGroup(e.target.checked)} />
-                Raggruppa per album
+                {t("workspace.groupByAlbum")}
               </label>
               <label className={`flex items-center gap-2 px-3 py-1.5 ${view.group ? "" : "opacity-50"}`}>
                 <input type="checkbox" checked={view.headers} disabled={!view.group} onChange={(e) => view.setHeaders(e.target.checked)} />
-                Mostra intestazioni album
+                {t("workspace.showAlbumHeaders")}
               </label>
               <MenuSep />
             </>
           )}
-          <MenuHeading>Pannello laterale</MenuHeading>
+          <MenuHeading>{t("workspace.sidePanel")}</MenuHeading>
           <label className="flex items-center gap-2 px-3 py-1.5">
             <input type="checkbox" checked={autoOpen} onChange={(e) => setAutoOpen(e.target.checked)} />
-            Apri quando selezioni una riga
+            {t("workspace.openWhenYou")}
           </label>
         </Popover>
       )}
 
       {menu?.kind === "controls" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label="Controlli">
-          <MenuHeading>{nSel > 0 ? `Su ${plural(nSel, "traccia selezionata", "tracce selezionate")}` : "Su tutto l'elenco"}</MenuHeading>
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.controls")}>
+          <MenuHeading>{nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onTheWhole")}</MenuHeading>
           <MenuItem
             onClick={() => {
               setMenu(null);
               integrity.mutate(checkRequest(idsForRun));
             }}
           >
-            <ShieldCheck size={14} aria-hidden /> Avvia verifica integrità
+            <ShieldCheck size={14} aria-hidden /> {t("common.startIntegrityCheck")}
           </MenuItem>
           <MenuItem
             onClick={() => {
@@ -383,22 +384,22 @@ export function TrackWorkbench({
               analysis.mutate(checkRequest(idsForRun));
             }}
           >
-            <AudioLines size={14} aria-hidden /> Avvia analisi
+            <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
           </MenuItem>
-          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">Solo lettura: i file sorgente non vengono modificati. L'avanzamento è nella barra in alto.</p>
+          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
         </Popover>
       )}
 
       {menu?.kind === "add" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 p-3" label="Aggiungi colonna">
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 p-3" label={t("workspace.addColumn2")}>
           <div className="space-y-2">
-            <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Nuova colonna tag</div>
+            <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.newTagColumn")}</div>
             <input
               autoFocus
               list="col-key-options"
               className="input"
-              placeholder="es. GENRE"
-              aria-label="Nome del tag"
+              placeholder={t("workspace.eGGenre")}
+              aria-label={t("workspace.tagName")}
               value={newCol}
               onChange={(e) => setNewCol(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addColumn()}
@@ -409,7 +410,7 @@ export function TrackWorkbench({
               ))}
             </datalist>
             <Button variant="primary" className="w-full" onClick={addColumn}>
-              Aggiungi
+              {t("common.add")}
             </Button>
           </div>
         </Popover>

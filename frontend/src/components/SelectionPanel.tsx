@@ -14,13 +14,14 @@ import {
   needsListEditor,
   parseValues,
 } from "../grid/tags";
-import { formatDuration, plural } from "../lib";
+import { formatDuration } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuItem, Popover, anchorOf } from "./Popover";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
+import { useT } from "../i18n";
 
 const FIELD_ORDER = [
   "TITLE",
@@ -77,6 +78,7 @@ function FieldRow({
   selected: TrackRow[];
   actions: TrackActions;
 }) {
+  const t = useT();
   const mixed = field.counts.size > 1;
   const current = mixed ? "" : [...field.counts.keys()][0] ?? "";
   const [text, setText] = useState(current);
@@ -94,10 +96,10 @@ function FieldRow({
           track_id: id,
           ops: [values.length ? { op: "set" as const, key: field.key, values } : { op: "remove" as const, key: field.key }],
         })),
-        values.length ? `Imposta ${field.key}` : `Rimuovi ${field.key}`,
+        values.length ? t("workspace.setKey", { key: field.key }) : t("workspace.removeKey", { key: field.key }),
       )
       .then((ok) => {
-        if (ok && values.length === 0) toastUndoable(qc, `«${field.key}» rimosso da ${plural(ids.length, "traccia", "tracce")}`);
+        if (ok && values.length === 0) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key: field.key, n: ids.length }));
       });
 
   const commit = () => {
@@ -118,9 +120,9 @@ function FieldRow({
               size="sm"
               iconOnly
               icon={List}
-              label="Più valori"
-              title={`Più valori: editor dei valori di ${field.key}`}
-              aria-label={`Valori multipli ${field.key}`}
+              label={t("workspace.multipleValues")}
+              title={t("workspace.multiTitle", { key: field.key })}
+              aria-label={t("workspace.multiValuesOf", { key: field.key })}
               aria-haspopup="dialog"
               onClick={(e) => setList(anchorOf(e.currentTarget))}
             />
@@ -131,8 +133,8 @@ function FieldRow({
             iconOnly
             icon={Trash2}
             className="btn-remove"
-            label={`Rimuovi tag ${field.key}`}
-            title={`Rimuovi ${field.key} dalle tracce selezionate`}
+            label={t("workspace.removeTagKey", { key: field.key })}
+            title={t("workspace.removeKeyFromSelected", { key: field.key })}
             onClick={() => setAll([])}
           />
         </span>
@@ -142,8 +144,8 @@ function FieldRow({
           className="input min-w-0 flex-1"
           value={text}
           readOnly={complex}
-          title={complex ? "Valore con «; » al suo interno: usa l'editor valori (Più valori)" : undefined}
-          placeholder={mixed ? "‹valori diversi›" : ""}
+          title={complex ? t("workspace.valueContainingUse") : undefined}
+          placeholder={mixed ? t("workspace.differentValues") : ""}
           aria-label={field.key}
           onChange={(e) => {
             setText(e.target.value);
@@ -164,14 +166,14 @@ function FieldRow({
             size="sm"
             iconOnly
             icon={ChevronDown}
-            label={`Valori distinti ${field.key}`}
+            label={t("workspace.distinctValues", { key: field.key })}
             aria-haspopup="menu"
             onClick={(e) => setMenu(anchorOf(e.currentTarget))}
           />
         )}
       </div>
       {menu && (
-        <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-48 max-w-80 py-1" label={`Valori di ${field.key}`}>
+        <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-48 max-w-80 py-1" label={t("workspace.valuesOf", { name: field.key })}>
           {[...field.counts].map(([v, n]) => (
             <MenuItem
               key={v}
@@ -181,7 +183,7 @@ function FieldRow({
                 setAll(parseValues(v));
               }}
             >
-              {v === "" ? <i className="text-zinc-500 dark:text-zinc-400">(vuoto)</i> : v}
+              {v === "" ? <i className="text-zinc-500 dark:text-zinc-400">{t("workspace.empty")}</i> : v}
             </MenuItem>
           ))}
         </Popover>
@@ -190,7 +192,7 @@ function FieldRow({
         <MultiValueEditor
           anchor={list}
           initial={field.uniform}
-          title={`Valori di ${field.key}`}
+          title={t("workspace.valuesOf", { name: field.key })}
           onCancel={() => setList(null)}
           onSave={(values) => {
             setList(null);
@@ -211,11 +213,12 @@ function AnalysisSummary({ track }: { track: TrackRow }) {
 }
 
 function StreamInfo({ selected }: { selected: TrackRow[] }) {
+  const tr = useT();
   const formats = new Map<string, number>();
   let dur = 0;
   let size = 0;
   for (const t of selected) {
-    const f = `FLAC ${(t.sample_rate / 1000).toFixed(t.sample_rate % 1000 ? 1 : 0)} kHz / ${t.bit_depth} bit · ${t.channels === 2 ? "stereo" : `${t.channels} ch`}`;
+    const f = `FLAC ${(t.sample_rate / 1000).toFixed(t.sample_rate % 1000 ? 1 : 0)} kHz / ${t.bit_depth} bit · ${t.channels === 2 ? tr("common.stereo") : `${t.channels} ch`}`;
     formats.set(f, (formats.get(f) ?? 0) + 1);
     dur += t.duration;
     size += t.size;
@@ -230,7 +233,7 @@ function StreamInfo({ selected }: { selected: TrackRow[] }) {
       ))}
       <div className="text-zinc-500 dark:text-zinc-400">
         {formatDuration(dur)}
-        {selected.length > 1 ? " totali" : ""} · {formatBytes(size)}
+        {selected.length > 1 ? ` ${tr("workspace.totalWord")}` : ""} · {formatBytes(size)}
       </div>
       {selected.length === 1 && (
         <div className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" title={selected[0]?.rel_path}>
@@ -255,6 +258,7 @@ export function SelectionPanel({
   knownKeys: string[];
   onSpectrogram?: (trackId: number) => void;
 }) {
+  const t = useT();
   const selected = useMemo(() => tracks.filter((t) => selection.has(t.id)), [tracks, selection]);
   const fields = useMemo(() => buildFields(selected), [selected]);
   const [newKey, setNewKey] = useState("");
@@ -263,7 +267,7 @@ export function SelectionPanel({
   if (selected.length === 0) {
     return (
       <div className="card p-4 text-sm text-zinc-500 dark:text-zinc-400" data-testid="side-panel">
-        Seleziona una o più tracce per modificarne i tag, vedere le informazioni sullo stream e gestire le copertine.
+        {t("workspace.selectOneOr")}
       </div>
     );
   }
@@ -275,22 +279,22 @@ export function SelectionPanel({
     const key = newKey.trim();
     if (!key) return;
     if (!isValidKey(key)) {
-      toast("Nome tag non valido: solo ASCII stampabile, senza «=»", "error");
+      toast(t("workspace.invalidTagName"), "error");
       return;
     }
     const values = parseValues(newValue);
     if (values.length === 0) {
-      toast("Indica un valore per il nuovo tag", "error");
+      toast(t("workspace.enterAValue"), "error");
       return;
     }
     const exists = selected.some((t) => findKey(t.tags, key) !== undefined);
     void actions
-      .edit(ids.map((id) => ({ track_id: id, ops: [{ op: "set" as const, key, values }] })), `Imposta ${key}`)
+      .edit(ids.map((id) => ({ track_id: id, ops: [{ op: "set" as const, key, values }] })), t("workspace.setKey", { key }))
       .then((ok) => {
         if (ok) {
           setNewKey("");
           setNewValue("");
-          if (!exists) toast(`Tag ${key} aggiunto a ${plural(ids.length, "traccia", "tracce")}`);
+          if (!exists) toast(t("workspace.tagAddedToTracks", { key, n: ids.length }));
         }
       });
   };
@@ -298,7 +302,7 @@ export function SelectionPanel({
   return (
     <div className="card space-y-4 p-4" data-testid="side-panel">
       <div className="text-sm font-medium">
-        {plural(selected.length, "traccia selezionata", "tracce selezionate")}
+        {t("workspace.tracksSelectedN", { n: selected.length })}
       </div>
       <div className="space-y-3" key={sig}>
         {fields.map((f) => (
@@ -306,25 +310,25 @@ export function SelectionPanel({
         ))}
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Aggiungi tag</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("common.addTag")}</div>
         <div className="flex gap-1">
           <input
             list="side-tag-options"
             className="input w-2/5 min-w-0"
             placeholder="TAG"
-            aria-label="Nuovo tag"
+            aria-label={t("workspace.newTag")}
             value={newKey}
             onChange={(e) => setNewKey(e.target.value)}
           />
           <input
             className="input min-w-0 flex-1"
-            placeholder="valore"
-            aria-label="Valore del nuovo tag"
+            placeholder={t("workspace.valuePlaceholder")}
+            aria-label={t("workspace.newTagValue")}
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addTag()}
           />
-          <Button iconOnly icon={Plus} label="Aggiungi tag" onClick={addTag} />
+          <Button iconOnly icon={Plus} label={t("common.addTag")} onClick={addTag} />
         </div>
         <datalist id="side-tag-options">
           {options.map((k) => (
@@ -333,19 +337,19 @@ export function SelectionPanel({
         </datalist>
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Stream</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.stream")}</div>
         <StreamInfo selected={selected} />
         {selected.length === 1 && onSpectrogram && (
           <>
             <AnalysisSummary track={selected[0] as TrackRow} />
             <Button className="mt-1" icon={AudioLines} data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
-              Spettrogramma
+              {t("workspace.spectrogram")}
             </Button>
           </>
         )}
       </div>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Copertine</div>
+        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.covers")}</div>
         <CoverPanel selected={selected} actions={actions} />
       </div>
     </div>

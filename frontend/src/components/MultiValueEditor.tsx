@@ -2,6 +2,7 @@ import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { type Anchor, Popover } from "./Popover";
 import { Button } from "./ui/Button";
+import { useT } from "../i18n";
 
 /**
  * List editor for multi-value tags: one input per value, so a value that legitimately contains
@@ -20,11 +21,12 @@ export function MultiValueEditor({
   onSave: (values: string[]) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [values, setValues] = useState<string[]>(initial.length ? initial : [""]);
   const set = (i: number, v: string) => setValues(values.map((x, j) => (j === i ? v : x)));
   const save = () => onSave(values.map((v) => v.trim()).filter((v) => v !== ""));
   return (
-    <Popover anchor={anchor} onClose={onCancel} className="w-80 p-3" label="Editor valori multipli">
+    <Popover anchor={anchor} onClose={onCancel} className="w-80 p-3" label={t("workspace.multipleValuesEditor")}>
       <div
         data-testid="multi-editor"
         onKeyDown={(e) => {
@@ -43,7 +45,7 @@ export function MultiValueEditor({
                 className="input min-w-0 flex-1"
                 value={v}
                 onChange={(e) => set(i, e.target.value)}
-                aria-label={`Valore ${i + 1}`}
+                aria-label={t("workspace.valueN", { n: i + 1 })}
               />
               <Button
                 variant="ghost"
@@ -52,19 +54,19 @@ export function MultiValueEditor({
                 icon={X}
                 className="btn-remove"
                 onClick={() => setValues(values.filter((_, j) => j !== i))}
-                label="Rimuovi valore"
+                label={t("workspace.removeValue")}
               />
             </div>
           ))}
         </div>
         <button className="link mt-2 inline-flex items-center gap-1 text-xs" onClick={() => setValues([...values, ""])}>
-          <Plus size={12} aria-hidden /> Aggiungi valore
+          <Plus size={12} aria-hidden /> {t("workspace.addValue")}
         </button>
-        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Nessun valore = il tag viene rimosso. ⌘Invio per salvare.</p>
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.noValueThe")}</p>
         <div className="mt-2 flex justify-end gap-2">
-          <Button onClick={onCancel}>Annulla</Button>
+          <Button onClick={onCancel}>{t("common.cancel")}</Button>
           <Button variant="primary" onClick={save}>
-            Salva
+            {t("common.save")}
           </Button>
         </div>
       </div>

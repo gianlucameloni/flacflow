@@ -3,13 +3,14 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Check, ChevronRight } from "lucide-react";
 import { Fragment } from "react";
 import { api } from "../api/client";
-import { plural } from "../lib";
+import { useT } from "../i18n";
 
 /**
  * «1 Workspace → 2 Export → 3 Pulizia» with live counts; the current step is highlighted.
  * Pulizia is a section of the Export page and becomes current once a run finished and is not cleaned yet.
  */
 export function PhaseIndicator() {
+  const t = useT();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const loaded = ws.data?.status === "loaded";
@@ -28,12 +29,12 @@ export function PhaseIndicator() {
   const onExport = path.startsWith("/export");
   const current = onExport ? (toClean ? 3 : 2) : path === "/" || path.startsWith("/album/") ? 1 : 0;
   const steps = [
-    { n: 1, label: "Workspace", to: "/", detail: loaded ? `${list.length} album${modified ? ` · ${plural(modified, "modificato", "modificati")}` : ""}` : "", tip: "Prepara i tag: pipeline, provider e modifiche" },
-    { n: 2, label: "Export", to: "/export", detail: loaded ? (todo === 0 && exportedCount > 0 ? `${exportedCount} esportati` : `${todo} da esportare`) : "", tip: "Scrivi gli album nelle cartelle di destinazione" },
-    { n: 3, label: "Pulizia", to: "/export", detail: toClean ? "da fare" : "", tip: "Rimuovi dal workspace gli album esportati" },
+    { n: 1, label: t("common.workspace"), to: "/", detail: loaded ? `${t("count.album", { n: list.length })}${modified ? ` · ${t("common.modifiedN", { n: modified })}` : ""}` : "", tip: t("common.prepareTheTags") },
+    { n: 2, label: t("common.export"), to: "/export", detail: loaded ? (todo === 0 && exportedCount > 0 ? t("common.exportedN", { n: exportedCount }) : t("common.toExportN", { n: todo })) : "", tip: t("common.writeTheAlbums") },
+    { n: 3, label: t("common.cleanup"), to: "/export", detail: toClean ? t("common.toDo") : "", tip: t("common.removeTheExported") },
   ] as const;
   return (
-    <ol aria-label="Fasi del flusso" className="hidden min-w-0 items-center gap-0.5 whitespace-nowrap text-xs lg:flex xl:gap-1" data-testid="phase-indicator">
+    <ol aria-label={t("common.flowPhases")} className="hidden min-w-0 items-center gap-0.5 whitespace-nowrap text-xs lg:flex xl:gap-1" data-testid="phase-indicator">
       {steps.map((s, i) => {
         const active = current === s.n;
         const done = current > s.n;

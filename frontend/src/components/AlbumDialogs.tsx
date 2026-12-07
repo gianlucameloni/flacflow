@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
-import { albumTitle, plural } from "../lib";
+import { albumTitle } from "../lib";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { useT } from "../i18n";
 
 function label(a: AlbumSummary) {
   return `${albumTitle(a)}${a.artist ? ` — ${a.artist}` : ""} (${a.track_count})`;
@@ -26,17 +27,18 @@ export function MoveDialog({
   onClose: () => void;
   onDone?: (albumId: number | undefined) => void;
 }) {
+  const t = useT();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: open });
   const [target, setTarget] = useState<string>("new");
   const list = albums.data ?? [];
   return (
     <Dialog
       open={open}
-      title={`Sposta ${plural(trackIds.length, "traccia", "tracce")}`}
+      title={t("workspace.moveN", { n: trackIds.length })}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Annulla</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button
             variant="primary"
             onClick={async () => {
@@ -47,19 +49,19 @@ export function MoveDialog({
               }
             }}
           >
-            Sposta {plural(trackIds.length, "traccia", "tracce")}
+            {t("workspace.moveN", { n: trackIds.length })}
           </Button>
         </>
       }
     >
-      <Field label="Album di destinazione">
+      <Field label={t("workspace.targetAlbum")}>
         <select
           className="select"
           value={target}
           onChange={(e) => setTarget(e.target.value)}
-          aria-label="Album di destinazione"
+          aria-label={t("workspace.targetAlbum")}
         >
-          <option value="new">+ Nuovo album</option>
+          <option value="new">{t("workspace.newAlbum")}</option>
           {list.map((a) => (
             <option key={a.id} value={a.id}>
               {label(a)}
@@ -68,7 +70,7 @@ export function MoveDialog({
         </select>
       </Field>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        I tag non vengono modificati; il provider è quello dell'album di destinazione. Si può annullare con ⌘Z (Annulla modifica).
+        {t("workspace.tagsAreNot")}
       </p>
     </Dialog>
   );
@@ -88,6 +90,7 @@ export function MergeDialog({
   onClose: () => void;
   onDone?: (albumId: number | undefined) => void;
 }) {
+  const t = useT();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: open });
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [target, setTarget] = useState<number | null>(null);
@@ -104,11 +107,11 @@ export function MergeDialog({
   return (
     <Dialog
       open={open}
-      title="Unisci album"
+      title={t("workspace.mergeAlbums")}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Annulla</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button
             variant="primary"
             disabled={!valid}
@@ -120,20 +123,20 @@ export function MergeDialog({
               }
             }}
           >
-            Unisci {chosen.length > 1 ? `${chosen.length} album` : "album"}
+            {chosen.length > 1 ? t("workspace.mergeN", { n: chosen.length }) : t("workspace.mergeAlbum")}
           </Button>
         </>
       }
     >
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Scegli gli album da unire e quello di destinazione (il pulsante tondo): ne mantiene provider e impostazioni.
+        {t("workspace.pickTheAlbums")}
       </p>
       <ul className="max-h-72 space-y-1 overflow-auto text-sm" data-testid="merge-list">
         {list.map((a) => (
           <li key={a.id} className="flex items-center gap-2">
             <input
               type="checkbox"
-              aria-label={`Includi ${albumTitle(a)}`}
+              aria-label={t("workspace.includeNamed", { name: albumTitle(a) })}
               checked={picked.has(a.id)}
               onChange={(e) => {
                 const next = new Set(picked);
@@ -147,7 +150,7 @@ export function MergeDialog({
             <input
               type="radio"
               name="merge-target"
-              aria-label={`Destinazione ${albumTitle(a)}`}
+              aria-label={t("workspace.destinationNamed", { name: albumTitle(a) })}
               disabled={!picked.has(a.id)}
               checked={target === a.id}
               onChange={() => setTarget(a.id)}

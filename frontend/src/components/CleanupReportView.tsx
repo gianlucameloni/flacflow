@@ -1,30 +1,33 @@
 import { ArrowRight } from "lucide-react";
 import type { CleanupReport } from "../api/types";
-import { plural } from "../lib";
 import { Alert } from "./ui/Alert";
+import { useT } from "../i18n";
 
 /** Result of a cleanup: what was left, moved (archive) or deleted, and what failed and why. */
 export function CleanupReportView({ report }: { report: CleanupReport }) {
+  const t = useT();
   const moved = report.moved ?? [];
   const failed = report.failed ?? [];
   const otherErrors = failed.length > 0 ? [] : report.errors;
   const what =
     report.mode === "keep"
-      ? "file sorgente lasciati"
+      ? t("export.sourceFilesLeft")
       : report.mode === "archive"
-        ? `${plural(moved.length, "elemento archiviato", "elementi archiviati")}`
-        : `${plural(report.deleted.length, "elemento eliminato", "elementi eliminati")}`;
+        ? t("export.itemsArchivedN", { n: moved.length })
+        : t("export.itemsDeletedN", { n: report.deleted.length });
   return (
     <div className="space-y-2 text-sm" data-testid="cleanup-done">
       <p>
-        Pulizia eseguita ({what}
-        {report.left.length > 0 ? `, ${report.left.length} file audio non esportati rimasti` : ""}
-        {report.errors.length > 0 ? `, ${plural(report.errors.length, "errore", "errori")}` : ""}).
+        {t("export.cleanupDoneParen", {
+          what,
+          left: report.left.length > 0 ? `, ${t("export.leftAudioFiles", { n: report.left.length })}` : "",
+          errors: report.errors.length > 0 ? `, ${t("count.error", { n: report.errors.length })}` : "",
+        })}
       </p>
       {moved.length > 0 && (
         <div data-testid="cleanup-moved">
           <div className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            Spostati in {report.archive_dir ? <span className="font-mono">{report.archive_dir}</span> : "archivio"}
+            {t.rich("export.movedToDir", { dir: report.archive_dir ? <span className="font-mono">{report.archive_dir}</span> : t("export.archiveWord") })}
           </div>
           <ul className="mt-1 space-y-1 text-xs">
             {moved.map((m) => (
@@ -33,8 +36,8 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
                 <ArrowRight size={12} aria-hidden className="mx-1 inline" />
                 <span className="break-all font-mono">{m.to}</span>
                 <span className="ml-2 text-zinc-500 dark:text-zinc-400">
-                  {m.kind === "folder" ? "cartella" : m.kind === "zip" ? "ZIP" : "file"} · {plural(m.files, "file", "file")}
-                  {m.renamed ? " · rinominato (nome già presente)" : ""}
+                  {m.kind === "folder" ? t("export.kindFolder") : m.kind === "zip" ? "ZIP" : t("export.kindFile")} · {t("count.file", { n: m.files })}
+                  {m.renamed ? t("export.renamedNameAlready") : ""}
                 </span>
               </li>
             ))}
@@ -42,7 +45,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
         </div>
       )}
       {failed.length > 0 && (
-        <Alert tone="error" title="Non spostati: la sorgente è rimasta dov'era" data-testid="cleanup-failed">
+        <Alert tone="error" title={t("export.notMovedThe")} data-testid="cleanup-failed">
           <ul className="list-disc pl-4 text-xs">
             {failed.map((f) => (
               <li key={f.from}>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { useT } from "../i18n";
 
 /** Modal folder picker limited to the allowed export or archive roots (with "new folder"). */
 export function ExportFolderPicker({
@@ -23,6 +24,7 @@ export function ExportFolderPicker({
   onPick: (path: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const qc = useQueryClient();
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
@@ -62,15 +64,15 @@ export function ExportFolderPicker({
       testId="folder-picker"
       footer={
         <>
-          <Button onClick={onCancel}>Annulla</Button>
+          <Button onClick={onCancel}>{t("common.cancel")}</Button>
           <Button variant="primary" disabled={atRoots || !data || !!data.blocked} onClick={() => data && onPick(data.path)}>
-            Scegli questa cartella
+            {t("export.chooseThisFolder")}
           </Button>
         </>
       }
     >
       <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="picker-path">
-        {atRoots ? (kind === "archive" ? "Radici d'archivio consentite" : kind === "check" ? "Radici di export e di riferimento" : "Radici di export consentite") : data?.path ?? path}
+        {atRoots ? (kind === "archive" ? t("export.allowedArchiveRoots") : kind === "check" ? t("export.exportAndReference") : t("export.allowedExportRoots")) : data?.path ?? path}
       </p>
       {q.error && path === "" && <p className="text-sm text-red-700 dark:text-red-400">{q.error.message}</p>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
@@ -80,7 +82,7 @@ export function ExportFolderPicker({
               className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
               onClick={() => setPath(data?.parent ?? "")}
             >
-              <ArrowUp size={14} aria-hidden className="mr-1 inline" /> {data?.is_root ? "Tutte le radici" : "Su di un livello"}
+              <ArrowUp size={14} aria-hidden className="mr-1 inline" /> {data?.is_root ? t("common.allRoots") : t("common.upOneLevel")}
             </button>
           </li>
         )}
@@ -93,11 +95,11 @@ export function ExportFolderPicker({
               onClick={() => setPath(e.path)}
             >
               <Folder size={14} aria-hidden className="mr-1 inline" /> <span className={e.is_root ? "font-mono" : ""}>{e.name}</span>
-              {e.blocked && <span className="ml-2 text-xs text-red-700 dark:text-red-400">non utilizzabile</span>}
+              {e.blocked && <span className="ml-2 text-xs text-red-700 dark:text-red-400">{t("export.notUsable")}</span>}
             </button>
           </li>
         ))}
-        {data && data.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessuna sottocartella.</li>}
+        {data && data.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">{t("common.noSubfolders")}</li>}
       </ul>
       {!atRoots && kind !== "check" && (
         <form
@@ -107,9 +109,9 @@ export function ExportFolderPicker({
             if (name.trim()) create.mutate();
           }}
         >
-          <input className="input" placeholder="Nuova cartella…" aria-label="Nome nuova cartella" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="input" placeholder={t("export.newFolder")} aria-label={t("export.newFolderName")} value={name} onChange={(e) => setName(e.target.value)} />
           <Button type="submit" disabled={!name.trim() || create.isPending}>
-            Crea
+            {t("export.create")}
           </Button>
         </form>
       )}

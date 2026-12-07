@@ -65,6 +65,8 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
+import { getLang } from "../i18n/core";
+
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 // Relative URLs on purpose: the app may be served behind a reverse proxy / under a path.
@@ -76,14 +78,15 @@ export class ApiError extends Error {
   }
 }
 
-/** Sent with every request: the server refuses state-changing calls without it, so a page on
- * another site (which cannot add a custom header without a CORS preflight) cannot drive the API. */
-const CSRF_HEADER = { "X-FlacFlow": "1" };
+/** Sent with every request. `X-FlacFlow` is the CSRF guard: the server refuses state-changing calls without it,
+ * so a page on another site (which cannot add a custom header without a CORS preflight) cannot drive the API.
+ * `X-FlacFlow-Lang` tells the server which language to write messages in (DESIGN 15.3). */
+export const apiHeaders = (): Record<string, string> => ({ "X-FlacFlow": "1", "X-FlacFlow-Lang": getLang() });
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: { "Content-Type": "application/json", ...CSRF_HEADER, ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...apiHeaders(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -181,7 +184,7 @@ export const api = {
   uploadPicture: async (file: File): Promise<UploadedPicture> => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch("api/pictures/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
+    const res = await fetch("api/pictures/upload", { method: "POST", headers: apiHeaders(), body: fd });
     if (!res.ok) {
       let msg = res.statusText;
       try {
@@ -300,7 +303,7 @@ export const api = {
   compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: string }[] }> => {
     const fd = new FormData();
     fd.append("files", file, file.name);
-    const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
+    const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: apiHeaders(), body: fd });
     const body = (await res.json().catch(() => ({}))) as { detail?: string; added?: number; errors?: { name: string; error: string }[] };
     if (!res.ok) throw new ApiError(res.status, body.detail ?? res.statusText);
     return { added: body.added ?? 0, errors: body.errors ?? [] };

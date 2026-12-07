@@ -1,3 +1,5 @@
+import { translate } from "../i18n/core";
+
 export interface BrowseEntry {
   name: string;
   path: string;
@@ -569,8 +571,8 @@ export type Destination = "flac" | "mp3" | "opus" | "flac_lite";
 export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus", "flac_lite"];
 /** Label of a destination: the third one is Opus or AAC by the profile's codec (or the plan's labels). */
 export function destLabel(d: Destination, labels?: Partial<Record<Destination, string>>, cfg?: { codec?: string }): string {
+  if (d === "flac_lite") return translate("dest.flacLite");
   if (labels?.[d]) return labels[d]!;
-  if (d === "flac_lite") return "FLAC ridotto";
   if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC";
   return d.toUpperCase();
 }

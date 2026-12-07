@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Eraser, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import { plural } from "../lib";
 import { type Assignment, BUILDER_FIELDS, GROUP_NAME, assign, buildRegex, sl, tokenAt } from "../patternBuilder";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -10,8 +9,9 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { labelMap, useT } from "../i18n";
 
-const SOURCE_LABEL: Record<string, string> = { filename: "nome file", folder: "nome cartella", path: "percorso relativo" };
+const SOURCE_LABEL = labelMap("patternSource");
 
 // one hue per group (never the only cue: every group also carries its name above it)
 const HUES = [
@@ -33,6 +33,7 @@ interface Props {
 
 /** «Costruisci dal nome file»: select parts of a sample string, assign them to tags, get a regex (DESIGN 13.5). */
 export function PatternBuilder({ open, onClose, source, onUse }: Props) {
+  const t = useT();
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: open && wsLoaded });
   const [albumPick, setAlbumPick] = useState<number | null>(null);
@@ -124,24 +125,24 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
       open={open}
       onClose={onClose}
       size="lg"
-      title="Costruisci la regex dal nome file"
-      subtitle={`Parti da un esempio del workspace (${SOURCE_LABEL[source] ?? source}), seleziona le parti e assegnale a un tag.`}
+      title={t("export.buildTheRegex")}
+      subtitle={t("export.patternSubtitle", { source: SOURCE_LABEL[source] ?? source })}
       testId="pattern-builder"
       footer={
         <>
-          <Button onClick={onClose}>Annulla</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button variant="primary" icon={Check} disabled={!regex || pv?.ok === false} onClick={() => onUse(regex)}>
-            Usa questa regex
+            {t("export.useThisRegex")}
           </Button>
         </>
       }
     >
       {noWs ? (
-        <Alert tone="info">Apri un workspace per scegliere un nome d'esempio.</Alert>
+        <Alert tone="info">{t("export.openAWorkspace")}</Alert>
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-3">
-            <Field label="Album">
+            <Field label={t("common.album")}>
               <select className="select w-auto max-w-xs" value={albumId ?? ""} onChange={(e) => (setAlbumPick(Number(e.target.value)), setSampleIdx(0))}>
                 {(albums.data ?? []).map((a) => (
                   <option key={a.id} value={a.id}>
@@ -150,7 +151,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                 ))}
               </select>
             </Field>
-            <Field label="Esempio" className="min-w-0 flex-1">
+            <Field label={t("export.sample")} className="min-w-0 flex-1">
               <select className="select" value={sampleIdx} onChange={(e) => setSampleIdx(Number(e.target.value))} data-testid="pb-sample">
                 {list.map((it, i) => (
                   <option key={it.track_id} value={i}>
@@ -162,11 +163,11 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
           </div>
 
           <div>
-            <div className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Esempio: seleziona una parte</div>
+            <div className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("export.sampleSelectA")}</div>
             <div
               role="group"
               tabIndex={0}
-              aria-label={`Testo d'esempio «${sample}». Frecce per spostarsi, Maiusc con le frecce per estendere la selezione, poi scegli il campo.`}
+              aria-label={t("export.sampleTextAria", { sample })}
               className="flex flex-wrap items-end gap-y-1 rounded-md border border-zinc-300 bg-white px-2 py-2 font-mono text-base select-none focus-visible:outline-2 focus-visible:outline-indigo-600 dark:border-zinc-700 dark:bg-zinc-950"
               onKeyDown={move}
               data-testid="pb-sample-text"
@@ -207,59 +208,59 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                   </span>
                 );
               })}
-              {chars.length === 0 && <span className="text-sm text-zinc-500">{samples.isLoading ? "Caricamento…" : "Nessun esempio disponibile"}</span>}
+              {chars.length === 0 && <span className="text-sm text-zinc-500">{samples.isLoading ? t("common.loading") : t("export.noSampleAvailable")}</span>}
             </div>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">
               {sel ? (
                 <>
-                  Selezione: <span className="font-mono text-zinc-800 dark:text-zinc-200">«{selText}»</span> (caratteri {sel[0] + 1}–{sel[1]}). Doppio clic: seleziona un blocco di cifre o lettere.
+                  {t.rich("export.selectionInfo", { text: <span className="font-mono text-zinc-800 dark:text-zinc-200">«{selText}»</span>, from: sel[0] + 1, to: sel[1] })}
                 </>
               ) : (
-                "Trascina con il mouse, oppure usa le frecce (Maiusc per estendere)."
+                t("export.dragWithThe")
               )}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Assegna la selezione a un campo">
-            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Assegna a:</span>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("export.assignTheSelection")}>
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("export.assignTo")}</span>
             {BUILDER_FIELDS.map((f) => (
               <Button key={f.id} size="sm" disabled={!sel} onClick={() => doAssign(f.id)} data-testid={`pb-assign-${f.id}`}>
-                {f.label}
+                {t(f.label)}
               </Button>
             ))}
             <input
               className="input input-sm w-32 font-mono"
-              placeholder="altro tag…"
-              aria-label="Nome di un altro tag"
+              placeholder={t("export.otherTag")}
+              aria-label={t("export.nameOfAnother")}
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && customOk && sel && (doAssign(custom), setCustom(""))}
             />
             <Button size="sm" disabled={!sel || !customOk} onClick={() => (doAssign(custom), setCustom(""))}>
-              Assegna
+              {t("export.assign")}
             </Button>
             <Button size="sm" icon={X} disabled={!sel || !assignments.some((a) => sel && a.start < sel[1] && a.end > sel[0])} onClick={() => sel && setAssignments((l) => l.filter((a) => !(a.start < sel[1] && a.end > sel[0])))}>
-              Togli assegnazione
+              {t("export.unassign")}
             </Button>
             <Button size="sm" icon={Eraser} disabled={assignments.length === 0} onClick={() => setAssignments([])}>
-              Azzera
+              {t("export.reset")}
             </Button>
           </div>
 
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={generalize} onChange={(e) => setGeneralize(e.target.checked)} data-testid="pb-generalize" />
             <span>
-              Generalizza i separatori
+              {t("export.generaliseSeparators")}
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">
-                Spazi ripetuti → <code>\s+</code>, trattini → <code>[-–—]</code>, «_» → spazio o «_». Spento: i separatori restano letterali.
+                {t.rich("export.generaliseHelp", { ws: <code>\s+</code>, dash: <code>[-–—]</code> })}
               </span>
             </span>
           </label>
 
           <div>
-            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">Regex generata</div>
+            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("export.generatedRegex")}</div>
             <code className="block overflow-x-auto rounded-md bg-zinc-100 px-2 py-1.5 font-mono text-sm break-all whitespace-pre-wrap dark:bg-zinc-800" data-testid="pb-regex">
-              {regex || "Assegna almeno una parte per generare la regex."}
+              {regex || t("export.assignAtLeast")}
             </code>
             {built.notes.length > 0 && regex && (
               <Alert tone="warn" className="mt-2">
@@ -271,27 +272,27 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
           {regex && (
             <div data-testid="pb-preview" aria-busy={preview.isFetching} className={preview.isFetching ? "opacity-60" : ""}>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Anteprima</span>
-                <select className="select input-sm w-auto" value={scope} onChange={(e) => setScope(e.target.value as "album" | "workspace")} aria-label="Ambito dell'anteprima">
-                  <option value="album">Questo album</option>
-                  <option value="workspace">Tutto il workspace</option>
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("common.preview")}</span>
+                <select className="select input-sm w-auto" value={scope} onChange={(e) => setScope(e.target.value as "album" | "workspace")} aria-label={t("export.previewScope")}>
+                  <option value="album">{t("export.thisAlbum")}</option>
+                  <option value="workspace">{t("export.wholeWorkspace")}</option>
                 </select>
                 {pv?.ok && (
                   <Badge tone={pv.matched === pv.total ? "ok" : "warn"} data-testid="pb-count">
                     {pv.matched === pv.total ? <Check size={12} aria-hidden /> : <X size={12} aria-hidden />}
-                    {pv.matched} su {plural(pv.total, "file", "file")} corrispondono
+                    {t("export.matchedOfTotal", { matched: pv.matched, n: pv.total })}
                   </Badge>
                 )}
               </div>
               {pv?.ok === false ? (
-                <Alert tone="error">Regex non valida: {pv.error}</Alert>
+                <Alert tone="error">{t("settings.invalidRegex", { err: pv.error ?? "" })}</Alert>
               ) : (
                 pv && (
                   <div className="max-h-64 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-zinc-50 dark:bg-zinc-800">
                         <tr>
-                          <th className="px-2 py-1 font-medium">File</th>
+                          <th className="px-2 py-1 font-medium">{t("common.file")}</th>
                           {shownGroups.map((g) => (
                             <th key={g} className="px-2 py-1 font-medium">
                               {g}
@@ -305,7 +306,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
                             <td className="px-2 py-1 font-mono">
                               {it.groups ? null : <X size={12} aria-hidden className="mr-1 inline text-amber-700 dark:text-amber-400" />}
                               {it.text}
-                              {!it.groups && <span className="ml-2 font-sans text-amber-800 dark:text-amber-300">non corrisponde</span>}
+                              {!it.groups && <span className="ml-2 font-sans text-amber-800 dark:text-amber-300">{t("export.noMatch")}</span>}
                             </td>
                             {shownGroups.map((g) => (
                               <td key={g} className="px-2 py-1 font-mono">
@@ -323,7 +324,7 @@ export function PatternBuilder({ open, onClose, source, onUse }: Props) {
           )}
           <p className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
             <Wand2 size={12} aria-hidden />
-            La regex non viene salvata finché non premi «Salva» nella regola.
+            {t("export.theRegexIs")}
           </p>
         </>
       )}

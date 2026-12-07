@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { translate, useT } from "../i18n";
 import { AlertTriangle, ChevronDown, ChevronRight, Equal, Info, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
@@ -25,18 +26,19 @@ export function useUniformFix(album: AlbumSummary) {
     mutationFn: (fix: { tag: string; values: string[] }) => api.uniformTag(album.id, fix.tag, fix.values),
     onSuccess: (_d, fix) => {
       void qc.invalidateQueries();
-      toastUndoable(qc, `${fix.tag} uniformato a «${fix.values.join(" / ")}»`);
+      toastUndoable(qc, translate("workspace.uniformedTo", { tag: fix.tag, values: fix.values.join(" / ") }));
     },
     onError: (e: Error) => toast(e.message, "error"),
   });
 }
 
-export const fixLabel = (fix: { values: string[] }) => `Uniforma a «${fix.values.join(" / ")}»`;
+export const fixLabel = (fix: { values: string[] }) => translate("workspace.uniformTo", { values: fix.values.join(" / ") });
 
 export function FixButton({ album, fix }: { album: AlbumSummary; fix: { tag: string; values: string[] } }) {
+  const t = useT();
   const m = useUniformFix(album);
   return (
-    <Button size="sm" icon={Equal} disabled={m.isPending} onClick={() => m.mutate(fix)} data-testid="uniform-fix" title={`Imposta ${fix.tag} su tutte le tracce dell'album (si può annullare)`}>
+    <Button size="sm" icon={Equal} disabled={m.isPending} onClick={() => m.mutate(fix)} data-testid="uniform-fix" title={t("workspace.setTagOnAlbum", { tag: fix.tag })}>
       {fixLabel(fix)}
     </Button>
   );
@@ -59,6 +61,7 @@ const ICON = { error: XCircle, warn: AlertTriangle, neutral: Info, info: Info, o
 
 /** «5 avvisi ▸»: one collapsible row of chips with icons (never colour alone). */
 export function WarningChips({ album }: { album: AlbumSummary }) {
+  const t = useT();
   const items = albumWarningItems(album);
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
@@ -72,7 +75,7 @@ export function WarningChips({ album }: { album: AlbumSummary }) {
             const I = ICON[worst];
             return <I size={12} aria-hidden />;
           })()}
-          {items.length} {items.length === 1 ? "avviso" : "avvisi"}
+          {t("count.warning", { n: items.length })}
           <Chevron size={12} aria-hidden />
         </Badge>
       </button>

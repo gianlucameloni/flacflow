@@ -1,4 +1,5 @@
 import type { TagOp, Tags, TrackRow } from "../api/types";
+import { labelMap, translate, type MessageKey } from "../i18n";
 
 /** Visible separator for multi-value tags in cells and fields. */
 export const SEP = "; ";
@@ -39,12 +40,7 @@ export const COMMON_KEYS = [
 ];
 
 export const FIXED_TAGS = ["DISCNUMBER", "TRACKNUMBER", "TITLE", "ARTIST"];
-export const FIXED_LABELS: Record<string, string> = {
-  DISCNUMBER: "Disco",
-  TRACKNUMBER: "Traccia",
-  TITLE: "Titolo",
-  ARTIST: "Artista",
-};
+export const FIXED_LABELS = labelMap("fixedTag");
 const PREFERRED = ["ALBUMARTIST", "ALBUM", "DATE"];
 
 /** Vorbis comment field name: printable ASCII 0x20-0x7D except "=". */
@@ -239,19 +235,7 @@ export function isTextEntry(el: EventTarget | null): boolean {
 }
 
 export function pictureTypeName(t: number): string {
-  return (
-    {
-      0: "Altro",
-      1: "Icona",
-      2: "Altra icona",
-      3: "Copertina (fronte)",
-      4: "Retro",
-      5: "Libretto",
-      6: "Supporto",
-      7: "Solista",
-      8: "Artista",
-    } as Record<number, string>
-  )[t] ?? `Tipo ${t}`;
+  return translate(`pictureType.${t}` as MessageKey) !== `pictureType.${t}` ? translate(`pictureType.${t}` as MessageKey) : translate("workspace.pictureTypeN", { n: t });
 }
 
 export function formatBytes(n: number): string {

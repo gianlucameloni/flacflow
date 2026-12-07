@@ -8,7 +8,8 @@ import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { Alert } from "../components/ui/Alert";
 import { Spinner } from "../components/ui/Spinner";
-import { isIntegrityProblem, isSuspectVerdict, plural } from "../lib";
+import { isIntegrityProblem, isSuspectVerdict } from "../lib";
+import { useT } from "../i18n";
 
 function matches(t: TrackRow, needle: string): boolean {
   if (t.rel_path.toLowerCase().includes(needle)) return true;
@@ -21,6 +22,7 @@ function matches(t: TrackRow, needle: string): boolean {
 
 /** "Tutte le tracce": one grid with every audio file of the workspace. */
 export function AllTracksView() {
+  const t = useT();
   const q = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks });
   const [filter, setFilter] = useState("");
   const [albumFilter, setAlbumFilter] = useState<number | "all">("all");
@@ -49,7 +51,7 @@ export function AllTracksView() {
   if (q.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento tracce…
+        <Spinner /> {t("workspace.loadingTracks")}
       </p>
     );
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
@@ -61,32 +63,32 @@ export function AllTracksView() {
         <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
         <input
           className="input w-52 !pl-7"
-          placeholder="Filtra tag, percorso, album…"
+          placeholder={t("workspace.filterTagsPath")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          aria-label="Filtra"
+          aria-label={t("workspace.filter")}
         />
       </div>
       <select
         className="select w-auto max-w-[11rem]"
         value={albumFilter}
         onChange={(e) => setAlbumFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
-        aria-label="Filtra per album"
+        aria-label={t("workspace.filterByAlbum")}
       >
-        <option value="all">Tutti gli album</option>
+        <option value="all">{t("workspace.allAlbums")}</option>
         {albums.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name ?? a.folder_name}
           </option>
         ))}
       </select>
-      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title="Tracce corrotte, non verificabili o con controllo fallito">
+      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title={t("workspace.corruptTracksNot")}>
         <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} data-testid="only-problems" />
-        Solo problemi ({nProblems})
+        {t("workspace.onlyProblems", { n: nProblems })}
       </label>
-      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title="Tracce con un sospetto dall'analisi spettrale (lossy, upsampling, falso 24 bit): indicazione euristica">
+      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title={t("workspace.tracksFlaggedBy")}>
         <input type="checkbox" checked={onlySuspects} onChange={(e) => setOnlySuspects(e.target.checked)} data-testid="only-suspects" />
-        Solo sospetti ({nSuspects})
+        {t("workspace.onlySuspects", { n: nSuspects })}
       </label>
     </>
   );
@@ -102,13 +104,13 @@ export function AllTracksView() {
         selection={selection}
         onSelectionChange={setSelection}
         filters={filters}
-        countLabel={`${filtered.length} / ${plural(all?.length ?? 0, "traccia", "tracce")}`}
+        countLabel={`${filtered.length} / ${t("count.track", { n: all?.length ?? 0 })}`}
         view={{ group, setGroup, headers, setHeaders }}
         onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: albums.map((a) => a.id) })}
-        pipelineTitle={(n) => (n > 0 ? `Esegui la pipeline su ${plural(n, "traccia selezionata", "tracce selezionate")}` : "Esegui la pipeline su tutte le tracce")}
+        pipelineTitle={(n) => (n > 0 ? t("workspace.runPipelineOnN", { n }) : t("workspace.runThePipelineOnAll"))}
         checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
       />
-      <PipelineDialog request={request} title="Esegui pipeline" onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={t("common.runPipeline")} onClose={() => setRequest(null)} />
     </div>
   );
 }

@@ -105,6 +105,29 @@ Other terms:
 - flac messages in Italian, with the technical text in a tooltip or inside `<details>`.
 - No native control in English: no "Choose File".
 
+## 2b. English glossary
+
+The English UI (DESIGN 15) follows the same concepts as the Italian glossary above. Keep English concise: the layouts were tuned for Italian.
+
+| Concept | Term (English UI) | Avoid |
+|---|---|---|
+| undo / redo | Undo (⌘Z) / Redo (⇧⌘Z) | Revert |
+| closing a dialog without acting | Cancel (choice dialogs) / Close (consultation dialogs) | - |
+| stopping a running job | Stop | Cancel, Abort |
+| removing tags, values or covers | Remove | Delete |
+| files on disk and configuration entities | Delete, always with confirmation | Remove |
+| history | Clear history (everything) / Forget (one run) | - |
+| closing the workspace with unexported changes | Discard changes | - |
+| Compare session | Discard session | - |
+| discarding the overlay changes | Revert to original | Restore original |
+| reset | Defaults | Reset to defaults |
+| features | Apply structure, Folder check, Compare, Reduced FLAC, Destination check, Automatic mode, Cleanup, Archive originals, Delete sources and remove, New purchases | - |
+| states | Intact / Corrupt / Not verifiable; Suspect (analysis); Warning / Blocking error | - |
+| long jobs | Start integrity check / Start analysis | - |
+| export | Compute preview, Start export, Clean up workspace... | - |
+
+Conventions: sentence case for labels, curly quotes around quoted names, "Workspace" stays untranslated, plurals with `Intl.PluralRules` ("1 track", "3 tracks"), decimal separators and dates through `Intl` following the active language.
+
 ## 3. Findings
 
 ### A. Flow and intent

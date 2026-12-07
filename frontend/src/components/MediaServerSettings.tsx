@@ -11,9 +11,10 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
+import { labelMap, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const SECRET_LABEL: Record<MediaServerKind, string> = { navidrome: "Password", jellyfin: "Chiave API", plex: "Token Plex (X-Plex-Token)" };
+const SECRET_LABEL = labelMap<MediaServerKind>("mediaSecret");
 const URL_HINT: Record<MediaServerKind, string> = { navidrome: "http://navidrome:4533", jellyfin: "http://jellyfin:8096", plex: "http://plex:32400" };
 
 interface Draft {
@@ -66,6 +67,7 @@ function inputOf(d: Draft, s: MediaServer | null): MediaServerInput {
 }
 
 function ServerCard({ server, view, onDone }: { server: MediaServer | null; view: MediaServersView; onDone: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(() => draftOf(server, view));
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -75,7 +77,7 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
     meta: { inline: true },
     mutationFn: () => (server ? api.updateMediaServer(server.id, inputOf(d, server)) : api.createMediaServer(inputOf(d, null))),
     onSuccess: (s) => {
-      toast("Media server salvato");
+      toast(t("settings.mediaServerSaved"));
       refresh();
       if (!server) onDone();
       else setD(draftOf(s, view));
@@ -94,7 +96,7 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
     mutationFn: () => api.testMediaServer(server!.id),
     onSuccess: (r) => {
       refresh();
-      toast(r.ok ? "Prova riuscita: indirizzo e credenziali sono corretti" : `Prova non riuscita: ${r.message}`, r.ok ? "info" : "error");
+      toast(r.ok ? t("settings.testSucceededAddress") : t("settings.testFailedMsg", { message: r.message }), r.ok ? "info" : "error");
     },
   });
   const dirty = !server || JSON.stringify(draftOf(server, view)) !== JSON.stringify(d);
@@ -109,20 +111,20 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
     <div className="card space-y-3 p-4" data-testid={tid}>
       <div className="flex flex-wrap items-center gap-2">
         <Server size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
-        <h3 className="text-base font-semibold">{server ? server.name : "Nuovo media server"}</h3>
+        <h3 className="text-base font-semibold">{server ? server.name : t("settings.newMediaServer")}</h3>
         <Badge tone="info">{kindLabel}</Badge>
-        {server && !server.enabled && <Badge>spento</Badge>}
+        {server && !server.enabled && <Badge>{t("settings.off")}</Badge>}
         <label className="ml-auto flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={d.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label="Media server attivo" />
-          Attivo
+          <input type="checkbox" checked={d.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label={t("settings.mediaServerEnabled")} />
+          {t("settings.enabled")}
         </label>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Nome">
-          <input className="input" value={d.name} onChange={(e) => set({ name: e.target.value })} aria-label="Nome del media server" />
+        <Field label={t("common.name")}>
+          <input className="input" value={d.name} onChange={(e) => set({ name: e.target.value })} aria-label={t("settings.mediaServerName")} />
         </Field>
-        <Field label="Server">
-          <select className="input" value={d.kind} disabled={!!server} onChange={(e) => set({ kind: e.target.value as MediaServerKind })} aria-label="Tipo di server">
+        <Field label={t("settings.server")}>
+          <select className="input" value={d.kind} disabled={!!server} onChange={(e) => set({ kind: e.target.value as MediaServerKind })} aria-label={t("settings.serverType")}>
             {(Object.keys(view.kinds) as MediaServerKind[]).map((k) => (
               <option key={k} value={k}>
                 {view.kinds[k]}
@@ -130,17 +132,17 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
             ))}
           </select>
         </Field>
-        <Field label="Indirizzo del server" hint="Solo indirizzi http:// o https://" className="sm:col-span-2">
-          <input className="input font-mono" spellCheck={false} value={d.url} placeholder={URL_HINT[d.kind]} onChange={(e) => set({ url: e.target.value })} aria-label="Indirizzo" />
+        <Field label={t("settings.serverAddress")} hint={t("settings.onlyHttpOr")} className="sm:col-span-2">
+          <input className="input font-mono" spellCheck={false} value={d.url} placeholder={URL_HINT[d.kind]} onChange={(e) => set({ url: e.target.value })} aria-label={t("settings.address")} />
         </Field>
         {d.kind === "navidrome" && (
-          <Field label="Nome utente">
-            <input className="input" autoComplete="off" value={d.username} onChange={(e) => set({ username: e.target.value })} aria-label="Nome utente" />
+          <Field label={t("settings.username")}>
+            <input className="input" autoComplete="off" value={d.username} onChange={(e) => set({ username: e.target.value })} aria-label={t("settings.username")} />
           </Field>
         )}
         <Field
           label={SECRET_LABEL[d.kind]}
-          hint={server?.has_secret ? "Impostato: lascia vuoto per non modificarlo. Il valore non viene mai mostrato." : undefined}
+          hint={server?.has_secret ? t("settings.setLeaveEmpty") : undefined}
           className={d.kind === "navidrome" ? "" : "sm:col-span-2"}
         >
           <div className="flex flex-wrap items-center gap-3">
@@ -156,30 +158,30 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
             {server?.has_secret && (
               <label className="flex items-center gap-1 text-xs">
                 <input type="checkbox" checked={d.clearSecret} onChange={(e) => set({ clearSecret: e.target.checked, secret: "" })} />
-                Rimuovi
+                {t("common.remove")}
               </label>
             )}
           </div>
         </Field>
         {d.kind === "plex" && (
-          <Field label="Sezioni della libreria (id, separati da virgola)" hint="Si vedono nell'indirizzo di Plex Web (key=…) o con la prova.">
-            <input className="input font-mono" value={d.sections} placeholder="1, 3" onChange={(e) => set({ sections: e.target.value })} aria-label="Sezioni Plex" />
+          <Field label={t("settings.librarySectionsIds")} hint={t("settings.shownInThe")}>
+            <input className="input font-mono" value={d.sections} placeholder="1, 3" onChange={(e) => set({ sections: e.target.value })} aria-label={t("settings.plexSections")} />
           </Field>
         )}
         {d.kind !== "navidrome" && (
-          <Field label="Scansione">
-            <select className="input" value={d.scan} onChange={(e) => set({ scan: e.target.value as "partial" | "full" })} aria-label="Modalità di scansione">
-              <option value="partial">Solo le cartelle degli album esportati</option>
-              <option value="full">Libreria completa</option>
+          <Field label={t("settings.scan")}>
+            <select className="input" value={d.scan} onChange={(e) => set({ scan: e.target.value as "partial" | "full" })} aria-label={t("settings.scanMode")}>
+              <option value="partial">{t("settings.onlyTheExported")}</option>
+              <option value="full">{t("settings.fullLibrary")}</option>
             </select>
           </Field>
         )}
-        <Field label="Tempo massimo per richiesta (secondi)">
-          <input className="input w-24 tabular-nums" inputMode="numeric" value={d.timeout} onChange={(e) => set({ timeout: e.target.value })} aria-label="Tempo massimo" />
+        <Field label={t("settings.maximumTimePer")}>
+          <input className="input w-24 tabular-nums" inputMode="numeric" value={d.timeout} onChange={(e) => set({ timeout: e.target.value })} aria-label={t("settings.maximumTime")} />
         </Field>
       </div>
       <fieldset>
-        <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Destinazioni che avviano la scansione</legend>
+        <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("settings.destinationsThatTrigger")}</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {view.destinations.map((x) => (
             <label key={x} className="flex items-center gap-2 text-sm">
@@ -191,46 +193,45 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
       </fieldset>
       {d.kind !== "navidrome" && (
         <fieldset className="space-y-2">
-          <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Mappatura dei percorsi (per le scansioni parziali)</legend>
+          <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("settings.pathMappingFor")}</legend>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Il prefisso nel container di FlacFlow viene sostituito con quello che il server vede, ad esempio <code>/export/flac</code> con <code>/music/flac</code>.
-            Senza mappature i percorsi vanno al server così come sono. Una cartella fuori dalle mappature fa fare una scansione completa. Navidrome non ha scansioni parziali.
+            {t.rich("settings.pathMappingHelp", { a: <code>/export/flac</code>, b: <code>/music/flac</code> })}
           </p>
           {d.pathMap.map((m, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <input className="input min-w-40 flex-1 font-mono" spellCheck={false} placeholder="/export/flac" value={m.from} onChange={(e) => setMap(i, { from: e.target.value })} aria-label="Prefisso nel container" />
+              <input className="input min-w-40 flex-1 font-mono" spellCheck={false} placeholder="/export/flac" value={m.from} onChange={(e) => setMap(i, { from: e.target.value })} aria-label={t("settings.prefixInThe")} />
               <span aria-hidden>→</span>
-              <input className="input min-w-40 flex-1 font-mono" spellCheck={false} placeholder="/music/flac" value={m.to} onChange={(e) => setMap(i, { to: e.target.value })} aria-label="Prefisso sul server" />
-              <Button variant="danger-ghost" iconOnly icon={Trash2} label="Togli la mappatura" onClick={() => set({ pathMap: d.pathMap.filter((_, j) => j !== i) })} />
+              <input className="input min-w-40 flex-1 font-mono" spellCheck={false} placeholder="/music/flac" value={m.to} onChange={(e) => setMap(i, { to: e.target.value })} aria-label={t("settings.prefixOnThe")} />
+              <Button variant="danger-ghost" iconOnly icon={Trash2} label={t("settings.removeMapping")} onClick={() => set({ pathMap: d.pathMap.filter((_, j) => j !== i) })} />
             </div>
           ))}
           <Button icon={Plus} onClick={() => set({ pathMap: [...d.pathMap, { from: "", to: "" }] })}>
-            Aggiungi mappatura
+            {t("settings.addMapping")}
           </Button>
         </fieldset>
       )}
       {err && <Alert tone="error">{errMsg(err)}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="media-server-save">
-          {save.isPending ? "Salvataggio…" : "Salva"}
+          {save.isPending ? t("settings.saving") : t("common.save")}
         </Button>
-        {!server && <Button onClick={onDone}>Annulla</Button>}
+        {!server && <Button onClick={onDone}>{t("common.cancel")}</Button>}
         {server && (
           <>
-            <Button icon={Send} disabled={test.isPending || dirty} title={dirty ? "Salva prima le modifiche" : undefined} onClick={() => test.mutate()} data-testid="media-server-test">
-              {test.isPending ? "Prova in corso…" : "Prova"}
+            <Button icon={Send} disabled={test.isPending || dirty} title={dirty ? t("settings.saveTheChanges") : undefined} onClick={() => test.mutate()} data-testid="media-server-test">
+              {test.isPending ? t("settings.testing") : t("settings.test")}
             </Button>
             <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
-              Elimina
+              {t("settings.delete")}
             </Button>
             <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400" data-testid="media-server-last">
               {last?.at ? (
                 <>
-                  Ultima richiesta: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? "riuscita" : "non riuscita"}</Badge> {fmtDateTime(last.at)}
+                  {t.rich("settings.lastRequest", { badge: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? t("settings.succeeded") : t("settings.failed")}</Badge>, when: fmtDateTime(last.at) })}
                   {!last.ok && last.message ? ` · ${last.message}` : ""}
                 </>
               ) : (
-                "Nessuna richiesta finora"
+                t("settings.noRequestsYet")
               )}
             </span>
           </>
@@ -239,9 +240,9 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
       {server && (
         <ConfirmDialog
           open={confirmDelete}
-          title="Eliminare il media server?"
-          message={`«${server.name}» non riceverà più richieste di scansione.`}
-          confirmLabel="Elimina"
+          title={t("settings.deleteTheMedia")}
+          message={t("settings.mediaServerDeleteMessage", { name: server.name })}
+          confirmLabel={t("settings.delete")}
           danger
           busy={del.isPending}
           onConfirm={() => del.mutate()}
@@ -253,22 +254,20 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
 }
 
 export function MediaServerSettingsPanel() {
+  const t = useT();
   const q = useQuery({ queryKey: ["media-servers"], queryFn: api.mediaServers });
   const [adding, setAdding] = useState(false);
   if (!q.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   const view = q.data;
   return (
     <div className="space-y-4" data-testid="media-server-settings">
       <Alert tone="info">
-        Dopo un export riuscito FlacFlow chiede a Navidrome, Jellyfin o Plex di aggiornare la libreria. La richiesta parte in secondo
-        plano, quando l&apos;export è già finito: un server lento o spento non rallenta né blocca l&apos;export. Un errore compare come
-        avviso nel report dell&apos;export e come notifica (evento «Media server: scansione non riuscita»). Password, chiavi e token restano nel
-        database di FlacFlow e non vengono mai mostrati né esportati con le impostazioni, salvo richiesta esplicita.
+        {t("settings.afterASuccessful")}
       </Alert>
       {view.servers.map((s) => (
         <ServerCard key={`${s.id}:${s.last.at ?? ""}`} server={s} view={view} onDone={() => undefined} />
@@ -277,7 +276,7 @@ export function MediaServerSettingsPanel() {
         <ServerCard server={null} view={view} onDone={() => setAdding(false)} />
       ) : (
         <Button icon={Plus} onClick={() => setAdding(true)} data-testid="media-server-add">
-          Aggiungi media server
+          {t("settings.addMediaServer")}
         </Button>
       )}
     </div>

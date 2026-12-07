@@ -37,9 +37,9 @@ import {
   unionKeys,
 } from "../grid/tags";
 import {
-  COVER_ONLY_MSG,
+  coverOnlyMsg,
   type ClipCell,
-  NO_COVER_IN_TAG_MSG,
+  noCoverInTagMsg,
   cellsFromText,
   coverText,
   getClipboardPayload,
@@ -48,9 +48,9 @@ import {
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuHeading, MenuItem, MenuSep, Popover, anchorOf } from "./Popover";
 import { toastUndoable } from "../hooks/useHistory";
-import { plural } from "../lib";
 import { toast } from "./Toast";
 import { EmptyState } from "./ui/EmptyState";
+import { useT } from "../i18n";
 
 /**
  * Shared, virtualized, editable track grid (album view and all-tracks view).
@@ -116,6 +116,7 @@ interface ColMeta {
 /** Header texts shorter than the full name (the full name stays in the tooltip). */
 const SHORT_LABEL: Record<string, string> = { TRACKNUMBER: "N." };
 const STICKY_BG = "bg-white dark:bg-zinc-900";
+// i18n-ignore (CSS classes)
 const STICKY_EDGE = "border-r border-zinc-200 shadow-[3px_0_4px_-3px_rgba(0,0,0,0.25)] dark:border-zinc-700";
 /** Opaque background of a pinned cell: it must hide what scrolls underneath, in every row state. */
 const stickyBg = (selected: boolean) =>
@@ -173,6 +174,7 @@ function isModified(t: TrackRow, key: string): boolean {
 
 /** A tag cell: highlighted when different from the original (tooltip = original), ghost when removed. */
 export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) {
+  const t = useT();
   const cur = lookup(track.tags, tagKey);
   const orig = lookup(track.original_tags, tagKey);
   const modified = isModified(track, tagKey);
@@ -180,12 +182,12 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
   const isDisc = tagKey.toUpperCase() === "DISCNUMBER";
   if (!val && !modified && isDisc && track.suggested_disc !== null) {
     return (
-      <span className="text-amber-700 dark:text-amber-400" title={`Proposto dalla cartella "${track.disc_folder}"`}>
+      <span className="text-amber-700 dark:text-amber-400" title={t("workspace.proposedFromFolder", { folder: track.disc_folder ?? "" })}>
         {track.suggested_disc}*
       </span>
     );
   }
-  const title = modified ? `Originale: ${orig ? formatValues(orig) : "(assente)"}` : undefined;
+  const title = modified ? t("workspace.originalValue", { value: orig ? formatValues(orig) : t("workspace.absent") }) : undefined;
   if (!val && modified && orig) {
     return (
       <span title={title} className="block truncate rounded bg-red-50 px-1 text-zinc-500 dark:text-zinc-400 line-through dark:bg-red-950/40" data-removed="1">
@@ -205,6 +207,7 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
 }
 
 function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) {
+  const t = useT();
   const pic = track.pictures.find((p) => p.type === 3) ?? track.pictures[0];
   const changed = track.pictures_modified;
   return (
@@ -212,9 +215,9 @@ function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) 
       className="flex items-center gap-1"
       title={
         mismatch
-          ? "Le tracce di questo album hanno copertine diverse"
+          ? t("workspace.theTracksOf")
           : changed
-            ? "Copertina modificata rispetto all'originale"
+            ? t("workspace.coverChangedFrom")
             : undefined
       }
     >
@@ -227,13 +230,13 @@ function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) 
           data-cover-hash={pic.hash}
         />
       ) : (
-        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-800" title="Nessuna copertina">
+        <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-200 text-zinc-500 dark:text-zinc-400 dark:bg-zinc-800" title={t("workspace.noCover")}>
           <ImageIcon size={14} aria-hidden />
         </span>
       )}
       {track.pictures.length > 1 && <span className="text-xs text-zinc-500 dark:text-zinc-400">+{track.pictures.length - 1}</span>}
       {mismatch && (
-        <span className="text-amber-700 dark:text-amber-400" data-testid="cover-mismatch" role="img" aria-label="Copertine diverse nell'album">
+        <span className="text-amber-700 dark:text-amber-400" data-testid="cover-mismatch" role="img" aria-label={t("workspace.differentCoversIn")}>
           <AlertTriangle size={14} aria-hidden />
         </span>
       )}
@@ -316,6 +319,7 @@ export function TrackGrid({
   onSpectrogram,
   onOrder,
 }: TrackGridProps) {
+  const t = useT();
   const keysSig = unionKeys(tracks).join("\u0001");
   const customSig = layout.custom.join("\u0001");
   const defs = useMemo(
@@ -327,12 +331,12 @@ export function TrackGrid({
     for (const d of defs) {
       if (d.key !== undefined)
         m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
-      else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: "Copertina" });
-      else if (d.id === "_file") m.set(d.id, { kind: "file", label: "File" });
-      else if (d.id === "_album") m.set(d.id, { kind: "album", label: "Album" });
-      else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: "Integrità" });
-      else if (d.id === "_analysis") m.set(d.id, { kind: "analysis", label: "Analisi" });
-      else m.set(d.id, { kind: "path", label: "Percorso" });
+      else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: t("common.cover") });
+      else if (d.id === "_file") m.set(d.id, { kind: "file", label: t("common.file") });
+      else if (d.id === "_album") m.set(d.id, { kind: "album", label: t("common.album") });
+      else if (d.id === "_integrity") m.set(d.id, { kind: "integrity", label: t("workspace.integrity") });
+      else if (d.id === "_analysis") m.set(d.id, { kind: "analysis", label: t("common.analysis") });
+      else m.set(d.id, { kind: "path", label: t("common.path") });
     }
     return m;
   }, [defs]);
@@ -583,14 +587,14 @@ export function TrackGrid({
 
   const commitValues = async (pos: CellPos, values: string[]) => {
     const meta = metaById.get(pos.col);
-    const t = rowById.get(pos.id);
-    if (!meta || meta.kind !== "tag" || !t) return;
+    const row = rowById.get(pos.id);
+    if (!meta || meta.kind !== "tag" || !row) return;
     const key = meta.tagKey as string;
-    const cur = lookup(t.tags, key) ?? [];
+    const cur = lookup(row.tags, key) ?? [];
     if (cur.join("\u0000") === values.join("\u0000")) return;
     await edit(
       [{ track_id: pos.id, ops: [values.length ? { op: "set", key, values } : { op: "remove", key }] }],
-      values.length ? `Modifica ${key}` : `Rimuovi ${key}`,
+      values.length ? t("workspace.editKey", { key }) : t("workspace.removeKey", { key }),
     );
   };
 
@@ -625,8 +629,8 @@ export function TrackGrid({
 
   /** Remove a tag from the given tracks as one undo step, with a toast offering "Annulla modifica". */
   const removeTag = async (ids: number[], key: string) => {
-    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), `Rimuovi ${key}`);
-    if (ok) toastUndoable(qc, `«${key}» rimosso da ${plural(ids.length, "traccia", "tracce")}`);
+    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), t("workspace.removeKey", { key }));
+    if (ok) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key, n: ids.length }));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -734,7 +738,7 @@ export function TrackGrid({
     const text = toTsv(texts);
     setClipboardPayload({ text, cells });
     setCopied({ ids: new Set(ids), col });
-    toast(`${ids.length === 1 ? "Copiato 1 valore" : `Copiati ${ids.length} valori`} (${meta?.label ?? col})`);
+    toast(`${ids.length === 1 ? t("workspace.copied1Value") : t("workspace.copiedNValues", { n: ids.length })} (${meta?.label ?? col})`);
     return text;
   };
 
@@ -750,7 +754,7 @@ export function TrackGrid({
   const undoLast = () => {
     void api.undo().then(
       () => {
-        toast("Incolla annullato");
+        toast(t("workspace.pasteUndone"));
         void qc.invalidateQueries();
       },
       (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
@@ -762,12 +766,12 @@ export function TrackGrid({
     if (cells.length === 0 || cells.every((r) => r.length === 0)) return;
     const start = active ?? (selectedOrdered[0] !== undefined ? { id: selectedOrdered[0], col: colIds.find(isCellEditable) ?? "" } : null);
     if (!start || !start.col) {
-      toast("Seleziona una cella in cui incollare", "error");
+      toast(t("workspace.selectACell"), "error");
       return;
     }
     const col0 = colIds.indexOf(start.col);
     if (!isCellEditable(start.col)) {
-      toast(`La colonna ${metaById.get(start.col)?.label ?? ""} è di sola lettura`, "error");
+      toast(t("workspace.columnReadOnly", { name: metaById.get(start.col)?.label ?? "" }), "error");
       return;
     }
     const rightCols = colIds.slice(col0);
@@ -794,7 +798,7 @@ export function TrackGrid({
           if (cell.kind === "cover") item.pictures = { action: "set_front", hash: cell.hash };
           else if (cell.kind === "empty" && cell.from === "cover") item.pictures = { action: "remove_front" };
           else {
-            mismatch = COVER_ONLY_MSG;
+            mismatch = coverOnlyMsg();
             continue;
           }
         } else {
@@ -804,7 +808,7 @@ export function TrackGrid({
           else if (cell.kind === "text") values = cell.value.trim() === "" ? [] : [cell.value.trim()];
           else if (cell.kind === "empty" && cell.from !== "cover") values = [];
           else {
-            mismatch = NO_COVER_IN_TAG_MSG;
+            mismatch = noCoverInTagMsg();
             continue;
           }
           const op: TagOp = values.length ? { op: "set", key, values } : { op: "remove", key };
@@ -816,14 +820,14 @@ export function TrackGrid({
     if (mismatch) toast(mismatch, "error");
     const items = [...byTrack.values()];
     if (items.length === 0) {
-      if (!mismatch) toast("Niente da incollare in questa colonna", "warn");
+      if (!mismatch) toast(t("workspace.nothingToPaste"), "warn");
       return;
     }
-    if (skippedReadOnly) toast("Colonne di sola lettura saltate", "warn");
+    if (skippedReadOnly) toast(t("workspace.readOnlyColumns"), "warn");
     else if (inSel && !fill && cells.length !== targets.length)
-      toast(`Incollati ${n} valori su ${targets.length} righe selezionate`, "warn");
-    const ok = await actions.edit(items, `Incolla (${plural(items.length, "riga", "righe")})`);
-    if (ok) toast(`Incollato in ${plural(items.length, "riga", "righe")}`, "info", { label: "Annulla modifica", onClick: undoLast });
+      toast(t("workspace.pastedNOnM", { n, m: targets.length }), "warn");
+    const ok = await actions.edit(items, t("workspace.pasteRows", { n: items.length }));
+    if (ok) toast(t("workspace.pastedInRows", { n: items.length }), "info", { label: t("workspace.undo"), onClick: undoLast });
   };
 
   /** Pasting an image from the system clipboard into the cover column: upload, then apply. */
@@ -905,7 +909,7 @@ export function TrackGrid({
       (id) => lookup(rowById.get(id)?.tags ?? {}, key) !== undefined,
     );
     if (ids.length === 0) {
-      toast(`Nessuna traccia ha il tag ${key}`, "warn");
+      toast(t("workspace.noTrackHasTag", { key }), "warn");
       return;
     }
     void removeTag(ids, key);
@@ -920,9 +924,9 @@ export function TrackGrid({
     const text = toTsv(ctxIds.map((id) => cols.map((c) => cellText(rowById.get(id) as TrackRow, c))));
     try {
       await navigator.clipboard.writeText(text);
-      toast(`Copiate ${ctxIds.length} righe`);
+      toast(t("workspace.copiedNRows", { n: ctxIds.length }));
     } catch {
-      toast("Copia negli appunti non disponibile", "error");
+      toast(t("workspace.copyToClipboard"), "error");
     }
   };
 
@@ -944,7 +948,7 @@ export function TrackGrid({
           style={{ height: HEADER_H }}
         >
           <div className="sticky left-0 z-[2] flex shrink-0 items-center justify-center bg-zinc-100 dark:bg-zinc-800" style={{ width: CHECK_W }}>
-            <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Seleziona tutte" />
+            <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label={t("workspace.selectAll")} />
           </div>
           {leafCols.map((c) => {
             const meta = c.columnDef.meta as ColMeta;
@@ -963,14 +967,14 @@ export function TrackGrid({
                   c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
                 }`}
               >
-                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={`Ordina per ${meta.label}`}>
+                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={t("workspace.sortBy", { name: meta.label })}>
                   {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : ((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)}
                   {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>
                 <button
                   className="rounded px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
                   aria-haspopup="menu"
-                  aria-label={`Menu colonna ${meta.label}`}
+                  aria-label={t("workspace.columnMenuOf", { name: meta.label })}
                   data-testid={`colmenu-${c.id}`}
                   onClick={(e) => setColMenu({ colId: c.id, anchor: anchorOf(e.currentTarget) })}
                 >
@@ -1008,7 +1012,7 @@ export function TrackGrid({
                     type="checkbox"
                     checked={nSel === item.ids.length && nSel > 0}
                     onChange={() => toggleGroup(item.ids)}
-                    aria-label="Seleziona album"
+                    aria-label={t("workspace.selectAlbum")}
                   />
                   <button
                     className="flex items-center gap-2 text-left"
@@ -1022,7 +1026,7 @@ export function TrackGrid({
                     <span className="inline-block w-3 text-zinc-500 dark:text-zinc-400">{isCollapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}</span>
                     <span>{item.name}</span>
                     <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                      {plural(item.ids.length, "traccia", "tracce")}{nSel > 0 ? ` · ${plural(nSel, "selezionata", "selezionate")}` : ""}
+                      {t("count.track", { n: item.ids.length })}{nSel > 0 ? ` · ${t("count.selectedF", { n: nSel })}` : ""}
                     </span>
                   </button>
                   </div>
@@ -1030,24 +1034,24 @@ export function TrackGrid({
               );
             }
             const row = item.row;
-            const t = row.original;
-            const sel = selection.has(t.id);
+            const trk = row.original;
+            const sel = selection.has(trk.id);
             return (
               <div
                 key={row.id}
                 style={style}
-                data-row-id={t.id}
+                data-row-id={trk.id}
                 data-selected={sel ? "1" : undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   const cellEl = (e.target as HTMLElement).closest("[data-cell]");
                   const cellKey = cellEl?.getAttribute("data-cell");
-                  if (cellKey) setActive({ id: t.id, col: cellKey.slice(cellKey.indexOf(":") + 1) });
-                  if (!selection.has(t.id)) {
-                    anchor.current = t.id;
-                    onSelectionChange(new Set([t.id]));
+                  if (cellKey) setActive({ id: trk.id, col: cellKey.slice(cellKey.indexOf(":") + 1) });
+                  if (!selection.has(trk.id)) {
+                    anchor.current = trk.id;
+                    onSelectionChange(new Set([trk.id]));
                   }
-                  setCtxMenu({ anchor: { x: e.clientX, y: e.clientY }, id: t.id });
+                  setCtxMenu({ anchor: { x: e.clientX, y: e.clientY }, id: trk.id });
                 }}
                 className={`group flex select-none items-center border-b border-zinc-100 text-sm dark:border-zinc-800 ${
                   sel ? "bg-indigo-50 dark:bg-[#14132f]" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
@@ -1058,17 +1062,17 @@ export function TrackGrid({
                   style={{ width: CHECK_W }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (e.shiftKey && anchor.current !== null) selectRange(anchor.current, t.id, selection);
-                    else toggleOne(t.id);
+                    if (e.shiftKey && anchor.current !== null) selectRange(anchor.current, trk.id, selection);
+                    else toggleOne(trk.id);
                   }}
                 >
-                  <input type="checkbox" checked={sel} onChange={() => undefined} aria-label="Seleziona traccia" />
+                  <input type="checkbox" checked={sel} onChange={() => undefined} aria-label={t("workspace.selectTrack")} />
                 </div>
                 {row.getVisibleCells().map((cell) => {
                   const meta = cell.column.columnDef.meta as ColMeta;
                   const colId = cell.column.id;
-                  const isActive = active?.id === t.id && active.col === colId;
-                  const isEditing = editing?.pos.id === t.id && editing.pos.col === colId;
+                  const isActive = active?.id === trk.id && active.col === colId;
+                  const isEditing = editing?.pos.id === trk.id && editing.pos.col === colId;
                   let content: React.ReactNode;
                   if (isEditing && editing) {
                     content = (
@@ -1077,12 +1081,12 @@ export function TrackGrid({
                         onDone={(text, move) => finishEdit(editing.pos, text, move)}
                       />
                     );
-                  } else if (meta.kind === "tag") content = <TagCell track={t} tagKey={meta.tagKey as string} />;
-                  else if (meta.kind === "cover") content = <CoverCell track={t} mismatch={coverMismatch.has(t.album_id)} />;
-                  else if (meta.kind === "integrity") content = <IntegrityCell integrity={t.integrity} />;
-                  else if (meta.kind === "analysis") content = <AnalysisCell analysis={t.analysis} />;
+                  } else if (meta.kind === "tag") content = <TagCell track={trk} tagKey={meta.tagKey as string} />;
+                  else if (meta.kind === "cover") content = <CoverCell track={trk} mismatch={coverMismatch.has(trk.album_id)} />;
+                  else if (meta.kind === "integrity") content = <IntegrityCell integrity={trk.integrity} />;
+                  else if (meta.kind === "analysis") content = <AnalysisCell analysis={trk.analysis} />;
                   else {
-                    const val = cellText(t, colId);
+                    const val = cellText(trk, colId);
                     content = (
                       <span
                         className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
@@ -1095,18 +1099,18 @@ export function TrackGrid({
                   return (
                     <div
                       key={cell.id}
-                      data-cell={`${t.id}:${colId}`}
+                      data-cell={`${trk.id}:${colId}`}
                       data-active={isActive ? "1" : undefined}
                       style={{ width: cell.column.getSize(), ...(colId === identityId ? { left: CHECK_W } : {}) }}
                       className={`flex h-full shrink-0 items-center overflow-hidden px-2 ${
                         colId === identityId ? `sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
                       } ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
-                      } ${copied && copied.col === colId && copied.ids.has(t.id) ? "copied-cell" : ""}`}
-                      onClick={(e) => cellClick(e, t.id, colId)}
+                      } ${copied && copied.col === colId && copied.ids.has(trk.id) ? "copied-cell" : ""}`}
+                      onClick={(e) => cellClick(e, trk.id, colId)}
                       onDoubleClick={(e) => {
-                        if (meta.kind === "tag") startEdit({ id: t.id, col: colId }, undefined, e.currentTarget);
-                        else if (meta.kind === "analysis" && onSpectrogram) onSpectrogram(t.id);
+                        if (meta.kind === "tag") startEdit({ id: trk.id, col: colId }, undefined, e.currentTarget);
+                        else if (meta.kind === "analysis" && onSpectrogram) onSpectrogram(trk.id);
                       }}
                     >
                       {content}
@@ -1118,13 +1122,13 @@ export function TrackGrid({
           })}
         </div>
       </div>
-      {tracks.length === 0 && <div className="p-4"><EmptyState title="Nessuna traccia">Nessuna traccia corrisponde ai filtri attuali.</EmptyState></div>}
+      {tracks.length === 0 && <div className="p-4"><EmptyState title={t("workspace.noTracks")}>{t("workspace.noTracksMatch")}</EmptyState></div>}
 
       {multi && (
         <MultiValueEditor
           anchor={multi.anchor}
           initial={multi.values}
-          title={`Valori di ${metaById.get(multi.pos.col)?.label ?? ""}`}
+          title={t("workspace.valuesOf", { name: metaById.get(multi.pos.col)?.label ?? "" })}
           onCancel={() => {
             setMulti(null);
             focusGrid();
@@ -1139,23 +1143,23 @@ export function TrackGrid({
       )}
 
       {colMenu && menuMeta && (
-        <Popover anchor={colMenu.anchor} onClose={() => setColMenu(null)} className="min-w-56 py-1" label="Menu colonna">
+        <Popover anchor={colMenu.anchor} onClose={() => setColMenu(null)} className="min-w-56 py-1" label={t("workspace.columnMenu")}>
           {(() => {
             const close = () => setColMenu(null);
             const id = colMenu.colId;
             const common = (
               <>
                 <MenuSep />
-                <MenuItem onClick={() => (moveColumn(id, -1), close())}>Sposta a sinistra</MenuItem>
-                <MenuItem onClick={() => (moveColumn(id, 1), close())}>Sposta a destra</MenuItem>
-                <MenuItem onClick={() => (setHidden(id), close())}>Nascondi colonna</MenuItem>
+                <MenuItem onClick={() => (moveColumn(id, -1), close())}>{t("workspace.moveLeft")}</MenuItem>
+                <MenuItem onClick={() => (moveColumn(id, 1), close())}>{t("workspace.moveRight")}</MenuItem>
+                <MenuItem onClick={() => (setHidden(id), close())}>{t("workspace.hideColumn")}</MenuItem>
               </>
             );
             const sort = (
               <>
-                <MenuItem onClick={() => (setSorting([{ id, desc: false }]), close())}>Ordina A → Z</MenuItem>
-                <MenuItem onClick={() => (setSorting([{ id, desc: true }]), close())}>Ordina Z → A</MenuItem>
-                {sortState(id) && <MenuItem onClick={() => (setSorting([]), close())}>Rimuovi ordinamento</MenuItem>}
+                <MenuItem onClick={() => (setSorting([{ id, desc: false }]), close())}>{t("workspace.sortAZ")}</MenuItem>
+                <MenuItem onClick={() => (setSorting([{ id, desc: true }]), close())}>{t("workspace.sortZA")}</MenuItem>
+                {sortState(id) && <MenuItem onClick={() => (setSorting([]), close())}>{t("workspace.removeSorting")}</MenuItem>}
               </>
             );
             if (menuKey === undefined) {
@@ -1170,16 +1174,16 @@ export function TrackGrid({
               <>
                 {sort}
                 <MenuSep />
-                <MenuHeading>Rimuovi tag {menuKey}</MenuHeading>
-                <MenuItem onClick={() => (clearColumn(menuKey, "all"), close())}>Tutte le righe ({visibleIds.length})</MenuItem>
+                <MenuHeading>{t("workspace.removeTagKey", { key: menuKey })}</MenuHeading>
+                <MenuItem onClick={() => (clearColumn(menuKey, "all"), close())}>{t("workspace.allRowsN", { n: visibleIds.length })}</MenuItem>
                 <MenuItem disabled={selectedOrdered.length === 0} onClick={() => (clearColumn(menuKey, "selected"), close())}>
-                  Solo selezionate ({selectedOrdered.length})
+                  {t("workspace.onlySelectedN", { n: selectedOrdered.length })}
                 </MenuItem>
                 <MenuSep />
-                <MenuItem onClick={() => (close(), onColumnAction("rename_tag", menuKey))}>Rinomina tag…</MenuItem>
-                <MenuItem onClick={() => (close(), onColumnAction("set_value", menuKey))}>Imposta valore…</MenuItem>
-                <MenuItem onClick={() => (close(), onColumnAction("case", menuKey))}>Maiuscole/minuscole…</MenuItem>
-                <MenuItem onClick={() => (close(), onColumnAction("find_replace", menuKey))}>Cerca e sostituisci…</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("rename_tag", menuKey))}>{t("workspace.renameTag")}</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("set_value", menuKey))}>{t("workspace.setValue")}</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("case", menuKey))}>{t("workspace.changeCase")}</MenuItem>
+                <MenuItem onClick={() => (close(), onColumnAction("find_replace", menuKey))}>{t("workspace.findAndReplace")}</MenuItem>
                 {common}
               </>
             );
@@ -1188,14 +1192,14 @@ export function TrackGrid({
       )}
 
       {ctxMenu && (
-        <Popover anchor={ctxMenu.anchor} onClose={() => setCtxMenu(null)} className="min-w-56 py-1" label="Menu riga">
+        <Popover anchor={ctxMenu.anchor} onClose={() => setCtxMenu(null)} className="min-w-56 py-1" label={t("workspace.rowMenu")}>
           <MenuItem
             onClick={() => {
               setCtxMenu(null);
               void actions.restore(ctxIds);
             }}
           >
-            Torna all'originale ({ctxIds.length})
+            {t("workspace.revertToOriginalN", { n: ctxIds.length })}
           </MenuItem>
           <MenuItem
             onClick={() => {
@@ -1203,7 +1207,7 @@ export function TrackGrid({
               onRowAction("move");
             }}
           >
-            Sposta in un altro album…
+            {t("workspace.moveToAnother")}
           </MenuItem>
           {active && isEditable(active.col) && (
             <MenuItem
@@ -1221,7 +1225,7 @@ export function TrackGrid({
                 }
               }}
             >
-              Modifica valori multipli…
+              {t("workspace.editMultipleValues")}
             </MenuItem>
           )}
           {onSpectrogram && (
@@ -1232,17 +1236,17 @@ export function TrackGrid({
                 onSpectrogram(id);
               }}
             >
-              Spettrogramma…
+              {t("workspace.spectrogram2")}
             </MenuItem>
           )}
           <MenuSep />
           <MenuItem hint="⌘C" disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
-            Copia
+            {t("workspace.copy")}
           </MenuItem>
           <MenuItem hint="⌘V" disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
-            Incolla
+            {t("workspace.paste")}
           </MenuItem>
-          <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>Copia righe (TSV)</MenuItem>
+          <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>{t("workspace.copyRowsTsv")}</MenuItem>
         </Popover>
       )}
     </div>

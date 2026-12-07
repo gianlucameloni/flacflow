@@ -10,6 +10,8 @@ import { RuleForm } from "./RuleForm";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { ruleTypeDescription, ruleTypeLabel } from "../lib";
+import { useT } from "../i18n";
 
 interface Props {
   rule: RuleDef;
@@ -20,6 +22,7 @@ interface Props {
 
 /** One pipeline step: drag handle, enable switch, generic parameter form, save/test/delete. */
 export function RuleCard({ rule, info, onTest, testing }: Props) {
+  const t = useT();
   const qc = useQueryClient();
   const sortable = useSortable({ id: rule.id });
   const [open, setOpen] = useState(false);
@@ -46,7 +49,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
       invalidate();
     },
   });
-  const ruleName = info?.label ?? rule.type;
+  const ruleName = info ? ruleTypeLabel(info) : rule.type;
 
   const style = { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition };
   return (
@@ -60,7 +63,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
       <div className="flex items-center gap-2 px-2 py-2">
         <button
           className="cursor-grab touch-none rounded px-1 py-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200"
-          aria-label={`Trascina per riordinare la regola ${ruleName}`}
+          aria-label={t("settings.dragToReorder", { name: ruleName })}
           {...sortable.attributes}
           {...sortable.listeners}
         >
@@ -70,25 +73,25 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
           type="checkbox"
           checked={rule.enabled}
           onChange={(e) => toggle.mutate(e.target.checked)}
-          aria-label={`${rule.enabled ? "Disattiva" : "Attiva"} la regola ${ruleName}`}
-          title={rule.enabled ? "Disattiva" : "Attiva"}
+          aria-label={t(rule.enabled ? "settings.disableRuleNamed" : "settings.enableRuleNamed", { name: ruleName })}
+          title={rule.enabled ? t("settings.disable") : t("settings.enabled2")}
         />
         <button className="min-w-0 flex-1 rounded text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="truncate text-sm font-medium">
-            {info?.label ?? rule.type}
-            {info?.is_check && <span className="ml-2 text-xs font-normal text-zinc-500 dark:text-zinc-400">(solo avvisi)</span>}
+            {ruleName}
+            {info?.is_check && <span className="ml-2 text-xs font-normal text-zinc-500 dark:text-zinc-400">{t("settings.warningsOnly")}</span>}
           </div>
-          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{info?.description ?? `Tipo sconosciuto: ${rule.type}`}</div>
+          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}</div>
         </button>
-        {dirty && <Badge tone="accent">modificata</Badge>}
-        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title="Prova questa regola sull'album scelto">
-          Prova
+        {dirty && <Badge tone="accent">{t("settings.modified")}</Badge>}
+        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title={t("settings.testThisRule")}>
+          {t("settings.test")}
         </Button>
         <Button
           size="sm"
           iconOnly
           icon={open ? ChevronUp : ChevronDown}
-          label={open ? `Comprimi la regola ${ruleName}` : `Espandi la regola ${ruleName}`}
+          label={t(open ? "settings.collapseRule" : "settings.expandRule", { name: ruleName })}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         />
@@ -99,22 +102,22 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
           {(save.error || del.error) && <Alert tone="error">{(save.error ?? del.error)?.message}</Alert>}
           <div className="flex gap-2">
             <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-              Salva
+              {t("common.save")}
             </Button>
             <Button disabled={!dirty} onClick={() => setDraft(rule.params)}>
-              Torna all'originale
+              {t("settings.revertToOriginal")}
             </Button>
             <Button variant="danger-ghost" icon={Trash2} className="ml-auto" disabled={del.isPending} onClick={() => setConfirmDelete(true)}>
-              Elimina regola
+              {t("settings.deleteRule")}
             </Button>
           </div>
         </div>
       )}
       <ConfirmDialog
         open={confirmDelete}
-        title={`Eliminare la regola «${ruleName}»?`}
-        message="La regola viene eliminata dalla pipeline. L'operazione non si può annullare."
-        confirmLabel="Elimina regola"
+        title={t("settings.deleteRuleQuestion", { name: ruleName })}
+        message={t("settings.theRuleIs")}
+        confirmLabel={t("settings.deleteRule")}
         danger
         busy={del.isPending}
         onConfirm={() => del.mutate()}

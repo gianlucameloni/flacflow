@@ -11,26 +11,17 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Progress } from "./ui/Progress";
 import { Spinner } from "./ui/Spinner";
+import { labelMap, translate, useT } from "../i18n";
 
-export const STOP_EXPORT_MESSAGE =
-  "I file già scritti restano nella cartella di destinazione (non vengono eliminati) e il report indicherà quali tracce sono state interrotte. Per completare l'export dovrai avviarne uno nuovo: i file esistenti si possono saltare.";
+export const stopExportMessage = () => translate("common.stopExportMessage");
 
 export function fmtEta(s: number | null | undefined): string {
   if (s == null) return "";
   return s < 60 ? `~${s} s` : `~${Math.round(s / 60)} min`;
 }
 
-const AUTO_STAGES: Record<string, string> = {
-  apertura: "apertura",
-  caricamento: "caricamento",
-  "integrità": "verifica integrità",
-  riconoscimento: "riconoscimento del provider",
-  regole: "regole del provider",
-  anteprima: "controllo delle destinazioni",
-  export: "export",
-  pulizia: "pulizia",
-  chiusura: "chiusura",
-};
+/** Stage ids sent by the backend (Italian words) -> label. */
+const AUTO_STAGES = labelMap("autoStage");
 
 interface Job {
   key: string;
@@ -50,6 +41,7 @@ interface Job {
 
 /** Running long jobs (integrity, analysis, destination check, export, verifica cartella, applica struttura, compare) of every page. */
 export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
+  const t = useT();
   const qc = useQueryClient();
   const integrity = useIntegrityState();
   const analysis = useAnalysisState();
@@ -116,17 +108,17 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   if (automatic.data?.active)
     jobs.push({
       key: "automatic",
-      label: `Modalità automatica: ${automatic.data.active.name}`,
+      label: t("common.automaticModeName", { name: automatic.data.active.name }),
       done: 0,
       total: 0,
       plain: true,
-      detail: `${AUTO_STAGES[automatic.data.active.stage] ?? automatic.data.active.stage}${automatic.data.queued ? ` · ${automatic.data.queued} in coda` : ""}`,
+      detail: `${AUTO_STAGES[automatic.data.active.stage] ?? automatic.data.active.stage}${automatic.data.queued ? ` · ${t("common.queuedN", { n: automatic.data.queued })}` : ""}`,
     });
   // ZIP extraction into the staging area (the workspace is "loading"); stopping closes it and removes the partial copy
   if (ws.data?.status === "loading" && ws.data.progress?.stage === "extracting")
     jobs.push({
       key: "extract",
-      label: "Estrazione ZIP",
+      label: t("common.zipExtraction"),
       done: ws.data.progress.done,
       total: ws.data.progress.total,
       detail: `${fmtSize(ws.data.progress.done)} / ${fmtSize(ws.data.progress.total)}`,
@@ -134,23 +126,23 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       stopping: closeWs.isPending,
     });
   if (integrity.data?.running)
-    jobs.push({ key: "integrity", label: "Verifica integrità", done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
+    jobs.push({ key: "integrity", label: t("common.integrityCheck"), done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
   if (analysis.data?.running)
-    jobs.push({ key: "analysis", label: "Analisi spettrale", done: analysis.data.done, total: analysis.data.total, onStop: () => stopAnalysis.mutate(), stopping: stopAnalysis.isPending });
+    jobs.push({ key: "analysis", label: t("common.spectralAnalysis"), done: analysis.data.done, total: analysis.data.total, onStop: () => stopAnalysis.mutate(), stopping: stopAnalysis.isPending });
   if (runningRun) {
-    const t = run.data?.totals ?? runningRun.totals;
+    const tot = run.data?.totals ?? runningRun.totals;
     jobs.push({
       key: "export",
-      label: `Export «${runningRun.profile_name}»`,
-      done: t.done,
-      total: t.total,
+      label: t("common.exportNamed", { name: runningRun.profile_name }),
+      done: tot.done,
+      total: tot.total,
       eta: fmtEta(run.data?.eta_seconds ?? runningRun.eta_seconds),
       onStop: () => setConfirmStop(true),
       stopping: stopExport.isPending,
-      stopLabel: "Interrompi…",
+      stopLabel: t("common.stopEllipsis"),
       link: (
         <Link to="/export" className="link text-xs">
-          Apri
+          {t("common.open")}
         </Link>
       ),
     });
@@ -158,53 +150,53 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   if (folderCheck.data?.running)
     jobs.push({
       key: "folder-check",
-      label: "Verifica cartella",
+      label: t("common.folderCheck"),
       done: folderCheck.data.done,
       total: folderCheck.data.total,
       onStop: () => stopFolderCheck.mutate(),
       stopping: stopFolderCheck.isPending,
       link: (
         <Link to="/export" search={{ view: "verify" }} className="link text-xs">
-          Apri
+          {t("common.open")}
         </Link>
       ),
     });
   if (restructure.data?.running)
     jobs.push({
       key: "restructure",
-      label: restructure.data.phase === "scan" ? "Analisi cartella" : "Applica struttura",
+      label: restructure.data.phase === "scan" ? t("common.folderAnalysis") : t("common.applyStructure"),
       done: restructure.data.done,
       total: restructure.data.total,
-      detail: restructure.data.phase === "scan" ? `${restructure.data.done}${restructure.data.total ? `/${restructure.data.total}` : ""} file letti` : undefined,
+      detail: restructure.data.phase === "scan" ? t("common.filesRead", { count: `${restructure.data.done}${restructure.data.total ? `/${restructure.data.total}` : ""}` }) : undefined,
       onStop: () => stopRestructure.mutate(),
       stopping: stopRestructure.isPending,
       link: (
         <Link to="/tools" className="link text-xs">
-          Apri
+          {t("common.open")}
         </Link>
       ),
     });
   if (destCheck.data?.running)
     jobs.push({
       key: "dest-check",
-      label: "Controllo destinazioni",
+      label: t("common.destinationCheck"),
       done: destCheck.data.done,
       total: destCheck.data.total,
       onStop: () => stopDestCheck.mutate(),
       stopping: stopDestCheck.isPending,
     });
   if (compare.data?.status === "running" && compare.data.progress)
-    jobs.push({ key: "compare", label: "Confronto", done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });
+    jobs.push({ key: "compare", label: t("nav.compare"), done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });
 
   return {
     jobs,
     confirmStop: (
       <ConfirmDialog
         open={confirmStop}
-        title="Interrompere l'export?"
-        message={STOP_EXPORT_MESSAGE}
-        confirmLabel="Interrompi export"
-        cancelLabel="Continua l'export"
+        title={t("export.stopTheExport")}
+        message={stopExportMessage()}
+        confirmLabel={t("export.stopExport2")}
+        cancelLabel={t("export.continueTheExport")}
         danger
         busy={stopExport.isPending}
         onConfirm={() => stopExport.mutate()}
@@ -219,6 +211,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
  * space), so a job starting never moves the grid or the toolbar.
  */
 export function JobsBar() {
+  const t = useT();
   const { jobs, confirmStop } = useRunningJobs();
   return (
     <>
@@ -226,12 +219,12 @@ export function JobsBar() {
         <div
           data-testid="jobs-bar"
           role="status"
-          aria-label="Lavori in corso"
+          aria-label={t("common.jobsInProgress")}
           className="absolute inset-x-0 top-full z-10 border-b border-sky-200 bg-sky-50/95 shadow-sm backdrop-blur dark:border-sky-900 dark:bg-sky-950/90"
         >
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-1">
             <Badge tone="info" className="!bg-transparent !px-0">
-              <Spinner size={12} /> In corso
+              <Spinner size={12} /> {t("common.inProgress")}
             </Badge>
             {jobs.map((j) => (
               <div key={j.key} className="flex min-w-0 items-center gap-2 text-xs" data-testid={`job-${j.key}`}>
@@ -252,8 +245,8 @@ export function JobsBar() {
                 )}
                 {j.link}
                 {j.onStop && (
-                  <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title="Interrompe il lavoro in corso: i risultati già calcolati restano">
-                    {j.stopLabel ?? "Interrompi"}
+                  <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title={t("common.stopsTheCurrent")}>
+                    {j.stopLabel ?? t("common.stop")}
                   </Button>
                 )}
               </div>

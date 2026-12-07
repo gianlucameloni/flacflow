@@ -1,15 +1,10 @@
 import type { AlbumSummary } from "./api/types";
 import type { Tone } from "./components/ui/Badge";
+import { labelMap, tNow, translate } from "./i18n";
 
-export const WARNING_LABELS: Record<string, string> = {
-  no_cover: "Senza copertina",
-  mixed_format: "Formati misti",
-  missing_title: "Titoli mancanti",
-  missing_tracknumber: "N. traccia mancante",
-  disc_from_folder: "Disco dalla cartella",
-  mixed_album_tag: "Tag ALBUM diversi",
-  cover_folder_only: "Copertina solo nella cartella",
-};
+export { fmtDateTime, fmtDay, fmtNumber, fmtSize, formatKhz } from "./i18n";
+
+export const WARNING_LABELS = labelMap("warning");
 
 /** Album warning tones: missing data = warn, purely informative = neutral. */
 export const WARNING_TONE: Record<string, Tone> = {
@@ -41,37 +36,16 @@ export function albumTitle(a: AlbumSummary): string {
   return a.name ?? a.folder_name;
 }
 
-export const INTEGRITY_LABEL: Record<string, string> = {
-  pending: "Non ancora verificato",
-  running: "Verifica in corso",
-  ok: "Integro",
-  corrupt: "Corrotto",
-  unverifiable: "Non verificabile",
-  error: "Controllo non riuscito",
-};
+export const INTEGRITY_LABEL = labelMap("integrity");
 
 export function isIntegrityProblem(status: string): boolean {
   return status === "corrupt" || status === "unverifiable" || status === "error";
 }
 
-export const VERDICT_LABEL: Record<string, string> = {
-  hires_ok: "Hi-Res autentico",
-  cd_ok: "Qualità CD coerente",
-  inconclusive: "Non conclusivo",
-  upsampled: "Upsampling?",
-  lossy_source: "Possibile lossy",
-  fake_24bit: "Falso 24 bit?",
-};
+export const VERDICT_LABEL = labelMap("verdict");
 
 /** Short album-badge texts (the check / warning icon is rendered next to them). */
-export const VERDICT_BADGE: Record<string, string> = {
-  hires_ok: "Hi-Res autentico",
-  cd_ok: "CD coerente",
-  inconclusive: "Non conclusivo",
-  upsampled: "Upsampling?",
-  lossy_source: "Possibile lossy",
-  fake_24bit: "Falso 24 bit?",
-};
+export const VERDICT_BADGE = labelMap("verdictBadge");
 
 /** One tone per verdict, used everywhere (album badge, grid cell, spectrogram dialog). */
 export const VERDICT_TONE: Record<string, Tone> = {
@@ -83,51 +57,29 @@ export const VERDICT_TONE: Record<string, Tone> = {
   fake_24bit: "warn",
 };
 
-export const CONFIDENCE_LABEL: Record<string, string> = { high: "alta", medium: "media", low: "bassa" };
+export const CONFIDENCE_LABEL = labelMap("confidence");
 
-export const ANALYSIS_STATUS_LABEL: Record<string, string> = {
-  pending: "Non analizzato",
-  running: "Analisi in corso",
-  done: "Analizzato",
-  error: "Analisi non riuscita",
-};
+export const ANALYSIS_STATUS_LABEL = labelMap("analysisStatus");
 
-export const HEURISTIC_NOTE = "Indicazione euristica, non una certezza: non blocca mai l'export.";
+export const heuristicNote = () => translate("common.heuristicNote");
 
 export function isSuspectVerdict(v: string | null | undefined): boolean {
   return v === "upsampled" || v === "lossy_source" || v === "fake_24bit";
 }
 
-export function formatKhz(hz: number | null | undefined): string {
-  return hz == null ? "—" : `${(hz / 1000).toFixed(1).replace(".", ",")} kHz`;
-}
-
-export const fmtDay = (iso: string) =>
-  new Date(iso).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
-export const fmtDateTime = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
-    : "";
-
-/** "1 traccia" / "3 tracce" (the count is included). */
-export function plural(n: number | undefined, sing: string, plur: string): string {
-  n = n ?? 0;
-  return `${n} ${n === 1 ? sing : plur}`;
-}
-
 /**
- * Italian one-line summary of a raw `flac -t` message; the technical text stays available to the caller
- * (tooltip / <details>). Messages the backend already writes in Italian are returned unchanged.
+ * One-line summary of a raw `flac -t` message in the interface language; the technical text stays available
+ * to the caller (tooltip / <details>). Messages the backend already writes in Italian are returned unchanged.
  */
 export function flacSummary(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const m = raw.toLowerCase();
-  if (m.includes("md5") && (m.includes("mismatch") || m.includes("signature"))) return "L'impronta MD5 dell'audio non corrisponde: il file è alterato";
-  if (m.includes("lost_sync") || m.includes("lost sync")) return "Sincronizzazione persa: dati audio danneggiati";
-  if (m.includes("crc")) return "Errore CRC in un frame audio: dati danneggiati";
-  if (m.includes("end_of_stream") || m.includes("premature") || m.includes("truncated")) return "File troncato: la fine del flusso audio manca";
-  if (m.includes("not_flac") || m.includes("not a valid flac") || m.includes("unparseable") || m.includes("invalid")) return "Non è un file FLAC valido o l'intestazione è danneggiata";
-  if (m.includes("decoder error") || m.includes("error while decoding") || m.includes("decoding")) return "Errore durante la decodifica dell'audio";
+  if (m.includes("md5") && (m.includes("mismatch") || m.includes("signature"))) return translate("flac.md5Mismatch");
+  if (m.includes("lost_sync") || m.includes("lost sync")) return translate("flac.lostSync");
+  if (m.includes("crc")) return translate("flac.crcError");
+  if (m.includes("end_of_stream") || m.includes("premature") || m.includes("truncated")) return translate("flac.truncated");
+  if (m.includes("not_flac") || m.includes("not a valid flac") || m.includes("unparseable") || m.includes("invalid")) return translate("flac.notFlac");
+  if (m.includes("decoder error") || m.includes("error while decoding") || m.includes("decoding")) return translate("flac.decodeError");
   return raw;
 }
 
@@ -136,9 +88,12 @@ export function hasTechnicalDetail(raw: string | null | undefined): boolean {
   return !!raw && flacSummary(raw) !== raw;
 }
 
-/** Human size in decimal units ("1,2 GB"). */
-export function fmtSize(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace(".", ",")} GB`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(".", ",")} MB`;
-  return `${Math.max(1, Math.round(n / 1e3))} kB`;
-}
+// ---- texts the backend sends with a rule type or a notification event: the catalog first (so they follow the
+// interface language), the text the backend sent as the fallback for anything the catalog does not know.
+const dyn = (prefix: string, part: string, fallback: string) => tNow().dyn(prefix, part, fallback);
+export const ruleTypeLabel = (info: { type: string; label: string }) => dyn(`rule.${info.type}`, "label", info.label);
+export const ruleTypeDescription = (info: { type: string; description: string }) => dyn(`rule.${info.type}`, "description", info.description);
+export const ruleFieldLabel = (type: string | undefined, f: { name: string; label: string }) => dyn(`rule.${type}.${f.name}`, "label", f.label);
+export const ruleFieldHelp = (type: string | undefined, f: { name: string; help: string }) => dyn(`rule.${type}.${f.name}`, "help", f.help);
+export const ruleOptionLabel = (type: string | undefined, field: string, o: { value: string; label: string }) => dyn(`rule.${type}.${field}.o`, o.value, o.label);
+export const notificationEventLabel = (id: string, fallback: string) => dyn("notifEvent", id, fallback);

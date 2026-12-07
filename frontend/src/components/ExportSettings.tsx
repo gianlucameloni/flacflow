@@ -14,15 +14,23 @@ import { EmptyState } from "./ui/EmptyState";
 import { Spinner } from "./ui/Spinner";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { TabPanel, Tabs } from "./ui/Tabs";
+import { useT } from "../i18n";
 
 
-const HELP = (
-  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-    Variabili: <code>{"{album}"}</code>, <code>{"{track:02}"}</code>, <code>{"{albumartist|artist}"}</code>, condizionali{" "}
-    <code>{"{year?[{year}] }"}</code> / <code>{"{!multidisc?…}"}</code>; derivate: year, disc, disctotal, track, tracktotal, multidisc,
-    provider, samplerate, bitdepth. L'estensione è aggiunta automaticamente.
-  </p>
-);
+function Help() {
+  const t = useT();
+  return (
+    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+      {t.rich("exportSettings.templateHelp", {
+        album: <code>{"{album}"}</code>,
+        track: <code>{"{track:02}"}</code>,
+        alt: <code>{"{albumartist|artist}"}</code>,
+        cond1: <code>{"{year?[{year}] }"}</code>,
+        cond2: <code>{"{!multidisc?…}"}</code>,
+      })}
+    </p>
+  );
+}
 
 function errMsg(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -47,19 +55,20 @@ function DestinationEditor<T extends DestinationConfig>({
   roots: string[];
   extra?: React.ReactNode;
 }) {
+  const t = useT();
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
   const [picking, setPicking] = useState(false);
   const base = value.base_path.replace(/\/+$/, "");
   const inRoot = roots.some((r) => base === r.replace(/\/+$/, "") || base.startsWith(r.replace(/\/+$/, "") + "/"));
-  const baseError = !base.startsWith("/") ? "Serve un percorso assoluto" : !inRoot ? "Fuori dalle radici consentite" : null;
+  const baseError = !base.startsWith("/") ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
   return (
     <fieldset className="card space-y-3 p-4" data-testid={`dest-${ext}`}>
       <legend className="px-1 text-sm font-semibold">{title}</legend>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        Attiva di default all'export
+        {t("exportSettings.enabledByDefault")}
       </label>
-      <Field label="Cartella base">
+      <Field label={t("exportSettings.baseFolder")}>
         <div className="flex gap-2">
           <input
             className={`input font-mono`}
@@ -67,10 +76,10 @@ function DestinationEditor<T extends DestinationConfig>({
             spellCheck={false}
             value={value.base_path}
             onChange={(e) => set({ base_path: e.target.value })}
-            aria-label={`Cartella base ${title}`}
+            aria-label={t("exportSettings.baseFolderOf", { title })}
           />
           <Button className="whitespace-nowrap" icon={Folder} data-testid={`pick-base-${ext}`} onClick={() => setPicking(true)}>
-            Sfoglia…
+            {t("common.browse")}
           </Button>
         </div>
         {baseError && (
@@ -82,33 +91,33 @@ function DestinationEditor<T extends DestinationConfig>({
       <ExportFolderPicker
         open={picking}
         initial={base}
-        title={`Cartella base ${title}`}
+        title={t("exportSettings.baseFolderOf", { title })}
         onCancel={() => setPicking(false)}
         onPick={(p) => {
           set({ base_path: p });
           setPicking(false);
         }}
       />
-      <Field label="Template del percorso">
+      <Field label={t("common.pathTemplate")}>
         <textarea
           className={`input font-mono`}
           rows={2}
           spellCheck={false}
           value={value.template}
           onChange={(e) => set({ template: e.target.value })}
-          aria-label={`Template ${title}`}
+          aria-label={t("exportSettings.templateOf", { title })}
         />
       </Field>
-      {HELP}
+      <Help />
       <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Copertina">
+        <Field label={t("common.cover")}>
           <select className="input" value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
-            <option value="source">Come sorgente</option>
-            <option value="max">Dimensione massima</option>
+            <option value="source">{t("exportSettings.sameAsSource")}</option>
+            <option value="max">{t("exportSettings.maximumSize")}</option>
           </select>
         </Field>
-        <Field label="Lato massimo (px)">
+        <Field label={t("exportSettings.maximumSidePx")}>
           <select className="input" disabled={value.cover_mode !== "max"} value={value.cover_max_px} onChange={(e) => set({ cover_max_px: Number(e.target.value) })}>
             {[...new Set([...presets, value.cover_max_px])].sort((a, b) => a - b).map((p) => (
               <option key={p} value={p}>
@@ -117,7 +126,7 @@ function DestinationEditor<T extends DestinationConfig>({
             ))}
           </select>
         </Field>
-        <Field label="Qualità JPEG (1-100)">
+        <Field label={t("exportSettings.jpegQuality1")}>
           <input
             type="number"
             min={1}
@@ -130,7 +139,7 @@ function DestinationEditor<T extends DestinationConfig>({
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
-        Scrivi anche <code>cover.jpg</code> nella cartella dell'album
+        {t.rich("exportSettings.writeCoverJpg", { name: <code>cover.jpg</code> })}
       </label>
       <Field label="ReplayGain">
         <select
@@ -139,25 +148,25 @@ function DestinationEditor<T extends DestinationConfig>({
           value={value.replaygain ?? "off"}
           onChange={(e) => set({ replaygain: e.target.value as "off" | "track" | "album" })}
         >
-          <option value="off">Disattivato</option>
-          <option value="track">Traccia</option>
-          <option value="album">Traccia + album</option>
+          <option value="off">{t("exportSettings.off")}</option>
+          <option value="track">{t("common.track")}</option>
+          <option value="album">{t("exportSettings.trackAlbum")}</option>
         </select>
       </Field>
       {(value.replaygain ?? "off") !== "off" && (
         <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="replaygain-help">
-          ReplayGain 2.0 (EBU R128, riferimento −18 LUFS), calcolato sulla sorgente FLAC. Vengono scritti solo i tag: l'audio non viene modificato.
-          {value.replaygain === "album" && " L'album è quello del workspace, con tutte le sue tracce (anche quelle non selezionate per l'export)."}{" "}
-          I tag ReplayGain presenti nell'overlay vengono sostituiti da quelli calcolati{value.replaygain === "track" ? " (anche quelli d'album, per non lasciare valori incoerenti)" : ""}.
+          {t("exportSettings.rgHelp1")}
+          {value.replaygain === "album" && t("exportSettings.theAlbumIs")}{" "}
+          {t("exportSettings.rgHelp2", { extra: value.replaygain === "track" ? t("exportSettings.includingAlbumLevel") : "" })}
         </p>
       )}
-      <label className="flex items-center gap-2 text-sm" title="Rilegge ogni file scritto: flac -t / decodifica completa, MD5 o durata, tag e immagini">
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.reReadsEvery")}>
         <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
-        Verifica ogni file dopo la scrittura
+        {t("exportSettings.verifyEachFile")}
       </label>
-      <label className="flex items-center gap-2 text-sm" title="Un file .m3u8 per album con le tracce in ordine disco/traccia, scritto dopo la verifica dei file dell'album">
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.oneM3u8File")}>
         <input type="checkbox" data-testid={`playlist-toggle-${ext}`} checked={value.playlist ?? false} onChange={(e) => set({ playlist: e.target.checked })} />
-        Scrivi una playlist <code>.m3u8</code> per album
+        {t.rich("exportSettings.writePlaylist", { ext: <code>.m3u8</code> })}
       </label>
       {extra}
     </fieldset>
@@ -166,6 +175,7 @@ function DestinationEditor<T extends DestinationConfig>({
 
 /** Opus / AAC for the phone: codec and bitrate live here (no shared encoder profile). */
 function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
+  const t = useT();
   const aac = value.codec === "aac";
   const setCodec = (codec: "opus" | "aac") =>
     onChange({
@@ -178,33 +188,33 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
   return (
     <div className="space-y-2" data-testid="opus-extras">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Codec">
+        <Field label={t("exportSettings.codec")}>
           <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac")}>
-            <option value="opus">Opus (.opus)</option>
-            <option value="aac">AAC (.m4a)</option>
+            <option value="opus">{t("exportSettings.opusOpus")}</option>
+            <option value="aac">{t("exportSettings.aacM4a")}</option>
           </select>
         </Field>
-        <Field label="Modalità">
+        <Field label={t("common.mode")}>
           <select className="input" data-testid="opus-mode" value={value.mode} onChange={(e) => onChange({ ...value, mode: e.target.value as "vbr" | "cbr" })}>
             <option value="vbr">VBR</option>
             <option value="cbr">CBR</option>
           </select>
         </Field>
         {aac && value.mode === "vbr" ? (
-          <Field label="Qualità VBR (0,1-2)">
+          <Field label={t("exportSettings.vbrQuality0")}>
             <input type="number" step={0.1} min={0.1} max={2} className="input" value={value.aac_quality} onChange={(e) => onChange({ ...value, aac_quality: Math.max(0.1, Math.min(2, Number(e.target.value) || 1)) })} />
           </Field>
         ) : (
-          <Field label="Bitrate (kbps)">
+          <Field label={t("exportSettings.bitrateKbps")}>
             <input type="number" min={aac ? 32 : 6} max={aac ? 512 : 510} className="input" data-testid="opus-bitrate" value={value.bitrate} onChange={(e) => onChange({ ...value, bitrate: Number(e.target.value) || (aac ? AAC_DEFAULT_BITRATE : OPUS_DEFAULT_BITRATE) })} />
           </Field>
         )}
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
         {aac
-          ? "Encoder AAC nativo di ffmpeg (CBR 256 kbps di default), file .m4a con atomi MP4 e copertina «covr». ReplayGain in ----:com.apple.iTunes:replaygain_*."
-          : "libopus (VBR 160 kbps di default, compression_level 10), sempre a 48 kHz. Tag come i Vorbis comment del FLAC, copertina in METADATA_BLOCK_PICTURE. Con il ReplayGain vengono scritti R128_TRACK_GAIN e R128_ALBUM_GAIN (RFC 7845, rispetto a −23 LUFS) e non i tag REPLAYGAIN_*."}{" "}
-        I file extra non vengono copiati su questa destinazione.
+          ? t("exportSettings.ffmpegNativeAac")
+          : t("exportSettings.libopusVbr160")}{" "}
+        {t("exportSettings.extrasNotCopied")}
       </p>
     </div>
   );
@@ -212,19 +222,20 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
 
 /** FLAC ridotto: the ceilings and the compression level (DESIGN 14.8). */
 function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: (v: FlacLiteConfig) => void }) {
+  const t = useT();
   return (
     <div className="space-y-2" data-testid="flac-lite-extras">
       <div className="flex flex-wrap gap-x-6 gap-y-1">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" data-testid="lite-limit-rate" checked={value.limit_rate} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
-          Frequenza massima 44,1 / 48 kHz
+          {t("exportSettings.maximumFrequency44")}
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" data-testid="lite-limit-depth" checked={value.limit_depth} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
-          Profondità massima 16 bit (con dither)
+          {t("exportSettings.maximumDepth16")}
         </label>
       </div>
-      <Field label="Livello di compressione (0-8)" className="max-w-48">
+      <Field label={t("exportSettings.compressionLevel0")} className="max-w-48">
         <input
           type="number"
           min={0}
@@ -236,23 +247,22 @@ function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: 
         />
       </Field>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        88,2 e 176,4 kHz diventano 44,1 kHz, 96 e 192 kHz diventano 48 kHz (ricampionamento soxr, come per gli MP3). I file già entro i limiti si
-        scrivono come nella destinazione FLAC: metadati riscritti, audio identico. Il livello di compressione vale solo per i file
-        ricodificati. Dopo la scrittura ogni file viene controllato con <code>flac -t</code>.
+        {t.rich("exportSettings.liteHelp", { cmd: <code>flac -t</code> })}
       </p>
     </div>
   );
 }
 
 function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: FlacConfig) => void }) {
+  const t = useT();
   const exts = value.extra_exts ?? [];
   const toggle = (e: ExtraExtension) =>
     onChange({ ...value, extra_exts: EXTRA_EXTENSIONS.filter((x) => (x === e ? !exts.includes(e) : exts.includes(x))) });
   return (
     <div className="space-y-2" data-testid="flac-extras">
-      <label className="flex items-center gap-2 text-sm" title="Booklet e altri file dell'acquisto, copiati senza rinominarli (solo il nome viene sanificato)">
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.bookletsAndOther")}>
         <input type="checkbox" data-testid="extra-files-toggle" checked={value.extra_files ?? true} onChange={(e) => onChange({ ...value, extra_files: e.target.checked })} />
-        Copia i file extra accanto all&apos;album
+        {t("exportSettings.copyExtraFiles")}
       </label>
       {(value.extra_files ?? true) && (
         <div className="ml-6 space-y-1">
@@ -265,20 +275,20 @@ function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: Flac
             ))}
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Vengono cercati nella cartella sorgente dell&apos;album e nelle sue sottocartelle disco (CD1/…), mantenendo il percorso relativo. Se è
-            attiva <code>cover.jpg</code>, l&apos;immagine scelta come copertina della cartella non viene copiata una seconda volta.
+            {t.rich("exportSettings.extrasHelp", { name: <code>cover.jpg</code> })}
           </p>
         </div>
       )}
-      <label className="flex items-center gap-2 text-sm" title="Provider, cartella sorgente, data, versione, MD5 dell'audio e sha256 di ogni file">
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.providerSourceFolder")}>
         <input type="checkbox" data-testid="manifest-toggle" checked={value.manifest ?? false} onChange={(e) => onChange({ ...value, manifest: e.target.checked })} />
-        Scrivi il manifest di provenienza (<code>flacflow.json</code>) nella cartella dell&apos;album
+        {t.rich("exportSettings.writeManifest", { name: <code>flacflow.json</code> })}
       </label>
     </div>
   );
 }
 
 function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile; encoders: EncoderProfile[]; settings: Settings }) {
+  const t = useT();
   const qc = useQueryClient();
   const input = (): ExportProfileInput => ({ name: profile.name, flac: profile.flac, mp3: profile.mp3, opus: profile.opus, flac_lite: profile.flac_lite });
   const [draft, setDraft] = useState<ExportProfileInput>(input);
@@ -289,14 +299,14 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
   const save = useMutation({
     mutationFn: () => api.updateExportProfile(profile.id, draft),
     onSuccess: () => {
-      toast("Profilo salvato");
+      toast(t("exportSettings.profileSaved"));
       inv();
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
   useFormGuard({
     id: `profile:${profile.id}`,
-    label: `Profilo di export «${profile.name}»`,
+    label: t("exportSettings.exportProfileNamed", { name: profile.name }),
     dirty,
     saving: save.isPending,
     valid: !!draft.name.trim(),
@@ -311,7 +321,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
       inv();
       if (r.auto_disabled.length > 0) {
         void qc.invalidateQueries({ queryKey: ["providers"] });
-        toast(`Modalità automatica disattivata per: ${r.auto_disabled.join(", ")} (il profilo non esiste più)`);
+        toast(t("exportSettings.autoDisabledFor", { list: r.auto_disabled.join(", ") }));
       }
     },
     onError: (e) => toast(errMsg(e), "error"),
@@ -320,26 +330,27 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
   return (
     <div className="space-y-4">
       <div className="card flex flex-wrap items-end gap-3 p-4">
-        <Field label="Nome del profilo" className="min-w-48 flex-1">
+        <Field label={t("exportSettings.profileName")} className="min-w-48 flex-1">
           <input className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </Field>
-        <Button icon={Copy} disabled={dirty} title={dirty ? "Salva prima di duplicare" : ""} onClick={() => dup.mutate()}>
-          Duplica
+        <Button icon={Copy} disabled={dirty} title={dirty ? t("exportSettings.saveBeforeDuplicating") : ""} onClick={() => dup.mutate()}>
+          {t("common.duplicate")}
         </Button>
         <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
-          Elimina profilo
+          {t("exportSettings.deleteProfile")}
         </Button>
       </div>
       <div className="space-y-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="export-roots">
         <p>
-          Radici di export consentite (<code>FLACFLOW_EXPORT_ROOTS</code>):{" "}
-          {settings.roots.map((r, i) => (
-            <span key={r.path}>
-              {i > 0 && ", "}
-              <code>{r.path}</code>
-            </span>
-          ))}
-          . Le cartelle base devono stare dentro una radice e mai dentro (né contenere) sorgente, configurazione o workspace.
+          {t.rich("exportSettings.allowedRoots", {
+            env: <code>FLACFLOW_EXPORT_ROOTS</code>,
+            roots: settings.roots.map((r, i) => (
+              <span key={r.path}>
+                {i > 0 && ", "}
+                <code>{r.path}</code>
+              </span>
+            )),
+          })}
         </p>
         {settings.roots.filter((r) => r.error).map((r) => (
           <p key={r.path} className="flex items-center gap-1 text-red-700 dark:text-red-400">
@@ -364,13 +375,13 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         presets={settings.cover_presets}
         roots={rootPaths}
         extra={
-          <Field label="Profilo encoder">
+          <Field label={t("exportSettings.encoderProfile")}>
             <select
               className="input"
               value={draft.mp3.encoder_profile_id ?? ""}
               onChange={(e) => setDraft({ ...draft, mp3: { ...draft.mp3, encoder_profile_id: e.target.value ? Number(e.target.value) : null } })}
             >
-              <option value="">— nessuno —</option>
+              <option value="">{t("common.none")}</option>
               {encoders.map((enc) => (
                 <option key={enc.id} value={enc.id}>
                   {enc.name}
@@ -381,7 +392,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         }
       />
       <DestinationEditor<OpusConfig>
-        title={draft.opus.codec === "aac" ? "AAC (telefono)" : "Opus (telefono)"}
+        title={draft.opus.codec === "aac" ? t("exportSettings.aacPhone") : t("exportSettings.opusPhone")}
         ext={draft.opus.codec === "aac" ? "m4a" : "opus"}
         value={draft.opus}
         onChange={(opus) => setDraft({ ...draft, opus })}
@@ -390,7 +401,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         extra={<OpusExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
       />
       <DestinationEditor<FlacLiteConfig>
-        title="FLAC ridotto"
+        title={t("exportSettings.reducedFlac")}
         ext="flac_lite"
         value={draft.flac_lite}
         onChange={(flac_lite) => setDraft({ ...draft, flac_lite })}
@@ -400,9 +411,9 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
       />
       <ConfirmDialog
         open={confirmDelete}
-        title={`Eliminare «${profile.name}»?`}
-        message="Il profilo di export viene eliminato (i file già esportati non cambiano)."
-        confirmLabel="Elimina profilo"
+        title={t("settings.deleteQuestion", { name: profile.name })}
+        message={t("exportSettings.theExportProfile")}
+        confirmLabel={t("exportSettings.deleteProfile")}
         danger
         onConfirm={() => del.mutate()}
         onCancel={() => setConfirmDelete(false)}
@@ -424,6 +435,7 @@ function SideList<T extends { id: number; name: string }>({
   onCreate: (name: string) => void;
   placeholder: string;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const leave = useLeave();
   return (
@@ -450,13 +462,14 @@ function SideList<T extends { id: number; name: string }>({
         }}
       >
         <input className="input" placeholder={placeholder} aria-label={placeholder} value={name} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" iconOnly icon={Plus} label="Aggiungi" disabled={!name.trim()} />
+        <Button type="submit" iconOnly icon={Plus} label={t("common.add")} disabled={!name.trim()} />
       </form>
     </aside>
   );
 }
 
 function ExportProfiles() {
+  const t = useT();
   const qc = useQueryClient();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const encoders = useQuery({ queryKey: ["encoder-profiles"], queryFn: api.encoderProfiles });
@@ -484,14 +497,14 @@ function ExportProfiles() {
   if (profiles.isLoading || !settings.data || !encoders.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   return (
     <div className="grid gap-4 md:grid-cols-[220px_1fr]">
-      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder="Nuovo profilo" />
+      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
       <section className="min-w-0">
-        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title="Nessun profilo">Creane uno con il campo «Nuovo profilo».</EmptyState>}
+        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
       </section>
     </div>
   );
@@ -505,6 +518,7 @@ function lameLine(e: EncoderProfile) {
 }
 
 function EncoderEditor({ profile, settings }: { profile: EncoderProfile; settings: Settings }) {
+  const t = useT();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<EncoderProfile>(profile);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -515,14 +529,14 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
   const save = useMutation({
     mutationFn: () => api.updateEncoderProfile(profile.id, input),
     onSuccess: () => {
-      toast("Profilo encoder salvato");
+      toast(t("exportSettings.encoderProfileSaved"));
       inv();
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
   useFormGuard({
     id: `encoder:${profile.id}`,
-    label: `Profilo encoder «${profile.name}»`,
+    label: t("exportSettings.encoderProfileNamed", { name: profile.name }),
     dirty,
     saving: save.isPending,
     valid: !!draft.name.trim(),
@@ -556,10 +570,10 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
   return (
     <div className="card space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Nome">
+        <Field label={t("common.name")}>
           <input className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
-        <Field label="Modalità">
+        <Field label={t("common.mode")}>
           <select className="input" value={draft.mode} onChange={(e) => set({ mode: e.target.value as EncoderProfile["mode"] })}>
             <option value="vbr">VBR</option>
             <option value="cbr">CBR</option>
@@ -567,7 +581,7 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
           </select>
         </Field>
         {draft.mode === "vbr" ? (
-          <Field label="Qualità VBR (-V, 0 = migliore)">
+          <Field label={t("exportSettings.vbrQualityV")}>
             <select className="input" value={draft.vbr_quality} onChange={(e) => set({ vbr_quality: Number(e.target.value) })}>
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((q) => (
                 <option key={q} value={q}>
@@ -577,45 +591,45 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
             </select>
           </Field>
         ) : draft.mode === "cbr" ? (
-          br(draft.bitrate, (n) => set({ bitrate: n }), "Bitrate")
+          br(draft.bitrate, (n) => set({ bitrate: n }), t("exportSettings.bitrate"))
         ) : (
-          <Field label="Bitrate medio (kbps)">
+          <Field label={t("exportSettings.averageBitrateKbps")}>
             <input type="number" min={8} max={320} className="input" value={draft.bitrate} onChange={(e) => set({ bitrate: Number(e.target.value) })} />
           </Field>
         )}
-        {draft.mode === "vbr" && br(draft.min_bitrate, (n) => set({ min_bitrate: n }), "Bitrate minimo (-b)")}
-        {draft.mode === "vbr" && br(draft.max_bitrate, (n) => set({ max_bitrate: n }), "Bitrate massimo (-B)")}
-        <Field label="Versione ID3v2">
+        {draft.mode === "vbr" && br(draft.min_bitrate, (n) => set({ min_bitrate: n }), t("exportSettings.minimumBitrateB"))}
+        {draft.mode === "vbr" && br(draft.max_bitrate, (n) => set({ max_bitrate: n }), t("exportSettings.maximumBitrateB"))}
+        <Field label={t("exportSettings.id3v2Version")}>
           <select className="input" value={draft.id3_version} onChange={(e) => set({ id3_version: e.target.value as "2.3" | "2.4" })}>
-            <option value="2.4">2.4 (UTF-8)</option>
-            <option value="2.3">2.3 (UTF-16, valori multipli con «/»)</option>
+            <option value="2.4">{t("exportSettings.24Utf")}</option>
+            <option value="2.3">{t("exportSettings.23Utf")}</option>
           </select>
         </Field>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={draft.crc} onChange={(e) => set({ crc: e.target.checked })} /> CRC (<code>-p</code>)
+          <input type="checkbox" checked={draft.crc} onChange={(e) => set({ crc: e.target.checked })} /> {t.rich("exportSettings.crcOption", { flag: <code>-p</code> })}
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={draft.id3v1} onChange={(e) => set({ id3v1: e.target.checked })} /> Scrivi anche ID3v1
+          <input type="checkbox" checked={draft.id3v1} onChange={(e) => set({ id3v1: e.target.checked })} /> {t("exportSettings.alsoWriteId3v1")}
         </label>
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Comando: <code>{lameLine(draft)}</code> — canali come sorgente (max 2), sample rate: invariato fino a 48 kHz, 88,2/176,4 → 44,1 kHz, 96/192 → 48 kHz, 24 bit → 16 bit con dither.
+        {t.rich("exportSettings.lameHelp", { cmd: <code>{lameLine(draft)}</code> })}
       </p>
       <div className="flex gap-2">
-        <Button icon={Copy} disabled={dirty} title={dirty ? "Salva prima di duplicare" : ""} onClick={() => dup.mutate()}>
-          Duplica
+        <Button icon={Copy} disabled={dirty} title={dirty ? t("exportSettings.saveBeforeDuplicating") : ""} onClick={() => dup.mutate()}>
+          {t("common.duplicate")}
         </Button>
         <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
-          Elimina profilo
+          {t("exportSettings.deleteProfile")}
         </Button>
       </div>
       <ConfirmDialog
         open={confirmDelete}
-        title={`Eliminare «${profile.name}»?`}
-        message="Non è possibile eliminare un profilo usato da un profilo di export."
-        confirmLabel="Elimina profilo"
+        title={t("settings.deleteQuestion", { name: profile.name })}
+        message={t("exportSettings.aProfileUsed")}
+        confirmLabel={t("exportSettings.deleteProfile")}
         danger
         onConfirm={() => del.mutate()}
         onCancel={() => setConfirmDelete(false)}
@@ -625,6 +639,7 @@ function EncoderEditor({ profile, settings }: { profile: EncoderProfile; setting
 }
 
 function EncoderProfiles() {
+  const t = useT();
   const qc = useQueryClient();
   const encoders = useQuery({ queryKey: ["encoder-profiles"], queryFn: api.encoderProfiles });
   const settings = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
@@ -645,12 +660,12 @@ function EncoderProfiles() {
   if (!settings.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   return (
     <div className="grid gap-4 md:grid-cols-[220px_1fr]">
-      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder="Nuovo profilo" />
+      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
       <section className="min-w-0">{current && <EncoderEditor profile={current} settings={settings.data} />}</section>
     </div>
   );
@@ -659,6 +674,7 @@ function EncoderProfiles() {
 // ------------------------------------------------------------------ sanitization + general
 
 function GeneralSettings() {
+  const t = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
   const [rows, setRows] = useState<[string, string][]>([]);
@@ -670,7 +686,7 @@ function GeneralSettings() {
   const save = useMutation({
     mutationFn: () => api.putExportSettings({ replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
     onSuccess: () => {
-      toast("Impostazioni salvate");
+      toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
       void qc.invalidateQueries({ queryKey: ["template-preview"] });
     },
@@ -678,7 +694,7 @@ function GeneralSettings() {
   });
   useFormGuard({
     id: "sanitize",
-    label: "Sanificazione dei nomi",
+    label: t("exportSettings.nameSanitisation"),
     dirty: !!q.data && JSON.stringify(rows) !== JSON.stringify(Object.entries(q.data.replacements)),
     saving: save.isPending,
     valid: true,
@@ -688,22 +704,22 @@ function GeneralSettings() {
   if (!q.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   const setRow = (i: number, v: [string, string]) => setRows(rows.map((r, j) => (j === i ? v : r)));
   return (
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">Sanificazione dei nomi</h2>
+        <h2 className="text-lg font-semibold">{t("exportSettings.nameSanitisation")}</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Sostituzioni applicate a ogni segmento di percorso (compatibile SMB/Windows). Vuoto = carattere rimosso. Niente punti/spazi finali, massimo 255 byte per segmento.
+          {t("exportSettings.replacementsAppliedTo")}
         </p>
         <table className="text-sm">
           <thead>
             <tr className="text-left text-xs text-zinc-500 dark:text-zinc-400">
-              <th className="pr-3">Carattere</th>
-              <th className="pr-3">Sostituito con</th>
+              <th className="pr-3">{t("exportSettings.character")}</th>
+              <th className="pr-3">{t("exportSettings.replacedWith")}</th>
               <th />
             </tr>
           </thead>
@@ -711,13 +727,13 @@ function GeneralSettings() {
             {rows.map(([k, v], i) => (
               <tr key={i}>
                 <td className="pr-3">
-                  <input className={`input w-16 text-center font-mono`} maxLength={1} value={k} aria-label="Carattere" onChange={(e) => setRow(i, [e.target.value, v])} />
+                  <input className={`input w-16 text-center font-mono`} maxLength={1} value={k} aria-label={t("exportSettings.character")} onChange={(e) => setRow(i, [e.target.value, v])} />
                 </td>
                 <td className="pr-3">
-                  <input className={`input w-40 font-mono`} value={v} aria-label={`Sostituzione di ${k}`} onChange={(e) => setRow(i, [k, e.target.value])} />
+                  <input className={`input w-40 font-mono`} value={v} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
                 </td>
                 <td>
-                  <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={`Rimuovi la sostituzione di ${k || "carattere"}`} />
+                  <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
                 </td>
               </tr>
             ))}
@@ -725,9 +741,9 @@ function GeneralSettings() {
         </table>
         <div className="flex gap-2">
           <Button icon={Plus} onClick={() => setRows([...rows, ["", ""]])}>
-            Carattere
+            {t("exportSettings.character")}
           </Button>
-          <Button onClick={() => setRows(Object.entries(q.data.default_replacements))}>Valori predefiniti</Button>
+          <Button onClick={() => setRows(Object.entries(q.data.default_replacements))}>{t("common.defaults")}</Button>
         </div>
       </div>
     </div>
@@ -735,19 +751,20 @@ function GeneralSettings() {
 }
 
 export function ExportSettingsPanel() {
+  const t = useT();
   const [sub, setSub] = useState<"profiles" | "encoders" | "general">("profiles");
   const leave = useLeave();
   return (
     <div className="space-y-4">
       <Tabs
-        label="Sezioni dell'export"
+        label={t("exportSettings.exportSections")}
         idPrefix="export-settings"
         value={sub}
         onChange={(v) => leave(() => setSub(v))}
         items={[
-          { value: "profiles", label: "Profili di export" },
-          { value: "encoders", label: "Profili encoder MP3" },
-          { value: "general", label: "Sanificazione nomi" },
+          { value: "profiles", label: t("common.exportProfiles") },
+          { value: "encoders", label: t("exportSettings.mp3EncoderProfiles") },
+          { value: "general", label: t("common.nameSanitisation") },
         ]}
       />
       <TabPanel idPrefix="export-settings" value="profiles" active={sub === "profiles"}>

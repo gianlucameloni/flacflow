@@ -3,6 +3,8 @@ import { useState } from "react";
 import type { RuleField } from "../api/types";
 import { PatternBuilder } from "./PatternBuilder";
 import { Button } from "./ui/Button";
+import { ruleFieldHelp, ruleFieldLabel, ruleOptionLabel } from "../lib";
+import { useT } from "../i18n";
 
 /** Best-effort client-side check of a Python regex (named groups / inline flags translated). */
 export function regexError(src: string): string | null {
@@ -21,20 +23,21 @@ export function regexError(src: string): string | null {
 
 
 function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const t = useT();
   const [asText, setAsText] = useState(false);
   if (asText) {
     return (
       <div className="space-y-1">
         <textarea
           className={`input font-mono`}
-          aria-label="Elenco, uno per riga"
+          aria-label={t("settings.listOnePer")}
           rows={Math.min(12, Math.max(3, value.length + 1))}
           value={value.join("\n")}
           onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))}
           spellCheck={false}
         />
         <button className="link text-xs underline" onClick={() => setAsText(false)}>
-          Modifica come elenco
+          {t("settings.editAsList")}
         </button>
       </div>
     );
@@ -45,27 +48,28 @@ function ListEditor({ value, onChange }: { value: string[]; onChange: (v: string
         <div key={i} className="flex gap-1">
           <input
             className={`input font-mono`}
-            aria-label={`Valore ${i + 1}`}
+            aria-label={t("workspace.valueN", { n: i + 1 })}
             value={v}
             spellCheck={false}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
           />
-          <Button iconOnly icon={X} className="btn-remove" label="Rimuovi" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+          <Button iconOnly icon={X} className="btn-remove" label={t("common.remove")} onClick={() => onChange(value.filter((_, j) => j !== i))} />
         </div>
       ))}
       <div className="flex gap-3">
         <Button size="sm" icon={Plus} onClick={() => onChange([...value, ""])}>
-          Aggiungi
+          {t("common.add")}
         </Button>
         <button className="link text-xs underline" onClick={() => setAsText(true)}>
-          Modifica come testo (uno per riga)
+          {t("settings.editAsText")}
         </button>
       </div>
     </div>
   );
 }
 
-function FieldInput({ f, value, onChange, label }: { f: RuleField; value: unknown; onChange: (v: unknown) => void; label: string }) {
+function FieldInput({ f, value, onChange, label, ruleType }: { f: RuleField; value: unknown; onChange: (v: unknown) => void; label: string; ruleType?: string }) {
+  const t = useT();
   switch (f.kind) {
     case "bool":
       return <input type="checkbox" checked={Boolean(value)} aria-label={label} onChange={(e) => onChange(e.target.checked)} />;
@@ -74,7 +78,7 @@ function FieldInput({ f, value, onChange, label }: { f: RuleField; value: unknow
         <select className="select" aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
           {(f.options ?? []).map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label}
+              {ruleOptionLabel(ruleType, f.name, o)}
             </option>
           ))}
         </select>
@@ -93,7 +97,7 @@ function FieldInput({ f, value, onChange, label }: { f: RuleField; value: unknow
             spellCheck={false}
             onChange={(e) => onChange(e.target.value)}
           />
-          {err && <p className="mt-0.5 text-xs text-red-700 dark:text-red-400">Regex non valida: {err}</p>}
+          {err && <p className="mt-0.5 text-xs text-red-700 dark:text-red-400">{t("settings.invalidRegex", { err })}</p>}
         </div>
       );
     }
@@ -124,18 +128,19 @@ export function RuleForm({
   onChange: (p: Record<string, unknown>) => void;
   ruleType?: string;
 }) {
+  const t = useT();
   const [builder, setBuilder] = useState(false);
-  if (fields.length === 0) return <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun parametro.</p>;
+  if (fields.length === 0) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.noParameters")}</p>;
   return (
     <div className="space-y-3">
       {fields.map((f) => (
         <div key={f.name}>
-          <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{f.label}</div>
-          <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} label={f.label} />
-          {f.help && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{f.help}</p>}
+          <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{ruleFieldLabel(ruleType, f)}</div>
+          <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} label={ruleFieldLabel(ruleType, f)} ruleType={ruleType} />
+          {f.help && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{ruleFieldHelp(ruleType, f)}</p>}
           {ruleType === "tag_from_path" && f.name === "pattern" && (
             <Button size="sm" icon={Wand2} className="mt-1.5" onClick={() => setBuilder(true)} data-testid="open-pattern-builder">
-              Costruisci dal nome file
+              {t("settings.buildFromThe")}
             </Button>
           )}
         </div>
