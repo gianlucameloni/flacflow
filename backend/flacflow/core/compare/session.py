@@ -15,6 +15,8 @@ from typing import Any
 
 from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.oggopus import OggOpus
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
@@ -27,8 +29,9 @@ from ..events import EventBus
 from ..export import destinations as dst
 from ..export.flac_writer import Cancelled, PictureSpec, write_flac
 from ..export.images import CoverOptions, prepare
+from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
-from ..export.profiles import DestinationConfig, Mp3Config
+from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -40,7 +43,9 @@ MAX_UPLOAD_BYTES = 300 * 1024 * 1024  # per file (the comparison upload route on
 MAX_SESSION_UPLOAD_BYTES = 2 * 1024**3  # all uploaded references of the session together
 MAX_REFS = 500  # references per session (uploads and export files)
 MAX_FOLDER_FILES = 1000
-EXTS = (".mp3", ".flac")
+EXTS = (".mp3", ".flac", ".opus", ".m4a")
+EXT_OF = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "m4a"}  # temp output extension per format
+PROFILE_KEY = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "opus"}  # destination block per format
 
 
 class CompareError(Exception):
@@ -52,12 +57,20 @@ class CompareBusy(CompareError):
 
 
 def detect_format(path: Path) -> str:
-    """"mp3" / "flac" by content (mutagen), whatever the extension says."""
+    """"mp3" / "flac" / "opus" / "aac" (AAC in MP4) by content (mutagen), whatever the extension says."""
     with open(path, "rb") as fh:
-        head = fh.read(4)
-    if head == b"fLaC":
+        head = fh.read(12)
+    if head[:4] == b"fLaC":
         FLAC(path)
         return "flac"
+    if head[:4] == b"OggS":
+        OggOpus(path)  # raises for Vorbis, FLAC-in-Ogg...
+        return "opus"
+    if head[4:8] == b"ftyp":
+        info = MP4(path).info
+        if not (info.codec or "").startswith("mp4a"):
+            raise ValueError(f"codec MP4 non supportato ({info.codec or 'sconosciuto'})")
+        return "aac"
     if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3"):
         MP3(path)
         return "mp3"
@@ -117,8 +130,8 @@ def _ref_info(path: Path, fmt_name: str) -> tuple[matching.Key, float, dict[str,
         pick = {"album": "TALB", "discnumber": "TPOS", "tracknumber": "TRCK", "title": "TIT2"}
         tags = {k: t[v]["values"] for k, v in pick.items() if v in t}
         extra = {"artist": (t.get("TPE1") or {}).get("values", [""])[0]}
-    else:
-        dur = float(FLAC(path).info.length)
+    else:  # flac / opus / aac: tags already normalized to Vorbis-style names
+        dur = float({"flac": FLAC, "opus": OggOpus, "aac": MP4}[fmt_name](path).info.length)
         tags = {k: v["values"] for k, v in t.items()}
         extra = {"artist": (t.get("ARTIST") or {}).get("values", [""])[0]}
     key = matching.key_from_tags(tags, dur)
@@ -268,7 +281,7 @@ class CompareManager:
             elif p.is_file() and p.name.lower().endswith(EXTS):
                 files.append(p)
             else:
-                raise CompareError(f"{p.name}: servono file .mp3 o .flac")
+                raise CompareError(f"{p.name}: servono file .mp3, .flac, .opus o .m4a")
         if len(files) > MAX_FOLDER_FILES:
             raise CompareError(f"Troppi file ({len(files)}, massimo {MAX_FOLDER_FILES})")
         added, skipped = 0, []
@@ -296,7 +309,7 @@ class CompareManager:
         self._not_running()
         ext = Path(name).suffix.lower()
         if ext not in EXTS:
-            raise CompareError("Sono accettati solo file .mp3 e .flac")
+            raise CompareError("Sono accettati solo file .mp3, .flac, .opus e .m4a")
         if len(s.refs) >= MAX_REFS:
             raise CompareError(f"Troppi riferimenti nella sessione (massimo {MAX_REFS})")
         if self.uploaded_bytes() >= MAX_SESSION_UPLOAD_BYTES:
@@ -388,6 +401,15 @@ class CompareManager:
                 if prof is None:
                     raise CompareError("Profilo di export non trovato")
                 flac, mp3 = DestinationConfig(**prof.flac), Mp3Config(**prof.mp3)
+                opus_raw = dict(prof.opus or {})
+                # the third destination serves one codec at a time: a reference of the other codec
+                # is compared against that codec with the destination's cover / ReplayGain options
+                cfgs: dict[str, DestinationConfig] = {"flac": flac, "mp3": mp3}
+                for codec in ("opus", "aac"):
+                    raw = opus_raw if opus_raw.get("codec", "opus") == codec else {
+                        **{k: v for k, v in opus_raw.items() if k not in ("mode", "bitrate", "aac_quality")},
+                        "codec": codec}
+                    cfgs[codec] = OpusConfig(**raw)
                 enc = None
                 if any(r.format == "mp3" for r in pairs):
                     enc = db.get(EncoderProfile, mp3.encoder_profile_id) if mp3.encoder_profile_id else None
@@ -407,7 +429,7 @@ class CompareManager:
             s.progress = {"done": 0, "total": len(pairs), "current": None, "stage": "preparazione"}
             self._cancel.clear()
             self._thread = threading.Thread(
-                target=self._run, args=(s, pairs, flac, mp3, enc, ws_id), name="compare-run", daemon=True
+                target=self._run, args=(s, pairs, cfgs, enc, ws_id), name="compare-run", daemon=True
             )
             self._thread.start()
             self.bus.publish("compare.started", {})
@@ -420,7 +442,7 @@ class CompareManager:
         if self._cancel.is_set():
             raise Cancelled
 
-    def _run(self, s: CompareSession, pairs: list[Ref], flac: DestinationConfig, mp3: Mp3Config,
+    def _run(self, s: CompareSession, pairs: list[Ref], cfgs: dict[str, DestinationConfig],
              enc: EncoderProfile | None, ws_id: int) -> None:  # fmt: skip
         try:
             with Session(self.engine) as db:
@@ -436,7 +458,6 @@ class CompareManager:
                     names[aid] = f"{sm['artist'] or '?'} — {sm['name'] or sm['folder_name']}"
                 for t in tracks.values():  # detach from the session
                     db.expunge(t)
-            cfgs = {"flac": flac, "mp3": mp3}
             # the workspace may have changed since the matches were made: re-validate them now
             stale = [r for r in pairs if r.track_id not in tracks]
             for r in stale:
@@ -506,8 +527,12 @@ class CompareManager:
         tags = {k: list(v) for k, v in t.current_tags.items()}
         if dcfg.replaygain != "off":
             res = rgres.get(t.album_id)
-            tags = rgm.strip_replaygain(tags) if res is None else rgm.apply_replaygain(
-                tags, dcfg.replaygain, res.tracks.get(t.id), res.album)
+            if res is None:
+                tags = rgm.strip_replaygain(tags)
+            elif ref.format == "opus":  # RFC 7845: R128_* gains instead of REPLAYGAIN_*
+                tags = rgm.apply_r128(tags, dcfg.replaygain, res.tracks.get(t.id), res.album)
+            else:
+                tags = rgm.apply_replaygain(tags, dcfg.replaygain, res.tracks.get(t.id), res.album)
         opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
         specs = []
         for r in t.current_pictures:
@@ -515,7 +540,7 @@ class CompareManager:
             if p is not None:
                 data = (self.settings.pictures_dir / f"{p.hash}.{p.ext}").read_bytes()
                 specs.append(PictureSpec(data, p.mime, int(r.get("type", 3)), r.get("description", ""), p.hash))
-        ours = s.dir / "out" / f"{ref.id}.{ref.format}"
+        ours = s.dir / "out" / f"{ref.id}.{EXT_OF[ref.format]}"
         s.progress["stage"] = "export FlacFlow"
         with self.gate.slot(self._cancel) as got:
             if not got:
@@ -525,14 +550,18 @@ class CompareManager:
             else:
                 front = next((x for x in specs if x.pic_type == T.FRONT_COVER), specs[0] if specs else None)
                 prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
-                write_mp3(src, ours, tags, prepared, enc, t.sample_rate, t.channels,
-                          registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
+                if ref.format in ("opus", "aac"):
+                    assert isinstance(dcfg, OpusConfig)
+                    write_lossy(src, ours, tags, prepared, dcfg, t.sample_rate, t.channels,
+                                registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
+                else:
+                    write_mp3(src, ours, tags, prepared, enc, t.sample_rate, t.channels,
+                              registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
             s.progress["stage"] = "formato, tag, copertina"
             self._emit(s)
-            if ref.format == "mp3":
-                f = fmt.compare_format(fmt.mp3_summary(ref.path), fmt.mp3_summary(ours))
-            else:
-                f = fmt.compare_format(fmt.flac_summary(ref.path), fmt.flac_summary(ours))
+            summary = {"mp3": fmt.mp3_summary, "flac": fmt.flac_summary,
+                       "opus": fmt.opus_summary, "aac": fmt.aac_summary}[ref.format]  # fmt: skip
+            f = fmt.compare_format(summary(ref.path), summary(ours))
             tg = tagscmp.compare_tags(tagscmp.read_tags(ref.path, ref.format), tagscmp.read_tags(ours, ref.format))
             cv = covercmp.compare_covers(covercmp.extract_cover(ref.path, ref.format), covercmp.extract_cover(ours, ref.format))
             s.progress["stage"] = "audio"
@@ -541,7 +570,7 @@ class CompareManager:
             if ref.format == "flac":
                 a, b = f["ref"].get("md5"), f["ours"].get("md5")
                 au["md5_equal"] = bool(a and b and a == b)
-            if ref.format == "mp3" or not au.get("md5_equal"):
+            if ref.format != "flac" or not au.get("md5_equal"):
                 au.update(audio_mod.analyse_pcm(
                     src, ref.path, ours, s.dir / "work" / ref.id, t.sample_rate, t.channels, self.registry, self._cancel,
                     # a FLAC reference with a different audio MD5 is judged on fidelity metrics
@@ -558,7 +587,7 @@ class CompareManager:
         if s is None or rid not in s.refs:
             raise CompareError("Riferimento non trovato")
         ref = s.refs[rid]
-        path = ref.path if side == "ref" else s.dir / "out" / f"{rid}.{ref.format}"
+        path = ref.path if side == "ref" else s.dir / "out" / f"{rid}.{EXT_OF[ref.format]}"
         if not path.is_file():
             raise CompareError("File non disponibile")
         c = covercmp.extract_cover(path, ref.format)
@@ -615,6 +644,11 @@ class CompareManager:
             "status": s.status,
             "thresholds": {
                 "snr_tolerance_db": verdict.SNR_TOLERANCE_DB, "lufs_tolerance": verdict.LUFS_TOLERANCE,
+                "snr_tolerance_aac_db": verdict.CODEC_TOLERANCES["aac"][0],
+                "lufs_tolerance_aac": verdict.CODEC_TOLERANCES["aac"][1],
+                "snr_tolerance_opus_db": verdict.CODEC_TOLERANCES["opus"][0],
+                "lufs_tolerance_opus": verdict.CODEC_TOLERANCES["opus"][1],
+                "bitrate_tolerance_pct": fmt.BITRATE_TOLERANCE_PCT,
                 "title_ratio": matching.TITLE_RATIO, "duration_tolerance_s": matching.DURATION_TOLERANCE,
                 "alignment_max_lag_samples": audio_mod.MAX_LAG, "cover_similar_distance": covercmp.SIMILAR_DISTANCE,
             },  # fmt: skip

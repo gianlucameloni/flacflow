@@ -245,7 +245,7 @@ def test_old_documents_without_new_keys_still_import(client):
             p["flac"].pop(k, None)
     assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
     prof = client.get("/api/export-profiles").json()[0]
-    assert prof["flac"]["extra_files"] is True and prof["flac"]["extra_exts"] == ["pdf"]
+    assert prof["flac"]["extra_files"] is True and prof["flac"]["extra_exts"] == []
 
 
 def test_interval_in_settings_document(client):

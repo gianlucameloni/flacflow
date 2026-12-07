@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from mutagen.flac import FLAC
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3, ID3NoHeaderError
+from mutagen.mp4 import MP4, MP4Cover
+from mutagen.oggopus import OggOpus
 from PIL import Image
 
 SIMILAR_DISTANCE = 10  # Hamming distance (of 64 bits) up to which two pictures are "similar"
@@ -36,9 +39,22 @@ def dhash(im: Image.Image) -> int:
 
 
 def extract_cover(path: Path, kind: str) -> dict[str, Any] | None:
-    """Front cover (else the first picture) of an MP3/FLAC as ``{data, mime, type, count}``."""
+    """Front cover (else the first picture) of an MP3/FLAC/Opus/AAC as ``{data, mime, type, count}``."""
     pics: list[tuple[bytes, str, int]] = []
-    if kind == "mp3":
+    if kind == "opus":
+        vc = OggOpus(path).tags
+        for b64 in (vc.get("METADATA_BLOCK_PICTURE", []) if vc else []):
+            try:
+                p = Picture(base64.b64decode(b64))
+            except Exception:  # noqa: BLE001
+                continue
+            pics.append((bytes(p.data), p.mime, int(p.type)))
+    elif kind == "aac":
+        mp4 = MP4(path)
+        for c in (mp4.tags or {}).get("covr", []):
+            mime = "image/png" if c.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"
+            pics.append((bytes(c), mime, 3))  # MP4 has no picture type: the first one is the front
+    elif kind == "mp3":
         try:
             id3 = ID3(path)
         except ID3NoHeaderError:

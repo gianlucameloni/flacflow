@@ -12,6 +12,10 @@ from typing import Any
 from mutagen.apev2 import APENoHeaderError, APEv2
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
+from mutagen.mp4 import MP4
+from mutagen.oggopus import OggOpus
+
+from ..export.lossy_encoder import atoms_to_tags
 
 ENCODINGS = {0: "ISO-8859-1", 1: "UTF-16", 2: "UTF-16BE", 3: "UTF-8"}
 _DATE_KEYS = {"TDRC", "TYER", "TDRL", "TDOR"}
@@ -61,6 +65,21 @@ def read_tags(path: Path, kind: str) -> dict[str, Any]:
             }
         return {"kind": "mp3", "version": ".".join(map(str, id3.version)), "frames": frames,
                 "id3v1": _has_v1(path), "apev2": _has_ape(path)}  # fmt: skip
+    if kind == "aac":
+        f4 = MP4(path)
+        frames = {k: {"values": v, "encoding": "UTF-8"} for k, v in atoms_to_tags(f4.tags or {}).items()}
+        return {"kind": "aac", "version": "Atomi MP4", "frames": frames, "id3v1": False,
+                "apev2": False, "vendor": None}  # fmt: skip
+    if kind == "opus":
+        fo = OggOpus(path)
+        frames = {}
+        for k, v in (fo.tags or []):
+            if str(k).upper() == "METADATA_BLOCK_PICTURE":
+                continue  # the cover has its own section
+            e = frames.setdefault(str(k).upper(), {"values": [], "encoding": "UTF-8"})
+            e["values"].append(str(v))
+        return {"kind": "opus", "version": "Vorbis comment", "frames": frames, "id3v1": False,
+                "apev2": False, "vendor": getattr(fo.tags, "vendor", None)}  # fmt: skip
     f = FLAC(path)
     frames = {}
     for k, v in (f.tags or []):

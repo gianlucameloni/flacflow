@@ -307,18 +307,30 @@ Decise il 2026-12-06. Principio comune: le analisi **leggono** soltanto. Lavoran
 - **esito**: ogni elemento del report ha lo stato *verificato* / *verifica fallita* (con dettaglio). Un file con verifica fallita non conta come esportato ai fini della pulizia.
 
 **B. Schermata "Confronto".** Serve a verificare il funzionamento dello strumento rispetto al flusso precedente.
-- **Riferimento**: uno o più file MP3 o FLAC, caricati dal browser oppure scelti in sola lettura in `/export/mp3` o `/export/flac`. Si può scegliere anche un'intera cartella, cioè un album.
+- **Riferimento**: uno o più file MP3, FLAC, Ogg Opus (`.opus`) o AAC in MP4 (`.m4a`), caricati dal browser oppure scelti in sola lettura nelle cartelle delle destinazioni (`/export/mp3`, `/export/flac`, la terza destinazione Opus/AAC). L'AAC ADTS grezzo (`.aac`) non è accettato: non ha tag né copertina e non è prodotto da FlacFlow. Si può scegliere anche un'intera cartella, cioè un album.
 - **Abbinamento** alle tracce del workspace: per tag (album + disco + traccia, poi titolo con confronto approssimato), con la durata come criterio di riserva. L'utente può correggerlo a mano.
 - **Export in memoria**: per ogni coppia FlacFlow esegue l'export della traccia con il profilo scelto in un file temporaneo, cancellato dopo il confronto.
 - **Cosa si confronta, fianco a fianco con le differenze evidenziate**:
-  - *Formato*: per l'MP3 versione/layer, sample rate, canali, modalità stereo, CBR/VBR/ABR, bitrate medio, durata, numero di frame, CRC e i dati del LAME tag (versione dell'encoder, qualità `-V`, lowpass, bitrate minimo, encoder delay/padding). Per il FLAC sample rate, bit, canali, durata e MD5 audio.
-  - *Tag*: versione ID3 o Vorbis, ogni frame o campo (uguale / diverso / solo in uno dei due), codifica del testo, presenza di ID3v1 o APEv2.
+  - *Formato*: per l'MP3 versione/layer, sample rate, canali, modalità stereo, CBR/VBR/ABR, bitrate medio, durata, numero di frame, CRC e i dati del LAME tag (versione dell'encoder, qualità `-V`, lowpass, bitrate minimo, encoder delay/padding). Per il FLAC sample rate, bit, canali, durata e MD5 audio. Per Opus codec, canali, sample rate originale dell'header, pre-skip, guadagno di output, bitrate medio dell'audio ed encoder; per l'AAC profilo, sample rate, canali e bitrate medio dell'audio (senza tag e copertina). Il LAME tag riguarda solo l'MP3.
+  - *Tag*: versione ID3, Vorbis comment (FLAC e Opus) o atomi MP4 (AAC), ogni frame o campo (uguale / diverso / solo in uno dei due), codifica del testo, presenza di ID3v1 o APEv2.
   - *Copertina*: presenza, formato, dimensioni, peso, tipo, e se è identica (hash) o solo simile (hash percettivo).
   - *Audio*:
     - per il FLAC, MD5 uguale o diverso;
     - per l'MP3, entrambi decodificati e allineati (gapless dal LAME tag, poi cross-correlazione), con differenza di loudness (LUFS) e di picco, livello del residuo del *null test* tra i due, fedeltà di ciascuno rispetto alla sorgente FLAC (SNR del residuo), frequenza di taglio e grafico dello spettro medio dei due file e della sorgente.
+    - per Opus e AAC, la stessa procedura dell'MP3: ogni file è decodificato da ffmpeg e ricampionato alla frequenza comune (quella dell'export, ≤ 48 kHz) prima dell'SNR, quindi il file Opus a 48 kHz e la sorgente a 44,1 kHz sono confrontabili. Il pre-skip dell'Opus e il priming dell'AAC (1024-2112 campioni) sono assorbiti dal decoder quando l'header è corretto e, altrimenti, dalla cross-correlazione (finestra ±4096 campioni).
+  - *Tag* di Opus e AAC: riportati agli stessi campi normalizzati del FLAC con l'inversa della mappatura dell'export (`atoms_to_tags`: `trkn`/`disk` come «n/totale», atomi `----:com.apple.iTunes:*` col nome nudo, ReplayGain in maiuscolo). La copertina è `METADATA_BLOCK_PICTURE` (Opus) o `covr` (AAC, senza tipo: la prima vale come frontale).
   - *Verdetto* per traccia: **equivalente** (impostazioni coincidenti e fedeltà rispetto alla sorgente entro una soglia) / **differenze nei metadati** / **differenze audio**, con le cause principali.
 - **Riepilogo** per album, esportabile in JSON.
+
+Soglie del verdetto, per codec (`verdict.CODEC_TOLERANCES`, e per il bitrate `fmt.BITRATE_TOLERANCE_PCT`):
+
+| Codec | Tolleranza ΔSNR | Tolleranza loudness | Impostazioni critiche |
+|---|---|---|---|
+| MP3 | 1,0 dB | 0,2 LU | modalità, qualità `-V`, bitrate, sample rate, canali |
+| AAC | 1,5 dB | 0,2 LU | profilo, sample rate, canali, bitrate medio entro il 15% |
+| Opus | 2,0 dB | 0,3 LU | canali, bitrate medio entro il 15% |
+
+Per Opus e AAC il modo (VBR/CBR) e la qualità non si leggono dal file, quindi il bitrate medio dell'audio fa da indicatore. Le soglie sono più larghe perché questi codec non conservano la forma d'onda: l'SNR rispetto alla sorgente dipende dall'encoder e dal segnale più che per l'MP3 (per l'Opus può restare vicino a 0 dB anche con un file corretto), e il livello decodificato varia leggermente tra gli encoder. Per un riferimento Opus o AAC valgono le impostazioni della destinazione Opus/AAC del profilo; se il suo codec è l'altro, si usano i valori predefiniti del codec del riferimento (Opus VBR 160 kbps, AAC CBR 256 kbps) con le opzioni di copertina e ReplayGain della destinazione.
 
 Due MP3 codificati dalla stessa sorgente non saranno mai identici bit per bit, perché il dither e le eventuali versioni diverse di lame li fanno divergere. Per questo il confronto audio si basa sulla fedeltà rispetto all'originale e non sull'uguaglianza dei byte.
 
@@ -398,7 +410,7 @@ Decisa il 2026-12-06, in ordine di priorità. Valgono sempre i principi del §1:
 6. **Nuovi acquisti e notifiche.**
    - Un controllo periodico di `/source` segnala le cartelle e gli ZIP nuovi: badge nell'header e apertura come workspace con un clic.
    - Notifiche a fine export, a errore e ai nuovi acquisti tramite ntfy, Gotify o webhook generico, configurabili.
-7. **File extra nell'export FLAC.** Un'opzione del profilo indica quali estensioni copiare accanto all'album (default `pdf`; opzionali `cue`, `log`, `txt`, `jpg`). I file non vengono rinominati, salvo la sanificazione del nome. Valgono le stesse regole di conflitto e storico degli altri file.
+7. **File extra nell'export FLAC.** Un'opzione del profilo indica quali estensioni copiare accanto all'album (default: nessuna, quindi gli extra sono spenti e si abilitano per profilo; selezionabili `pdf`, `cue`, `log`, `txt`, `jpg`, `png`; la migrazione 0017 svuota l'elenco dei profili esistenti). I file non vengono rinominati, salvo la sanificazione del nome. Valgono le stesse regole di conflitto e storico degli altri file.
 8. **Manifest di provenienza.** Un'opzione del profilo FLAC scrive `flacflow.json` nella cartella dell'album con: provider, cartella sorgente, data, versione di FlacFlow, MD5 dell'audio e sha256 di ogni file, riepilogo delle regole applicate. È incluso nella verifica e nello storico.
 9. **Verifica degli export.** Un job ricontrolla i file già esportati confrontandoli con size e sha256 dello storico, su tutto lo storico o su un'esecuzione. Gli stati possibili sono integro / modificato / mancante. È un controllo di sola lettura dei file scritti da FlacFlow, non una funzione di libreria.
 10. **Acquisto doppio.** Il planner segnala, come avviso non bloccante, le tracce il cui audio (MD5) risulta già esportato da un'altra sorgente, ad esempio un album ricomprato.
@@ -410,6 +422,6 @@ Esclusa: l'integrazione con MusicBrainz e l'arricchimento automatico dei metadat
 
 - Verifica degli export: colonne `audit_state`, `audit_at`, `audit_detail` su `HistoryFile` (ultimo risultato per file) e riepilogo dell'ultima verifica nell'impostazione `audit_last`. Stati `intact | modified | missing | outside`; modalità `quick` (size + mtime, sha256 solo se l'mtime differisce) e `full` (sempre sha256). Job `AuditManager` con lo stesso `ProcessGate`, SSE `audit.*`, evento di notifica `audit_problems`. Non parte durante un export e viceversa.
 - Acquisto doppio: `Track.audio_md5` (STREAMINFO, `""` se tutto zeri, `NULL` per i workspace precedenti, riempito al primo uso) contro `HistoryFile.src_md5` (indicizzato), escludendo lo stesso percorso sorgente e gli originali archiviati da FlacFlow (`core/duplicates.py`). Il piano espone `duplicates` e aggiunge le frasi a `warnings`; la lista album espone `duplicate`.
-- Terza destinazione: id `opus`, con `codec` `opus | aac`. Le impostazioni dell'encoder stanno nel blocco JSON `ExportProfile.opus` (migrazione 0016, disattivata di default) e non in un profilo encoder, perché c'è un solo codec per volta. Cartella base di default = quella dell'MP3. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) per Opus, `----:com.apple.iTunes:replaygain_*` per AAC. Niente file extra né manifest su questa destinazione. Il Confronto resta limitato a MP3 e FLAC.
+- Terza destinazione: id `opus`, con `codec` `opus | aac`. Le impostazioni dell'encoder stanno nel blocco JSON `ExportProfile.opus` (migrazione 0016, disattivata di default) e non in un profilo encoder, perché c'è un solo codec per volta. Cartella base di default = quella dell'MP3. ReplayGain: `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` (Q7.8, −23 LUFS) per Opus, `----:com.apple.iTunes:replaygain_*` per AAC. Niente file extra né manifest su questa destinazione. Il Confronto accetta anche riferimenti Opus e AAC (12.4-B).
 - Playlist: opzione `playlist` di ogni destinazione, elemento `kind=playlist` del piano, dell'export e dello storico, trattato come il manifest per gli export precedenti.
 

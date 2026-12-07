@@ -211,7 +211,7 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
 }
 
 function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: FlacConfig) => void }) {
-  const exts = value.extra_exts ?? ["pdf"];
+  const exts = value.extra_exts ?? [];
   const toggle = (e: ExtraExtension) =>
     onChange({ ...value, extra_exts: EXTRA_EXTENSIONS.filter((x) => (x === e ? !exts.includes(e) : exts.includes(x))) });
   return (
@@ -422,7 +422,7 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: ["pdf"], manifest: false } as FlacConfig),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false } as FlacConfig),
         mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
         opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1 } as OpusConfig),
       });

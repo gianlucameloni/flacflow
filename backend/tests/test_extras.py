@@ -19,8 +19,9 @@ from flacflow.db.models import HistoryFile
 
 
 def profile(client: TestClient, **flac) -> dict:
-    """The seeded profile with the given FLAC options (extras on, manifest off by default)."""
+    """The seeded profile with the given FLAC options (pdf extras enabled explicitly, manifest off)."""
     prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
+    flac = {"extra_exts": ["pdf"], **flac}
     body = {"name": prof["name"], "flac": {**prof["flac"], **flac}, "mp3": prof["mp3"]}
     r = client.put(f"/api/export-profiles/{prof['id']}", json=body)
     assert r.status_code == 200, r.text
@@ -51,13 +52,48 @@ def flac_root(settings) -> Path:
 def test_defaults_and_validation(client):
     prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
     assert prof["flac"]["extra_files"] is True
-    assert prof["flac"]["extra_exts"] == ["pdf"]
+    assert prof["flac"]["extra_exts"] == []  # extras are opt-in (DESIGN 13.7)
     assert prof["flac"]["manifest"] is False
     assert "extra_files" not in prof["mp3"]
     body = {"name": "x", "flac": {**prof["flac"], "extra_exts": ["pdf", "exe"]}, "mp3": prof["mp3"]}
     assert client.put(f"/api/export-profiles/{prof['id']}", json=body).status_code == 422
     ok = profile(client, extra_exts=["PNG", ".jpeg", "pdf", "pdf"])
     assert ok["flac"]["extra_exts"] == ["pdf", "jpg", "png"]
+
+
+def test_extras_off_by_default_and_missing_key(client, library, settings):
+    from flacflow.core.export.profiles import FlacConfig
+
+    assert FlacConfig().extra_exts == [] and FlacConfig().extra_ext_set() == set()
+    assert FlacConfig(**{"template": "{title}"}).extra_ext_set() == set()  # key absent in the JSON
+    open_ws(client)
+    prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
+    assert plan(client, ("flac",), None, profile=prof)["extras"] == []
+
+
+def test_migration_0017_clears_extra_exts(tmp_path: Path):
+    from alembic import command
+
+    from flacflow.db.session import alembic_config, make_engine, run_migrations
+
+    engine = make_engine(tmp_path / "m.db")
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0016")
+        conn.exec_driver_sql(
+            "INSERT INTO exportprofile (id, name, position, flac, mp3, opus) VALUES "
+            "(1, 'Old', 0, '{\"extra_exts\": [\"pdf\", \"cue\"], \"manifest\": true}', '{}', '{}'),"
+            "(2, 'Empty', 1, '{}', '{}', '{}')"
+        )
+    run_migrations(engine, {})
+    with engine.connect() as conn:
+        rows = conn.exec_driver_sql("SELECT flac FROM exportprofile ORDER BY id").fetchall()
+    import json
+
+    assert json.loads(rows[0][0]) == {"extra_exts": [], "manifest": True}
+    assert json.loads(rows[1][0]) == {}
+    engine.dispose()
 
 
 # ------------------------------------------------------------------ extras

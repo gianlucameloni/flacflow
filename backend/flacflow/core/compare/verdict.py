@@ -6,10 +6,13 @@ Thresholds (constants, documented):
     |SNR(reference vs source) - SNR(FlacFlow vs source)| up to this is "same fidelity".
 ``LUFS_TOLERANCE``
     |integrated loudness reference - FlacFlow| up to this (LU) is "same loudness".
+``CODEC_TOLERANCES``
+    the same two tolerances per codec: MP3 uses the two above, AAC and Opus wider ones.
 
 Verdicts
     ``equivalent``          settings equal on what matters (VBR mode / quality / minimum bitrate or
-                            CBR-ABR bitrate, sample rate, channels), audio within both tolerances,
+                            CBR-ABR bitrate, sample rate, channels; for Opus / AAC the channels and
+                            the average bitrate within 15%, for AAC also sample rate and profile), audio within both tolerances,
                             tags and cover without real differences (``equivalent`` formatting
                             variants of a tag are accepted) and the same ID3 version;
     ``metadata_differences`` audio equivalent but tags, cover or ID3 version differ;
@@ -27,6 +30,15 @@ from .tagscmp import tags_have_real_differences
 
 SNR_TOLERANCE_DB = 1.0
 LUFS_TOLERANCE = 0.2
+# Codec-specific tolerances (SNR dB, loudness LU). MP3 keeps the base values. AAC and Opus are not
+# waveform-matching codecs: the SNR against the source depends much more on the encoder and on the
+# signal than for MP3 (Opus even more than AAC), and the Opus decoder output differs slightly in
+# level between encoders, so their tolerances are wider (DESIGN 12.4-B).
+CODEC_TOLERANCES: dict[str, tuple[float, float]] = {
+    "mp3": (SNR_TOLERANCE_DB, LUFS_TOLERANCE),
+    "aac": (1.5, 0.2),
+    "opus": (2.0, 0.3),
+}
 
 VERDICT_LABEL = {
     "equivalent": "Equivalente",
@@ -42,19 +54,20 @@ def audio_causes(kind: str, audio: dict[str, Any]) -> list[str]:
         if not audio.get("md5_equal") and not (audio.get("metrics") or {}).get("identical_pcm"):
             causes.append("audio diverso (MD5 diverso)")
         return causes
+    snr_tol, lufs_tol = CODEC_TOLERANCES.get(kind, (SNR_TOLERANCE_DB, LUFS_TOLERANCE))
     m = audio.get("metrics") or {}
     a, b = m.get("snr_ref_db"), m.get("snr_ours_db")
     if a is not None and b is not None:
         d = b - a
         audio["delta_snr_db"] = round(d, 2)
-        if abs(d) > SNR_TOLERANCE_DB:
+        if abs(d) > snr_tol:
             causes.append(f"fedeltà rispetto alla sorgente diversa (ΔSNR {d:+.1f} dB)")
     ll = audio.get("loudness") or {}
     lr, lo = (ll.get("ref") or {}).get("lufs"), (ll.get("ours") or {}).get("lufs")
     if lr is not None and lo is not None:
         d = lo - lr
         audio["delta_lufs"] = round(d, 2)
-        if abs(d) > LUFS_TOLERANCE:
+        if abs(d) > lufs_tol:
             causes.append(f"loudness diversa (Δ {d:+.2f} LU)")
     pr, po = (ll.get("ref") or {}).get("true_peak_db"), (ll.get("ours") or {}).get("true_peak_db")
     if pr is not None and po is not None:

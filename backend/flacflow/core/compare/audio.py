@@ -3,7 +3,7 @@
 Method
     1. ``reference``, FlacFlow's output and the source FLAC are decoded by ffmpeg to float32 raw files
        at one common sample rate (the output's: the encoder rule 96/192 -> 48, 88.2/176.4 -> 44.1 for
-       the source) and channel count (min(source channels, 2)); the MP3 decoder honours the LAME
+       the source) and channel count (min(source channels, 2)); the MP3 (and Opus/AAC) decoder honours the LAME
        gapless delay/padding, so the signals are normally already aligned;
     2. each MP3 is fine-aligned to the source by FFT cross-correlation (integer lag within
        +-``MAX_LAG`` samples) on a loud mid-track segment: this also absorbs an offset when the

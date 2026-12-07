@@ -918,7 +918,7 @@ export interface CompareRef {
   kind: "upload" | "export";
   name: string;
   display: string;
-  format: "mp3" | "flac";
+  format: "mp3" | "flac" | "opus" | "aac";
   size: number;
   duration: number;
   info: { title: string; album: string; track: string; disc: string; artist: string };
@@ -1001,7 +1001,7 @@ export interface CompareItem {
   ref_id: string;
   name: string;
   display: string;
-  kind: "mp3" | "flac";
+  kind: "mp3" | "flac" | "opus" | "aac";
   size: number;
   match: { track: CompareTrackLabel | null; confidence: number; reason: string; manual: boolean };
   error?: string;

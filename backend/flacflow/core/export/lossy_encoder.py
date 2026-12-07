@@ -216,6 +216,42 @@ def normalize_atoms(atoms: Any) -> dict[str, list[Any]]:
     return out
 
 
+def atoms_to_tags(atoms: Any) -> T.Tags:
+    """Inverse of ``build_mp4_atoms``: MP4 atoms back to the normalized (Vorbis-style) fields.
+
+    ``trkn`` / ``disk`` tuples become ``"n/total"`` (``"n"`` when the total is 0), freeform atoms of
+    the iTunes namespace give their bare name (the ReplayGain ones upper-cased), foreign freeform
+    atoms keep their full ``----:mean:name`` key and unknown atoms their four-character name.
+    ``covr`` is left out (the cover has its own section)."""
+    text_by_atom = {atom: key for key, atom in _MP4_TEXT.items()}
+    rg_upper = {k.lower(): k for k in _RG_LOWER}
+    out: T.Tags = {}
+
+    def add(key: str, vals: list[str]) -> None:
+        out.setdefault(key, []).extend(vals)
+
+    for atom, vals in atoms.items():
+        if atom == "covr":
+            continue
+        if atom in text_by_atom:
+            add(text_by_atom[atom], [str(v) for v in vals])
+        elif atom in ("trkn", "disk"):
+            key = "TRACKNUMBER" if atom == "trkn" else "DISCNUMBER"
+            for v in vals:
+                if isinstance(v, tuple) and v and v[0]:
+                    add(key, [f"{v[0]}/{v[1]}" if len(v) > 1 and v[1] else str(v[0])])
+        elif atom.startswith("----:"):
+            _, mean, name = atom.split(":", 2) if atom.count(":") >= 2 else ("", "", atom[5:])
+            texts = [bytes(v).decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in vals]
+            if mean == ITUNES:
+                add(rg_upper.get(name.lower(), name), texts)
+            else:
+                add(atom, texts)
+        else:
+            add(atom, [str(v) for v in vals])
+    return out
+
+
 def write_mp4_tags(path: Path, tags: T.Tags, cover: PreparedImage | None) -> None:
     f = MP4(path)
     if f.tags is None:

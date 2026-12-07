@@ -1,4 +1,4 @@
-"""Format comparison: MP3 header/Xing/LAME tag, FLAC STREAMINFO."""
+"""Format comparison: MP3 header/Xing/LAME tag, FLAC STREAMINFO, Ogg Opus header, AAC in MP4."""
 
 from __future__ import annotations
 
@@ -7,11 +7,17 @@ from typing import Any
 
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
+from mutagen.mp4 import MP4, Atoms
+from mutagen.oggopus import OggOpus
 
 from .mp3info import Mp3Info, derive_quality, describe_mode, parse_mp3
 
 # row severity: "critical" differences change the audio (they feed the verdict); "info" ones do not
 CRITICAL, INFO = "critical", "info"
+# Opus / AAC: the average audio bitrate stands in for the (unknowable) mode and quality setting;
+# two files within this relative distance count as "same bitrate" (DESIGN 12.4-B)
+BITRATE_TOLERANCE_PCT = 15.0
+LOSSY_KINDS = ("opus", "aac")
 
 
 def mp3_summary(path: Path) -> dict[str, Any]:
@@ -57,6 +63,58 @@ def mp3_summary(path: Path) -> dict[str, Any]:
         "id3_version": id3_version,
         "warnings": info.warnings,
         "has_lame_tag": bool(lame),
+    }
+
+
+def _opus_header(path: Path) -> dict[str, Any]:
+    """Pre-skip, original input rate and output gain (Q7.8 dB) from the OpusHead packet."""
+    import struct
+
+    with open(path, "rb") as fh:
+        head = fh.read(512)
+    i = head.find(b"OpusHead")
+    if i < 0 or len(head) < i + 19:
+        return {}
+    _v, _ch, pre_skip, rate, gain, _map = struct.unpack("<BBHIhB", head[i + 8 : i + 19])
+    return {"pre_skip": pre_skip, "input_rate": rate, "output_gain_db": round(gain / 256, 2)}
+
+
+def opus_summary(path: Path) -> dict[str, Any]:
+    f = OggOpus(path)
+    hdr = _opus_header(path)
+    return {
+        "kind": "opus",
+        "codec": "Opus",
+        "sample_rate": 48000,  # Opus always decodes at 48 kHz
+        "input_rate": hdr.get("input_rate"),
+        "channels": int(f.info.channels),
+        "avg_bitrate": round(f.info.bitrate / 1000, 1),  # audio pages only: tags and cover excluded
+        "duration": round(float(f.info.length), 3),
+        "pre_skip": hdr.get("pre_skip"),
+        "output_gain_db": hdr.get("output_gain_db"),
+        "vendor": getattr(f.tags, "vendor", None),
+        "bytes": path.stat().st_size,
+    }
+
+
+def aac_summary(path: Path) -> dict[str, Any]:
+    f = MP4(path)
+    info = f.info
+    duration = float(info.length)
+    audio_bytes = 0
+    with open(path, "rb") as fh:
+        for atom in Atoms(fh).atoms:
+            if atom.name == b"mdat":
+                audio_bytes = atom.datalength
+    kbps = audio_bytes * 8 / duration / 1000 if audio_bytes and duration else info.bitrate / 1000
+    return {
+        "kind": "aac",
+        "codec": info.codec_description or info.codec,
+        "sample_rate": int(info.sample_rate),
+        "channels": int(info.channels),
+        "avg_bitrate": round(kbps, 1),  # mdat only: tags and cover excluded
+        "duration": round(duration, 3),
+        "bytes": path.stat().st_size,
     }
 
 
@@ -120,14 +178,44 @@ FLAC_ROWS: list[tuple[str, str, str | None, str]] = [
 ]
 
 
+OPUS_ROWS: list[tuple[str, str, str | None, str]] = [
+    ("codec", "Codec", INFO, ""),
+    ("sample_rate", "Sample rate di decodifica", INFO, "Hz"),
+    ("input_rate", "Sample rate originale (header)", INFO, "Hz"),
+    ("channels", "Canali", CRITICAL, ""),
+    ("avg_bitrate", "Bitrate medio dell'audio", CRITICAL, "kbps"),
+    ("duration", "Durata", INFO, "s"),
+    ("pre_skip", "Pre-skip", INFO, "campioni"),
+    ("output_gain_db", "Guadagno nell'header", INFO, "dB"),
+    ("vendor", "Encoder", INFO, ""),
+    ("bytes", "Dimensione", INFO, "byte"),
+]
+AAC_ROWS: list[tuple[str, str, str | None, str]] = [
+    ("codec", "Codec / profilo", CRITICAL, ""),
+    ("sample_rate", "Sample rate", CRITICAL, "Hz"),
+    ("channels", "Canali", CRITICAL, ""),
+    ("avg_bitrate", "Bitrate medio dell'audio", CRITICAL, "kbps"),
+    ("duration", "Durata", INFO, "s"),
+    ("bytes", "Dimensione", INFO, "byte"),
+]
+_SPECS = {"mp3": MP3_ROWS, "flac": FLAC_ROWS, "opus": OPUS_ROWS, "aac": AAC_ROWS}
+
+
+def bitrates_close(a: float, b: float) -> bool:
+    return abs(a - b) <= BITRATE_TOLERANCE_PCT / 100 * max(a, b)
+
+
 def compare_format(ref: dict[str, Any], ours: dict[str, Any]) -> dict[str, Any]:
-    spec = MP3_ROWS if ref["kind"] == "mp3" else FLAC_ROWS
+    spec = _SPECS[ref["kind"]]
     rows = []
     for key, label, sev, unit in spec:
         a, b = ref.get(key), ours.get(key)
         if a is None and b is None:
             continue
-        rows.append(_row(key, label, a, b, sev, unit))
+        row = _row(key, label, a, b, sev, unit)
+        if key == "avg_bitrate" and ref["kind"] in LOSSY_KINDS and a and b and bitrates_close(a, b):
+            row["status"] = "equal"  # within the bitrate tolerance
+        rows.append(row)
     return {"kind": ref["kind"], "rows": rows, "ref": ref, "ours": ours}
 
 
@@ -151,6 +239,18 @@ def critical_causes(fmt: dict[str, Any]) -> list[str]:
             causes.append("sample rate diverso")
         if diff("channels"):
             causes.append("numero di canali diverso")
+    elif fmt["kind"] in LOSSY_KINDS:
+        if fmt["kind"] == "aac" and diff("codec"):
+            causes.append(f"profilo AAC diverso ({by['codec']['ref']} vs {by['codec']['ours']})")
+        if diff("sample_rate") and fmt["kind"] == "aac":
+            causes.append("sample rate diverso")
+        if diff("channels"):
+            causes.append("numero di canali diverso")
+        if diff("avg_bitrate"):
+            r = by["avg_bitrate"]
+            causes.append(
+                f"bitrate medio diverso ({r['ref']:g} vs {r['ours']:g} kbps, tolleranza {BITRATE_TOLERANCE_PCT:g}%)"
+            )
     else:
         for k, msg in (("sample_rate", "sample rate diverso"), ("bits", "profondità in bit diversa"),
                        ("channels", "numero di canali diverso")):  # fmt: skip
