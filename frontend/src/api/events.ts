@@ -20,6 +20,12 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
     });
+    // automatic mode (DESIGN 14.11): the job bar, the bell and the history follow its outcome
+    es.addEventListener("automatic.changed", () => {
+      void qc.invalidateQueries({ queryKey: ["automatic"] });
+      void qc.invalidateQueries({ queryKey: ["purchases"] });
+      void qc.invalidateQueries({ queryKey: ["export-history"] });
+    });
     es.addEventListener("history.changed", () => {
       void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });

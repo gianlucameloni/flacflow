@@ -40,7 +40,73 @@ REQUIRED_TAGS = [
     "TRACKTOTAL",
 ]
 
-EMPTY_HINTS: dict[str, str] = {"path_regex": "", "tag_key": "", "tag_regex": ""}
+EMPTY_HINTS: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
+EMPTY_AUTO: dict[str, Any] = {"enabled": False, "allow_warnings": False, "export_profile_id": None, "cleanup": "keep"}
+AUTO_CLEANUPS = ("keep", "archive")  # never "delete" (DESIGN 14.11)
+MAX_TAG_HINTS = 20
+
+
+def normalize_hints(raw: Any) -> dict[str, Any]:
+    """Canonical hints from a stored / submitted value. The legacy ``path_regex`` / ``tag_key`` /
+    ``tag_regex`` are converted. Raises ``ValueError`` (Italian message) on a bad regex."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("gli indizi devono essere un oggetto")
+    out: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
+    tags = raw.get("tags") or []
+    if not isinstance(tags, list) or len(tags) > MAX_TAG_HINTS:
+        raise ValueError(f"indizi sui tag: al massimo {MAX_TAG_HINTS}")
+    for t in tags:
+        if not isinstance(t, dict):
+            raise ValueError("ogni indizio sui tag deve avere nome e regex")
+        key, rx = str(t.get("key") or "").strip(), str(t.get("regex") or "")
+        if not rx:
+            continue  # an empty row is just not filled in
+        out["tags"].append({"key": key, "regex": _compiled(rx, "regex del tag")})
+    if raw.get("tag_regex") and not out["tags"]:
+        out["tags"].append({"key": str(raw.get("tag_key") or "").strip(), "regex": _compiled(str(raw["tag_regex"]), "tag_regex")})
+    for k in ("file_regex", "folder_regex", "zip_regex"):
+        out[k] = _compiled(str(raw.get(k) or ""), k)
+    if raw.get("path_regex") and not out["folder_regex"]:
+        out["folder_regex"] = _compiled(str(raw["path_regex"]), "path_regex")
+    return out
+
+
+def _compiled(rx: str, what: str) -> str:
+    if rx:
+        try:
+            re.compile(rx)
+        except re.error as exc:
+            raise ValueError(f"{what}: regex non valida ({exc})") from exc
+    return rx
+
+
+def normalize_auto(raw: Any) -> dict[str, Any]:
+    """Canonical automatic-mode options (DESIGN 14.11); ``cleanup`` is never ``delete``."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("le opzioni della modalità automatica devono essere un oggetto")
+    cleanup = raw.get("cleanup", "keep")
+    if cleanup not in AUTO_CLEANUPS:
+        raise ValueError("la pulizia automatica può essere solo «Lascia» o «Archivia»")
+    pid = raw.get("export_profile_id")
+    if pid is not None and (isinstance(pid, bool) or not isinstance(pid, int)):
+        raise ValueError("profilo di export non valido")
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "allow_warnings": bool(raw.get("allow_warnings", False)),
+        "export_profile_id": pid,
+        "cleanup": cleanup,
+    }
+
+
+def auto_of(p: Provider) -> dict[str, Any]:
+    try:
+        return normalize_auto(p.auto)
+    except ValueError:
+        return dict(EMPTY_AUTO)
 
 
 def _from_path(pattern: str) -> dict[str, Any]:
@@ -48,14 +114,20 @@ def _from_path(pattern: str) -> dict[str, Any]:
 
 
 SEED_PROVIDERS: list[dict[str, Any]] = [
-    {"name": "OTOTOY", "rules": [_from_path(r"^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$")]},
+    {
+        "name": "OTOTOY",
+        "hints": {"tags": [{"key": "", "regex": "ototoy"}], "file_regex": r"^\d+_\d+_"},
+        "rules": [_from_path(r"^(?P<disc>\d+)_(?P<track>\d+)_(?P<title>.+)$")]},
     {
         "name": "Bandcamp",
-        "hints": {"path_regex": "", "tag_key": "COMMENT", "tag_regex": "bandcamp"},
+        "hints": {
+            "tags": [{"key": "COMMENT", "regex": r"bandcamp\.com"}],
+            "zip_regex": r"^.+ - .+\.zip$",
+        },
         "rules": [_from_path(r"^.+? - .+? - (?P<track>\d+) (?P<title>.+)$")],
     },
-    {"name": "HDtracks", "rules": [_from_path(r"^(?P<track>\d+) - (?P<title>.+)$")]},
-    {"name": "Qobuz", "rules": []},
+    {"name": "HDtracks", "hints": {"tags": [{"key": "", "regex": "hdtracks"}]}, "rules": [_from_path(r"^(?P<track>\d+) - (?P<title>.+)$")]},
+    {"name": "Qobuz", "hints": {"tags": [{"key": "", "regex": "qobuz"}]}, "rules": []},
 ]
 SEED_COMMON: list[dict[str, Any]] = [
     {"type": "normalize_unicode", "params": {"tags": [], "fullwidth": False, "spaces": True, "keys": False}},
@@ -82,7 +154,8 @@ def seed_providers(engine: Engine) -> bool:
             return False
         for pos, p in enumerate(SEED_PROVIDERS):
             prov = Provider(
-                name=p["name"], use_common=True, hints={**EMPTY_HINTS, **p.get("hints", {})}, position=pos
+                name=p["name"], use_common=True, hints={**EMPTY_HINTS, **p.get("hints", {})},
+                auto=dict(EMPTY_AUTO), position=pos,
             )
             s.add(prov)
             s.flush()
@@ -151,57 +224,155 @@ def load_book(session: Session) -> PipelineBook:
     return PipelineBook(providers, dict(by_provider), common)
 
 
-# ------------------------------------------------------------------ suggestion (DESIGN 4.4)
+# ------------------------------------------------------------------ detection (DESIGN 4.4, 14.10)
 
-HINT_WEIGHT = 0.25
+# Each piece of evidence contributes ``weight * fraction`` (the fraction of the album's tracks, or 1
+# for a name that matches), and the pieces combine like independent odds: score = 1 - prod(1 - c).
+# A tag the store writes into its files is the strongest sign; a file name pattern is common to
+# several stores ("01 - Title"), so on its own it never reaches the default threshold.
+W_TAG = 0.8
+W_FILE = 0.5
+W_FOLDER = 0.4
+W_ZIP = 0.4
+SETTING_THRESHOLD = "detect_threshold"
+SETTING_MARGIN = "detect_margin"
+DEFAULT_THRESHOLD = 0.7  # one tag hint on every track (0.8) passes; file names alone (0.5) do not
+DEFAULT_MARGIN = 0.2  # the runner-up must stay clearly behind
+
+
+@dataclass
+class Evidence:
+    kind: str  # tag | file | folder | zip
+    contribution: float
+    text: str  # short reason, e.g. "tag COMMENT: bandcamp.com"
+
+
+@dataclass
+class Detection:
+    provider_id: int | None
+    score: float
+    reason: str
+    auto: bool  # certain enough to be assigned without asking
+    runner_up: float = 0.0
+
+
+def _search(rx: str, text: str) -> re.Match[str] | None:
+    try:
+        return re.search(rx, text, re.IGNORECASE)
+    except re.error:
+        return None
 
 
 def _matches(rx: str, text: str) -> bool:
-    try:
-        return re.search(rx, text, re.IGNORECASE) is not None
-    except re.error:
-        return False
+    return _search(rx, text) is not None
 
 
-def provider_score(ctx: AlbumContext, provider: Provider, rules: list[RuleSpec]) -> float:
-    """Best fraction of album files matching one of the provider's tag_from_path rules, plus
-    ``HINT_WEIGHT`` for each hint that matches (folder path / a tag value)."""
-    best = 0.0
+def _short(text: str, n: int = 40) -> str:
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def provider_evidence(ctx: AlbumContext, provider: Provider, rules: list[RuleSpec]) -> list[Evidence]:
+    """Every sign that the album comes from ``provider``, strongest first."""
+    out: list[Evidence] = []
     n = len(ctx.tracks)
-    for spec in rules:
-        if spec.type != "tag_from_path" or not spec.enabled or n == 0:
+    if n == 0:
+        return out
+    hints = {**EMPTY_HINTS, **(provider.hints or {})}
+    for h in hints["tags"]:
+        key, rx = str(h.get("key") or ""), str(h.get("regex") or "")
+        if not rx:
             continue
-        rt = get_rule_type("tag_from_path")
-        assert rt is not None
+        hits, sample = 0, ""
+        for t in ctx.tracks:
+            values = T.get_values(t.tags, key) if key else [v for vs in t.tags.values() for v in vs]
+            for v in values:
+                m = _search(rx, v)
+                if m is not None:
+                    hits += 1
+                    sample = sample or m.group(0)
+                    break
+        if hits:
+            label = f"tag {key.upper()}" if key else "un tag"
+            out.append(Evidence("tag", W_TAG * hits / n, f"{label}: {_short(sample.lower())}"))
+    file_best, file_text = 0.0, ""
+    if hints["file_regex"]:
+        hits = sum(1 for t in ctx.tracks if _matches(hints["file_regex"], t.stem))
+        if hits:
+            file_best, file_text = hits / n, f"nomi dei file: {_short(hints['file_regex'])}"
+    rt = get_rule_type("tag_from_path")
+    for spec in rules:
+        if spec.type != "tag_from_path" or not spec.enabled or rt is None:
+            continue
         try:
             params = FromPathParams(**spec.params)
         except Exception:  # noqa: BLE001 - invalid rule simply scores 0
             continue
-        hits = sum(1 for t in ctx.tracks if match_track(params, t) is not None)
-        best = max(best, hits / n)
-    hints = provider.hints or {}
-    score = best
-    if hints.get("path_regex") and _matches(hints["path_regex"], ctx.folder_rel):
-        score += HINT_WEIGHT
-    if hints.get("tag_regex"):
-        key = hints.get("tag_key") or ""
-        for t in ctx.tracks:
-            values = (
-                T.get_values(t.tags, key) if key else [v for vs in t.tags.values() for v in vs]
-            )
-            if any(_matches(hints["tag_regex"], v) for v in values):
-                score += HINT_WEIGHT
-                break
-    return round(score, 4)
+        frac = sum(1 for t in ctx.tracks if match_track(params, t) is not None) / n
+        if frac > file_best:
+            file_best, file_text = frac, "nomi dei file come da regole del provider"
+    if file_best > 0:
+        out.append(Evidence("file", W_FILE * file_best, file_text))
+    if hints["folder_regex"] and (m := _search(hints["folder_regex"], ctx.folder_rel)):
+        out.append(Evidence("folder", W_FOLDER, f"cartella: {_short(m.group(0))}"))
+    if hints["zip_regex"] and ctx.zip_name and _matches(hints["zip_regex"], ctx.zip_name):
+        out.append(Evidence("zip", W_ZIP, f"nome dello ZIP: {_short(ctx.zip_name)}"))
+    out.sort(key=lambda e: -e.contribution)
+    return out
+
+
+def combine(evidence: list[Evidence]) -> float:
+    rest = 1.0
+    for e in evidence:
+        rest *= 1.0 - min(1.0, e.contribution)
+    return round(1.0 - rest, 4)
+
+
+def provider_score(ctx: AlbumContext, provider: Provider, rules: list[RuleSpec]) -> float:
+    return combine(provider_evidence(ctx, provider, rules))
+
+
+def get_detect_params(session: Session) -> tuple[float, float]:
+    from .export import profiles as prof
+
+    def num(key: str, default: float) -> float:
+        v = prof.get_setting(session, key)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 1 else default
+
+    return num(SETTING_THRESHOLD, DEFAULT_THRESHOLD), num(SETTING_MARGIN, DEFAULT_MARGIN)
+
+
+def validate_fraction(v: Any, what: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
+        raise ValueError(f"{what}: indica un numero tra 0 e 1 (0 escluso)")
+    return round(float(v), 2)
+
+
+def detect(
+    ctx: AlbumContext,
+    book: PipelineBook,
+    threshold: float = DEFAULT_THRESHOLD,
+    margin: float = DEFAULT_MARGIN,
+) -> Detection:
+    """Best provider for the album. ``auto`` when its score reaches ``threshold`` and beats the
+    runner-up by ``margin``; a tie never gives a provider at all."""
+    scored: list[tuple[float, int, list[Evidence]]] = []
+    for pid, p in book.providers.items():
+        ev = provider_evidence(ctx, p, book.rules.get(pid, []))
+        sc = combine(ev)
+        if sc > 0:
+            scored.append((sc, pid, ev))
+    if not scored:
+        return Detection(None, 0.0, "", False)
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    top = scored[0]
+    second = scored[1][0] if len(scored) > 1 else 0.0
+    if top[0] == second:
+        return Detection(None, 0.0, "", False, second)
+    reason = ", ".join(e.text for e in top[2][:2])
+    return Detection(top[1], top[0], reason, top[0] >= threshold and top[0] - second >= margin, second)
 
 
 def suggest(ctx: AlbumContext, book: PipelineBook) -> tuple[int | None, float]:
     """(provider_id, score) of the best provider if score > 0 and there is no tie, else (None, 0)."""
-    scored = [(provider_score(ctx, p, book.rules.get(pid, [])), pid) for pid, p in book.providers.items()]
-    scored = [x for x in scored if x[0] > 0]
-    if not scored:
-        return None, 0.0
-    scored.sort(reverse=True)
-    if len(scored) > 1 and scored[0][0] == scored[1][0]:
-        return None, 0.0
-    return scored[0][1], scored[0][0]
+    d = detect(ctx, book)
+    return d.provider_id, d.score

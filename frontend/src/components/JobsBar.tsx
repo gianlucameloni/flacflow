@@ -20,6 +20,18 @@ export function fmtEta(s: number | null | undefined): string {
   return s < 60 ? `~${s} s` : `~${Math.round(s / 60)} min`;
 }
 
+const AUTO_STAGES: Record<string, string> = {
+  apertura: "apertura",
+  caricamento: "caricamento",
+  "integrità": "verifica integrità",
+  riconoscimento: "riconoscimento del provider",
+  regole: "regole del provider",
+  anteprima: "controllo delle destinazioni",
+  export: "export",
+  pulizia: "pulizia",
+  chiusura: "chiusura",
+};
+
 interface Job {
   key: string;
   label: string;
@@ -28,7 +40,9 @@ interface Job {
   eta?: string;
   /** replaces the default "done/total" text (e.g. sizes) */
   detail?: string;
-  onStop: () => void;
+  /** a job with no progress figures: only a label and a status text (the automatic mode) */
+  plain?: boolean;
+  onStop?: () => void;
   stopping?: boolean;
   stopLabel?: string;
   link?: ReactNode;
@@ -91,7 +105,23 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const closeWs = useMutation({ mutationFn: () => api.closeWorkspace(), onSuccess: () => void qc.invalidateQueries() });
 
+  const automatic = useQuery({
+    queryKey: ["automatic"],
+    queryFn: api.automatic,
+    refetchInterval: (q) => (q.state.data?.active || q.state.data?.queued ? 4000 : 30_000),
+  });
+
   const jobs: Job[] = [];
+  // DESIGN 14.11: a purchase processed with no one at the keyboard, in its own workspace
+  if (automatic.data?.active)
+    jobs.push({
+      key: "automatic",
+      label: `Modalità automatica: ${automatic.data.active.name}`,
+      done: 0,
+      total: 0,
+      plain: true,
+      detail: `${AUTO_STAGES[automatic.data.active.stage] ?? automatic.data.active.stage}${automatic.data.queued ? ` · ${automatic.data.queued} in coda` : ""}`,
+    });
   // ZIP extraction into the staging area (the workspace is "loading"); stopping closes it and removes the partial copy
   if (ws.data?.status === "loading" && ws.data.progress?.stage === "extracting")
     jobs.push({
@@ -205,18 +235,27 @@ export function JobsBar() {
             </Badge>
             {jobs.map((j) => (
               <div key={j.key} className="flex min-w-0 items-center gap-2 text-xs" data-testid={`job-${j.key}`}>
-                <Progress
-                  className="w-56"
-                  size="sm"
-                  done={j.done}
-                  total={j.total}
-                  label={j.label}
-                  detail={j.detail ?? `${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
-                />
+                {j.plain ? (
+                  <span>
+                    <span className="font-medium">{j.label}</span>
+                    {j.detail && <span className="text-zinc-600 dark:text-zinc-400"> · {j.detail}</span>}
+                  </span>
+                ) : (
+                  <Progress
+                    className="w-56"
+                    size="sm"
+                    done={j.done}
+                    total={j.total}
+                    label={j.label}
+                    detail={j.detail ?? `${j.done}/${j.total}${j.eta ? ` · ${j.eta}` : ""}`}
+                  />
+                )}
                 {j.link}
-                <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title="Interrompe il lavoro in corso: i risultati già calcolati restano">
-                  {j.stopLabel ?? "Interrompi"}
-                </Button>
+                {j.onStop && (
+                  <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title="Interrompe il lavoro in corso: i risultati già calcolati restano">
+                    {j.stopLabel ?? "Interrompi"}
+                  </Button>
+                )}
               </div>
             ))}
           </div>

@@ -58,6 +58,7 @@ class AlbumContext:
     folder_name: str
     provider_name: str | None
     tracks: list[TrackState]
+    zip_name: str | None = None  # name of the ZIP the album was opened from (DESIGN 14.10)
 
     def multidisc(self) -> bool:
         return album_is_multidisc([(t.tags, t.suggested_disc) for t in self.tracks])

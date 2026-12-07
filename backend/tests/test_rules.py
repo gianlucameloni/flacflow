@@ -413,8 +413,8 @@ def test_provider_score_and_hints():
     spec = RuleSpec("tag_from_path", {"pattern": r"^(?P<track>\d+) - (?P<title>.+)$"})
     ctx = album(track(1, {}, "01 - a.flac"), track(2, {}, "02 - b.flac"), track(3, {}, "zzz.flac"))
     prov = Provider(id=1, name="P", hints={})
-    assert provider_score(ctx, prov, [spec]) == pytest.approx(0.6667, abs=1e-4)
-    prov2 = Provider(id=2, name="Q", hints={"path_regex": "album", "tag_key": "COMMENT", "tag_regex": "bandcamp"})
-    assert provider_score(ctx, prov2, []) == 0.25
+    assert provider_score(ctx, prov, [spec]) == pytest.approx(0.3333, abs=1e-4)  # 0.5 * 2/3
+    prov2 = Provider(id=2, name="Q", hints={"folder_regex": "album", "tags": [{"key": "COMMENT", "regex": "bandcamp"}]})
+    assert provider_score(ctx, prov2, []) == 0.4  # folder only
     ctx.tracks[0].tags = {"comment": ["from Bandcamp"]}
-    assert provider_score(ctx, prov2, []) == 0.5
+    assert provider_score(ctx, prov2, []) == pytest.approx(1 - 0.6 * (1 - 0.8 / 3), abs=1e-4)

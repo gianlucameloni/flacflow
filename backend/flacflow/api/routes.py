@@ -17,6 +17,7 @@ from ..core import general, overlay, sources, zipimport
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.export import destinations as dst
+from ..core.jobslot import JOB_SLOT
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
@@ -190,6 +191,12 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
     }
 
 
+@router.get("/automatic")
+def automatic_state(request: Request) -> dict[str, Any]:
+    """The automatic job in progress and how many purchases wait (DESIGN 14.11)."""
+    return request.app.state.automatic.view()
+
+
 @router.get("/workspace")
 def get_workspace(
     session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
@@ -200,12 +207,16 @@ def get_workspace(
 @router.post("/workspace/open", status_code=202)
 def open_workspace(
     body: OpenWorkspaceRequest,
+    request: Request,
     session: Session = Depends(get_session),
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     try:
         _safe(manager.settings.source, body.path)
-        ws = manager.open(body.path)
+        with JOB_SLOT:  # the automatic job claims the workspace slot under the same lock
+            if request.app.state.automatic.is_active():
+                raise WorkspaceBusy("Elaborazione automatica di un acquisto in corso: attendi la fine.")
+            ws = manager.open(body.path)
     except WorkspaceBusy as exc:
         raise HTTPException(409, str(exc)) from exc
     except UnsafePathError as exc:
@@ -228,6 +239,8 @@ def close_workspace(
     (DESIGN 14.1). With unexported changes the client must confirm with ``discard=true``."""
     if request.app.state.exporter.is_running():
         raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
+    if manager.current(session) is None and manager.automatic_active():
+        raise HTTPException(409, "Elaborazione automatica in corso: nessun workspace da chiudere")
     ws = manager.current(session)
     if ws is not None and ws.status == "loaded" and not discard:
         pending = overlay.unexported_changes(session, ws)

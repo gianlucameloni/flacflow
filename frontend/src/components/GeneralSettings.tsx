@@ -22,6 +22,8 @@ export function GeneralSettingsPanel() {
   const [auto, setAuto] = useState(false);
   const [archiveDir, setArchiveDir] = useState("");
   const [interval, setIntervalMin] = useState("5");
+  const [threshold, setThreshold] = useState("0.7");
+  const [margin, setMargin] = useState("0.2");
   const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: string; results: { name: string; disc: number | null }[] } | null>(null);
@@ -33,6 +35,8 @@ export function GeneralSettingsPanel() {
       setAuto(q.data.auto_analyze);
       setArchiveDir(q.data.archive_dir);
       setIntervalMin(String(q.data.purchases_interval_min));
+      setThreshold(String(q.data.detect_threshold));
+      setMargin(String(q.data.detect_margin));
     }
   }, [q.data]);
 
@@ -47,9 +51,16 @@ export function GeneralSettingsPanel() {
 
   const intervalNum = /^\d+$/.test(interval.trim()) ? Number(interval.trim()) : NaN;
   const intervalOk = Number.isInteger(intervalNum) && intervalNum >= 0 && intervalNum <= 1440;
+  const frac = (v: string) => {
+    const n = Number(v.replace(",", "."));
+    return v.trim() !== "" && n > 0 && n <= 1 ? n : NaN;
+  };
+  const thrNum = frac(threshold);
+  const marginNum = frac(margin);
+  const detectOk = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast("Impostazioni salvate");
@@ -60,13 +71,13 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: "Impostazioni generali",
     dirty,
     saving: save.isPending,
-    valid: (test === null || test.ok) && intervalOk,
+    valid: (test === null || test.ok) && intervalOk && detectOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -75,6 +86,8 @@ export function GeneralSettingsPanel() {
       setAuto(d.auto_analyze);
       setArchiveDir(d.archive_dir);
       setIntervalMin(String(d.purchases_interval_min));
+      setThreshold(String(d.detect_threshold));
+      setMargin(String(d.detect_margin));
     },
   });
   if (!d)
@@ -168,6 +181,30 @@ export function GeneralSettingsPanel() {
             onChange={(e) => setIntervalMin(e.target.value)}
           />
         </Field>
+      </div>
+      <div className="card space-y-3 p-4" data-testid="detect-settings">
+        <h2 className="text-lg font-semibold">Riconoscimento del provider</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Ogni indizio del provider (tag, nomi dei file, cartella, nome dello ZIP) dà un punteggio da 0 a 1; più indizi si sommano. Al caricamento
+          il provider si assegna da solo se il punteggio raggiunge la soglia e supera quello del secondo di almeno il margine. Altrimenti resta un
+          suggerimento da confermare. La modalità automatica agisce solo sui provider riconosciuti così.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Soglia"
+            hint={`Punteggio minimo per l'assegnazione automatica (0 escluso, massimo 1). Predefinita: ${d.default_detect_threshold}. Un tag tipico presente in tutti i file vale 0,8; i soli nomi dei file valgono al massimo 0,5.`}
+            error={Number.isNaN(thrNum) ? "Indica un numero tra 0 e 1" : undefined}
+          >
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={threshold} aria-label="Soglia di riconoscimento" data-testid="detect-threshold" onChange={(e) => setThreshold(e.target.value)} />
+          </Field>
+          <Field
+            label="Margine sul secondo"
+            hint={`Distacco minimo dal secondo provider. Predefinito: ${d.default_detect_margin}. Due provider alla pari non vengono mai assegnati.`}
+            error={Number.isNaN(marginNum) ? "Indica un numero tra 0 e 1" : undefined}
+          >
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label="Margine di riconoscimento" data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
+          </Field>
+        </div>
       </div>
       <div className="card space-y-3 p-4" data-testid="archive-settings">
         <h2 className="text-lg font-semibold">Archivio degli originali</h2>

@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import general, history, purchases, settings_io, sources
+from ..core import general, history, providers, purchases, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..settings import Settings
@@ -28,6 +28,8 @@ class GeneralIn(BaseModel):
     archive_dir: str | None = None
     purchases_interval_min: int | None = None
     history_retention_days: int | None = None
+    detect_threshold: float | None = None
+    detect_margin: float | None = None
 
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
@@ -66,10 +68,18 @@ def put_general(
             new_retention = history.validate_retention_days(body.history_retention_days)
         if body.purchases_interval_min is not None:
             new_interval = purchases.validate_interval(body.purchases_interval_min)
+        new_thr = None if body.detect_threshold is None else providers.validate_fraction(
+            body.detect_threshold, "soglia di riconoscimento")
+        new_margin = None if body.detect_margin is None else providers.validate_fraction(
+            body.detect_margin, "margine di riconoscimento")
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if new_thr is not None:
+        prof.set_setting(session, providers.SETTING_THRESHOLD, new_thr)
+    if new_margin is not None:
+        prof.set_setting(session, providers.SETTING_MARGIN, new_margin)
     if new_regex is not None:
         prof.set_setting(session, general.SETTING_DISC_REGEX, new_regex)
     if new_names is not None:

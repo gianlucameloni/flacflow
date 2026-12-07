@@ -155,6 +155,10 @@ class PurchaseWatcher:
     engine: Engine
     bus: EventBus
     notify: Callable[[str, dict[str, Any]], None] | None = None
+    # new purchases found by a pass after the first one (DESIGN 14.11: the automatic mode)
+    on_new: Callable[[list[str]], None] | None = None
+    # outcome of the automatic mode for a purchase (memory only), shown next to it
+    auto_state: Callable[[str], dict[str, Any] | None] | None = None
     settle_seconds: float = SETTLE_SECONDS
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -300,13 +304,23 @@ class PurchaseWatcher:
                 self.notify("purchases_new", {
                     "count": len(res.found), "names": [_name(p) for p in res.found], "summary": first,
                 })
+            # after a restart everything in /source looks new: only a purchase that arrives
+            # while the app runs may start an automatic job (DESIGN 14.11)
+            if self.on_new is not None and not first:
+                try:
+                    self.on_new(list(res.found))
+                except Exception:  # noqa: BLE001
+                    log.exception("modalità automatica non avviata")
         return res
 
     # -------------------------------------------------------------- queries / actions
 
     def items(self, session: Session) -> list[dict[str, Any]]:
         """Purchases to process, newest first: not ignored, not the open workspace, still present."""
-        ws = session.exec(select(Workspace).order_by(col(Workspace.id))).first()
+        # (the internal workspace of an automatic job does not hide its purchase: it shows its state)
+        ws = session.exec(
+            select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
+        ).first()
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
             if r.path in self._ignored or (ws is not None and ws.root_rel == r.path):
@@ -321,6 +335,7 @@ class PurchaseWatcher:
                 "size": r.size,
                 "flac_count": r.flac_count,
                 "found_at": r.found_at.isoformat(),
+                "auto": self.auto_state(r.path) if self.auto_state is not None else None,
             }))
         out.sort(key=lambda x: x[0], reverse=True)
         return [d for _, d in out]

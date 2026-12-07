@@ -140,6 +140,29 @@ def record_restructure(
         return run.id
 
 
+def record_automatic(engine: Engine, workspace_rel: str, profile_name: str, outcome: str) -> int:
+    """Informational entry of an automatic run that stopped (DESIGN 14.11): nothing was written, so
+    it has no files; ``auto_outcome`` says why. Nothing reads it back."""
+    with Session(engine) as s:
+        run = HistoryRun(
+            workspace_rel=workspace_rel, profile_name=profile_name, destinations=[],
+            finished_at=utcnow(), automatic=True, auto_outcome=outcome,
+        )
+        s.add(run)
+        s.commit()
+        return run.id  # type: ignore[return-value]
+
+
+def mark_automatic(engine: Engine, run_id: int, outcome: str) -> None:
+    """Flag an export run as produced by the automatic mode (information only)."""
+    with Session(engine) as s:
+        run = s.get(HistoryRun, run_id)
+        if run is not None:
+            run.automatic, run.auto_outcome = True, outcome
+            s.add(run)
+            s.commit()
+
+
 def finish_run(engine: Engine, run_id: int) -> None:
     """Stamp the end time; a run that recorded nothing leaves no trace."""
     with Session(engine) as s:
@@ -213,6 +236,8 @@ def run_views(session: Session) -> list[dict[str, Any]]:
             "destinations": r.destinations,
             "counts": counts,
             "archived": archived.get(r.id, 0),
+            "automatic": r.automatic,
+            "auto_outcome": r.auto_outcome,
         })
     return out
 

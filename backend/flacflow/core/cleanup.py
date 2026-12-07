@@ -657,6 +657,14 @@ def _archive_targets(
         )
         handled.update(plan.target_tracks.get(key, []))
         _prune_empty(path.parent, root)
+    # the workspace root goes only when it IS an archived album's folder (the purchase itself):
+    # a container such as "Acquisti" is the inbox and stays, even when emptied. Never the source
+    # root, nor anything above the workspace root.
+    if report["moved"] and not sources.is_zip(ws) and root != settings.source.resolve():
+        folders = session.exec(select(Album.folder_rel).where(col(Album.id).in_(plan.album_ids or [-1]))).all()
+        if any(resolve_inside(settings.source, f) == root for f in folders):
+            with contextlib.suppress(OSError):
+                root.rmdir()  # only succeeds when empty
     return handled
 
 

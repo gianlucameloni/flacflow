@@ -39,6 +39,8 @@ class Workspace(SQLModel, table=True):
     staging_dir: str | None = None
     zip_size: int | None = None
     zip_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
+    # internal workspace of an automatic job (DESIGN 14.11): invisible to the user's API
+    automatic: bool = False
 
 
 class Album(SQLModel, table=True):
@@ -48,6 +50,8 @@ class Album(SQLModel, table=True):
     position: int = 0
     cover_file: str | None = None  # folder image (cover.jpg...) relative to FLACFLOW_SOURCE
     provider_id: int | None = Field(default=None, foreign_key="provider.id")
+    # why the provider was assigned automatically (DESIGN 14.10); None = chosen by the user
+    provider_reason: str | None = None
 
 
 class Picture(SQLModel, table=True):
@@ -131,9 +135,11 @@ class Provider(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
     use_common: bool = True
-    # optional suggestion hints: {"path_regex": "", "tag_key": "", "tag_regex": ""}
+    # detection hints (DESIGN 14.10): {"tags": [{"key", "regex"}], "file_regex", "folder_regex", "zip_regex"}
     hints: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     position: int = 0
+    # automatic mode (DESIGN 14.11): {"enabled", "allow_warnings", "export_profile_id", "cleanup"}
+    auto: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
 
 
 class Rule(SQLModel, table=True):
@@ -243,6 +249,9 @@ class HistoryRun(SQLModel, table=True):
     workspace_rel: str = ""  # workspace folder, relative to the source root
     profile_name: str = ""
     destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # produced by the automatic mode (DESIGN 14.11); ``auto_outcome`` is the informational result
+    automatic: bool = False
+    auto_outcome: str | None = None
 
 
 class HistoryFile(SQLModel, table=True):

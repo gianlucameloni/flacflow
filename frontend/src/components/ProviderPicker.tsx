@@ -37,11 +37,21 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       {showSuggestion && (
         <button
           className="badge badge-info hover:bg-sky-200 dark:hover:bg-sky-900/70"
-          title={`Punteggio ${Math.round(album.suggestion_score * 100)}% — clic per accettare`}
+          title={`Punteggio ${Math.round(album.suggestion_score * 100)}%${album.suggestion_reason ? ` (${album.suggestion_reason})` : ""}. Clic per accettare`}
           onClick={() => assign.mutate(album.suggested_provider_id)}
         >
           Suggerito: {album.suggested_provider_name} <Check size={12} aria-hidden />
         </button>
+      )}
+      {showSuggestion && album.suggestion_reason && (
+        <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="suggestion-reason">
+          {album.suggestion_reason}
+        </span>
+      )}
+      {album.provider_reason && (
+        <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="provider-reason">
+          Assegnato in automatico: {album.provider_reason}
+        </span>
       )}
     </div>
   );

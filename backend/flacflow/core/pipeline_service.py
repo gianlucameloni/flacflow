@@ -11,8 +11,8 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, Track, Workspace
 from . import overlay
-from .paths import folder_name, logical_rel
-from .providers import PipelineBook, load_book
+from .paths import folder_name, logical_rel, split_zip_rel
+from .providers import PipelineBook, detect, get_detect_params, load_book
 from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
 
@@ -47,7 +47,13 @@ def album_context(album: Album, tracks: list[Track], book: PipelineBook) -> Albu
         folder_name=folder_name(album.folder_rel),
         provider_name=prov.name if prov else None,
         tracks=[track_state(t) for t in tracks],
+        zip_name=_zip_name(album.folder_rel),
     )
+
+
+def _zip_name(folder_rel: str) -> str | None:
+    z = split_zip_rel(folder_rel)
+    return z[0].rsplit("/", 1)[-1] if z else None
 
 
 def tracks_by_album(session: Session, ws: Workspace, album_ids: list[int] | None = None) -> dict[int, list[Track]]:
@@ -240,13 +246,13 @@ def album_extras(
     session: Session, albums: list[Album], by_album: dict[int, list[Track]]
 ) -> dict[int, dict[str, Any]]:
     """Provider assignment, suggestion and check-warnings badge data for each album."""
-    from .providers import suggest
-
     book = load_book(session)
+    threshold, margin = get_detect_params(session)
     out: dict[int, dict[str, Any]] = {}
     for a in albums:
         ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
-        sid, score = suggest(ctx, book)
+        det = detect(ctx, book, threshold, margin)
+        sid, score = det.provider_id, det.score
         checks = album_check_warnings(ctx, book, a.provider_id)
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         out[a.id] = {  # type: ignore[index]
@@ -255,7 +261,33 @@ def album_extras(
             "suggested_provider_id": sid,
             "suggested_provider_name": book.providers[sid].name if sid is not None else None,
             "suggestion_score": score,
+            "suggestion_reason": det.reason or None,
+            # DESIGN 14.10: why the provider was assigned by itself (None = chosen by the user)
+            "provider_reason": a.provider_reason if a.provider_id is not None else None,
             "check_warnings": checks,
             "check_count": sum(c["count"] for c in checks if c["severity"] != "info"),
         }
     return out
+
+
+def auto_assign_providers(session: Session, ws: Workspace) -> int:
+    """DESIGN 14.10: give every album without a provider the one detected with certainty (score at
+    the threshold and clear of the runner-up). The rest stays a suggestion. Returns how many."""
+    book = load_book(session)
+    threshold, margin = get_detect_params(session)
+    albums = list(
+        session.exec(select(Album).where(Album.workspace_id == ws.id, col(Album.provider_id).is_(None))).all()
+    )
+    by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
+    n = 0
+    for a in albums:
+        tracks = by_album.get(a.id, [])  # type: ignore[arg-type]
+        if not tracks:
+            continue
+        det = detect(album_context(a, tracks, book), book, threshold, margin)
+        if det.auto and det.provider_id is not None:
+            a.provider_id, a.provider_reason = det.provider_id, det.reason
+            session.add(a)
+            n += 1
+    session.commit()
+    return n

@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Archive, Folder, Inbox, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../api/client";
+import type { PurchaseItem } from "../api/types";
 import { fmtDateTime, fmtSize } from "../lib";
 import { Popover, anchorOf, type Anchor } from "./Popover";
 import { toast } from "./Toast";
@@ -10,6 +11,25 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const AUTO_LABEL: Record<NonNullable<PurchaseItem["auto"]>["status"], string> = {
+  queued: "In coda per la modalità automatica",
+  running: "Elaborazione automatica in corso",
+  done: "Elaborato in automatico",
+  needs_attention: "Richiede intervento",
+};
+
+/** Outcome of the automatic mode (DESIGN 14.11), with the reason when it stopped. */
+function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
+  const tone = auto.status === "needs_attention" ? "warn" : auto.status === "done" ? "ok" : "info";
+  return (
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5 pl-6 text-xs" data-testid="purchase-auto">
+      <Badge tone={tone}>{AUTO_LABEL[auto.status]}</Badge>
+      {auto.provider && <span className="text-zinc-500 dark:text-zinc-400">{auto.provider}</span>}
+      {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{auto.reason}</span>}
+    </div>
+  );
+}
 
 /** Header bell: new purchases found in the source (DESIGN 13.6). */
 export function PurchasesBell() {
@@ -129,6 +149,7 @@ export function PurchasesBell() {
                         </div>
                       </div>
                     </div>
+                    {it.auto && <AutoLine auto={it.auto} />}
                     <div className="flex justify-end gap-1">
                       <Button size="sm" onClick={() => ignore.mutate([it.path])} disabled={ignore.isPending}>
                         Ignora

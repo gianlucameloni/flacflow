@@ -1,0 +1,468 @@
+"""Automatic mode (DESIGN 14.11): a new purchase recognised with certainty as the purchase of a
+provider that has the mode on is processed with no one at the keyboard.
+
+Decision (implementation notes, phase 18): the app has a single workspace table that every route,
+job manager and the overlay lock assume to hold at most one workspace, so the automatic job uses
+that same slot instead of a second workspace id. The workspace it opens carries ``automatic =
+True``: ``WorkspaceManager.current`` (what every route sees) never returns it, so the user's API
+sees an empty workspace and cannot touch it, and opening a folder is refused with a clear message
+until the job is over. A job starts only when no workspace exists and no export, folder check or
+Applica struttura is running, and those start routes refuse while a job is active (jobs queue, see
+``AutoManager``). The workspace is discarded at the end, whatever the outcome.
+
+The job never overwrites and never deletes: a validation error, a warning (unless the provider
+allows them), a corrupt source, an occupied destination path, a failed export or a failed cleanup
+stop it with a reason; sources are only ever touched by the cleanup the provider chose (Lascia or
+Archivia). The outcomes live in memory like the purchases themselves.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Engine
+from sqlmodel import Session, col, select
+
+from ..db.models import (
+    Album,
+    EncoderProfile,
+    ExportItem,
+    ExportProfile,
+    ExportRun,
+    Provider,
+    Track,
+    Workspace,
+)
+from ..settings import Settings
+from . import cleanup as cleanup_mod
+from . import history, integrity
+from .events import EventBus
+from .export import planner
+from .export import profiles as prof
+from .export.runner import ExportBusy, ExportManager
+from .jobslot import JOB_SLOT
+from .pipeline_service import (
+    album_check_warnings,
+    album_context,
+    apply_plan,
+    auto_assign_providers,
+    make_plan,
+    tracks_by_album,
+)
+from .providers import AUTO_CLEANUPS, auto_of, load_book
+from .workspace import WorkspaceBusy, WorkspaceManager
+
+log = logging.getLogger("flacflow.automatic")
+
+QUEUED, RUNNING, DONE, ATTENTION = "queued", "running", "done", "needs_attention"
+POLL_SECONDS = 2.0
+
+
+class Stop(Exception):
+    """The job cannot go on: nothing more is touched; the text is the reason shown to the user."""
+
+
+class Interrupted(Exception):
+    """The application is shutting down: the job is dropped without an outcome."""
+
+
+class NotAutomatic(Exception):
+    """The purchase is not an automatic one (not recognised with certainty, or the provider has
+    the mode off): it is left to the user, with no message."""
+
+
+@dataclass
+class AutoManager:
+    settings: Settings
+    engine: Engine
+    bus: EventBus
+    manager: WorkspaceManager
+    integrity: integrity.IntegrityManager
+    exporter: ExportManager
+    # other jobs that must not run together with an automatic one
+    others_running: Callable[[], bool] = lambda: False
+    notify: Callable[[str, dict[str, Any]], None] | None = None
+    poll: float = POLL_SECONDS
+    _queue: deque[str] = field(default_factory=deque)
+    _outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _wake: threading.Event = field(default_factory=threading.Event)
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _thread: threading.Thread | None = None
+    _active: str | None = None
+    _stage: str = ""
+
+    # -------------------------------------------------------------- lifecycle
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="automatic", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        t = self._thread
+        if t is not None:
+            t.join(timeout=10)
+        self._thread = None
+
+    # -------------------------------------------------------------- queries
+
+    def is_active(self) -> bool:
+        """A job holds (or is about to open) the internal workspace."""
+        with self._lock:
+            return self._active is not None
+
+    def view(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "active": (
+                    {"path": self._active, "name": _name(self._active), "stage": self._stage}
+                    if self._active else None
+                ),
+                "queued": len(self._queue),
+            }
+
+    def outcome(self, path: str) -> dict[str, Any] | None:
+        with self._lock:
+            o = self._outcomes.get(path)
+            return dict(o) if o else None
+
+    # -------------------------------------------------------------- input
+
+    def submit(self, paths: list[str]) -> int:
+        """New purchases announced by the watcher. They queue only when some provider has the
+        mode on (otherwise there is nothing to look for). Returns how many were queued."""
+        with Session(self.engine) as s:
+            if not any(auto_of(p)["enabled"] for p in s.exec(select(Provider)).all()):
+                return 0
+        n = 0
+        with self._lock:
+            for p in paths:
+                if p in self._queue or p == self._active:
+                    continue
+                self._queue.append(p)
+                self._outcomes[p] = {"status": QUEUED, "reason": None, "provider": None, "at": _now()}
+                n += 1
+        if n:
+            self.bus.publish("automatic.changed", {})
+            self._wake.set()
+        return n
+
+    # -------------------------------------------------------------- loop
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            path = self._take()
+            if path is None:
+                self._wake.clear()
+                self._wake.wait(self.poll)
+                continue
+            try:
+                self._run(path)
+            except Exception:  # noqa: BLE001 - the loop must survive anything
+                log.exception("elaborazione automatica non riuscita")
+            finally:
+                with self._lock:
+                    self._active, self._stage = None, ""
+                self.bus.publish("automatic.changed", {})
+
+    def _take(self) -> str | None:
+        """Next queued purchase, if the app is free: no workspace and no job that moves files."""
+        with self._lock:
+            if not self._queue or self._active is not None:
+                return None
+            path = self._queue[0]
+        # check-and-claim under the process-wide job slot: a starter of another job (export,
+        # Verifica cartella, Applica struttura, opening a workspace) cannot interleave with it
+        with JOB_SLOT:
+            free = not self.manager.is_busy() and not self.exporter.is_running() and not self.others_running()
+            with self._lock:
+                if not free or self._stop.is_set():
+                    return None
+                self._queue.popleft()
+                self._active, self._stage = path, "apertura"
+        return path
+
+    # -------------------------------------------------------------- one job
+
+    def _set(self, path: str, **fields: Any) -> None:
+        with self._lock:
+            o = self._outcomes.setdefault(path, {"provider": None, "reason": None, "at": _now()})
+            o.update(fields, at=_now())
+        self.bus.publish("automatic.changed", {})
+
+    def _stage_to(self, stage: str) -> None:
+        with self._lock:
+            self._stage = stage
+        self.bus.publish("automatic.changed", {})
+
+    def _run(self, path: str) -> None:
+        self._set(path, status=RUNNING)
+        info: dict[str, Any] = {"provider": None}
+        opened = False
+        try:
+            if not (self.settings.source / path).exists():
+                with self._lock:
+                    self._outcomes.pop(path, None)
+                return
+            self._stage_to("apertura")
+            try:
+                self.manager.open(path, automatic=True)
+                opened = True
+            except WorkspaceBusy:
+                with self._lock:  # the user won the slot: try again later
+                    self._queue.appendleft(path)
+                self._set(path, status=QUEUED)
+                return
+            except Exception as exc:  # noqa: BLE001 - unreadable ZIP, vanished folder...
+                raise Stop(f"Impossibile aprire l'acquisto: {exc}") from exc
+            self._process(path, info)
+        except (NotAutomatic, Interrupted):
+            with self._lock:
+                self._outcomes.pop(path, None)
+        except Stop as stop:
+            self._finish_attention(path, info, str(stop))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("elaborazione automatica di %s", path)
+            self._finish_attention(path, info, f"Errore imprevisto: {type(exc).__name__}: {exc}")
+        finally:
+            if opened:
+                self._stage_to("chiusura")
+                try:
+                    self.manager.close()  # the automatic workspace is always discarded
+                except Exception:  # noqa: BLE001
+                    log.exception("chiusura del workspace automatico")
+
+    def _finish_attention(self, path: str, info: dict[str, Any], reason: str) -> None:
+        self._set(path, status=ATTENTION, reason=reason, provider=info.get("provider"))
+        with contextlib.suppress(Exception):
+            history.record_automatic(
+                self.engine, path, info.get("profile") or "", f"Richiede intervento: {reason}"
+            )
+        if self.notify is not None:
+            with contextlib.suppress(Exception):
+                self.notify("auto_attention", {
+                    "name": _name(path), "provider": info.get("provider"), "reason": reason,
+                })
+
+    def _wait(self, cond: Callable[[], bool]) -> None:
+        while not cond():
+            if self._stop.is_set():
+                raise Interrupted
+            time.sleep(0.1)
+
+    # -------------------------------------------------------------- the pipeline of the job
+
+    def _process(self, path: str, info: dict[str, Any]) -> None:  # noqa: C901 - one linear script
+        settings = self.settings
+        with Session(self.engine) as s:
+            ws = self.manager.current_any(s)
+            assert ws is not None
+            ws_id = ws.id
+        self._stage_to("caricamento")
+
+        def ws_state() -> str:
+            with Session(self.engine) as s2:
+                w = s2.get(Workspace, ws_id)
+                return w.status if w is not None else "gone"
+
+        self._wait(lambda: ws_state() != "loading")
+        with Session(self.engine) as s:
+            ws = s.get(Workspace, ws_id)
+            if ws is None or ws.status != "loaded":
+                raise Stop(ws.error if ws is not None and ws.error else "Caricamento non riuscito")
+            if ws.track_count == 0:
+                raise NotAutomatic
+
+        # ---- integrity (DESIGN 12.1)
+        self._stage_to("integrità")
+        self.integrity.enqueue_workspace()
+
+        def integrity_done() -> bool:
+            if self.integrity.is_running():
+                return False
+            with Session(self.engine) as s2:
+                st = [integrity.effective_status(t) for t in s2.exec(select(Track).where(Track.workspace_id == ws_id)).all()]
+            if any(x in ("pending", "running") for x in st):
+                self.integrity.enqueue_workspace()
+                time.sleep(0.2)
+                return False
+            return True
+
+        self._wait(integrity_done)
+
+        with Session(self.engine) as s:
+            ws = s.get(Workspace, ws_id)
+            assert ws is not None
+            # ---- provider (DESIGN 14.10): certain, one, and with the mode on
+            self._stage_to("riconoscimento")
+            auto_assign_providers(s, ws)
+            albums = list(s.exec(select(Album).where(Album.workspace_id == ws_id).order_by(col(Album.position))).all())
+            by_album = tracks_by_album(s, ws)
+            albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]
+            providers = {p.id: p for p in s.exec(select(Provider)).all()}
+            ids = {a.provider_id for a in albums}
+            on = {pid for pid in ids if pid is not None and auto_of(providers[pid])["enabled"]}
+            if not on:
+                raise NotAutomatic
+            if None in ids:
+                names = [a.folder_rel.rsplit("/", 1)[-1] for a in albums if a.provider_id is None]
+                raise Stop("Provider non riconosciuto con certezza per: " + ", ".join(names[:3]))
+            if len(ids) > 1:
+                raise Stop("Nell'acquisto ci sono album di provider diversi: elaboralo a mano")
+            prov = providers[next(iter(ids))]  # type: ignore[arg-type]
+            conf = auto_of(prov)
+            info["provider"] = prov.name
+            reasons = sorted({a.provider_reason or "" for a in albums if a.provider_reason})
+            info["reason"] = ", ".join(reasons)
+            self._set(path, provider=prov.name)
+
+            # ---- integrity verdict
+            tracks = list(s.exec(select(Track).where(Track.workspace_id == ws_id)).all())
+            st = [integrity.effective_status(t) for t in tracks]
+            bad = st.count("corrupt") + st.count("error")
+            if bad:
+                raise Stop(f"Controllo di integrità: {bad} file corrotti o non controllabili")
+            warnings: list[str] = []
+            unverifiable = st.count("unverifiable")
+            if unverifiable:
+                warnings.append(f"{unverifiable} file senza MD5 nello STREAMINFO (non verificabili)")
+
+            # ---- provider pipeline + Common (DESIGN 4)
+            self._stage_to("regole")
+            plan = make_plan(s, ws, [a.id for a in albums], None)  # type: ignore[misc]
+            errs = [w for ap in plan.albums for w in ap.warnings if w.severity == "error"]
+            if errs:
+                raise Stop("Errore nelle regole: " + errs[0].message)
+            apply_plan(s, ws, plan, label=f"Pipeline automatica {prov.name}")
+            s.expire_all()
+
+            # ---- validation (DESIGN 12.4): what the checks of the pipeline say about the result
+            book = load_book(s)
+            by_album = tracks_by_album(s, ws)
+            for a in albums:
+                ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
+                for w in album_check_warnings(ctx, book, a.provider_id):
+                    if w["severity"] == "error":
+                        raise Stop(f"Validazione: {w['message']}")
+                    if w["severity"] == "warning":
+                        warnings.append(w["message"])
+
+            # ---- export plan, destination check (DESIGN 14.3)
+            self._stage_to("anteprima")
+            profile = _profile_of(s, conf["export_profile_id"])
+            info["profile"] = profile.name
+            cfgs = prof.load_configs(profile)
+            dests = [d for d in prof.DESTINATIONS if cfgs[d].enabled]
+            if not dests:
+                raise Stop(f"Il profilo «{profile.name}» non ha destinazioni attive")
+            try:
+                eplan = planner.make_plan(s, ws, settings, profile, dests, None, [])
+            except planner.PlanError as exc:
+                raise Stop(f"Piano di export non valido: {exc}") from exc
+            if eplan.error_count:
+                first = (eplan.errors or [e for i in eplan.items for e in i.errors])[:1]
+                raise Stop(f"Il piano di export ha {eplan.error_count} errori: {first[0] if first else ''}".strip(": "))
+            if eplan.existing_count:
+                where = next((str(eplan.bases[i.destination] / i.path) for i in eplan.items if i.exists), "")
+                raise Stop(
+                    f"Percorso già occupato a destinazione ({eplan.existing_count} file): "
+                    f"non sovrascrivo. {where}".strip()
+                )
+            warnings.extend(w for w in eplan.warnings if w not in warnings)
+            if warnings and not conf["allow_warnings"]:
+                more = f" (e altri {len(warnings) - 1})" if len(warnings) > 1 else ""
+                raise Stop(f"Avviso: {warnings[0]}{more}. Il provider non permette gli avvisi")
+
+            # ---- export + verification (DESIGN 12.4-A)
+            self._stage_to("export")
+            enc = None
+            if "mp3" in eplan.destinations:
+                enc = s.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
+            run = None
+            while run is None:
+                with JOB_SLOT:  # no other job may start between the check and the start
+                    if not self.others_running():
+                        try:
+                            run = self.exporter.start(s, ws, eplan, profile, "skip", enc)
+                        except ExportBusy as exc:
+                            raise Stop(str(exc)) from exc
+                if run is None:
+                    self._wait(lambda: not self.others_running())
+            run_id = run.id
+            self._wait(lambda: not self.exporter.is_running())
+            s.expire_all()
+            run = s.get(ExportRun, run_id)
+            assert run is not None
+            if run.status != "done":
+                raise Stop(f"Export {run.status}: {run.error or 'non completato'}")
+            problems = _item_problems(s, run_id)
+            if problems:
+                raise Stop(f"Export con problemi: {problems}")
+
+            # ---- cleanup chosen for the provider: Lascia or Archivia, never Elimina (DESIGN 12.7)
+            self._stage_to("pulizia")
+            mode = conf["cleanup"] if conf["cleanup"] in AUTO_CLEANUPS else "keep"
+            try:
+                report = cleanup_mod.execute_cleanup(s, settings, ws, run, mode)
+            except cleanup_mod.CleanupError as exc:
+                raise Stop(f"Pulizia non riuscita (l'export è stato scritto): {exc}") from exc
+            if report.get("errors"):
+                raise Stop("Pulizia con errori: " + "; ".join(str(e) for e in report["errors"][:2]))
+            hist_id = run.hist_run_id
+            summary = {
+                "albums": report.get("albums", len(albums)), "tracks": report.get("tracks", len(tracks)),
+                "mode": mode, "profile": profile.name, "provider": prov.name,
+            }
+        if hist_id is not None:
+            history.mark_automatic(self.engine, hist_id, f"Elaborato automaticamente ({prov.name})")
+        self._set(path, status=DONE, reason=None, provider=prov.name)
+        if self.notify is not None:
+            with contextlib.suppress(Exception):
+                self.notify("auto_done", {"name": _name(path), **summary})
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def _profile_of(session: Session, profile_id: int | None) -> ExportProfile:
+    p = session.get(ExportProfile, profile_id) if profile_id is not None else None
+    if p is None:
+        p = session.exec(select(ExportProfile).order_by(col(ExportProfile.id))).first()
+    if p is None:
+        raise Stop("Nessun profilo di export")
+    return p
+
+
+def _item_problems(session: Session, run_id: int | None) -> str:
+    items = session.exec(
+        select(ExportItem).where(
+            ExportItem.run_id == run_id,
+            col(ExportItem.status).in_(("error", "verify_failed", "skipped", "cancelled")),
+        ).limit(3)
+    ).all()
+    if not items:
+        return ""
+    n = len(items)
+    first = items[0]
+    return f"{first.path}: {first.message or first.status}" + (" (e altri)" if n > 1 else "")
+
+
+def _name(path: str | None) -> str:
+    return (path or "").rstrip("/").rsplit("/", 1)[-1]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()

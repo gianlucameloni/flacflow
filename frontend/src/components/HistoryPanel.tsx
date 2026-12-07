@@ -191,6 +191,12 @@ export function HistoryPanel() {
                     )
                   );
                 })}
+                {r.automatic && (
+                  <>
+                    <Badge tone={r.auto_outcome?.startsWith("Richiede") ? "warn" : "info"}>Modalità automatica</Badge>
+                    {r.auto_outcome && <span className="text-xs text-zinc-600 dark:text-zinc-400">{r.auto_outcome}</span>}
+                  </>
+                )}
                 {(r.archived ?? 0) > 0 && <Badge tone="info">{plural(r.archived!, "originale archiviato", "originali archiviati")}</Badge>}
                 <Button size="sm" variant="danger-ghost" className="ml-auto" onClick={() => setForget(r)}>
                   Dimentica questa esecuzione

@@ -69,9 +69,28 @@ La pipeline Comune viene eseguita *dopo* quella del provider (se «usa pipeline 
 e per gli album senza provider. Le regole lavorano solo sui tag dell'overlay: i nomi dei file di
 output li decidono i template di export.
 
-Il suggerimento automatico confronta la percentuale di file che corrispondono alle regex
-«Tag da percorso» del provider, più 0,25 per ogni indizio soddisfatto (regex sul percorso dell'album,
-valore di un tag, es. `COMMENT ~ bandcamp`).
+### Riconoscimento del provider
+
+Ogni provider ha degli indizi modificabili (Impostazioni › Provider › Riconoscimento del provider):
+
+- tag tipici: nome del tag (vuoto = qualsiasi tag) e regex sul valore, per esempio `COMMENT` ~ `bandcamp\.com`;
+- regex sui nomi dei file (senza estensione), sul percorso dell'album e sul nome dello ZIP.
+
+Ogni indizio dà un contributo da 0 a 1 e gli indizi si combinano come probabilità indipendenti
+(`1 - prodotto di (1 - contributo)`). Un tag presente in tutti i file vale 0,8 (in proporzione alla quota di file che lo hanno),
+i nomi dei file valgono 0,5 (anche le regole «Tag da percorso» del provider), il percorso della cartella e il nome dello ZIP 0,4 ciascuno.
+I soli nomi dei file non bastano mai da soli per l'assegnazione automatica, perché schemi come `01 - Titolo` sono comuni a più store.
+
+Al caricamento di un workspace il provider si assegna da solo ad ogni album se il punteggio raggiunge la soglia (default 0,7)
+e supera quello del secondo di almeno il margine (default 0,2). Due provider alla pari non vengono mai assegnati. Soglia e margine
+si cambiano in Impostazioni › Generali › Riconoscimento del provider. Se i valori non bastano, il provider resta un suggerimento
+da confermare. Il motivo si vede sull'album (per esempio «tag COMMENT: bandcamp.com»), sia per il provider assegnato sia per il suggerito.
+Nella pagina del provider, *Prova sul workspace corrente* mostra, per ogni album aperto, il punteggio e se con quegli indizi
+(anche non ancora salvati) il provider verrebbe assegnato, solo suggerito o battuto da un altro.
+
+Indizi iniziali, prudenti e modificabili: Bandcamp ha `COMMENT` ~ `bandcamp\.com` e il nome ZIP `Artista - Album.zip`; OTOTOY ha i nomi
+file `1_01_...` e un tag qualsiasi che contenga «ototoy»; HDtracks e Qobuz hanno solo un tag qualsiasi che contenga il nome dello store.
+Sulle installazioni esistenti la migrazione 0020 converte i vecchi indizi e compila quelli dei provider predefiniti rimasti vuoti.
 
 Provider iniziali: OTOTOY, Bandcamp, HDtracks (regex `tag_from_path` sul nome file), Qobuz (vuoto).
 La Comune iniziale normalizza Unicode (NFC) e spazi, normalizza i nomi dei tag, separa `3/12`, toglie suffissi come `(Album Version)`,
@@ -564,7 +583,7 @@ L'archiviazione conserva gli acquisti «così come sono arrivati», separati dai
   sovrapposizione subito prima di scrivere. Sullo stesso disco è un unico spostamento; su dischi diversi copia,
   verifica (dimensione e sha256 dei file audio) e solo dopo cancella la sorgente: se qualcosa fallisce la
   copia viene annullata e la sorgente resta dov'era. Le cartelle rimaste vuote vengono rimosse fino alla
-  cartella del workspace, esclusa. Se la cartella del workspace è essa stessa l'album, i file finiscono
+  cartella del workspace, esclusa. Fa eccezione la cartella del workspace che è essa stessa la cartella di un album archiviato (l'acquisto): se resta vuota si rimuove. Un contenitore come `Acquisti` resta sempre, come la radice della sorgente e il genitore di uno ZIP. Se la cartella del workspace è essa stessa l'album, i file finiscono
   direttamente nella cartella d'archivio.
 - Storico: ogni spostamento è registrato come informazione (percorso originale → percorso in archivio, data,
   esecuzione). Nulla lo rilegge: un archivio aperto in seguito come sorgente è una sorgente come le altre.
@@ -688,10 +707,35 @@ ciò che è in `/source` è da processare, e la pulizia (*Archivia originali* o 
   ZIP. Una cartella toccata da meno di 30 secondi si considera in copia e viene segnalata al controllo successivo. Una cartella
   senza FLAC si riguarda solo se cambia la sua data (o con *Controlla ora*). Gli elementi spariti dalla sorgente vengono dimenticati.
 
+### Modalità automatica
+
+Opzione per provider (Impostazioni › Provider › Modalità automatica), spenta di default, con: interruttore, «esporta anche se ci sono avvisi»,
+profilo di export (se non scelto, il primo) e pulizia (Lascia oppure Archivia; l'eliminazione degli originali non esiste in automatico).
+
+Quando arriva un nuovo acquisto (dopo l'avvio: quelli già presenti in `/source` al riavvio non partono da soli) e un provider ha la modalità
+accesa, un job lo elabora in un workspace interno, che il tuo workspace non vede e non può toccare:
+
+1. apertura e caricamento, controllo di integrità, riconoscimento del provider. Se l'acquisto non è riconosciuto con certezza come un provider
+   con la modalità accesa, il job lo lascia a te senza dire niente;
+2. regole del provider e della Comune, poi validazione (le verifiche della pipeline) e anteprima di export con il controllo dei percorsi;
+3. se non ci sono errori (e avvisi, a meno che il provider li permetta), export con il profilo del provider, verifica dei file, pulizia scelta;
+4. notifica «Modalità automatica: acquisto elaborato» e workspace interno scartato.
+
+Non sovrascrive mai: un percorso già occupato, un file corrotto, un errore, un avviso non permesso, un export non riuscito o una pulizia
+non riuscita fermano il job. In quel caso la sorgente non viene toccata (prima dell'export non è stato scritto niente), arriva la
+notifica «Richiede intervento» con il motivo e l'acquisto resta nella campanella con quel motivo (in memoria, fino al riavvio).
+L'esito compare anche nella campanella (in coda, in elaborazione, elaborato, richiede intervento) e nello storico (solo informativo).
+Mentre il job lavora la barra dei lavori mostra «Modalità automatica» con la fase.
+
+L'app ha un solo workspace alla volta, quindi il job usa quello stesso spazio, marcato come interno: se un workspace tuo è aperto i job restano
+in coda finché lo chiudi, e mentre un job lavora non puoi aprire un workspace (messaggio chiaro), né avviare Verifica cartella o
+Applica struttura. L'avvio di ciascuno di questi lavori e la presa del posto da parte del job automatico passano da un unico lock, quindi non possono scavalcarsi. Un job parte solo se non sono in corso un export, una Verifica cartella o un'Applica struttura. Le notifiche
+di export e pulizia del workspace interno non partono: ne arriva una sola. I media server vengono avvisati come per ogni export.
+
 ### Notifiche
 
 Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
-export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella, scansione di un media server non riuscita.
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella, scansione di un media server non riuscita, acquisto elaborato in automatico, acquisto che richiede intervento.
 
 - ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
 - Gotify: URL, token dell'applicazione, priorità 0-10.
