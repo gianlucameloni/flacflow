@@ -18,7 +18,7 @@ from test_export import plan, run_export, std_profile
 
 from flacflow.core import notifications as nt
 from flacflow.core.purchases import PurchaseWatcher
-from flacflow.db.models import NotificationTarget, SeenPurchase
+from flacflow.db.models import NotificationTarget
 
 # ------------------------------------------------------------------ a tiny HTTP receiver
 
@@ -309,7 +309,7 @@ def test_cleanup_and_failure_events(client, library, settings, rx, monkeypatch):
     def boom(self, *a, **k):  # noqa: ANN001, ANN002, ANN003
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(runner.ExportManager, "_apply_previous", boom)
+    monkeypatch.setattr(runner.ExportManager, "_do", boom)
     pl = plan(client, ("flac",), None)
     run = run_export(client, pl, conflict="overwrite")
     assert run["status"] == "error"
@@ -402,55 +402,89 @@ def test_detects_new_folders_and_zips(client, watcher, settings, make_flac, tmp_
     assert client.post("/api/purchases/check").json()["found"] == 0
 
 
-def test_survives_restart_and_ignore(client, watcher, settings, make_flac):
+def test_restart_forgets_and_ignore_is_in_memory(client, watcher, settings, make_flac):
     mk_folder(make_flac, settings.source, "One")
     mk_folder(make_flac, settings.source, "Two")
     assert client.post("/api/purchases/check").json()["count"] == 2
-    # a brand-new watcher on the same database (restart) announces nothing again
+    # a brand-new watcher (restart) keeps no memory (DESIGN 14.6): what is in /source is to process
     w2 = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
                          settle_seconds=0)
-    assert w2.scan().found == []
-    assert names(client) == ["One", "Two"]
+    assert w2.scan().found == ["One", "Two"]
+    assert names(client) == ["One", "Two"]  # (the old watcher still answers the API)
     r = client.post("/api/purchases/ignore", json={"paths": ["One"]})
     assert [i["path"] for i in r.json()["items"]] == ["Two"]
-    assert w2.scan(force=True).found == []  # an ignored one stays ignored
+    assert client.app.state.purchases.scan(force=True).found == []  # an ignored one stays ignored
     mk_folder(make_flac, settings.source, "Three")
     client.post("/api/purchases/check")
     assert names(client) == ["Three", "Two"]
-    assert client.post("/api/purchases/ignore", json={}).json()["count"] == 0  # all
+    assert client.post("/api/purchases/ignore", json={}).json()["count"] == 0  # all that are listed
+    assert names(client) == []
 
 
-def test_exported_and_current_workspace_are_excluded(client, watcher, settings, library, make_flac):
+def test_restart_sends_one_summary_notification(client, settings, make_flac, rx):
+    make_target(client, name="p", url=rx.url, events=["purchases_new"])
+    for n in ("One", "Two", "Three"):
+        mk_folder(make_flac, settings.source, n)
+    w = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                        notify=client.app.state.notifier.notify, settle_seconds=0)
+    client.app.state.purchases.stop()
+    assert len(w.scan().found) == 3
+    wait_notified(client)
+    assert len(rx.requests) == 1
+    assert "3 acquisti da processare" in rx.requests[0]["body"].decode()
+    mk_folder(make_flac, settings.source, "Four")  # later ones are announced one by one again
+    assert w.scan().found == ["Four"]
+    wait_notified(client)
+    assert len(rx.requests) == 2 and rx.requests[1]["body"].decode() == "Four."
+    # no purchase at start, no summary
+    rx.requests.clear()
+    empty = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                            notify=client.app.state.notifier.notify, settle_seconds=0)
+    for n in ("One", "Two", "Three", "Four"):
+        import shutil
+
+        shutil.rmtree(settings.source / n)
+    assert empty.scan().found == []
+    wait_notified(client)
+    assert rx.requests == []
+
+
+def test_summary_is_silent_when_notifications_are_off(client, settings, make_flac, rx):
+    make_target(client, name="p", url=rx.url, events=["purchases_new"], enabled=False)
+    mk_folder(make_flac, settings.source, "One")
+    w = PurchaseWatcher(settings=settings, engine=client.app.state.engine, bus=client.app.state.bus,
+                        notify=client.app.state.notifier.notify, settle_seconds=0)
+    assert w.scan().found == ["One"]
+    wait_notified(client)
+    assert rx.requests == []
+
+
+def test_history_is_not_consulted_and_cleanup_takes_the_purchase_away(client, watcher, settings, library, make_flac):
     mk_folder(make_flac, settings.source, "Fresh")
     client.post("/api/purchases/check")
-    # the whole Acquisti tree (library) was found as new; open it as the workspace...
     assert "Acquisti/OTOTOY" in names(client)
     client.post("/api/workspace/open", json={"path": "Acquisti/OTOTOY"})
     wait_loaded(client)
-    assert "Acquisti/OTOTOY" not in names(client) and "Fresh" in names(client)
-    # ...export it and the item is gone for good, also after closing the workspace
+    assert "Acquisti/OTOTOY" not in names(client) and "Fresh" in names(client)  # the open workspace
     run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
     assert run["totals"]["error"] == 0
     assert client.delete("/api/workspace").status_code == 204
-    assert "Acquisti/OTOTOY" not in names(client)
-    # a new check does not bring an exported folder back, and a new copy of it is not "new" either
+    # exported (and in the history) but still in /source: it is still to process
+    assert "Acquisti/OTOTOY" in names(client)
     client.post("/api/purchases/check")
-    assert "Acquisti/OTOTOY" not in names(client)
-    assert "Acquisti/Qobuz" in names(client)
-
-
-def test_exported_before_first_sight_is_not_announced(client, watcher, settings, library):
-    client.post("/api/workspace/open", json={"path": "Acquisti/OTOTOY"})
+    assert "Acquisti/OTOTOY" in names(client)
+    # a cleanup that removes the source takes it away
+    client.post("/api/workspace/open", json={"path": "Acquisti"})
     wait_loaded(client)
-    run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
-    client.delete("/api/workspace")
-    res = client.post("/api/purchases/check").json()
-    assert "Acquisti/OTOTOY" not in [i["path"] for i in res["items"]]
-    with Session(client.app.state.engine) as s:
-        assert s.exec(select(SeenPurchase).where(SeenPurchase.path == "Acquisti/OTOTOY")).one().status == "exported"
+    run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)), conflict="skip")
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    r = client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": pv["file_count"]})
+    assert r.status_code == 200, r.text
+    client.post("/api/purchases/check")
+    assert [n for n in names(client) if n.startswith("Acquisti")] == [] and "Fresh" in names(client)
 
 
-def test_zip_exported_is_excluded(client, watcher, settings, make_flac, tmp_path):
+def test_zip_listed_until_cleaned(client, watcher, settings, make_flac, tmp_path):
     mk_zip(make_flac, tmp_path, settings.source / "Done.zip", "Night")
     client.post("/api/purchases/check")
     assert names(client) == ["Done.zip"]
@@ -459,16 +493,12 @@ def test_zip_exported_is_excluded(client, watcher, settings, make_flac, tmp_path
     assert names(client) == []  # it is the open workspace
     run_export(client, plan(client, ("flac",), None, profile=std_profile(client)))
     client.delete("/api/workspace")
-    assert names(client) == []
+    assert names(client) == ["Done.zip"]
 
 
-def test_baseline_scan_and_interval_zero(client, watcher, settings, make_flac):
+def test_interval_zero_and_manual_check(client, watcher, settings, make_flac):
     mk_folder(make_flac, settings.source, "Old")
-    res = watcher.scan(baseline=True)  # first start: what is there is not "new"
-    assert res.found == [] and names(client) == []
-    mk_folder(make_flac, settings.source, "Newer")
-    assert watcher.scan().found == ["Newer"]
-    # interval 0 turns the periodic check off; the manual one still works
+    assert watcher.scan().found == ["Old"]  # no baseline: what is there is to process
     assert client.put("/api/settings/general", json={"purchases_interval_min": 0}).status_code == 200
     mk_folder(make_flac, settings.source, "Manual")
     assert client.get("/api/purchases").json()["interval_min"] == 0
@@ -483,12 +513,11 @@ def test_thread_does_not_scan_when_off_and_scans_when_on(settings, make_flac):
     app = create_app(settings)
     with TestClient(app) as c:
         w = c.app.state.purchases
-        # default interval: the first pass is a baseline, so nothing is announced
+        # default interval: the first pass looks at what is already there (nothing is "baseline")
         deadline = time.time() + 10
         while w.last_check is None and time.time() < deadline:
             time.sleep(0.05)
         assert w.last_check is not None
-        assert c.get("/api/purchases").json()["count"] == 0
         w.settle_seconds = 0
         c.put("/api/settings/general", json={"purchases_interval_min": 0})
         w.poke()
@@ -500,7 +529,7 @@ def test_thread_does_not_scan_when_off_and_scans_when_on(settings, make_flac):
         deadline = time.time() + 10
         while time.time() < deadline and not c.get("/api/purchases").json()["count"]:
             time.sleep(0.1)
-        assert [i["path"] for i in c.get("/api/purchases").json()["items"]] == ["Later"]
+        assert sorted(i["path"] for i in c.get("/api/purchases").json()["items"]) == ["Existing", "Later"]
 
 
 def test_settling_and_gone_items(client, settings, make_flac):
@@ -517,8 +546,7 @@ def test_settling_and_gone_items(client, settings, make_flac):
     shutil.rmtree(settings.source / "Copying")
     assert names(client) == []
     w.scan()
-    with Session(client.app.state.engine) as s:
-        assert s.exec(select(SeenPurchase)).all() == []  # forgotten: a new copy would be new
+    assert w._items == {}  # forgotten: a new copy would be new
 
 
 def test_source_is_never_modified(client, watcher, settings, make_flac, tmp_path, library):
@@ -542,6 +570,7 @@ def test_new_purchases_notification_and_sse_event(client, watcher, settings, mak
         return client.app.state.bus.subscribe()
 
     q = asyncio.new_event_loop().run_until_complete(sub())
+    assert watcher.scan().found == []  # (the first pass of a watcher is the "after restart" summary)
     mk_folder(make_flac, settings.source, "Alpha")
     mk_folder(make_flac, settings.source, "Beta")
     assert watcher.scan().found == ["Alpha", "Beta"]

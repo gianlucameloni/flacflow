@@ -17,8 +17,6 @@ from sqlmodel import Session, col, select
 
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...settings import Settings
-from .. import duplicates as dup
-from .. import history as hist
 from .. import sources
 from .. import tags as T
 from .. import template as tpl
@@ -206,13 +204,11 @@ class ExportPlan:
     token: str
     albums: dict[int, str] = field(default_factory=dict)
     splits: list[AlbumSplit] = field(default_factory=list)
-    previous: list[hist.PreviousExport] = field(default_factory=list)
     bases: dict[str, Path] = field(default_factory=dict)  # destination -> effective base path
     extras: list[ExtraItem] = field(default_factory=list)
     manifests: list[ManifestItem] = field(default_factory=list)
     playlists: list[PlaylistItem] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
-    duplicates: list[dict[str, Any]] = field(default_factory=list)  # possible repeated purchases
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
@@ -254,9 +250,6 @@ class ExportPlan:
             "error_count": self.error_count,
             "existing_count": self.existing_count,
             "splits": [x.view() for x in self.splits],
-            "previous_exports": {
-                d: [p.view() for p in self.previous if p.destination == d] for d in self.destinations
-            },
             "item_count": len(self.items),
             "items": [i.view() for i in self.items],
             "covers": [c.view() for c in self.covers],
@@ -264,7 +257,6 @@ class ExportPlan:
             "manifests": [m.view() for m in self.manifests],
             "playlists": [m.view() for m in self.playlists],
             "labels": self.labels,
-            "duplicates": self.duplicates,
             "ok": self.error_count == 0,
         }
 
@@ -596,7 +588,6 @@ def make_plan(
         raise PlanError("Nessun album da esportare")
 
     book = load_book(session)
-    source = settings.source
     forced_ids = set(force_tracks or [])
     items: list[PlanItem] = []
     covers: list[CoverItem] = []
@@ -862,54 +853,6 @@ def make_plan(
             if k in cover_seen:
                 a.errors.append("Coincide con cover.jpg")
 
-    # previous exports of the same tracks/albums in other paths (DESIGN 12.5)
-    tracks_by_id = {t.id: t for ts in by_album.values() for t in ts}
-    albums_by_id = {a.id: a for a in albums}
-    planned_by_track: dict[int, dict[str, str]] = {}
-    for i in items:
-        if i.path and i.destination in bases:
-            planned_by_track.setdefault(i.track_id, {})[i.destination] = str(bases[i.destination] / i.path)
-    prev_tracks = []
-    for tid, planned in planned_by_track.items():
-        t = tracks_by_id[tid]
-        try:
-            src_path: Path | None = sources.resolve_source(settings, t.rel_path)
-        except UnsafePathError:
-            src_path = None
-        prev_tracks.append({
-            "track_id": tid, "album_id": t.album_id, "album_name": album_names[t.album_id],
-            "src_rel": t.rel_path, "src_path": src_path,
-            "title": T.get_first(t.current_tags, "TITLE") or "", "planned": planned,
-        })
-    prev_covers = []
-    for c in covers:
-        if c.path and not c.shared and c.destination in bases:
-            prev_covers.append({
-                "album_id": c.album_id, "album_name": album_names[c.album_id],
-                "folder_rel": albums_by_id[c.album_id].folder_rel,
-                "planned": {c.destination: str(bases[c.destination] / c.path)},
-            })
-    prev_aux: dict[int, dict[str, Any]] = {}
-    for a in (*extra_items, *manifest_items, *playlist_items):
-        if a.path and a.destination in bases:
-            e = prev_aux.setdefault(a.album_id, {
-                "album_id": a.album_id, "album_name": album_names[a.album_id],
-                "folder_rel": albums_by_id[a.album_id].folder_rel, "planned": {},
-            })
-            e["planned"].setdefault(a.destination, []).append(str(bases[a.destination] / a.path))
-    all_targets = [str(bases[i.destination] / i.path) for i in items if i.path and i.destination in bases]
-    all_targets += [str(bases[c.destination] / c.path) for c in covers if c.path and c.destination in bases]
-    all_targets += [p for e in prev_aux.values() for ps in e["planned"].values() for p in ps]
-    previous = hist.find_previous(
-        session, destinations, settings.allowed_roots, prev_tracks, prev_covers, aux=list(prev_aux.values()),
-        source=source, workspace_rels={t.rel_path for ts in by_album.values() for t in ts},
-        all_targets=all_targets,
-    )
-    if n := sum(1 for p in previous if p.state in ("unchanged", "modified")):
-        plan_warnings.append(
-            f"{n} file di export precedenti in percorsi diversi (restano dove sono, salvo scelta contraria)."
-        )
-
     for d in destinations:
         mode = cfgs[d].replaygain
         if mode != "off":
@@ -919,9 +862,6 @@ def make_plan(
                 f"i tag {tag_kind} dell'overlay vengono sostituiti da quelli calcolati"
                 + (" (l'album è quello del workspace, con tutte le sue tracce)." if mode == "album" else ".")
             )
-
-    duplicates = find_duplicates(session, settings, by_album, albums, album_names)
-    plan_warnings.extend(d["warning"] for d in duplicates)
 
     by_integrity: dict[str, set[int]] = {}
     for i in items:
@@ -954,7 +894,6 @@ def make_plan(
             "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
             "playlists": [[m.album_id, m.destination, m.path, m.exists, m.errors] for m in playlist_items],
             "errors": plan_errors,
-            "previous": [[p.history_id, p.new_path, p.state, p.match] for p in previous],
         }
     )
     return ExportPlan(
@@ -969,43 +908,9 @@ def make_plan(
         token,
         album_names,
         splits,
-        previous,
         bases,
         extra_items,
         manifest_items,
         playlist_items,
         labels,
-        duplicates,
     )
-
-
-# ------------------------------------------------------------------ duplicate purchase (13.10)
-
-
-def find_duplicates(
-    session: Session,
-    settings: Settings,
-    by_album: dict[int, list[Track]],
-    albums: list[Album],
-    album_names: dict[int, str],
-) -> list[dict[str, Any]]:
-    """Possible repeated purchases: tracks whose audio MD5 was already exported from ANOTHER
-    source path. Never blocking; one entry per (workspace album, previous source album)."""
-    hits = dup.duplicate_purchases(
-        session, settings, {a.id: by_album[a.id] for a in albums}  # type: ignore[misc]
-    )
-    out: list[dict[str, Any]] = []
-    for aid, groups in hits.items():
-        for g in groups:
-            n = g["tracks"]
-            who = " — ".join(x for x in (g["album_artist"], g["album_title"]) if x) or g["folder"] or "?"
-            when = g["at"][:10] if g.get("at") else "?"
-            d, m, y = (when[8:10], when[5:7], when[0:4]) if len(when) == 10 else ("?", "?", "?")
-            out.append({
-                **g, "album_id": aid, "album_name": album_names.get(aid, ""),
-                "warning": (
-                    f"Possibile acquisto doppio: {n} {'traccia già esportata' if n == 1 else 'tracce già esportate'} "
-                    f"da «{who}» il {d}/{m}/{y} (sorgente «{g['folder']}»)."
-                ),
-            })
-    return out

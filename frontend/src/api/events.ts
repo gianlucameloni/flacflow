@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { AnalysisState, AuditStatus, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import type { AnalysisState, DestCheckState, FolderCheckState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -38,9 +38,9 @@ export function useServerEvents() {
       const d = JSON.parse((e as MessageEvent).data) as { run_id: number };
       void qc.invalidateQueries({ queryKey: ["export-run", d.run_id] });
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
-      // the "già esportato" marks (album list, folder browser, history) changed with this run
+      // what counts as "unexported changes" (workspace, album list) and the history changed with this run
+      void qc.invalidateQueries({ queryKey: ["workspace"] });
       void qc.invalidateQueries({ queryKey: ["albums"] });
-      void qc.invalidateQueries({ queryKey: ["browse"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
       void qc.invalidateQueries({ queryKey: ["history-files"] });
     });
@@ -80,18 +80,28 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["analysis"] });
     });
-    // export audit: live progress in the jobs bar, results refresh the Storico
-    es.addEventListener("audit.started", () => void qc.invalidateQueries({ queryKey: ["audit"] }));
-    es.addEventListener("audit.progress", (e) => {
-      const d = JSON.parse((e as MessageEvent).data) as Partial<AuditStatus>;
-      qc.setQueryData<AuditStatus>(["audit"], (prev) => (prev ? { ...prev, ...d } : (d as AuditStatus)));
+    // verifica cartella: live progress in the jobs bar
+    es.addEventListener("foldercheck.started", () => void qc.invalidateQueries({ queryKey: ["folder-check"] }));
+    es.addEventListener("foldercheck.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Partial<FolderCheckState>;
+      qc.setQueryData<FolderCheckState>(["folder-check"], (prev) => (prev ? { ...prev, ...d } : (d as FolderCheckState)));
     });
-    es.addEventListener("audit.finished", () => {
-      void qc.invalidateQueries({ queryKey: ["audit"] });
-      void qc.invalidateQueries({ queryKey: ["export-history"] });
-      void qc.invalidateQueries({ queryKey: ["history-files"] });
-      void qc.invalidateQueries({ queryKey: ["history-search"] });
+    es.addEventListener("foldercheck.finished", () => {
+      void qc.invalidateQueries({ queryKey: ["folder-check"] });
+      void qc.invalidateQueries({ queryKey: ["folder-check-report"] });
     });
+    // destination check: progress in the jobs bar, results on the albums and in the export preview
+    es.addEventListener("destcheck.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Partial<DestCheckState>;
+      qc.setQueryData<DestCheckState>(["dest-check"], (prev) => (prev ? { ...prev, ...d } : prev));
+    });
+    for (const ev of ["destcheck.finished", "destcheck.changed"]) {
+      es.addEventListener(ev, () => {
+        void qc.invalidateQueries({ queryKey: ["dest-check"] });
+        void qc.invalidateQueries({ queryKey: ["albums"] });
+        void qc.invalidateQueries({ queryKey: ["export-plan"] });
+      });
+    }
     // validation screen
     for (const ev of ["compare.started", "compare.progress", "compare.changed"])
       es.addEventListener(ev, () => void qc.invalidateQueries({ queryKey: ["compare-session"] }));

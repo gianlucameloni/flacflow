@@ -289,30 +289,6 @@ def test_source_changed_after_plan_is_refused(client, library, settings):
     assert r.status_code == 409
 
 
-def test_previous_extras_in_old_folder_only(client, library, settings):
-    """A re-export to a different folder finds the old extras of THIS album, not others'."""
-    open_ws(client)
-    prof = profile(client)
-    go(client, prof, names=["Blue"])
-    old = flac_root(settings) / "Rina" / "Blue"
-    # another album's pdf in the same export tree must never be attributed to Blue
-    (flac_root(settings) / "Rina" / "stranger.pdf").write_bytes(b"s")
-    new_template = "{albumartist|artist}/Moved/{album}/{track:02}. {title}"
-    prof = profile(client, template=new_template)
-    pl = plan(client, ("flac",), None, profile=prof)
-    prev = [p for p in pl["previous_exports"]["flac"] if p["album_name"].endswith("Blue")]
-    assert sorted(p["kind"] for p in prev) == ["extra", "track"]
-    extra = next(p for p in prev if p["kind"] == "extra")
-    assert extra["old_path"] == str(old / "notes.pdf") and extra["state"] == "unchanged"
-    assert extra["new_path"].endswith("Rina/Moved/Blue/notes.pdf")
-    assert all("stranger" not in p["old_path"] for p in pl["previous_exports"]["flac"])
-    run = run_export(client, pl, delete_previous={"flac": True})
-    assert run["previous"]["counts"]["deleted"] == 2
-    assert not (old / "notes.pdf").exists()
-    assert (flac_root(settings) / "Rina" / "Moved" / "Blue" / "notes.pdf").exists()
-    assert (flac_root(settings) / "Rina" / "stranger.pdf").exists()
-
-
 # ------------------------------------------------------------------ manifest
 
 

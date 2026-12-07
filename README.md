@@ -28,8 +28,10 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
 ## Come si usa
 
 1. Nel Workspace si sceglie una sottocartella del volume sorgente (es. `Acquisti/2026-12 OTOTOY`):
-   tutti i `.flac` al suo interno vengono letti e raggruppati in album. Un workspace alla volta; resta
-   salvato anche dopo un riavvio del container.
+   tutti i `.flac` al suo interno vengono letti e raggruppati in album. Un workspace alla volta: è una
+   sessione di lavoro. Se il container si riavvia mentre è aperto, ritrovi il lavoro com'era; quando lo chiudi
+   (o dopo la pulizia che segue l'export) modifiche, cronologia, analisi e confronti vengono scartati, e
+   ricaricando la stessa cartella si riparte dai file originali.
 2. A ogni album si assegna il provider (c'è un suggerimento automatico) e si
    preme *Esegui pipeline…*. Compare il diff per traccia (tag aggiunti / modificati / rimossi, avvisi), che
    si applica con *Applica*.
@@ -42,18 +44,19 @@ Documenti di progetto: `docs/DESIGN.md` (specifica), `docs/PLAN.md` (fasi di svi
    si apre come cassetto sovrapposto. La toolbar ha tre zone: filtri e *Vista* · selezione · *Strumenti*,
    *Colonne*, *Controlli* (verifica integrità, analisi) e il primario *Esegui pipeline…*.
 4. La pagina Export è divisa in passi numerati: 1 *Profilo e album* (con integrità, analisi, provider e
-   «già esportato» di ogni album e un riepilogo dei problemi), 2 *Anteprima* (errori bloccanti raggruppati per
-   album e causa, con *Apri album*, *Esegui pipeline…* e *Forza…*; poi conflitti, export precedenti, avvisi e il
+   avvisi delle destinazioni di ogni album e un riepilogo dei problemi), 2 *Anteprima* (errori bloccanti raggruppati per
+   album e causa, con *Apri album*, *Esegui pipeline…* e *Forza…*; poi conflitti, avvisi e il
    dettaglio dei file), 3 *Esecuzione* (*Avvia export*, avanzamento in tempo reale; *Interrompi export…* chiede
    conferma e lascia su disco i file già scritti) e 4 *Pulizia*. A export concluso una barra in cima offre
    *Pulisci workspace…*, *Confronta con i riferimenti* e *Nuovo export*. L'indicatore nell'header
    (1 Workspace → 2 Export → 3 Pulizia) mostra i conteggi e il passo corrente; una barra di stato sotto
-   l'header elenca i lavori in corso (integrità, analisi, export, confronto) con *Interrompi*, su ogni pagina.
-   La vista Storico della stessa pagina elenca le esecuzioni registrate.
+   l'header elenca i lavori in corso (integrità, analisi, controllo delle destinazioni, export, verifica cartella, confronto) con *Interrompi*, su ogni pagina.
+   Le viste *Verifica cartella* e *Storico* della stessa pagina controllano una cartella esportata ed elencano le esecuzioni registrate.
 5. In Pulisci workspace si sceglie tra *Rimuovi dal workspace* (i file sorgente restano), *Archivia originali* (li sposta,
    senza modificarli, nella cartella d'archivio) oppure *Elimina sorgenti e rimuovi*
-   (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. Per sapere cosa è già stato esportato c'è il
-   segno «già esportato» (vedi *Storico degli export*).
+   (doppia conferma con il numero di file). Il workspace viene svuotato e si ricomincia. FlacFlow non ricorda cosa è già
+   stato esportato: ciò che resta nella sorgente è da processare, e ciò che c'è già a destinazione lo si vede dal controllo
+   delle destinazioni (vedi *Controllo delle destinazioni*).
 
 ## Concetti
 
@@ -190,7 +193,7 @@ la destinazione si chiama `opus` e copre entrambi i codec, che si scelgono con l
   `----:com.apple.iTunes:replaygain_track_gain` e simili, in minuscolo come fanno Picard e foobar2000.
 - Verifica: decodifica completa con ffmpeg senza errori; durata decodificata entro 0,15 s dalla sorgente; tag e copertina riletti
   uguali a quelli attesi.
-- Storico, export precedenti e conflitti: come per le altre destinazioni (nello storico il file ha destinazione `opus`, l'etichetta
+- Conflitti e storico: come per le altre destinazioni (nello storico il file ha destinazione `opus`, l'etichetta
   Opus o AAC viene dall'estensione). I file extra e il manifest non vengono scritti su questa destinazione.
 - Confronto: la schermata Confronto accetta riferimenti MP3, FLAC, Opus (`.opus`) e AAC (`.m4a`).
 - Requisiti: ffmpeg con `libopus` (Opus) o con l'encoder `aac` (AAC, sempre presente). Se manca, l'anteprima lo segnala come errore.
@@ -202,7 +205,7 @@ disco e traccia. Si scrive dopo la verifica di tutte le tracce della cartella: s
 viene saltata con il motivo, mentre una traccia già presente (saltata) non la blocca. Un album scritto in più cartelle
 riceve una playlist per ogni cartella, con le sole tracce di quella cartella. Se due destinazioni scrivono nella stessa cartella,
 la prima (nell'ordine FLAC, MP3, Opus/AAC) si chiama `<album>.m3u8` e le altre `<album> (MP3).m3u8`, `<album> (Opus).m3u8` o `<album> (AAC).m3u8`. Nello storico è un file
-di tipo `playlist` e, come il manifest, i vecchi file in altri percorsi compaiono tra gli export precedenti.
+di tipo `playlist`.
 
 ### Controllo di integrità dei sorgenti
 
@@ -342,12 +345,10 @@ Traccia, Traccia + album. Si scrivono solo dei tag; l'audio non viene mai modifi
   i template restano separati. Lo stesso percorso completo per le due destinazioni è un errore
   bloccante (in pratica non succede, le estensioni differiscono); se entrambe vogliono `cover.jpg`
   nella stessa cartella viene scritto una sola volta (la seconda riga è «condiviso»).
-- Storico, export precedenti, pulizia dei temporanei: lo storico salva il percorso assoluto e la
-  cartella base di ogni file. Cambiare la cartella base di un profilo non rende «orfani» i vecchi
-  file: compaiono in *Export precedenti in altri percorsi* e la loro eliminazione resta limitata alla
-  cartella base in cui furono scritti (mai sopra, e solo dentro una radice consentita). All'avvio i
-  temporanei di export interrotti vengono ripuliti in tutte le radici (visita limitata in profondità,
-  senza entrare nella sorgente).
+- Storico e pulizia dei temporanei: lo storico salva il percorso assoluto e la cartella base di ogni
+  file, solo come informazione. Cambiare la cartella base o il template di un profilo non tocca i file
+  già esportati, che restano dove sono. All'avvio i temporanei di export interrotti vengono ripuliti in
+  tutte le radici (visita limitata in profondità, senza entrare nella sorgente).
 - Importazione impostazioni: le cartelle base sono esportate nel file. Importando su un'altra
   installazione, una cartella base non valida lì (fuori dalle radici o in sovrapposizione) viene
   sostituita dal default della destinazione con un avviso nell'anteprima, così i file restano
@@ -368,7 +369,7 @@ Esempi:
   caricamento, radici di export non scrivibili o sovrapposte alla sorgente.
 - Nomi di tag non validi (caratteri non ASCII o `=`) sono errori bloccanti per quella traccia; le
   regole `tag_set` / `tag_from_path` li saltano con un avviso di errore.
-- File già esistenti a destinazione (confronto senza distinzione maiuscole/minuscole, anche sulle
+- File già esistenti a destinazione (l'unica fonte dei conflitti: lo storico non conta; confronto senza distinzione maiuscole/minuscole, anche sulle
   cartelle: l'anteprima mostra il percorso reale su disco e i nuovi file vanno nelle cartelle già esistenti,
   senza creare gemelle con maiuscole diverse): si sceglie *salta* o *sovrascrivi* (con conferma).
 - Album scritto in più cartelle (avviso non bloccante, in evidenza): succede per esempio quando una
@@ -395,62 +396,53 @@ Cosa si confronta:
 
 Verdetto per traccia: equivalente (stessa modalità/qualità VBR/bitrate minimo o target, sample rate, canali, versione ID3; |ΔSNR| ≤ 1 dB; |ΔLUFS| ≤ 0,2 LU; tag e copertina senza differenze reali), differenze nei metadati (audio equivalente ma tag, copertina o versione ID3 diversi), differenze audio (con le cause, per esempio «qualità VBR diversa»). Le soglie sono costanti in `backend/flacflow/core/compare/verdict.py`. Due MP3 della stessa sorgente non sono mai identici byte per byte (dither, versione di lame): per questo si usa la fedeltà rispetto alla sorgente invece dell'uguaglianza dei file.
 
-### Storico degli export e export precedenti
+### Controllo delle destinazioni
 
-FlacFlow ricorda in modo persistente (sopravvive alla chiusura del workspace e alla pulizia) ogni
-file che ha scritto e verificato: destinazione (FLAC / MP3 / `cover.jpg`), percorso relativo,
-dimensione, mtime e sha256 (calcolato sui byte finali subito dopo la scrittura), la traccia sorgente
-(percorso, dimensione, MD5 dell'audio dallo STREAMINFO), la cartella dell'album, il workspace e il
-profilo. Si registrano solo i file *verificati* (o *scritti*, se la verifica è disattivata nel
-profilo); i file saltati o con verifica fallita non entrano nello storico. Non c'è nessun backfill.
+Quando il workspace è caricato parte un lavoro in background (barra dei lavori, con *Interrompi*) che guarda cosa c'è già dove
+l'export scriverebbe. Si ripete quando cambiano il profilo, il suo template o le destinazioni scelte nella pagina Export. Con il
+profilo predefinito (il primo) usa le sue destinazioni attive. Sono avvisi non bloccanti: compaiono sull'album (colonna
+*Destinazioni*, scheda dell'album) e di nuovo nell'anteprima di export. Non viene salvato nulla: i risultati vivono quanto il workspace.
 
-- Segno «già esportato»: nel browser delle cartelle ogni cartella mostra «esportato il 06/12»
-  (data dell'ultimo export) oppure «parzialmente (3/5)» con gli album esportati sul totale trovato
-  sotto la cartella (conteggio approssimato: le sottocartelle `CD1`, `Disc 2`… contano come l'album
-  padre). Nella lista album del workspace compare «già esportato il …».
-- Export precedenti in altri percorsi: se riesporti un album il cui percorso di destinazione è
-  cambiato (per esempio hai modificato `DATE` e il template usa `{year}`), l'anteprima cerca nello
-  storico gli export precedenti della stessa traccia (prima per percorso sorgente, poi per MD5
-  dell'audio se la cartella è stata spostata o rinominata) e li elenca per destinazione nella sezione
-  *Export precedenti in altri percorsi*, insieme ai vecchi `cover.jpg`. Di default **restano dove
-  sono**. Due interruttori (*Elimina i vecchi FLAC / MP3 in percorsi diversi*, spenti) abilitano
-  l'eliminazione, con una casella per ogni file.
-  - Stati: *invariato* (stessa dimensione e stesso sha256 di quanto scritto da FlacFlow: eliminabile),
-    *modificato dopo l'export* (non eliminabile), *già rimosso*.
-  - L'eliminazione avviene solo dopo che il nuovo file è stato scritto e verificato (mai se la
-    verifica è fallita), ricontrolla lo sha256 subito prima di cancellare, non tocca mai un percorso
-    che è anch'esso una destinazione dell'export in corso, e rimuove le cartelle rimaste vuote fino
-    alla radice di destinazione (esclusa). Il report dell'export elenca cosa è stato eliminato, lasciato
-    o non riuscito, con il motivo.
-  - Se il percorso nuovo coincide con quello vecchio vale il comportamento di sempre (salta /
-    sovrascrivi).
-- Acquisto doppio: l'anteprima segnala, come avviso non bloccante, le tracce il cui audio (MD5 dello STREAMINFO, mai quello
-  tutto zeri) risulta già esportato da un'*altra* sorgente: per esempio un album ricomprato o scaricato due volte. L'avviso è
-  raggruppato per album («Possibile acquisto doppio: 6 tracce già esportate da «Artista — Album» il 06/12/2026») e si apre sul
-  dettaglio: cartella sorgente di allora, data, e per ogni file esportato il percorso con lo stato *presente*, *mancante* o *rimosso*.
-  La stessa sorgente riesportata non conta come doppio, e nemmeno un originale che FlacFlow stessa ha spostato nell'archivio.
-  Nella lista album compare il segno «possibile acquisto doppio». L'MD5 delle tracce è memorizzato al caricamento (un workspace
-  aperto con una versione precedente lo legge la prima volta che serve) e si cerca nell'indice dello storico.
+- *Già presente in FLAC / MP3 / Opus / AAC*: la cartella dell'album calcolata dal template contiene già dei file. Il badge elenca
+  la cartella e i primi file. Il conflitto vero (stesso file) si decide poi nell'anteprima: salta o sovrascrivi, con conferma.
+- *Probabile doppione* (solo destinazione FLAC): nella cartella del primo livello del template (di solito l'artista) si cercano i
+  FLAC con lo stesso MD5 audio dello STREAMINFO di una traccia dell'album, ad esempio un album ricomprato con un altro titolo. Si legge
+  solo l'intestazione dei file e la ricerca è limitata a 2000 FLAC per cartella cercata: se il limite scatta il badge lo dice
+  («ricerca parziale»). I file nella cartella dell'album stesso sono già coperti da *Già presente*.
+
+### Storico degli export
+
+FlacFlow registra ogni file che ha scritto e verificato (destinazione, percorso assoluto, dimensione, mtime, sha256 calcolato sui byte
+finali, traccia sorgente, cartella dell'album, workspace, profilo) e gli spostamenti dell'archivio. Si registrano solo i file *verificati*
+(o *scritti*, se la verifica è disattivata nel profilo); i file saltati o con verifica fallita non entrano nello storico.
+
+Lo storico è solo informativo: nessuna funzione lo legge per decidere qualcosa (conflitti, pulizia, acquisti, avvisi).
+
 - Export → Storico (con un collegamento da Impostazioni): elenco delle esecuzioni (data, cartella del workspace, profilo,
-  file presenti / rimossi per destinazione), espandibile fino ai singoli file. *Dimentica questa
-  esecuzione* e *Dimentica tutto* cancellano solo le voci del database (con conferma): i file
-  esportati non vengono mai toccati.
+  file scritti / rimossi per destinazione), espandibile fino ai singoli file. *Dimentica questa esecuzione* e *Svuota storico*
+  cancellano solo le voci del database (con conferma): i file esportati non vengono mai toccati.
+- Conservazione: in Export → Storico si indica per quanti giorni tenere le voci (predefinito 90, `0` = senza limite). Le voci più
+  vecchie si eliminano all'avvio e una volta al giorno (e subito dopo aver salvato un valore più corto). L'impostazione è nel file
+  delle impostazioni (`general.history_retention_days`).
+- Se un nuovo export sovrascrive un file con lo stesso percorso, la voce vecchia resta ma è segnata «sovrascritto».
 
-### Verifica degli export
+### Verifica cartella
 
-Export → Storico → *Verifica export* ricontrolla i file che FlacFlow ha scritto, confrontandoli con dimensione, mtime e sha256
-dello storico. Si può lanciare su tutto lo storico o su una sola esecuzione (pulsante *Verifica* della riga). È un controllo di sola
-lettura sui file esportati: non è una funzione di libreria e non cerca altri file.
+Export → *Verifica cartella* controlla una cartella dentro le radici di export (si sceglie con lo stesso selettore di cartelle degli
+export, limitato alle radici). Non usa lo storico e non modifica nulla. Per ogni file audio (`.flac`, `.mp3`, `.opus`, `.m4a`):
 
-- Modalità *Rapida*: se dimensione e data di modifica coincidono il file è integro senza leggerlo; se la data è diversa si calcola
-  lo sha256 per distinguere un file solo «toccato» da uno cambiato. *Completa*: lo sha256 di ogni file.
-- Stati: *integro*; *modificato* (altra dimensione, altro contenuto, non è più un file); *mancante*; *fuori radice* (il percorso
-  registrato non sta in una radice di export consentita, o esce dalla cartella base tramite un collegamento: il file non viene nemmeno
-  guardato). Si controllano i file ancora validi dello storico, non quelli già rimossi o sostituiti da un export successivo.
-- Il job usa gli stessi slot di `MAX_ENCODERS` degli altri, si interrompe con *Interrompi*, mostra l'avanzamento nella barra dei lavori
-  e non parte durante un export (e viceversa). L'ultimo risultato è memorizzato per ogni file: lo Storico mostra i segni sulle
-  esecuzioni e sui file, con filtri per stato e ricerca nel percorso.
-- Notifica `audit_problems` («Verifica export: file cambiati o mancanti») se trova file modificati, mancanti o fuori radice.
+- decodifica: `flac -t` per i FLAC (che confronta anche l'MD5 dello STREAMINFO; senza MD5 è un avviso), decodifica completa con ffmpeg
+  per MP3, Opus e M4A, con tutti gli errori che ffmpeg segnala;
+- tag obbligatori: sono quelli della regola *Controlla tag obbligatori* attiva nella pipeline Comune (se ce ne sono più di una, l'unione
+  dei loro tag; se la regola manca o è spenta, l'elenco predefinito della regola: `TITLE`, `ARTIST`, `ALBUM`). Per gli MP3 il tag è cercato
+  nel frame ID3 corrispondente (`TITLE` → `TIT2`, e così via, altrimenti `TXXX`);
+- copertina: incorporata nel file, oppure un file immagine con uno dei nomi di copertina (Impostazioni › Generali) nella cartella;
+- manifest: se nella cartella di un album c'è un `flacflow.json`, dimensione e sha256 di ogni file elencato devono coincidere; i file
+  mancanti e le differenze sono nel report.
+
+Il report resta in memoria (non è salvato) e si scarica come JSON; la vista mostra prima i file con problemi. Il lavoro usa gli stessi slot
+di `MAX_ENCODERS` degli altri, si interrompe con *Interrompi*, mostra l'avanzamento nella barra dei lavori e non parte durante un export.
+Se trova errori manda la notifica `audit_problems` («Verifica cartella: problemi trovati»).
 
 ### Pulizia del workspace
 
@@ -516,20 +508,17 @@ L'archiviazione conserva gli acquisti «così come sono arrivati», separati dai
   copia viene annullata e la sorgente resta dov'era. Le cartelle rimaste vuote vengono rimosse fino alla
   cartella del workspace, esclusa. Se la cartella del workspace è essa stessa l'album, i file finiscono
   direttamente nella cartella d'archivio.
-- Storico: ogni spostamento è registrato (percorso originale → percorso in archivio, data, esecuzione).
-  Se in seguito l'archivio viene aperto come sorgente (`FLACFLOW_SOURCE` o un volume `/source` che punta
-  all'archivio), i badge «già esportato» e gli export precedenti riconoscono gli album con certezza
-  (corrispondenza per percorso, non «probabile» per MD5). Anche se l'archivio è montato un livello sopra la
-  cartella d'archivio il riconoscimento funziona, a condizione che l'MD5 dell'audio coincida. I badge delle
-  cartelle richiedono invece che l'archivio sia la radice della sorgente. *Dimentica* cancella anche queste voci.
+- Storico: ogni spostamento è registrato come informazione (percorso originale → percorso in archivio, data,
+  esecuzione). Nulla lo rilegge: un archivio aperto in seguito come sorgente è una sorgente come le altre.
+  *Dimentica* e la conservazione dello storico cancellano anche queste voci.
 - Il report della pulizia elenca ogni spostamento (da → a) e gli eventuali fallimenti con il motivo, nella
   vista dell'esecuzione e in Export › Storico (*Originali archiviati*).
 
 ### Archivi ZIP come sorgente
 
 Gli acquisti arrivano spesso come `.zip` (Bandcamp, Qobuz…). Il browser di `/source` mostra i file `.zip`
-accanto alle cartelle, con icona, numero di FLAC al loro interno, dimensione decompressa e il segno
-«già esportato» (letti solo dalla directory centrale dello ZIP: nulla viene estratto per sfogliare).
+accanto alle cartelle, con icona, numero di FLAC al loro interno e dimensione decompressa
+(letti solo dalla directory centrale dello ZIP: nulla viene estratto per sfogliare).
 *Apri come workspace* su uno ZIP:
 
 1. Controlla lo ZIP: file valido, nessun membro cifrato (rifiutato con messaggio), protezione dallo
@@ -552,9 +541,9 @@ montare un volume dedicato (es. una cache SSD: `/mnt/cache/flacflow-staging:/sta
 `<id workspace>-<casuale>` con un file marcatore: all'avvio vengono cancellate solo le cartelle così
 fatte che nessun workspace referenzia.
 
-Nello storico, nei segni «già esportato» e nelle intestazioni la sorgente è
+Nello storico e nelle intestazioni la sorgente è
 `percorso/dello/zip.zip!percorso/interno.flac` (il `!` non viene mai risolto come percorso reale sotto
-`/source`). Se l'archivio viene poi archiviato, la mappa dell'archivio riconosce lo ZIP anche con il nuovo nome.
+`/source`).
 
 Le copie estratte vengono sempre cancellate: alla chiusura del workspace e, nelle tre modalità,
 appena nel workspace non resta nessuna traccia (se *Rimuovi dal workspace* lascia album non ancora
@@ -564,7 +553,7 @@ ZIP è ancora quello aperto); altrimenti resta solo *Rimuovi dal workspace*, con
 *Elimina* chiede di digitare il numero di file (1 ZIP + i file al suo interno, mostrato nel riepilogo).
 *Archivia* sposta lo ZIP in `<cartella d'archivio>/<nome>.zip`, **a prescindere dalla sottocartella di
 `/source`** da cui proviene (la radice del workspace è la cartella che contiene lo ZIP, come per le
-cartelle); se il nome esiste si aggiunge «(2)». Lo spostamento è registrato nello storico.
+cartelle); se il nome esiste si aggiunge «(2)». Lo spostamento è nel report e, come informazione, nello storico.
 
 Un workspace ZIP sopravvive al riavvio finché la sua cartella di staging esiste; se manca
 diventa un errore «Staging mancante: riapri lo ZIP» (non c'è riestrazione automatica: potrebbero essere
@@ -590,8 +579,7 @@ Due opzioni del profilo di export, solo per la destinazione FLAC.
   due copie della stessa copertina. Le altre immagini (`back.jpg`, scansioni) sì. Con `cover.jpg` spento l'immagine
   viene copiata come ogni altro file.
 - La copia passa da un temporaneo con rinomina atomica; la verifica rilegge il file e confronta dimensione e sha256
-  con la sorgente. Lo storico registra il file come `extra` e i vecchi extra dello stesso album in altre cartelle
-  compaiono tra gli export precedenti (solo dentro le cartelle dei vecchi export di quell'album). Se la sorgente cambia
+  con la sorgente. Lo storico registra il file come `extra`. Se la sorgente cambia
   dopo l'anteprima l'export chiede di rigenerarla.
 - Un extra fallito rende l'album «non esportato con successo»: la pulizia non lo tocca.
 
@@ -627,14 +615,17 @@ mostra come saltato con il motivo. Un manifest già presente segue la scelta sal
 ### Nuovi acquisti
 
 Un controllo periodico guarda i primi due livelli di `/source` (solo elenco dei file e date: nessuna estrazione e nessuna
-scrittura) e segnala le cartelle e gli ZIP nuovi con FLAC, non ancora esportati (storico) e che non sono il workspace aperto.
+scrittura) e segnala le cartelle e gli ZIP con FLAC da processare che non sono il workspace aperto. Non guarda lo storico:
+ciò che è in `/source` è da processare, e la pulizia (*Archivia originali* o *Elimina sorgenti e rimuovi*) lo toglie dall'elenco. Con
+*Rimuovi dal workspace* i file restano in `/source` e quindi tornano a comparire.
 
 - L'icona a vassoio nell'intestazione mostra il numero di nuovi acquisti; il pannello elenca nome, tipo (cartella o ZIP),
   dimensione, FLAC, quando è stato trovato, con *Apri come workspace* (disattivato con un messaggio se c'è già un workspace aperto),
   *Ignora* e *Ignora tutti*, e *Controlla ora* per un controllo immediato anche se quello automatico è spento.
-- Intervallo in Impostazioni › Generali (default 5 minuti, `0` = spento). Lo stato visto resta nel database: dopo un
-  riavvio non si ripete nulla. Il primo controllo di un'installazione registra ciò che c'è già come noto: i nuovi acquisti sono
-  quelli comparsi dopo.
+- Intervallo in Impostazioni › Generali (default 5 minuti, `0` = spento). Gli acquisti già annunciati (e quelli ignorati) sono
+  ricordati solo in memoria: dopo un riavvio del container l'elenco si ricostruisce da `/source` e parte una sola notifica
+  riassuntiva, «N acquisti da processare» (se c'è almeno un acquisto e la notifica «nuovi acquisti» è attiva su una destinazione),
+  invece di una per ogni cartella. *Ignora* vale fino al prossimo riavvio.
 - Un contenitore di primo livello (`Acquisti`, `Bandcamp`) senza FLAC propri non è un acquisto: lo sono le sue cartelle e i suoi
   ZIP. Una cartella toccata da meno di 30 secondi si considera in copia e viene segnalata al controllo successivo. Una cartella
   senza FLAC si riguarda solo se cambia la sua data (o con *Controlla ora*). Gli elementi spariti dalla sorgente vengono dimenticati.
@@ -642,7 +633,7 @@ scrittura) e segnala le cartelle e gli ZIP nuovi con FLAC, non ancora esportati 
 ### Notifiche
 
 Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
-export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, file esportati cambiati o mancanti (verifica export).
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella.
 
 - ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
 - Gotify: URL, token dell'applicazione, priorità 0-10.
@@ -663,7 +654,7 @@ I form lunghi (profili di export, profili encoder, sanificazione, generali, indi
 - Export: profili di export, profili encoder, tabella di sanificazione dei nomi.
 - Generali: regex delle cartelle disco (con prova dal vivo su nomi di esempio; deve contenere un
   gruppo `(?P<disc>…)`), nomi delle immagini considerate copertina quando i file non ne hanno una
-  incorporata (default `cover, folder, front, albumart, album`), analisi automatica, intervallo del controllo dei nuovi acquisti. Salvate nel
+  incorporata (default `cover, folder, front, albumart, album`), analisi automatica, intervallo del controllo dei nuovi acquisti, conservazione dello storico in giorni. Salvate nel
   database: la variabile `FLACFLOW_DISC_REGEX` fornisce solo il valore iniziale. **Le modifiche valgono
   dal prossimo caricamento di un workspace.**
 - Importa / esporta: un unico file JSON (`{"format": "flacflow-settings", "version": 1, …}`) con
@@ -782,7 +773,7 @@ Se Caddy serve l'app sotto un sotto-percorso, imposta `ROOT_PATH`. Lo streaming 
 ### Backup
 
 - Copia `/config` (nell'esempio `/mnt/user/appdata/flacflow`): contiene database (impostazioni,
-  provider, workspace corrente con le modifiche), copertine e miniature.
+  provider, storico, workspace corrente con le modifiche), copertine e miniature.
 - Inoltre, Impostazioni → Importa / esporta → Scarica impostazioni produce un file JSON portabile
   con la sola configurazione (provider, regole, profili, sanificazione, generali): utile per
   versionarla o ripristinarla su un'installazione nuova. Il workspace corrente non è incluso.

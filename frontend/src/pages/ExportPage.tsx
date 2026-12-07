@@ -4,12 +4,13 @@ import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLi
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, CleanupReport, ExportPlan, PlanItem, PreviousExport, PreviousReport, ReplayGainReport, RunAlbum } from "../api/types";
+import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { ExportedBadges } from "../components/ExportedBadges";
+import { AlbumBadges } from "../components/AlbumBadges";
 import { CleanupReportView } from "../components/CleanupReportView";
+import { FolderCheckPanel } from "../components/FolderCheckPanel";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { IntegrityBadge } from "../components/IntegrityBadge";
 import { STOP_EXPORT_MESSAGE, fmtEta } from "../components/JobsBar";
@@ -28,7 +29,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { albumTitle, fmtDateTime, plural } from "../lib";
+import { albumTitle, plural } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -267,37 +268,61 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
   );
 }
 
-// ------------------------------------------------------------------ plan: possible repeated purchases (13.10)
+// ------------------------------------------------------------------ plan: destination check (14.3)
 
-function DuplicateWarnings({ plan }: { plan: ExportPlan }) {
-  const dups = plan.duplicates ?? [];
-  if (dups.length === 0) return null;
+/** What the destination check found for the albums of the plan (non blocking). */
+function destCheckEntries(plan: ExportPlan, live: DestCheckState | undefined): { id: string; check: DestAlbumCheck }[] {
+  const useLive =
+    !!live &&
+    live.profile_id === plan.profile_id &&
+    live.destinations.length === plan.destinations.length &&
+    live.destinations.every((d) => plan.destinations.includes(d));
+  const albums = useLive ? live!.albums : plan.destination_check.albums;
+  return plan.album_ids.flatMap((id) => {
+    const check = albums[String(id)];
+    return check ? [{ id: String(id), check }] : [];
+  });
+}
+
+function DestCheckWarnings({ plan }: { plan: ExportPlan }) {
+  const live = useQuery({ queryKey: ["dest-check"], queryFn: api.destCheck, refetchInterval: (q) => (q.state.data?.running ? 2000 : false) });
+  const entries = destCheckEntries(plan, live.data);
+  const running = live.data?.running || plan.destination_check.state === "running";
+  if (entries.length === 0 && !running) return null;
   return (
-    <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-duplicates">
-      {dups.map((d) => (
-        <li key={`${d.album_id}-${d.folder}`} data-testid="plan-duplicate">
+    <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-dest-check">
+      {running && <li className="text-xs text-zinc-500 dark:text-zinc-400">Controllo delle destinazioni in corso: altri avvisi potrebbero comparire.</li>}
+      {entries.map(({ id, check }) => (
+        <li key={id} data-testid="plan-dest-album">
           <details>
             <summary className="cursor-pointer">
               <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
-              {d.warning}
+              «{check.name}»:{" "}
+              {[...check.present.map((p) => `già presente in ${p.label}`), ...(check.duplicates.length ? ["probabile doppione"] : [])].join(", ")}
             </summary>
-            <div className="ml-5 mt-1 space-y-0.5 text-xs text-zinc-700 dark:text-zinc-300">
-              <div>
-                Album nel workspace: <strong>{d.album_name}</strong> ({d.tracks}/{d.total} tracce con lo stesso audio).
-              </div>
-              <div>
-                Sorgente precedente: <code className="break-all">{d.folder || "(radice)"}</code>
-                {d.at && ` · esportato il ${fmtDateTime(d.at)}`}
-              </div>
-              <ul className="list-disc font-mono">
-                {d.files.map((f) => (
-                  <li key={f.path} className="break-all">
-                    <span className="mr-1 font-sans">{f.label}</span>
-                    {f.path} <span className="font-sans text-zinc-500 dark:text-zinc-400">({f.status})</span>
-                  </li>
-                ))}
-              </ul>
-              {d.files_total > d.files.length && <div>… e altri {d.files_total - d.files.length} file.</div>}
+            <div className="ml-5 mt-1 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
+              {check.present.map((p) => (
+                <div key={p.destination}>
+                  {p.label}: <code className="break-all">{p.folder}</code> contiene {plural(p.total, "file", "file")}
+                  <ul className="list-disc font-mono">
+                    {p.files.map((f) => (
+                      <li key={f} className="break-all">{f}</li>
+                    ))}
+                  </ul>
+                  {p.total > p.files.length && <div>… e altri {p.total - p.files.length} file.</div>}
+                </div>
+              ))}
+              {check.duplicates.map((d) => (
+                <div key={d.destination}>
+                  {plural(d.tracks, "traccia", "tracce")} con lo stesso audio (MD5 dello STREAMINFO) in:
+                  <ul className="list-disc font-mono">
+                    {d.paths.map((f) => (
+                      <li key={f} className="break-all">{f}</li>
+                    ))}
+                  </ul>
+                  {d.truncated && <div>Ricerca parziale: letti solo i primi file di <code className="break-all">{d.search}</code>.</div>}
+                </div>
+              ))}
             </div>
           </details>
         </li>
@@ -471,181 +496,6 @@ function PlanTable({
   );
 }
 
-const PREV_STATE: Record<string, { label: string; tip: string }> = {
-  unchanged: { label: "invariato", tip: "Dimensione e sha256 coincidono con quanto scritto da FlacFlow: eliminabile." },
-  modified: { label: "modificato dopo l'export", tip: "Il file è stato modificato dopo l'export: non verrà mai eliminato." },
-  missing: { label: "già rimosso", tip: "Il file non esiste più: niente da eliminare." },
-  target: { label: "nuovo percorso di un altro file", tip: "Il percorso è anche una destinazione di questo export: non verrà eliminato." },
-  outside: { label: "fuori dalle radici", tip: "Il file è in una cartella che non è (più) dentro le radici di export consentite: non verrà mai toccato." },
-};
-const PROBABLE_TIP = "Probabile: cartella sorgente spostata/rinominata. Il file è attribuito a questa traccia solo dall'MD5 dell'audio, quindi non è mai selezionato in automatico: spuntalo per eliminarlo.";
-const prevKey = (p: { destination: string; old_path: string }) => `${p.destination}:${p.old_path}`;
-
-function PreviousSection({
-  plan,
-  del,
-  setDel,
-  excluded,
-  setExcluded,
-  md5In,
-  setMd5In,
-}: {
-  plan: ExportPlan;
-  del: Record<Destination, boolean>;
-  setDel: (d: Record<Destination, boolean>) => void;
-  excluded: Set<string>;
-  setExcluded: (s: Set<string>) => void;
-  md5In: Set<string>;
-  setMd5In: (s: Set<string>) => void;
-}) {
-  const label = useDestLabel();
-  const dests = plan.destinations.filter((d) => (plan.previous_exports[d] ?? []).length > 0);
-  const [limit, setLimit] = useState(100);
-  if (dests.length === 0) return null;
-  const isProbable = (p: PreviousExport) => p.match === "md5";
-  const isChecked = (p: PreviousExport) =>
-    p.state === "unchanged" && (isProbable(p) ? md5In.has(prevKey(p)) : !excluded.has(prevKey(p)));
-  const toggle = (p: PreviousExport, on: boolean) => {
-    if (isProbable(p)) {
-      // probable matches are opt-in: unchecked until the user ticks them
-      const n = new Set(md5In);
-      if (on) n.add(prevKey(p));
-      else n.delete(prevKey(p));
-      setMd5In(n);
-      return;
-    }
-    const n = new Set(excluded);
-    if (on) n.delete(prevKey(p));
-    else n.add(prevKey(p));
-    setExcluded(n);
-  };
-  return (
-    <div className="space-y-3 rounded-md border border-sky-300 bg-sky-50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/30" data-testid="previous-exports">
-      <div>
-        <h3 className="font-semibold">Export precedenti in altri percorsi</h3>
-        <p className="text-xs text-zinc-600 dark:text-zinc-400">
-          Le stesse tracce risultano già esportate (da FlacFlow) in percorsi diversi da quelli nuovi. Di default restano dove sono. I file
-          vengono eliminati solo dopo che i nuovi sono stati scritti e verificati, e solo se sono ancora identici a come li ha scritti FlacFlow.
-        </p>
-      </div>
-      {dests.map((d) => {
-        const list = plan.previous_exports[d];
-        const deletable = list.filter((p) => p.state === "unchanged").length;
-        const byAlbum = new Map<string, PreviousExport[]>();
-        for (const p of list.slice(0, limit)) byAlbum.set(p.album_name, [...(byAlbum.get(p.album_name) ?? []), p]);
-        return (
-          <div key={d} className="space-y-1" data-testid={`previous-${d}`}>
-            <label className="flex items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={del[d]}
-                onChange={(e) => setDel({ ...del, [d]: e.target.checked })}
-                data-testid={`delete-previous-${d}`}
-                aria-label={`Elimina i vecchi ${label(d)} in percorsi diversi`}
-              />
-              Elimina i vecchi {label(d)} in percorsi diversi
-              <Badge>
-                {plural(list.length, "file", "file")}
-                {deletable !== list.length ? `, ${plural(deletable, "eliminabile", "eliminabili")}` : ""}
-              </Badge>
-            </label>
-            <div className="max-h-64 overflow-auto rounded border border-sky-200 bg-white dark:border-sky-900 dark:bg-zinc-900">
-              {[...byAlbum.entries()].map(([album, rows]) => (
-                <div key={album}>
-                  <div className="sticky top-0 bg-zinc-100 px-2 py-0.5 text-xs font-medium dark:bg-zinc-800">{album}</div>
-                  <ul>
-                    {rows.map((p) => {
-                      const st = PREV_STATE[p.state]!;
-                      const can = p.state === "unchanged";
-                      return (
-                        <li key={prevKey(p)} className="flex items-center gap-2 border-t border-zinc-100 px-2 py-1 text-xs dark:border-zinc-800" data-state={p.state}>
-                          {del[d] && (
-                            <input
-                              type="checkbox"
-                              className="mt-0.5"
-                              disabled={!can}
-                              checked={isChecked(p)}
-                              onChange={(e) => toggle(p, e.target.checked)}
-                              title={can ? (isProbable(p) ? PROBABLE_TIP : "Elimina questo file") : st.tip}
-                              aria-label={`Elimina ${p.old_path}`}
-                            />
-                          )}
-                          <div className="min-w-0 flex-1 font-mono">
-                            <div className="break-all">
-                              {p.kind === "cover" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(copertina)</span>}
-                              {p.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(extra)</span>}
-                              {p.kind === "manifest" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(manifest)</span>}
-                              {p.kind === "playlist" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">(playlist)</span>}
-                              {p.old_path}
-                            </div>
-                            <div className="break-all text-zinc-500 dark:text-zinc-400">→ {p.new_path}</div>
-                          </div>
-                          {isProbable(p) && (
-                            <Badge title={PROBABLE_TIP} data-testid="prev-probable" tone="info">
-                              probabile
-                            </Badge>
-                          )}
-                          <Badge
-                            title={`${st.tip}${p.exported_at ? ` Esportato il ${fmtDateTime(p.exported_at)}.` : ""}`}
-                            tone={p.state === "modified" ? "warn" : "neutral"}
-                          >
-                            {st.label}
-                          </Badge>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-              {list.length > limit && (
-                <Button className="m-2" onClick={() => setLimit(limit + 200)}>
-                  Mostra altri {Math.min(200, list.length - limit)} ({list.length - limit} nascosti)
-                </Button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function PreviousReportCard({ rep }: { rep: PreviousReport }) {
-  const dl = useDestLabel();
-  const c = rep.counts;
-  const label: Record<string, string> = { deleted: "eliminato", kept: "lasciato", failed: "non riuscito", gone: "già rimosso" };
-  const tone: Record<string, string> = {
-    deleted: "text-green-700 dark:text-green-400",
-    kept: "text-zinc-600 dark:text-zinc-400",
-    failed: "text-red-700 dark:text-red-400",
-    gone: "text-zinc-500 dark:text-zinc-400",
-  };
-  return (
-    <div className="card space-y-2 p-4" data-testid="run-previous">
-      <h3 className="text-sm font-semibold">Export precedenti in altri percorsi</h3>
-      <div className="flex flex-wrap gap-x-6 text-sm">
-        <span className="text-green-700 dark:text-green-400">{c.deleted} eliminati</span>
-        <span>{c.kept} lasciati dove sono</span>
-        {c.failed > 0 && <span className="font-medium text-red-700 dark:text-red-400">{c.failed} non riusciti</span>}
-        {c.gone > 0 && <span className="text-zinc-500 dark:text-zinc-400">{c.gone} già rimossi</span>}
-      </div>
-      <ul className="max-h-72 space-y-0.5 overflow-auto text-xs">
-        {rep.items.map((i) => (
-          <li key={`${i.destination}${i.old_path}${i.id}`} className="font-mono">
-            <span className="mr-1 uppercase">{dl(i.destination)}</span>
-            <span className="break-all">{i.old_path}</span>{" "}
-            <span className={`font-sans ${tone[i.outcome]}`}>
-              — {label[i.outcome]}
-              {i.reason && i.outcome !== "gone" ? `: ${i.reason}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {rep.truncated > 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">…e altri {rep.truncated}.</p>}
-    </div>
-  );
-}
-
 function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
   const g = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)} dB`);
   return (
@@ -695,7 +545,7 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
               <AlertTriangle size={12} aria-hidden /> nessun provider
             </Badge>
           )}
-          <ExportedBadges album={a} />
+          <AlbumBadges album={a} />
           {warns.length > 0 && (
             <Badge tone={warns.some((w) => w.tone === "error") ? "error" : "warn"} title={warns.map((w) => w.text).join("\n")}>
               <AlertTriangle size={12} aria-hidden />
@@ -752,13 +602,6 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const [forceAsk, setForceAsk] = useState<number[] | null>(null);
   const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
   const [rowsOpen, setRowsOpen] = useState(false);
-  // previous exports in other paths: delete switches (default off) and per-file opt-outs
-  const [delPrev, setDelPrev] = useState<Record<Destination, boolean>>({ flac: false, mp3: false, opus: false });
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  // probable (md5) matches the user explicitly ticked: never pre-selected
-  const [md5In, setMd5In] = useState<Set<string>>(new Set());
-  // keys of the previous exports shown by the last plan (survives setPlan(null))
-  const prevKeys = useRef<Set<string> | null>(null);
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
@@ -782,6 +625,17 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const sel = selected ?? new Set(allIds);
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   const invalidate = () => setPlan(null);
+  // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
+  // destinations change (the server starts a job only when something really changed)
+  const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, activeDests]) : "";
+  useEffect(() => {
+    if (!profile || activeDests.length === 0) return;
+    api
+      .destCheckEnsure(profile.id, activeDests)
+      .then(() => qc.invalidateQueries({ queryKey: ["dest-check"] }))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey]);
 
   const preview = useMutation({
     mutationFn: (force?: Set<number>) =>
@@ -795,20 +649,6 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       setPlan(p);
       setStale(false);
       setConflict(null);
-      // A new plan must never silently widen the deletion set: keep the choices that still map
-      // onto the new list, and switch a destination off when files appeared that were not there.
-      const keys = new Set<string>();
-      const fresh: Record<Destination, boolean> = { flac: false, mp3: false, opus: false };
-      for (const d of p.destinations)
-        for (const x of p.previous_exports[d] ?? []) {
-          const k = prevKey(x);
-          keys.add(k);
-          if (prevKeys.current === null || !prevKeys.current.has(k)) fresh[d] = true;
-        }
-      prevKeys.current = keys;
-      setExcluded((s) => new Set([...s].filter((k) => keys.has(k))));
-      setMd5In((s) => new Set([...s].filter((k) => keys.has(k))));
-      setDelPrev((d) => ({ flac: d.flac && !fresh.flac, mp3: d.mp3 && !fresh.mp3, opus: d.opus && !fresh.opus }));
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -830,13 +670,6 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         token: plan!.token,
         conflict,
         force_tracks: [...forced],
-        delete_previous: {
-          flac: delPrev.flac,
-          mp3: delPrev.mp3,
-          opus: delPrev.opus,
-          exclude: [...excluded],
-          include_md5: [...md5In],
-        },
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
@@ -1017,10 +850,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               </fieldset>
             )}
 
-            {/* 3. previous exports */}
-            <PreviousSection plan={plan} del={delPrev} setDel={setDelPrev} excluded={excluded} setExcluded={setExcluded} md5In={md5In} setMd5In={setMd5In} />
-
-            {/* 4. warnings (collapsible when there are more than two blocks) */}
+            {/* 3. warnings (collapsible when there are more than two blocks) */}
             {warnBlocks > 0 && (
               <details className="rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" open={warnBlocks <= 2} data-testid="plan-splits">
                 <summary className="cursor-pointer font-semibold text-amber-800 dark:text-amber-300">
@@ -1029,10 +859,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                 </summary>
                 <div className="mt-2 space-y-3">
                   <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
-                  <DuplicateWarnings plan={plan} />
-                  {plan.warnings.filter((w) => !plan.duplicates?.some((d) => d.warning === w)).length > 0 && (
+                  <DestCheckWarnings plan={plan} />
+                  {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).length > 0 && (
                     <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-                      {plan.warnings.filter((w) => !plan.duplicates?.some((d) => d.warning === w)).map((w) => (
+                      {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).map((w) => (
                         <li key={w} className="flex items-center gap-1">
                           <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
                         </li>
@@ -1308,8 +1138,6 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
 
       {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
 
-      {r.previous && r.previous.items.length > 0 && <PreviousReportCard rep={r.previous} />}
-
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">
           <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">Tracce corrotte esportate su richiesta ({r.forced!.length})</h3>
@@ -1404,8 +1232,8 @@ function ExportFlow() {
 export function ExportPage() {
   const search = useSearch({ strict: false }) as { view?: string };
   const navigate = useNavigate();
-  const view: "export" | "history" = search.view === "history" ? "history" : "export";
-  const setView = (v: "export" | "history") => void navigate({ to: "/export", search: v === "history" ? { view: "history" } : {} });
+  const view: "export" | "history" | "verify" = search.view === "history" || search.view === "verify" ? search.view : "export";
+  const setView = (v: "export" | "history" | "verify") => void navigate({ to: "/export", search: v === "export" ? {} : { view: v } });
   return (
     <div className="space-y-4">
       <PageHeader title="Export" subtitle="Scrivi gli album del workspace nelle cartelle di destinazione, poi pulisci il workspace." />
@@ -1416,11 +1244,15 @@ export function ExportPage() {
         onChange={setView}
         items={[
           { value: "export", label: "Export" },
+          { value: "verify", label: "Verifica cartella" },
           { value: "history", label: "Storico" },
         ]}
       />
       <TabPanel idPrefix="export-view" value="export" active={view === "export"}>
         <ExportFlow />
+      </TabPanel>
+      <TabPanel idPrefix="export-view" value="verify" active={view === "verify"}>
+        <FolderCheckPanel />
       </TabPanel>
       <TabPanel idPrefix="export-view" value="history" active={view === "history"}>
         <HistoryPanel />

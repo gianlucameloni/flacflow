@@ -1,7 +1,8 @@
-import { AlertTriangle, Check, Loader2, Minus, PencilLine } from "lucide-react";
+import { AlertTriangle, Loader2, Minus } from "lucide-react";
 import { useState } from "react";
 import type { AlbumSummary } from "../api/types";
-import { HEURISTIC_NOTE, INTEGRITY_LABEL, VERDICT_LABEL, fmtDateTime, fmtDay, isSuspectVerdict, plural } from "../lib";
+import { HEURISTIC_NOTE, INTEGRITY_LABEL, VERDICT_LABEL, isSuspectVerdict, plural } from "../lib";
+import { DestCheckBadges } from "./AlbumBadges";
 import { Popover, anchorOf, type Anchor } from "./Popover";
 import { IntegrityIcon, VerdictIcon } from "./StatusIcons";
 import { FixButton, albumWarningItems } from "./WarningChips";
@@ -102,28 +103,18 @@ export function WarningsCompact({ a }: { a: AlbumSummary }) {
   );
 }
 
-export function ExportCompact({ a }: { a: AlbumSummary }) {
-  const since = a.modified_since_export ?? 0;
-  if (!a.exported)
+/** Destination check of an album (DESIGN 14.3) in the table: nothing, or the warning badges. */
+export function DestCheckCompact({ a }: { a: AlbumSummary }) {
+  if (!a.dest_check)
     return (
-      <span className={`${cell} ${muted}`} title="Mai esportato" data-testid="export-compact">
+      <span className={`${cell} ${muted}`} title="Nessun conflitto trovato nelle destinazioni (o controllo non ancora eseguito)" data-testid="export-compact">
         <Minus size={14} aria-hidden />
-        <span className="sr-only">Mai esportato</span>
+        <span className="sr-only">Nessun avviso</span>
       </span>
     );
   return (
-    <span className="inline-flex flex-col gap-0.5" data-testid="export-compact">
-      <span className={cell} title={`Ultimo export: ${fmtDateTime(a.exported.at)} (${a.exported.tracks}/${a.track_count} tracce)`} data-testid="album-exported">
-        <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
-        {fmtDay(a.exported.at)}
-        {a.exported.tracks < a.track_count && <span className={muted}>({a.exported.tracks}/{a.track_count})</span>}
-      </span>
-      {since > 0 && (
-        <span className={`${cell} text-amber-700 dark:text-amber-400`} title="Modifiche ai tag fatte dopo l'ultimo export">
-          <PencilLine size={12} aria-hidden />
-          {since} {since === 1 ? "modificata" : "modificate"} dopo
-        </span>
-      )}
+    <span className="inline-flex flex-col items-start gap-0.5" data-testid="export-compact">
+      <DestCheckBadges check={a.dest_check} />
     </span>
   );
 }

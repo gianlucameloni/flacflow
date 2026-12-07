@@ -20,7 +20,7 @@ from ..db.models import (
     Rule,
 )
 from ..settings import Settings
-from . import general, purchases
+from . import general, history, purchases
 from . import notifications as nt
 from .export import destinations as dst
 from .export import profiles as prof
@@ -103,6 +103,7 @@ def export_document(
             "cover_names": general.get_cover_names(session),
             "archive_dir": general.get_archive_dir(session),
             "purchases_interval_min": purchases.get_interval(session),
+            "history_retention_days": history.get_retention_days(session),
         },
         "notifications": [
             _notification_doc(t, include_secrets)
@@ -226,6 +227,10 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 if "purchases_interval_min" in g:
                     out["purchases_interval_min"] = purchases.validate_interval(
                         g["purchases_interval_min"]
+                    )
+                if "history_retention_days" in g:
+                    out["history_retention_days"] = history.validate_retention_days(
+                        g["history_retention_days"]
                     )
                 if "processed_dir" in g:
                     p.warnings.append(PROCESSED_WARNING)
@@ -610,6 +615,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "cover_names": general.SETTING_COVER_NAMES,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "purchases_interval_min": purchases.SETTING_INTERVAL,
+            "history_retention_days": history.SETTING_RETENTION,
         }
         for k, v in p.general.items():
             _put(session, keys[k], v)

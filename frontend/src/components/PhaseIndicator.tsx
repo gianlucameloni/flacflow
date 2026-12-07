@@ -17,7 +17,7 @@ export function PhaseIndicator() {
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: loaded });
   const list = albums.data ?? [];
   const modified = list.filter((a) => a.modified_tracks > 0).length;
-  const todo = list.filter((a) => a.exported === null).length;
+  const todo = list.length; // what is left in the workspace has not been cleaned yet
   const latest = runs.data?.[0];
   const toClean = !!latest && latest.status === "done" && !latest.cleanup && latest.totals.written + latest.totals.verified + latest.totals.skipped > 0;
   const onExport = path.startsWith("/export");

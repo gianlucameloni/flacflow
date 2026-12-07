@@ -14,9 +14,10 @@ import type {
   ArchiveMoveInfo,
   CleanupPreview,
   CleanupReport,
-  DeletePrevious,
   HistoryFileInfo,
-  AuditStatus,
+  DestCheckState,
+  FolderCheckReport,
+  FolderCheckState,
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
@@ -80,6 +81,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       const d = body.detail as { message?: string; errors?: string[] } | string | undefined;
       if (typeof d === "string") msg = d;
       else if (d && Array.isArray(d.errors)) msg = [d.message, ...d.errors].filter(Boolean).join("\n");
+      else if (d && typeof d.message === "string") msg = d.message;
       else if (d) msg = JSON.stringify(d);
     } catch {
       /* not JSON */
@@ -100,7 +102,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ path }),
     }),
-  closeWorkspace: () => request<void>("api/workspace", { method: "DELETE" }),
+  /** ``discard``: close although there are unexported changes (DESIGN 14.1) */
+  closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
   albums: () => request<AlbumSummary[]>("api/albums"),
   albumTracks: (id: number) => request<AlbumTracks>(`api/albums/${id}/tracks`),
   undo: () => request<unknown>("api/workspace/undo", { method: "POST" }),
@@ -225,6 +228,7 @@ export const api = {
     auto_analyze?: boolean;
     archive_dir?: string;
     purchases_interval_min?: number;
+    history_retention_days?: number;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   purchases: () => request<PurchasesView>("api/purchases"),
@@ -296,7 +300,6 @@ export const api = {
     token: string;
     conflict: "skip" | "overwrite" | null;
     force_tracks?: number[];
-    delete_previous?: DeletePrevious;
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),
@@ -308,21 +311,19 @@ export const api = {
   cleanupPreview: (id: number, include_unverified = false) =>
     request<CleanupPreview>(`api/export/runs/${id}/cleanup?include_unverified=${include_unverified}`),
   exportHistory: () => request<{ runs: HistoryRunInfo[]; archive: ArchiveMoveInfo[] }>("api/export-history"),
-  exportHistoryFiles: (id: number, offset = 0, state = "") =>
-    request<{ total: number; files: HistoryFileInfo[] }>(
-      `api/export-history/${id}/files?limit=200&offset=${offset}${state ? `&state=${state}` : ""}`,
-    ),
-  /** the whole history filtered by last audit state, source album or path text */
-  exportHistorySearch: (p: { state?: string; q?: string; offset?: number }) => {
-    const sp = new URLSearchParams({ limit: "200", offset: String(p.offset ?? 0) });
-    if (p.state) sp.set("state", p.state);
-    if (p.q) sp.set("q", p.q);
-    return request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/files?${sp}`);
-  },
-  auditState: () => request<AuditStatus>("api/export-history/audit"),
-  auditStart: (b: { mode: "quick" | "full"; run_id?: number | null; album_folder_rel?: string | null }) =>
-    request<{ started: boolean; total: number }>("api/export-history/audit", { method: "POST", ...json(b) }),
-  auditCancel: () => request<{ cancelling: boolean }>("api/export-history/audit/cancel", { method: "POST" }),
+  exportHistoryFiles: (id: number, offset = 0) =>
+    request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
+  /** Verifica cartella (DESIGN 14.4) */
+  folderCheckState: () => request<FolderCheckState>("api/folder-check"),
+  folderCheckStart: (path: string) =>
+    request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path }) }),
+  folderCheckCancel: () => request<{ cancelling: boolean }>("api/folder-check/cancel", { method: "POST" }),
+  folderCheckReport: () => request<FolderCheckReport>("api/folder-check/report"),
+  /** Controllo delle destinazioni (DESIGN 14.3) */
+  destCheck: () => request<DestCheckState>("api/destination-check"),
+  destCheckEnsure: (profile_id: number, destinations: string[]) =>
+    request<DestCheckState & { started: boolean }>("api/destination-check", { method: "POST", ...json({ profile_id, destinations }) }),
+  destCheckCancel: () => request<{ cancelling: boolean }>("api/destination-check/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
   cleanup: (

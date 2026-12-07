@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
-import { ExportedBadges } from "../components/ExportedBadges";
+import { AlbumBadges } from "../components/AlbumBadges";
 import { WarningChips } from "../components/WarningChips";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { IntegrityBadge } from "../components/IntegrityBadge";
@@ -72,7 +72,7 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <IntegrityBadge integrity={album.integrity} />
             <AnalysisBadge analysis={album.analysis} />
-            <ExportedBadges album={album} />
+            <AlbumBadges album={album} />
           </div>
           <WarningChips album={album} />
           {first && first.pictures[0] ? (

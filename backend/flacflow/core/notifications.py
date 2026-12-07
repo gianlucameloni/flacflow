@@ -34,7 +34,7 @@ EVENTS: dict[str, str] = {
     "cleanup_done": "Pulizia completata",
     "purchases_new": "Nuovi acquisti trovati",
     "integrity_problems": "Problemi di integrità trovati",
-    "audit_problems": "Verifica export: file cambiati o mancanti",
+    "audit_problems": "Verifica cartella: problemi trovati",
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -231,8 +231,14 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
     elif event == "purchases_new":
         names = list(data.get("names", []))
         n = int(data.get("count", len(names)))
-        title = "Nuovo acquisto trovato" if n == 1 else "Nuovi acquisti trovati"
-        body = ", ".join(names[:5]) + (f" e altri {n - 5}" if n > 5 else "") + "."
+        if data.get("summary"):  # after a restart (DESIGN 14.6): the app keeps no memory of what it announced
+            title = "Acquisti da processare"
+            body = f"{n} acquisti da processare" if n != 1 else "1 acquisto da processare"
+            body += (": " + ", ".join(names[:5]) + (f" e altri {n - 5}" if n > 5 else "")) if names else ""
+            body += "."
+        else:
+            title = "Nuovo acquisto trovato" if n == 1 else "Nuovi acquisti trovati"
+            body = ", ".join(names[:5]) + (f" e altri {n - 5}" if n > 5 else "") + "."
     elif event == "integrity_problems":
         body = (
             f"{_plural(int(data.get('corrupt', 0)), 'file corrotto', 'file corrotti')}"
@@ -244,9 +250,9 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
         bits = [
             _plural(int(data[k]), one, many)
             for k, one, many in (
-                ("modified", "file modificato", "file modificati"),
-                ("missing", "file mancante", "file mancanti"),
-                ("outside", "file fuori radice", "file fuori radice"),
+                ("errors", "file con errori", "file con errori"),
+                ("manifest", "differenza dal manifest", "differenze dal manifest"),
+                ("warnings", "avviso", "avvisi"),
             )
             if data.get(k)
         ]

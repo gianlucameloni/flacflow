@@ -18,7 +18,7 @@ from test_cleanup import album_id, do_cleanup, export
 from test_export import plan, run_export
 from test_integrity import corrupt_audio, wait_integrity
 
-from flacflow.core import history, sources, zipimport
+from flacflow.core import sources, zipimport
 from flacflow.core.paths import folder_name, logical_rel, parent_rel, split_zip_rel
 from flacflow.db.models import ArchiveMove, HistoryFile, Track, Workspace
 from flacflow.main import create_app
@@ -100,10 +100,10 @@ def test_bang_is_never_resolved_against_source(settings):
         sources.resolve_source(settings, "x.zip!Alb")
 
 
-def test_browse_lists_zip_with_count_size_and_badge(client, bandcamp, settings):
+def test_browse_lists_zip_with_count_and_size(client, bandcamp, settings):
     ents = {e["name"]: e for e in client.get("/api/browse", params={"path": "Acquisti/Bandcamp"}).json()["entries"]}
     z = ents["Artist - Night.zip"]
-    assert z["kind"] == "zip" and z["flac_count"] == 2 and z["size"] > 0 and z["exported"] is None
+    assert z["kind"] == "zip" and z["flac_count"] == 2 and z["size"] > 0 and "exported" not in z
     assert z["path"] == ZIP_REL and z["error"] is None
     top = {e["name"]: e for e in client.get("/api/browse", params={"path": "Acquisti"}).json()["entries"]}
     assert top["Bandcamp"]["kind"] == "folder"
@@ -317,7 +317,7 @@ def test_zip_is_never_modified_by_opening_and_exporting(client, bandcamp, settin
     assert (bandcamp.read_bytes(), bandcamp.stat().st_mtime_ns) == before
 
 
-def test_history_records_zip_notation_and_badges(client, bandcamp, settings):
+def test_history_records_zip_notation(client, bandcamp, settings):
     open_zip(client)
     export(client)
     with Session(client.app.state.engine) as s:
@@ -325,22 +325,7 @@ def test_history_records_zip_notation_and_badges(client, bandcamp, settings):
         folders = {h.album_folder_rel for h in s.exec(select(HistoryFile).where(HistoryFile.kind == "track")).all()}
     assert rels == {f"{ZIP_REL}!Night/01 a.flac", f"{ZIP_REL}!Night/02 b.flac"}
     assert folders == {f"{ZIP_REL}!Night"}
-    a = client.get("/api/albums").json()[0]
-    assert a["exported"]["tracks"] == 2
-    client.delete("/api/workspace")
-    z = next(e for e in client.get("/api/browse", params={"path": "Acquisti/Bandcamp"}).json()["entries"])
-    assert z["exported"]["exported"] == 1 and z["exported"]["total"] == 1
-
-
-def test_rexport_does_not_flag_zip_source_as_moved(client, bandcamp, settings):
-    """find_previous' "source still exists" test looks at the ZIP file, not at ``zip!inner``."""
-    open_zip(client)
-    export(client)
-    client.delete("/api/workspace")
-    open_zip(client)
-    pl = plan(client, ("flac",))
-    assert pl["ok"]
-    assert all(p.get("match") != "md5" for p in pl.get("previous", []))
+    assert "exported" not in client.get("/api/albums").json()[0]  # DESIGN 14.2: no "already exported"
 
 
 def test_export_detects_modified_zip(client, bandcamp, settings):
@@ -598,16 +583,3 @@ def test_restart_during_extraction_cleans_staging(bandcamp, settings, monkeypatc
         assert staging_dirs(settings) == []
 
 
-def test_archived_zip_maps_back_to_history(aclient, bandcamp, tmp_path, asettings):
-    """When the archive is later opened as a source, the zip's tracks are known as exported."""
-    arch = tmp_path / "archive"
-    set_archive(aclient, str(arch))
-    open_zip(aclient)
-    run = export(aclient)
-    assert archive(aclient, run).status_code == 200
-    with Session(aclient.app.state.engine) as s:
-        amap = history.ArchiveMap(s)
-        hit = amap.lookup("Artist - Night.zip!Night/01 a.flac", strict_only=True)
-        assert hit == [(f"{ZIP_REL}!Night/01 a.flac", True)]
-        folders = history.exported_folders(s)
-        assert "Artist - Night.zip!Night" in folders and f"{ZIP_REL}!Night" in folders

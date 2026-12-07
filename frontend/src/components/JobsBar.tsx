@@ -34,7 +34,7 @@ interface Job {
   link?: ReactNode;
 }
 
-/** Running long jobs (integrity, analysis, export, compare) of every page. */
+/** Running long jobs (integrity, analysis, destination check, export, verifica cartella, compare) of every page. */
 export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const qc = useQueryClient();
   const integrity = useIntegrityState();
@@ -56,12 +56,20 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     queryFn: api.compareState,
     refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false),
   });
-  const audit = useQuery({
-    queryKey: ["audit"],
-    queryFn: api.auditState,
+  const folderCheck = useQuery({
+    queryKey: ["folder-check"],
+    queryFn: api.folderCheckState,
     refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
   });
-  const stopAudit = useMutation({ mutationFn: api.auditCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["audit"] }) });
+  const stopFolderCheck = useMutation({ mutationFn: api.folderCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }) });
+  const wsStatus = useQuery({ queryKey: ["workspace"], queryFn: api.workspace }).data?.status;
+  const destCheck = useQuery({
+    queryKey: ["dest-check"],
+    queryFn: api.destCheck,
+    enabled: wsStatus === "loaded",
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
+  const stopDestCheck = useMutation({ mutationFn: api.destCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["dest-check"] }) });
   const [confirmStop, setConfirmStop] = useState(false);
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
@@ -75,7 +83,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   });
 
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
-  const closeWs = useMutation({ mutationFn: api.closeWorkspace, onSuccess: () => void qc.invalidateQueries() });
+  const closeWs = useMutation({ mutationFn: () => api.closeWorkspace(), onSuccess: () => void qc.invalidateQueries() });
 
   const jobs: Job[] = [];
   // ZIP extraction into the staging area (the workspace is "loading"); stopping closes it and removes the partial copy
@@ -111,19 +119,28 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       ),
     });
   }
-  if (audit.data?.running)
+  if (folderCheck.data?.running)
     jobs.push({
-      key: "audit",
-      label: "Verifica export",
-      done: audit.data.done,
-      total: audit.data.total,
-      onStop: () => stopAudit.mutate(),
-      stopping: stopAudit.isPending,
+      key: "folder-check",
+      label: "Verifica cartella",
+      done: folderCheck.data.done,
+      total: folderCheck.data.total,
+      onStop: () => stopFolderCheck.mutate(),
+      stopping: stopFolderCheck.isPending,
       link: (
-        <Link to="/export" className="link text-xs">
+        <Link to="/export" search={{ view: "verify" }} className="link text-xs">
           Apri
         </Link>
       ),
+    });
+  if (destCheck.data?.running)
+    jobs.push({
+      key: "dest-check",
+      label: "Controllo destinazioni",
+      done: destCheck.data.done,
+      total: destCheck.data.total,
+      onStop: () => stopDestCheck.mutate(),
+      stopping: stopDestCheck.isPending,
     });
   if (compare.data?.status === "running" && compare.data.progress)
     jobs.push({ key: "compare", label: "Confronto", done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });

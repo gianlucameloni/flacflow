@@ -48,6 +48,7 @@ from ..settings import Settings
 from . import general, overlay, sources, zipimport
 from .export import destinations as dst
 from .paths import is_inside, resolve_inside, to_rel
+from .workspace import discard_session_cache
 
 MODES = ("keep", "archive", "delete")
 AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv")
@@ -757,6 +758,7 @@ def _forget(session: Session, ws: Workspace, track_ids: list[int]) -> None:
         if a.id not in used:
             session.delete(a)
     session.flush()
+    discard_session_cache(session)  # DESIGN 14.1: the session's caches go after the cleanup
     ws.undo_cursor = 0
     ws.track_count = len(session.exec(select(Track).where(Track.workspace_id == ws.id)).all())
     ws.album_count = len(used)
