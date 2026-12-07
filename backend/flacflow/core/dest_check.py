@@ -140,8 +140,9 @@ class DestinationCheckManager:
 
     shutdown = cancel
 
-    def start_default(self) -> bool:
-        """After a workspace load: first profile, its enabled destinations."""
+    def start_default(self, force: bool = False) -> bool:
+        """After a workspace load: first profile, its enabled destinations (``force``: check again
+        even if it already ran for this configuration, e.g. after files were written)."""
         with Session(self.engine) as s:
             profile = s.exec(
                 select(ExportProfile).order_by(ExportProfile.position, ExportProfile.id)  # type: ignore[arg-type]
@@ -150,7 +151,7 @@ class DestinationCheckManager:
                 return False
             cfgs = load_configs(profile)
             dests = [d for d in DESTINATIONS if cfgs[d].enabled]
-        return self.ensure(profile.id, dests) if dests else False  # type: ignore[arg-type]
+        return self.ensure(profile.id, dests, force) if dests else False  # type: ignore[arg-type]
 
     def ensure(self, profile_id: int, destinations: list[str], force: bool = False) -> bool:
         """Run the check for this profile/destinations unless it already ran (or is running) for

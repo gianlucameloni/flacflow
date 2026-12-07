@@ -90,12 +90,16 @@ function Excluded({ title, count, tone, children }: { title: string; count: numb
 
 function Preview({ pv, off, setOff }: { pv: RestructurePreview; off: Set<string>; setOff: (ids: string[], on: boolean) => void }) {
   const t = pv.totals;
+  // the chips follow the selection: only the checked files, the albums they belong to and those albums' related files
+  const picked = pv.albums.filter((a) => a.files.some((f) => !off.has(f.id)));
+  const nFiles = pv.albums.reduce((n, a) => n + a.files.filter((f) => !off.has(f.id)).length, 0);
+  const nRelated = picked.reduce((n, a) => n + a.related.length, 0);
   return (
     <div className="space-y-3" data-testid="restructure-preview">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge tone={t.movable ? "info" : "neutral"}>{plural(t.movable, "file da spostare", "file da spostare")}</Badge>
-        <Badge>{plural(t.albums, "album", "album")}</Badge>
-        <Badge>{plural(t.related, "file collegato", "file collegati")}</Badge>
+        <Badge tone={nFiles ? "info" : "neutral"} data-testid="restructure-chip-files">{plural(nFiles, "file da spostare", "file da spostare")}</Badge>
+        <Badge>{plural(picked.length, "album", "album")}</Badge>
+        <Badge>{plural(nRelated, "file collegato", "file collegati")}</Badge>
         <Badge>{t.in_place} già al loro posto</Badge>
         {t.missing > 0 && <Badge tone="warn">{plural(t.missing, "file con variabili mancanti", "file con variabili mancanti")}</Badge>}
         {t.conflicts > 0 && <Badge tone="error">{plural(t.conflicts, "conflitto", "conflitti")}</Badge>}

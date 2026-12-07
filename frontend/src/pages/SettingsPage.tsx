@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { AutoOptions, Hints, ProviderDef } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -210,6 +210,13 @@ function SettingsContent() {
   // "history" used to be a tab here: it moved to Export › Storico
   const tab = (["providers", "export", "general", "notifications", "media", "backup", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
   const leave = useLeave();
+  const wanted = (useSearch({ strict: false }) as { tab?: string }).tab;
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (wanted !== "export") return;
+    setTab("export");
+    void navigate({ to: "/settings", search: {}, replace: true });
+  }, [wanted, setTab, navigate]);
   const panel = (v: SettingsTab, node: React.ReactNode) => (
     <TabPanel idPrefix="settings" value={v} active={tab === v}>
       {node}
@@ -222,7 +229,7 @@ function SettingsContent() {
         subtitle="Provider e pipeline, profili di export, preferenze generali e strumenti di prova."
         actions={
           <Link to="/export" search={{ view: "history" }} className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
-            Storico export → Export › Storico <ArrowRight size={14} aria-hidden />
+            Storico degli export <ArrowRight size={14} aria-hidden />
           </Link>
         }
       />

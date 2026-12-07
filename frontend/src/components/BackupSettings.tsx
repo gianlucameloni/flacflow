@@ -102,7 +102,7 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} data-testid="backup-enabled" />
           Backup giornaliero automatico
         </label>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-start gap-3">
           <Field label="Orario (fuso del container)" hint={timeOk ? undefined : "Formato HH:MM"}>
             <input className="input w-28" type="time" value={time} disabled={!enabled} onChange={(e) => setTime(e.target.value)} aria-label="Orario del backup" />
           </Field>

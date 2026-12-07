@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -155,6 +156,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             integrity.enqueue_workspace()
             analysis.enqueue_if_auto()
             dest_check.start_default()  # DESIGN 14.3: what is already at the destination
+
+        # what is at the destination changes with an export or a restructure: check again
+        def recheck_destinations(_data: dict[str, Any]) -> None:
+            threading.Thread(target=lambda: dest_check.start_default(force=True), daemon=True).start()
+
+        bus.listen("export.finished", recheck_destinations)
+        bus.listen("restructure.finished", lambda d: None if d.get("phase") == "scan" else recheck_destinations(d))
 
         def before_close() -> None:
             # the workspace is a session (DESIGN 14.1): its background work and comparisons go too

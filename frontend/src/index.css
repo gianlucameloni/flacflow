@@ -32,7 +32,7 @@ body {
   /* Buttons: .btn = neutral secondary; at most one .btn-primary per area; .btn-danger only for the confirm inside a dialog;
      .btn-danger-ghost opens a delete confirmation; .btn-ghost = row actions and icon-only buttons. */
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
+    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
   }
   .btn-sm {
     @apply px-2 py-0.5 text-xs;
@@ -87,7 +87,12 @@ body {
   /* Fields */
   .input,
   .select {
-    @apply w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 placeholder:text-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400;
+    @apply w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400;
+  }
+  /* native time/date controls have their own inner height: pin them to the text-input height (34px = .btn) */
+  .input[type="time"],
+  .input[type="date"] {
+    @apply h-[34px] py-0;
   }
   .input-sm {
     @apply px-1.5 py-0.5 text-xs;

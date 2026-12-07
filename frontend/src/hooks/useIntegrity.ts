@@ -2,10 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { plural } from "../lib";
 import { toast } from "../components/Toast";
+import { useWorkspaceLoaded } from "./useWorkspaceLoaded";
 
 /** Live state of the integrity job (kept fresh by the SSE handlers in api/events.ts). */
 export function useIntegrityState() {
+  const loaded = useWorkspaceLoaded();
   return useQuery({
+    enabled: loaded,
     queryKey: ["integrity"],
     queryFn: api.integrity,
     // a fallback in case SSE is blocked while a job runs

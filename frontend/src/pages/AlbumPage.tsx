@@ -20,10 +20,11 @@ import { Spinner } from "../components/ui/Spinner";
 import { albumTitle, formatDuration, plural } from "../lib";
 
 export function AlbumPage({ albumId }: { albumId: number }) {
-  const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const wsLoaded = ws.data?.status === "loaded";
+  const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: wsLoaded });
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
-  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const tracks = q.data?.tracks;
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
@@ -34,7 +35,13 @@ export function AlbumPage({ albumId }: { albumId: number }) {
     );
   }, [tracks, filter]);
 
-  if (q.isLoading)
+  if (!ws.isLoading && !wsLoaded)
+    return (
+      <EmptyState title="Nessun workspace caricato" action={<Link to="/" className="btn btn-primary">Apri una cartella</Link>}>
+        Apri una cartella nel Workspace per vederne gli album.
+      </EmptyState>
+    );
+  if (ws.isLoading || q.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
         <Spinner /> Caricamento…

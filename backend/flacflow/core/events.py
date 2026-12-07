@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+from collections.abc import Callable
 from typing import Any
 
 
@@ -12,6 +13,12 @@ class EventBus:
     def __init__(self) -> None:
         self._subs: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = []
         self._lock = threading.Lock()
+        self._listeners: dict[str, list[Callable[[dict[str, Any]], None]]] = {}
+
+    def listen(self, type_: str, fn: Callable[[dict[str, Any]], None]) -> None:
+        """Run ``fn(data)`` synchronously (on the publishing thread) for every event of this type."""
+        with self._lock:
+            self._listeners.setdefault(type_, []).append(fn)
 
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
         """Must be called from the event loop thread."""
@@ -28,6 +35,10 @@ class EventBus:
         event = {"type": type_, "data": data or {}}
         with self._lock:
             subs = list(self._subs)
+            listeners = list(self._listeners.get(type_, ()))
+        for fn in listeners:
+            with contextlib.suppress(Exception):  # a listener never breaks the publisher
+                fn(event["data"])
         for loop, q in subs:
             try:
                 loop.call_soon_threadsafe(_put, q, event)

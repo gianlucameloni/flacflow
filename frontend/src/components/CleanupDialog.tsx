@@ -69,7 +69,9 @@ export function CleanupDialog({
         allow_delete_without_flac: allowNoFlac,
       }),
     onSuccess: (r) => {
-      void qc.invalidateQueries();
+      // the run (and its cleanup preview) may be gone with the workspace: do not ask for them again
+      const gone = r.workspace_closed;
+      void qc.invalidateQueries({ predicate: (q) => !(gone && q.queryKey[0] === "export-run") && q.queryKey[0] !== "cleanup-preview" });
       onDone(r);
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),
@@ -222,12 +224,17 @@ export function CleanupDialog({
           {mode === "archive" && p.archive.allowed && (
             <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800" data-testid="cleanup-detail">
               <div className="font-medium">Destinazione ({p.archive.moves.length}):</div>
-              <ul className="space-y-0.5" data-testid="archive-moves">
+              <ul className="max-h-60 space-y-1.5 overflow-auto" data-testid="archive-moves">
                 {p.archive.moves.map((m) => (
-                  <li key={m.from}>
-                    <span className="break-all font-mono">{m.from}</span>
-                    <ArrowRight size={12} aria-hidden className="mx-1 inline" />
-                    <span className="break-all font-mono">{m.to}</span>
+                  <li key={m.from} className="min-w-0">
+                    <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-1">
+                      <span aria-hidden />
+                      <span className="truncate font-mono" title={m.from}>{m.from}</span>
+                      <ArrowRight size={12} aria-label="spostato in" className="text-zinc-500 dark:text-zinc-400" />
+                      <span className="truncate font-mono text-indigo-700 dark:text-indigo-300" title={m.to}>
+                        {p.archive.archive_dir && m.to.startsWith(p.archive.archive_dir) ? `…${m.to.slice(p.archive.archive_dir.length)}` : m.to}
+                      </span>
+                    </div>
                   </li>
                 ))}
               </ul>

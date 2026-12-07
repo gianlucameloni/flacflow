@@ -1101,7 +1101,7 @@ export interface CompareRef {
   manual: boolean;
   verdict: CompareVerdictKind | null;
 }
-export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_differences" | "error";
+export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_differences" | "audio_better" | "error";
 export interface CompareState {
   exists: boolean;
   status: "idle" | "running" | "done" | "cancelled" | "error";

@@ -15,11 +15,14 @@ import { Section } from "../components/ui/Section";
 import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented } from "../components/ui/Tabs";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { plural } from "../lib";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const mb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const trackLabel = (t: { title: string; album: string; disc: string; track: string }) => `${t.album || "?"} · ${t.disc ? `${t.disc}-` : ""}${t.track || "?"} · ${t.title || "(senza titolo)"}`;
+/** "3/12" (number/total) -> "3": the workspace notation is disc-track without totals */
+const noTotal = (v: string) => v.split("/")[0]?.trim() ?? "";
+const trackLabel = (t: { title: string; album: string; disc: string; track: string }) => `${t.album || "?"} · ${noTotal(t.disc) ? `${noTotal(t.disc)}-` : ""}${noTotal(t.track) || "?"} · ${t.title || "(senza titolo)"}`;
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -210,8 +213,7 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
                 </div>
               </td>
               <td className="px-2 py-1.5 text-xs">
-                {r.info.album || "—"} · {r.info.disc ? `${r.info.disc}-` : ""}
-                {r.info.track || "?"} · {r.info.title || "(senza titolo)"}
+                {trackLabel({ ...r.info, album: r.info.album || "—" })}
                 <div className="text-zinc-500 dark:text-zinc-400">{r.duration.toFixed(1)} s</div>
               </td>
               <td className="px-2 py-1.5">
@@ -268,11 +270,12 @@ function Results() {
   const sgn = (v: number | null, u: string) => (v === null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} ${u}`);
   return (
     <div className="space-y-4" data-testid="cmp-results">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className={`grid gap-3 sm:grid-cols-2 ${s.counts.audio_better > 0 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         <Card label="Tracce confrontate" value={String(s.tracks)} sub={`profilo «${r.profile.name}»`} />
         <Card label="Equivalenti" value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone={s.counts.equivalent > 0 ? "text-green-700 dark:text-green-400" : undefined} />
         <Card label="Differenze metadati" value={`${s.counts.metadata_differences}`} tone={s.counts.metadata_differences > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
         <Card label="Differenze audio" value={`${s.counts.audio_differences + s.counts.error}`} tone={s.counts.audio_differences + s.counts.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
+        {s.counts.audio_better > 0 && <Card label="Audio migliore" value={`${s.counts.audio_better}`} sub="fedeltà SNR oltre la tolleranza" tone="text-green-700 dark:text-green-400" />}
         <Card label="Fedeltà (ΔSNR medio)" value={sgn(s.mean_delta_snr_db, "dB")} sub={`SNR medio: rif. ${s.mean_snr_ref_db ?? "—"} dB · FlacFlow ${s.mean_snr_ours_db ?? "—"} dB · Δ loudness medio ${sgn(s.mean_delta_lufs, "LU")}`} />
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -283,12 +286,12 @@ function Results() {
           <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
               <th className="px-2 py-1" />
-              <th className="px-2 py-1">Traccia</th>
+              <th className="min-w-[11rem] px-2 py-1">Traccia</th>
               <th className="px-2 py-1">Formato</th>
-              <th className="px-2 py-1">Verdetto</th>
-              <th className="px-2 py-1">Cause principali</th>
-              <th className="px-2 py-1">ΔSNR</th>
-              <th className="px-2 py-1">ΔLUFS</th>
+              <th className="whitespace-nowrap px-2 py-1">Verdetto</th>
+              <th className="min-w-[16rem] px-2 py-1">Cause principali</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right">ΔSNR</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right">ΔLUFS</th>
             </tr>
           </thead>
           <tbody>
@@ -303,12 +306,12 @@ function Results() {
                       <div className="text-xs text-zinc-500 dark:text-zinc-400">{it.name}</div>
                     </td>
                     <td className="px-2 py-1.5">{it.kind.toUpperCase()}</td>
-                    <td className="px-2 py-1.5">
+                    <td className="whitespace-nowrap px-2 py-1.5">
                       <VerdictBadge kind={it.verdict.verdict} label={it.verdict.label} />
                     </td>
                     <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ?? (causes.join(" · ") || "—")}</td>
-                    <td className="px-2 py-1.5 font-mono text-xs">{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
-                    <td className="px-2 py-1.5 font-mono text-xs">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
+                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.includes("migliore")) ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
                   </tr>
                   {open === it.ref_id && (
                     <tr className="bg-zinc-50/60 dark:bg-zinc-900/60">
@@ -336,7 +339,8 @@ export function ComparePage() {
   const wsOpen = s?.workspace_open ?? false;
   const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
   const hasReference = (cfg.data?.reference_roots ?? []).some((r) => !r.error);
-  const [origin, setOrigin] = useState<"export" | "reference">("export");
+  const [storedOrigin, setOrigin] = usePersistentState<"export" | "reference">("flacflow.compareOrigin", "export");
+  const origin = storedOrigin === "reference" ? "reference" : "export";
   const tracks = useQuery({ queryKey: ["compare-tracks"], queryFn: api.compareTracks, enabled: wsOpen });
   const [profile, setProfile] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);

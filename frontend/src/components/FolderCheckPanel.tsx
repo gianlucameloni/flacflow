@@ -46,7 +46,9 @@ function Report({ rep }: { rep: FolderCheckReport }) {
         <strong>{rep.folder}</strong>
         <span className="text-zinc-500 dark:text-zinc-400">{fmtDateTime(rep.finished_at)}</span>
         {rep.cancelled && <Badge tone="warn">interrotta</Badge>}
-        <Badge tone={problems > 0 ? "error" : "ok"}>{problems > 0 ? plural(problems, "problema", "problemi") : "nessun problema"}</Badge>
+        <Badge tone={problems > 0 ? "error" : t.warnings > 0 ? "warn" : "ok"}>
+          {problems > 0 ? plural(problems, "problema", "problemi") : t.warnings > 0 ? plural(t.warnings, "avviso", "avvisi") : "nessun problema"}
+        </Badge>
         <a className="btn ml-auto" href="api/folder-check/report?download=true" download data-testid="check-download">
           <Download size={14} aria-hidden /> Scarica il report (JSON)
         </a>
@@ -57,7 +59,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
         {rep.manifests.length > 0 && `; manifest: ${plural(t.manifest_problems, "differenza", "differenze")}`}.
       </p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Tag obbligatori ({rep.required_tags_source === "common" ? "regola «Controlla tag obbligatori» della pipeline Common" : "elenco predefinito della regola"}):{" "}
+        Tag obbligatori ({rep.required_tags_source === "common" ? "regola «Controlla tag obbligatori» della Pipeline Comune" : "elenco predefinito della regola"}):{" "}
         <span className="font-mono">{rep.required_tags.join(", ")}</span>
       </p>
       {rep.manifests.map((m) => {

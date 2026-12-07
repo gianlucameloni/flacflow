@@ -59,6 +59,8 @@ const toolsRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
+  // ?tab=export opens Impostazioni › Export (e.g. from the "Modifica profili" link of the Export page)
+  validateSearch: (s: Record<string, unknown>): { tab?: "export" } => (s.tab === "export" ? { tab: "export" } : {}),
   component: () => lazyPage(<SettingsPage />),
 });
 

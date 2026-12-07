@@ -355,7 +355,7 @@ class FolderCheckManager:
             issues.append({"kind": "tags", "level": "error", "message": f"Tag illeggibili: {type(exc).__name__}"})
             miss = []
         if miss:
-            issues.append({"kind": "tags", "level": "error", "message": "Tag mancanti: " + ", ".join(miss)})
+            issues.append({"kind": "tags", "level": "warning", "message": "Tag mancanti: " + ", ".join(miss)})
         if not has_embedded_cover(path, kind) and folder_covers.get(path.parent) is None:
             issues.append({"kind": "cover", "level": "error", "message": "Copertina assente"})
         if any(i["level"] == "error" for i in issues):

@@ -13,6 +13,8 @@ import hashlib
 import json
 import logging
 import secrets
+import socket
+import ssl
 import threading
 import urllib.error
 import urllib.request
@@ -340,13 +342,43 @@ def http_send(req: Req, timeout: float) -> tuple[int, bytes]:
 Transport = Callable[[Req, float], tuple[int, bytes]]
 
 
-def _check_response(kind: str, req: Req, status: int, body: bytes) -> None:
+def describe_error(exc: BaseException) -> str:
+    """A short Italian message for a network problem; the raw Python detail is only logged."""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    log.info("media server: %s: %s", type(exc).__name__, exc)
+    if isinstance(reason, ssl.SSLError):
+        return "certificato o connessione sicura (TLS) non validi: controlla http/https e il certificato del server"
+    if isinstance(reason, TimeoutError):
+        return "tempo scaduto: il server non risponde"
+    if isinstance(reason, socket.gaierror):
+        return "indirizzo non trovato: controlla il nome del server nell'URL"
+    if isinstance(reason, ConnectionRefusedError):
+        return "connessione rifiutata: il server non è raggiungibile (controlla indirizzo e porta)"
+    if isinstance(reason, OSError):
+        return "connessione non riuscita: il server non è raggiungibile"
+    return "errore di comunicazione con il server"
+
+
+def _public_message(exc: BaseException) -> tuple[bool, str]:
+    """(False, message) for the UI: a MediaServerError already is Italian text, anything else is mapped."""
+    if isinstance(exc, MediaServerError):
+        return False, str(exc)[:300] or "errore"
+    return False, describe_error(exc)
+
+
+def http_status_message(status: int) -> str:
     if status in (401, 403):
-        raise MediaServerError(f"credenziali rifiutate (HTTP {status})")
+        return f"credenziali rifiutate (HTTP {status})"
+    if status == 404:
+        return "indirizzo non trovato (HTTP 404): controlla l'URL e il percorso"
+    return f"HTTP {status}"
+
+
+def _check_response(kind: str, req: Req, status: int, body: bytes) -> None:
     if status == 404 and kind == "plex" and "/sections/" in req.url:
         raise MediaServerError(f"sezione Plex non trovata ({req.what})")
     if status >= 400:
-        raise MediaServerError(f"HTTP {status}")
+        raise MediaServerError(http_status_message(status))
     if kind == "navidrome":
         try:
             resp = json.loads(body.decode("utf-8", "replace"))["subsonic-response"]
@@ -373,12 +405,8 @@ def execute(kind: str, reqs: list[Req], timeout: float, transport: Transport) ->
                 break
             except MediaServerError:
                 raise
-            except urllib.error.URLError as exc:
-                last = f"connessione non riuscita ({exc.reason})"
-            except TimeoutError:
-                last = "tempo scaduto"
-            except (OSError, ValueError) as exc:
-                last = f"{type(exc).__name__}: {exc}"
+            except (OSError, ValueError) as exc:  # URLError, timeouts, DNS, TLS, ...
+                last = describe_error(exc)
         else:
             raise MediaServerError(last)
     return body
@@ -490,8 +518,8 @@ class MediaServerHub:
             if plan.notes:
                 message = "Scansione richiesta (" + "; ".join(plan.notes) + ")"
         except Exception as exc:  # noqa: BLE001 - a scan never breaks anything
-            ok, message = False, str(exc)[:300] or type(exc).__name__
-            log.warning("scansione di «%s» non riuscita: %s", name, message)
+            ok, message = _public_message(exc)
+            log.warning("scansione di «%s» non riuscita: %s: %s", name, type(exc).__name__, exc)
         self._record(sid, ok, message)
         return {"id": sid, "name": name, "kind": kind, "ok": ok, "message": message, "folders": scanned}
 
@@ -525,6 +553,6 @@ class MediaServerHub:
                 if missing:
                     ok, text = False, "Sezioni Plex inesistenti: " + ", ".join(missing)
         except Exception as exc:  # noqa: BLE001
-            ok, text = False, str(exc)[:300] or type(exc).__name__
+            ok, text = _public_message(exc)
         self._record(server_id, ok, text)
         return ok, text

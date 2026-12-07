@@ -410,7 +410,8 @@ def test_folder_check_reports_corrupt_missing_tags_cover_and_manifest(client, li
     rel = lambda p: p.relative_to(root).as_posix()  # noqa: E731
     bad = by[rel(files[0])]
     assert bad["status"] == "error" and any(i["kind"] == "decode" for i in bad["issues"])
-    assert next(i for i in by[rel(files[1])]["issues"] if i["kind"] == "tags")["message"] == "Tag mancanti: TITLE"
+    miss = next(i for i in by[rel(files[1])]["issues"] if i["kind"] == "tags")
+    assert miss["message"] == "Tag mancanti: TITLE" and miss["level"] == "warning"  # the rule only warns
     assert any(i["kind"] == "cover" for i in by[rel(files[1])]["issues"])
     assert rel(files[3]) not in by  # gone
     t = rep["totals"]

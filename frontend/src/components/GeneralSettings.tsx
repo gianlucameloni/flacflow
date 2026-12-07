@@ -106,7 +106,7 @@ export function GeneralSettingsPanel() {
           label="Regex delle cartelle disco"
           hint="Una sottocartella che corrisponde (senza distinzione maiuscole/minuscole) è un disco dell'album. Deve contenere un gruppo con nome «disc», es. (?P<disc>\d+)."
         >
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input
               className={`input font-mono ${test && !test.ok ? "!border-red-500" : ""}`}
               value={regex}
@@ -143,7 +143,7 @@ export function GeneralSettingsPanel() {
           label="Immagini considerate copertina"
           hint="Nomi file senza estensione (jpg, jpeg, png), separati da virgola, in ordine di priorità. Usate quando i file non hanno una copertina incorporata."
         >
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input className={`input font-mono`} value={covers} aria-label="Nomi copertina" onChange={(e) => setCovers(e.target.value)} />
             <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>Valori predefiniti</Button>
           </div>
