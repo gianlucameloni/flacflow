@@ -141,6 +141,17 @@ def test_plan_and_cleanup_are_identical_with_and_without_history(client, library
     open_ws(client)
     pl0, run = export_blue(client, ("flac", "mp3"))
     assert hist_rows(client)
+    # the destination check re-runs after an export: wait until it sees the exported album, so
+    # both plans carry the same check result
+    blue = str(album_id(client, "Blue"))
+    end = time.time() + 30
+    while time.time() < end:
+        st = client.get("/api/destination-check").json()
+        if not st["running"] and blue in (st.get("albums") or {}):
+            break
+        time.sleep(0.05)
+    else:
+        raise TimeoutError(st)
     pl1 = plan(client, ("flac", "mp3"), [album_id(client, "Blue")])
     pv1 = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
     albums1 = client.get("/api/albums").json()
