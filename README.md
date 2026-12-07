@@ -735,7 +735,7 @@ di export e pulizia del workspace interno non partono: ne arriva una sola. I med
 ### Notifiche
 
 Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
-export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella, scansione di un media server non riuscita, acquisto elaborato in automatico, acquisto che richiede intervento.
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella, scansione di un media server non riuscita, acquisto elaborato in automatico, acquisto che richiede intervento, backup non riuscito.
 
 - ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
 - Gotify: URL, token dell'applicazione, priorità 0-10.
@@ -798,6 +798,7 @@ I form lunghi (profili di export, profili encoder, sanificazione, generali, indi
     sanificazione viene unita.
   - Sostituisci tutto: provider e profili non presenti nel file vengono eliminati; gli album del
     workspace aperto assegnati a un provider eliminato restano senza provider.
+- Backup: backup pianificato e manuale della configurazione (vedi *Backup della configurazione*).
 - Notifiche: destinazioni ntfy, Gotify e webhook (vedi *Notifiche*).
 - Prova template: editor di template con anteprima su tracce reali.
 
@@ -910,7 +911,34 @@ viene respinto in anticipo dal `Content-Length`.
 Se Caddy serve l'app sotto un sotto-percorso, imposta `ROOT_PATH`. Lo streaming degli eventi
 (avanzamento) usa Server-Sent Events: `reverse_proxy` di Caddy li gestisce senza opzioni particolari.
 
-### Backup
+### Backup della configurazione
+
+Impostazioni › Backup. FlacFlow salva ogni giorno, e su richiesta con «Esegui backup ora», una copia della configurazione in `/config/backups`.
+Ogni backup è una coppia di file con la stessa data:
+
+- `flacflow-backup-AAAAMMGG-HHMMSS.db`: copia coerente del database SQLite, fatta con l'API di backup di SQLite, quindi corretta anche con l'app in funzione;
+- `flacflow-backup-AAAAMMGG-HHMMSS.json`: le impostazioni nello stesso formato di Importa / esporta.
+
+I file sono scritti con un nome temporaneo e rinominati alla fine: un backup elencato è sempre completo.
+
+- Pianificazione: attiva di default, ogni giorno alle 03:30 nel fuso del container (variabile `TZ`). Orario, attivazione e numero di copie si cambiano nella scheda.
+  Il backup non usa lo slot dei lavori e non rallenta export o analisi; due backup non possono girare insieme (una seconda richiesta manuale riceve «409»).
+- Conservazione: le ultime N copie (default 7, minimo 1). Dopo ogni backup quelle in più vengono eliminate.
+- Segreti: il JSON non contiene i segreti, salvo la casella «Includi i segreti nel backup» (spenta di default). I token delle notifiche e i segreti dei media server
+  sono salvati nel database, quindi la copia del database li contiene sempre: proteggi la cartella `backups` come proteggi il database.
+- Errori: un backup fallito è scritto nel log, mostrato nella scheda (ultimo esito) e notificato con l'evento «Backup non riuscito» (`backup_failed`).
+- La scheda elenca i backup con data e dimensione e permette di scaricare il JSON e il database e di eliminare una copia (con conferma).
+
+Ripristino delle impostazioni: scarica il JSON del backup e importalo da Impostazioni › Importa / esporta.
+
+Ripristino del database (procedura manuale):
+
+1. Ferma il container.
+2. Copia il file `.db` scelto da `/config/backups` su `/config/flacflow.db`, sostituendo quello esistente.
+3. Elimina `/config/flacflow.db-wal` e `/config/flacflow.db-shm`, se ci sono.
+4. Avvia il container. All'avvio le migrazioni portano il database allo schema della versione in uso.
+
+### Backup dei dati
 
 - Copia `/config` (nell'esempio `/mnt/user/appdata/flacflow`): contiene database (impostazioni,
   provider, storico, workspace corrente con le modifiche), copertine e miniature.

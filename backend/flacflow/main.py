@@ -15,6 +15,7 @@ from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.analysis_routes import router as analysis_router
+from .api.backup_routes import router as backup_router
 from .api.check_routes import router as check_router
 from .api.compare_routes import router as compare_router
 from .api.edit_routes import router as edit_router
@@ -29,6 +30,7 @@ from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
 from .core.automatic import AutoManager
+from .core.backup import BackupManager
 from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.dest_check import DestinationCheckManager
@@ -214,7 +216,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purchases.start()
         pruner = RetentionPruner(engine)  # DESIGN 14.5: retention at startup and daily
         pruner.start()
+        backups = BackupManager(settings, engine, notifier.notify)  # DESIGN 14.12
+        app.state.backups = backups
+        backups.start()
         yield
+        backups.stop()
         purchases.stop()
         auto.stop()
         integrity.cancel()
@@ -250,6 +256,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(compare_router)
     app.include_router(check_router)
     app.include_router(restructure_router)
+    app.include_router(backup_router)
 
     static = _static_dir(settings)
     if static is not None:

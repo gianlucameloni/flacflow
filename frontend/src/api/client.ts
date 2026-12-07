@@ -1,5 +1,6 @@
 import type {
   AutoOptions,
+  BackupView,
   AutomaticState,
   HintsTest,
   AppConfig,
@@ -246,6 +247,11 @@ export const api = {
     detect_margin?: number;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
+  backup: () => request<BackupView>("api/backup"),
+  putBackupSettings: (b: { backup_enabled?: boolean; backup_time?: string; backup_keep?: number; backup_include_secrets?: boolean }) =>
+    request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
+  runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
+  deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
   ignorePurchases: (paths: string[] | null) =>
