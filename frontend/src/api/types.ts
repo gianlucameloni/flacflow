@@ -486,6 +486,15 @@ export interface OpusConfig extends DestinationConfig {
   /** native ffmpeg aac -q:a, AAC VBR only */
   aac_quality: number;
 }
+/** Fourth destination: FLAC with a sample rate and bit depth ceiling (DESIGN 14.8). */
+export interface FlacLiteConfig extends DestinationConfig {
+  /** cap the sample rate at 44.1 / 48 kHz (by family) */
+  limit_rate: boolean;
+  /** cap the bit depth at 16 bit (dither) */
+  limit_depth: boolean;
+  /** 0-8; only for re-encoded files */
+  compression: number;
+}
 export const OPUS_DEFAULT_BITRATE = 160;
 export const AAC_DEFAULT_BITRATE = 256;
 export interface ExportProfile {
@@ -495,8 +504,9 @@ export interface ExportProfile {
   flac: FlacConfig;
   mp3: Mp3Config;
   opus: OpusConfig;
+  flac_lite: FlacLiteConfig;
 }
-export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config; opus: OpusConfig };
+export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config; opus: OpusConfig; flac_lite: FlacLiteConfig };
 
 export interface ExportSettings {
   replacements: Record<string, string>;
@@ -508,11 +518,12 @@ export interface ExportSettings {
   lame_bitrates: number[];
 }
 
-export type Destination = "flac" | "mp3" | "opus";
-export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus"];
+export type Destination = "flac" | "mp3" | "opus" | "flac_lite";
+export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus", "flac_lite"];
 /** Label of a destination: the third one is Opus or AAC by the profile's codec (or the plan's labels). */
 export function destLabel(d: Destination, labels?: Partial<Record<Destination, string>>, cfg?: { codec?: string }): string {
   if (labels?.[d]) return labels[d]!;
+  if (d === "flac_lite") return "FLAC ridotto";
   if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC";
   return d.toUpperCase();
 }
@@ -729,6 +740,12 @@ export interface ExportRun {
   eta_seconds: number | null;
   errors?: RunItem[];
   forced?: RunItem[];
+  /** scans asked to the media servers after the run (DESIGN 14.9); null until they finish */
+  media_servers?: MediaScanReport | null;
+}
+export interface MediaScanReport {
+  at: string;
+  servers: { id: number; name: string; kind: MediaServerKind; ok: boolean; message: string; folders: number }[];
 }
 export interface ArchivePreview {
   roots_configured: boolean;
@@ -1166,4 +1183,42 @@ export interface NotificationInput {
   token?: string | null;
   template?: string;
   headers?: Record<string, string> | null;
+}
+
+// --- media servers (DESIGN 14.9)
+export type MediaServerKind = "navidrome" | "jellyfin" | "plex";
+export interface MediaServer {
+  id: number;
+  name: string;
+  kind: MediaServerKind;
+  enabled: boolean;
+  url: string;
+  has_secret: boolean;
+  destinations: Destination[];
+  path_map: { from: string; to: string }[];
+  timeout: number;
+  username?: string;
+  scan?: "partial" | "full";
+  sections?: string[];
+  last: { at: string | null; ok: boolean | null; message: string | null };
+}
+export interface MediaServersView {
+  servers: MediaServer[];
+  destinations: Destination[];
+  kinds: Record<MediaServerKind, string>;
+  default_timeout: number;
+}
+/** write-only: `secret` left null keeps the stored value, "" clears it */
+export interface MediaServerInput {
+  name: string;
+  kind: MediaServerKind;
+  enabled: boolean;
+  url: string;
+  username?: string;
+  secret?: string | null;
+  scan?: "partial" | "full";
+  sections?: string[];
+  destinations: Destination[];
+  path_map: { from: string; to: string }[];
+  timeout: number;
 }

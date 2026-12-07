@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLi
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
+import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -496,6 +496,24 @@ function PlanTable({
   );
 }
 
+/** Scans asked to the media servers once the export finished (DESIGN 14.9): a failure is a warning here. */
+function MediaScanCard({ rep }: { rep: MediaScanReport }) {
+  const failed = rep.servers.filter((s) => !s.ok);
+  return (
+    <div className="card space-y-2 p-4" data-testid="run-media-servers">
+      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>Media server</h3>
+      <ul className="space-y-0.5 text-xs">
+        {rep.servers.map((s) => (
+          <li key={s.id} className={s.ok ? "" : "text-amber-700 dark:text-amber-400"}>
+            <span className="font-medium">{s.name}</span>{" "}
+            {s.ok ? <Badge tone="ok">scansione richiesta</Badge> : <Badge tone="warn">scansione non riuscita</Badge>} {s.message}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
   const g = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)} dB`);
   return (
@@ -605,7 +623,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
-    if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false });
+    if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // an undo / redo changes the tags the plan was computed from: drop it
@@ -627,7 +645,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const invalidate = () => setPlan(null);
   // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
   // destinations change (the server starts a job only when something really changed)
-  const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, activeDests]) : "";
+  const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";
   useEffect(() => {
     if (!profile || activeDests.length === 0) return;
     api
@@ -1137,6 +1155,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       )}
 
       {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
+      {r.media_servers && r.media_servers.servers.length > 0 && <MediaScanCard rep={r.media_servers} />}
 
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">

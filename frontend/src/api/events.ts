@@ -33,6 +33,11 @@ export function useServerEvents() {
         prev && prev.status === "running" ? { ...prev, ...d } : prev,
       );
     });
+    es.addEventListener("export.media", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as { run_id: number };
+      void qc.invalidateQueries({ queryKey: ["export-run", d.run_id] });
+      void qc.invalidateQueries({ queryKey: ["media-servers"] });
+    });
     es.addEventListener("export.started", () => void qc.invalidateQueries({ queryKey: ["export-runs"] }));
     es.addEventListener("export.finished", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as { run_id: number };

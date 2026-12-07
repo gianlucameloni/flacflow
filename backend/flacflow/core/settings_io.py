@@ -15,12 +15,14 @@ from ..db.models import (
     AppSetting,
     EncoderProfile,
     ExportProfile,
+    MediaServer,
     NotificationTarget,
     Provider,
     Rule,
 )
 from ..settings import Settings
 from . import general, history, purchases
+from . import media_servers as ms
 from . import notifications as nt
 from .export import destinations as dst
 from .export import profiles as prof
@@ -64,6 +66,22 @@ def _notification_doc(t: NotificationTarget, include_secrets: bool) -> dict[str,
     return d
 
 
+def _media_server_doc(x: MediaServer, include_secrets: bool) -> dict[str, Any]:
+    cfg = x.config or {}
+    d: dict[str, Any] = {"name": x.name, "kind": x.kind, "enabled": x.enabled, "url": cfg.get("url", ""),
+                         "destinations": list(x.destinations or []), "path_map": list(x.path_map or []),
+                         "timeout": x.timeout}
+    if x.kind == "navidrome":
+        d["username"] = cfg.get("username", "")
+    else:
+        d["scan"] = cfg.get("scan", "partial")
+    if x.kind == "plex":
+        d["sections"] = list(cfg.get("sections") or [])
+    if include_secrets:
+        d["secret"] = cfg.get("secret", "")
+    return d
+
+
 def export_document(
     session: Session, settings: Settings, include_secrets: bool = False
 ) -> dict[str, Any]:
@@ -88,7 +106,8 @@ def export_document(
         mp3["encoder_profile"] = enc_names.get(enc_id)
         out_exports.append(
             {"name": p.name, "flac": prof.FlacConfig(**p.flac).model_dump(), "mp3": mp3,
-             "opus": prof.OpusConfig(**(p.opus or {})).model_dump()}
+             "opus": prof.OpusConfig(**(p.opus or {})).model_dump(),
+             "flac_lite": prof.FlacLiteConfig(**(p.flac_lite or {})).model_dump()}
         )
     enc_docs = []
     for e in encoders:
@@ -111,6 +130,12 @@ def export_document(
                 select(NotificationTarget).order_by(
                     col(NotificationTarget.position), col(NotificationTarget.id)
                 )
+            ).all()
+        ],
+        "media_servers": [
+            _media_server_doc(x, include_secrets)
+            for x in session.exec(
+                select(MediaServer).order_by(col(MediaServer.position), col(MediaServer.id))
             ).all()
         ],
         "sanitize_replacements": prof.get_replacements(session),
@@ -141,6 +166,7 @@ class Parsed:
     encoders: list[dict[str, Any]] | None = None
     exports: list[dict[str, Any]] | None = None
     notifications: list[dict[str, Any]] | None = None
+    media_servers: list[dict[str, Any]] | None = None
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -274,6 +300,42 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     "events": events, "config": cfg, "has_secret": has_secret,
                 })
 
+    mservers = doc.get("media_servers")
+    if mservers is not None:
+        if not isinstance(mservers, list):
+            e.append("media_servers: deve essere una lista")
+        else:
+            _names(mservers, "media_servers", e)
+            p.media_servers = []
+            for i, n in enumerate(mservers):
+                n = n if isinstance(n, dict) else {}
+                w = f"media_servers[{i}] «{n.get('name')}»"
+                try:
+                    kind = str(n.get("kind"))
+                    cfg_in = {k: n.get(k) for k in ("url", "username", "secret", "scan", "sections")
+                              if n.get(k) is not None}
+                    cfg = ms.clean_config(kind, cfg_in, None, require_secret=False)
+                    dests = ms.clean_destinations(n.get("destinations", list(prof.DESTINATIONS)))
+                    pmap = ms.clean_path_map(n.get("path_map"))
+                    timeout = ms.clean_timeout(n.get("timeout", ms.DEFAULT_TIMEOUT))
+                    enabled = n.get("enabled", True)
+                    if not isinstance(enabled, bool):
+                        raise ValueError("«enabled» deve essere true/false")
+                except ValueError as exc:
+                    e.append(f"{w}: {exc}")
+                    continue
+                has_secret = "secret" in n
+                if not has_secret:
+                    p.warnings.append(
+                        f"{w}: il file non contiene la password o il token; se il server non esiste "
+                        "già resta disattivato finché non li inserisci."
+                    )
+                p.media_servers.append({
+                    "name": str(n.get("name", "")).strip(), "kind": kind, "enabled": enabled,
+                    "config": cfg, "destinations": dests, "path_map": pmap, "timeout": timeout,
+                    "has_secret": has_secret,
+                })
+
     rep = doc.get("sanitize_replacements")
     if rep is not None:
         try:
@@ -355,7 +417,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     enc_name = None
                 try:
                     m = prof.ExportProfileIn(name=xp.get("name", ""), flac=xp.get("flac") or {}, mp3=mp3,
-                                         opus=xp.get("opus") or {})
+                                         opus=xp.get("opus") or {},
+                                         flac_lite=xp.get("flac_lite") or {})
                 except ValidationError as exc:
                     e.append(f"export_profiles[{i}] «{xp.get('name')}»: {format_validation_error(exc)}")
                     continue
@@ -363,12 +426,14 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 for dest in prof.DESTINATIONS:
                     # base paths are machine specific: an unusable one falls back to the default
                     # of this installation, with a warning (the document stays portable)
+                    if dest == "flac_lite" and not d[dest]["base_path"]:
+                        continue  # FLAC ridotto without a folder: the default here (if any) or a choice later
                     base, err = dst.validate_base(settings, guard, d[dest]["base_path"], dest)
                     if base is None:
                         default, _ = dst.validate_base(settings, guard, "", dest)
-                        d[dest]["base_path"] = str(default or settings.default_base(dest))
+                        d[dest]["base_path"] = str(default or settings.default_base_opt(dest) or "")
                         p.warnings.append(
-                            f"export_profiles «{xp.get('name')}»: cartella base {'Opus/AAC' if dest == 'opus' else dest.upper()} "
+                            f"export_profiles «{xp.get('name')}»: cartella base {prof.dest_label(dest)} "
                             f"non utilizzabile qui ({err}); uso «{d[dest]['base_path']}»."
                         )
                     else:
@@ -473,6 +538,12 @@ def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict
             [x["name"] for x in p.notifications],
             mode,
         )
+    if p.media_servers is not None:
+        sec["media_servers"] = _diff(
+            [x.name for x in session.exec(select(MediaServer)).all()],
+            [x["name"] for x in p.media_servers],
+            mode,
+        )
     if p.replacements is not None:
         cur = prof.get_replacements(session)
         new = {**cur, **p.replacements} if mode == "merge" else p.replacements
@@ -538,6 +609,31 @@ def _apply_notifications(session: Session, items: list[dict[str, Any]], mode: Mo
         session.add(row)
 
 
+def _apply_media_servers(session: Session, items: list[dict[str, Any]], mode: Mode) -> None:
+    existing = {x.name: x for x in session.exec(select(MediaServer)).all()}
+    incoming = {x["name"] for x in items}
+    if mode == "replace":
+        for name, row in existing.items():
+            if name not in incoming:
+                session.delete(row)
+        session.flush()
+    pos = max((x.position for x in existing.values()), default=-1) + 1
+    for d in items:
+        row = existing.get(d["name"])
+        cfg = dict(d["config"])
+        enabled = d["enabled"]
+        if row is None:
+            row = MediaServer(name=d["name"], position=pos)
+            pos += 1
+            if not cfg.get("secret"):
+                enabled = False
+        elif not d["has_secret"] and row.kind == d["kind"]:  # the file carries no secrets: keep ours
+            cfg["secret"] = (row.config or {}).get("secret", "")
+        row.kind, row.enabled, row.config = d["kind"], enabled, cfg
+        row.destinations, row.path_map, row.timeout = d["destinations"], d["path_map"], d["timeout"]
+        session.add(row)
+
+
 def apply(session: Session, p: Parsed, mode: Mode) -> None:
     """Apply a validated document. Does NOT commit: the caller owns the transaction."""
     if p.providers is not None:
@@ -594,6 +690,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             row = existing_x.get(d["name"]) or ExportProfile(name=d["name"], position=i)
             row.flac = d["flac"]
             row.opus = d["opus"]
+            row.flac_lite = d["flac_lite"]
             row.mp3 = {**d["mp3"], "encoder_profile_id": enc_ids.get(d["encoder_profile"] or "")}
             session.add(row)
     # untouched export profiles must not point to encoders that no longer exist
@@ -605,6 +702,8 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
 
     if p.notifications is not None:
         _apply_notifications(session, p.notifications, mode)
+    if p.media_servers is not None:
+        _apply_media_servers(session, p.media_servers, mode)
 
     if p.replacements is not None:
         table = {**prof.get_replacements(session), **p.replacements} if mode == "merge" else p.replacements

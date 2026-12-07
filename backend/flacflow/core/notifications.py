@@ -35,6 +35,7 @@ EVENTS: dict[str, str] = {
     "purchases_new": "Nuovi acquisti trovati",
     "integrity_problems": "Problemi di integrità trovati",
     "audit_problems": "Verifica cartella: problemi trovati",
+    "media_server_failed": "Media server: scansione non riuscita",
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -257,6 +258,12 @@ def build_message(event: str, data: dict[str, Any]) -> Message:
             if data.get(k)
         ]
         body = ", ".join(bits) + f" su {_plural(int(data.get('checked', 0)), 'file controllato', 'file controllati')}."
+    elif event == "media_server_failed":
+        body = (
+            f"{data.get('server', '')} ({str(data.get('kind', '')).capitalize()}): "
+            f"{str(data.get('error') or 'scansione non riuscita')[:250]}"
+            + (f" Export «{data['profile_name']}»." if data.get("profile_name") else "")
+        )
     elif event == "test":
         title = "Notifica di prova"
         body = "FlacFlow riesce a raggiungere questo servizio."

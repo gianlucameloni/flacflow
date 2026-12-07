@@ -180,6 +180,8 @@ class ExportProfile(SQLModel, table=True):
     flac: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     mp3: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     opus: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    # fourth destination, FLAC capped in rate / depth (14.8); {} = all defaults, disabled
+    flac_lite: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
 
 
 class ExportRun(SQLModel, table=True):
@@ -199,6 +201,8 @@ class ExportRun(SQLModel, table=True):
     replaygain_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # the persistent history run this export wrote into (DESIGN 12.7 links archive moves to it)
     hist_run_id: int | None = None
+    # media server scans asked after the run finished (DESIGN 14.9): {"servers": [...], "at": ...}
+    media_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class ExportItem(SQLModel, table=True):
@@ -210,7 +214,7 @@ class ExportItem(SQLModel, table=True):
     album_name: str = ""
     track_id: int | None = None  # None for cover.jpg items
     kind: str = "track"  # track | cover
-    destination: str  # flac | mp3 | opus
+    destination: str  # flac | mp3 | opus | flac_lite
     src_rel: str = ""
     path: str = ""  # relative to the destination base path
     base_path: str = ""  # absolute destination base path used by the run ("" = legacy root)
@@ -249,7 +253,7 @@ class HistoryFile(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     run_id: int = Field(foreign_key="historyrun.id", index=True)
     kind: str = "track"  # track | cover | extra | manifest | playlist
-    destination: str  # flac | mp3 | opus
+    destination: str  # flac | mp3 | opus | flac_lite
     dest_path: str  # absolute container path of the file (DESIGN 12.6)
     base_path: str = ""  # absolute base path it was written under: deletion/pruning never go above
     size: int = 0
@@ -308,6 +312,24 @@ class NotificationTarget(SQLModel, table=True):
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     events: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    position: int = 0
+    last_at: datetime | None = None
+    last_ok: bool | None = None
+    last_message: str | None = None
+
+
+class MediaServer(SQLModel, table=True):
+    """A media server asked to rescan after a successful export (DESIGN 14.9). ``config`` holds
+    the connection settings, credentials included (never returned by the API)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    kind: str = "navidrome"  # navidrome | jellyfin | plex
+    enabled: bool = True
+    config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    path_map: list[Any] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    timeout: int = 10  # seconds per request
     position: int = 0
     last_at: datetime | None = None
     last_ok: bool | None = None

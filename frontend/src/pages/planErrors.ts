@@ -117,7 +117,7 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
     const fn = (g as unknown as { phraseFn: (n: number) => string }).phraseFn;
     const n = g.tracks.size;
     g.trackIds = [...g.tracks];
-    g.destinations = (["flac", "mp3"] as Destination[]).filter((d) => g.dests.has(d));
+    g.destinations = (["flac", "mp3", "opus", "flac_lite"] as Destination[]).filter((d) => g.dests.has(d));
     g.forceable = [...new Set(g.forceable)];
     g.title = n > 0 ? fn(n) : g.messages[0] ?? "";
     const { tracks: _t, dests: _d, ...rest } = g;

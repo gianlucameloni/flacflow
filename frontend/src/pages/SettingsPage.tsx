@@ -9,6 +9,7 @@ import { PipelineEditor } from "../components/PipelineEditor";
 import { regexError } from "../components/RuleForm";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
+import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
 import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { SavedMark, SettingsGuard, useSavedFlash } from "../components/SettingsSaveBar";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
@@ -210,12 +211,12 @@ function ProviderSettings() {
   );
 }
 
-type SettingsTab = "providers" | "export" | "general" | "notifications" | "file" | "template";
+type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "file" | "template";
 
 function SettingsContent() {
   const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
   // "history" used to be a tab here: it moved to Export › Storico
-  const tab = (["providers", "export", "general", "notifications", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
+  const tab = (["providers", "export", "general", "notifications", "media", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
   const leave = useLeave();
   const panel = (v: SettingsTab, node: React.ReactNode) => (
     <TabPanel idPrefix="settings" value={v} active={tab === v}>
@@ -243,6 +244,7 @@ function SettingsContent() {
           { value: "export", label: "Export" },
           { value: "general", label: "Generali" },
           { value: "notifications", label: "Notifiche" },
+          { value: "media", label: "Media server" },
           { value: "file", label: "Importa / esporta" },
           { value: "template", label: "Prova template" },
         ]}
@@ -251,6 +253,7 @@ function SettingsContent() {
       {panel("export", <ExportSettingsPanel />)}
       {panel("general", <GeneralSettingsPanel />)}
       {panel("notifications", <NotificationSettingsPanel />)}
+      {panel("media", <MediaServerSettingsPanel />)}
       {panel("file", <SettingsFilePanel />)}
       {panel("template", <TemplateTester />)}
     </div>

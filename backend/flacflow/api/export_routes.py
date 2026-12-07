@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -120,16 +121,28 @@ def _apply_profile(
     if enc_id is not None and session.get(EncoderProfile, enc_id) is None:
         raise HTTPException(400, "Profilo encoder inesistente")
     guard = dst.Guard(settings)
-    cfgs = {"flac": body.flac.model_dump(), "mp3": body.mp3.model_dump(), "opus": body.opus.model_dump()}
+    cfgs = {
+        "flac": body.flac.model_dump(), "mp3": body.mp3.model_dump(), "opus": body.opus.model_dump(),
+        "flac_lite": body.flac_lite.model_dump(),
+    }
+    bases: dict[str, Path] = {}
     for d, cfg in cfgs.items():
+        if d == "flac_lite" and not cfg["enabled"] and not cfg["base_path"]:
+            continue  # off and without a folder (no default exists): nothing to check yet
         base, err = dst.validate_base(settings, guard, cfg["base_path"], d)
         if base is None:
             raise HTTPException(400, err)
         cfg["base_path"] = str(base)
+        if cfg["enabled"]:
+            bases[d] = base
+    nested = dst.nested_problems(bases, {d: prof.dest_label(d) for d in bases})
+    if nested:
+        raise HTTPException(400, nested[0])
     p.name = body.name
     p.flac = cfgs["flac"]
     p.mp3 = cfgs["mp3"]
     p.opus = cfgs["opus"]
+    p.flac_lite = cfgs["flac_lite"]
 
 
 @router.get("/export-profiles")
@@ -186,7 +199,8 @@ def duplicate_export_profile(
     name, n = f"{p.name} (copia)", 2
     while name in names:
         name, n = f"{p.name} (copia {n})", n + 1
-    q = ExportProfile(name=name, flac=dict(p.flac), mp3=dict(p.mp3), opus=dict(p.opus or {}))
+    q = ExportProfile(name=name, flac=dict(p.flac), mp3=dict(p.mp3), opus=dict(p.opus or {}),
+                      flac_lite=dict(p.flac_lite or {}))
     session.add(q)
     session.commit()
     session.refresh(q)
@@ -217,7 +231,7 @@ def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
         "default_replacements": DEFAULT_REPLACEMENTS,
         "source_name": settings.source.name or "source",
         "roots": [r.view() for r in dst.check_roots(settings)],
-        "default_bases": {d: str(settings.default_base(d)) for d in prof.DESTINATIONS},
+        "default_bases": {d: str(settings.default_base_opt(d) or "") for d in prof.DESTINATIONS},
         "cover_presets": list(prof.COVER_PRESETS),
         "lame_bitrates": list(prof.LAME_BITRATES),
     }
@@ -323,7 +337,7 @@ def _guard(
 
 class PlanRequest(BaseModel):
     profile_id: int
-    destinations: list[Literal["flac", "mp3", "opus"]] = Field(min_length=1)
+    destinations: list[Literal["flac", "mp3", "opus", "flac_lite"]] = Field(min_length=1)
     album_ids: list[int] | None = None
     # tracks whose failed integrity check is accepted (their export is "forced")
     force_tracks: list[int] = Field(default_factory=list)
@@ -398,6 +412,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "cleanup": run.cleanup,
         "replaygain": run.replaygain_report,
+        "media_servers": run.media_report,
         **snap,
     }
     if with_errors:

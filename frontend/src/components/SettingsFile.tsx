@@ -134,12 +134,12 @@ export function SettingsFilePanel() {
       <div className="card space-y-2 p-4">
         <h2 className="text-lg font-semibold">Esporta impostazioni</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione, notifiche e impostazioni generali.
+          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione, notifiche, media server e impostazioni generali.
           Utile come backup o per trasferire la configurazione.
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} data-testid="include-secrets" />
-          Includi i segreti (token delle notifiche e intestazioni dei webhook)
+          Includi i segreti (token delle notifiche, intestazioni dei webhook, password e chiavi dei media server)
         </label>
         {secrets && (
           <Alert tone="warn">Il file conterrà i token in chiaro: conservalo con la stessa cura di una password.</Alert>
