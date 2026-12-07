@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -41,9 +41,13 @@ def _ws(session: Session, manager: WorkspaceManager) -> Workspace | None:
 
 
 @router.get("/browse")
-def browse(path: str = Query(""), cmp: CompareManager = Depends(compare_dep)) -> dict[str, Any]:
+def browse(
+    path: str = Query(""),
+    scope: Literal["export", "reference"] = Query("export"),
+    cmp: CompareManager = Depends(compare_dep),
+) -> dict[str, Any]:
     try:
-        return cmp.browse(path)
+        return cmp.browse(path, scope)
     except FileNotFoundError as exc:
         raise HTTPException(404, "Cartella non trovata") from exc
     except CompareError as exc:

@@ -524,3 +524,11 @@ Opzione per provider, spenta di default.
 - Il ripristino del JSON passa dall'import delle impostazioni; quello del database è una procedura manuale documentata nel README.
 
 Le funzioni già presenti che non sono citate qui restano come sono.
+
+### 14.13 Cartelle di riferimento
+
+Decisa il 2026-12-07. Servono a confrontare gli export con file prodotti fuori da FlacFlow (flusso precedente, altre librerie) senza montarli in una cartella dove FlacFlow scrive.
+- Variabile `FLACFLOW_REFERENCE_ROOTS` (elenco separato da virgole come `FLACFLOW_EXPORT_ROOTS`; si accettano anche i `:`), vuota di default; nel compose il volume `/reference:ro` è commentato.
+- FlacFlow non scrive mai nelle radici di riferimento: nessuna funzione di scrittura le accetta come destinazione. All'avvio si rifiuta (avviso e radice ignorata) una radice che coincide o si sovrappone con `/source`, `/config`, la staging degli ZIP, le radici di export o le radici di archivio, con lo stesso controllo su percorso e inode di §12.6.
+- Confronto: terza origine "Riferimenti" accanto a upload ed export, con lo stesso browser in sola lettura e lo stesso abbinamento automatico. Formati come §12.4-B (FLAC, MP3, Opus, M4A).
+- Verifica cartella (§14.4): può scegliere anche una cartella nelle radici di riferimento.

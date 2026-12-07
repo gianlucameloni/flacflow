@@ -382,7 +382,7 @@ Esempi:
 
 La voce Confronto del menu valida FlacFlow rispetto a quello che si faceva prima (MP3 prodotti da altri programmi, FLAC ripuliti con script). Richiede un workspace aperto. Non scrive mai nulla nelle cartelle di export e nei sorgenti.
 
-1. Riferimenti: si trascinano uno o più file `.mp3`/`.flac` (caricati in streaming in `/config/tmp/compare/<sessione>/`, max 300 MB per file; il limite di 25 MB delle immagini non cambia), oppure si scelgono file o intere cartelle nel browser in sola lettura delle radici di `FLACFLOW_EXPORT_ROOTS`. Il formato è verificato dal contenuto, non dall'estensione.
+1. Riferimenti: si trascinano uno o più file `.mp3`/`.flac` (caricati in streaming in `/config/tmp/compare/<sessione>/`, max 300 MB per file; il limite di 25 MB delle immagini non cambia), oppure si scelgono file o intere cartelle nel browser in sola lettura delle radici di `FLACFLOW_EXPORT_ROOTS`. Se è configurata `FLACFLOW_REFERENCE_ROOTS`, accanto alle cartelle di export compare la terza origine «Riferimenti», con lo stesso browser e lo stesso abbinamento automatico; senza radici di riferimento l'origine non si vede. Il formato è verificato dal contenuto, non dall'estensione.
 2. Abbinamento alle tracce del workspace: per tag (album + disco + traccia), poi titolo simile (somiglianza ≥ 0,85 dopo aver tolto maiuscole, punteggiatura e suffissi come «(Album Version)»), infine durata (±1,5 s). Ogni riga mostra confidenza e motivo; si può correggere con il menu a tendina con ricerca o escludere. Le coppie con confidenza sotto il 50 % partono escluse.
 3. Confronto: si sceglie un profilo di export (per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, per Opus e AAC quelle della destinazione Opus/AAC, copertina e ReplayGain compresi). Per Opus e AAC il verdetto usa soglie di fedeltà più larghe (ΔSNR 2,0 dB per Opus e 1,5 dB per AAC contro 1,0 dB per l'MP3) e il bitrate medio entro il 15%. FlacFlow produce l'output di ogni traccia con lo stesso codice dell'export, dentro il limite `MAX_ENCODERS`, e lo confronta. Il lavoro gira in background con avanzamento e *Interrompi confronto*.
 4. Risultati: riepilogo per album e una riga per traccia con il verdetto; espandendo si vedono le schede *Formato*, *Tag*, *Copertina* e *Audio* (con il grafico dello spettro medio di riferimento, FlacFlow e sorgente). Scarica report JSON salva tutto; Scarta sessione (con conferma) elimina i file temporanei (le sessioni scadono comunque dopo 24 ore e all'avvio i residui vengono eliminati).
@@ -429,7 +429,7 @@ Lo storico è solo informativo: nessuna funzione lo legge per decidere qualcosa 
 ### Verifica cartella
 
 Export → *Verifica cartella* controlla una cartella dentro le radici di export (si sceglie con lo stesso selettore di cartelle degli
-export, limitato alle radici). Non usa lo storico e non modifica nulla. Per ogni file audio (`.flac`, `.mp3`, `.opus`, `.m4a`):
+export, limitato alle radici; accetta anche le cartelle dentro `FLACFLOW_REFERENCE_ROOTS`). Non usa lo storico e non modifica nulla. Per ogni file audio (`.flac`, `.mp3`, `.opus`, `.m4a`):
 
 - decodifica: `flac -t` per i FLAC (che confronta anche l'MD5 dello STREAMINFO; senza MD5 è un avviso), decodifica completa con ffmpeg
   per MP3, Opus e M4A, con tutti gli errori che ffmpeg segnala;
@@ -679,6 +679,7 @@ Volumi del container:
 | `/export/flac` | Destinazione FLAC (radice e cartella base predefinite) | `/mnt/user/Music/FLAC` |
 | `/export/mp3` | Destinazione MP3 (radice e cartella base predefinite) | `/mnt/user/Music/MP3` |
 | `/config` | Database SQLite, copertine, miniature | `/mnt/user/appdata/flacflow` |
+| `/reference` (facoltativo) | Cartelle di riferimento, solo lettura, per Confronto e Verifica cartella | `/mnt/user/Music/Vecchio` (montato con `:ro`) |
 
 In alternativa, un volume unico (es. `/mnt/user/Music/Esportati:/export`) con
 `FLACFLOW_EXPORT_ROOTS=/export`: le cartelle base si scelgono poi nei profili di export.
@@ -686,6 +687,12 @@ In alternativa, un volume unico (es. `/mnt/user/Music/Esportati:/export`) con
 Facoltativo, per «Archivia originali»: un volume dedicato separato dagli export e dalla sorgente, ad
 esempio `/mnt/user/Music/Originali:/archive` con `FLACFLOW_ARCHIVE_ROOTS=/archive` (nel `compose.yaml` le
 due righe sono già pronte, commentate); la cartella d'archivio si sceglie poi in Impostazioni → Generali.
+
+Facoltativo, per confrontare con file prodotti fuori da FlacFlow: un volume in sola lettura, ad esempio
+`/mnt/user/Music/Vecchio:/reference:ro` con `FLACFLOW_REFERENCE_ROOTS=/reference`. FlacFlow non scrive mai
+in queste radici: nessun percorso di export, archivio o pulizia le accetta. All'avvio una radice che
+coincide o si sovrappone con `/source`, `/config`, la staging degli ZIP, le radici di export o quelle
+d'archivio viene ignorata, con un avviso nel log.
 
 Variabili d'ambiente:
 
@@ -698,6 +705,7 @@ Variabili d'ambiente:
 | `ROOT_PATH` | vuoto | Solo se l'app è servita sotto un sotto-percorso dal proxy |
 | `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Radici di export consentite (percorsi del container, separati da virgola); vedi *Radici e cartelle base di export* |
 | `FLACFLOW_ARCHIVE_ROOTS` | vuoto | Radici d'archivio consentite per «Archivia originali» (percorsi del container, separati da virgola); vedi *Archiviazione degli originali* |
+| `FLACFLOW_REFERENCE_ROOTS` | vuoto | Radici di riferimento in sola lettura per Confronto e Verifica cartella (percorsi del container, separati da due punti o da virgola); vedi *Volumi* |
 | `FLACFLOW_STAGING` | `/config/staging` | Area dove vengono estratti gli ZIP aperti come workspace; vedi *Archivi ZIP come sorgente* |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Limiti di sicurezza all'apertura di uno ZIP (byte per `_MAX_BYTES` e `_FREE_MARGIN`) |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Valore iniziale della regex dischi (poi si cambia in Impostazioni → Generali) |
@@ -803,7 +811,7 @@ cd frontend && mise exec -- npm run build     # tsc -b && vite build
 ```
 
 Variabili d'ambiente (i default puntano a `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
-`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_STAGING`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
+`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_REFERENCE_ROOTS`, `FLACFLOW_STAGING`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
 `FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
 `FLACFLOW_STATIC` (frontend compilato; rilevato in automatico in `frontend/dist`).
 Documentazione interattiva delle API: `/docs`.

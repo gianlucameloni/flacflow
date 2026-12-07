@@ -92,12 +92,13 @@ def required_tags(session: Session) -> tuple[list[str], str]:
 
 
 def safe_folder(settings: Settings, raw: str) -> Path:
-    """An absolute container path of an existing folder inside an export root (symlinks resolved)."""
+    """An absolute container path of an existing folder inside an export root or a valid reference root
+    (symlinks resolved)."""
     if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
         raise FolderCheckError("Percorso non valido")
     p = Path(os.path.normpath(raw)).resolve()
-    if not any(dst.inside(r.resolve(), p) for r in settings.allowed_roots):
-        raise FolderCheckError("La cartella è fuori dalle radici di export")
+    if not any(dst.inside(r.resolve(), p) for r in dst.readable_roots(settings)):
+        raise FolderCheckError("La cartella è fuori dalle radici di export e di riferimento")
     if not p.is_dir():
         raise FolderCheckError("Cartella non trovata")
     return p

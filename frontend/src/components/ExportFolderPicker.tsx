@@ -17,8 +17,9 @@ export function ExportFolderPicker({
   open: boolean;
   initial: string;
   title: string;
-  /** which roots the picker is limited to: the export roots or the archive roots */
-  kind?: "export" | "archive";
+  /** which roots the picker is limited to: export, archive, or "check" (export and reference
+   * roots, read-only: no "new folder", used by Verifica cartella) */
+  kind?: "export" | "archive" | "check";
   onPick: (path: string) => void;
   onCancel: () => void;
 }) {
@@ -69,7 +70,7 @@ export function ExportFolderPicker({
       }
     >
       <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="picker-path">
-        {atRoots ? (kind === "archive" ? "Radici d'archivio consentite" : "Radici di export consentite") : data?.path ?? path}
+        {atRoots ? (kind === "archive" ? "Radici d'archivio consentite" : kind === "check" ? "Radici di export e di riferimento" : "Radici di export consentite") : data?.path ?? path}
       </p>
       {q.error && path === "" && <p className="text-sm text-red-700 dark:text-red-400">{q.error.message}</p>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
@@ -98,7 +99,7 @@ export function ExportFolderPicker({
         ))}
         {data && data.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessuna sottocartella.</li>}
       </ul>
-      {!atRoots && (
+      {!atRoots && kind !== "check" && (
         <form
           className="flex gap-2"
           onSubmit={(e) => {
