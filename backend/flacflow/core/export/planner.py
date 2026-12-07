@@ -27,12 +27,14 @@ from ..providers import load_book
 from ..summary import album_summary
 from . import destinations as dst
 from . import extras as ex
+from . import flac_lite
 from . import lossy_encoder as lossy
 from .profiles import (
     DESTINATIONS,
     MANIFEST_NAME,
     PLAYLIST_EXT,
     FlacConfig,
+    FlacLiteConfig,
     Mp3Config,
     OpusConfig,
     dest_label,
@@ -43,7 +45,7 @@ from .profiles import (
 REQUIRED_VARS = {"title", "track"}  # an empty value for these is always an error
 
 
-EXT = {"flac": "flac", "mp3": "mp3"}  # the Opus/AAC extension depends on the profile's codec
+EXT = {"flac": "flac", "mp3": "mp3", "flac_lite": "flac"}  # the Opus/AAC extension depends on the profile's codec
 
 
 class PlanError(Exception):
@@ -551,6 +553,8 @@ def make_plan(
             continue
         bases[d] = base
 
+    plan_errors.extend(dst.nested_problems(bases, labels))
+
     enc: EncoderProfile | None = None
     if "opus" in destinations:
         ocfg = cfgs["opus"]
@@ -558,6 +562,8 @@ def make_plan(
         missing = lossy.encoder_missing(ocfg.codec)
         if missing:
             plan_errors.append(missing)
+    if "flac_lite" in destinations and (missing := flac_lite.lite_problem()):
+        plan_errors.append(missing)
     if "mp3" in destinations:
         mp3cfg = cfgs["mp3"]
         assert isinstance(mp3cfg, Mp3Config)
@@ -586,6 +592,7 @@ def make_plan(
         albums = [a for a in albums if a.id in wanted]
     if not albums:
         raise PlanError("Nessun album da esportare")
+    all_tracks = [t for a in albums for t in by_album[a.id]]  # type: ignore[index]
 
     book = load_book(session)
     forced_ids = set(force_tracks or [])
@@ -814,7 +821,8 @@ def make_plan(
             for it in group:
                 others = [o for o in group if o is not it]
                 first = others[0].src_rel + (
-                    f" ({others[0].destination.upper()})" if others[0].destination != it.destination else ""
+                    f" ({dest_label(others[0].destination, cfgs[others[0].destination])})"
+                    if others[0].destination != it.destination else ""
                 )
                 it.errors.append(
                     f"Stesso file di destinazione di {first}" + (f" (+{len(others)-1})" if len(others) > 1 else "")
@@ -863,6 +871,24 @@ def make_plan(
                 + (" (l'album è quello del workspace, con tutte le sue tracce)." if mode == "album" else ".")
             )
 
+    if "flac_lite" in destinations:
+        lcfg = cfgs["flac_lite"]
+        assert isinstance(lcfg, FlacLiteConfig)
+        counts: Counter[str] = Counter()
+        n_pass = 0
+        for t in all_tracks:
+            dec = flac_lite.decide(lcfg, t.sample_rate, t.bit_depth)
+            if dec.convert:
+                counts[dec.describe(t.sample_rate, t.bit_depth)] += 1
+            else:
+                n_pass += 1
+        if counts:
+            plan_warnings.append(
+                f"{labels['flac_lite']}: {sum(counts.values())} tracce vengono ricampionate o ridotte ("
+                + "; ".join(f"{n} × {k}" for k, n in counts.most_common())
+                + f"), {n_pass} restano com'è il file originale."
+            )
+
     by_integrity: dict[str, set[int]] = {}
     for i in items:
         by_integrity.setdefault(i.integrity, set()).add(i.track_id)
@@ -877,7 +903,7 @@ def make_plan(
 
     token = _digest(
         {
-            "profile": [profile.id, profile.flac, profile.mp3, profile.opus],
+            "profile": [profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite],
             "enc": None
             if enc is None
             else [enc.id, enc.mode, enc.vbr_quality, enc.min_bitrate, enc.max_bitrate,

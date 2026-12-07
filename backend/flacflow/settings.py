@@ -124,11 +124,35 @@ class Settings(BaseSettings):
             return self.reference_root_paths
         return self.archive_root_paths if kind == "archive" else self.allowed_roots
 
+    def lite_default_base(self) -> Path | None:
+        """Default base of FLAC ridotto (DESIGN 14.8): a ``flac_lite`` folder inside an export root
+        that neither contains nor sits inside the default FLAC / MP3 folders, so reduced copies
+        never end up in the hi-res library. ``None`` when the roots leave no such place."""
+        others = [self.default_base("flac"), self.default_base("mp3")]
+        roots = self.allowed_roots
+        cands = [Path(os.path.normpath(self.export_flac.absolute())).parent / "flac_lite"]
+        cands += [r / "flac_lite" for r in roots]
+        for c in cands:
+            if not any(c == r or c.is_relative_to(r) for r in roots):
+                continue
+            if any(c == o or c.is_relative_to(o) or o.is_relative_to(c) for o in others):
+                continue
+            return c
+        return None
+
+    def default_base_opt(self, destination: str) -> Path | None:
+        return self.lite_default_base() if destination == "flac_lite" else self.default_base(destination)
+
     def default_base(self, destination: str) -> Path:
         """Base path of a destination when a profile has none: the legacy variable, or - when
         ``FLACFLOW_EXPORT_ROOTS`` does not cover it - a ``flac``/``mp3`` folder in the first root."""
         if destination == "opus":  # the phone destination sits next to the MP3s by default
             destination = "mp3"
+        if destination == "flac_lite":
+            base = self.lite_default_base()
+            if base is None:
+                raise ValueError("FLAC ridotto non ha una cartella base di default")
+            return base
         p = self.export_flac if destination == "flac" else self.export_mp3
         p = Path(os.path.normpath(p.absolute()))
         roots = self.allowed_roots

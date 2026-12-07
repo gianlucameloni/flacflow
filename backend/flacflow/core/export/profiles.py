@@ -26,8 +26,11 @@ DEFAULT_EXTRA_EXTENSIONS: list[str] = []  # extras are opt-in per profile (DESIG
 MANIFEST_NAME = "flacflow.json"
 PLAYLIST_EXT = "m3u8"
 
-# destination ids (DESIGN 13.11): the third one, ``opus``, covers Opus or AAC by its ``codec``
-DESTINATIONS = ("flac", "mp3", "opus")
+# destination ids (DESIGN 13.11, 14.8): the third one, ``opus``, covers Opus or AAC by its ``codec``;
+# the fourth, ``flac_lite``, is a FLAC capped in sample rate and bit depth
+DESTINATIONS = ("flac", "mp3", "opus", "flac_lite")
+LITE_MAX_COMPRESSION = 8
+LITE_DEFAULT_COMPRESSION = 8
 OPUS_DEFAULT_BITRATE = 160
 AAC_DEFAULT_BITRATE = 256
 OPUS_SAMPLE_RATE = 48000  # Opus always runs at 48 kHz
@@ -180,6 +183,20 @@ class OpusConfig(DestinationConfig):
         return "Opus" if self.codec == "opus" else "AAC"
 
 
+class FlacLiteConfig(DestinationConfig):
+    """Fourth destination (DESIGN 14.8): FLAC with a sample rate and bit depth ceiling.
+
+    Files already within the limits are written like the FLAC destination (tags rewritten, audio
+    frames identical). Others are re-encoded: 88.2/176.4 kHz -> 44.1, 96/192 -> 48, more than
+    16 bit -> 16 bit with triangular dither. Each limit can be switched off on its own.
+    """
+
+    enabled: bool = False
+    limit_rate: bool = True  # cap the sample rate at 44.1 / 48 kHz (by family)
+    limit_depth: bool = True  # cap the bit depth at 16 (dither)
+    compression: int = Field(LITE_DEFAULT_COMPRESSION, ge=0, le=LITE_MAX_COMPRESSION)
+
+
 def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> str:
     """Human label of a destination: FLAC / MP3, and for the third one Opus or AAC (from the
     profile's codec, or - history, reports - from the extension of the file)."""
@@ -187,6 +204,8 @@ def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str
         return "FLAC"
     if destination == "mp3":
         return "MP3"
+    if destination == "flac_lite":
+        return "FLAC ridotto"
     if isinstance(cfg, OpusConfig):
         return cfg.label
     if path:
@@ -199,7 +218,12 @@ def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str
 
 
 def load_configs(p: ExportProfile) -> dict[str, DestinationConfig]:
-    return {"flac": FlacConfig(**p.flac), "mp3": Mp3Config(**p.mp3), "opus": OpusConfig(**(p.opus or {}))}
+    return {
+        "flac": FlacConfig(**p.flac),
+        "mp3": Mp3Config(**p.mp3),
+        "opus": OpusConfig(**(p.opus or {})),
+        "flac_lite": FlacLiteConfig(**(p.flac_lite or {})),
+    }
 
 
 class ExportProfileIn(BaseModel):
@@ -207,6 +231,7 @@ class ExportProfileIn(BaseModel):
     flac: FlacConfig = Field(default_factory=FlacConfig)
     mp3: Mp3Config = Field(default_factory=Mp3Config)
     opus: OpusConfig = Field(default_factory=OpusConfig)
+    flac_lite: FlacLiteConfig = Field(default_factory=FlacLiteConfig)
 
     @field_validator("name")
     @classmethod
@@ -236,11 +261,15 @@ def export_profile_view(p: ExportProfile, settings: Settings | None = None) -> d
     flac = FlacConfig(**p.flac).model_dump()
     mp3 = Mp3Config(**p.mp3).model_dump()
     opus = OpusConfig(**(p.opus or {})).model_dump()
+    lite = FlacLiteConfig(**(p.flac_lite or {})).model_dump()
     if settings is not None:  # an empty base path means the destination default
         flac["base_path"] = flac["base_path"] or str(settings.default_base("flac"))
         mp3["base_path"] = mp3["base_path"] or str(settings.default_base("mp3"))
         opus["base_path"] = opus["base_path"] or str(settings.default_base("opus"))
-    return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3, "opus": opus}
+        lite_base = settings.default_base_opt("flac_lite")
+        lite["base_path"] = lite["base_path"] or (str(lite_base) if lite_base else "")
+    return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3, "opus": opus,
+            "flac_lite": lite}
 
 
 def lame_args(p: EncoderProfile | EncoderProfileIn) -> list[str]:
@@ -284,6 +313,9 @@ def seed_export(engine: Engine, settings: Settings | None = None) -> None:
                     opus=OpusConfig(
                         base_path=str(settings.default_base("opus")) if settings else ""
                     ).model_dump(),
+                    flac_lite=FlacLiteConfig(
+                        base_path=str(settings.default_base_opt("flac_lite") or "") if settings else ""
+                    ).model_dump(),
                 )
             )
             s.commit()
@@ -293,9 +325,11 @@ def seed_export(engine: Engine, settings: Settings | None = None) -> None:
                 for d in DESTINATIONS:
                     cfg = dict(getattr(row, d) or {})
                     if not cfg.get("base_path"):
-                        cfg["base_path"] = str(settings.default_base(d))
-                        setattr(row, d, cfg)
-                        changed = True
+                        default = settings.default_base_opt(d)
+                        if default is not None:
+                            cfg["base_path"] = str(default)
+                            setattr(row, d, cfg)
+                            changed = True
                 if changed:
                     s.add(row)
             s.commit()

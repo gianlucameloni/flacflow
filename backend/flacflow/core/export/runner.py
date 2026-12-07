@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import posixpath
 import threading
 import time
 from collections import Counter, defaultdict
@@ -44,13 +45,15 @@ from ..summary import album_summary, effective_disc
 from . import destinations as dst
 from . import extras as ex
 from . import playlists as pl
+from .flac_lite import decide as lite_decide
+from .flac_lite import write_flac_lite
 from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .lossy_encoder import write_lossy
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan
-from .profiles import MANIFEST_NAME, DestinationConfig, OpusConfig, load_configs
-from .verify import VerifyCancelled, verify_flac, verify_lossy, verify_mp3
+from .profiles import MANIFEST_NAME, DestinationConfig, FlacLiteConfig, OpusConfig, load_configs
+from .verify import VerifyCancelled, verify_flac, verify_flac_lite, verify_lossy, verify_mp3
 
 TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
 
@@ -102,6 +105,7 @@ class TrackJob:
     src_size: int = 0
     album: AlbumRef = field(default_factory=AlbumRef)
     track_id: int = 0
+    bit_depth: int = 0
     # outcome, filled in by the worker: fingerprint (size, mtime_ns, sha256), status, message
     fp: tuple[int, int, str] | None = None
     status: str = ""
@@ -249,6 +253,9 @@ class ExportManager:
     _rg_report: dict[str, Any] | None = None
     # notification hook ``(event, data)``; must never raise into the export
     on_event: Callable[[str, dict[str, Any]], None] | None = None
+    # media server hook (DESIGN 14.9): called once, after a finished run, with the folders written;
+    # it must return at once (the scans run in their own threads)
+    on_done: Callable[[int, str, dict[str, list[str]]], None] | None = None
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -457,6 +464,7 @@ class ExportManager:
                     row.src_size or t.size,
                     album_refs[it.album_id],
                     it.track_id,
+                    t.bit_depth,
                 )
             )
             rows[row.id] = (it.album_id, name, it.destination, "track", "pending")  # type: ignore[index]
@@ -801,6 +809,24 @@ class ExportManager:
             self._notify_finished(
                 run_id, "error" if error else ("cancelled" if cancelled else "done"), error
             )
+            if not error and not cancelled:
+                self._media_hook(run_id)
+
+    def _media_hook(self, run_id: int) -> None:
+        """Hand the album folders written by a finished run to the media server scanner."""
+        if self.on_done is None:
+            return
+        with contextlib.suppress(Exception):  # never disturbs the run, which is already closed
+            with Session(self.engine) as s:
+                run = s.get(ExportRun, run_id)
+                name = run.profile_name if run is not None else ""
+                items = s.exec(
+                    select(ExportItem).where(
+                        ExportItem.run_id == run_id, ExportItem.kind == "track",
+                        col(ExportItem.status).in_(("verified", "written")),
+                    )
+                ).all()
+            self.on_done(run_id, name, album_folders(items))
 
     def _replaygain_stage(self, run_id: int, jobs: list[Job], cfg: RunConfig) -> None:
         """Measure (or fetch from the cache) loudness, then put the ReplayGain tags into the jobs'
@@ -969,6 +995,15 @@ class ExportManager:
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
             )
             return None
+        if job.destination == "flac_lite":
+            lcfg = cfg.cfgs["flac_lite"]
+            assert isinstance(lcfg, FlacLiteConfig)
+            write_flac_lite(
+                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts, lcfg,
+                job.sample_rate, job.bit_depth, registry=self.registry,
+                register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
+            )
+            return None
         specs = self._specs(job.pictures, cfg)
         front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
         prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
@@ -1005,6 +1040,15 @@ class ExportManager:
             opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
             ok, msg = verify_flac(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
+                forced=job.forced, registry=self.registry, cancel=self._cancel,
+            )
+        elif job.destination == "flac_lite":
+            lcfg = cfg.cfgs["flac_lite"]
+            assert isinstance(lcfg, FlacLiteConfig)
+            opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+            ok, msg = verify_flac_lite(
+                job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
+                lite_decide(lcfg, job.sample_rate, job.bit_depth), job.duration, job.channels,
                 forced=job.forced, registry=self.registry, cancel=self._cancel,
             )
         elif job.destination == "opus":
@@ -1189,6 +1233,25 @@ def _playlist_bytes(job: PlaylistJob) -> bytes:
             track if track is not None else 0, i,
         ))
     return pl.build_m3u8(entries)
+
+
+def album_folders(items: Iterable[ExportItem]) -> dict[str, list[str]]:
+    """``{destination: [absolute album folder]}`` of the tracks written: per album the common
+    folder of its tracks (the album folder, discs included), or each folder when there is none."""
+    per: dict[tuple[str, int | None], tuple[str, list[str]]] = {}
+    for it in items:
+        base = it.base_path
+        if not base:
+            continue
+        per.setdefault((it.destination, it.album_id), (base, []))[1].append(posixpath.dirname(it.path))
+    out: dict[str, list[str]] = {}
+    for (dest, _aid), (base, dirs) in per.items():
+        common = posixpath.commonpath(dirs) if dirs else ""
+        for d in ([common] if common else sorted(set(dirs))):
+            folder = posixpath.normpath(posixpath.join(base, d)) if d else base
+            if folder not in out.setdefault(dest, []):
+                out[dest].append(folder)
+    return out
 
 
 def _counts_as_exported(status: str, verify_enabled: bool) -> bool:

@@ -9,6 +9,7 @@ gestore di libreria.
  scelgo una sottocartella →  regole del provider + modifiche →  export FLAC  (template)
  di /source = workspace      manuali nella tag grid             export MP3   (template + encoder)
                                                                  export Opus o AAC per il telefono (opzionale)
+                                                                 export FLAC ridotto, 16 bit e 44,1/48 kHz (opzionale)
                                                                  → pulizia del workspace, si ricomincia
 ```
 
@@ -150,7 +151,7 @@ esempio `...`) la traccia ha un errore bloccante in anteprima invece di perdere 
 
 ### Profili di export e profili encoder
 
-- Il profilo di export salva, per ciascuna destinazione (FLAC, MP3 e, opzionale, Opus o AAC), se è attiva di default, la
+- Il profilo di export salva, per ciascuna destinazione (FLAC, MP3 e, opzionali, Opus o AAC e FLAC ridotto), se è attiva di default, la
   cartella base (vedi *Radici e cartelle base di export*), il template, la copertina (*come sorgente* oppure *max N px*), la qualità JPEG e se scrivere `cover.jpg`
   nella cartella dell'album, se verificare ogni file dopo la scrittura (*Verifica*, attiva di default),
   se scrivere una playlist per album (vedi *Terza destinazione e playlist*);
@@ -272,6 +273,34 @@ con sole immagini di ricampionamento forti può passare per hi-res; un 24 bit co
 dopo l'imbottitura non è riconosciuto come falso. Materiale quieto o povero di alte frequenze è
 non conclusivo per costruzione.
 
+### FLAC ridotto
+
+Quarta destinazione, `flac_lite`, spenta di default: un FLAC con un tetto di frequenza e di profondità, per i dispositivi che non
+reggono l'alta risoluzione. Nel profilo di export ha il proprio blocco (*FLAC ridotto*) con cartella base, template, copertina,
+`cover.jpg`, ReplayGain e playlist come le altre destinazioni. I profili esistenti la ricevono disattivata con la migrazione 0019.
+Nella pagina Export compare come quarta casella e nei badge e nello storico si chiama «FLAC ridotto».
+
+- Limiti, ciascuno attivabile da solo: frequenza massima (88,2 e 176,4 kHz diventano 44,1 kHz, 96 e 192 kHz diventano 48 kHz, la stessa
+  regola degli MP3) e profondità massima 16 bit con dither triangolare. Per tenere la frequenza e ridurre solo la profondità si spegne
+  il limite di frequenza, e viceversa. Le frequenze fino a 48 kHz non cambiano mai.
+- Un file già entro i limiti si scrive come nella destinazione FLAC: copia con metadati riscritti e frame audio identici (stesso MD5
+  dello STREAMINFO). Gli altri passano da `ffmpeg` (ricampionamento con soxr se il binario lo include, riduzione a 16 bit con dither)
+  verso l'encoder FLAC di ffmpeg; poi tag e copertine si scrivono con mutagen, come per il FLAC.
+- Livello di compressione da 0 a 8 (default 8). Vale solo per i file ricodificati: un file che passa com'è conserva i frame della sorgente.
+- Verifica: `flac -t` su ogni file scritto. Per un file ricodificato si controllano anche frequenza, profondità e canali dello
+  STREAMINFO, la presenza dell'MD5, la durata (tolleranza 0,1 s), i tag e le immagini. Per un file che passa com'è valgono i controlli del FLAC
+  (MD5 uguale alla sorgente).
+- L'anteprima segnala quante tracce verranno ricampionate o ridotte. ReplayGain si calcola sulla sorgente.
+- La cartella base di default è `flac_lite` dentro una radice di export, ma solo se non contiene né sta dentro le cartelle di default di
+  FLAC e MP3 (con una sola radice `/export` è `/export/flac_lite`). Con le radici predefinite (`/export/flac`, `/export/mp3`) non c'è
+  nessun default: per attivare FLAC ridotto si sceglie una cartella base, e finché manca il profilo non si salva da attivo e l'anteprima
+  risponde «Scegli una cartella base per FLAC ridotto». In nessun caso la cartella base di una destinazione attiva può stare dentro quella di
+  un'altra (né contenerla), per tutte le destinazioni: il profilo viene rifiutato e l'anteprima segnala l'errore. Cartelle uguali restano la
+  destinazione condivisa di sempre, e due destinazioni che scrivono lo stesso file nella stessa cartella sono un conflitto segnalato dall'anteprima.
+- Il controllo delle destinazioni e *Verifica cartella* la riconoscono (`flac -t` sui suoi file), *Applica struttura* offre il suo template e
+  l'importazione delle impostazioni la porta con il profilo. Il rilevamento dei doppioni per MD5 resta solo per la destinazione FLAC.
+- Requisiti: `ffmpeg` e `flac` nel PATH, come per le altre destinazioni.
+
 ### Verifica dopo l'export
 
 Con *Verifica* attiva (per destinazione) ogni file scritto viene riletto prima di essere dato per fatto;
@@ -284,6 +313,7 @@ l'elemento passa da *scritto* a verificato oppure verifica fallita (con il detta
   0,1 s + 2 frame MP3 (2 × 1152 campioni) dalla sorgente (delay/padding dell'encoder); tag ID3 riletti:
   versione come da profilo, ID3v1 presente solo se richiesto, stessi frame e valori della mappatura,
   copertina (APIC) presente solo se attesa.
+- FLAC ridotto: vedi *FLAC ridotto*.
 - `cover.jpg`: riletto e confrontato byte per byte.
 - Per una traccia *forzata* il `flac -t` sull'uscita è sostituito dal confronto dell'audio decodificato
   (passando sugli errori) con la sorgente.
@@ -404,7 +434,7 @@ l'export scriverebbe. Si ripete quando cambiano il profilo, il suo template o le
 profilo predefinito (il primo) usa le sue destinazioni attive. Sono avvisi non bloccanti: compaiono sull'album (colonna
 *Destinazioni*, scheda dell'album) e di nuovo nell'anteprima di export. Non viene salvato nulla: i risultati vivono quanto il workspace.
 
-- *Già presente in FLAC / MP3 / Opus / AAC*: la cartella dell'album calcolata dal template contiene già dei file. Il badge elenca
+- *Già presente in FLAC / MP3 / Opus / AAC / FLAC ridotto*: la cartella dell'album calcolata dal template contiene già dei file. Il badge elenca
   la cartella e i primi file. Il conflitto vero (stesso file) si decide poi nell'anteprima: salta o sovrascrivi, con conferma.
 - *Probabile doppione* (solo destinazione FLAC): nella cartella del primo livello del template (di solito l'artista) si cercano i
   FLAC con lo stesso MD5 audio dello STREAMINFO di una traccia dell'album, ad esempio un album ricomprato con un altro titolo. Si legge
@@ -661,7 +691,7 @@ ciò che è in `/source` è da processare, e la pulizia (*Archivia originali* o 
 ### Notifiche
 
 Impostazioni › Notifiche. Si possono aggiungere più destinazioni, ciascuna con il proprio interruttore e gli eventi che le interessano:
-export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella.
+export terminato (con conteggi ed errori), export fallito o interrotto, pulizia completata, nuovi acquisti trovati, problemi di integrità trovati, problemi trovati dalla verifica cartella, scansione di un media server non riuscita.
 
 - ntfy: URL del server, argomento, token facoltativo (`Authorization: Bearer`), priorità 1-5.
 - Gotify: URL, token dell'applicazione, priorità 0-10.
@@ -674,20 +704,50 @@ export terminato (con conteggi ed errori), export fallito o interrotto, pulizia 
   sono nel file delle impostazioni, salvo la casella «Includi i segreti» (spenta di default) in Importa / esporta. Importando un file senza segreti
   una notifica già esistente con lo stesso nome conserva i suoi.
 
+### Media server
+
+Impostazioni › Media server. Dopo un export riuscito FlacFlow chiede ai server configurati di aggiornare la libreria. Si possono
+aggiungere più server, ciascuno con il proprio interruttore.
+
+- Navidrome: API Subsonic `startScan` con nome utente e password (autenticazione con token e sale, la password non viaggia mai in
+  chiaro). Navidrome non ha scansioni parziali: parte una scansione della libreria.
+- Jellyfin: chiave API (intestazione `X-Emby-Token`). Scansione parziale con `POST /Library/Media/Updated` e i percorsi degli album
+  scritti, oppure libreria completa con `POST /Library/Refresh`.
+- Plex: token (`X-Plex-Token`) e uno o più id di sezione. Scansione parziale con `/library/sections/{id}/refresh?path=…` per ogni cartella
+  e sezione, oppure sezione completa senza `path`.
+- Per ogni server: destinazioni che avviano la scansione (per esempio solo FLAC), mappatura dei percorsi e tempo massimo per richiesta
+  (default 10 secondi, un solo nuovo tentativo su errori di rete e 5xx). La mappatura sostituisce il prefisso nel container con quello che
+  il server vede (`/export/flac` con `/music/flac`; vale il prefisso più lungo, anche con un percorso Windows come destinazione).
+  Senza mappature i percorsi vanno al server come sono. Una cartella che le mappature non coprono, o più di 50 cartelle, fanno fare un refresh completo.
+- Le cartelle inviate sono quelle degli album scritti nell'export (la cartella comune delle tracce, dischi compresi) per le
+  destinazioni scelte. Se l'export non ha scritto nulla per quelle destinazioni (tutto saltato) non parte niente. Una scansione parte
+  anche se qualche file dell'export è in errore, purché l'export sia finito e qualcosa sia stato scritto.
+- *Prova* controlla indirizzo e credenziali senza avviare una scansione (`ping` per Navidrome, `/System/Info` per Jellyfin, l'elenco delle
+  sezioni per Plex, che segnala gli id inesistenti).
+- Le richieste partono in un thread a parte dopo la fine dell'export, un thread per server: un server lento o spento non ritarda né blocca
+  l'export, che risulta finito subito. L'esito compare nel report dell'export (scheda *Media server*, aggiornata appena finisce) e sul
+  server (ultima richiesta).
+- Un errore non è mai un errore dell'export: è un avviso nel report e una notifica con l'evento «Media server: scansione non riuscita»
+  (da attivare nelle notifiche).
+- Password, chiavi e token sono salvati nel database, non sono mai restituiti dall'API (si possono solo sostituire o rimuovere) e non sono nel
+  file delle impostazioni, salvo la casella «Includi i segreti» (spenta di default) in Importa / esporta. Importando un file senza segreti un
+  server già esistente con lo stesso nome conserva i suoi, e un server nuovo resta spento finché non li inserisci.
+
 ### Impostazioni
 
 I form lunghi (profili di export, profili encoder, sanificazione, generali, indizi dei provider) si salvano con la barra «Modifiche non salvate · Annulla modifiche · Salva» in fondo alla pagina; cambiando scheda o pagina con modifiche pendenti compare un avviso. I campi che si salvano da soli (nome e «usa pipeline Comune» del provider) mostrano un «Salvato» temporaneo.
 
 - Provider: provider, pipeline e pipeline Comune.
 - Export: profili di export, profili encoder, tabella di sanificazione dei nomi.
+- Media server: Navidrome, Jellyfin e Plex (vedi *Media server*).
 - Generali: regex delle cartelle disco (con prova dal vivo su nomi di esempio; deve contenere un
   gruppo `(?P<disc>…)`), nomi delle immagini considerate copertina quando i file non ne hanno una
   incorporata (default `cover, folder, front, albumart, album`), analisi automatica, intervallo del controllo dei nuovi acquisti, conservazione dello storico in giorni. Salvate nel
   database: la variabile `FLACFLOW_DISC_REGEX` fornisce solo il valore iniziale. **Le modifiche valgono
   dal prossimo caricamento di un workspace.**
 - Importa / esporta: un unico file JSON (`{"format": "flacflow-settings", "version": 1, …}`) con
-  provider e regole (Comune inclusa), profili encoder e di export, sanificazione, notifiche e impostazioni
-  generali (i segreti delle notifiche solo se richiesti). L'importazione valida tutto (regole, parametri, template, regex), mostra un'anteprima
+  provider e regole (Comune inclusa), profili encoder e di export, sanificazione, notifiche, media server e impostazioni
+  generali (i segreti di notifiche e media server solo se richiesti). L'importazione valida tutto (regole, parametri, template, regex), mostra un'anteprima
   di cosa verrà aggiunto / sostituito / rimosso e poi applica in un'unica transazione (o niente).
   - Unisci: le voci con lo stesso nome vengono sostituite, quelle nuove aggiunte, il resto resta; la
     pipeline Comune viene sostituita solo se il file ne contiene (non vuota); la tabella di

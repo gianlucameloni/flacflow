@@ -6,6 +6,10 @@ FLAC
       track is forced) the PCM decoded from source and output must hash the same;
     * Vorbis comments and pictures re-read from the file equal what was meant to be written.
 
+FLAC ridotto (DESIGN 14.8)
+    * within the limits: as FLAC; re-encoded: ``flac -t``, STREAMINFO rate / depth / channels,
+      duration within ``DURATION_TOLERANCE_S``, tags and pictures;
+
 MP3
     * a full decode with ffmpeg (``-v error``) must produce no error output;
     * decoded duration within ``DURATION_TOLERANCE_S`` + ``DURATION_TOLERANCE_FRAMES`` MP3 frames
@@ -30,6 +34,7 @@ from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
 from .. import tags as T
+from .flac_lite import LiteDecision
 from .flac_writer import PictureSpec, prepare_pictures
 from .id3 import build_id3
 from .images import CoverOptions, PreparedImage
@@ -128,24 +133,75 @@ def verify_flac(
         else:
             if _pcm_hash(src, registry, cancel, forced) != _pcm_hash(dest, registry, cancel, forced):
                 return False, "L'audio decodificato è diverso dalla sorgente"
-        f = FLAC(dest)
-        got = _tag_pairs(
-            T.merge_duplicate_keys([(str(k), str(v)) for k, v in (f.tags or [])])
-        )
-        want = _tag_pairs(tags)
-        if got != want:
-            return False, _tag_diff(want, got)
-        expected = prepare_pictures(pictures, cover)
-        if len(f.pictures) != len(expected):
-            return False, f"Immagini: attese {len(expected)}, trovate {len(f.pictures)}"
-        for i, (pic, (spec, prep)) in enumerate(zip(f.pictures, expected, strict=True), 1):
-            if (
-                bytes(pic.data) != prep.data
-                or int(pic.type) != spec.pic_type
-                or (pic.desc or "") != spec.description
-            ):
-                return False, f"Immagine {i} diversa da quella attesa"
-        return True, None
+        return _verify_flac_meta(dest, tags, pictures, cover)
+    except VerifyCancelled:
+        raise
+    except VerifyError as exc:
+        return False, str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Verifica non riuscita: {type(exc).__name__}: {exc}"
+
+
+def _verify_flac_meta(
+    dest: Path, tags: T.Tags, pictures: list[PictureSpec], cover: CoverOptions
+) -> tuple[bool, str | None]:
+    """Vorbis comments and pictures re-read from ``dest`` equal what was meant to be written."""
+    f = FLAC(dest)
+    got = _tag_pairs(
+        T.merge_duplicate_keys([(str(k), str(v)) for k, v in (f.tags or [])])
+    )
+    want = _tag_pairs(tags)
+    if got != want:
+        return False, _tag_diff(want, got)
+    expected = prepare_pictures(pictures, cover)
+    if len(f.pictures) != len(expected):
+        return False, f"Immagini: attese {len(expected)}, trovate {len(f.pictures)}"
+    for i, (pic, (spec, prep)) in enumerate(zip(f.pictures, expected, strict=True), 1):
+        if (
+            bytes(pic.data) != prep.data
+            or int(pic.type) != spec.pic_type
+            or (pic.desc or "") != spec.description
+        ):
+            return False, f"Immagine {i} diversa da quella attesa"
+    return True, None
+
+
+def verify_flac_lite(
+    src: Path,
+    dest: Path,
+    tags: T.Tags,
+    pictures: list[PictureSpec],
+    cover: CoverOptions,
+    decision: LiteDecision,
+    src_duration: float,
+    src_channels: int,
+    *,
+    forced: bool = False,
+    registry: ProcessRegistry | None = None,
+    cancel: threading.Event | None = None,
+) -> tuple[bool, str | None]:
+    """FLAC ridotto (DESIGN 14.8). A file within the limits is a plain FLAC copy: the FLAC checks
+    apply (``flac -t``, audio MD5 equal to the source). A re-encoded one gets ``flac -t`` (always:
+    the output was just produced), the format of STREAMINFO (rate, depth, channels, MD5 present),
+    a duration within tolerance of the source, then tags and pictures."""
+    if not decision.convert:
+        return verify_flac(src, dest, tags, pictures, cover, forced=forced, registry=registry, cancel=cancel)
+    try:
+        rc, err, _, _ = _run(["flac", "--test", "--silent", "--", str(dest)], registry, cancel)
+        if rc != 0:
+            return False, f"flac -t sul file esportato: {err[-250:] or rc}"
+        info = FLAC(dest).info
+        if int(info.sample_rate) != decision.rate:
+            return False, f"Frequenza {info.sample_rate} Hz invece di {decision.rate} Hz"
+        if int(info.bits_per_sample) != decision.depth:
+            return False, f"Profondità {info.bits_per_sample} bit invece di {decision.depth} bit"
+        if src_channels and int(info.channels) != src_channels:
+            return False, f"Canali {info.channels} invece di {src_channels}"
+        if not int(info.md5_signature or 0):
+            return False, "MD5 dell'audio assente nel file esportato"
+        if abs(float(info.length) - src_duration) > DURATION_TOLERANCE_S:
+            return False, f"Durata {info.length:.2f}s diversa dalla sorgente ({src_duration:.2f}s)"
+        return _verify_flac_meta(dest, tags, pictures, cover)
     except VerifyCancelled:
         raise
     except VerifyError as exc:

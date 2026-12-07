@@ -200,6 +200,8 @@ def run_views(session: Session) -> list[dict[str, Any]]:
                 counts[d] = {"files": tot, "removed": rem, "present": tot - rem}
                 if d == "opus":
                     counts[d]["label"] = labels.get(r.id) or "Opus/AAC"
+                elif d == "flac_lite":
+                    counts[d]["label"] = dest_label(d)
         is_restructure = list(r.destinations) == [RESTRUCTURE]
         out.append({
             "id": r.id,

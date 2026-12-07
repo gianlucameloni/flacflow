@@ -25,6 +25,9 @@ import type {
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
+  MediaServer,
+  MediaServerInput,
+  MediaServersView,
   NotificationInput,
   NotificationTarget,
   NotificationsView,
@@ -250,6 +253,13 @@ export const api = {
       `api/notifications/${id}/test`,
       { method: "POST" },
     ),
+  mediaServers: () => request<MediaServersView>("api/media-servers"),
+  createMediaServer: (b: MediaServerInput) => request<MediaServer>("api/media-servers", { method: "POST", ...json(b) }),
+  updateMediaServer: (id: number, b: MediaServerInput) =>
+    request<MediaServer>(`api/media-servers/${id}`, { method: "PUT", ...json(b) }),
+  deleteMediaServer: (id: number) => request<void>(`api/media-servers/${id}`, { method: "DELETE" }),
+  testMediaServer: (id: number) =>
+    request<{ ok: boolean; message: string; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>

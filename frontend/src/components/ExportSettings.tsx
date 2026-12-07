@@ -3,7 +3,7 @@ import { Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE } from "../api/types";
-import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
+import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplatePreviewList } from "./TemplatePreviewList";
@@ -40,7 +40,7 @@ function DestinationEditor<T extends DestinationConfig>({
   extra,
 }: {
   title: string;
-  ext: "flac" | "mp3" | "opus" | "m4a";
+  ext: "flac" | "mp3" | "opus" | "m4a" | "flac_lite";
   value: T;
   onChange: (v: T) => void;
   presets: number[];
@@ -210,6 +210,40 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
   );
 }
 
+/** FLAC ridotto: the ceilings and the compression level (DESIGN 14.8). */
+function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: (v: FlacLiteConfig) => void }) {
+  return (
+    <div className="space-y-2" data-testid="flac-lite-extras">
+      <div className="flex flex-wrap gap-x-6 gap-y-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" data-testid="lite-limit-rate" checked={value.limit_rate} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
+          Frequenza massima 44,1 / 48 kHz
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" data-testid="lite-limit-depth" checked={value.limit_depth} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
+          Profondità massima 16 bit (con dither)
+        </label>
+      </div>
+      <Field label="Livello di compressione (0-8)" className="max-w-48">
+        <input
+          type="number"
+          min={0}
+          max={8}
+          className="input"
+          data-testid="lite-compression"
+          value={value.compression}
+          onChange={(e) => onChange({ ...value, compression: Math.max(0, Math.min(8, Math.round(Number(e.target.value)) || 0)) })}
+        />
+      </Field>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        88,2 e 176,4 kHz diventano 44,1 kHz, 96 e 192 kHz diventano 48 kHz (ricampionamento soxr, come per gli MP3). I file già entro i limiti si
+        scrivono come nella destinazione FLAC: metadati riscritti, audio identico. Il livello di compressione vale solo per i file
+        ricodificati. Dopo la scrittura ogni file viene controllato con <code>flac -t</code>.
+      </p>
+    </div>
+  );
+}
+
 function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: FlacConfig) => void }) {
   const exts = value.extra_exts ?? [];
   const toggle = (e: ExtraExtension) =>
@@ -246,7 +280,7 @@ function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: Flac
 
 function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile; encoders: EncoderProfile[]; settings: Settings }) {
   const qc = useQueryClient();
-  const input = (): ExportProfileInput => ({ name: profile.name, flac: profile.flac, mp3: profile.mp3, opus: profile.opus });
+  const input = (): ExportProfileInput => ({ name: profile.name, flac: profile.flac, mp3: profile.mp3, opus: profile.opus, flac_lite: profile.flac_lite });
   const [draft, setDraft] = useState<ExportProfileInput>(input);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => setDraft(input()), [profile]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -351,6 +385,15 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         roots={rootPaths}
         extra={<OpusExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
       />
+      <DestinationEditor<FlacLiteConfig>
+        title="FLAC ridotto"
+        ext="flac_lite"
+        value={draft.flac_lite}
+        onChange={(flac_lite) => setDraft({ ...draft, flac_lite })}
+        presets={settings.cover_presets}
+        roots={rootPaths}
+        extra={<FlacLiteExtras value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
+      />
       <ConfirmDialog
         open={confirmDelete}
         title={`Eliminare «${profile.name}»?`}
@@ -425,6 +468,7 @@ function ExportProfiles() {
         flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false } as FlacConfig),
         mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
         opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1 } as OpusConfig),
+        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8 } as FlacLiteConfig),
       });
     },
     onSuccess: (p) => {

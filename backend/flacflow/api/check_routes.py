@@ -83,7 +83,7 @@ def folder_check_report(download: bool = False, mgr: FolderCheckManager = Depend
 
 class DestCheckRequest(BaseModel):
     profile_id: int
-    destinations: list[Literal["flac", "mp3", "opus"]] = Field(min_length=1)
+    destinations: list[Literal["flac", "mp3", "opus", "flac_lite"]] = Field(min_length=1)
     force: bool = False
 
 

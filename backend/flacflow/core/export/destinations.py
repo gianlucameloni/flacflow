@@ -216,8 +216,10 @@ def validate_base(
     An empty value means the destination default. The returned path is resolved (symlinks
     followed), inside an allowed root and clear of the source / config / workspace folders.
     """
-    label = {"opus": "Opus/AAC"}.get(destination, destination.upper())
+    label = {"opus": "Opus/AAC", "flac_lite": "FLAC ridotto"}.get(destination, destination.upper())
     raw = (raw or "").strip()
+    if not raw and settings.default_base_opt(destination) is None:
+        return None, f"Scegli una cartella base per {label}"
     base = settings.default_base(destination) if not raw else Path(raw)
     if raw and not _is_posix_abs(raw):
         return None, f"La cartella base {label} deve essere un percorso assoluto del container"
@@ -234,6 +236,28 @@ def validate_base(
     if problem:
         return None, f"La cartella base {label} ({resolved}) {problem}"
     return resolved, None
+
+
+def nested_problems(bases: dict[str, Path], labels: dict[str, str]) -> list[str]:
+    """Errors for destinations whose base path lies inside another destination's base path (equal
+    paths are the shared-destination case and are allowed)."""
+    out: list[str] = []
+    items = list(bases.items())
+    for i, (a, pa) in enumerate(items):
+        for b, pb in items[i + 1:]:
+            if pa == pb:
+                continue
+            if pa.is_relative_to(pb):
+                inner, outer = a, b
+            elif pb.is_relative_to(pa):
+                inner, outer = b, a
+            else:
+                continue
+            out.append(
+                f"La cartella base {labels[inner]} ({bases[inner]}) è dentro la cartella base "
+                f"{labels[outer]} ({bases[outer]}): scegline una separata."
+            )
+    return out
 
 
 def inside_allowed_root(settings: Settings, path: Path) -> bool:
@@ -270,7 +294,7 @@ def export_base_paths(session: Session) -> list[str]:
 
     out: list[str] = []
     for p in session.exec(select(ExportProfile)).all():
-        for cfg in (p.flac, p.mp3, p.opus):
+        for cfg in (p.flac, p.mp3, p.opus, p.flac_lite):
             bp = (cfg or {}).get("base_path")
             if isinstance(bp, str) and bp and bp not in out:
                 out.append(bp)

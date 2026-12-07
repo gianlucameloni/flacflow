@@ -63,6 +63,30 @@ def _padding(info) -> int:  # noqa: ANN001
     return 4096
 
 
+def rewrite_metadata(
+    path: Path, tags: T.Tags, pictures: list[PictureSpec], cover: CoverOptions
+) -> None:
+    """Replace the Vorbis comments and pictures of a FLAC file in place (audio frames untouched);
+    source ID3v2/ID3v1 are dropped."""
+    f = FLAC(path)
+    f.clear_pictures()
+    if f.tags is None:
+        f.add_tags()
+    del f.tags[:]
+    for key, values in tags.items():
+        for v in values:
+            f.tags.append((key, v))
+    for spec, prepared in prepare_pictures(pictures, cover):
+        pic = Picture()
+        pic.type = spec.pic_type
+        pic.mime = prepared.mime
+        pic.desc = spec.description
+        pic.data = prepared.data
+        pic.width, pic.height, pic.depth = prepared.width, prepared.height, prepared.depth
+        f.add_picture(pic)
+    f.save(padding=_padding, deleteid3=True)  # also drops source ID3v2/ID3v1
+
+
 def write_flac(
     src: Path,
     dest: Path,
@@ -82,23 +106,7 @@ def write_flac(
         shutil.copyfile(src, tmp)
         if check_cancel:
             check_cancel()
-        f = FLAC(tmp)
-        f.clear_pictures()
-        if f.tags is None:
-            f.add_tags()
-        del f.tags[:]
-        for key, values in tags.items():
-            for v in values:
-                f.tags.append((key, v))
-        for spec, prepared in prepare_pictures(pictures, cover):
-            pic = Picture()
-            pic.type = spec.pic_type
-            pic.mime = prepared.mime
-            pic.desc = spec.description
-            pic.data = prepared.data
-            pic.width, pic.height, pic.depth = prepared.width, prepared.height, prepared.depth
-            f.add_picture(pic)
-        f.save(padding=_padding, deleteid3=True)  # also drops source ID3v2/ID3v1
+        rewrite_metadata(tmp, tags, pictures, cover)
         if check_cancel:
             check_cancel()
         os.replace(tmp, dest)
