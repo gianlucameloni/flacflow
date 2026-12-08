@@ -58,6 +58,17 @@ export function Layout() {
   return (
     <PlayerProvider>
     <div className="min-h-screen">
+      <a
+        href="#main-content"
+        className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-indigo-700 shadow focus:not-sr-only focus:fixed focus:left-4 focus:top-2 dark:bg-zinc-900 dark:text-indigo-300"
+        data-testid="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main-content")?.focus();
+        }}
+      >
+        {t("common.skipToContent")}
+      </a>
       <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 xl:gap-6">
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
@@ -115,7 +126,7 @@ export function Layout() {
         </div>
         <JobsBar />
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
+      <main id="main-content" tabIndex={-1} className="mx-auto outline-none max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
         <Outlet />
       </main>
       <ShortcutSheet open={sheet} onClose={() => setSheet(false)} />

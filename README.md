@@ -635,7 +635,8 @@ use the history: it looks only at the files that are there.
 1. You choose a folder inside the export roots (reference roots are read-only and are rejected, like the source,
    the configuration folder, the staging area and the archive roots; a folder that *contains* one of them is rejected too, for example
    `/source` mounted inside the chosen folder, and protected folders under the chosen folder are neither read nor touched) and a template: that of a destination of a profile, or one
-   written there (with the same live validation as the export settings). The path is relative to the chosen folder.
+   written there (with the same live validation as the export settings); it starts as the FLAC template of the first profile. The path is relative to the chosen folder.
+   The page says that the preview comes from the files in the chosen folder, not from the open workspace.
 2. *Analyse folder* starts a background job (job bar, with the files read, *Stop*) that reads the tags of every `.flac`, `.mp3`, `.opus` and `.m4a` file (subfolders included; symbolic links are skipped)
    and computes the new path with the same template engine and the same sanitization as the export. Each file keeps its
    extension. `multidisc` and the disc number come from the tags (`DISCNUMBER`, `DISCTOTAL`) or, failing that, from the distinct discs

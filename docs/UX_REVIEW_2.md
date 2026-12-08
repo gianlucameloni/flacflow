@@ -96,3 +96,14 @@ F. Defaults: ALBUMARTIST and DISCNUMBER filled by the pipeline (P1-1); archive f
 ## Keep as they are
 
 Export step structure with corrupt files blocking and "Force…" as the escape hatch; cleanup safety (typed file count, list of albums to skip); spectrogram and crop dialog; player bar and jobs bar; dark theme; focus and tab order.
+
+## Implementation notes (phase 22c, part 1)
+
+P3 items done (frontend only):
+- Folder browser: the root's "Open as workspace" is secondary, the per-folder ones stay primary. Folder counts read "N file audio" / "N audio files" (the backend `scan_album_dirs` and `counts_as_source` already count every supported source format; the key stays `flac_count`). ZIP rows keep "N FLAC" because the ZIP import only accepts FLAC.
+- Tools: breadcrumb "Tools › <name>" stays and the h1 is descriptive ("Check an exported folder", "Reorganise an exported folder", "Compare an export with the source"); new subtitles do not repeat the h1. The index page has no breadcrumb. Apply structure: the template starts as the FLAC template of the first profile; the live template preview (which used workspace tracks) is replaced by a line saying the preview comes from the files in the chosen folder.
+- Jobs bar stop icon: `CircleStop`.
+- Rule cards: the "(solo avvisi)" / "(warnings only)" suffix is removed (key `settings.warningsOnly` deleted); the descriptions already start with "Solo avvisi:" / "Warnings only:".
+- Keyboard: "Salta al contenuto" / "Skip to content" link first in Layout, visible on focus, focuses `<main id="main-content">`.
+- Player: on an audio error the toast gives the reason (corrupt integrity, decode, format, network, unknown) and, when there is a next track, announces it and moves on after 1.5 s; otherwise the player closes.
+- Skipped: All-tracks view album-name repetition (rendered by `TrackGrid.tsx`, owned by the other agent).

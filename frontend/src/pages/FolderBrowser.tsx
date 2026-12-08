@@ -20,6 +20,8 @@ export function FolderBrowser() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace"] }),
   });
 
+  // all supported source formats are counted, not only FLAC; "+" when the scan hit its cap
+  const audioCount = (n: number, capped: boolean) => (capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n }));
   const crumbs = path ? path.split("/") : [];
   const data = browse.data;
 
@@ -48,7 +50,7 @@ export function FolderBrowser() {
           ))}
           <div className="ml-auto">
             <Button
-              variant="primary"
+              variant={path === "" ? "secondary" : "primary"}
               disabled={open.isPending || !data || (data.entries.length === 0 && data.direct_flac_count === 0)}
               onClick={() => open.mutate(path)}
             >
@@ -113,8 +115,7 @@ export function FolderBrowser() {
                   <Folder size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
                   <span className="font-medium">{e.name}</span>
                   <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {e.flac_count}
-                    {e.capped ? "+" : ""} FLAC
+                    {audioCount(e.flac_count, e.capped)}
                   </span>
                 </button>
                 <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
