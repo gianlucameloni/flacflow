@@ -327,6 +327,11 @@ def test_auto_analyze_setting(settings, alib):
         c.put("/api/settings/general", json={"auto_analyze": True})
         assert c.get("/api/settings/general").json()["auto_analyze"] is True
         open_ws(c)
+        # the automatic pass is queued by the post-load hook: it may not have started yet when
+        # the workspace reports itself loaded, so wait for the result rather than for "idle"
+        end = time.time() + 60
+        while time.time() < end and c.get("/api/analysis").json()["summary"]["done"] < 3:
+            time.sleep(0.05)
         assert wait_analysis(c)["summary"]["done"] == 3
 
 
