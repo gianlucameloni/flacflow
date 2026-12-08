@@ -6,6 +6,7 @@ import { DESTINATIONS, type RestructureAlbum, type RestructurePreview, type Rest
 import { fmtDateTime } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
+import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -343,6 +344,7 @@ export function RestructurePanel() {
             }}
           />
         </Field>
+        <TemplateFunctionsHelp />
         {tplError && (
           <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
             <div>

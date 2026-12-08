@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
@@ -110,4 +111,51 @@ def track_spectrogram(
             "X-Plot-Box": f"{x},{y},{pw},{ph}",
             "X-Nyquist": str(t.sample_rate // 2),
         },
+    )
+
+
+_RANGE = re.compile(r"bytes=\s*(\d*)\s*-\s*(\d*)(?:\s*,\s*\d*\s*-\s*\d*)*\s*$")
+
+
+def _range_ok(header: str, size: int) -> bool:
+    """False for a Range header that is malformed or cannot be satisfied (answered with 416)."""
+    m = _RANGE.match(header)
+    if m is None:
+        return False
+    a, b = m.group(1), m.group(2)
+    if not a and not b:
+        return False
+    if a and b and int(a) > int(b):
+        return False
+    if a and int(a) >= size:
+        return False
+    return not (not a and int(b) == 0)
+
+
+@router.get("/tracks/{track_id}/audio")
+def track_audio(
+    track_id: int,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """Browser playback (DESIGN 17.3): the playable FLAC (the staged copy for converted sources
+    and ZIP members), read only, with HTTP range support (Starlette's ``FileResponse``)."""
+    t = session.get(Track, track_id)
+    if t is None or t.workspace_id != ws.id:
+        raise fail(404, "track.not_found")
+    try:
+        src = sources.resolve_source(settings, t.rel_path)
+        if not src.is_file():
+            raise OSError
+    except (OSError, UnsafePathError) as exc:
+        raise fail(404, "track.source_unavailable") from exc
+    size = src.stat().st_size
+    if (rng := request.headers.get("range")) and not _range_ok(rng, size):
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+    return FileResponse(
+        src,
+        media_type="audio/flac",
+        headers={"Cache-Control": "private, max-age=600"},
     )

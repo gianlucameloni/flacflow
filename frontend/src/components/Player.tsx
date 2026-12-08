@@ -1,0 +1,318 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api/client";
+import type { TrackRow } from "../api/types";
+import { isTextEntry, lookup } from "../grid/tags";
+import { useT } from "../i18n";
+import { formatDuration } from "../lib";
+import { toast } from "./Toast";
+
+/** Height of the player bar (px): the page keeps this much free at the bottom while it is visible. */
+export const PLAYER_H = 48;
+
+export interface PlayItem {
+  id: number;
+  title: string;
+  album: string;
+  duration: number;
+}
+
+export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
+  id: t.id,
+  title: lookup(t.tags, "TITLE")?.[0] || t.filename,
+  album: t.album_name ?? albumName ?? "",
+  duration: t.duration,
+});
+
+/** The tracks of the album of `track`, in the order of `all`. */
+export const albumQueue = (all: readonly TrackRow[], track: TrackRow, albumName?: string): PlayItem[] =>
+  all.filter((t) => t.album_id === track.album_id).map((t) => toPlayItem(t, albumName));
+
+interface PlayerState {
+  current: PlayItem | null;
+  playing: boolean;
+  hasPrev: boolean;
+  hasNext: boolean;
+  /** start (or resume, when it is already the current one) a track; `at` seconds when given */
+  play: (item: PlayItem, queue?: PlayItem[], at?: number) => void;
+  toggle: () => void;
+  seek: (sec: number) => void;
+  next: () => void;
+  prev: () => void;
+  close: () => void;
+  /** live clock, for per-frame readers (the spectrogram cursor): seconds */
+  now: () => number;
+}
+interface PlayerClock {
+  time: number;
+  duration: number;
+}
+
+const StateCtx = createContext<PlayerState | null>(null);
+const ClockCtx = createContext<PlayerClock>({ time: 0, duration: 0 });
+
+export function usePlayer(): PlayerState {
+  const c = useContext(StateCtx);
+  // i18n-ignore (developer error)
+  if (!c) throw new Error("usePlayer outside PlayerProvider");
+  return c;
+}
+export const usePlayerClock = (): PlayerClock => useContext(ClockCtx);
+
+/**
+ * The single global player (DESIGN 17.3): one <audio> element living above the router outlet, so playback survives
+ * navigation. It stops and clears when the workspace closes or changes.
+ */
+export function PlayerProvider({ children }: { children: ReactNode }) {
+  const t = useT();
+  const audio = useRef<HTMLAudioElement | null>(null);
+  if (audio.current === null && typeof Audio !== "undefined") audio.current = new Audio();
+  const [current, setCurrent] = useState<PlayItem | null>(null);
+  const [queue, setQueue] = useState<PlayItem[]>([]);
+  const [playing, setPlaying] = useState(false);
+  const [clock, setClock] = useState<PlayerClock>({ time: 0, duration: 0 });
+  const startAt = useRef<number | null>(null);
+  const wsId = useRef<number | undefined>(undefined);
+  const qc = useQueryClient();
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const load = useCallback((item: PlayItem, at?: number) => {
+    const a = audio.current;
+    if (!a) return;
+    startAt.current = at ?? null;
+    a.src = api.trackAudioUrl(item.id);
+    setCurrent(item);
+    setClock({ time: at ?? 0, duration: item.duration });
+    void a.play().catch(() => undefined); // an abort by a newer load is not an error
+  }, []);
+
+  const close = useCallback(() => {
+    const a = audio.current;
+    if (a) {
+      a.pause();
+      a.removeAttribute("src");
+      a.load();
+    }
+    setCurrent(null);
+    setQueue([]);
+    setPlaying(false);
+    setClock({ time: 0, duration: 0 });
+  }, []);
+
+  const idx = current ? queue.findIndex((q) => q.id === current.id) : -1;
+  const hasPrev = idx > 0;
+  const hasNext = idx >= 0 && idx < queue.length - 1;
+
+  const play = useCallback(
+    (item: PlayItem, q?: PlayItem[], at?: number) => {
+      const a = audio.current;
+      if (!a) return;
+      if (current?.id === item.id && at === undefined) {
+        if (a.paused) void a.play().catch(() => undefined);
+        else a.pause();
+        return;
+      }
+      if (current?.id === item.id && at !== undefined) {
+        a.currentTime = at;
+        if (a.paused) void a.play().catch(() => undefined);
+        return;
+      }
+      wsId.current = ws.data?.id;
+      setQueue(q && q.some((x) => x.id === item.id) ? q : [item]);
+      load(item, at);
+    },
+    [current?.id, load, ws.data?.id],
+  );
+
+  const toggle = useCallback(() => {
+    const a = audio.current;
+    if (!a || !current) return;
+    if (a.paused) void a.play().catch(() => undefined);
+    else a.pause();
+  }, [current]);
+
+  const seek = useCallback((sec: number) => {
+    const a = audio.current;
+    if (!a) return;
+    a.currentTime = Math.max(0, sec);
+    setClock((c) => ({ ...c, time: Math.max(0, sec) })); // the slider follows at once
+  }, []);
+
+  const next = useCallback(() => {
+    const n = queue[idx + 1];
+    if (n) load(n);
+  }, [queue, idx, load]);
+
+  const prev = useCallback(() => {
+    const a = audio.current;
+    const p = queue[idx - 1];
+    if (a && (a.currentTime > 3 || !p)) a.currentTime = 0;
+    else if (p) load(p);
+  }, [queue, idx, load]);
+
+  // element events -> state
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    const on = {
+      play: () => setPlaying(true),
+      pause: () => setPlaying(false),
+      timeupdate: () => setClock((c) => ({ ...c, time: a.currentTime })),
+      loadedmetadata: () => {
+        if (startAt.current !== null) {
+          a.currentTime = startAt.current;
+          startAt.current = null;
+        }
+        setClock((c) => ({ ...c, duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : c.duration }));
+      },
+      error: () => {
+        if (!a.getAttribute("src")) return;
+        // a closed workspace also ends here: only a track that cannot be read in a live workspace is reported
+        const name = current?.title ?? "";
+        void qc
+          .fetchQuery({ queryKey: ["workspace"], queryFn: api.workspace, staleTime: 0 })
+          .then((w) => w.status === "loaded" && w.id === wsId.current && toast(tRef.current("player.error", { name }), "error"))
+          .catch(() => undefined)
+          .finally(close);
+      },
+    };
+    for (const [k, f] of Object.entries(on)) a.addEventListener(k, f);
+    return () => {
+      for (const [k, f] of Object.entries(on)) a.removeEventListener(k, f);
+    };
+  }, [current?.title, close, qc]);
+
+  // end of a track: the next one of the album, otherwise stop at the start
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    const onEnded = () => {
+      const n = queue[idx + 1];
+      if (n) load(n);
+      else {
+        a.currentTime = 0;
+        setClock((c) => ({ ...c, time: 0 }));
+      }
+    };
+    a.addEventListener("ended", onEnded);
+    return () => a.removeEventListener("ended", onEnded);
+  }, [queue, idx, load]);
+
+  // the workspace closed or changed: stop and clear
+  const wsStatus = ws.data?.status;
+  const wsNow = ws.data?.id;
+  useEffect(() => {
+    if (!current || !ws.data) return;
+    if (wsStatus !== "loaded" || (wsId.current !== undefined && wsNow !== wsId.current)) close();
+  }, [current, ws.data, wsStatus, wsNow, close]);
+
+  // the page keeps the space of the bar free
+  useEffect(() => {
+    document.documentElement.style.setProperty("--player-h", current ? `${PLAYER_H}px` : "0px");
+    return () => document.documentElement.style.setProperty("--player-h", "0px");
+  }, [current]);
+
+  // Space toggles playback unless focus is on something that uses it
+  useEffect(() => {
+    if (!current) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const el = e.target as HTMLElement | null;
+      if (isTextEntry(el) || el?.closest("button, a, input, summary, [role=button], [role=menuitem], [role=option]")) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, toggle]);
+
+  const now = useCallback(() => audio.current?.currentTime ?? 0, []);
+  const state = useMemo<PlayerState>(
+    () => ({ current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now }),
+    [current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now],
+  );
+  return (
+    <StateCtx.Provider value={state}>
+      <ClockCtx.Provider value={clock}>{children}</ClockCtx.Provider>
+    </StateCtx.Provider>
+  );
+}
+
+/** Play / pause icon button of a track (table row, selection panel). */
+export function TrackPlayButton({ trackId, onPlay, className = "" }: { trackId: number; onPlay: (id: number) => void; className?: string }) {
+  const t = useT();
+  const p = usePlayer();
+  const active = p.current?.id === trackId && p.playing;
+  const label = active ? t("player.pause") : t("player.playTrack");
+  return (
+    <button
+      type="button"
+      className={`shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${className}`}
+      title={label}
+      aria-label={label}
+      data-testid="track-play"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPlay(trackId);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {active ? <Pause size={14} /> : <Play size={14} />}
+    </button>
+  );
+}
+
+/** The slim bar fixed at the bottom of the page. */
+export function PlayerBar() {
+  const t = useT();
+  const p = usePlayer();
+  const { time, duration } = usePlayerClock();
+  if (!p.current) return null;
+  const btn = "btn btn-ghost btn-icon";
+  return (
+    <div
+      role="region"
+      aria-label={t("player.bar")}
+      data-testid="player-bar"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
+      style={{ height: PLAYER_H }}
+    >
+      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-2 px-4">
+        <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
+          <SkipBack size={16} />
+        </button>
+        <button type="button" className={btn} onClick={p.toggle} aria-label={p.playing ? t("player.pause") : t("player.play")} title={p.playing ? t("player.pause") : t("player.play")} data-testid="player-toggle">
+          {p.playing ? <Pause size={16} /> : <Play size={16} />}
+        </button>
+        <button type="button" className={btn} onClick={p.next} disabled={!p.hasNext} aria-label={t("player.next")} title={t("player.next")} data-testid="player-next">
+          <SkipForward size={16} />
+        </button>
+        <div className="mx-2 w-40 min-w-0 shrink-0 leading-tight sm:w-56" data-testid="player-title">
+          <div className="truncate text-sm font-medium">{p.current.title}</div>
+          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{p.current.album}</div>
+        </div>
+        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400" data-testid="player-time">
+          {formatDuration(time)}
+        </span>
+        <input
+          type="range"
+          className="min-w-0 flex-1 accent-indigo-600"
+          min={0}
+          max={duration || 1}
+          step={0.1}
+          value={Math.min(time, duration || 1)}
+          aria-label={t("player.seek")}
+          data-testid="player-seek"
+          onChange={(e) => p.seek(Number(e.target.value))}
+        />
+        <span className="w-10 shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(duration)}</span>
+        <button type="button" className={btn} onClick={p.close} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
+          <X size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}

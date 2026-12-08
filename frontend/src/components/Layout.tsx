@@ -6,6 +6,7 @@ import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
 import { JobsBar } from "./JobsBar";
+import { PlayerBar, PlayerProvider } from "./Player";
 import { useFlowStatus } from "../hooks/useFlowStatus";
 import { PurchasesBell } from "./PurchasesBell";
 import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
@@ -55,6 +56,7 @@ export function Layout() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
+    <PlayerProvider>
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 xl:gap-6">
@@ -113,11 +115,13 @@ export function Layout() {
         </div>
         <JobsBar />
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 pb-6 pt-9">
+      <main className="mx-auto max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
         <Outlet />
       </main>
       <ShortcutSheet open={sheet} onClose={() => setSheet(false)} />
+      <PlayerBar />
       <Toaster />
     </div>
+    </PlayerProvider>
   );
 }

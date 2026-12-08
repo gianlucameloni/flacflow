@@ -174,6 +174,32 @@ Default template and result:
 - `{year?[{year}] }` adds `[1983] ` only if the year is present.
 - `{multidisc?Disc {disc}/}` creates the `Disc N` subfolder only for albums with more than one disc.
 
+#### Functions
+
+A variable can be followed by functions after a pipe, chained left to right (`{artist|initial|upper}`).
+They run before the path is sanitized, so the sanitization still applies to the final value of each segment.
+
+| Function | Example | Result |
+|---|---|---|
+| `upper`, `lower`, `title` | `{artist\|upper}` | `THE BEATLES`; `title` gives Title Case |
+| `left:N`, `right:N` | `{artist\|left:1}`, `{album\|right:4}` | First or last N characters (N from 1 to 255) |
+| `replace:old:new` | `{title\|replace: (Remastered):}` | Replaces every occurrence of `old` (not empty); `new` may be empty |
+| `regex:pattern:replacement` | `{title\|regex:\s*\(.*\)$:}` | Python regular expression; `\1` in the replacement is group 1 |
+| `pad:N` | `{track\|pad:3}` | Zero-pads a number to N digits (up to 20); other text is unchanged |
+| `initial` | `{artist\|initial}` | First letter for A-Z folders, skipping a leading article (`The`, `A`, `An`, `Il`, `Lo`, `La`, `I`, `Gli`, `Le`, `L'`, `Un`, `Una`, `Uno`); digits give `0-9`; accents are dropped on Latin letters; other alphabets are kept as is |
+| `first` | `{genre\|first}` | First value of a multi-value tag (use it first in the chain) |
+| `default:Text` | `{artist\|default:Unknown}` | `Text` when the value is empty |
+
+- Fallbacks and functions mix: in `{albumartist|artist|initial}` the fallback chooses the value (`albumartist`, otherwise
+  `artist`) and `initial` transforms it. A variable after a function is used when the value so far is empty.
+- A pipe segment that is a function name (after the first segment) is a function; anything else is a fallback variable.
+  To read a tag that is named like a function (a tag called `FIRST`, say) write `{tag:first}`.
+- Arguments are separated by `:`. To use `:`, `|`, `}`, `{`, `?` or `\` inside an argument put a backslash before it
+  (`{title|replace:a\:b:c}`); a backslash before any other character is kept as it is (`\d` in a regular expression).
+- Multi-value tags are joined with `, ` before a function runs (except `first`).
+- Mistakes (wrong number of arguments, a number that is not valid, a regular expression that does not compile) are
+  shown as errors with their position in the live preview, in Settings › Export, in *Apply structure* and in *Test template*; the list of functions is under the template field.
+
 Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
 replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
 segments are dropped. A segment that starts with `.` (hidden folders/files) has its leading dots
@@ -330,6 +356,18 @@ than 80 dB below the mids) can come out inconclusive; dithering with noise shapi
 with only strong resampling images can pass for hi-res; a 24 bit file with its volume lowered
 after padding is not recognized as fake. Quiet material or material poor in high frequencies is
 inconclusive by construction.
+
+### Listening in the browser
+
+A *Play* button in each row of the tag grid (next to the file or album name), in the side panel when one track is
+selected and in the spectrogram dialog plays the track in the browser (FLAC is served as is, with HTTP range requests, so seeking
+is immediate; a converted WAV, AIFF, ALAC or DSD source plays its staged FLAC). A slim player bar appears at the bottom of
+the page with play/pause, the position (a slider with the time), the title and album, previous / next track within the
+album and *Close*. There is a single player: starting another track replaces the current one, a track that ends moves to the next
+one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. It stops when the workspace is
+closed or changed. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
+In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
+Nothing is written anywhere: the player only reads the same files the app already reads.
 
 ### Reduced FLAC
 

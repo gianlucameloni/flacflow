@@ -1,5 +1,7 @@
 import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Columns3, Eye, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -7,6 +9,7 @@ import { useTrackActions } from "../hooks/useTrackActions";
 import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
+import { albumQueue, toPlayItem, usePlayer } from "./Player";
 import { SelectionPanel } from "./SelectionPanel";
 import { SpectrogramDialog } from "./SpectrogramDialog";
 import { toast } from "./Toast";
@@ -178,7 +181,16 @@ export function TrackWorkbench({
   ];
   const nSel = selection.size;
 
-  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} />;
+  const player = usePlayer();
+  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false });
+  const albumNames = useMemo(() => new Map((albumList.data ?? []).map((a) => [a.id, a.name ?? a.folder_name] as const)), [albumList.data]);
+  const onPlay = (id: number, at?: number) => {
+    const trk = allTracks.find((x) => x.id === id);
+    if (!trk) return;
+    const name = albumNames.get(trk.album_id);
+    player.play(toPlayItem(trk, name), albumQueue(allTracks, trk, name), at);
+  };
+  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
   const menuAt = (kind: "tools" | "columns" | "add" | "view" | "controls") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
@@ -253,6 +265,7 @@ export function TrackWorkbench({
             onColumnAction={(action, tagKey) => openBulk({ action, tagKey })}
             onRowAction={(a) => a === "move" && setMoveIds(selectedOrdered())}
             onSpectrogram={setSpectroId}
+            onPlay={onPlay}
             onOrder={(ids) => {
               orderRef.current = ids;
             }}
@@ -266,7 +279,7 @@ export function TrackWorkbench({
       </div>
       {!wide && open && (
         <aside
-          className="fixed bottom-0 right-0 top-14 z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+          className="fixed bottom-[var(--player-h,0px)] right-0 top-14 z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
           aria-label={t("workspace.selectionPanel")}
           data-testid="side-drawer"
         >
@@ -277,7 +290,7 @@ export function TrackWorkbench({
         </aside>
       )}
 
-      <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
+      <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} onPlay={onPlay} />
 
       {menu?.kind === "tools" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.actions")}>
