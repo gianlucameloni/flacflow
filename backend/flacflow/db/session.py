@@ -6,6 +6,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, event
+from sqlalchemy.pool import NullPool
 from sqlmodel import Session, create_engine
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -14,7 +15,12 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 def make_engine(db_path: Path) -> Engine:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(
-        f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
+        f"sqlite:///{db_path}",
+        connect_args={"check_same_thread": False, "timeout": 15},
+        # No bounded pool: a request may wait for overlay.MUTATION_LOCK while holding a connection,
+        # and the lock holder may need one more (nested Session). With QueuePool(5+10) about 15
+        # queued edits exhausted the pool and the holder timed out. SQLite connections are cheap.
+        poolclass=NullPool,
     )
 
     @event.listens_for(engine, "connect")

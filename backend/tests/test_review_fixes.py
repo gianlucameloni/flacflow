@@ -649,3 +649,23 @@ def test_upload_cap_rejects_before_spooling():
     assert calls == [] and sent[0]["status"] == 413
     asyncio.run(go(1000))
     assert calls == ["/api/pictures/upload"]
+
+
+def test_many_parallel_edits_do_not_exhaust_db_connections(client, library):
+    """More concurrent edits than a bounded pool holds: requests waiting for MUTATION_LOCK must
+    not starve the lock holder of a connection (QueuePool 5+10 timed out here)."""
+    from sqlalchemy.pool import NullPool
+
+    assert isinstance(client.app.state.engine.pool, NullPool)
+    open_ws(client)
+    night = album_id(client, "Night")
+    ids = [t["id"] for t in client.get(f"/api/albums/{night}/tracks").json()["tracks"]]
+
+    def edit(i: int) -> int:
+        return client.patch(
+            "/api/tracks/tags",
+            json={"track_ids": [ids[i % len(ids)]], "ops": [{"op": "set", "key": f"Y{i}", "values": [str(i)]}]},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        assert list(pool.map(edit, range(64))) == [200] * 64
