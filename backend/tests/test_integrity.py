@@ -308,12 +308,14 @@ def test_forced_run_recorded_verified_and_in_report(client, library, settings):
     assert "Forzato" in items["items"][0]["message"]
 
 
-def test_planner_warns_unverifiable_and_pending(client, library):
+def test_planner_notes_unverifiable_and_warns_pending(client, library):
     zero_md5(library / "Qobuz/Live/CD1/01 x.flac")
     open_ws(client)
     wait_integrity(client)
     pl = plan(client, ("flac",))
-    assert pl["ok"] and any("non verificabil" in w for w in pl["warnings"])
+    # a missing MD5 is an info note now (the export computes it), no longer a plan warning
+    assert pl["ok"] and not any("verificabil" in w for w in pl["warnings"])
+    assert any("senza MD5" in n for n in pl["notes"])
     u = next(i for i in pl["items"] if i["integrity"] == "unverifiable")
     assert u["warnings"] and not u["errors"]
     # not yet checked

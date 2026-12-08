@@ -212,6 +212,7 @@ class ExportPlan:
     manifests: list[ManifestItem] = field(default_factory=list)
     playlists: list[PlaylistItem] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
+    notes: list[Any] = field(default_factory=list)  # informational lines: never stop automatic mode
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
@@ -250,6 +251,7 @@ class ExportPlan:
             "albums": {str(k): v for k, v in self.albums.items()},
             "errors": self.errors,
             "warnings": self.warnings,
+            "notes": self.notes,
             "error_count": self.error_count,
             "existing_count": self.existing_count,
             "splits": [x.view() for x in self.splits],
@@ -884,8 +886,22 @@ def make_plan(
     by_integrity: dict[str, set[int]] = {}
     for i in items:
         by_integrity.setdefault(i.integrity, set()).add(i.track_id)
-    if n := len(by_integrity.get("unverifiable", set())):
-        plan_warnings.append(Msg("plan.unverifiable_n", n=n))
+    # source without STREAMINFO MD5 is a fact about the source, not a warning: an info note says
+    # whether the export computes it (lossless re-encode) or leaves the files unverifiable
+    plan_notes: list[Any] = []
+    if unverifiable := by_integrity.get("unverifiable", set()):
+        lite_ok = {t.id for t in all_tracks if "flac_lite" in cfgs and flac_lite.decide(
+            cfgs["flac_lite"], t.sample_rate, t.bit_depth).convert}  # type: ignore[arg-type]
+        filled: set[int] = set()
+        for i in items:
+            if i.track_id not in unverifiable:
+                continue
+            if i.destination == "flac" and cfgs["flac"].fill_md5 or i.destination == "flac_lite" and (i.track_id in lite_ok or cfgs["flac_lite"].fill_md5):  # type: ignore[attr-defined]
+                filled.add(i.track_id)
+        if filled:
+            plan_notes.append(Msg("plan.md5_fill_n", n=len(filled)))
+        if rest := len(unverifiable - filled):
+            plan_notes.append(Msg("plan.md5_missing_n", n=rest))
     if n := len(by_integrity.get("pending", set()) | by_integrity.get("running", set())):
         plan_warnings.append(Msg("plan.integrity_pending_n", n=n))
     if n := len(by_integrity.get("error", set())):
@@ -931,4 +947,5 @@ def make_plan(
         manifest_items,
         playlist_items,
         labels,
+        plan_notes,
     )

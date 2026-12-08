@@ -2,8 +2,9 @@
 
 FLAC
     * ``flac -t`` on the output (skipped for a *forced* track: its source is known to be corrupt);
-    * audio identity: STREAMINFO MD5 equal to the source's; when the source MD5 is all zero (or the
-      track is forced) the PCM decoded from source and output must hash the same;
+    * audio identity: STREAMINFO MD5 equal to the source's (or, for a source whose zero MD5 the export
+      filled in, equal to the MD5 it computed); when the source MD5 is all zero and was not filled
+      (or the track is forced) the PCM decoded from source and output must hash the same;
     * Vorbis comments and pictures re-read from the file equal what was meant to be written.
 
 FLAC ridotto (DESIGN 14.8)
@@ -121,14 +122,20 @@ def verify_flac(
     forced: bool = False,
     registry: ProcessRegistry | None = None,
     cancel: threading.Event | None = None,
+    filled_md5: int = 0,
 ) -> tuple[bool, str | None]:
+    """``filled_md5``: the MD5 computed by the export for a source that had none (checked here as if
+    the source had carried it: ``flac -t`` also decodes the output against its own MD5)."""
     try:
         if not forced:
             rc, err, _, _ = _run(["flac", "--test", "--silent", "--", str(dest)], registry, cancel)
             if rc != 0:
                 return False, Msg("verify.flac_t", error=err[-250:] or rc)
         src_md5, dst_md5 = _md5(src), _md5(dest)
-        if src_md5 and not forced:
+        if filled_md5 and not forced:
+            if not dst_md5 or dst_md5 != filled_md5:
+                return False, Msg("verify.md5_differs")
+        elif src_md5 and not forced:
             if dst_md5 != src_md5:
                 return False, Msg("verify.md5_differs")
         else:
@@ -180,13 +187,15 @@ def verify_flac_lite(
     forced: bool = False,
     registry: ProcessRegistry | None = None,
     cancel: threading.Event | None = None,
+    filled_md5: int = 0,
 ) -> tuple[bool, str | None]:
     """FLAC ridotto (DESIGN 14.8). A file within the limits is a plain FLAC copy: the FLAC checks
     apply (``flac -t``, audio MD5 equal to the source). A re-encoded one gets ``flac -t`` (always:
     the output was just produced), the format of STREAMINFO (rate, depth, channels, MD5 present),
     a duration within tolerance of the source, then tags and pictures."""
     if not decision.convert:
-        return verify_flac(src, dest, tags, pictures, cover, forced=forced, registry=registry, cancel=cancel)
+        return verify_flac(src, dest, tags, pictures, cover, forced=forced, registry=registry, cancel=cancel,
+                           filled_md5=filled_md5)
     try:
         rc, err, _, _ = _run(["flac", "--test", "--silent", "--", str(dest)], registry, cancel)
         if rc != 0:

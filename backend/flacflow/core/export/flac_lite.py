@@ -148,11 +148,13 @@ def write_flac_lite(
     register_tmp: Callable[[Path], None] | None = None,
     unregister_tmp: Callable[[Path], None] | None = None,
     check_cancel: Callable[[], None] | None = None,
+    on_filled: Callable[[int], None] | None = None,
 ) -> LiteDecision:
     d = decide(cfg, sample_rate, bit_depth)
     if not d.convert:  # within the limits: the FLAC destination's way
         write_flac(src, dest, tags, pictures, cover, register_tmp=register_tmp,
-                   unregister_tmp=unregister_tmp, check_cancel=check_cancel)
+                   unregister_tmp=unregister_tmp, check_cancel=check_cancel,
+                   fill_md5=cfg.fill_md5, registry=registry, on_filled=on_filled)
         return d
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = tmp_path_for(dest)

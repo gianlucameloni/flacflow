@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Play, Square, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Info, Play, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
@@ -290,7 +290,7 @@ function destCheckEntries(plan: ExportPlan, live: DestCheckState | undefined): {
 function DestCheckWarnings({ plan }: { plan: ExportPlan }) {
   const t = useT();
   const live = useQuery({ queryKey: ["dest-check"], queryFn: api.destCheck, refetchInterval: (q) => (q.state.data?.running ? 2000 : false) });
-  const entries = destCheckEntries(plan, live.data);
+  const entries = destCheckEntries(plan, live.data).filter((e) => e.check.present.length > 0 || e.check.duplicates.length > 0);
   const running = live.data?.running || plan.destination_check.state === "running";
   if (entries.length === 0 && !running) return null;
   return (
@@ -903,6 +903,20 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               </details>
             )}
 
+            {plan.notes.length > 0 && (
+              <div className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/30" data-testid="plan-notes">
+                <div className="font-semibold text-sky-800 dark:text-sky-300">
+                  <Info size={16} aria-hidden className="mr-1 inline" />
+                  {t("export.planNotes")}
+                </div>
+                <ul className="mt-1 space-y-0.5 text-sky-900 dark:text-sky-200">
+                  {plan.notes.map((n, i) => (
+                    <li key={i}>{t.msg(n)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
@@ -1167,6 +1181,11 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
+      {(r.md5_filled ?? 0) > 0 && (
+        <p className="text-sm text-zinc-700 dark:text-zinc-300" data-testid="run-md5-filled">
+          {t("export.md5Filled", { n: r.md5_filled ?? 0 })}
+        </p>
+      )}
       {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
       {r.media_servers && r.media_servers.servers.length > 0 && <MediaScanCard rep={r.media_servers} />}
 
