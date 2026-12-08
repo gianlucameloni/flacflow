@@ -7,6 +7,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
+import { PurchaseList, usePurchases } from "../components/PurchaseList";
 import { fmtSize } from "../lib";
 import { useT } from "../i18n";
 
@@ -20,8 +21,15 @@ export function FolderBrowser() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace"] }),
   });
 
+  // all supported source formats are counted, not only FLAC; "+" when the scan hit its cap
+  const audioCount = (n: number, capped: boolean) => (capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n }));
   const crumbs = path ? path.split("/") : [];
   const data = browse.data;
+  // new purchases first (UX review 2, E); the source browser is a disclosure, open when there is nothing new
+  const purchases = usePurchases();
+  const nothingNew = (purchases.data?.count ?? 0) === 0;
+  const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
+  const browseShown = browseOpen ?? nothingNew;
 
   return (
     <div className="space-y-4">
@@ -30,6 +38,10 @@ export function FolderBrowser() {
         subtitle={t("workspace.chooseASubfolder")}
       />
 
+      <PurchaseList />
+
+      <details open={browseShown} onToggle={(e) => setBrowseOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="browse-source">
+      <summary className="mb-2 cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("purchases.browseSource")}</summary>
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
           <button className="rounded px-1.5 py-0.5 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setPath("")}>
@@ -48,7 +60,7 @@ export function FolderBrowser() {
           ))}
           <div className="ml-auto">
             <Button
-              variant="primary"
+              variant={path === "" ? "secondary" : "primary"}
               disabled={open.isPending || !data || (data.entries.length === 0 && data.direct_flac_count === 0)}
               onClick={() => open.mutate(path)}
             >
@@ -113,8 +125,7 @@ export function FolderBrowser() {
                   <Folder size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
                   <span className="font-medium">{e.name}</span>
                   <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {e.flac_count}
-                    {e.capped ? "+" : ""} FLAC
+                    {audioCount(e.flac_count, e.capped)}
                   </span>
                 </button>
                 <Button disabled={open.isPending || e.flac_count === 0} onClick={() => open.mutate(e.path)}>
@@ -126,6 +137,7 @@ export function FolderBrowser() {
           </ul>
         )}
       </div>
+      </details>
     </div>
   );
 }

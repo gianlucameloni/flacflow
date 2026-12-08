@@ -10,6 +10,7 @@ import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { albumQueue, toPlayItem, usePlayer } from "./Player";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { SelectionPanel } from "./SelectionPanel";
 import { SpectrogramDialog } from "./SpectrogramDialog";
 import { toast } from "./Toast";
@@ -20,8 +21,8 @@ import {
   type GridMode,
   TrackGrid,
   defaultColumnIds,
-  columnsWithData,
   isColumnHidden,
+  isMultiDisc,
   orderedColumnIds,
   tagColId,
   withHidden,
@@ -67,6 +68,7 @@ export function TrackWorkbench({
   onRunPipeline,
   pipelineTitle,
   checkRequest,
+  focusRequest,
 }: {
   tracks: TrackRow[];
   /** unfiltered data (selection pruning, known tag keys) */
@@ -87,6 +89,8 @@ export function TrackWorkbench({
   pipelineTitle?: (nSelected: number) => string;
   /** request for "Avvia verifica integrità" / "Avvia analisi" given the selected ids */
   checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
+  /** a status item asked to edit one tag of the selection: open the panel and focus that field */
+  focusRequest?: { tag: string; id: number } | null;
 }) {
   const t = useT();
   const actions = useTrackActions();
@@ -99,7 +103,9 @@ export function TrackWorkbench({
   // side panel: inline on wide screens (state remembered), overlay drawer below 1440 px
   const wide = useMediaQuery("(min-width: 1440px)");
   const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen", true);
-  const [autoOpen, setAutoOpen] = usePersistentState("flacflow.panelAutoOpen", false);
+  // null = never chosen: below 1440 px the panel opens on selection (it is a drawer there), on wide screens it is inline
+  const [autoOpenChoice, setAutoOpen] = usePersistentState<boolean | null>("flacflow.panelAutoOpen", null);
+  const autoOpen = autoOpenChoice ?? !wide;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const open = wide ? panelOpen : drawerOpen;
   const setOpen = (v: boolean) => (wide ? setPanelOpen(v) : setDrawerOpen(v));
@@ -120,6 +126,12 @@ export function TrackWorkbench({
     hadSelection.current = selection.size > 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection.size, autoOpen]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (wide) setPanelOpen(true);
+    else setDrawerOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.id]);
   useEffect(() => {
     if (!open || wide) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && setDrawerOpen(false);
@@ -142,7 +154,7 @@ export function TrackWorkbench({
   const openBulk = (spec: BulkSpec) =>
     setBulk({ spec, selectedIds: selectedOrdered(), visibleIds: visibleOrdered() });
 
-  const defs = defaultColumnIds(mode, knownKeys, layout.custom);
+  const defs = defaultColumnIds(mode, knownKeys, layout.custom, !!groupByAlbum && showAlbumHeaders !== false);
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
@@ -182,7 +194,8 @@ export function TrackWorkbench({
   const nSel = selection.size;
 
   const player = usePlayer();
-  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false });
+  const wsLoaded = useWorkspaceLoaded();
+  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
   const albumNames = useMemo(() => new Map((albumList.data ?? []).map((a) => [a.id, a.name ?? a.folder_name] as const)), [albumList.data]);
   const onPlay = (id: number, at?: number) => {
     const trk = allTracks.find((x) => x.id === id);
@@ -190,7 +203,7 @@ export function TrackWorkbench({
     const name = albumNames.get(trk.album_id);
     player.play(toPlayItem(trk, name), albumQueue(allTracks, trk, name), at);
   };
-  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} onSpectrogram={setSpectroId} onPlay={onPlay} />;
+  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
   const menuAt = (kind: "tools" | "columns" | "add" | "view" | "controls") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
@@ -339,7 +352,7 @@ export function TrackWorkbench({
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
           {order.map((id) => {
             const d = defById.get(id);
-            const hidden = isColumnHidden(layout, id, columnsWithData(tracks));
+            const hidden = isColumnHidden(layout, id, isMultiDisc(tracks));
             return (
               <div key={id} className="flex items-center gap-2 px-3 py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-2">

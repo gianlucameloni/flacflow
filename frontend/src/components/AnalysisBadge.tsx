@@ -1,74 +1,13 @@
 import { CircleAlert, Loader2, TriangleAlert } from "lucide-react";
-import type { ReactElement } from "react";
-import type { AlbumAnalysis, TrackAnalysis, TrackLevels, Verdict } from "../api/types";
+import type { TrackAnalysis, TrackLevels } from "../api/types";
 import {
   ANALYSIS_STATUS_LABEL,
   CONFIDENCE_LABEL,
-  heuristicNote,
-  VERDICT_BADGE,
   VERDICT_LABEL,
-  VERDICT_TONE,
   formatKhz,
 } from "../lib";
 import { VerdictIcon } from "./StatusIcons";
-import { Badge } from "./ui/Badge";
-import { fmtNumber, labelMap, useT } from "../i18n";
-
-const SUSPECTS: Verdict[] = ["lossy_source", "upsampled", "fake_24bit"];
-const TIPS = labelMap("verdictTip");
-
-/** Album-list badges for the spectral analysis (suspect findings first, else the majority verdict). */
-export function AnalysisBadge({ analysis }: { analysis: AlbumAnalysis }) {
-  const t = useT();
-  const busy = analysis.running;
-  const bits: ReactElement[] = [];
-  const n = analysis.done;
-  for (const v of SUSPECTS) {
-    const c = analysis.by_finding[v] ?? 0;
-    if (c > 0)
-      bits.push(
-        <Badge key={v} tone={VERDICT_TONE[v]} data-analysis={v} title={`${TIPS[v]} (${t("workspace.tracksOfTotal", { n: c, total: analysis.total })}). ${heuristicNote()}`}>
-          <VerdictIcon verdict={v} />
-          {VERDICT_BADGE[v]} {c < analysis.total ? `${c}/${analysis.total}` : ""}
-        </Badge>,
-      );
-  }
-  if (bits.length === 0 && n > 0 && analysis.majority) {
-    const v = analysis.majority;
-    const partial = n < analysis.total ? ` (${n}/${analysis.total})` : "";
-    bits.push(
-      <Badge key="m" tone={VERDICT_TONE[v]} data-analysis={v} title={`${TIPS[v]} ${heuristicNote()}`}>
-        <VerdictIcon verdict={v} />
-        {VERDICT_BADGE[v]}
-        {partial}
-      </Badge>,
-    );
-  }
-  const lv = analysis.levels;
-  if (lv && lv.dr != null)
-    bits.push(
-      <Badge key="dr" data-analysis="dr" title={`${t("analysisLevels.albumDr", { n: lv.dr_tracks })} ${t("analysisLevels.tip")}`}>
-        {t("analysisLevels.dr", { n: lv.dr })}
-      </Badge>,
-    );
-  if (lv && lv.worst_tp_db != null) {
-    const over = lv.worst_tp_db > 0;
-    bits.push(
-      <Badge key="tp" tone={over ? "warn" : "neutral"} data-analysis="tp" title={t("analysisLevels.worstTp", { tp: fmtNumber(lv.worst_tp_db, 1) })}>
-        {over && <TriangleAlert size={12} aria-hidden />}
-        {t("analysisLevels.tpShort", { tp: fmtNumber(lv.worst_tp_db, 1) })}
-      </Badge>,
-    );
-  }
-  if (busy > 0)
-    bits.push(
-      <Badge key="b" tone="info" data-analysis="busy" title={t("common.spectralAnalysisIn")}>
-        <Loader2 size={12} aria-hidden className="animate-spin" />
-        {t("common.analysisLower")}
-      </Badge>,
-    );
-  return <>{bits}</>;
-}
+import { fmtNumber, useT } from "../i18n";
 
 const CLIP_WARN_RUNS = 10; // same threshold as the backend (core/dynamics.py)
 

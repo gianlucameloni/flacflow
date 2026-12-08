@@ -49,6 +49,23 @@ const SEV: Record<string, string> = {
 function Warnings({ warnings, names }: { warnings: PlanWarning[]; names: Record<string, string> }) {
   const t = useT();
   if (warnings.length === 0) return null;
+  const notes = warnings.filter((w) => w.tier === "note");
+  const main = warnings.filter((w) => w.tier !== "note");
+  return (
+    <>
+      <WarningList warnings={main} names={names} />
+      {notes.length > 0 && (
+        <details className="mt-2 text-xs text-zinc-600 dark:text-zinc-400" data-testid="diff-notes">
+          <summary className="cursor-pointer">{t("status.notes", { n: notes.length })}</summary>
+          <WarningList warnings={notes} names={names} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function WarningList({ warnings, names }: { warnings: PlanWarning[]; names: Record<string, string> }) {
+  const t = useT();
   // group identical messages
   const groups = new Map<string, { w: PlanWarning; tracks: string[] }>();
   for (const w of warnings) {
@@ -84,7 +101,14 @@ function Warnings({ warnings, names }: { warnings: PlanWarning[]; names: Record<
 }
 
 /** Diff grouped by album/track (old → new, removed struck through, added highlighted) + warnings. */
-export function DiffView({ albums }: { albums: AlbumDiff[] }) {
+export function DiffView({
+  albums,
+  providers,
+}: {
+  albums: AlbumDiff[];
+  /** the provider each album's pipeline runs with, changeable per album (the pipeline dialog) */
+  providers?: { list: { id: number; name: string }[]; onChange: (albumId: number, providerId: number | null) => void };
+}) {
   const t = useT();
   return (
     <div className="space-y-4">
@@ -92,9 +116,28 @@ export function DiffView({ albums }: { albums: AlbumDiff[] }) {
         <section key={a.album_id} className="rounded-md border border-zinc-200 dark:border-zinc-700">
           <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800/50">
             <h3 className="font-medium">{a.album_name}</h3>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              {a.provider_name ?? t("common.noProvider")} · {t("workspace.tracksToChange", { n: a.tracks.length, total: a.track_count })}
-            </span>
+            {providers ? (
+              <label className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+                {t("common.provider")}
+                <select
+                  className="select !py-0.5 text-xs"
+                  value={a.provider_id ?? ""}
+                  onChange={(e) => providers.onChange(a.album_id, e.target.value === "" ? null : Number(e.target.value))}
+                  data-testid="pipeline-provider"
+                  title={a.provider_source === "suggested" && a.suggestion_reason ? t.msg(a.suggestion_reason) : undefined}
+                >
+                  <option value="">{t("common.none")}</option>
+                  {providers.list.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {a.provider_source === "suggested" && p.id === a.provider_id ? t("pipeline.suggestedName", { name: p.name }) : p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">{a.provider_name ?? t("common.noProvider")}</span>
+            )}
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.tracksToChange", { n: a.tracks.length, total: a.track_count })}</span>
           </header>
           <div className="space-y-3 p-3">
             {a.tracks.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("common.noChanges")}</p>}

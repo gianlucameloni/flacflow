@@ -93,6 +93,15 @@ The Italian terms are the canonical UI copy. The first column says what the term
 | export | Calcola anteprima → Avvia export → Pulisci workspace… | — |
 | cleanup | Rimuovi dal workspace / Elimina sorgenti e rimuovi | — |
 | states | Integro / Corrotto / Non verificabile; Sospetto (analysis); Avviso / Errore bloccante | — |
+| findings by consequence (phase 22a) | Bloccato (red) / Da decidere (amber) / Note (neutral, never counted); Pronto per l'export (green); Pipeline da eseguire | Avvisi / «N avvisi non bloccanti» as a count |
+| album status | Stato; Dettagli (closed disclosure) | Warnings column |
+| provider the pipeline uses | «OTOTOY (suggerito)»; Assegna provider… | Accetta i suggerimenti |
+| export preview | Anteprima e avvio; Ricalcola (secondary); Vai all'export (N pronti); Esporta N pronti | Calcola anteprima as a required step |
+| new purchases | Nuovi acquisti; Apri; Sfoglia la sorgente | — |
+| the phone destination (Opus, AAC or ALAC) | Telefono, the codec as a suffix: Telefono (Opus), Telefono (ALAC) | Opus/AAC/ALAC, "Opus (telefono)" |
+| blocked albums in the export preview (phase 22) | «1 album bloccato» / «1 blocked album»; Escludi album / Exclude album; Esporta senza gli album bloccati / Export without blocked albums | Per-destination error counts |
+| run with a failed media server or script (phase 22) | Completato con N avvisi / Completed with N warnings; the rows under «Dopo l'export» / «After the export» | Separate cards per outcome |
+| a required tag that is missing | Tag mancante: X / Missing tag: X (one finding, any source) | «N. traccia mancante» / «Missing track no.» |
 
 In English: Annulla modifica = undo edit; Ripeti = redo; Interrompi = stop; Rimuovi = remove; Elimina = delete; Svuota storico = clear history; Dimentica = forget; Scarta le modifiche = discard changes; Torna all'originale = back to original; Valori predefiniti = default values; Avvia verifica integrità = start integrity check; Avvia analisi = start analysis; Calcola anteprima = compute preview; Avvia export = start export; Pulisci workspace = clean up workspace; Integro = intact; Corrotto = corrupt; Non verificabile = not verifiable; Sospetto = suspect; Avviso = warning; Errore bloccante = blocking error.
 
@@ -123,7 +132,13 @@ The English UI (DESIGN 15) follows the same concepts as the Italian glossary abo
 | reset | Defaults | Reset to defaults |
 | features | Apply structure, Folder check, Compare, Reduced FLAC, Destination check, Automatic mode, Cleanup, Archive originals, Delete sources and remove, New purchases | - |
 | states | Intact / Corrupt / Not verifiable; Suspect (analysis); Warning / Blocking error | - |
+| findings by consequence (phase 22a) | Blocked (red) / To decide (amber) / Notes (neutral, never counted); Ready to export (green); Pipeline not run | Warnings / "N non-blocking warnings" as a count |
+| album status | Status; Details (closed disclosure) | Warnings column |
+| provider the pipeline uses | "OTOTOY (suggested)"; Assign provider... | Accept the suggestions |
+| export preview | Preview and start; Recalculate (secondary); Go to export (N ready); Export N ready | Compute preview as a required step |
+| new purchases | New purchases; Open; Browse source | - |
 | long jobs | Start integrity check / Start analysis | - |
+| the phone destination (Opus, AAC or ALAC) | Phone, the codec as a suffix: Phone (Opus), Phone (ALAC) | Opus/AAC/ALAC, "Opus (phone)" |
 | export | Compute preview, Start export, Clean up workspace... | - |
 
 Conventions: sentence case for labels, curly quotes around quoted names, "Workspace" stays untranslated, plurals with `Intl.PluralRules` ("1 track", "3 tracks"), decimal separators and dates through `Intl` following the active language.

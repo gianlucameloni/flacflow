@@ -3,6 +3,7 @@ import { Bell, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { NotificationInput, NotificationKind, NotificationTarget, NotificationsView } from "../api/types";
+import { useFormGuard } from "../hooks/useUnsaved";
 import { fmtDateTime, notificationEventLabel } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
@@ -106,7 +107,16 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
       toast(r.ok ? t("settings.testNotificationSent") : t("settings.sendFailedMsg", { message: t.msg(r.message) }), r.ok ? "info" : "error");
     },
   });
-  const dirty = !target || JSON.stringify(draftOf(target, view)) !== JSON.stringify(d);
+  const dirty = JSON.stringify(draftOf(target, view)) !== JSON.stringify(d);
+  useFormGuard({
+    id: `notification:${target?.id ?? "new"}`,
+    label: t("settings.notificationNamed", { name: target?.name || d.name.trim() || t("settings.newNotification") }),
+    dirty,
+    saving: save.isPending,
+    valid: true,
+    save: () => save.mutateAsync(),
+    discard: () => (target ? setD(draftOf(target, view)) : onDone()),
+  });
   const toggleEvent = (ev: string) => set({ events: d.events.includes(ev) ? d.events.filter((e) => e !== ev) : [...d.events, ev] });
   const last = target?.last;
   const err = save.error ?? del.error ?? test.error;
@@ -224,9 +234,6 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
       </fieldset>
       {err && <Alert tone="error">{errMsg(err)}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="notification-save">
-          {save.isPending ? t("settings.saving") : t("common.save")}
-        </Button>
         {!target && <Button onClick={onDone}>{t("common.cancel")}</Button>}
         {target && (
           <>

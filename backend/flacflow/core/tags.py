@@ -118,6 +118,20 @@ def leading_int(value: str | None) -> int | None:
     return int(m.group(1)) if m else None
 
 
+# Guests are ignored when deciding who the main artist is. Conservative on purpose: only an explicit
+# "feat." / "ft." / "featuring" marker (case-insensitive), bare or inside () / [], and everything after it.
+# "A & B", "A, B", "A x B", "A with B" are NOT split: they are treated as an artist of their own.
+_GUEST_BRACKET = re.compile(r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring)\s+[^)\]]*[)\]]", re.IGNORECASE)
+_GUEST_TAIL = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
+
+
+def main_artist(value: str | None) -> str:
+    """The artist without its guests: ``'A (feat. B)'`` / ``'A feat. B'`` / ``'A ft. B'`` -> ``'A'``."""
+    out = _GUEST_BRACKET.sub("", value or "")
+    out = _GUEST_TAIL.sub("", out)
+    return re.sub(r"\s+", " ", out).strip()
+
+
 # ---------------------------------------------------------------- FLAC reading
 
 

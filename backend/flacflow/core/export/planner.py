@@ -18,7 +18,7 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
-from .. import sources
+from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
@@ -275,6 +275,13 @@ class ExportPlan:
             "albums": {str(k): v for k, v in self.albums.items()},
             "errors": self.errors,
             "warnings": self.warnings,
+            "warning_tiers": [tiers.plan_tier(w) for w in self.warnings],
+            "tiers": tiers.plan_tiers(
+                error_count=self.error_count,
+                split_albums=len({x.album_id for x in self.splits}),
+                existing=self.existing_count > 0,
+                warnings=self.warnings,
+            ),
             "notes": self.notes,
             "error_count": self.error_count,
             "existing_count": self.existing_count,

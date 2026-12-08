@@ -173,8 +173,9 @@ def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, setting
     # compute_totals (Common) fills the missing totals: 2 tracks per disc, 2 discs
     assert first["TRACKTOTAL"]["kind"] == "added" and first["TRACKTOTAL"]["new"] == ["2"]
     assert first["DISCTOTAL"]["kind"] == "added" and first["DISCTOTAL"]["new"] == ["2"]
-    # the remaining missing tags are still reported by check_required (e.g. ALBUMARTIST)
-    assert any(w["rule"] == "check_required" for w in a["warnings"])
+    # ALBUMARTIST (the shared main artist) is filled too, so check_required has nothing left to report
+    assert first["ALBUMARTIST"]["kind"] == "added"
+    assert not any(w["rule"] == "check_required" for w in a["warnings"])
 
     # preview has no side effect
     assert [t["tags"] for t in tracks_of(client, night["id"])] == [t["tags"] for t in orig]
@@ -186,7 +187,7 @@ def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, setting
     assert {t["disc"] for t in new} == {1, 2}
     assert albums_by_name(client)["Night Signals"]["disc_count"] == 2
     assert sorted(new[0]["tags"]) == [
-        "ALBUM", "ARTIST", "DATE", "DISCNUMBER", "DISCTOTAL", "TITLE", "TRACKNUMBER", "TRACKTOTAL",
+        "ALBUM", "ALBUMARTIST", "ARTIST", "DATE", "DISCNUMBER", "DISCTOTAL", "TITLE", "TRACKNUMBER", "TRACKTOTAL",
     ]
     assert all("Artist" not in t["tags"] for t in new)
 
@@ -272,15 +273,18 @@ def test_rule_sees_whole_album_context_for_selected_subset(client, store):
     prev = client.post("/api/pipeline/preview", json={"track_ids": [tracks[0]["id"]]}).json()
     t = prev["albums"][0]["tracks"][0]
     totals = {e["key"]: e["new"] for e in t["tags"]}
-    assert totals == {"TRACKTOTAL": ["3"], "DISCTOTAL": ["1"]}
+    assert totals["TRACKTOTAL"] == ["3"] and totals["DISCTOTAL"] == ["1"]  # (+ DISCNUMBER, ALBUMARTIST)
+    assert totals["DISCNUMBER"] == ["1"] and totals["ALBUMARTIST"] == ["Aria Nova"]
 
 
 def test_use_common_toggle_and_no_provider(client, store):
     open_ws(client)
     hd = albums_by_name(client)["Aria Nova - Spectrum"]
     pb = providers_by_name(client)
-    # no provider: Common only
-    prev = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()
+    # unassigned: the suggested provider is the effective one (P1-2); an explicit "none" runs Common only
+    sugg = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()
+    assert sugg["albums"][0]["provider_name"] == "HDtracks"
+    prev = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]], "providers": {str(hd["id"]): None}}).json()
     assert prev["albums"][0]["provider_name"] is None
     assert prev["albums"][0]["rule_types"][0] == "normalize_unicode"
     client.post("/api/albums/assign-provider", json={"provider_id": pb["HDtracks"]["id"], "album_ids": [hd["id"]]})

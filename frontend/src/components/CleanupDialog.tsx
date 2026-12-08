@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight } from "lucide-react";
+import { Archive, ArrowRight, Info } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport } from "../api/types";
@@ -9,6 +9,8 @@ import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { usePersistentState } from "../hooks/usePersistentState";
+import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
 
 type Mode = "keep" | "archive" | "delete";
@@ -37,6 +39,8 @@ export function CleanupDialog({
   const t = useT();
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("keep");
+  // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies (UX review 2, F)
+  const [lastMode, setLastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
   const [confirm, setConfirm] = useState("");
   const [includeUnverified, setIncludeUnverified] = useState(false);
   const [allowNoFlac, setAllowNoFlac] = useState(false);
@@ -56,13 +60,15 @@ export function CleanupDialog({
     enabled: open,
   });
   const p = preview.data;
-  // archive is preselected when an archive folder is configured (DESIGN 12.7)
+  // the last mode is preselected when it still applies; the first time, archive when an archive folder exists (DESIGN 12.7)
   useEffect(() => {
     if (open && p && !defaulted) {
       setDefaulted(true);
-      if (p.archive.allowed) setMode("archive");
+      const ok = (m: Mode) => (m === "archive" ? p.archive.allowed : true);
+      const want: Mode = lastMode !== null && ok(lastMode) ? lastMode : p.archive.allowed ? "archive" : "keep";
+      setMode(want);
     }
-  }, [open, p, defaulted]);
+  }, [open, p, defaulted, lastMode]);
   const run = useMutation({
     mutationFn: () =>
       api.cleanup(runId, mode, {
@@ -71,9 +77,10 @@ export function CleanupDialog({
         allow_delete_without_flac: allowNoFlac,
       }),
     onSuccess: (r) => {
+      if (mode !== "delete") setLastMode(mode); // never preselect the destructive choice
       // the run (and its cleanup preview) may be gone with the workspace: do not ask for them again
-      const gone = r.workspace_closed;
-      void qc.invalidateQueries({ predicate: (q) => !(gone && q.queryKey[0] === "export-run") && q.queryKey[0] !== "cleanup-preview" });
+      if (r.workspace_closed) markWorkspaceClosed(qc);
+      void qc.invalidateQueries({ predicate: (q) => !(r.workspace_closed && [...WORKSPACE_KEYS, "export-run"].includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" });
       onDone(r);
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),
@@ -162,14 +169,11 @@ export function CleanupDialog({
             </div>
           )}
           {p.unverified.length > 0 && (
-            <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs dark:border-red-900 dark:bg-red-950/40" data-testid="cleanup-unverified">
-              <div className="font-medium">
-                {t("export.filesAlreadyAt")}
-              </div>
-              <ul className="list-disc pl-4">
+            <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
+              <ul className="space-y-0.5">
                 {p.unverified.map((u) => (
-                  <li key={u.album_id}>
-                    {u.name}: {t.msg(u.reason)}
+                  <li key={u.album_id} className="flex items-start gap-1">
+                    <Info size={13} aria-hidden className="mt-0.5 shrink-0" /> {t("export.skippedAtDestination", { name: u.name })}
                   </li>
                 ))}
               </ul>

@@ -7,7 +7,6 @@ import { fmtDateTime } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
-import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -231,6 +230,16 @@ export function RestructurePanel() {
       ),
     [profiles.data],
   );
+  // the template starts as the FLAC template of the first export profile, until the user picks or types another one
+  const defaulted = useRef(false);
+  useEffect(() => {
+    if (defaulted.current) return;
+    const first = choices.find((c) => c.value.endsWith(":flac"));
+    if (!first) return;
+    defaulted.current = true;
+    setSource(first.value);
+    setTemplate(first.template);
+  }, [choices]);
   const debounced = useDebounced(template);
   const check = useQuery({ queryKey: ["restructure-template-check", debounced], queryFn: () => api.restructureTemplateCheck(debounced), retry: false });
   const tplError = check.data && !check.data.ok ? check.data.error : null;
@@ -316,6 +325,7 @@ export function RestructurePanel() {
             aria-label={t("tools.templateOfA")}
             value={source}
             onChange={(e) => {
+              defaulted.current = true;
               setSource(e.target.value);
               const c = choices.find((x) => x.value === e.target.value);
               if (c) setTemplate(c.template);
@@ -338,6 +348,7 @@ export function RestructurePanel() {
             value={template}
             aria-label={t("common.pathTemplate")}
             onChange={(e) => {
+              defaulted.current = true;
               setTemplate(e.target.value);
               setSource("custom");
               clear();
@@ -357,7 +368,9 @@ export function RestructurePanel() {
             </pre>
           </div>
         )}
-        {!tplError && !tplEmpty && <TemplatePreviewList template={debounced} ext="flac" prefix={path || undefined} />}
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="restructure-preview-hint">
+          {t("tools.previewFromFolder")}
+        </p>
         <div>
           <Button variant="primary" icon={Search} disabled={!canAnalyze} onClick={() => analyze.mutate()} data-testid="restructure-analyze">
             {analyze.isPending || waiting ? t("common.analysing") : t("tools.analyseFolder")}

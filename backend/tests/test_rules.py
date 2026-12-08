@@ -289,7 +289,53 @@ def test_compute_totals_uses_suggested_disc_and_defaults():
     assert [t.tags["TRACKTOTAL"] for t in res.tracks] == [["1"], ["2"], ["2"]]
     assert res.tracks[0].tags["DISCTOTAL"] == ["2"]
     single = run("compute_totals", album(track(1, {}), track(2, {})))
-    assert single.tracks[0].tags == {"TRACKTOTAL": ["2"], "DISCTOTAL": ["1"]}
+    assert single.tracks[0].tags == {"TRACKTOTAL": ["2"], "DISCTOTAL": ["1"], "DISCNUMBER": ["1"]}
+
+
+def test_compute_totals_discnumber_from_folders_and_single_disc():
+    ctx = album(track(1, {}, suggested_disc=1), track(2, {}, suggested_disc=2))
+    res = run("compute_totals", ctx)
+    assert [t.tags["DISCNUMBER"] for t in res.tracks] == [["1"], ["2"]]
+    # an existing DISCNUMBER is kept
+    res = run("compute_totals", album(track(1, {"DISCNUMBER": ["3"]}), track(2, {})))
+    assert res.tracks[0].tags["DISCNUMBER"] == ["3"]
+
+
+def test_compute_totals_albumartist_ignores_guests():
+    ctx = album(
+        track(1, {"ARTIST": ["Rina Ocean"]}),
+        track(2, {"ARTIST": ["rina  ocean (feat. Kai)"]}),
+        track(3, {"ARTIST": ["Rina Ocean ft. Mo"]}),
+        track(4, {"ARTIST": ["Rina Ocean [featuring X]"]}),
+    )
+    res = run("compute_totals", ctx)
+    assert {t.tags["ALBUMARTIST"][0] for t in res.tracks} == {"Rina Ocean"}
+
+
+def test_compute_totals_albumartist_conservative():
+    # genuinely different artists (and "A & B" is not split): nothing is set
+    differ = run("compute_totals", album(track(1, {"ARTIST": ["A"]}), track(2, {"ARTIST": ["B"]})))
+    assert "ALBUMARTIST" not in differ.tracks[0].tags
+    amp = run("compute_totals", album(track(1, {"ARTIST": ["A & B"]}), track(2, {"ARTIST": ["A"]})))
+    assert "ALBUMARTIST" not in amp.tracks[0].tags
+    # an existing ALBUMARTIST on any track stops the rule; a track without ARTIST too
+    has = run("compute_totals", album(track(1, {"ARTIST": ["A"], "ALBUMARTIST": ["Z"]}), track(2, {"ARTIST": ["A"]})))
+    assert "ALBUMARTIST" not in has.tracks[1].tags
+    none = run("compute_totals", album(track(1, {"ARTIST": ["A"]}), track(2, {})))
+    assert "ALBUMARTIST" not in none.tracks[0].tags
+
+
+def test_compilation_wins_over_compute_totals_in_the_seeded_order():
+    types = [r["type"] for r in SEED_COMMON]
+    assert types.index("compilation") < types.index("compute_totals")
+    ctx = album(track(1, {"ARTIST": ["A"]}), track(2, {"ARTIST": ["B"]}))
+    first = run("compilation", ctx)
+    ctx2 = album(*first.tracks)
+    second = run("compute_totals", ctx2)
+    assert {t.tags["ALBUMARTIST"][0] for t in second.tracks} == {"Various Artists"}
+    # a guest does not make a compilation
+    guest = run("compilation", album(track(1, {"ARTIST": ["A"]}), track(2, {"ARTIST": ["A (feat. B)"]})))
+    assert "COMPILATION" not in guest.tracks[0].tags
 
 
 def test_pad_numbers():

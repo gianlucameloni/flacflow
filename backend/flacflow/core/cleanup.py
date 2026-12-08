@@ -411,7 +411,7 @@ def archive_preview(
     """What ``archive`` would do: eligibility as for delete but forced albums are allowed."""
     root = _ws_root(settings, ws)
     plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=True)
-    raw = general.get_archive_dir(session)
+    raw = general.get_archive_dir(session, settings)
     archive_dir, err = general.validate_archive_dir(session, settings, raw, root) if raw else (None, None)
     moves: list[dict[str, Any]] = []
     if archive_dir is not None:
@@ -582,7 +582,7 @@ def _archive_targets(
     report: dict[str, Any],
 ) -> set[int]:
     """Move every plan target into the archive folder; returns the ids of the handled tracks."""
-    raw = general.get_archive_dir(session)
+    raw = general.get_archive_dir(session, settings)
     if not raw:
         raise CleanupError(Msg("cleanup.no_archive_dir"))
     archive_dir, err = general.validate_archive_dir(session, settings, raw, root)

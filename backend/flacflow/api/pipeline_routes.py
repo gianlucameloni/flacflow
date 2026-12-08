@@ -43,6 +43,7 @@ from ..core.providers import (
 )
 from ..core.rules import describe_rule_types, get_rule_type
 from ..core.rules.pipeline import RuleSpec, format_validation_error
+from ..core.tiers import check_tier
 from ..core.workspace import WorkspaceManager
 from ..db.models import Album, ExportProfile, Provider, Rule, Track, Workspace
 from ..i18n import Msg, detail, error_msg, fail, join, validation_msg  # noqa: F401
@@ -368,6 +369,9 @@ class PipelineTestRequest(BaseModel):
 class PipelineRequest(BaseModel):
     album_ids: list[int] | None = None
     track_ids: list[int] | None = None
+    # album id -> provider id (or null = none): the user's choice in the dialog; the others use their
+    # effective provider (assigned, else suggested)
+    providers: dict[int, int | None] | None = None
 
 
 class ApplyRequest(PipelineRequest):
@@ -400,13 +404,17 @@ def plan_album_view(session: Session, ap: AlbumPlan, only_selected: bool = True)
         "album_id": ap.album.id,
         "album_name": _label(session, ap.album, ap.before),
         "folder_rel": ap.album.folder_rel,
-        "provider_id": ap.album.provider_id,
+        "provider_id": ap.provider_id,
         "provider_name": ap.provider_name,
+        "provider_source": ap.provider_source,
+        "assigned_provider_id": ap.album.provider_id,
+        "suggested_provider_id": ap.suggested_provider_id,
+        "suggestion_reason": ap.suggested_reason,
         "rule_types": ap.rule_types,
         "track_count": len(ap.selected),
         "track_names": {t.id: t.filename for t in ap.before if t.id in ap.selected},
         "tracks": tracks,
-        "warnings": [w.as_dict() for w in ap.warnings],
+        "warnings": [{**w.as_dict(), "tier": check_tier(w.as_dict())} for w in ap.warnings],
     }
 
 
@@ -417,6 +425,7 @@ def plan_view(session: Session, plan: Plan) -> dict[str, Any]:
         "albums": albums,
         "changed_tracks": sum(len(a["tracks"]) for a in albums),
         "warning_count": sum(len(a["warnings"]) for a in albums),
+        "decision_count": sum(1 for a in albums for w in a["warnings"] if w["tier"] != "note"),
     }
 
 
@@ -452,7 +461,9 @@ def preview_pipeline(
 ) -> dict[str, Any]:
     if not body.album_ids and not body.track_ids:
         raise fail(422, "pipeline.need_ids")
-    return plan_view(session, make_plan(session, ws, body.album_ids, body.track_ids))
+    for pid in {p for p in (body.providers or {}).values() if p is not None}:
+        _provider(session, pid)
+    return plan_view(session, make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True))
 
 
 @router.post("/pipeline/apply")
@@ -468,7 +479,7 @@ def apply_pipeline(
     if not body.album_ids and not body.track_ids:
         raise fail(422, "pipeline.need_ids")
     try:
-        cs = apply_with_token(session, ws, body.album_ids, body.track_ids, body.token)
+        cs = apply_with_token(session, ws, body.album_ids, body.track_ids, body.token, body.providers)
     except StalePreviewError as exc:
         raise HTTPException(409, detail(exc)) from exc
     except overlay.OverlayError as exc:

@@ -26,10 +26,14 @@ import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { AnalysisCell } from "./AnalysisBadge";
-import { IntegrityCell } from "./IntegrityBadge";
+import { IntegrityCell, integrityTitle } from "./IntegrityBadge";
+import { IntegrityIcon, VerdictIcon } from "./StatusIcons";
+import { VERDICT_LABEL, isSuspectVerdict } from "../lib";
 import {
   FIXED_LABELS,
   FIXED_TAGS,
+  REQUIRED_TAGS,
+  isRequiredTag,
   formatValues,
   isTextEntry,
   lookup,
@@ -75,21 +79,26 @@ export interface GridLayout {
 }
 export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
 
-/** Columns that start hidden (available in the column chooser). */
+/** Columns that start hidden (available in the column chooser): the check results, which only matter when a track
+ * is not OK (the File cell shows an icon then). The user opts in from the Columns menu (layout.shown). */
 export const DEFAULT_HIDDEN = new Set(["_integrity", "_analysis"]);
-/** Default-hidden columns that hold results for these tracks: they show up on their own once a
- * check has run (integrity, spectral analysis), unless the user hid them explicitly. */
-export function columnsWithData(tracks: readonly TrackRow[]): Set<string> {
-  const out = new Set<string>();
+/** Tag columns that are hidden by default while there is nothing to tell: the disc ones of a single-disc album. */
+export const DISC_COLUMNS = new Set(["tag:DISCNUMBER", "tag:DISCTOTAL"]);
+/** True when the tracks span more than one disc of some album. */
+export function isMultiDisc(tracks: readonly TrackRow[]): boolean {
+  const discs = new Map<number, Set<number>>();
   for (const t of tracks) {
-    if (t.integrity && t.integrity.status !== "pending") out.add("_integrity");
-    if (t.analysis && t.analysis.status !== "pending") out.add("_analysis");
-    if (out.size === 2) break;
+    const set = discs.get(t.album_id) ?? new Set<number>();
+    set.add(t.disc ?? 1);
+    discs.set(t.album_id, set);
   }
-  return out;
+  return [...discs.values()].some((s) => s.size > 1);
 }
-export const isColumnHidden = (l: GridLayout, id: string, withData?: ReadonlySet<string>): boolean =>
-  l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id) && !withData?.has(id));
+/** A column is hidden when the user hid it, or by default (check columns; DISC on a single disc) unless the user
+ * turned it on (`shown`). Layouts saved before these defaults keep what they customised: only `hidden` and `shown`
+ * entries count, everything else follows the new defaults. */
+export const isColumnHidden = (l: GridLayout, id: string, multidisc = true): boolean =>
+  l.hidden.includes(id) || ((DEFAULT_HIDDEN.has(id) || (!multidisc && DISC_COLUMNS.has(id))) && !(l.shown ?? []).includes(id));
 export function withHidden(l: GridLayout, id: string, hidden: boolean): GridLayout {
   const shown = (l.shown ?? []).filter((s) => s !== id);
   return {
@@ -132,7 +141,6 @@ interface ColMeta {
 }
 
 /** Header texts shorter than the full name (the full name stays in the tooltip). */
-const SHORT_LABEL: Record<string, string> = { TRACKNUMBER: "N." };
 const STICKY_BG = "bg-white dark:bg-zinc-900";
 // i18n-ignore (CSS classes)
 const STICKY_EDGE = "border-r border-zinc-200 shadow-[3px_0_4px_-3px_rgba(0,0,0,0.25)] dark:border-zinc-700";
@@ -201,9 +209,10 @@ function tagWidth(key: string, headerLabel: string): number {
 }
 
 /** Column ids available for the data, in default order. */
-export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[]): { id: string; key?: string }[] {
+export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[], albumHeaders = false): { id: string; key?: string }[] {
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
-  if (mode === "all") out.push({ id: "_album" }, { id: "_path" });
+  // album group headers already name the album: the rows show the file instead of repeating it (UX review 2, P3)
+  if (mode === "all") out.push(albumHeaders ? { id: "_file" } : { id: "_album" }, { id: "_path" });
   else out.push({ id: "_file" });
   out.push({ id: "_integrity" }, { id: "_analysis" });
   const seen = new Set<string>();
@@ -214,6 +223,7 @@ export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[
     out.push({ id: tagColId(k), key: k });
   };
   for (const k of FIXED_TAGS) add(k);
+  for (const k of REQUIRED_TAGS) add(k);
   for (const k of keys) add(k);
   for (const k of custom) add(k);
   return out;
@@ -227,6 +237,25 @@ export function orderedColumnIds(layout: GridLayout, available: string[]): strin
 }
 
 // ---------------------------------------------------------------- cells
+
+/** The File cell tells about a track that is not OK (integrity, suspect analysis) while those columns are hidden. */
+function fileFlag(trk: TrackRow, visible: Record<string, boolean>): React.ReactNode {
+  const badIntegrity = ["corrupt", "error"].includes(trk.integrity.status);
+  const verdict = trk.analysis.data?.verdict;
+  if (badIntegrity && !visible["_integrity"])
+    return (
+      <span title={integrityTitle(trk.integrity)} data-testid="file-flag" data-integrity={trk.integrity.status} className="shrink-0">
+        <IntegrityIcon status={trk.integrity.status} />
+      </span>
+    );
+  if (isSuspectVerdict(verdict) && !visible["_analysis"])
+    return (
+      <span title={VERDICT_LABEL[verdict as string]} data-testid="file-flag" data-analysis={verdict} className="shrink-0">
+        <VerdictIcon verdict={verdict as string} />
+      </span>
+    );
+  return null;
+}
 
 function isModified(t: TrackRow, key: string): boolean {
   const f = key.toUpperCase();
@@ -248,6 +277,13 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
       </span>
     );
   }
+  if (!val && !modified && isRequiredTag(tagKey))
+    return (
+      <span className="block w-full truncate rounded bg-amber-100 px-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" title={t("status.requiredEmpty", { tag: tagKey.toUpperCase() })} data-missing="1">
+        <span aria-hidden>—</span>
+        <span className="sr-only">{t("status.requiredEmpty", { tag: tagKey.toUpperCase() })}</span>
+      </span>
+    );
   const title = modified ? t("workspace.originalValue", { value: orig ? formatValues(orig) : t("workspace.absent") }) : undefined;
   if (!val && modified && orig) {
     return (
@@ -385,8 +421,8 @@ export function TrackGrid({
   const keysSig = unionKeys(tracks).join("\u0001");
   const customSig = layout.custom.join("\u0001");
   const defs = useMemo(
-    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], customSig ? customSig.split("\u0001") : []),
-    [mode, keysSig, customSig],
+    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], customSig ? customSig.split("\u0001") : [], !!groupByAlbum && showAlbumHeaders),
+    [mode, keysSig, customSig, groupByAlbum, showAlbumHeaders],
   );
   const metaById = useMemo(() => {
     const m = new Map<string, ColMeta>();
@@ -434,7 +470,7 @@ export function TrackGrid({
           header: meta.label,
           size:
             meta.kind === "tag"
-              ? tagWidth(meta.tagKey as string, (meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)
+              ? tagWidth(meta.tagKey as string, meta.label)
               : meta.kind === "cover"
                 ? 72
                 : Math.max(headerWidth(meta.label), meta.kind === "analysis" ? 200 : meta.kind === "integrity" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260),
@@ -450,8 +486,8 @@ export function TrackGrid({
   );
 
   const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
-  const withData = useMemo(() => columnsWithData(tracks), [tracks]);
-  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, withData)])), [defs, layout, withData]);
+  const multidisc = useMemo(() => isMultiDisc(tracks), [tracks]);
+  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, multidisc)])), [defs, layout, multidisc]);
   const [sorting, setSorting] = useState<SortingState>([]);
 
   // Column widths: TanStack's resizing state (applied live while dragging), saved into the layout when a drag ends.
@@ -508,7 +544,7 @@ export function TrackGrid({
   const colIds = useMemo(() => leafCols.map((c) => c.id), [leafCols]);
   const headerById = new Map(table.getHeaderGroups().flatMap((g) => g.headers).map((h) => [h.column.id, h]));
   /** the identity column (Album in the all-tracks view, File in an album) is pinned next to the checkboxes */
-  const identityId = mode === "all" ? "_album" : "_file";
+  const identityId = defs.some((d) => d.id === "_album") ? "_album" : "_file";
 
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
@@ -998,7 +1034,7 @@ export function TrackGrid({
   const autoFit = (id: string) => {
     const meta = metaById.get(id);
     if (!meta) return;
-    let w = headerWidth((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label);
+    let w = headerWidth(meta.label);
     if (meta.kind === "cover") w = 72;
     else if (meta.kind === "analysis") w = Math.max(w, 200);
     else if (meta.kind === "integrity") w = Math.max(w, 150);
@@ -1111,7 +1147,7 @@ export function TrackGrid({
                 }`}
               >
                 <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
-                  {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : ((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)}
+                  {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : meta.label}
                   {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>
                 <button
@@ -1279,12 +1315,16 @@ export function TrackGrid({
                     );
                   else {
                     const val = cellText(trk, colId);
+                    const flag = meta.kind === "file" ? fileFlag(trk, columnVisibility) : null;
                     content = (
-                      <span
-                        className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
-                        title={val}
-                      >
-                        {val}
+                      <span className="flex min-w-0 items-center gap-1">
+                        {flag}
+                        <span
+                          className={`block min-w-0 truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
+                          title={val}
+                        >
+                          {val}
+                        </span>
                       </span>
                     );
                   }

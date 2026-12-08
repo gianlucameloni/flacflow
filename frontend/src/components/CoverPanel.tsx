@@ -100,14 +100,17 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
               {t("workspace.onTracksOf", { n: g.ids.length, total: selected.length })}
             </div>
             <div className="mt-1 flex flex-wrap gap-1">
-              <Button
-                size="sm"
-                icon={Check}
-                onClick={() => void applyHash(g.pic.hash)}
-                title={wholeAlbum ? t("workspace.setAsCover") : t("workspace.setAsCoverOfThe")}
-              >
-                {t("workspace.useAsCover")}
-              </Button>
+              {/* the picture that already is the front cover of every selected track needs no "Use as cover" (UX review 2, P2-12) */}
+              {!(g.pic.type === 3 && !wholeAlbum && g.ids.length === selected.length) && (
+                <Button
+                  size="sm"
+                  icon={Check}
+                  onClick={() => void applyHash(g.pic.hash)}
+                  title={wholeAlbum ? t("workspace.setAsCover") : t("workspace.setAsCoverOfThe")}
+                >
+                  {t("workspace.useAsCover")}
+                </Button>
+              )}
               <Button size="sm" icon={Crop} onClick={() => setCrop(g)} title={t("crop.titleHint")} data-testid="crop-open">
                 {t("crop.button")}
               </Button>

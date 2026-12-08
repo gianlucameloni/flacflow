@@ -1,13 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
-import { AlbumBadges, SourceBadges } from "../components/AlbumBadges";
-import { WarningChips } from "../components/WarningChips";
-import { AnalysisBadge } from "../components/AnalysisBadge";
-import { IntegrityBadge } from "../components/IntegrityBadge";
+import { AlbumStatus } from "../components/AlbumStatus";
+import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
@@ -20,7 +18,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
 
-export function AlbumPage({ albumId }: { albumId: number }) {
+export function AlbumPage({ albumId, focusTag }: { albumId: number; focusTag?: string }) {
   const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const wsLoaded = ws.data?.status === "loaded";
@@ -28,6 +26,21 @@ export function AlbumPage({ albumId }: { albumId: number }) {
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const tracks = q.data?.tracks;
+  // a status item «Vai al campo»: select every track of the album and focus that field of the side panel
+  const [focusReq, setFocusReq] = useState<{ tag: string; id: number } | null>(null);
+  const [spectroId, setSpectroId] = useState<number | null>(null);
+  const askFocus = (tag: string) => {
+    setSelection(new Set((tracks ?? []).map((x) => x.id)));
+    setFocusReq((r) => ({ tag, id: (r?.id ?? 0) + 1 }));
+  };
+  const askedFocus = useMemo(() => ({ done: false }), [albumId, focusTag]);
+  useEffect(() => {
+    if (focusTag && tracks && tracks.length > 0 && !askedFocus.done) {
+      askedFocus.done = true;
+      askFocus(focusTag);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTag, tracks]);
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -67,41 +80,31 @@ export function AlbumPage({ albumId }: { albumId: number }) {
       <PageHeader
         actions={<UndoRedo />}
         title={albumTitle(album)}
-        breadcrumb={[
-          { label: t("common.workspace"), to: "/" },
-          { label: ws.data?.root_rel || ws.data?.name || album.folder_rel.split("/")[0] || t("common.folder"), to: "/" },
-          { label: albumTitle(album) },
-        ]}
-        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}`}
+        breadcrumb={[{ label: t("common.workspace"), to: "/" }]}
+        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}${album.unexported_changes > 0 ? ` · ${t("status.unexportedChanges", { n: album.unexported_changes })}` : ""}`}
       />
-      <div className="card flex flex-wrap items-center gap-4 p-4">
+      <div className="card flex flex-wrap items-start gap-4 p-4">
         <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{album.folder_rel}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <IntegrityBadge integrity={album.integrity} />
-            <AnalysisBadge analysis={album.analysis} />
-            <AlbumBadges album={album} />
-          </div>
-          <SourceBadges album={album} />
-          {album.notes.map((n, i) => (
-            <p key={i} className="text-xs text-amber-700 dark:text-amber-300" data-testid="conversion-note-text">
-              {t.msg(n)}
-            </p>
-          ))}
-          <WarningChips album={album} />
-          {first && first.pictures[0] ? (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              {t("workspace.embeddedCoverInfo", {
-                width: first.pictures[0].width,
-                height: first.pictures[0].height,
-                mime: first.pictures[0].mime ?? "",
-                size: Math.round(first.pictures[0].size / 1024),
-              })}
-            </p>
-          ) : (
-            album.cover === "file" && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.coverFromThe")}</p>
-          )}
+        <div className="min-w-0 flex-1">
+          <AlbumStatus
+            album={album}
+            density="card"
+            onFocusTag={askFocus}
+            coverInfo={
+              first && first.pictures[0]
+                ? t("workspace.embeddedCoverInfo", {
+                    width: first.pictures[0].width,
+                    height: first.pictures[0].height,
+                    mime: first.pictures[0].mime ?? "",
+                    size: Math.round(first.pictures[0].size / 1024),
+                  })
+                : undefined
+            }
+            onSpectrogram={() => {
+              const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
+              if (sus) setSpectroId(sus.id);
+            }}
+          />
         </div>
         <div className="flex items-center gap-2">
           <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("common.provider")}</span>
@@ -133,8 +136,10 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
           pipelineTitle={(n) => (n > 0 ? t("workspace.runPipelineOnN", { n }) : t("workspace.runThePipeline"))}
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
+          focusRequest={focusReq}
         />
       )}
+      <SpectrogramDialog track={(tracks ?? []).find((x) => x.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
       <PipelineDialog request={request} title={t("workspace.runPipelineTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
     </div>
   );

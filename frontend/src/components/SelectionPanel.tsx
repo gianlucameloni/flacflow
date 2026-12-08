@@ -1,12 +1,15 @@
 import { AudioLines, ChevronDown, List, Pause, Play, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { toastUndoable } from "../hooks/useHistory";
 import {
   COMMON_KEYS,
+  REQUIRED_TAGS,
+  FIXED_TAGS,
   findKey,
+  isRequiredTag,
   formatBytes,
   formatValues,
   isValidKey,
@@ -48,6 +51,8 @@ interface Field {
 function buildFields(selected: TrackRow[]): Field[] {
   const spelling = new Map<string, string>();
   for (const t of selected) for (const k of Object.keys(t.tags)) if (!spelling.has(k.toUpperCase())) spelling.set(k.toUpperCase(), k);
+  // the required tags are always fields: an absent one is an empty field to fill (UX review 2, P1-6)
+  for (const k of [...FIXED_TAGS, ...REQUIRED_TAGS]) if (!spelling.has(k)) spelling.set(k, k);
   const folded = [...spelling.keys()];
   const rank = (f: string) => {
     const i = FIELD_ORDER.indexOf(f);
@@ -74,12 +79,22 @@ function FieldRow({
   field,
   selected,
   actions,
+  focusId,
 }: {
   field: Field;
   selected: TrackRow[];
   actions: TrackActions;
+  /** changes whenever this field must take the focus */
+  focusId?: number;
 }) {
   const t = useT();
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusId === undefined) return;
+    inputRef.current?.focus();
+    inputRef.current?.scrollIntoView({ block: "nearest" });
+  }, [focusId]);
+  const empty = field.counts.size === 1 && field.counts.has("");
   const mixed = field.counts.size > 1;
   const current = mixed ? "" : [...field.counts.keys()][0] ?? "";
   const [text, setText] = useState(current);
@@ -111,7 +126,7 @@ function FieldRow({
   };
 
   return (
-    <div className="space-y-0.5" data-testid={`field-${field.key.toUpperCase()}`}>
+    <div className="space-y-0.5" data-testid={`field-${field.key.toUpperCase()}`} data-empty={empty ? "1" : undefined}>
       <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
         <span className="font-mono">{field.key}</span>
         <span className="flex gap-0.5">
@@ -142,11 +157,12 @@ function FieldRow({
       </div>
       <div className="flex gap-1">
         <input
-          className="input min-w-0 flex-1"
+          ref={inputRef}
+          className={`input min-w-0 flex-1 ${empty && isRequiredTag(field.key) ? "!border-amber-400 !bg-amber-50 dark:!border-amber-700 dark:!bg-amber-950/30" : ""}`}
           value={text}
           readOnly={complex}
           title={complex ? t("workspace.valueContainingUse") : undefined}
-          placeholder={mixed ? t("workspace.differentValues") : ""}
+          placeholder={mixed ? t("workspace.differentValues") : empty && isRequiredTag(field.key) ? t("status.requiredPlaceholder") : ""}
           aria-label={field.key}
           onChange={(e) => {
             setText(e.target.value);
@@ -264,7 +280,9 @@ export function SelectionPanel({
   knownKeys,
   onSpectrogram,
   onPlay,
+  focusRequest,
 }: {
+  focusRequest?: { tag: string; id: number } | null;
   tracks: TrackRow[];
   selection: ReadonlySet<number>;
   actions: TrackActions;
@@ -320,7 +338,7 @@ export function SelectionPanel({
       </div>
       <div className="space-y-3" key={sig}>
         {fields.map((f) => (
-          <FieldRow key={f.key} field={f} selected={selected} actions={actions} />
+          <FieldRow key={f.key} field={f} selected={selected} actions={actions} focusId={focusRequest && focusRequest.tag.toUpperCase() === f.key.toUpperCase() ? focusRequest.id : undefined} />
         ))}
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">

@@ -29,7 +29,7 @@ def front_hash(t: Track) -> str | None:
 
 
 def _warning(rule: str, message: Any, data: dict[str, Any] | None = None) -> dict[str, Any]:
-    out: dict[str, Any] = {"rule": rule, "message": message, "severity": "warning", "count": 1}
+    out: dict[str, Any] = {"rule": rule, "message": message, "severity": "warning", "count": 1, "tier": "note"}
     if data:
         out["data"] = data
     return out

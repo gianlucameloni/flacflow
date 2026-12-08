@@ -37,6 +37,7 @@ from flacflow.core.export.lossy_encoder import alac_decision, write_lossy
 from flacflow.core.export.profiles import FlacConfig, OpusConfig, dest_label
 from flacflow.core.export.verify import verify_alac
 from flacflow.db.models import ExportRun, HistoryFile
+from flacflow.i18n import Msg
 from flacflow.settings import Settings
 
 needs_alac = pytest.mark.skipif(lossy_encoder.encoder_missing("alac") is not None, reason="ffmpeg senza alac")
@@ -108,11 +109,11 @@ def test_alac_config_defaults_and_label():
 def test_alac_export_16_44_tags_cover_and_pcm_equality(client, library, settings):
     open_ws(client)
     pl, _ = alac_run(client, settings, ["Night"])
-    assert pl["ok"] and pl["labels"] == {"opus": "ALAC"}
+    assert pl["ok"] and pl["labels"] == {"opus": "Telefono (ALAC)"}
     assert {i["path"].rsplit(".", 1)[1] for i in pl["items"]} == {"m4a"}
     run = run_export(client, pl)
     assert run["status"] == "done" and run["totals"]["verified"] == 4 and run["totals"]["error"] == 0
-    assert run["labels"] == {"opus": "ALAC"}
+    assert run["labels"] == {"opus": "Telefono (ALAC)"}
     out = settings.export_mp3 / "Yuki" / "Night" / "Disc 1" / "01. T11.m4a"
     src = library / "OTOTOY" / "Night" / "1_01_T11.flac"
     m = MP4(out)
@@ -124,8 +125,8 @@ def test_alac_export_16_44_tags_cover_and_pcm_equality(client, library, settings
         rows = s.exec(select(HistoryFile).where(HistoryFile.destination == "opus", HistoryFile.kind == "track")).all()
         assert rows
     runs = client.get("/api/export-history").json()["runs"]
-    assert runs[0]["counts"]["opus"]["label"] == "ALAC"
-    assert dest_label("opus", None, str(out)) == "ALAC"
+    assert runs[0]["counts"]["opus"]["label"] == "Telefono (ALAC)"
+    assert dest_label("opus", None, str(out)) == Msg("dest.phone", codec="ALAC")
 
 
 @needs_alac
@@ -625,9 +626,29 @@ sleep 300
     assert run["status"] == "done" and run["totals"]["error"] == 0  # the export is untouched
     for name in ("child", "parent"):
         pid = int((out / name).read_text())
-        time.sleep(0.1)
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        end = time.monotonic() + 5
+        while _alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not _alive(pid), f"{name} {pid} survived the timeout"
+
+
+def _alive(pid: int) -> bool:
+    """True while ``pid`` runs. A killed orphan nobody reaps yet (no init in the CI container)
+    stays a zombie: it is dead, but ``kill(pid, 0)`` still succeeds on it."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    if stat.exists():
+        try:
+            return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except (OSError, IndexError):
+            return False
+    import subprocess
+
+    r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return bool(r.stdout.strip()) and not r.stdout.strip().startswith("Z")
 
 
 def test_output_tail_is_capped_at_4kb(client, library, settings):

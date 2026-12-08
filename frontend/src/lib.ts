@@ -6,22 +6,6 @@ export { fmtDateTime, fmtDay, fmtNumber, fmtSize, formatKhz } from "./i18n";
 
 export const WARNING_LABELS = labelMap("warning");
 
-/** Album warning tones: missing data = warn, purely informative = neutral. */
-export const WARNING_TONE: Record<string, Tone> = {
-  no_cover: "warn",
-  mixed_format: "neutral",
-  missing_title: "warn",
-  missing_tracknumber: "warn",
-  disc_from_folder: "neutral",
-  mixed_album_tag: "warn",
-  cover_folder_only: "warn",
-};
-
-/** Album warnings plus the derived "cover only in the folder" one (no track embeds a cover, an image sits next to them). */
-export function albumWarnings(a: AlbumSummary): string[] {
-  return a.cover === "file" ? [...a.warnings, "cover_folder_only"] : a.warnings;
-}
-
 export function formatDuration(sec: number): string {
   const s = Math.round(sec);
   const h = Math.floor(s / 3600);
