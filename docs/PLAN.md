@@ -134,3 +134,9 @@ Container
 - 21c: sort tags and compilations, DR and true peak, cover checks and crop (§17.5-17.7).
 - 21d: ALAC destination, checksum files, command after export (§17.8-17.10).
 - 21e: Opus UX review and fixes (§17.11).
+
+## Phase 22: UX review 2 (docs/UX_REVIEW_2.md)
+
+- 22a: P1 and proposals A, B, C, E, F (tiers, album status, album list, grid defaults, pipeline provider, next step, auto preview).
+- 22b: P2.
+- 22c: P3.
