@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { AutoOptions, Hints, ProviderDef } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PipelineEditor } from "../components/PipelineEditor";
+import { RuleSuggestionCard } from "../components/RuleSuggestionCard";
 import { AutoModeEditor, HintsEditor, HintsTester, hintsInvalid } from "../components/ProviderDetection";
 import { BackupSettingsPanel } from "../components/BackupSettings";
 import { ExportSettingsPanel } from "../components/ExportSettings";
@@ -194,6 +195,7 @@ function ProviderSettings() {
               <h2 className="text-lg font-semibold">{t("settings.commonPipeline")}</h2>
               <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.runsAfterThe")}</p>
             </div>
+            <RuleSuggestionCard types={data.rule_suggestion} />
             <PipelineEditor providerId={null} rules={data.common} />
           </div>
         ) : current ? (

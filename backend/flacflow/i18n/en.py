@@ -879,4 +879,14 @@ EN: dict[str, Any] = {
     "zip.size_mismatch": "Inconsistent size in the ZIP: “{dest}”",
     "zip.damaged": "Damaged ZIP (“{dest}”: {error})",
     "zip.unreadable": "Unreadable ZIP (“{dest}”: {error})",
+    # ---- phase 21c: sort tags, compilations, levels, covers
+    "rule.compilation_value": "enter the value of ALBUMARTIST",
+    "analysis.tp_over": {"one": "{n} track with true peak above 0 dBTP (max {tp} dBTP)", "other": "{n} tracks with true peak above 0 dBTP (max {tp} dBTP)"},
+    "analysis.clipping": {"one": "{n} track with clipping (up to {runs} clipped runs)", "other": "{n} tracks with clipping (up to {runs} clipped runs)"},
+    "cover.warn_small": "Small cover: {w}×{h} px (minimum {min} px)",
+    "cover.warn_not_square": "Cover is not square: {w}×{h} px",
+    "cover.crop_invalid": "invalid crop",
+    "cover.no_front": "no cover to crop",
+    "label.pic_crop": "Crop cover",
+    "general.cover_min_side_invalid": "the minimum cover side must be a whole number from 0 to 10000 (0 = no check)",
 }

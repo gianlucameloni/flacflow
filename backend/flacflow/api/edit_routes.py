@@ -228,6 +228,42 @@ def edit_pictures(
     return _history_result(cs, session, ws, bus, manager)
 
 
+class CropRequest(BaseModel):
+    track_ids: list[int] = Field(min_length=1)
+    hash: str | None = Field(None, description="the picture to crop; null = each track's front cover")
+    x: int | None = None
+    y: int | None = None
+    size: int | None = Field(None, description="side of the square selection; x, y and size go together")
+    resize: int | None = Field(None, description="scale the square down to this side")
+    whole_album: bool = False
+
+    @model_validator(mode="after")
+    def _box(self) -> CropRequest:
+        if len({v is None for v in (self.x, self.y, self.size)}) != 1:
+            raise ValueError("x, y and size go together")
+        return self
+
+
+@router.post("/tracks/pictures/crop")
+def crop_pictures(
+    body: CropRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Crop a cover to a square (centred and largest by default) into a NEW picture on the overlay."""
+    box = None if body.size is None else covers.CropBox(int(body.x or 0), int(body.y or 0), body.size)
+    try:
+        with overlay.mutation(session):
+            ids = covers.expand_to_albums(session, ws, body.track_ids) if body.whole_album else body.track_ids
+            cs, pic = covers.crop_pictures(session, ws, settings.pictures_dir, ids, body.hash, box, body.resize)
+    except (covers.CoverError, overlay.OverlayError) as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "picture": _picture_view(pic) if pic else None}
+
+
 # ------------------------------------------------------------------ album grouping
 
 

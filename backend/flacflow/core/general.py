@@ -18,6 +18,8 @@ SETTING_DISC_REGEX = "disc_regex"
 SETTING_COVER_NAMES = "cover_names"
 SETTING_ARCHIVE_DIR = "archive_dir"
 SETTING_DSD_RATE = "dsd_rate"  # auto | 88.2 | 176.4 (DESIGN 17.2)
+SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
+DEFAULT_COVER_MIN_SIDE = 500
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -72,6 +74,17 @@ def get_dsd_rate(session: Session) -> str:
     return val if isinstance(val, str) and val in ("auto", "88.2", "176.4") else "auto"
 
 
+def validate_cover_min_side(v: Any) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 10000:
+        raise LocalizedValueError(Msg("general.cover_min_side_invalid"))
+    return v
+
+
+def get_cover_min_side(session: Session) -> int:
+    val = prof.get_setting(session, SETTING_COVER_MIN_SIDE)
+    return val if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 10000 else DEFAULT_COVER_MIN_SIDE
+
+
 def get_archive_dir(session: Session) -> str:
     val = prof.get_setting(session, SETTING_ARCHIVE_DIR)
     return val if isinstance(val, str) else ""
@@ -106,6 +119,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
         "dsd_rate": get_dsd_rate(session),
+        "cover_min_side": get_cover_min_side(session),
+        "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "purchases_interval_min": purchases.get_interval(session),
         "default_purchases_interval_min": purchases.DEFAULT_INTERVAL_MIN,

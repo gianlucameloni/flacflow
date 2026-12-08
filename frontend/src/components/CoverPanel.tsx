@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Folder, Star, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Check, Crop, Folder, Star, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { PictureInfo, TrackRow } from "../api/types";
@@ -9,6 +9,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { CropDialog } from "./CropDialog";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
 import { useT } from "../i18n";
@@ -25,6 +26,7 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
   const [wholeAlbum, setWholeAlbum] = useState(false);
   const [drag, setDrag] = useState(false);
   const [folder, setFolder] = useState(false);
+  const [crop, setCrop] = useState<Group | null>(null);
   const ids = selected.map((t) => t.id);
   const groups = new Map<string, Group>();
   let without = 0;
@@ -106,6 +108,9 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
               >
                 {t("workspace.useAsCover")}
               </Button>
+              <Button size="sm" icon={Crop} onClick={() => setCrop(g)} title={t("crop.titleHint")} data-testid="crop-open">
+                {t("crop.button")}
+              </Button>
               <Button size="sm" variant="danger-ghost" icon={Trash2} onClick={() => void removeCovers("remove", g.pic.hash)}>
                 {t("common.remove")}
               </Button>
@@ -147,6 +152,7 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
         }}
       />
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.dropAJpeg")}</p>
+      {crop && <CropDialog pic={crop.pic} trackIds={crop.ids} wholeAlbum={wholeAlbum} onClose={() => setCrop(null)} />}
       {folder && firstAlbum !== undefined && (
         <FolderImages
           albumId={firstAlbum}

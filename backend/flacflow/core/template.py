@@ -500,6 +500,10 @@ class TemplateContext:
                 "track": s(track),
                 "tracktotal": s(tracktotal),
                 "multidisc": "1" if self.multidisc else "",
+                # DESIGN 17.5: true when the effective tags say COMPILATION=1 (also true / yes)
+                "compilation": "1"
+                if (T.get_first(tags, "COMPILATION") or "").strip().casefold() in ("1", "true", "yes", "y")
+                else "",
                 "ext": self.ext.lstrip("."),
                 "provider": self.provider,
                 "samplerate": s(self.samplerate),
@@ -531,6 +535,7 @@ DERIVED_VARS = (
     "track",
     "tracktotal",
     "multidisc",
+    "compilation",
     "ext",
     "provider",
     "samplerate",

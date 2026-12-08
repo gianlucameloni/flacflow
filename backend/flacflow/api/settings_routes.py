@@ -27,6 +27,7 @@ class GeneralIn(BaseModel):
     cover_names: list[str] | None = None
     auto_analyze: bool | None = None
     dsd_rate: str | None = None
+    cover_min_side: int | None = None
     archive_dir: str | None = None
     purchases_interval_min: int | None = None
     history_retention_days: int | None = None
@@ -77,6 +78,7 @@ def put_general(
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
+        new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
         raise HTTPException(400, detail(exc)) from exc
     if new_thr is not None:
@@ -89,6 +91,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_NAMES, new_names)
     if new_dsd is not None:
         prof.set_setting(session, general.SETTING_DSD_RATE, new_dsd)
+    if new_cover_min is not None:
+        prof.set_setting(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
     if body.auto_analyze is not None:
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:

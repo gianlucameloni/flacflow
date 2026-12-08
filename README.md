@@ -110,6 +110,12 @@ keeps only the essential tags, computes totals and checks album consistency and 
 On existing installations a migration adds `normalize_unicode` (first) and
 `check_consistency` (before `check_required`) to the Common pipeline if they are missing.
 
+New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the Common
+pipeline, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
+changed: *Settings › Providers › Common pipeline* shows once a card, "New rules available: Compilation, Sort tags", with
+*Add to the Common pipeline* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
+remembered.
+
 ### Rule types
 
 | Type | What it does |
@@ -128,6 +134,8 @@ On existing installations a migration adds `normalize_unicode` (first) and
 | `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Keep only the front cover / remove all / keep all |
 | `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the pipeline you want (with `tag_whitelist` in the Comune, put it before or add `ARTISTS` to the kept tags) |
+| `sort_tags` | Fills `ARTISTSORT` and `ALBUMARTISTSORT` when missing, moving a leading article to the end (`The Beatles` → `Beatles, The`, `Il Volo` → `Volo, Il`, `L'Amour` → `Amour, L'`). The article list is a parameter (default: The, A, An, Il, Lo, La, Gli, Le, L'; `I` is left out because of names such as `I Am Kloot`, add it if you need it). Case-insensitive, the original spelling is kept; a word article needs a space after it. Multi-value tags are handled value by value, existing sort tags are never overwritten, and a sort tag is written only when an article was actually moved. Option *Also COMPOSERSORT* |
+| `compilation` | Album level. When the tracks have different `ARTIST` values (a `feat.` guest does not count) and no track has an `ALBUMARTIST` (and none says `COMPILATION=0`), sets `ALBUMARTIST` to a value of your choice (default `Various Artists`) and `COMPILATION=1` on every track. When some track already has `COMPILATION=1`, makes sure `ALBUMARTIST` is set (the value other tracks have, else the configured one) and adds `COMPILATION=1` where it is missing. Single-artist albums are left alone |
 | `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
 | `check_required` | Warnings only: tracks that lack the listed tags |
 | `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals |
@@ -161,7 +169,8 @@ The template describes the path of each file (without the extension, which is ad
 | Literals | `[`, `]`, `(`, `-` | Plain text; `{{` and `}}` for literal braces |
 
 Derived variables: `year` (first 4 digits of `DATE`), `disc`, `disctotal`, `track`, `tracktotal`,
-`multidisc` (true if the album has more than one disc), `ext`, `provider`, `samplerate`, `bitdepth`.
+`multidisc` (true if the album has more than one disc), `compilation` (true when the tags have `COMPILATION=1`, also `true`
+or `yes`; use `{compilation?Compilations/}` to put compilations in their own folder), `ext`, `provider`, `samplerate`, `bitdepth`.
 
 Default template and result:
 
@@ -349,6 +358,22 @@ a progress bar with *Stop*. The spectrogram (`ffmpeg showspectrumpic`, log scale
 used files are deleted first) opens from a row's context menu
 (*Spectrogram…*) or from the side panel with a single track selected. It also shows reference lines
 at 16, 19.5, 20, 22.05 and 24 kHz, the detected cutoff and the verdict.
+
+#### Dynamic range, true peak and clipping
+
+The analysis also reads each track in full once (about 2 seconds for a 5-minute 24/96 file) and stores, per track:
+
+- DR, by the DR Meter method: 3 second blocks, per channel the RMS of each block (with the meter's `sqrt(2)` factor,
+  so a full-scale sine reads 0 dBFS) and its peak; the loudest 20% of the blocks by RMS give `RMS_top`, and
+  `DR = 20 log10(second-highest block peak / RMS_top)`; the track DR is the rounded mean over the channels. A pure sine
+  therefore has DR 0, steady noise about 11, dynamic music 12 to 20, loud masters 5 to 8. The album DR is the rounded mean of the track DRs;
+- true peak in dBTP (ffmpeg `ebur128=peak=true`, 4x oversampling, one decimal, so a few tenths of a dB of tolerance as in
+  any BS.1770 meter); the album shows the worst one;
+- clipped runs: stretches of at least 3 consecutive samples at full scale for the file's bit depth.
+
+The *Analysis* column shows `DR n` next to the cutoff (a warning icon when the true peak is above 0 dBTP or there is clipping, details in the tooltip),
+the album card shows the album DR and the worst true peak. In the album warnings: "true peak above 0 dBTP" and "clipping" (more than 10 clipped runs in a track). They are information only.
+Results from earlier versions have no DR and show `DR —` until the next *Start analysis*, which recomputes those tracks once (up to date results are not redone).
 
 Limits: it is a heuristic and never blocks the export. A digital master filtered at 20 kHz can
 look lossy (low confidence between 19 and 20 kHz); a real hi-res file with very weak ultrasonics (more
@@ -748,6 +773,17 @@ stops with a clear message if the staging area does not have enough free space. 
   adds `source.format` (the original formats of the album) and `source.conversion` (`pcm→flac`, `dsd→pcm`), and for DSD
   `source.dsd_rate_hz`.
 
+### Cover checks and cropping
+
+The album warnings flag a front cover (embedded; the front cover, else the first picture) that is smaller than a minimum side
+(default 500 px, *Settings › General › Minimum cover side*, 0 turns the check off) or not square (width/height outside 0.98-1.02).
+Next to the not-square warning there is a *Crop to square* button that crops the largest centred square in one click.
+In the side panel each cover has a *Crop* button: a dialog with a draggable square over the image (centred and as large as possible at the start;
+the arrow keys move it, Shift for bigger steps, `+` and `-` change the size, a slider does too) and an optional final size
+in pixels (reduces the cropped square, never enlarges). *Crop* creates a new picture in the overlay, replacing the old one on those tracks
+(or on the whole album with *Scope: whole album*), as one change you can undo; the original picture and the file are not touched.
+JPEG stays JPEG (quality 95) and PNG stays PNG.
+
 ### Extra files and provenance manifest
 
 Two export profile options, for the FLAC destination only.
@@ -901,7 +937,7 @@ The long forms (export profiles, encoder profiles, sanitization, general, provid
 - Media server: Navidrome, Jellyfin and Plex (see "Media servers").
 - General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
-  one (default `cover, folder, front, albumart, album`), automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, history retention in days. Saved in the
+  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, history retention in days. Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
 - Import / export: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with

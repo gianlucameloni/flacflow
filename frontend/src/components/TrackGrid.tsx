@@ -437,7 +437,7 @@ export function TrackGrid({
               ? tagWidth(meta.tagKey as string, (meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)
               : meta.kind === "cover"
                 ? 72
-                : Math.max(headerWidth(meta.label), meta.kind === "integrity" || meta.kind === "analysis" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260),
+                : Math.max(headerWidth(meta.label), meta.kind === "analysis" ? 200 : meta.kind === "integrity" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260),
           minSize: meta.kind === "cover" ? 56 : COL_DRAG_MIN,
           maxSize: COL_DRAG_MAX,
           accessorFn: accessor,
@@ -1000,7 +1000,8 @@ export function TrackGrid({
     if (!meta) return;
     let w = headerWidth((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label);
     if (meta.kind === "cover") w = 72;
-    else if (meta.kind === "integrity" || meta.kind === "analysis") w = Math.max(w, 150);
+    else if (meta.kind === "analysis") w = Math.max(w, 200);
+    else if (meta.kind === "integrity") w = Math.max(w, 150);
     else {
       const font = meta.kind === "tag" || meta.kind === "album" ? `14px ${bodyFamily()}` : `12px ${MONO_FONT}`;
       let widest = 0;
@@ -1109,7 +1110,7 @@ export function TrackGrid({
                   c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
                 }`}
               >
-                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={t("workspace.sortBy", { name: meta.label })}>
+                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
                   {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : ((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)}
                   {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>

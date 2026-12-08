@@ -50,7 +50,7 @@ def test_registry_has_all_types_and_schemas():
         "tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
         "tag_blacklist", "tag_replace", "tag_case", "tag_set", "compute_totals", "pad_numbers",
         "picture_policy", "check_required", "check_numbering", "normalize_unicode",
-        "check_consistency", "split_feat",
+        "check_consistency", "split_feat", "sort_tags", "compilation",
     }  # fmt: skip
     assert set(REGISTRY) == expected
     kinds = {"string", "bool", "enum", "list[string]", "regex", "template"}
@@ -405,8 +405,8 @@ def test_seed_definitions_valid():
     for r in SEED_COMMON:
         REGISTRY[r["type"]].params_model(**r["params"])
     assert [r["type"] for r in SEED_COMMON] == [
-        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
-        "compute_totals", "check_consistency", "check_required",
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "compilation",
+        "tag_whitelist", "sort_tags", "compute_totals", "check_consistency", "check_required",
     ]  # fmt: skip
 
 

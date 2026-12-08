@@ -30,7 +30,7 @@ import numpy as np
 from ..i18n import LocalizedError, Msg, dec, join, raw
 from .export.mp3_encoder import ProcessRegistry
 
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2  # 2: adds ``levels`` (DR, true peak, clipping; DESIGN 17.6)
 
 # ---------------------------------------------------------------------------- parameters
 WINDOWS = 5  # analysis windows spread over the track
@@ -436,7 +436,12 @@ def analyze_file(
     registry: ProcessRegistry | None = None,
     cancel: threading.Event | None = None,
     decoder: Decoder | None = None,
+    levels: bool | None = None,
 ) -> dict[str, Any]:
+    """Spectral analysis (windows) plus, unless ``levels`` is False, the full-track levels pass.
+    ``levels`` defaults to on when the real ffmpeg decoder is used and off when one is injected."""
+    from .dynamics import measure_file
+
     decode = decoder or ffmpeg_decoder(path, channels, registry, cancel)
     wins: list[np.ndarray] = []
     for start, length in plan_windows(duration):
@@ -447,7 +452,10 @@ def analyze_file(
             wins.append(w)
     if not wins:
         raise AnalysisError(Msg("analysis.no_samples"))
-    return analyze_samples(wins, sample_rate, bit_depth)
+    data = analyze_samples(wins, sample_rate, bit_depth)
+    if levels if levels is not None else decoder is None:
+        data["levels"] = measure_file(path, sample_rate, bit_depth, channels, registry, cancel)
+    return data
 
 
 # ---------------------------------------------------------------------------- aggregation
@@ -475,6 +483,9 @@ def album_summary(statuses: list[tuple[str, dict[str, Any] | None]]) -> dict[str
             out[st if st in out else "pending"] += 1
     out["counts"] = counts
     out["by_finding"] = by_finding
+    from .dynamics import album_levels
+
+    out["levels"] = album_levels([d for st, d in statuses if st == "done"])
     for v in SUSPECT:
         if counts[v]:
             out["worst"] = v
