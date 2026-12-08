@@ -46,6 +46,11 @@ MAX_LISTED = 12  # files / paths listed per badge (the totals say how many there
 MAX_WALK = 5000  # entries looked at in an album folder
 
 
+def _shown(entry: dict[str, Any]) -> bool:
+    """An album entry is reported when it has something to say (the MD5 note included)."""
+    return bool(entry["present"] or entry["duplicates"] or entry.get("md5_missing"))
+
+
 @dataclass
 class _State:
     token: int = 0
@@ -197,7 +202,7 @@ class DestinationCheckManager:
                 "destinations": st.destinations,
                 "signature": st.signature,
                 "finished_at": st.finished_at,
-                "albums": {str(k): v for k, v in st.albums.items() if v["present"] or v["duplicates"]},
+                "albums": {str(k): v for k, v in st.albums.items() if _shown(v)},
                 "max_flac_scan": MAX_FLAC_SCAN,
             }
 
@@ -205,6 +210,7 @@ class DestinationCheckManager:
         """What the check found for an album; None when there is nothing to warn about."""
         with self._lock:
             e = self._state.albums.get(album_id)
+            # (an MD5-only entry is for the export preview note, not for the album list)
             return e if e and (e["present"] or e["duplicates"]) else None
 
     def for_plan(self, signature: str, album_ids: list[int]) -> dict[str, Any]:
@@ -212,20 +218,26 @@ class DestinationCheckManager:
         with self._lock:
             st = self._state
             if st.signature != signature:
-                return {"state": "stale", "albums": {}, "warnings": []}
+                return {"state": "stale", "albums": {}, "warnings": [], "notes": []}
             albums = {
                 str(a): st.albums[a] for a in album_ids
-                if a in st.albums and (st.albums[a]["present"] or st.albums[a]["duplicates"])
+                if a in st.albums and _shown(st.albums[a])
             }
             state = "running" if st.running else "done"
         warnings: list[str] = []
+        notes: list[Any] = []
         for entry in albums.values():
             for p in entry.get("present", []):
                 warnings.append(Msg("destcheck.already_present", name=entry["name"], label=p["label"], total=p["total"], folder=p["folder"]))
             for d in entry.get("duplicates", []):
                 where = ", ".join(d["paths"][:2])
                 warnings.append(Msg("destcheck.duplicate", name=entry["name"], tracks=d["tracks"], where=where))
-        return {"state": state, "albums": albums, "warnings": warnings}
+            if entry.get("md5_missing"):  # informational: the search could not cover these tracks
+                notes.append(
+                    Msg("destcheck.md5_none", name=entry["name"]) if entry["md5_missing"] >= entry["md5_total"]
+                    else Msg("destcheck.md5_some", name=entry["name"], n=entry["md5_missing"])
+                )
+        return {"state": state, "albums": albums, "warnings": warnings, "notes": notes}
 
     # -------------------------------------------------------------- the job
 
@@ -267,7 +279,7 @@ class DestinationCheckManager:
             tracks: dict[int, list[Track]] = {}
             for t in s.exec(select(Track).where(Track.workspace_id == ws.id)).all():
                 tracks.setdefault(t.album_id, []).append(t)
-            md5s = self._source_md5s(s, tracks)
+            md5s, missing = self._source_md5s(s, tracks)
         pairs: dict[tuple[int, str], list[str]] = {}
         for it in plan.items:
             if it.path and it.destination in plan.bases:
@@ -296,7 +308,10 @@ class DestinationCheckManager:
                             {"destination": d, "label": label, "folder": str(folder), "files": files, "total": total}
                         )
             if d == "flac":
-                self._duplicates(entry, plan.bases[d], paths[0], md5s.get(aid, {}), own, index_cache, cancel)
+                self._duplicates(
+                    entry, plan.bases[d], paths[0], md5s.get(aid, {}), own, index_cache, cancel,
+                    missing.get(aid, 0), len(tracks.get(aid, [])),
+                )
             with self._lock:
                 st.done += 1
             self._emit()
@@ -310,12 +325,18 @@ class DestinationCheckManager:
         own: list[str],
         cache: dict[str, tuple[dict[str, list[str]], bool]],
         cancel: threading.Event,
+        missing: int = 0,
+        total: int = 0,
     ) -> None:
-        if "/" not in sample or not md5s:
+        if "/" not in sample:
             return  # nothing above the file name to search in
         first = sample.split("/", 1)[0]
         search = base / first
         if not search.is_dir():
+            return
+        if missing:  # sources without STREAMINFO MD5 cannot be searched: say so, never stay silent
+            entry["md5_missing"], entry["md5_total"] = missing, total
+        if not md5s:
             return
         key = str(search)
         if key not in cache:
@@ -339,9 +360,13 @@ class DestinationCheckManager:
                 "truncated": truncated,
             })
 
-    def _source_md5s(self, session: Session, tracks: dict[int, list[Track]]) -> dict[int, dict[str, int]]:
-        """``{album id: {md5: tracks}}`` of the audio MD5 of the sources (read once if missing)."""
+    def _source_md5s(
+        self, session: Session, tracks: dict[int, list[Track]]
+    ) -> tuple[dict[int, dict[str, int]], dict[int, int]]:
+        """``({album id: {md5: tracks}}, {album id: tracks without MD5})`` of the sources' audio MD5
+        (read once if missing)."""
         out: dict[int, dict[str, int]] = {}
+        missing: dict[int, int] = {}
         dirty = False
         for aid, rows in tracks.items():
             for t in rows:
@@ -357,7 +382,9 @@ class DestinationCheckManager:
                     dirty = True
                 if t.audio_md5:
                     out.setdefault(aid, {})[t.audio_md5] = out.get(aid, {}).get(t.audio_md5, 0) + 1
+                elif t.audio_md5 == "":
+                    missing[aid] = missing.get(aid, 0) + 1
         if dirty:
             with contextlib.suppress(Exception):
                 session.commit()
-        return out
+        return out, missing

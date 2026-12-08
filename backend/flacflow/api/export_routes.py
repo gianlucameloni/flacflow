@@ -407,6 +407,7 @@ def export_plan(
     )
     view["destination_check"] = check
     view["warnings"] = [*view["warnings"], *check["warnings"]]
+    view["notes"] = [*view["notes"], *check.get("notes", [])]
     return view
 
 
@@ -436,6 +437,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "cleanup": run.cleanup,
         "replaygain": run.replaygain_report,
         "media_servers": run.media_report,
+        "md5_filled": run.md5_filled,
         **snap,
     }
     if with_errors:

@@ -132,11 +132,16 @@ function DestinationEditor<T extends DestinationConfig>({
             min={1}
             max={100}
             className="input"
+            data-testid={`jpeg-quality-${ext}`}
+            disabled={value.cover_mode === "source" && !value.cover_jpg}
             value={value.jpeg_quality}
             onChange={(e) => set({ jpeg_quality: Math.max(1, Math.min(100, Number(e.target.value) || 90)) })}
           />
         </Field>
       </div>
+      <p className="-mt-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid={`jpeg-quality-help-${ext}`}>
+        {t("exportSettings.jpegQualityHelp")}
+      </p>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
         {t.rich("exportSettings.writeCoverJpg", { name: <code>cover.jpg</code> })}
@@ -246,6 +251,10 @@ function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: 
           onChange={(e) => onChange({ ...value, compression: Math.max(0, Math.min(8, Math.round(Number(e.target.value)) || 0)) })}
         />
       </Field>
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.fillMd5Help")}>
+        <input type="checkbox" data-testid="lite-fill-md5" checked={value.fill_md5 ?? true} onChange={(e) => onChange({ ...value, fill_md5: e.target.checked })} />
+        {t("exportSettings.fillMd5")}
+      </label>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
         {t.rich("exportSettings.liteHelp", { cmd: <code>flac -t</code> })}
       </p>
@@ -279,6 +288,10 @@ function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: Flac
           </p>
         </div>
       )}
+      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.fillMd5Help")}>
+        <input type="checkbox" data-testid="fill-md5-toggle" checked={value.fill_md5 ?? true} onChange={(e) => onChange({ ...value, fill_md5: e.target.checked })} />
+        {t("exportSettings.fillMd5")}
+      </label>
       <label className="flex items-center gap-2 text-sm" title={t("exportSettings.providerSourceFolder")}>
         <input type="checkbox" data-testid="manifest-toggle" checked={value.manifest ?? false} onChange={(e) => onChange({ ...value, manifest: e.target.checked })} />
         {t.rich("exportSettings.writeManifest", { name: <code>flacflow.json</code> })}
@@ -482,10 +495,10 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false } as FlacConfig),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false, fill_md5: true } as FlacConfig),
         mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
         opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1 } as OpusConfig),
-        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8 } as FlacLiteConfig),
+        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8, fill_md5: true } as FlacLiteConfig),
       });
     },
     onSuccess: (p) => {

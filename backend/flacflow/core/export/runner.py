@@ -53,7 +53,14 @@ from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .lossy_encoder import write_lossy
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan
-from .profiles import MANIFEST_NAME, DestinationConfig, FlacLiteConfig, OpusConfig, load_configs
+from .profiles import (
+    MANIFEST_NAME,
+    DestinationConfig,
+    FlacConfig,
+    FlacLiteConfig,
+    OpusConfig,
+    load_configs,
+)
 from .verify import VerifyCancelled, verify_flac, verify_flac_lite, verify_lossy, verify_mp3
 
 TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
@@ -107,6 +114,7 @@ class TrackJob:
     album: AlbumRef = field(default_factory=AlbumRef)
     track_id: int = 0
     bit_depth: int = 0
+    filled_md5: int = 0  # set by the worker when the missing STREAMINFO MD5 was computed
     # outcome, filled in by the worker: fingerprint (size, mtime_ns, sha256), status, message
     fp: tuple[int, int, str] | None = None
     status: str = ""
@@ -254,6 +262,7 @@ class ExportManager:
     _last_emit: float = 0.0
     _rg: dict[str, Any] | None = None  # ReplayGain stage progress {"done", "total", "active"}
     _rg_report: dict[str, Any] | None = None
+    _md5_filled: int = 0
     # notification hook ``(event, data)``; must never raise into the export
     on_event: Callable[[str, dict[str, Any]], None] | None = None
     # media server hook (DESIGN 14.9): called once, after a finished run, with the folders written;
@@ -647,6 +656,7 @@ class ExportManager:
         self._finalizing.clear()
         self._rg = None
         self._rg_report = None
+        self._md5_filled = 0
         self._thread = threading.Thread(
             target=self._run, args=(run.id, jobs, cfg), name="export-run", daemon=True
         )
@@ -810,6 +820,7 @@ class ExportManager:
                     run.error = error
                     run.finished_at = utcnow()
                     run.replaygain_report = self._rg_report
+                    run.md5_filled = self._md5_filled
                     s.add(run)
                     s.commit()
             self._finalizing.set()
@@ -921,6 +932,11 @@ class ExportManager:
                     fp = hist.fingerprint(job.dest)  # the final bytes, right after the rename
                     if cfg.cfgs[job.destination].verify:
                         status, message = self._verify_track(run_id, job, cfg, prepared)
+                    if job.filled_md5:
+                        with self._lock:
+                            self._md5_filled += 1
+                        if message is None and status in ("written", "verified"):
+                            message = Msg("export.md5_filled")
             elif isinstance(job, CoverJob):
                 status, message = self._export_cover(job, cfg)
                 wrote = status in ("written", "verified", "verify_failed")
@@ -1000,19 +1016,28 @@ class ExportManager:
         """Write the file; returns the prepared MP3 cover (None for FLAC / no cover)."""
         dcfg = cfg.cfgs[job.destination]
         opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
+        def filled(md5: int) -> None:
+            job.filled_md5 = md5
+
         if job.destination == "flac":
+            fcfg = cfg.cfgs["flac"]
+            assert isinstance(fcfg, FlacConfig)
             write_flac(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
+                fill_md5=fcfg.fill_md5 and not job.forced, registry=self.registry, on_filled=filled,
             )
             return None
         if job.destination == "flac_lite":
             lcfg = cfg.cfgs["flac_lite"]
             assert isinstance(lcfg, FlacLiteConfig)
+            if job.forced:  # a source known to be corrupt is never re-encoded just for its MD5
+                lcfg = lcfg.model_copy(update={"fill_md5": False})
             write_flac_lite(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts, lcfg,
                 job.sample_rate, job.bit_depth, registry=self.registry,
                 register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
+                on_filled=filled,
             )
             return None
         specs = self._specs(job.pictures, cfg)
@@ -1052,6 +1077,7 @@ class ExportManager:
             ok, msg = verify_flac(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 forced=job.forced, registry=self.registry, cancel=self._cancel,
+                filled_md5=job.filled_md5,
             )
         elif job.destination == "flac_lite":
             lcfg = cfg.cfgs["flac_lite"]
@@ -1061,6 +1087,7 @@ class ExportManager:
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
                 lite_decide(lcfg, job.sample_rate, job.bit_depth), job.duration, job.channels,
                 forced=job.forced, registry=self.registry, cancel=self._cancel,
+                filled_md5=job.filled_md5,
             )
         elif job.destination == "opus":
             ocfg = cfg.cfgs["opus"]

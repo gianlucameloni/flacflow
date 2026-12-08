@@ -347,10 +347,8 @@ class AutoManager:
             bad = st.count("corrupt") + st.count("error")
             if bad:
                 raise Stop(Msg("auto.integrity_bad", n=bad))
+            # (a source without STREAMINFO MD5 is not a warning: the FLAC export computes it)
             warnings: list[Any] = []
-            unverifiable = st.count("unverifiable")
-            if unverifiable:
-                warnings.append(Msg("auto.no_md5", n=unverifiable))
 
             # ---- provider pipeline + Common (DESIGN 4)
             self._stage_to("rules")

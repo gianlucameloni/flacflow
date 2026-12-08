@@ -179,18 +179,46 @@ example `...`), the track gets a blocking error in the preview instead of silent
   base folder (see "Export roots and base folders"), the template, the cover (*Same as source* or a maximum size in pixels), the JPEG quality and whether to write `cover.jpg`
   in the album folder, whether to verify each file after writing (*Verify each file after writing*, on by default),
   and whether to write one playlist per album (see "Third destination and playlists");
-  for FLAC also the extra files and the manifest (see "Extra files and provenance manifest"); for MP3 also the encoder profile. Default: *Standard*
+  for FLAC also the extra files, the manifest (see "Extra files and provenance manifest") and *Fill in a missing MD5 (lossless re-encode)* (see "Missing STREAMINFO MD5");
+  for MP3 also the encoder profile. Default: *Standard*
   (FLAC and MP3 with the original cover).
 - The MP3 encoder profile sets `lame` to VBR (`-V`, min/max bitrate), CBR or ABR, CRC, ID3v2.3 / 2.4,
   optional ID3v1. Defaults: *V0 (default)* = `-V 0 -b 64 -B 320` and *CBR 320*.
 
 How the files are written: FLAC = copy with the Vorbis comments and images rewritten (the audio
-frames stay identical, STREAMINFO MD5 unchanged); MP3 = `ffmpeg | lame` (96/192 kHz → 48 kHz,
+frames stay identical, STREAMINFO MD5 unchanged, except for sources without an MD5: see "Missing STREAMINFO MD5"); MP3 = `ffmpeg | lame` (96/192 kHz → 48 kHz,
 88.2/176.4 kHz → 44.1 kHz, 24 → 16 bit with dither), ID3 tags with mutagen. Each file is written to a
 temporary file (`.fftmp-<uuid>.<ext>`, a short fixed name, so final names close to 255 bytes also work;
 old leftover `.<name>.flacflow-tmp-*` files are still cleaned up at startup) and renamed atomically: an interrupted export leaves no half-written files.
 Any ID3v2/ID3v1 tags present in the source FLACs are not copied into the exported FLACs.
 `cover.jpg` is always a real JPEG (a PNG found in the folder is converted).
+
+The *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
+`cover.jpg`* is on and the source cover is not already a JPEG (it is converted). With *Same as source* and no `cover.jpg`, covers
+are embedded byte for byte and the field is disabled. The Export settings show a help line under the cover row with this rule.
+
+### Missing STREAMINFO MD5
+
+FLAC files downloaded from some stores (Qobuz is the usual case) have an all-zero MD5 in STREAMINFO, so the audio cannot be
+compared with anything. The integrity check reports them as *Not verifiable*; this is a fact about the source and does not change.
+
+The FLAC destination option *Fill in a missing MD5 (lossless re-encode)* (`fill_md5`, on by default, also for existing profiles; the
+Reduced FLAC destination has the same option for the files it passes through) deals with it at export time:
+
+1. For a track whose source MD5 is all zero, `flac -8 --verify` re-encodes the audio losslessly (same bit depth, sample rate and
+   channels) into the usual temporary file; the new file gets a real MD5.
+2. Before the file is published, the decoded PCM of the source (signed little-endian samples, interleaved, `ceil(bits/8)` bytes per
+   sample: the way FLAC defines its MD5) is hashed and compared with the MD5 of the new file, and the new file's decoded PCM is hashed
+   again. They must be bit-identical. On a mismatch the item fails with a clear message and nothing is published.
+3. Tags and pictures are then written as for any other file, and the rename is atomic.
+4. Post-export verification checks the MD5 normally: `flac -t` on the output plus equality with the computed MD5.
+
+Sources that already have an MD5 are never re-encoded: the frames are copied as before. A forced (corrupt) track is never re-encoded.
+With the option off, the file is copied as it is and keeps its zero MD5.
+
+In the export preview the missing MD5 is an information note, not a warning: *N tracks without STREAMINFO MD5: it will be computed in
+the FLAC export (lossless re-encode)*, or *…: cannot be verified* when the option is off. The run report says how many tracks got their
+MD5. The duplicate search of the destination check needs the source MD5: for an album without it the export preview shows a note *Duplicate search not possible: MD5 missing* (or *partial* when only some tracks lack it); there is no badge on the album list.
 
 ### Third destination and playlists
 
@@ -243,7 +271,7 @@ track, tied to the source's size and mtime: if the file changes it is checked ag
 |---|---|
 | ok | decode succeeded and MD5 matches |
 | *Corrupt* | decode error or MD5 mismatch (the `flac` message is in the tooltip) |
-| *Not verifiable* | decode succeeded but the STREAMINFO MD5 is absent (all zeros) |
+| *Not verifiable* | decode succeeded but the STREAMINFO MD5 is absent (all zeros); the FLAC export can fill it in, see "Missing STREAMINFO MD5" |
 | *Check failed* | the check did not start (e.g. `flac` missing, unreadable file) |
 | *Check in progress* / *Not verified yet* | check queued or running |
 
@@ -255,8 +283,8 @@ most `MAX_ENCODERS` processes, shared with the export and the post-export verifi
 
 In the export: a corrupt track is a blocking error, unless *Force* is switched on for that row in the
 preview (with confirmation: the copy will have the same defects). Forced tracks are
-recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only a
-warning; if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
+recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only an information note in the
+preview (not a warning); if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
 
 ### Spectral analysis and hi-res authenticity
 
@@ -330,7 +358,8 @@ With *Verify each file after writing* on (per destination), each written file is
 the item goes from *written* to verified, or to verification failed (with the detail):
 
 - FLAC: `flac -t` on the exported file; STREAMINFO MD5 equal to the source's (if it is
-  all zeros, the hash of the decoded PCM of source and output is compared); Vorbis comments and images
+  all zeros and was filled in by the export, equal to the MD5 computed for it; if it is all zeros and was not filled in, the hash of the
+  decoded PCM of source and output is compared); Vorbis comments and images
   read back identical to the expected ones (overlay tags, cover after resizing).
 - MP3: full decode with `ffmpeg -v error` without errors; decoded duration within
   0.1 s + 2 MP3 frames (2 × 1152 samples) of the source (encoder delay/padding); ID3 tags read back:
@@ -462,7 +491,8 @@ default profile (the first one) it uses its active destinations. These are non-b
 - *Likely duplicate* (FLAC destination only): in the first-level folder of the template (usually the artist) it looks for
   FLACs with the same STREAMINFO audio MD5 as a track of the album, for example an album bought again under a different title. Only
   the file header is read and the search is limited to 2000 FLACs per searched folder: if the limit is hit the badge says so
-  (“Partial search”). Files in the album's own folder are already covered by *Already in …*.
+  (“Partial search”). Files in the album's own folder are already covered by *Already in …*. Tracks whose source has no MD5 cannot be
+  searched: the export preview lists a note *Duplicate search not possible: MD5 missing* (or the partial variant) for that album. There is no badge on the album list.
 
 ### Export history
 
@@ -726,7 +756,7 @@ on, a job processes it in an internal workspace, which your workspace does not s
 1. opening and loading, integrity check, provider detection. If the purchase is not recognized with certainty as a provider
    with the mode on, the job leaves it to you without saying anything;
 2. provider and Common rules, then validation (the pipeline's checks) and export preview with the path check;
-3. if there are no errors (and no warnings, unless the provider allows them), export with the provider's profile, file verification, the chosen cleanup;
+3. if there are no errors (and no warnings, unless the provider allows them; information notes such as missing MD5s never stop the job), export with the provider's profile, file verification, the chosen cleanup;
 4. notification *Automatic mode: purchase processed* and the internal workspace is discarded.
 
 It never overwrites: an occupied path, a corrupt file, an error, a warning that is not allowed, a failed export or a failed cleanup
