@@ -213,7 +213,7 @@ Conventions: sentence case for labels, curly quotes around quoted names, "Worksp
 - G3 (medium) Toolbar split into three fixed zones:
   - left: filters, with grouping in a "Vista ▾" (View) menu;
   - center: the selection counter and "Deseleziona" (Deselect);
-  - right: Strumenti ▾ (Tools), Colonne ▾ (Columns), "Controlli ▾" (Checks: verification and analysis) and the primary "Esegui pipeline…".
+  - right: Azioni ▾ (Actions), Colonne ▾ (Columns), "Controlli ▾" (Checks: verification and analysis) and the primary "Esegui pipeline…".
   - Annulla/Ripeti appear only once, in the page header.
 - G4 (medium) The album page warnings become a collapsible row of chips ("5 avvisi ▸", 5 warnings).
 - G5 (medium) The Stato (Status) column of the album list:

@@ -137,6 +137,13 @@ class Track(SQLModel, table=True):
     # STREAMINFO audio MD5 (hex) for the destination check (DESIGN 14.3): None = not read yet,
     # "" = the source has no MD5 (all zero)
     audio_md5: str | None = None
+    # other lossless/DSD sources (DESIGN 17.2): ``rel_path`` stays the original file; the FLAC the
+    # workspace works on lives in the staging area (``staged_path``, absolute). ``src_format`` is
+    # None for a plain FLAC, else ALAC | WAV | AIFF | DSD64 | DSD128...; ``conversion`` holds the
+    # details (kind, note, rates) for the album view and the manifest
+    src_format: str | None = None
+    staged_path: str | None = None
+    conversion: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class Changeset(SQLModel, table=True):

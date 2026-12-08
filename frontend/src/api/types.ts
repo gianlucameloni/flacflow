@@ -133,9 +133,15 @@ export interface AlbumSummary {
   year: string | null;
   track_count: number;
   disc_count: number;
-  format: string;
+  /** a text, or a message for mixed formats */
+  format: MsgText;
   duration: number;
   cover: "embedded" | "file" | null;
+  /** formats of the original files (FLAC, ALAC, WAV, AIFF, DSD64...) most frequent first (DESIGN 17.2) */
+  source_formats: string[];
+  converted_from_dsd: boolean;
+  /** visible notes on the conversion (32-bit reduced to 24, DSD rate) */
+  notes: MsgText[];
   modified_tracks: number;
   warnings: string[];
   provider_id: number | null;
@@ -882,6 +888,8 @@ export interface GeneralSettings {
   cover_names: string[];
   default_cover_names: string[];
   auto_analyze: boolean;
+  /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
+  dsd_rate: "auto" | "88.2" | "176.4";
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;
   default_purchases_interval_min: number;

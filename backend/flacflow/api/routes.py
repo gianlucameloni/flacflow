@@ -21,7 +21,7 @@ from ..core.jobslot import JOB_SLOT
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
-from ..core.scan import natural_key, scan_album_dirs
+from ..core.scan import counts_as_source, natural_key, scan_album_dirs
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
 from ..db.models import Album, Picture, Track, Workspace
@@ -128,7 +128,7 @@ def browse(
     direct = sum(
         1
         for f in os.scandir(target)
-        if f.name.lower().endswith(".flac") and not f.name.startswith(".")
+        if counts_as_source(str(target), f.name)
     )
     return {
         "path": rel,

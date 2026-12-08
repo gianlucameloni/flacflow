@@ -40,7 +40,7 @@ from . import general, zipimport
 from .events import EventBus
 from .export import profiles as prof
 from .paths import to_rel
-from .scan import disc_number, natural_key
+from .scan import counts_as_source, disc_number, natural_key
 
 log = logging.getLogger("flacflow.purchases")
 
@@ -103,7 +103,7 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
             seen += 1
             if name.startswith("."):
                 continue
-            if name.lower().endswith(".flac"):
+            if counts_as_source(dirpath, name):  # FLAC and the other lossless/DSD sources (17.2)
                 here += 1
                 try:
                     st = os.stat(os.path.join(dirpath, name))

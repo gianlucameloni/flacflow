@@ -8,7 +8,7 @@ import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { AnalysisCompact, DestCheckCompact, IntegrityCompact, WarningsCompact } from "../components/AlbumStatusCells";
-import { AlbumBadges } from "../components/AlbumBadges";
+import { AlbumBadges, SourceBadges } from "../components/AlbumBadges";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
@@ -43,7 +43,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
       <p className="text-sm text-zinc-500 dark:text-zinc-400">
         {progress ? (STAGE_LABELS[progress.stage] ?? t.msg(progress.message)) : t("workspace.starting")}
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${t("workspace.filesFoundN", { n: progress.done })}` : ""}
-        {progress && progress.stage === "reading" ? ` — ${progress.done} / ${progress.total}` : ""}
+        {progress && (progress.stage === "reading" || progress.stage === "converting") ? ` — ${progress.done} / ${progress.total}` : ""}
         {progress && progress.stage === "extracting" && progress.total > 0 ? ` — ${fmtSize(progress.done)} / ${fmtSize(progress.total)}` : ""}
       </p>
       <Progress done={progress?.done ?? 0} total={pct === null ? 0 : progress?.total} />
@@ -93,7 +93,10 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         {a.disc_count > 1 && <span className="text-zinc-500 dark:text-zinc-400"> · {t("workspace.discsN", { n: a.disc_count })}</span>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400">{formatDuration(a.duration)}</div>
       </td>
-      <td className="px-3 py-2 whitespace-nowrap">{a.format}</td>
+      <td className="px-3 py-2">
+        <span className="whitespace-nowrap">{t.msg(a.format)}</span>
+        <SourceBadges album={a} />
+      </td>
       <td className="px-3 py-2">
         <ProviderPicker album={a} />
       </td>

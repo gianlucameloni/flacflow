@@ -126,3 +126,11 @@ Container
 - 20a: i18n infrastructure in frontend and backend, language selection, catalogs and checks; frontend strings moved to catalogs.
 - 20b: backend message codes, persisted results with codes, notification language.
 - 20c: English catalogs and glossary, end-to-end pass in both languages, documentation switched to English UI labels.
+
+## Phase 21: v1.5 (§17)
+
+- 21a: Actions rename, other lossless and DSD sources (§17.1-17.2).
+- 21b: browser playback, template functions (§17.3-17.4).
+- 21c: sort tags and compilations, DR and true peak, cover checks and crop (§17.5-17.7).
+- 21d: ALAC destination, checksum files, command after export (§17.8-17.10).
+- 21e: Opus UX review and fixes (§17.11).

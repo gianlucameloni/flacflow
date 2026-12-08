@@ -47,7 +47,7 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
    moves. Edited cells are highlighted and the tooltip shows the original value. The selection
    column and the first identity column (Album / File) stay fixed when scrolling horizontally; the
    side panel closes with the button on the right of the toolbar (the state is remembered) and below 1440 px
-   it opens as an overlaid drawer. The toolbar has three zones: filters and *View*, selection, then *Tools*,
+   it opens as an overlaid drawer. The toolbar has three zones: filters and *View*, selection, then *Actions*,
    *Columns*, *Controls* (checks: integrity verification, analysis) and the primary *Run pipeline…*.
    Every column header has a drag handle on its right edge: drag to resize, double-click to fit the widest visible
    value, or focus it and use the arrow keys (Enter fits the content). New columns start as wide as their header
@@ -679,6 +679,37 @@ it becomes an error *Staging missing: reopen the ZIP*. There is no automatic re-
 tens of GB. An extraction interrupted by a restart ends with the interrupted-load error and
 the partial folder is removed.
 
+### Other source formats
+
+Besides FLAC, a workspace folder accepts ALAC (`.m4a` with the ALAC codec), WAV, AIFF (`.aiff`, `.aif`) and DSD
+(`.dsf`, `.dff`), also mixed in one album. An `.m4a` that holds AAC is refused with a message (the file is not
+loaded, the rest of the album is). The browser, the new purchases check and the album detection treat these files like FLACs.
+
+When the workspace is opened, each non-FLAC file is converted into a FLAC in the staging area (the same place
+used for ZIP archives, with the same cleanup). It is a background job with progress in the job bar, you can stop it
+(closing the workspace removes the partial copies), and the workspace becomes usable when it ends. A folder with only FLAC
+files starts as before, with no conversion. Before converting, FlacFlow estimates the space from the durations and
+stops with a clear message if the staging area does not have enough free space. The originals are never modified.
+
+- PCM (ALAC, WAV, AIFF): `ffmpeg` decodes and `flac -8` encodes, keeping bit depth and sample rate. The MD5 of the new FLAC must
+  equal the MD5 of the decoded source PCM (same rule as "Missing STREAMINFO MD5"); on a mismatch the track is reported
+  as an error and not loaded. 32-bit integer and float sources are reduced to 24 bit, and the album shows a note about it.
+- DSD: converted to 24-bit PCM with `ffmpeg`, at 88.2 kHz for DSD64 and 176.4 kHz for DSD128 and above (change it in
+  Settings › General, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
+  comparison; FlacFlow checks that the decode succeeds and that the duration matches within 0.1 s. The album gets a
+  *Converted from DSD* badge.
+- Tags: MP4 atoms for ALAC, ID3 for WAV, AIFF and DSF, RIFF INFO as a fallback for WAV. Embedded covers are carried over as FLAC pictures.
+  Everything is stored in the converted FLAC, so rules, the grid and export see an ordinary FLAC.
+- Names: a converted track keeps the path of the original (`Album/01.wav`) as its identity in the grid, in the history and in the
+  cleanup. The album list shows the source format (FLAC, ALAC, WAV, AIFF, DSD64, DSD128…) as badges.
+- Integrity: both the converted FLAC (`flac -t`) and the original (`ffmpeg -v error -i file -f null -`) must decode completely.
+- Cleanup: *Remove from workspace*, *Archive originals* and *Delete sources and remove* act on the original files and
+  folders, and the converted copies in staging are always deleted. A folder that still holds an audio file that was not exported
+  (any of these formats) is not removed as a whole.
+- Export and manifest: export, analysis and Compare work on the converted files. With the manifest option, `flacflow.json`
+  adds `source.format` (the original formats of the album) and `source.conversion` (`pcm→flac`, `dsd→pcm`), and for DSD
+  `source.dsd_rate_hz`.
+
 ### Extra files and provenance manifest
 
 Two export profile options, for the FLAC destination only.
@@ -832,7 +863,7 @@ The long forms (export profiles, encoder profiles, sanitization, general, provid
 - Media server: Navidrome, Jellyfin and Plex (see "Media servers").
 - General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
-  one (default `cover, folder, front, albumart, album`), automatic analysis, interval of the new purchases check, history retention in days. Saved in the
+  one (default `cover, folder, front, albumart, album`), automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, history retention in days. Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
 - Import / export: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with

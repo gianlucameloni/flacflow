@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
-import { AlbumBadges } from "../components/AlbumBadges";
+import { AlbumBadges, SourceBadges } from "../components/AlbumBadges";
 import { WarningChips } from "../components/WarningChips";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { IntegrityBadge } from "../components/IntegrityBadge";
@@ -72,7 +72,7 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           { label: ws.data?.root_rel || ws.data?.name || album.folder_rel.split("/")[0] || t("common.folder"), to: "/" },
           { label: albumTitle(album) },
         ]}
-        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${album.format} · ${formatDuration(album.duration)}`}
+        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}`}
       />
       <div className="card flex flex-wrap items-center gap-4 p-4">
         <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
@@ -83,6 +83,12 @@ export function AlbumPage({ albumId }: { albumId: number }) {
             <AnalysisBadge analysis={album.analysis} />
             <AlbumBadges album={album} />
           </div>
+          <SourceBadges album={album} />
+          {album.notes.map((n, i) => (
+            <p key={i} className="text-xs text-amber-700 dark:text-amber-300" data-testid="conversion-note-text">
+              {t.msg(n)}
+            </p>
+          ))}
           <WarningChips album={album} />
           {first && first.pictures[0] ? (
             <p className="text-xs text-zinc-500 dark:text-zinc-400">

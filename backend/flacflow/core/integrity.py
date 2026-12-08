@@ -114,6 +114,37 @@ def run_flac_test(
     return CheckResult("ok")
 
 
+def run_original_test(
+    path: Path, fmt: str, registry: ProcessRegistry | None = None, cancel: threading.Event | None = None
+) -> CheckResult | None:
+    """A converted source (DESIGN 17.2): the original must decode completely
+    (``ffmpeg -v error -i src -f null -``). None when it does."""
+    exe = shutil.which("ffmpeg")
+    if exe is None:
+        return CheckResult("error", Msg("encode.tool_missing", tool="ffmpeg"))
+    if not path.is_file():
+        return CheckResult("error", Msg("plan.source_missing"))
+    try:
+        proc = subprocess.Popen(
+            [exe, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        return CheckResult("error", Msg("integrity.start_failed", error=str(exc)))
+    if registry is not None:
+        registry.add(proc)
+    try:
+        err = proc.communicate()[1].decode(errors="replace").strip()
+    finally:
+        if registry is not None:
+            registry.remove(proc)
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError
+    if proc.returncode != 0 or err:
+        return CheckResult("corrupt", Msg("integrity.original_failed", fmt=fmt, error=err[-300:] or f"rc={proc.returncode}"))
+    return None
+
+
 @dataclass
 class IntegrityManager:
     settings: Settings
@@ -327,7 +358,7 @@ class IntegrityManager:
             t = s.get(Track, tid)
             if t is None:
                 return
-            rel = t.rel_path
+            rel, src_fmt = t.rel_path, t.src_format
         st = self._stat(rel)
         if st is None:
             self._store(tid, CheckResult("error", Msg("plan.source_missing")), None)
@@ -340,6 +371,14 @@ class IntegrityManager:
             if not got:
                 raise InterruptedError
             res = run_flac_test(path, self.registry, cancel)
+            if src_fmt and res.status in ("ok", "unverifiable"):  # both the FLAC and the original
+                try:
+                    original = sources.resolve_original(self.settings, rel)
+                except UnsafePathError:
+                    original = Path(rel)
+                bad = run_original_test(original, src_fmt, self.registry, cancel)
+                if bad is not None:
+                    res = bad
         self._store(tid, res, (size, mtime))
 
     def _store(self, tid: int, res: CheckResult, stat: tuple[int, int] | None) -> None:

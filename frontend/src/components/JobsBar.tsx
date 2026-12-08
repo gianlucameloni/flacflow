@@ -125,6 +125,16 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       onStop: () => closeWs.mutate(),
       stopping: closeWs.isPending,
     });
+  // other lossless / DSD sources converted to FLAC while the workspace loads (DESIGN 17.2)
+  if (ws.data?.status === "loading" && ws.data.progress?.stage === "converting")
+    jobs.push({
+      key: "convert",
+      label: t("common.convertingSources"),
+      done: ws.data.progress.done,
+      total: ws.data.progress.total,
+      onStop: () => closeWs.mutate(),
+      stopping: closeWs.isPending,
+    });
   if (integrity.data?.running)
     jobs.push({ key: "integrity", label: t("common.integrityCheck"), done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
   if (analysis.data?.running)
