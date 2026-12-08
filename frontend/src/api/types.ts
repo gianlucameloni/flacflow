@@ -1145,12 +1145,12 @@ export interface CompareWsTrack {
 }
 export interface CmpFormatRow {
   key: string;
-  label: string;
-  ref: string | number | boolean | null;
-  ours: string | number | boolean | null;
+  label: MsgText;
+  ref: string | number | boolean | Msg | null;
+  ours: string | number | boolean | Msg | null;
   status: "equal" | "different";
   severity: "critical" | "info" | null;
-  unit: string;
+  unit: MsgText;
 }
 export interface CmpTagRow {
   key: string;

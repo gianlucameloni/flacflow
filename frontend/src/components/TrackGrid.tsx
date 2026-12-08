@@ -18,7 +18,7 @@ import {
   useState,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
@@ -72,8 +72,19 @@ export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
 
 /** Columns that start hidden (available in the column chooser). */
 export const DEFAULT_HIDDEN = new Set(["_integrity", "_analysis"]);
-export const isColumnHidden = (l: GridLayout, id: string): boolean =>
-  l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id));
+/** Default-hidden columns that hold results for these tracks: they show up on their own once a
+ * check has run (integrity, spectral analysis), unless the user hid them explicitly. */
+export function columnsWithData(tracks: readonly TrackRow[]): Set<string> {
+  const out = new Set<string>();
+  for (const t of tracks) {
+    if (t.integrity && t.integrity.status !== "pending") out.add("_integrity");
+    if (t.analysis && t.analysis.status !== "pending") out.add("_analysis");
+    if (out.size === 2) break;
+  }
+  return out;
+}
+export const isColumnHidden = (l: GridLayout, id: string, withData?: ReadonlySet<string>): boolean =>
+  l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id) && !withData?.has(id));
 export function withHidden(l: GridLayout, id: string, hidden: boolean): GridLayout {
   const shown = (l.shown ?? []).filter((s) => s !== id);
   return {
@@ -381,7 +392,8 @@ export function TrackGrid({
   );
 
   const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
-  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id)])), [defs, layout]);
+  const withData = useMemo(() => columnsWithData(tracks), [tracks]);
+  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, withData)])), [defs, layout, withData]);
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const table = useReactTable({
@@ -1084,7 +1096,29 @@ export function TrackGrid({
                   } else if (meta.kind === "tag") content = <TagCell track={trk} tagKey={meta.tagKey as string} />;
                   else if (meta.kind === "cover") content = <CoverCell track={trk} mismatch={coverMismatch.has(trk.album_id)} />;
                   else if (meta.kind === "integrity") content = <IntegrityCell integrity={trk.integrity} />;
-                  else if (meta.kind === "analysis") content = <AnalysisCell analysis={trk.analysis} />;
+                  else if (meta.kind === "analysis")
+                    content = (
+                      <span className="flex min-w-0 flex-1 items-center gap-1">
+                        <span className="min-w-0 flex-1 truncate">
+                          <AnalysisCell analysis={trk.analysis} />
+                        </span>
+                        {onSpectrogram && (
+                          <button
+                            type="button"
+                            className="shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                            title={t("shortcuts.openSpectrogram")}
+                            aria-label={t("shortcuts.openSpectrogram")}
+                            data-testid="cell-spectrogram"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSpectrogram(trk.id);
+                            }}
+                          >
+                            <AudioLines size={14} />
+                          </button>
+                        )}
+                      </span>
+                    );
                   else {
                     const val = cellText(trk, colId);
                     content = (
