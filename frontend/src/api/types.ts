@@ -176,6 +176,9 @@ export interface DestAlbumCheck {
   name: string;
   present: DestPresent[];
   duplicates: DestDuplicate[];
+  /** source tracks without MD5 (not searchable for duplicates) and the album's track count */
+  md5_missing?: number;
+  md5_total?: number;
 }
 export interface DestCheckState {
   running: boolean;
@@ -522,6 +525,8 @@ export interface FlacConfig extends DestinationConfig {
   extra_exts: ExtraExtension[];
   /** write flacflow.json (provenance) in each album folder */
   manifest: boolean;
+  /** source without STREAMINFO MD5: re-encode losslessly so the file gets one */
+  fill_md5: boolean;
 }
 export interface Mp3Config extends DestinationConfig {
   encoder_profile_id: number | null;
@@ -543,6 +548,8 @@ export interface FlacLiteConfig extends DestinationConfig {
   limit_depth: boolean;
   /** 0-8; only for re-encoded files */
   compression: number;
+  /** passthrough files without STREAMINFO MD5: as in the FLAC destination */
+  fill_md5: boolean;
 }
 export const OPUS_DEFAULT_BITRATE = 160;
 export const AAC_DEFAULT_BITRATE = 256;
@@ -668,6 +675,8 @@ export interface ExportPlan {
   albums: Record<string, string>;
   errors: MsgText[];
   warnings: MsgText[];
+  /** informational lines (never stop automatic mode) */
+  notes: MsgText[];
   splits: PlanSplit[];
   error_count: number;
   existing_count: number;
@@ -791,6 +800,8 @@ export interface ExportRun {
   forced?: RunItem[];
   /** scans asked to the media servers after the run (DESIGN 14.9); null until they finish */
   media_servers?: MediaScanReport | null;
+  /** tracks whose missing STREAMINFO MD5 was computed by a lossless re-encode */
+  md5_filled?: number;
 }
 export interface MediaScanReport {
   at: string;

@@ -241,6 +241,8 @@ class ExportRun(SQLModel, table=True):
     hist_run_id: int | None = None
     # media server scans asked after the run finished (DESIGN 14.9): {"servers": [...], "at": ...}
     media_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # tracks whose missing STREAMINFO MD5 was computed by a lossless re-encode (FLAC destinations)
+    md5_filled: int = 0
 
 
 class ExportItem(SQLModel, table=True):

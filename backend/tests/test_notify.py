@@ -375,7 +375,12 @@ def test_integrity_problem_event(client, library, settings, rx):
     client.post("/api/workspace/open", json={"path": "Acquisti"})
     wait_loaded(client)
     wait_integrity(client)
-    wait_notified(client)
+    # the notification is sent from the integrity thread after the pass: poll for it instead of
+    # relying on the exact moment the job reports itself finished (flaky on slow runners)
+    end = time.monotonic() + 10
+    while not rx.requests and time.monotonic() < end:
+        wait_notified(client)
+        time.sleep(0.05)
     assert len(rx.requests) >= 1
     from email.header import decode_header, make_header
 

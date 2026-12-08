@@ -320,7 +320,7 @@ def test_cancel_cleans_temp_files_and_reports(client, library, settings, monkeyp
     open_ws(client)
     started = []
 
-    def slow_flac(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel):
+    def slow_flac(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel, **_kw):
         tmp = flac_writer.tmp_path_for(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         register_tmp(tmp)
@@ -351,7 +351,7 @@ def test_cancel_cleans_temp_files_and_reports(client, library, settings, monkeyp
 def test_workspace_close_blocked_while_running(client, library, monkeypatch):
     open_ws(client)
 
-    def slow(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel):
+    def slow(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel, **_kw):
         for _ in range(100):
             check_cancel()
             time.sleep(0.02)

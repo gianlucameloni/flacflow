@@ -133,7 +133,7 @@ def test_forget_history_refused_while_export_runs(client, library, monkeypatch):
 
     open_ws(client)
 
-    def slow(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel):
+    def slow(src, dest, tags, pictures, cover, *, register_tmp, unregister_tmp, check_cancel, **_kw):
         for _ in range(100):
             check_cancel()
             time.sleep(0.02)

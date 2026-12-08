@@ -119,6 +119,9 @@ class FlacConfig(DestinationConfig):
     extra_files: bool = True
     extra_exts: list[str] = Field(default_factory=lambda: list(DEFAULT_EXTRA_EXTENSIONS))
     manifest: bool = False
+    # source with an all-zero STREAMINFO MD5 (typical of Qobuz): re-encode it losslessly so the
+    # exported file gets a real MD5 (bit-identical PCM checked before publishing)
+    fill_md5: bool = True
 
     @field_validator("extra_exts")
     @classmethod
@@ -196,6 +199,7 @@ class FlacLiteConfig(DestinationConfig):
     limit_rate: bool = True  # cap the sample rate at 44.1 / 48 kHz (by family)
     limit_depth: bool = True  # cap the bit depth at 16 (dither)
     compression: int = Field(LITE_DEFAULT_COMPRESSION, ge=0, le=LITE_MAX_COMPRESSION)
+    fill_md5: bool = True  # passthrough files with a zero MD5: as in the FLAC destination
 
 
 def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> Any:
