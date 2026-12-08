@@ -11,6 +11,7 @@ import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ruleTypeDescription, ruleTypeLabel } from "../lib";
+import { useFormGuard } from "../hooks/useUnsaved";
 import { useT } from "../i18n";
 
 interface Props {
@@ -50,6 +51,15 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
     },
   });
   const ruleName = info ? ruleTypeLabel(info) : rule.type;
+  useFormGuard({
+    id: `rule:${rule.id}`,
+    label: t("settings.ruleOf", { name: ruleName }),
+    dirty,
+    saving: save.isPending,
+    valid: true,
+    save: () => save.mutateAsync(),
+    discard: () => setDraft(JSON.parse(sig) as Record<string, unknown>),
+  });
 
   const style = { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition };
   return (
@@ -101,12 +111,6 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
           <RuleForm fields={info.fields} params={draft} onChange={setDraft} ruleType={rule.type} />
           {(save.error || del.error) && <Alert tone="error">{(save.error ?? del.error)?.message}</Alert>}
           <div className="flex gap-2">
-            <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-              {t("common.save")}
-            </Button>
-            <Button disabled={!dirty} onClick={() => setDraft(rule.params)}>
-              {t("settings.revertToOriginal")}
-            </Button>
             <Button variant="danger-ghost" icon={Trash2} className="ml-auto" disabled={del.isPending} onClick={() => setConfirmDelete(true)}>
               {t("settings.deleteRule")}
             </Button>

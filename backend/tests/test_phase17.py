@@ -821,6 +821,13 @@ def test_stock_roots_have_no_default_and_ask_for_a_folder(tmp_path):
         assert r.status_code == 400 and r.json()["detail"] == "Scegli una cartella base per FLAC ridotto"
 
 
+def test_phone_default_is_a_sibling_never_inside_mp3(settings, tmp_path):
+    assert settings.phone_default_base() == tmp_path / "export" / "phone"
+    assert settings.default_base("opus") == tmp_path / "export" / "phone"
+    st = Settings(source=tmp_path / "s", export_flac=tmp_path / "e" / "flac", export_mp3=tmp_path / "e" / "mp3", config=tmp_path / "c")
+    assert st.phone_default_base() is None  # stock roots: <root>/phone would sit inside the FLAC or MP3 library
+
+
 def test_nested_base_paths_are_rejected(client, settings):
     prof = get_std(client)
     inside_flac = str(settings.export_flac / "lite")

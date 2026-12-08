@@ -17,7 +17,6 @@ import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { SavedMark, SettingsGuard, useSavedFlash } from "../components/SettingsSaveBar";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { SettingsFilePanel } from "../components/SettingsFile";
-import { TemplateTester } from "../components/TemplateTester";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
@@ -42,13 +41,13 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
     setAuto(provider.auto);
   }, [provider.id, provider.name, provider.hints, provider.auto]);
   const invalidate = () => void qc.invalidateQueries();
-  // name and "usa pipeline Comune" save on their own («Salvato»); the hints are a form with the sticky save bar
+  // only the "usa pipeline Comune" toggle saves on its own («Salvato»); name, clues and automatic mode are a form with the sticky save bar
   const patch = useMutation({
     meta: { inline: true },
     mutationFn: (p: { name?: string; use_common?: boolean; hints?: Hints; auto?: AutoOptions }) => api.patchProvider(provider.id, p),
     onSuccess: (_d, vars) => {
       invalidate();
-      if (!vars.hints && !vars.auto) flashSaved();
+      if (vars.use_common !== undefined) flashSaved();
     },
   });
   const dup = useMutation({ meta: { inline: true }, mutationFn: () => api.duplicateProvider(provider.id), onSuccess: invalidate });
@@ -60,16 +59,18 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
       invalidate();
     },
   });
-  const hintsDirty = JSON.stringify(hints) !== JSON.stringify(provider.hints) || JSON.stringify(auto) !== JSON.stringify(provider.auto);
+  const nameOk = name.trim() !== "";
+  const hintsDirty = (nameOk && name.trim() !== provider.name) || JSON.stringify(hints) !== JSON.stringify(provider.hints) || JSON.stringify(auto) !== JSON.stringify(provider.auto);
   const invalid = hintsInvalid(hints);
   useFormGuard({
     id: `hints:${provider.id}`,
     label: t("settings.cluesOf", { name: provider.name }),
     dirty: hintsDirty,
     saving: patch.isPending,
-    valid: !invalid,
-    save: () => patch.mutateAsync({ hints, auto }),
+    valid: !invalid && nameOk,
+    save: () => patch.mutateAsync({ name: name.trim(), hints, auto }),
     discard: () => {
+      setName(provider.name);
       setHints(provider.hints);
       setAuto(provider.auto);
     },
@@ -84,8 +85,6 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
               className="input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => name.trim() && name !== provider.name && patch.mutate({ name })}
-              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             />
           </Field>
           <label className="flex items-center gap-2 pb-1 text-sm">
@@ -209,19 +208,37 @@ function ProviderSettings() {
   );
 }
 
-type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "backup" | "file" | "template";
+type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "backup";
+const TABS: SettingsTab[] = ["providers", "export", "general", "notifications", "media", "backup"];
+
+/** Deep links and stored choices from before the six-tab layout (UX review 2, P2-8). */
+const TAB_ALIASES: Record<string, SettingsTab> = {
+  provider: "providers",
+  "after-export": "media",
+  hooks: "media",
+  "media-servers": "media",
+  file: "backup",
+  import: "backup",
+  "import-export": "backup",
+  template: "export",
+};
+export function settingsTabOf(v: unknown): SettingsTab | null {
+  if (typeof v !== "string") return null;
+  return (TABS as string[]).includes(v) ? (v as SettingsTab) : (TAB_ALIASES[v] ?? null);
+}
 
 function SettingsContent() {
   const t = useT();
   const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
   // "history" used to be a tab here: it moved to Export › Storico
-  const tab = (["providers", "export", "general", "notifications", "media", "backup", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
+  const tab = settingsTabOf(stored) ?? "providers";
   const leave = useLeave();
   const wanted = (useSearch({ strict: false }) as { tab?: string }).tab;
   const navigate = useNavigate();
   useEffect(() => {
-    if (wanted !== "export") return;
-    setTab("export");
+    if (wanted === undefined) return;
+    const w = settingsTabOf(wanted);
+    if (w) setTab(w);
     void navigate({ to: "/settings", search: {}, replace: true });
   }, [wanted, setTab, navigate]);
   const panel = (v: SettingsTab, node: React.ReactNode) => (
@@ -246,14 +263,12 @@ function SettingsContent() {
         value={tab}
         onChange={(v) => leave(() => setTab(v))}
         items={[
-          { value: "providers", label: t("common.provider") },
+          { value: "providers", label: t("settings.providers") },
           { value: "export", label: t("common.export") },
           { value: "general", label: t("settings.general") },
           { value: "notifications", label: t("settings.notifications") },
           { value: "media", label: t("settings.afterExport") },
-          { value: "backup", label: t("settings.backup") },
-          { value: "file", label: t("settings.importExport") },
-          { value: "template", label: t("common.testTemplate") },
+          { value: "backup", label: t("settings.backupTransfer") },
         ]}
       />
       {panel("providers", <ProviderSettings />)}
@@ -273,9 +288,25 @@ function SettingsContent() {
           </section>
         </div>,
       )}
-      {panel("backup", <BackupSettingsPanel onOpenImport={() => leave(() => setTab("file"))} />)}
-      {panel("file", <SettingsFilePanel />)}
-      {panel("template", <TemplateTester />)}
+      {panel(
+        "backup",
+        <div className="space-y-6">
+          <section className="space-y-3" aria-labelledby="settings-backup-h">
+            <h2 id="settings-backup-h" className="text-base font-semibold">
+              {t("settings.backup")}
+            </h2>
+            <BackupSettingsPanel
+              onOpenImport={() => document.getElementById("settings-transfer-h")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            />
+          </section>
+          <section className="space-y-3" aria-labelledby="settings-transfer-h">
+            <h2 id="settings-transfer-h" className="text-base font-semibold">
+              {t("settings.importExport")}
+            </h2>
+            <SettingsFilePanel />
+          </section>
+        </div>,
+      )}
     </div>
   );
 }

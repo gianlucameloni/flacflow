@@ -37,6 +37,8 @@ def put_profile(client: TestClient, name: str = "Standard", **over: dict) -> dic
         "mp3": {**prof["mp3"], **over.get("mp3", {})},
         "opus": {**prof["opus"], **over.get("opus", {})},
     }
+    if not body["opus"]["base_path"]:  # the stock test roots leave the phone without a default folder
+        body["opus"]["base_path"] = body["mp3"]["base_path"]
     if name == "Standard":
         r = client.put(f"/api/export-profiles/{prof['id']}", json=body)
     else:
@@ -108,7 +110,7 @@ def test_profile_defaults_and_validation(client):
     prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
     o = prof["opus"]
     assert o["enabled"] is False and o["codec"] == "opus" and o["mode"] == "vbr" and o["bitrate"] == 160
-    assert o["playlist"] is False and o["base_path"] == prof["mp3"]["base_path"]
+    assert o["playlist"] is False and o["base_path"] == ""  # no sibling folder with the stock roots: the user chooses
     aac = OpusConfig(codec="aac")
     assert (aac.mode, aac.bitrate, aac.ext, aac.label) == ("cbr", 256, "m4a", "AAC")
     assert OpusConfig().ext == "opus"
@@ -147,10 +149,10 @@ def test_opus_export_tags_cover_and_verification(client, library, settings):
     open_ws(client)
     prof = put_profile(client, opus={"enabled": True, "base_path": str(settings.export_mp3)})
     pl = plan(client, ("opus",), [album_id(client, "Night")], profile=prof)
-    assert pl["ok"] and pl["labels"] == {"opus": "Opus"}
+    assert pl["ok"] and pl["labels"] == {"opus": "Telefono (Opus)"}
     assert {i["path"].rsplit(".", 1)[1] for i in pl["items"]} == {"opus"}
     run = run_export(client, pl)
-    assert run["labels"] == {"opus": "Opus"}
+    assert run["labels"] == {"opus": "Telefono (Opus)"}
     assert run["totals"]["verified"] == run["totals"]["total"] == 4 and run["totals"]["error"] == 0
     path = settings.export_mp3 / "Yuki" / "Night" / "Disc 1" / "01. T11.opus"
     o = OggOpus(path)
@@ -190,10 +192,10 @@ def test_aac_export_tags_cover_and_verification(client, library, settings):
     prof = put_profile(client, opus={"enabled": True, "codec": "aac", "base_path": str(settings.export_mp3)})
     assert prof["opus"]["bitrate"] == 256 or prof["opus"]["bitrate"] == 160
     pl = plan(client, ("opus",), [album_id(client, "Night")], profile=prof)
-    assert pl["ok"] and pl["labels"] == {"opus": "AAC"}
+    assert pl["ok"] and pl["labels"] == {"opus": "Telefono (AAC)"}
     assert {i["path"].rsplit(".", 1)[1] for i in pl["items"]} == {"m4a"}
     run = run_export(client, pl)
-    assert run["totals"]["verified"] == 4 and run["labels"] == {"opus": "AAC"}
+    assert run["totals"]["verified"] == 4 and run["labels"] == {"opus": "Telefono (AAC)"}
     m = MP4(settings.export_mp3 / "Yuki" / "Night" / "Disc 2" / "02. T22.m4a")
     assert m["\xa9nam"] == ["T22"] and m["\xa9ART"] == ["Yuki"] and m["\xa9alb"] == ["Night"]
     assert m["trkn"] == [(2, 2)] and m["disk"] == [(2, 0)]
@@ -203,7 +205,7 @@ def test_aac_export_tags_cover_and_verification(client, library, settings):
         h = s.exec(select(HistoryFile).where(HistoryFile.destination == "opus", HistoryFile.kind == "track")).first()
         assert h.dest_path.endswith(".m4a")
     runs = client.get("/api/export-history").json()["runs"]
-    assert runs[0]["counts"]["opus"]["label"] == "AAC"
+    assert runs[0]["counts"]["opus"]["label"] == "Telefono (AAC)"
 
 
 @needs_aac
@@ -367,8 +369,8 @@ def test_settings_import_without_opus_and_with_foreign_base_path(client, setting
         settings_io.validate_against(s, parsed, "merge", settings)
         assert not parsed.errors, parsed.errors
         port = next(x for x in parsed.exports if x["name"] == "Portable")
-        assert port["opus"]["enabled"] is True and port["opus"]["base_path"] == str(settings.default_base("opus"))
-        assert any("Opus/AAC" in w for w in txt(parsed.warnings))
+        assert port["opus"]["enabled"] is True and port["opus"]["base_path"] == ""  # no default folder here
+        assert any("Telefono" in w for w in txt(parsed.warnings))
         std = next(x for x in parsed.exports if x["name"] == "Standard")
         assert std["opus"]["enabled"] is False  # an older document: the default, disabled
 

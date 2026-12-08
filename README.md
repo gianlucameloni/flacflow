@@ -83,7 +83,7 @@ by the export templates.
 
 ### Provider detection
 
-Each provider has editable hints (Settings › Provider › *Provider recognition*):
+Each provider has editable hints (Settings › Providers › *Provider recognition*):
 
 - typical tags: the tag name (empty = any tag) and a regex on the value, for example `COMMENT` ~ `bandcamp\.com`;
 - regexes on the file names (without extension), on the album path and on the ZIP name.
@@ -207,13 +207,13 @@ They run before the path is sanitized, so the sanitization still applies to the 
   (`{title|replace:a\:b:c}`); a backslash before any other character is kept as it is (`\d` in a regular expression).
 - Multi-value tags are joined with `, ` before a function runs (except `first`).
 - Mistakes (wrong number of arguments, a number that is not valid, a regular expression that does not compile) are
-  shown as errors with their position in the live preview, in Settings › Export, in *Apply structure* and in *Test template*; the list of functions is under the template field.
+  shown as errors with their position in the live preview, in Settings › Export and in *Apply structure*; the list of functions is under the template field.
 
 Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
 replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
 segments are dropped. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
-example `...`), the track gets a blocking error in the preview instead of silently losing the segment. In Settings › *Test template* you can experiment with real tracks.
+example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export, *Apply structure*) show real tracks.
 
 ### Export profiles and encoder profiles
 
@@ -264,9 +264,11 @@ MD5. The duplicate search of the destination check needs the source MD5: for an 
 
 ### Third destination and playlists
 
-The third destination, meant for the phone, is Opus, AAC or ALAC (lossless). In the export profile it has its own block
-(*Opus/AAC*), off by default: existing profiles get it disabled through the migration. On the
-Export page it appears as a third checkbox next to FLAC and MP3, with the name of the chosen codec. In the code and the APIs
+The third destination, meant for the phone, is Opus, AAC or ALAC (lossless). It is called *Phone* everywhere, with the codec as a suffix
+(*Phone (Opus)*, *Phone (ALAC)*). In the export profile it has its own block, off by default: existing profiles get it disabled through the migration. Its default
+base folder is a `phone` folder next to the others (a sibling inside an export root, like *Reduced FLAC*, never inside the FLAC or MP3 folder); when the roots leave no such place
+(for example the stock `/export/flac` and `/export/mp3`) you choose the folder yourself. Existing profiles are not moved: if the phone folder equals the MP3 one, Settings › Export shows a one-time notice suggesting a separate folder. On the
+Export page it appears as a third checkbox next to FLAC and MP3. In the code and the APIs
 the destination is called `opus` and covers all three codecs, which you choose with the *Codec* setting.
 
 - Encoder settings: they live in the destination rather than in a shared encoder profile, because there is only one codec at a time
@@ -313,7 +315,7 @@ UTF-8, `#EXTM3U`, for each track `#EXTINF:<seconds>,<artist> - <title>` and the 
 and track order. It is written after all the tracks in the folder have been verified: if one failed or was not written, the playlist
 is skipped with the reason, while a track that was already present (skipped) does not block it. An album written to several folders
 gets one playlist per folder, with only the tracks of that folder. If two destinations write to the same folder,
-the first (in the order FLAC, MP3, Opus/AAC) is called `<album>.m3u8` and the others `<album> (MP3).m3u8`, `<album> (Opus).m3u8` or `<album> (AAC).m3u8`. In the history it is a file
+the first (in the order FLAC, MP3, Phone) is called `<album>.m3u8` and the others `<album> (MP3).m3u8`, `<album> (Opus).m3u8` or `<album> (AAC).m3u8`. In the history it is a file
 of type `playlist`.
 
 ### Source integrity check
@@ -564,7 +566,7 @@ Tools › *Compare* validates FlacFlow against what you did before (MP3s produce
 
 1. References: you drag in one or more `.mp3`/`.flac` files (uploaded as a stream to `/config/tmp/compare/<session>/`, max 300 MB per file; the 25 MB limit on images is unchanged), or you pick files or whole folders in the read-only browser of the `FLACFLOW_EXPORT_ROOTS` roots. If `FLACFLOW_REFERENCE_ROOTS` is configured, a third source *References* appears next to the export folders, with the same browser and the same automatic matching; without reference roots the source is not shown. The format is checked from the content, not from the extension.
 2. Matching with the workspace tracks: by tag (album + disc + track), then similar title (similarity ≥ 0.85 after removing case, punctuation and suffixes like “(Album Version)”), finally duration (±1.5 s). Each row shows the confidence and the reason; you can correct it with the searchable dropdown or exclude it. Pairs with confidence under 50% start out excluded.
-3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus and AAC those of the Opus/AAC destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
+3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus, AAC and ALAC those of the Phone destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
 4. Results: a summary per album and one row per track with the verdict; expanding it shows the *Format*, *Tags*, *Cover* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Download JSON report* saves everything; *Discard session* deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
 
 What is compared:
@@ -583,7 +585,7 @@ the export would write. It repeats when the profile, its template or the destina
 default profile (the first one) it uses its active destinations. These are non-blocking warnings: they appear on the album (the
 *Destinations* column, the album card) and again in the export preview. Nothing is saved: the results live as long as the workspace.
 
-- *Already in FLAC* (or MP3, Opus/AAC, Reduced FLAC): the album folder computed from the template already contains files. The badge lists
+- *Already in FLAC* (or MP3, Phone, Reduced FLAC): the album folder computed from the template already contains files. The badge lists
   the folder and the first files. The real conflict (same file) is then decided in the preview: skip or overwrite, with confirmation.
 - *Likely duplicate* (FLAC destination only): in the first-level folder of the template (usually the artist) it looks for
   FLACs with the same STREAMINFO audio MD5 as a track of the album, for example an album bought again under a different title. Only
@@ -703,7 +705,7 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   Settings › General show their status. An archive root cannot overlap `/source`,
   `/config` or the export roots (and vice versa).
 - Archive folder: Settings › General › *Archive of originals*, with the same folder browser as the
-  exports (*New folder…* included). It must be inside a root and outside the source,
+  exports (*New folder…* included); with a single archive root the picker opens on it, and *Remove* clears the folder. It must be inside a root and outside the source,
   configuration, workspace and export base folders, and cannot contain them: the check compares paths
   and also device/inode (the same folder mounted twice under different names). Empty = archiving not
   configured (in *Clean up workspace…* the option is disabled with a link to the settings).
@@ -885,7 +887,7 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 
 ### Automatic mode
 
-An option per provider (Settings › Provider › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
+An option per provider (Settings › Providers › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
 an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode).
 If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
 exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
@@ -1049,17 +1051,24 @@ there, so keep the folder writable only by you. Do not set `PUID=0`: with root F
 
 ### Settings
 
-The long forms (export profiles, encoder profiles, sanitization, general, provider hints) are saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Fields that save by themselves (the provider's name and *Use Common pipeline (after this one)*) show a temporary *Saved*.
+Settings has six tabs: *Providers*, *Export*, *General*, *Notifications*, *After export* and *Backup and transfer*. Old links
+(`/settings?tab=file`, `tab=template`, ...) still open the right tab.
 
-- Provider: providers, pipelines and the Common pipeline.
-- Export: export profiles, encoder profiles, the filename sanitization table.
-- After export: Media server (Navidrome, Jellyfin and Plex, see "Media servers") and Command after export (see "Command after export").
+One save model: every form (providers' name, clues and automatic mode, pipeline rules, export and encoder profiles, sanitization, general, notifications, media servers, command after export, backup schedule) is saved with the
+*Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Only simple toggles save by themselves (*Use Common pipeline (after this one)*, the notification language), with a temporary *Saved*.
+
+- Providers: providers, pipelines and the Common pipeline.
+- Export: export profiles, encoder profiles, the filename sanitization table. A destination that is off is a single line; the others show
+  base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*.
+  The template variables and functions are explained once at the top.
 - General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
-  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, history retention in days. Saved in the
+  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, how long to keep the export history (days; Export › History keeps *Clear history*) and the archive folder. Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
-- Import / export: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
+- After export: Media server (Navidrome, Jellyfin and Plex, see "Media servers") and Command after export (see "Command after export").
+- Notifications: ntfy, Gotify and webhook destinations (see "Notifications").
+- Backup and transfer: two sections. *Backup*: scheduled and manual configuration backup (see "Configuration backup"). *Import / export*: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
   providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers, command-after-export settings (script names and options) and general
   settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
   of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
@@ -1068,9 +1077,6 @@ The long forms (export profiles, encoder profiles, sanitization, general, provid
     is merged.
   - *Replace all*: providers and profiles not present in the file are deleted; albums of the
     open workspace assigned to a deleted provider are left without a provider.
-- Backup: scheduled and manual configuration backup (see "Configuration backup").
-- Notifications: ntfy, Gotify and webhook destinations (see "Notifications").
-- *Test template*: template editor with a preview on real tracks.
 
 ## Deploying on Unraid with Portainer
 
@@ -1183,7 +1189,7 @@ If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
 
 ### Configuration backup
 
-Settings › Backup. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.
+Settings › Backup and transfer. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.
 Each backup is a pair of files with the same date:
 
 - `flacflow-backup-AAAAMMGG-HHMMSS.db`: a consistent copy of the SQLite database, made with SQLite's backup API, so it is correct even while the app is running;
@@ -1199,7 +1205,7 @@ Files are written under a temporary name and renamed at the end: a listed backup
 - Errors: a failed backup is written to the log, shown in the tab (last result) and notified with the event *Backup failed*.
 - The tab lists the backups with date and size and lets you download the JSON and the database and delete a copy (with confirmation).
 
-Restoring settings: download the backup's JSON and import it from Settings › Import / export.
+Restoring settings: download the backup's JSON and import it from Settings › Backup and transfer › Import / export.
 
 Restoring the database (manual procedure):
 
@@ -1212,7 +1218,7 @@ Restoring the database (manual procedure):
 
 - Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
   providers, history, the current workspace with its edits), covers and thumbnails.
-- In addition, Settings › Import / export › *Download settings (JSON)* produces a portable JSON file
+- In addition, Settings › Backup and transfer › *Download settings (JSON)* produces a portable JSON file
   with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
   versioning it or restoring it on a new installation. The current workspace is not included.
 

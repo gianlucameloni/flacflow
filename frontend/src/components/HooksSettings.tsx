@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { useFormGuard } from "../hooks/useUnsaved";
 import { type Destination, type HookSetting, type HooksView, destLabel } from "../api/types";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
-import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -109,6 +109,16 @@ export function HooksSettingsPanel() {
       qc.setQueryData(["hooks"], v);
     },
   });
+  const dirty = !!q.data && JSON.stringify(rows) !== JSON.stringify(rowsOf(q.data));
+  useFormGuard({
+    id: "hooks",
+    label: t("hooks.title"),
+    dirty,
+    saving: save.isPending,
+    valid: true,
+    save: () => save.mutateAsync(),
+    discard: () => q.data && setRows(rowsOf(q.data)),
+  });
   if (!q.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -116,7 +126,6 @@ export function HooksSettingsPanel() {
       </p>
     );
   const view = q.data;
-  const dirty = JSON.stringify(rows) !== JSON.stringify(rowsOf(view));
   return (
     <div className="space-y-3" data-testid="hooks-settings">
       <Alert tone="info">{t.rich("hooks.intro", { dir: <code>{view.dir}</code> })}</Alert>
@@ -131,12 +140,6 @@ export function HooksSettingsPanel() {
             <HookRow key={r.script} row={r} view={view} onChange={(p) => setRows((xs) => xs.map((x) => (x.script === r.script ? { ...x, ...p } : x)))} />
           ))}
           {save.error && <Alert tone="error">{errMsg(save.error)}</Alert>}
-          <div className="flex items-center gap-2">
-            <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="hooks-save">
-              {save.isPending ? t("settings.saving") : t("common.save")}
-            </Button>
-            {dirty && <Button onClick={() => setRows(rowsOf(view))}>{t("common.cancel")}</Button>}
-          </div>
         </div>
       )}
     </div>

@@ -119,9 +119,6 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
           {t("settings.appliesToThe")}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="primary" disabled={!dirty || !timeOk || !keepOk || save.isPending} onClick={() => save.mutate()}>
-            {t("common.save")}
-          </Button>
           <Button disabled={running} onClick={() => run.mutate()} data-testid="backup-run">
             {running ? t("settings.backingUp") : t("settings.backUpNow")}
           </Button>

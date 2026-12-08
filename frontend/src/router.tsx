@@ -84,8 +84,9 @@ const applyStructureRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  // ?tab=export opens Impostazioni › Export (e.g. from the "Modifica profili" link of the Export page)
-  validateSearch: (s: Record<string, unknown>): { tab?: "export" } => (s.tab === "export" ? { tab: "export" } : {}),
+  // ?tab=export opens Impostazioni › Export (e.g. from the "Modifica profili" link of the Export page);
+  // the old names (file, template, ...) are mapped by the page (settingsTabOf)
+  validateSearch: (s: Record<string, unknown>): { tab?: string } => (typeof s.tab === "string" && /^[a-z-]{1,24}$/.test(s.tab) ? { tab: s.tab } : {}),
   component: () => lazyPage(<SettingsPage />),
 });
 

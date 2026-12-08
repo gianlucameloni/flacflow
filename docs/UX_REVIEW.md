@@ -93,6 +93,7 @@ The Italian terms are the canonical UI copy. The first column says what the term
 | export | Calcola anteprima → Avvia export → Pulisci workspace… | — |
 | cleanup | Rimuovi dal workspace / Elimina sorgenti e rimuovi | — |
 | states | Integro / Corrotto / Non verificabile; Sospetto (analysis); Avviso / Errore bloccante | — |
+| the phone destination (Opus, AAC or ALAC) | Telefono, the codec as a suffix: Telefono (Opus), Telefono (ALAC) | Opus/AAC/ALAC, "Opus (telefono)" |
 
 In English: Annulla modifica = undo edit; Ripeti = redo; Interrompi = stop; Rimuovi = remove; Elimina = delete; Svuota storico = clear history; Dimentica = forget; Scarta le modifiche = discard changes; Torna all'originale = back to original; Valori predefiniti = default values; Avvia verifica integrità = start integrity check; Avvia analisi = start analysis; Calcola anteprima = compute preview; Avvia export = start export; Pulisci workspace = clean up workspace; Integro = intact; Corrotto = corrupt; Non verificabile = not verifiable; Sospetto = suspect; Avviso = warning; Errore bloccante = blocking error.
 
@@ -124,6 +125,7 @@ The English UI (DESIGN 15) follows the same concepts as the Italian glossary abo
 | features | Apply structure, Folder check, Compare, Reduced FLAC, Destination check, Automatic mode, Cleanup, Archive originals, Delete sources and remove, New purchases | - |
 | states | Intact / Corrupt / Not verifiable; Suspect (analysis); Warning / Blocking error | - |
 | long jobs | Start integrity check / Start analysis | - |
+| the phone destination (Opus, AAC or ALAC) | Phone, the codec as a suffix: Phone (Opus), Phone (ALAC) | Opus/AAC/ALAC, "Opus (phone)" |
 | export | Compute preview, Start export, Clean up workspace... | - |
 
 Conventions: sentence case for labels, curly quotes around quoted names, "Workspace" stays untranslated, plurals with `Intl.PluralRules` ("1 track", "3 tracks"), decimal separators and dates through `Intl` following the active language.

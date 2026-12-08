@@ -138,7 +138,7 @@ def _apply_profile(
     }
     bases: dict[str, Path] = {}
     for d, cfg in cfgs.items():
-        if d == "flac_lite" and not cfg["enabled"] and not cfg["base_path"]:
+        if d in ("opus", "flac_lite") and not cfg["enabled"] and not cfg["base_path"]:
             continue  # off and without a folder (no default exists): nothing to check yet
         base, err = dst.validate_base(settings, guard, cfg["base_path"], d)
         if base is None:

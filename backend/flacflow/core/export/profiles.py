@@ -236,15 +236,16 @@ def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str
         return "MP3"
     if destination == "flac_lite":
         return Msg("dest.flac_lite")
+    # the third destination is the phone, the codec only a suffix: "Telefono (ALAC)"
     if isinstance(cfg, OpusConfig):
-        return cfg.label
+        return Msg("dest.phone", codec=cfg.label)
     if path:
         low = path.lower()
         if low.endswith((".m4a", ".mp4", ".aac")):
-            return "ALAC" if _is_alac(path) else "AAC"
+            return Msg("dest.phone", codec="ALAC" if _is_alac(path) else "AAC")
         if low.endswith((".opus", ".ogg")):
-            return "Opus"
-    return "Opus/AAC/ALAC"
+            return Msg("dest.phone", codec="Opus")
+    return Msg("dest.phone_any")
 
 
 def load_configs(p: ExportProfile) -> dict[str, DestinationConfig]:
@@ -295,7 +296,8 @@ def export_profile_view(p: ExportProfile, settings: Settings | None = None) -> d
     if settings is not None:  # an empty base path means the destination default
         flac["base_path"] = flac["base_path"] or str(settings.default_base("flac"))
         mp3["base_path"] = mp3["base_path"] or str(settings.default_base("mp3"))
-        opus["base_path"] = opus["base_path"] or str(settings.default_base("opus"))
+        phone_base = settings.default_base_opt("opus")
+        opus["base_path"] = opus["base_path"] or (str(phone_base) if phone_base else "")
         lite_base = settings.default_base_opt("flac_lite")
         lite["base_path"] = lite["base_path"] or (str(lite_base) if lite_base else "")
     return {"id": p.id, "name": p.name, "position": p.position, "flac": flac, "mp3": mp3, "opus": opus,
@@ -341,7 +343,7 @@ def seed_export(engine: Engine, settings: Settings | None = None) -> None:
                         encoder_profile_id=default_enc.id if default_enc else None,
                     ).model_dump(),
                     opus=OpusConfig(
-                        base_path=str(settings.default_base("opus")) if settings else ""
+                        base_path=str(settings.default_base_opt("opus") or "") if settings else ""
                     ).model_dump(),
                     flac_lite=FlacLiteConfig(
                         base_path=str(settings.default_base_opt("flac_lite") or "") if settings else ""

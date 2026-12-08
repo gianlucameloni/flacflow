@@ -614,11 +614,15 @@ export interface ExportSettings {
 
 export type Destination = "flac" | "mp3" | "opus" | "flac_lite";
 export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus", "flac_lite"];
-/** Label of a destination: the third one is Opus or AAC by the profile's codec (or the plan's labels). */
+/** Label of a destination: the third one is the phone, with the codec as a suffix ("Telefono (ALAC)"), from the
+ * plan's labels or the profile's codec. */
 export function destLabel(d: Destination, labels?: Partial<Record<Destination, MsgText>>, cfg?: { codec?: string }): string {
   if (d === "flac_lite") return translate("dest.flacLite");
   if (labels?.[d]) return msgText(labels[d]);
-  if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "alac" ? "ALAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC/ALAC";
+  if (d === "opus") {
+    const codec = cfg?.codec === "aac" ? "AAC" : cfg?.codec === "alac" ? "ALAC" : cfg?.codec === "opus" ? "Opus" : null;
+    return codec ? translate("dest.phone", { codec }) : translate("dest.phoneAny");
+  }
   return d.toUpperCase();
 }
 

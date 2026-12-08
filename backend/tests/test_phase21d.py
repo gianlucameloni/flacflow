@@ -37,6 +37,7 @@ from flacflow.core.export.lossy_encoder import alac_decision, write_lossy
 from flacflow.core.export.profiles import FlacConfig, OpusConfig, dest_label
 from flacflow.core.export.verify import verify_alac
 from flacflow.db.models import ExportRun, HistoryFile
+from flacflow.i18n import Msg
 from flacflow.settings import Settings
 
 needs_alac = pytest.mark.skipif(lossy_encoder.encoder_missing("alac") is not None, reason="ffmpeg senza alac")
@@ -108,11 +109,11 @@ def test_alac_config_defaults_and_label():
 def test_alac_export_16_44_tags_cover_and_pcm_equality(client, library, settings):
     open_ws(client)
     pl, _ = alac_run(client, settings, ["Night"])
-    assert pl["ok"] and pl["labels"] == {"opus": "ALAC"}
+    assert pl["ok"] and pl["labels"] == {"opus": "Telefono (ALAC)"}
     assert {i["path"].rsplit(".", 1)[1] for i in pl["items"]} == {"m4a"}
     run = run_export(client, pl)
     assert run["status"] == "done" and run["totals"]["verified"] == 4 and run["totals"]["error"] == 0
-    assert run["labels"] == {"opus": "ALAC"}
+    assert run["labels"] == {"opus": "Telefono (ALAC)"}
     out = settings.export_mp3 / "Yuki" / "Night" / "Disc 1" / "01. T11.m4a"
     src = library / "OTOTOY" / "Night" / "1_01_T11.flac"
     m = MP4(out)
@@ -124,8 +125,8 @@ def test_alac_export_16_44_tags_cover_and_pcm_equality(client, library, settings
         rows = s.exec(select(HistoryFile).where(HistoryFile.destination == "opus", HistoryFile.kind == "track")).all()
         assert rows
     runs = client.get("/api/export-history").json()["runs"]
-    assert runs[0]["counts"]["opus"]["label"] == "ALAC"
-    assert dest_label("opus", None, str(out)) == "ALAC"
+    assert runs[0]["counts"]["opus"]["label"] == "Telefono (ALAC)"
+    assert dest_label("opus", None, str(out)) == Msg("dest.phone", codec="ALAC")
 
 
 @needs_alac

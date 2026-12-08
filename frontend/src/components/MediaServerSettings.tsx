@@ -3,6 +3,7 @@ import { Plus, Send, Server, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { type Destination, type MediaServer, type MediaServerInput, type MediaServerKind, type MediaServersView, destLabel } from "../api/types";
+import { useFormGuard } from "../hooks/useUnsaved";
 import { fmtDateTime } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
@@ -99,7 +100,16 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
       toast(r.ok ? t("settings.testSucceededAddress") : t("settings.testFailedMsg", { message: t.msg(r.message) }), r.ok ? "info" : "error");
     },
   });
-  const dirty = !server || JSON.stringify(draftOf(server, view)) !== JSON.stringify(d);
+  const dirty = JSON.stringify(draftOf(server, view)) !== JSON.stringify(d);
+  useFormGuard({
+    id: `media:${server?.id ?? "new"}`,
+    label: t("settings.mediaServerNamed", { name: server?.name || d.name.trim() || t("settings.newMediaServer") }),
+    dirty,
+    saving: save.isPending,
+    valid: true,
+    save: () => save.mutateAsync(),
+    discard: () => (server ? setD(draftOf(server, view)) : onDone()),
+  });
   const toggleDest = (x: Destination) =>
     set({ destinations: view.destinations.filter((y) => (y === x ? !d.destinations.includes(x) : d.destinations.includes(y))) });
   const setMap = (i: number, p: Partial<{ from: string; to: string }>) => set({ pathMap: d.pathMap.map((m, j) => (j === i ? { ...m, ...p } : m)) });
@@ -212,9 +222,6 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
       )}
       {err && <Alert tone="error">{errMsg(err)}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="media-server-save">
-          {save.isPending ? t("settings.saving") : t("common.save")}
-        </Button>
         {!server && <Button onClick={onDone}>{t("common.cancel")}</Button>}
         {server && (
           <>
