@@ -626,9 +626,29 @@ sleep 300
     assert run["status"] == "done" and run["totals"]["error"] == 0  # the export is untouched
     for name in ("child", "parent"):
         pid = int((out / name).read_text())
-        time.sleep(0.1)
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        end = time.monotonic() + 5
+        while _alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not _alive(pid), f"{name} {pid} survived the timeout"
+
+
+def _alive(pid: int) -> bool:
+    """True while ``pid`` runs. A killed orphan nobody reaps yet (no init in the CI container)
+    stays a zombie: it is dead, but ``kill(pid, 0)`` still succeeds on it."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    if stat.exists():
+        try:
+            return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except (OSError, IndexError):
+            return False
+    import subprocess
+
+    r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return bool(r.stdout.strip()) and not r.stdout.strip().startswith("Z")
 
 
 def test_output_tail_is_capped_at_4kb(client, library, settings):
