@@ -15,37 +15,38 @@ permissions:
 jobs:
   backend:
     name: Backend (ruff + pytest)
-    runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
+    runs-on: ubuntu-24.04
+    # Debian (trixie: ffmpeg 7.1 like the image) instead of the runner's Ubuntu apt mirrors, which
+    # served the ffmpeg packages at a few kB/s and timed the job out
+    container: python:3.12-trixie
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: backend
+    env:
+      UV_CACHE_DIR: /tmp/uv-cache
+      UV_PYTHON_PREFERENCE: only-system
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: System tools (ffmpeg, lame, flac)
-        working-directory: .
-        # a slow Ubuntu mirror once hung this step for 30+ minutes: bound each attempt and retry
-        timeout-minutes: 12
+        timeout-minutes: 10
         run: |
-          for i in 1 2 3; do
-            if timeout 180 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
-              && timeout 300 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
-                   install -y --no-install-recommends ffmpeg lame flac; then
-              exit 0
-            fi
-            echo "apt attempt $i failed, retrying"; sleep 10
-          done
-          exit 1
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-      - run: uv python install 3.12
-      - run: uv sync --frozen
-      - run: uv run ruff check
-      - run: uv run pytest -o addopts="" -q
+          apt-get update -o Acquire::Retries=3
+          apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg lame flac
+          pip install --no-cache-dir uv
+      - name: Unprivileged test user
+        # some tests make files unreadable: root would ignore that
+        run: |
+          useradd -m -u 1001 ci
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+          mkdir -p "$UV_CACHE_DIR" && chown ci:ci "$UV_CACHE_DIR"
+      - name: ruff + pytest
+        working-directory: backend
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
+            uv sync --frozen
+            uv run ruff check
+            uv run pytest -o addopts="" -q
+          '
 
   frontend:
     name: Frontend (tsc + vite build)
