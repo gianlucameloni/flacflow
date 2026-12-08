@@ -69,6 +69,7 @@ class _HookLock:
 
         self._l = threading.Lock()
         self.thread, self.hook = thread, hook
+        self.done = False  # set once the hook has returned
 
     def __enter__(self):  # noqa: ANN204
         self._l.acquire()
@@ -81,6 +82,7 @@ class _HookLock:
         if self.hook is not None and threading.current_thread().name == self.thread:
             hook, self.hook = self.hook, None
             hook()
+            self.done = True
 
 
 def _race(client, name: str, status_attr: str) -> None:
@@ -104,9 +106,12 @@ def _race(client, name: str, status_attr: str) -> None:
     mgr.enqueue([a], force=True)
     deadline = time.time() + 20
     while time.time() < deadline:
-        if not mgr._queue and not mgr.is_running():
+        # the hook runs right after a release: until it has fired, an empty queue and a stopped
+        # job are only the moment before the second enqueue (not a stranded entry)
+        if mgr._lock.done and not mgr._queue and not mgr.is_running():
             break
         time.sleep(0.05)
+    assert mgr._lock.done, "the hooked enqueue never ran"
     assert not mgr._queue, "an entry queued while the last worker left was stranded"
     assert not mgr.is_running()
     with Session(client.app.state.engine) as s:
