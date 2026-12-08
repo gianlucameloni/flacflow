@@ -10,7 +10,6 @@ import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AlbumBadges } from "../components/AlbumBadges";
 import { CleanupReportView } from "../components/CleanupReportView";
-import { FolderCheckPanel } from "../components/FolderCheckPanel";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { IntegrityBadge } from "../components/IntegrityBadge";
 import { stopExportMessage, fmtEta } from "../components/JobsBar";
@@ -1081,7 +1080,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           ) : (
             <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</span>
           )}
-          <Link to="/compare" className="btn" data-testid="go-compare">
+          <Link to="/tools/compare" className="btn" data-testid="go-compare">
             {t("export.compareWithThe")} <ArrowRight size={16} aria-hidden />
           </Link>
           <Button className="ml-auto" onClick={onNew}>
@@ -1267,8 +1266,8 @@ export function ExportPage() {
   const t = useT();
   const search = useSearch({ strict: false }) as { view?: string };
   const navigate = useNavigate();
-  const view: "export" | "history" | "verify" = search.view === "history" || search.view === "verify" ? search.view : "export";
-  const setView = (v: "export" | "history" | "verify") => void navigate({ to: "/export", search: v === "export" ? {} : { view: v } });
+  const view: "export" | "history" = search.view === "history" ? "history" : "export";
+  const setView = (v: "export" | "history") => void navigate({ to: "/export", search: v === "export" ? {} : { view: v } });
   return (
     <div className="space-y-4">
       <PageHeader title={t("common.export")} subtitle={t("export.writeTheWorkspace")} />
@@ -1279,15 +1278,11 @@ export function ExportPage() {
         onChange={setView}
         items={[
           { value: "export", label: t("common.export") },
-          { value: "verify", label: t("common.folderCheck") },
           { value: "history", label: t("export.history") },
         ]}
       />
       <TabPanel idPrefix="export-view" value="export" active={view === "export"}>
         <ExportFlow />
-      </TabPanel>
-      <TabPanel idPrefix="export-view" value="verify" active={view === "verify"}>
-        <FolderCheckPanel />
       </TabPanel>
       <TabPanel idPrefix="export-view" value="history" active={view === "history"}>
         <HistoryPanel />

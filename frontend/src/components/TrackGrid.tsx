@@ -1,5 +1,7 @@
 import {
   type ColumnDef,
+  type ColumnSizingInfoState,
+  type ColumnSizingState,
   type Row,
   type SortingState,
   getCoreRowModel,
@@ -67,6 +69,8 @@ export interface GridLayout {
   custom: string[];
   /** default-hidden columns the user turned on */
   shown?: string[];
+  /** column widths in px set by the user (resize handle); columns without an entry use their default width */
+  widths?: Record<string, number>;
 }
 export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
 
@@ -140,6 +144,43 @@ const CHECK_W = 36;
 
 export const tagColId = (key: string) => `tag:${key.toUpperCase()}`;
 
+/** Narrowest / widest default width of a column, and the narrowest width a drag can reach. */
+const COL_MIN = 80;
+const COL_MAX = 360;
+const COL_DRAG_MIN = 40;
+const COL_DRAG_MAX = 900;
+/** double-click autofit never goes beyond this */
+const COL_FIT_MAX = 480;
+/** header chrome besides the label: cell padding, gap, column-menu button and the sort arrow */
+const HEADER_CHROME = 58;
+/** cell chrome besides the text: horizontal padding and a little air */
+const CELL_CHROME = 24;
+// i18n-ignore (CSS font stack)
+const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Width of `text` in px in the given CSS font (canvas measurement; rough estimate without canvas). */
+function textWidth(text: string, font: string): number {
+  if (measureCtx === undefined) {
+    try {
+      measureCtx = document.createElement("canvas").getContext("2d");
+    } catch {
+      measureCtx = null;
+    }
+  }
+  if (!measureCtx) return text.length * 7;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+const bodyFamily = () => (typeof document === "undefined" ? "sans-serif" : getComputedStyle(document.body).fontFamily || "sans-serif");
+
+/** Width the header label needs (uppercase, 12px medium, tracking-wide) plus its icons. */
+function headerWidth(label: string): number {
+  const text = label.toUpperCase();
+  return Math.ceil(textWidth(text, `500 12px ${bodyFamily()}`) + text.length * 0.3) + HEADER_CHROME;
+}
+
+/** Preferred widths of well-known tags; they are never narrower than their header needs. */
 function widthFor(key: string): number {
   const k = key.toUpperCase();
   if (k === "TITLE") return 260;
@@ -147,7 +188,13 @@ function widthFor(key: string): number {
   if (k === "DISCNUMBER") return 64;
   if (k === "TRACKNUMBER") return 56;
   if (k === "COMMENT") return 220;
-  return 150;
+  return 0;
+}
+
+/** Default width of a tag column: what its header needs, within COL_MIN..COL_MAX (other tags: at least 110). */
+function tagWidth(key: string, headerLabel: string): number {
+  const special = widthFor(key);
+  return Math.min(COL_MAX, Math.max(special || 110, special ? 0 : COL_MIN, headerWidth(headerLabel)));
 }
 
 /** Column ids available for the data, in default order. */
@@ -381,7 +428,14 @@ export function TrackGrid({
         return {
           id: d.id,
           header: meta.label,
-          size: meta.kind === "tag" ? widthFor(meta.tagKey as string) : meta.kind === "cover" ? 72 : meta.kind === "integrity" || meta.kind === "analysis" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260,
+          size:
+            meta.kind === "tag"
+              ? tagWidth(meta.tagKey as string, (meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label)
+              : meta.kind === "cover"
+                ? 72
+                : Math.max(headerWidth(meta.label), meta.kind === "integrity" || meta.kind === "analysis" ? 150 : meta.kind === "path" ? 320 : meta.kind === "album" ? 200 : 260),
+          minSize: meta.kind === "cover" ? 56 : COL_DRAG_MIN,
+          maxSize: COL_DRAG_MAX,
           accessorFn: accessor,
           sortingFn: (a, b, id) => naturalCompare(String(a.getValue(id)), String(b.getValue(id))),
           sortUndefined: "last",
@@ -396,11 +450,49 @@ export function TrackGrid({
   const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, withData)])), [defs, layout, withData]);
   const [sorting, setSorting] = useState<SortingState>([]);
 
+  // Column widths: TanStack's resizing state (applied live while dragging), saved into the layout when a drag ends.
+  const [sizing, setSizing] = useState<ColumnSizingState>(() => layout.widths ?? {});
+  const sizingRef = useRef<ColumnSizingState>(sizing);
+  const [sizingInfo, setSizingInfo] = useState<ColumnSizingInfoState>({
+    startOffset: null,
+    startSize: null,
+    deltaOffset: null,
+    deltaPercentage: null,
+    isResizingColumn: false,
+    columnSizingStart: [],
+  });
+  const sizingInfoRef = useRef(sizingInfo);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const applySizing = (next: ColumnSizingState) => {
+    sizingRef.current = next;
+    setSizing(next);
+  };
+  const saveWidths = () => {
+    const widths = sizingRef.current;
+    if (JSON.stringify(widths) !== JSON.stringify(layoutRef.current.widths ?? {})) onLayoutChange({ ...layoutRef.current, widths });
+  };
+  // the layout changed from outside (e.g. "Reset widths" in the Columns menu)
+  useEffect(() => {
+    const w = layout.widths ?? {};
+    if (JSON.stringify(w) !== JSON.stringify(sizingRef.current)) applySizing(w);
+  }, [layout.widths]);
+
   const table = useReactTable({
     data: tracks,
     columns,
-    state: { sorting, columnOrder, columnVisibility },
+    state: { sorting, columnOrder, columnVisibility, columnSizing: sizing, columnSizingInfo: sizingInfo },
     onSortingChange: setSorting,
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
+    onColumnSizingChange: (u) => applySizing(typeof u === "function" ? u(sizingRef.current) : u),
+    onColumnSizingInfoChange: (u) => {
+      const prev = sizingInfoRef.current;
+      const next = typeof u === "function" ? u(prev) : u;
+      sizingInfoRef.current = next;
+      setSizingInfo(next);
+      if (prev.isResizingColumn && !next.isResizingColumn) saveWidths();
+    },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: (t) => String(t.id),
@@ -410,6 +502,7 @@ export function TrackGrid({
   const rows = table.getRowModel().rows;
   const leafCols = table.getVisibleLeafColumns();
   const colIds = useMemo(() => leafCols.map((c) => c.id), [leafCols]);
+  const headerById = new Map(table.getHeaderGroups().flatMap((g) => g.headers).map((h) => [h.column.id, h]));
   /** the identity column (Album in the all-tracks view, File in an album) is pinned next to the checkboxes */
   const identityId = mode === "all" ? "_album" : "_file";
 
@@ -893,6 +986,38 @@ export function TrackGrid({
     setSorting(!s ? [{ id, desc: false }] : !s.desc ? [{ id, desc: true }] : []);
   };
   const setHidden = (id: string) => onLayoutChange({ ...withHidden(layout, id, true), order: columnOrder });
+  const setWidth = (id: string, w: number) => {
+    applySizing({ ...sizingRef.current, [id]: Math.round(w) });
+    saveWidths();
+  };
+  /** Width that shows the header and the widest visible cell, up to COL_FIT_MAX. */
+  const autoFit = (id: string) => {
+    const meta = metaById.get(id);
+    if (!meta) return;
+    let w = headerWidth((meta.tagKey && SHORT_LABEL[meta.tagKey.toUpperCase()]) || meta.label);
+    if (meta.kind === "cover") w = 72;
+    else if (meta.kind === "integrity" || meta.kind === "analysis") w = Math.max(w, 150);
+    else {
+      const font = meta.kind === "tag" || meta.kind === "album" ? `14px ${bodyFamily()}` : `12px ${MONO_FONT}`;
+      let widest = 0;
+      for (const r of rows) widest = Math.max(widest, textWidth(cellText(r.original, id), font));
+      w = Math.max(w, Math.ceil(widest) + CELL_CHROME);
+    }
+    setWidth(id, Math.min(COL_FIT_MAX, Math.max(COL_MIN, w)));
+  };
+  const onHandleKey = (e: KeyboardEvent, c: { id: string; getSize: () => number }) => {
+    const step = e.shiftKey ? 40 : 10;
+    e.stopPropagation(); // the grid's own shortcuts (typing starts a cell edit) must not fire from the handle
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      setWidth(c.id, Math.min(COL_DRAG_MAX, Math.max(COL_DRAG_MIN, c.getSize() + (e.key === "ArrowRight" ? step : -step))));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      autoFit(c.id);
+    }
+  };
   const moveColumn = (id: string, dir: -1 | 1) => {
     const visible = colIds;
     const i = visible.indexOf(id);
@@ -965,17 +1090,18 @@ export function TrackGrid({
           {leafCols.map((c) => {
             const meta = c.columnDef.meta as ColMeta;
             const s = sortState(c.id);
+            const header = headerById.get(c.id);
             return (
               <div
                 key={c.id}
                 data-col-head={c.id}
-                draggable
+                draggable={!sizingInfo.isResizingColumn}
                 onDragStart={() => setDragCol(c.id)}
                 onDragOver={(e) => dragCol && e.preventDefault()}
                 onDrop={() => dropColumn(c.id)}
                 onDragEnd={() => setDragCol(null)}
                 style={{ width: c.getSize(), ...(c.id === identityId ? { left: CHECK_W } : {}) }}
-                className={`flex shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""} ${
+                className={`relative flex h-full shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""} ${
                   c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
                 }`}
               >
@@ -992,6 +1118,33 @@ export function TrackGrid({
                 >
                   <ChevronDown size={14} aria-hidden />
                 </button>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t("workspace.resizeColumn", { name: meta.label })}
+                  aria-valuenow={Math.round(c.getSize())}
+                  aria-valuemin={COL_DRAG_MIN}
+                  aria-valuemax={COL_DRAG_MAX}
+                  tabIndex={0}
+                  title={t("workspace.resizeColumnHint")}
+                  data-testid={`resize-${c.id}`}
+                  draggable={false}
+                  onMouseDown={(e) => {
+                    // the header is draggable (reorder): switch that off right away or the browser starts a drag instead of a resize
+                    if (e.currentTarget.parentElement) e.currentTarget.parentElement.draggable = false;
+                    header?.getResizeHandler()(e);
+                  }}
+                  onTouchStart={(e) => header?.getResizeHandler()(e)}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    autoFit(c.id);
+                  }}
+                  onKeyDown={(e) => onHandleKey(e, c)}
+                  className={`group/rs absolute right-0 top-0 z-[3] flex h-full w-2 cursor-col-resize touch-none select-none justify-center outline-none`}
+                >
+                  <span className={`h-full w-px bg-zinc-300 group-hover/rs:w-0.5 group-hover/rs:bg-indigo-500 group-focus-visible/rs:w-0.5 group-focus-visible/rs:bg-indigo-500 dark:bg-zinc-600 ${sizingInfo.isResizingColumn === c.id ? "!w-0.5 !bg-indigo-500" : ""}`} />
+                </div>
               </div>
             );
           })}

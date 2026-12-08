@@ -6,25 +6,41 @@ import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
 import { JobsBar } from "./JobsBar";
-import { PhaseIndicator } from "./PhaseIndicator";
+import { useFlowStatus } from "../hooks/useFlowStatus";
 import { PurchasesBell } from "./PurchasesBell";
 import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
+import { ToolsMenu } from "./ToolsMenu";
 import { useT } from "../i18n";
 
-const navItems = [
-  { to: "/", label: "nav.workspace" },
-  { to: "/export", label: "nav.export" },
-  { to: "/compare", label: "nav.compare" },
-  { to: "/tools", label: "nav.tools" },
-  { to: "/settings", label: "nav.settings" },
-] as const;
+const NAV_LINK =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
+const NAV_ACTIVE = "!bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300";
+const PILL = "rounded-full bg-zinc-200 px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200";
+
+/** Small status badge inside a nav item: the number alone on narrow screens, the full label from lg up. */
+function NavBadge({ short, long, tone = "neutral", testId }: { short: string; long?: string; tone?: "neutral" | "warn"; testId: string }) {
+  const cls = tone === "warn" ? "rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold leading-4 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200" : PILL;
+  return (
+    <span className={cls} data-testid={testId}>
+      {long ? (
+        <>
+          <span className="lg:hidden">{short}</span>
+          <span className="hidden lg:inline">{long}</span>
+        </>
+      ) : (
+        short
+      )}
+    </span>
+  );
+}
 
 export function Layout() {
   const t = useT();
   useServerEvents();
   const path = useRouterState({ select: (s) => s.location.pathname });
   useUndoShortcuts(isHistoryRoute(path));
+  const flow = useFlowStatus();
   const [sheet, setSheet] = useState(false);
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: Infinity });
   // "?" opens the shortcut sheet (never while typing or with another dialog open)
@@ -55,23 +71,42 @@ export function Layout() {
             )}
           </div>
           <nav aria-label={t("common.main")} className="flex shrink-0 gap-0.5 xl:gap-1">
-            {navItems.map((n) => (
-              <Link
-                key={n.to}
-                to={n.to}
-                activeOptions={{ exact: n.to === "/" ? false : true }}
-                className="whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-600 xl:px-3 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                activeProps={{
-                  className:
-                    "!bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300",
-                }}
-              >
-                {t(n.label)}
-              </Link>
-            ))}
+            <Link
+              to="/"
+              activeOptions={{ exact: false }}
+              className={NAV_LINK}
+              activeProps={{ className: NAV_ACTIVE }}
+              title={flow.loaded ? `${t("count.album", { n: flow.albums })}${flow.modified ? ` · ${t("common.modifiedN", { n: flow.modified })}` : ""}. ${t("common.prepareTheTags")}` : t("common.prepareTheTags")}
+            >
+              {t("nav.workspace")}
+              {flow.loaded && <NavBadge short={String(flow.albums)} testId="nav-badge-workspace" />}
+            </Link>
+            <Link
+              to="/export"
+              activeOptions={{ exact: false }}
+              className={NAV_LINK}
+              activeProps={{ className: NAV_ACTIVE }}
+              title={
+                flow.toClean
+                  ? `${t("nav.cleanupPending")}. ${t("common.removeTheExported")}`
+                  : flow.loaded
+                    ? `${flow.todo === 0 && flow.exported > 0 ? t("common.exportedN", { n: flow.exported }) : t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
+                    : t("common.writeTheAlbums")
+              }
+            >
+              {t("nav.export")}
+              {flow.toClean ? (
+                <NavBadge short="●" long={t("nav.cleanupPending")} tone="warn" testId="nav-badge-export" />
+              ) : (
+                flow.loaded && flow.todo > 0 && <NavBadge short={String(flow.todo)} long={t("common.toExportN", { n: flow.todo })} testId="nav-badge-export" />
+              )}
+            </Link>
+            <ToolsMenu className={NAV_LINK} activeClassName={NAV_ACTIVE} />
+            <Link to="/settings" activeOptions={{ exact: true }} className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>
+              {t("nav.settings")}
+            </Link>
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
-            <PhaseIndicator />
             <PurchasesBell />
             <ShortcutButton onClick={() => setSheet(true)} />
           </div>
