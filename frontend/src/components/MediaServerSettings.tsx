@@ -96,7 +96,7 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
     mutationFn: () => api.testMediaServer(server!.id),
     onSuccess: (r) => {
       refresh();
-      toast(r.ok ? t("settings.testSucceededAddress") : t("settings.testFailedMsg", { message: r.message }), r.ok ? "info" : "error");
+      toast(r.ok ? t("settings.testSucceededAddress") : t("settings.testFailedMsg", { message: t.msg(r.message) }), r.ok ? "info" : "error");
     },
   });
   const dirty = !server || JSON.stringify(draftOf(server, view)) !== JSON.stringify(d);

@@ -103,7 +103,7 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
     mutationFn: () => api.testNotification(target!.id),
     onSuccess: (r) => {
       refresh();
-      toast(r.ok ? t("settings.testNotificationSent") : t("settings.sendFailedMsg", { message: r.message }), r.ok ? "info" : "error");
+      toast(r.ok ? t("settings.testNotificationSent") : t("settings.sendFailedMsg", { message: t.msg(r.message) }), r.ok ? "info" : "error");
     },
   });
   const dirty = !target || JSON.stringify(draftOf(target, view)) !== JSON.stringify(d);

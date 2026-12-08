@@ -977,7 +977,7 @@ export interface RestructureRelated {
   from: string;
   to: string;
   kind: "image" | "extra" | "manifest" | "playlist";
-  skip: string | null;
+  skip: MsgText;
 }
 export interface RestructureAlbum {
   key: string;
@@ -1107,7 +1107,7 @@ export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_
 export interface CompareState {
   exists: boolean;
   status: "idle" | "running" | "done" | "cancelled" | "error";
-  message?: string | null;
+  message?: MsgText;
   refs: CompareRef[];
   workspace_open?: boolean;
   profiles?: { id: number; name: string }[];
@@ -1175,7 +1175,7 @@ export interface CompareItem {
   display: string;
   kind: "mp3" | "flac" | "opus" | "aac";
   size: number;
-  match: { track: CompareTrackLabel | null; confidence: number; reason: string; manual: boolean };
+  match: { track: CompareTrackLabel | null; confidence: number; reason: MsgText; manual: boolean };
   error?: MsgText;
   verdict: { verdict: CompareVerdictKind; label: MsgText; audio_causes: Msg[]; metadata_causes: Msg[] };
   [k: string]: any;

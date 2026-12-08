@@ -274,7 +274,7 @@ export const api = {
     request<NotificationTarget>(`api/notifications/${id}`, { method: "PUT", ...json(b) }),
   deleteNotification: (id: number) => request<void>(`api/notifications/${id}`, { method: "DELETE" }),
   testNotification: (id: number) =>
-    request<{ ok: boolean; message: string; target: NotificationTarget | null }>(
+    request<{ ok: boolean; message: MsgText; target: NotificationTarget | null }>(
       `api/notifications/${id}/test`,
       { method: "POST" },
     ),
@@ -284,7 +284,7 @@ export const api = {
     request<MediaServer>(`api/media-servers/${id}`, { method: "PUT", ...json(b) }),
   deleteMediaServer: (id: number) => request<void>(`api/media-servers/${id}`, { method: "DELETE" }),
   testMediaServer: (id: number) =>
-    request<{ ok: boolean; message: string; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
+    request<{ ok: boolean; message: MsgText; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>
@@ -363,7 +363,7 @@ export const api = {
   /** Applica struttura (DESIGN 14.7) */
   restructureState: () => request<RestructureState>("api/restructure"),
   restructureTemplateCheck: (template: string) =>
-    request<{ ok: boolean; error: { message: string; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
+    request<{ ok: boolean; error: { message: MsgText; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
   /** starts the scan job; the plan is fetched with restructurePlan() when it is done */
   restructurePreview: (path: string, template: string) =>
     request<{ started: boolean }>("api/restructure/preview", { method: "POST", ...json({ path, template }) }),

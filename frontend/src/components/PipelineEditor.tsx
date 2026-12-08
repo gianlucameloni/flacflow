@@ -68,7 +68,7 @@ export function PipelineEditor({ providerId, rules }: Props) {
   const hasAlbum = albumId !== "";
   const runRule = (rule: RuleDef, params: Record<string, unknown>) =>
     test.mutate({
-      label: t("settings.ruleNamed", { name: types.data?.find((ty) => ty.type === rule.type)?.label ?? rule.type }),
+      label: t("settings.ruleNamed", { name: (() => { const info = types.data?.find((ty) => ty.type === rule.type); return info ? ruleTypeLabel(info) : rule.type; })() }),
       body: { album_id: Number(albumId), rules: [{ type: rule.type, params, enabled: true }] },
     });
   const runPipeline = () =>

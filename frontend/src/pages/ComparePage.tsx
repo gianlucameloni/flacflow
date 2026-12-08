@@ -500,7 +500,7 @@ export function ComparePage() {
                 detail={`${p.done}/${p.total}`}
               />
             )}
-            {s.status === "error" && <Alert tone="error" className="mt-2">{s.message}</Alert>}
+            {s.status === "error" && <Alert tone="error" className="mt-2">{t.msg(s.message)}</Alert>}
             {s.status === "cancelled" && <Alert tone="warn" className="mt-2">{t("compare.comparisonStopped")}</Alert>}
           </Step>
           {s.has_results && !discarding && (

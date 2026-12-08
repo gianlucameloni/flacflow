@@ -67,7 +67,7 @@ function AlbumRow({ album, off, setOff }: { album: RestructureAlbum; off: Set<st
               <Badge tone={r.skip ? "warn" : "neutral"}>{KIND_LABEL[r.kind]}</Badge>
               <span className="min-w-0 break-all font-mono">
                 {r.from} <ArrowRight size={12} aria-hidden className="inline" /> {r.to}
-                {r.skip && <span className="ml-2 font-sans text-amber-700 dark:text-amber-400">{t("tools.notMoved", { reason: r.skip })}</span>}
+                {r.skip && <span className="ml-2 font-sans text-amber-700 dark:text-amber-400">{t("tools.notMoved", { reason: t.msg(r.skip) })}</span>}
               </span>
             </li>
           ))}
@@ -346,7 +346,7 @@ export function RestructurePanel() {
         {tplError && (
           <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
             <div>
-              {tplError.message} ({t("export.position", { n: tplError.position })})
+              {t.msg(tplError.message)} ({t("export.position", { n: tplError.position })})
             </div>
             <pre className="font-mono text-xs">
               {debounced}
