@@ -619,6 +619,10 @@ def test_trusted_host_middleware(settings):
         assert c.get("/api/workspace").status_code in (200, 404)
     with TestClient(create_app(settings), base_url="http://evil.example") as c:
         assert c.get("/api/workspace").status_code == 400
+    # the container healthcheck calls 127.0.0.1:8080 whatever FLACFLOW_ALLOWED_HOSTS says
+    for base in ("http://127.0.0.1:8080", "http://localhost:8080"):
+        with TestClient(create_app(settings), base_url=base) as c:
+            assert c.get("/api/health").status_code == 200
     assert Settings().allowed_host_list == ["*"]
 
 
