@@ -47,7 +47,9 @@ def album_dirs(settings: Settings, album: Album, tracks: Iterable[Track]) -> tup
     dirs = {base}
     for t in tracks:
         try:
-            parent = sources.resolve_source(settings, t.rel_path).parent
+            # a converted source lives in staging: its extras sit next to the original file
+            where = sources.resolve_original if t.src_format else sources.resolve_source
+            parent = where(settings, t.rel_path).parent
         except (UnsafePathError, OSError):
             continue
         if parent != base and parent.is_relative_to(base):

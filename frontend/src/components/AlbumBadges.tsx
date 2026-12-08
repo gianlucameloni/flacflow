@@ -37,6 +37,33 @@ export function DestCheckBadges({ check }: { check: DestAlbumCheck | null | unde
   );
 }
 
+/** Format of the original files when some are not FLAC (DESIGN 17.2): one badge per format, and
+ *  the "converted from DSD" badge; the conversion notes are the tooltip (the album page lists them). */
+export function SourceBadges({ album: a }: { album: AlbumSummary }) {
+  const t = useT();
+  if (!a.source_formats.some((f) => f !== "FLAC")) return null;
+  const notes = a.notes.map((n) => t.msg(n)).join(" ");
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-1" data-testid="source-formats">
+      {a.source_formats.map((f) => (
+        <Badge key={f} tone={f === "FLAC" ? "neutral" : "info"} title={f === "FLAC" ? undefined : t("workspace.convertedTitle", { format: f })} data-testid="source-format">
+          {f}
+        </Badge>
+      ))}
+      {a.converted_from_dsd && (
+        <Badge tone="warn" title={notes || t("workspace.dsdTitle")} data-testid="dsd-badge">
+          {t("workspace.convertedFromDsd")}
+        </Badge>
+      )}
+      {a.notes.length > 0 && !a.converted_from_dsd && (
+        <Badge tone="warn" title={notes} data-testid="conversion-note">
+          {t("workspace.conversionNote")}
+        </Badge>
+      )}
+    </span>
+  );
+}
+
 /** Edits of the overlay not yet exported, and the destination check badges. */
 export function AlbumBadges({ album: a, dest = true }: { album: AlbumSummary; dest?: boolean }) {
   const t = useT();

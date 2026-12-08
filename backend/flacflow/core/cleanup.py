@@ -52,7 +52,8 @@ from .paths import is_inside, resolve_inside, to_rel
 from .workspace import discard_session_cache
 
 MODES = ("keep", "archive", "delete")
-AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv")
+AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv", ".dsf", ".dff")
+SOURCE_AUDIO = (".flac", ".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a")
 EXTRA_CAP = 200
 
 
@@ -112,7 +113,9 @@ def _audio_files(folder: Path) -> list[Path]:
     out: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        out += [Path(dirpath) / f for f in filenames if f.lower().endswith(".flac") and not f.startswith(".")]
+        # every source format counts (DESIGN 17.2): a folder is removed as a whole only when all its
+        # audio, whatever the format, belongs to exported tracks
+        out += [Path(dirpath) / f for f in filenames if f.lower().endswith(SOURCE_AUDIO) and not f.startswith(".")]
     return out
 
 
@@ -369,8 +372,9 @@ def _plan_zip(
 
 
 def _drop_staging_if_empty(session: Session, ws: Workspace, report: dict[str, Any]) -> None:
-    """The extracted copies are removed as soon as the workspace has no track left to work on."""
-    if not sources.is_zip(ws) or ws.track_count > 0 or not ws.staging_dir:
+    """The extracted ZIP copies and the converted FLACs are removed as soon as the workspace has no
+    track left to work on."""
+    if ws.track_count > 0 or not ws.staging_dir:
         return
     zipimport.remove_staging(ws.staging_dir)
     ws.staging_dir = None
@@ -742,6 +746,8 @@ def _forget(session: Session, ws: Workspace, track_ids: list[int]) -> None:
             session.delete(row)
     session.flush()
     for t in session.exec(select(Track).where(col(Track.id).in_(track_ids or [-1]))).all():
+        if t.staged_path:  # the converted copy goes with the track; the original was handled above
+            Path(t.staged_path).unlink(missing_ok=True)
         session.delete(t)
     session.flush()
     used = set(session.exec(select(Track.album_id).where(Track.workspace_id == ws.id)).all())

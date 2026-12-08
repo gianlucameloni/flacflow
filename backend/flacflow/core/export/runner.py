@@ -680,6 +680,14 @@ class ExportManager:
             {"kind": "zip", "path": z[1].strip("/"), "zip": z[0]} if z
             else {"kind": "folder", "path": album.folder_rel}
         )
+        conv = [t for t in tracks if t.src_format]
+        if conv:  # other lossless / DSD sources (DESIGN 17.2): what the files were and what was done
+            kinds = ["dsd→pcm" if (t.conversion or {}).get("kind") == "dsd" else "pcm→flac" for t in conv]
+            source["format"] = sorted({t.src_format or "FLAC" for t in tracks})
+            source["conversion"] = sorted(set(kinds))
+            dsd = [t.conversion for t in conv if (t.conversion or {}).get("kind") == "dsd"]
+            if dsd:
+                source["dsd_rate_hz"] = sorted({c["out_rate"] for c in dsd if c})  # type: ignore[index]
         ids = [t.id for t in tracks]
         rules: list[dict[str, str]] = []
         for cs in session.exec(

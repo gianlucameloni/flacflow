@@ -12,6 +12,28 @@ from .paths import is_inside
 
 COVER_NAMES = ("cover", "folder", "front", "albumart", "album")
 COVER_EXTS = (".jpg", ".jpeg", ".png")
+# sources other than FLAC that are converted to FLAC on load (DESIGN 17.2); ``.m4a`` only when it
+# holds ALAC (AAC is rejected at conversion time with a clear message)
+CONVERT_EXTS = (".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a")
+SOURCE_EXTS = (".flac", *CONVERT_EXTS)
+
+
+def is_alac(path: Path) -> bool:
+    """True for an ``.m4a`` whose audio codec is ALAC (cheap: only the headers are read)."""
+    try:
+        from mutagen.mp4 import MP4
+
+        return str(MP4(path).info.codec).lower().startswith("alac")
+    except Exception:  # noqa: BLE001 - unreadable: not a source we can count
+        return False
+
+
+def is_source_file(path: Path) -> bool:
+    """A file a workspace accepts: FLAC, WAV, AIFF, DSD, or an ALAC ``.m4a``."""
+    ext = path.suffix.lower()
+    if path.name.startswith(".") or ext not in SOURCE_EXTS:
+        return False
+    return ext != ".m4a" or is_alac(path)
 
 
 @dataclass
@@ -97,7 +119,8 @@ def scan_tree(
     visited: set[Path] = set()
 
     def flacs_in(files: list[Path]) -> list[Path]:
-        return [f for f in files if f.suffix.lower() == ".flac" and is_inside(root, f)]
+        # (``.m4a`` is accepted here and judged at conversion: an AAC file gets its own message)
+        return [f for f in files if f.suffix.lower() in SOURCE_EXTS and is_inside(root, f)]
 
     def walk(folder: Path) -> None:
         nonlocal found
@@ -163,6 +186,22 @@ def scan_tree(
     return albums
 
 
+def counts_as_source(dirpath: str, name: str) -> bool:
+    """Cheap name test for the folder browser and the purchases poller (ALAC checked in the file)."""
+    if name.startswith("."):
+        return False
+    low = name.lower()
+    if low.endswith(".flac"):
+        return True
+    ext = os.path.splitext(low)[1]
+    if ext not in CONVERT_EXTS:
+        return False
+    return ext != ".m4a" or is_alac(Path(dirpath) / name)
+
+
+_counts = counts_as_source
+
+
 def count_flacs(path: Path, limit: int = 20000) -> tuple[int, bool]:
     """Recursive FLAC count under ``path`` (bounded). Returns ``(count, capped)``."""
     count = 0
@@ -172,7 +211,7 @@ def count_flacs(path: Path, limit: int = 20000) -> tuple[int, bool]:
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
             seen += 1
-            if name.lower().endswith(".flac") and not name.startswith("."):
+            if _counts(dirpath, name):
                 count += 1
             if seen >= limit:
                 return count, True
@@ -194,7 +233,7 @@ def scan_album_dirs(path: Path, disc_re: re.Pattern[str], limit: int = 20000) ->
         here = 0
         for name in filenames:
             seen += 1
-            if name.lower().endswith(".flac") and not name.startswith("."):
+            if _counts(dirpath, name):
                 count += 1
                 here += 1
             if seen >= limit:

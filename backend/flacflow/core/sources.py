@@ -20,6 +20,30 @@ _lock = threading.Lock()
 _active: dict[str, Path] = {}  # zip rel -> staging directory (at most the open workspace)
 
 
+# converted sources (DESIGN 17.2): original identity -> the staged FLAC the workspace reads, and back
+_converted: dict[str, Path] = {}
+_converted_inv: dict[str, str] = {}
+
+
+def register_converted(mapping: dict[str, Path]) -> None:
+    with _lock:
+        _converted.clear()
+        _converted_inv.clear()
+        for rel, staged in mapping.items():
+            _converted[rel] = staged
+            _converted_inv[str(staged.resolve())] = rel
+
+
+def converted_staged(rel: str) -> Path | None:
+    with _lock:
+        return _converted.get(rel)
+
+
+def resolve_original(settings: Settings, rel: str) -> Path:
+    """The file the user owns (what cleanup moves or deletes), even for a converted source."""
+    return resolve_inside(settings.source, rel)
+
+
 def register(zip_rel: str, staging: Path) -> None:
     with _lock:
         _active.clear()
@@ -29,6 +53,8 @@ def register(zip_rel: str, staging: Path) -> None:
 def unregister() -> None:
     with _lock:
         _active.clear()
+        _converted.clear()
+        _converted_inv.clear()
 
 
 def staging_of(zip_rel: str) -> Path | None:
@@ -46,6 +72,9 @@ def resolve_source(settings: Settings, rel: str) -> Path:
 
 
 def resolve_in(source: Path, rel: str) -> Path:
+    staged = converted_staged(rel)
+    if staged is not None:  # a converted source reads from its FLAC in staging
+        return staged
     z = split_zip_rel(rel)
     if z is None:
         return resolve_inside(source, rel)
@@ -64,6 +93,9 @@ def source_rel(settings: Settings, path: Path) -> str:
 def source_rel_in(source: Path, path: Path) -> str:
     with _lock:
         items = list(_active.items())
+        conv = _converted_inv.get(str(path.resolve()))
+    if conv is not None:
+        return conv
     rp = path.resolve()
     for zip_rel, staging in items:
         st = staging.resolve()

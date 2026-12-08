@@ -209,7 +209,7 @@ export function TrackWorkbench({
         </div>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
           <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={menuAt("tools")}>
-            {t("common.tools")} <ChevronDown size={14} aria-hidden />
+            {t("workspace.actions")} <ChevronDown size={14} aria-hidden />
           </Button>
           <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
             {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
@@ -280,7 +280,7 @@ export function TrackWorkbench({
       <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
 
       {menu?.kind === "tools" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("common.tools")}>
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.actions")}>
           <MenuHeading>{nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onAllVisible")}</MenuHeading>
           {(
             [

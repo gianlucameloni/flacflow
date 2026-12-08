@@ -33,6 +33,25 @@ def format_label(tracks: list[Track]) -> Any:
     return f"FLAC {khz_s}kHz/{bd}bit"
 
 
+def source_formats(tracks: list[Track]) -> list[str]:
+    """Formats of the original files, most frequent first (``FLAC`` for plain ones; DESIGN 17.2)."""
+    c = Counter(t.src_format or "FLAC" for t in tracks)
+    return [f for f, _n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def conversion_notes(tracks: list[Track]) -> list[Any]:
+    """Visible notes on the conversion of the album's sources (32-bit reduced to 24, DSD rate)."""
+    notes: list[Any] = []
+    conv = [t.conversion or {} for t in tracks if t.src_format]
+    n24 = sum(1 for c in conv if c.get("note") == "bit24")
+    if n24:
+        notes.append(Msg("summary.note_bit24", n=n24))
+    rates = sorted({c["out_rate"] for c in conv if c.get("kind") == "dsd" and c.get("out_rate")})
+    for r in rates:
+        notes.append(Msg("summary.note_dsd", rate=f"{r / 1000:g}"))
+    return notes
+
+
 def _most_common(values: list[str]) -> str | None:
     values = [v for v in values if v and v.strip()]
     if not values:
@@ -81,6 +100,9 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
         "track_count": len(tracks),
         "disc_count": len(discs),
         "format": format_label(tracks) if tracks else "",
+        "source_formats": source_formats(tracks),
+        "converted_from_dsd": any((t.conversion or {}).get("kind") == "dsd" for t in tracks),
+        "notes": conversion_notes(tracks),
         "duration": sum(t.duration for t in tracks),
         "cover": cover,
         "modified_tracks": sum(
@@ -130,6 +152,7 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
         "channels": track.channels,
         "duration": track.duration,
         "size": track.size,
+        "src_format": track.src_format,
         "tags": track.current_tags,
         "original_tags": track.original_tags,
         "modified": bool(mk) or track.current_pictures != track.original_pictures,

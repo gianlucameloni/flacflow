@@ -17,6 +17,7 @@ from .scan import COVER_NAMES, disc_number
 SETTING_DISC_REGEX = "disc_regex"
 SETTING_COVER_NAMES = "cover_names"
 SETTING_ARCHIVE_DIR = "archive_dir"
+SETTING_DSD_RATE = "dsd_rate"  # auto | 88.2 | 176.4 (DESIGN 17.2)
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -58,6 +59,19 @@ def get_cover_names(session: Session) -> list[str]:
     return list(val) if isinstance(val, list) and val else list(COVER_NAMES)
 
 
+def validate_dsd_rate(v: Any) -> str:
+    from .convert import DSD_RATES
+
+    if not isinstance(v, str) or v not in DSD_RATES:
+        raise LocalizedValueError(Msg("general.dsd_rate_invalid"))
+    return v
+
+
+def get_dsd_rate(session: Session) -> str:
+    val = prof.get_setting(session, SETTING_DSD_RATE)
+    return val if isinstance(val, str) and val in ("auto", "88.2", "176.4") else "auto"
+
+
 def get_archive_dir(session: Session) -> str:
     val = prof.get_setting(session, SETTING_ARCHIVE_DIR)
     return val if isinstance(val, str) else ""
@@ -91,6 +105,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "default_disc_regex": settings.disc_regex,
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
+        "dsd_rate": get_dsd_rate(session),
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "purchases_interval_min": purchases.get_interval(session),
         "default_purchases_interval_min": purchases.DEFAULT_INTERVAL_MIN,

@@ -249,6 +249,7 @@ export const api = {
     disc_regex?: string;
     cover_names?: string[];
     auto_analyze?: boolean;
+    dsd_rate?: string;
     archive_dir?: string;
     purchases_interval_min?: number;
     history_retention_days?: number;

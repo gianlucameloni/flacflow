@@ -29,9 +29,10 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import general, overlay, sources, zipimport
+from . import convert, general, overlay, sources, zipimport
 from . import tags as T
 from .events import EventBus
+from .export.mp3_encoder import ProcessRegistry
 from .paths import resolve_inside, to_rel
 from .scan import ScannedAlbum, natural_key, scan_tree
 
@@ -66,6 +67,8 @@ class LoadedTrack:
     info: T.FlacInfo
     size: int
     mtime_ns: int
+    staged: Path | None = None  # the converted FLAC when the source is not a FLAC (DESIGN 17.2)
+    probe: convert.Probe | None = None
 
 
 @dataclass
@@ -77,6 +80,7 @@ class WorkspaceManager:
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    registry: ProcessRegistry = field(default_factory=ProcessRegistry)  # conversion processes
     # hooks (set by the app): after a successful load / before the workspace is wiped
     on_loaded: Callable[[], None] | None = None
     on_close: Callable[[], None] | None = None
@@ -120,14 +124,16 @@ class WorkspaceManager:
             if ws is not None and ws.status == "loading":
                 ws.status = "error"
                 ws.error = Msg("workspace.load_interrupted")
-                if ws.source_kind == "zip":
+                if ws.staging_dir:  # extracted ZIP or converted sources: never resumed
                     zipimport.remove_staging(ws.staging_dir)
                     ws.staging_dir = None
                 s.add(ws)
                 s.commit()
-            elif ws is not None and ws.source_kind == "zip" and ws.status == "loaded":
-                if ws.staging_dir and Path(ws.staging_dir).is_dir():
-                    sources.register(ws.root_rel, Path(ws.staging_dir))
+            elif ws is not None and ws.staging_dir and ws.status == "loaded":
+                if Path(ws.staging_dir).is_dir():
+                    if ws.source_kind == "zip":
+                        sources.register(ws.root_rel, Path(ws.staging_dir))
+                    self._register_converted(s, ws.id)  # type: ignore[arg-type]
                     keep = ws.staging_dir
                 else:
                     ws.status = "error"
@@ -137,6 +143,14 @@ class WorkspaceManager:
                     s.commit()
         with contextlib.suppress(OSError):
             zipimport.purge_orphans(self.settings, keep)
+
+    def _register_converted(self, s: Session, ws_id: int) -> None:
+        rows = s.exec(
+            select(Track.rel_path, Track.staged_path).where(
+                Track.workspace_id == ws_id, col(Track.staged_path).is_not(None)
+            )
+        ).all()
+        sources.register_converted({rel: Path(sp) for rel, sp in rows if sp})
 
     # -------------------------------------------------------------- open
 
@@ -213,6 +227,7 @@ class WorkspaceManager:
 
     def close(self) -> None:
         self._cancel.set()
+        self.registry.kill_all()  # a conversion in progress stops now
         t = self._thread
         if t is not None and t.is_alive():
             t.join(timeout=30)
@@ -264,13 +279,11 @@ class WorkspaceManager:
     ) -> None:
         try:
             self._load(ws_id, root, cancel, progress, zip_job)
-        except (_Cancelled, zipimport.ZipCancelled):
-            if zip_job is not None:
-                zipimport.remove_staging(root)  # partial extraction
+        except (_Cancelled, zipimport.ZipCancelled, convert.ConvertCancelled):
+            self._drop_load_staging(ws_id, root, zip_job)  # partial extraction / conversion
             return
         except Exception as exc:  # noqa: BLE001 - surfaced to the UI
-            if zip_job is not None:
-                zipimport.remove_staging(root)
+            self._drop_load_staging(ws_id, root, zip_job)
             if cancel.is_set():
                 return
             with self._lock, Session(self.engine) as s:
@@ -279,15 +292,25 @@ class WorkspaceManager:
                     ws.status = "error"
                     ws.error = (
                         error_msg(exc)
-                        if isinstance(exc, zipimport.ZipImportError)
+                        if isinstance(exc, zipimport.ZipImportError | convert.ConvertError)
                         else Msg("workspace.exception", type=type(exc).__name__, error=str(exc))
                     )
-                    if zip_job is not None:
-                        ws.staging_dir = None
+                    ws.staging_dir = None
                     s.add(ws)
                     s.commit()
                     self.progress = Progress(stage="error", message=error_msg(exc))
                     self.bus.publish("workspace.changed", {"status": "error"})
+
+    def _drop_load_staging(
+        self, ws_id: int, root: Path, zip_job: tuple[Path, zipimport.ZipPlan] | None
+    ) -> None:
+        """A load that stops half way leaves no staging directory behind."""
+        if zip_job is not None:
+            zipimport.remove_staging(root)
+        with Session(self.engine) as s:
+            ws = s.get(Workspace, ws_id)
+            staging = ws.staging_dir if ws is not None else None
+        zipimport.remove_staging(staging)
 
     def _load(
         self,
@@ -329,10 +352,12 @@ class WorkspaceManager:
         jobs: list[tuple[tuple[int, int], Path]] = [
             ((ai, ti), t.path) for ai, a in enumerate(scanned) for ti, t in enumerate(a.tracks)
         ]
+        warnings: list[Any] = []
+        converted = self._convert_sources(ws_id, jobs, cancel, p, warnings, zip_job is None)
+        jobs = [(idx, path) for idx, path in jobs if idx not in converted.failed]
         p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), Msg("progress.reading")
         self._emit_progress(p, force=True)
 
-        warnings: list[Any] = []
         results: dict[tuple[int, int], LoadedTrack] = {}
 
         def read_one(item: tuple[tuple[int, int], Path]) -> tuple[tuple[int, int], Any]:
@@ -340,11 +365,14 @@ class WorkspaceManager:
             if check():
                 return idx, None
             try:
-                st = path.stat()
-                info = T.read_flac(path)
+                staged = converted.staged.get(idx)
+                st = (staged or path).stat()
+                info = T.read_flac(staged or path)
                 for pic in info.pictures:
                     T.store_picture(settings.pictures_dir, pic)
-                return idx, LoadedTrack(idx, info, st.st_size, st.st_mtime_ns)
+                return idx, LoadedTrack(
+                    idx, info, st.st_size, st.st_mtime_ns, staged, converted.probes.get(idx)
+                )
             except Exception as exc:  # noqa: BLE001
                 return idx, Msg("workspace.read_failed", name=path.name, error=str(exc))
 
@@ -369,6 +397,82 @@ class WorkspaceManager:
                 with contextlib.suppress(Exception):  # a background check never fails the load
                     self.on_loaded()
 
+    def _convert_sources(
+        self,
+        ws_id: int,
+        jobs: list[tuple[tuple[int, int], Path]],
+        cancel: threading.Event,
+        p: Progress,
+        warnings: list[Any],
+        allowed: bool,
+    ) -> _Converted:
+        """Convert every non-FLAC source into a FLAC in staging (DESIGN 17.2). Tracks that cannot
+        be converted are reported as warnings and left out. Plain FLAC workspaces do nothing."""
+        out = _Converted()
+        todo = [(idx, path) for idx, path in jobs if path.suffix.lower() != ".flac"]
+        if not todo or not allowed:
+            return out
+        settings = self.settings
+        with Session(self.engine) as s:
+            dsd_setting = general.get_dsd_rate(s)
+        p.stage, p.done, p.total, p.message = "converting", 0, len(todo), Msg("progress.converting")
+        self._emit_progress(p, force=True)
+        probes: dict[tuple[int, int], convert.Probe] = {}
+        for idx, path in todo:
+            if cancel.is_set():
+                raise _Cancelled
+            try:
+                probes[idx] = convert.probe(path, dsd_setting)
+            except convert.ConvertError as exc:
+                warnings.append(error_msg(exc))
+                out.failed.add(idx)
+        if not probes:
+            return out
+        need = sum(convert.estimate_bytes(x) for x in probes.values()) + settings.zip_free_margin
+        zipimport.check_staging_location(settings)
+        free = convert.free_space(settings.staging_dir)
+        if free < need:
+            raise convert.ConvertError(
+                Msg("convert.no_space", need=convert.fmt_gb(need), free=convert.fmt_gb(free))
+            )
+        staging = zipimport.new_staging_dir(settings, ws_id)
+        with self._lock, Session(self.engine) as s:
+            ws = s.get(Workspace, ws_id)
+            if ws is None or cancel.is_set():
+                zipimport.remove_staging(staging)
+                raise _Cancelled
+            ws.staging_dir = str(staging)
+            s.add(ws)
+            s.commit()
+
+        def one(item: tuple[tuple[int, int], convert.Probe]) -> tuple[tuple[int, int], Any]:
+            idx, pr = item
+            if cancel.is_set():
+                return idx, None
+            rel = sources.source_rel(settings, pr.path)
+            dest = staging / convert.staged_name(rel)
+            try:
+                convert.convert_file(pr, dest, cancel.is_set, self.registry)
+                return idx, dest
+            except convert.ConvertCancelled:
+                return idx, None
+            except convert.ConvertError as exc:
+                return idx, error_msg(exc)
+
+        with ThreadPoolExecutor(max_workers=max(1, settings.max_encoders)) as pool:
+            for idx, res in pool.map(one, probes.items()):
+                if isinstance(res, Path):
+                    out.staged[idx] = res
+                    out.probes[idx] = probes[idx]
+                elif res is not None:
+                    warnings.append(res)
+                    out.failed.add(idx)
+                p.done += 1
+                self._emit_progress(p)
+        if cancel.is_set():
+            raise _Cancelled
+        return out
+
     def _persist(
         self,
         ws_id: int,
@@ -384,6 +488,7 @@ class WorkspaceManager:
             return sources.source_rel(settings, path)
 
         n_albums = n_tracks = 0
+        conv_map: dict[str, Path] = {}
         # the token is checked inside the same lock that ``close`` takes to delete: a cancelled
         # (stale) loader can never persist anything, and the ws id is never reused (AUTOINCREMENT)
         with self._lock, Session(self.engine) as s:
@@ -409,6 +514,8 @@ class WorkspaceManager:
                 rows: list[Track] = []
                 for ti, lt in loaded:
                     st = sa.tracks[ti]
+                    if lt.staged:
+                        conv_map[ident(st.path)] = lt.staged
                     refs = []
                     for pic in lt.info.pictures:
                         if pic.hash not in known_pics:
@@ -430,7 +537,7 @@ class WorkspaceManager:
                         Track(
                             workspace_id=ws_id,
                             album_id=album.id,  # type: ignore[arg-type]
-                            rel_path=ident(st.path),
+                            rel_path=ident(st.path),  # the original file, converted or not
                             size=lt.size,
                             mtime_ns=lt.mtime_ns,
                             disc_folder=st.disc_folder,
@@ -444,6 +551,9 @@ class WorkspaceManager:
                             current_tags=_clone(lt.info.tags),
                             original_pictures=refs,
                             current_pictures=_clone(refs),
+                            src_format=lt.probe.fmt if lt.probe else None,
+                            staged_path=str(lt.staged) if lt.staged else None,
+                            conversion=lt.probe.details() if lt.probe else None,
                         )
                     )
                 rows.sort(key=_track_sort_key)
@@ -457,6 +567,8 @@ class WorkspaceManager:
             ws.album_count = n_albums
             ws.warnings = [*ws.warnings, *warnings]  # keeps the ZIP's own (symlinks skipped...)
             s.add(ws)
+            if conv_map:
+                sources.register_converted(conv_map)  # before the workspace turns "loaded"
             s.commit()
 
 
@@ -481,3 +593,10 @@ def _track_sort_key(t: Track) -> tuple[Any, ...]:
 
 class _Cancelled(Exception):
     pass
+
+
+@dataclass
+class _Converted:
+    staged: dict[tuple[int, int], Path] = field(default_factory=dict)
+    probes: dict[tuple[int, int], convert.Probe] = field(default_factory=dict)
+    failed: set[tuple[int, int]] = field(default_factory=set)
