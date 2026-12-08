@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useT } from "../../i18n";
 
 export type ProgressTone = "info" | "ok" | "warn" | "error";
 
@@ -32,6 +33,7 @@ export function Progress({
   size?: "sm" | "md";
   testId?: string;
 }) {
+  const t = useT();
   const known = !!total && total > 0;
   const pct = known ? Math.min(100, Math.round((done / (total as number)) * 100)) : 0;
   return (
@@ -45,7 +47,7 @@ export function Progress({
       <div
         className={`overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800 ${size === "sm" ? "h-1.5" : "h-2"}`}
         role="progressbar"
-        aria-label={typeof label === "string" ? label : "Avanzamento"}
+        aria-label={typeof label === "string" ? label : t("common.progress")}
         aria-valuenow={known ? pct : undefined}
         aria-valuemin={0}
         aria-valuemax={100}

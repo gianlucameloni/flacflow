@@ -20,11 +20,16 @@ Principles:
   cleanup (move / delete), always after confirmation.
 - Rules and exports always show a preview of what will change before applying it.
 - Nothing is overwritten without confirmation: path conflicts and files that already exist must be confirmed.
-- Changes in the workspace can be undone: *Annulla modifica* (undo, `⌘Z`) and *Ripeti* (redo, `⇧⌘Z`, or `Ctrl`), active only in the
+- Changes in the workspace can be undone: *Undo* (`⌘Z`) and *Redo* (`⇧⌘Z`, or `Ctrl`), active only in the
   Workspace and on the album pages (each undo shows a toast and invalidates the export preview in progress).
-  The `?` key (or the *Scorciatoie* button, shortcuts) opens the list of all shortcuts.
+  The `?` key (or the *Keyboard shortcuts* button) opens the list of all shortcuts.
 
 Project documents: `docs/DESIGN.md` (specification), `docs/PLAN.md` (development phases).
+
+The interface is available in Italian and English. Pick the language under *Settings › General* (*Interface language*:
+*Automatic (browser)*, Italiano or English); it applies at once, only to that browser. The language of the
+notifications sent to ntfy, Gotify and webhooks is chosen separately under *Settings › Notifications*
+(*Notification language*). This document quotes the English labels.
 
 ## How to use it
 
@@ -34,76 +39,76 @@ Project documents: `docs/DESIGN.md` (specification), `docs/PLAN.md` (development
    (or after the cleanup that follows an export) edits, history, analyses and comparisons are discarded,
    and reloading the same folder starts again from the original files.
 2. You assign a provider to each album (an automatic suggestion is offered) and
-   press *Esegui pipeline…* (run pipeline). A per-track diff appears (tags added / changed / removed, warnings), which
-   you apply with *Applica* (apply).
-3. The tag grid is a spreadsheet-style editor, per album or over «Tutte le tracce» (all tracks). It has in-cell editing,
-   multiple selection with a side panel (`‹valori diversi›`, different values), column menus, tools
+   press *Run pipeline…*. A per-track diff appears (tags added / changed / removed, warnings), which
+   you apply with *Apply*.
+3. The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing,
+   multiple selection with a side panel (`‹different values›`), column menus, tools
    (renumber, tags from filename, upper/lower case, totals), covers, album merge and track
    moves. Edited cells are highlighted and the tooltip shows the original value. The selection
    column and the first identity column (Album / File) stay fixed when scrolling horizontally; the
    side panel closes with the button on the right of the toolbar (the state is remembered) and below 1440 px
-   it opens as an overlaid drawer. The toolbar has three zones: filters and *Vista* (view), selection, then *Strumenti* (tools),
-   *Colonne* (columns), *Controlli* (checks: integrity verification, analysis) and the primary *Esegui pipeline…*.
-4. The Export page is divided into numbered steps: 1 *Profilo e album* (profile and albums; shows integrity, analysis, provider and
-   destination warnings for each album, and a summary of problems), 2 *Anteprima* (preview; blocking errors grouped by
-   album and cause, with *Apri album* (open album), *Esegui pipeline…* and *Forza…* (force); then conflicts, warnings and the
-   file detail), 3 *Esecuzione* (execution; *Avvia export* (start export), live progress; *Interrompi export…* (stop export) asks for
-   confirmation and leaves the files already written on disk) and 4 *Pulizia* (cleanup). When the export finishes, a bar at the top offers
-   *Pulisci workspace…* (clean up workspace), *Confronta con i riferimenti* (compare with references) and *Nuovo export* (new export). The indicator in the header
-   (1 Workspace → 2 Export → 3 Pulizia) shows the counts and the current step. On every page, a status bar below
-   the header lists the running jobs (integrity, analysis, destination check, export, folder check, apply structure, comparison) with *Interrompi* (stop).
-   The *Verifica cartella* (folder check) and *Storico* (history) views of the same page check an exported folder and list the recorded runs.
-   *Strumenti › Applica struttura* (tools › apply structure) reorganizes an already exported folder with a template.
-5. In the cleanup you choose between *Rimuovi dal workspace* (remove from workspace; the source files stay), *Archivia originali* (archive originals; moves them,
-   unmodified, to the archive folder) or *Elimina sorgenti e rimuovi* (delete sources and remove; double
+   it opens as an overlaid drawer. The toolbar has three zones: filters and *View*, selection, then *Tools*,
+   *Columns*, *Controls* (checks: integrity verification, analysis) and the primary *Run pipeline…*.
+4. The Export page is divided into numbered steps: 1 *Profile and albums* (shows integrity, analysis, provider and
+   destination warnings for each album, and a summary of problems), 2 *Preview* (blocking errors grouped by
+   album and cause, with *Open album*, *Run pipeline…* and *Force…*; then conflicts, warnings and the
+   file detail), 3 *Run* (*Start export*, live progress; *Stop export…* asks for
+   confirmation and leaves the files already written on disk) and 4 *Cleanup*. When the export finishes, a bar at the top offers
+   *Clean up workspace…*, *Compare with the references* and *New export*. The indicator in the header
+   (1 Workspace → 2 Export → 3 Cleanup) shows the counts and the current step. On every page, a status bar below
+   the header lists the running jobs (integrity, analysis, destination check, export, folder check, apply structure, comparison) with *Stop*.
+   The *Folder check* and *History* views of the same page check an exported folder and list the recorded runs.
+   *Tools › Apply structure* reorganizes an already exported folder with a template.
+5. In the cleanup you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them,
+   unmodified, to the archive folder) or *Delete sources and remove* (double
    confirmation with the number of files). The workspace is emptied and you start over. FlacFlow does not remember what has already been
    exported: whatever remains in the source still has to be processed, and what is already at the destination shows up in the destination
    check (see "Destination check").
 
 ## Concepts
 
-### Providers and the Comune pipeline
+### Providers and the Common pipeline
 
 A provider stands for a store and has a pipeline: an ordered list of rules (possibly empty).
-The *Comune* (common) pipeline runs *after* the provider's one (if «usa pipeline Comune», use the Comune pipeline, is on)
+The *Common* pipeline runs *after* the provider's one (if *Use Common pipeline (after this one)* is on)
 and for albums with no provider. Rules work only on the overlay tags: the output file names are decided
 by the export templates.
 
 ### Provider detection
 
-Each provider has editable hints (Impostazioni › Provider › Riconoscimento del provider; Settings, providers, provider detection):
+Each provider has editable hints (Settings › Provider › *Provider recognition*):
 
 - typical tags: the tag name (empty = any tag) and a regex on the value, for example `COMMENT` ~ `bandcamp\.com`;
 - regexes on the file names (without extension), on the album path and on the ZIP name.
 
 Each hint contributes a score from 0 to 1, and hints combine as independent probabilities
 (`1 - product of (1 - contribution)`). A tag present in all files is worth 0.8 (proportional to the share of files that have it),
-file names are worth 0.5 (the provider's «Tag da percorso» rules, tags from path, count too), and the folder path and the ZIP name 0.4 each.
-File names alone never suffice for automatic assignment, because patterns like `01 - Titolo` are shared by several stores.
+file names are worth 0.5 (the provider's *Tags from path* rules, tags from path, count too), and the folder path and the ZIP name 0.4 each.
+File names alone never suffice for automatic assignment, because patterns like `01 - Title` are shared by several stores.
 
 When a workspace loads, each album gets its provider automatically if the score reaches the threshold (default 0.7)
 and beats the runner-up by at least the margin (default 0.2). Two equal providers are never assigned. Threshold and margin
-are changed in Impostazioni › Generali › Riconoscimento del provider. If the values are not met, the provider stays a suggestion
-to confirm. The reason is shown on the album (for example «tag COMMENT: bandcamp.com»), for both assigned and suggested providers.
-On the provider page, *Prova sul workspace corrente* (test on the current workspace) shows, for each open album, the score and whether with those hints
+are changed in Settings › General › *Provider recognition*. If the values are not met, the provider stays a suggestion
+to confirm. The reason is shown on the album (for example “tag COMMENT: bandcamp.com”), for both assigned and suggested providers.
+On the provider page, *Test on the current workspace* shows, for each open album, the score and whether with those hints
 (even unsaved ones) the provider would be assigned, only suggested, or beaten by another.
 
-Initial hints are cautious and editable: Bandcamp has `COMMENT` ~ `bandcamp\.com` and the ZIP name `Artista - Album.zip`; OTOTOY has the file names
-`1_01_...` and any tag containing «ototoy»; HDtracks and Qobuz only have any tag containing the store name.
+Initial hints are cautious and editable: Bandcamp has `COMMENT` ~ `bandcamp\.com` and the ZIP name `Artist - Album.zip`; OTOTOY has the file names
+`1_01_...` and any tag containing “ototoy”; HDtracks and Qobuz only have any tag containing the store name.
 On existing installations, migration 0020 converts the old hints and fills in those of the default providers that were left empty.
 
 Initial providers: OTOTOY, Bandcamp, HDtracks (`tag_from_path` regex on the file name), Qobuz (empty).
-The initial Comune normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`,
+The initial Common pipeline normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`,
 keeps only the essential tags, computes totals and checks album consistency and required tags.
 On existing installations a migration adds `normalize_unicode` (first) and
-`check_consistency` (before `check_required`) to the Comune if they are missing.
+`check_consistency` (before `check_required`) to the Common pipeline if they are missing.
 
 ### Rule types
 
 | Type | What it does |
 |---|---|
-| `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *solo se vuoto* (only if empty) or *sovrascrivi* (overwrite) |
-| `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *larghezza piena → ASCII* (full width → ASCII): converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
+| `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *Only if empty* or *Overwrite* |
+| `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *Full-width → ASCII*: converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
 | `normalize_keys` | Tag names in upper case (`Artist` → `ARTIST`), merging of duplicates |
 | `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (same for the disc); if the total exists and differs: warning |
 | `strip_patterns` | Removes suffixes/text (literal or regex) from the chosen tags, e.g. `(192kHz24bit)` |
@@ -111,12 +116,12 @@ On existing installations a migration adds `normalize_unicode` (first) and
 | `tag_blacklist` | Removes the listed tags |
 | `tag_replace` | Regex search and replace in values (specific tags or `*`) |
 | `tag_case` | Title Case / lower case / UPPER CASE / sentence case, with exceptions; CJK text is left untouched |
-| `tag_set` | Sets a tag to a value that can be a template, e.g. `{artist}`; *solo se vuoto* or *sovrascrivi* |
+| `tag_set` | Sets a tag to a value that can be a template, e.g. `{artist}`; *Only if empty* or *Overwrite* |
 | `compute_totals` | `TRACKTOTAL` per disc and `DISCTOTAL` if missing |
 | `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Keep only the front cover / remove all / keep all |
 | `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the pipeline you want (with `tag_whitelist` in the Comune, put it before or add `ARTISTS` to the kept tags) |
-| `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Uniforma a «X»* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). «Mancante» (missing) counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
+| `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
 | `check_required` | Warnings only: tracks that lack the listed tags |
 | `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals |
 
@@ -125,15 +130,15 @@ Each rule has its own form and a live test on an album in the workspace.
 Export paths are always normalized to NFC (even if the tags are NFD), and name collisions
 are checked on case-insensitive NFC keys.
 
-The pattern builder opens from the `tag_from_path` form with «Costruisci dal nome file» (build from file name).
-In the dialog you pick an example from the open workspace (file name, folder or path, according to *Applica a*, apply to), select
+The pattern builder opens from the `tag_from_path` form with *Build from the file name*.
+In the dialog you pick an example from the open workspace (file name, folder or path, according to *Apply to*, apply to), select
 a part (by dragging, by double-clicking a block of digits or letters, or with the arrow keys
-and Shift+arrows) and assign it to Disco, Traccia, Titolo, Artista, Album, Anno (disc, track, title, artist, album, year) or another tag; the
+and Shift+arrows) and assign it to Disc, Track, Title, Artist, Album, Year or another tag; the
 rest stays literal. The app generates the regex with named groups (`\d+` for disc and track, `\d{4}` for
 the year, `.+?` for text and `.+` for the last text group, with `^…$`) and shows the preview on all
 files of the album or workspace: the extracted values and the files that do not match, highlighted.
-*Generalizza i separatori* (generalize separators) makes spaces, hyphens and `_` interchangeable. «Usa questa regex» (use this regex) fills in the
-rule field (it is then saved with «Salva», save).
+*Generalise the separators* makes spaces, hyphens and `_` interchangeable. *Use this regex* fills in the
+rule field (it is then saved with *Save*).
 
 ### Export templates
 
@@ -166,18 +171,18 @@ Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
 replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
 segments are dropped. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
-example `...`), the track gets a blocking error in the preview instead of silently losing the segment. In Impostazioni › *Prova template* (test template) you can experiment with real tracks.
+example `...`), the track gets a blocking error in the preview instead of silently losing the segment. In Settings › *Test template* you can experiment with real tracks.
 
 ### Export profiles and encoder profiles
 
 - The export profile stores, for each destination (FLAC, MP3 and, optionally, Opus or AAC and reduced FLAC): whether it is active by default, the
-  base folder (see "Export roots and base folders"), the template, the cover (*come sorgente*, as source, or *max N px*), the JPEG quality and whether to write `cover.jpg`
-  in the album folder, whether to verify each file after writing (*Verifica*, verify, on by default),
+  base folder (see "Export roots and base folders"), the template, the cover (*Same as source* or a maximum size in pixels), the JPEG quality and whether to write `cover.jpg`
+  in the album folder, whether to verify each file after writing (*Verify each file after writing*, on by default),
   and whether to write one playlist per album (see "Third destination and playlists");
-  for FLAC also the extra files and the manifest (see "Extra files and provenance manifest"); for MP3 also the encoder profile. Default: «Standard»
+  for FLAC also the extra files and the manifest (see "Extra files and provenance manifest"); for MP3 also the encoder profile. Default: *Standard*
   (FLAC and MP3 with the original cover).
 - The MP3 encoder profile sets `lame` to VBR (`-V`, min/max bitrate), CBR or ABR, CRC, ID3v2.3 / 2.4,
-  optional ID3v1. Defaults: «V0 (default)» = `-V 0 -b 64 -B 320` and «CBR 320».
+  optional ID3v1. Defaults: *V0 (default)* = `-V 0 -b 64 -B 320` and *CBR 320*.
 
 How the files are written: FLAC = copy with the Vorbis comments and images rewritten (the audio
 frames stay identical, STREAMINFO MD5 unchanged); MP3 = `ffmpeg | lame` (96/192 kHz → 48 kHz,
@@ -190,7 +195,7 @@ Any ID3v2/ID3v1 tags present in the source FLACs are not copied into the exporte
 ### Third destination and playlists
 
 The third destination, meant for the phone, is Opus or AAC. In the export profile it has its own block
-(*Opus / AAC*), off by default: existing profiles get it disabled through the migration. On the
+(*Opus/AAC*), off by default: existing profiles get it disabled through the migration. On the
 Export page it appears as a third checkbox next to FLAC and MP3, with the name of the chosen codec. In the code and the APIs
 the destination is called `opus` and covers both codecs, which you choose with the *Codec* setting.
 
@@ -216,7 +221,7 @@ the destination is called `opus` and covers both codecs, which you choose with t
   identical to the expected ones.
 - Conflicts and history: same as the other destinations (in the history the file has destination `opus`; the Opus
   or AAC label comes from the extension). Extra files and the manifest are not written for this destination.
-- Comparison: the Confronto (compare) screen accepts MP3, FLAC, Opus (`.opus`) and AAC (`.m4a`) references.
+- Comparison: the Compare screen accepts MP3, FLAC, Opus (`.opus`) and AAC (`.m4a`) references.
 - Requirements: ffmpeg with `libopus` (Opus) or with the `aac` encoder (AAC, always present). If it is missing, the preview reports an error.
   The container image (static ffmpeg) includes both.
 
@@ -237,26 +242,26 @@ track, tied to the source's size and mtime: if the file changes it is checked ag
 | Status | Meaning |
 |---|---|
 | ok | decode succeeded and MD5 matches |
-| corrotta (corrupt) | decode error or MD5 mismatch (the `flac` message is in the tooltip) |
-| non verificabile (not verifiable) | decode succeeded but the STREAMINFO MD5 is absent (all zeros) |
-| errore (error) | the check did not start (e.g. `flac` missing, unreadable file) |
-| *in corso / non ancora verificata* (in progress / not yet verified) | check queued or running |
+| *Corrupt* | decode error or MD5 mismatch (the `flac` message is in the tooltip) |
+| *Not verifiable* | decode succeeded but the STREAMINFO MD5 is absent (all zeros) |
+| *Check failed* | the check did not start (e.g. `flac` missing, unreadable file) |
+| *Check in progress* / *Not verified yet* | check queued or running |
 
-The UI shows a badge in the album list (*N corrotte*, *non verificabili*, *verifica n/m*, *integro*; N corrupt, not verifiable, checking n/m, intact),
-the Integrità (integrity) column in the grid (hidden by default: enable it from *Colonne*), the
-*Solo problemi* (problems only) filter in the «Tutte le tracce» view and the *Avvia verifica integrità* (start integrity check) button (all albums, the
-checked albums, the track selection) with a progress indicator and *Interrompi*. The job uses at
+The UI shows a badge in the album list (*N corrupt*, *not verifiable*, *checking n/m*, *intact*),
+the *Integrity* column in the grid (hidden by default: enable it from *Columns*), the
+*Problems only* filter in the *All tracks* view and the *Start integrity check* button (all albums, the
+checked albums, the track selection) with a progress indicator and *Stop*. The job uses at
 most `MAX_ENCODERS` processes, shared with the export and the post-export verification.
 
-In the export: a corrupt track is a blocking error, unless *Forza* is switched on for that row in the
+In the export: a corrupt track is a blocking error, unless *Force* is switched on for that row in the
 preview (with confirmation: the copy will have the same defects). Forced tracks are
 recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only a
-warning; if the check has not finished, the preview warns «controllo non ancora completato» (check not yet completed).
+warning; if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
 
 ### Spectral analysis and hi-res authenticity
 
-On request (the *Avvia analisi* button, start analysis, on all albums, the checked albums or the selected tracks;
-or automatically after loading if you switch on «Analizza automaticamente dopo il caricamento» (analyze automatically after loading) in *Impostazioni › Generali*,
+On request (the *Start analysis* button, on all albums, the checked albums or the selected tracks;
+or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › General*,
 off by default because it is heavier than the integrity check), FlacFlow reads, read-only, 5 windows of about 4 s spread over the track (the first and last
 5% are skipped; for short tracks the windows get shorter) and computes:
 
@@ -265,23 +270,23 @@ off by default because it is heavier than the integrity check), FlacFlow reads, 
   contiguous region (at least 300 Hz) more than 10 dB above the floor (and at most 80 dB below the mid
   frequencies, to ignore the weak images left by resamplers). If the floor cannot be told apart from the
   mids (less than 30 dB difference) the content reaches Nyquist. The cutoff is sharp
-  («brick-wall») if two 300 Hz stretches around the cutoff differ by at least 20 dB;
+  (“brick-wall”) if two 300 Hz stretches around the cutoff differ by at least 20 dB;
 - effective bits (files above 16 bit): share of non-zero samples with the low bits at zero; if the 8
   least significant bits are zero in 99.9% of the samples the file is a 16 bit padded to 24;
-- verdict with high/medium/low confidence and an explanation, one or more of: *Hi-Res autentico* (authentic hi-res)
-  (content above about 26 kHz in a file of 88.2 kHz or more), *probabile upsampling* (likely upsampled; sharp cutoff
-  between 15.5 and 27.5 kHz in a file of 88.2 kHz or more), *probabile sorgente lossy* (likely lossy source; sharp cutoff between
-  15.5 and 20 kHz), *falso 24 bit* (fake 24 bit), *qualità CD coerente* (consistent with CD quality; content up to 20 kHz or more),
-  *non conclusivo* (inconclusive). A very weak signal (RMS below -50 dBFS) or one almost without mid frequencies
-  (a low sine wave, silence) always gives *non conclusivo*, so a file with no evidence is not flagged as suspect.
+- verdict with high/medium/low confidence and an explanation, one or more of: *Authentic Hi-Res*
+  (content above about 26 kHz in a file of 88.2 kHz or more), *Upsampled?* (sharp cutoff
+  between 15.5 and 27.5 kHz in a file of 88.2 kHz or more), *Possibly lossy* (sharp cutoff between
+  15.5 and 20 kHz), *Fake 24-bit?*, *Consistent CD quality* (content up to 20 kHz or more),
+  *Inconclusive*. A very weak signal (RMS below -50 dBFS) or one almost without mid frequencies
+  (a low sine wave, silence) always gives *Inconclusive*, so a file with no evidence is not flagged as suspect.
 
 The result (JSON) is cached per track, tied to the source's size and mtime. In the UI: a badge in the
-album list (*Hi-Res autentico*, *Upsampling?*, *Possibile lossy*, *Falso 24 bit?*, *Non conclusivo*, with tooltip; same color and icon everywhere), an Analisi (analysis) column
-(hidden by default) with icon and cutoff frequency, a *Solo sospetti* (suspects only) filter in «Tutte le tracce», and
-a progress bar with *Interrompi*. The spectrogram (`ffmpeg showspectrumpic`, log scale,
+album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), an *Analysis* column
+(hidden by default) with icon and cutoff frequency, a *Suspects only* filter in *All tracks*, and
+a progress bar with *Stop*. The spectrogram (`ffmpeg showspectrumpic`, log scale,
 0 Hz to Nyquist, cached in `/config/cache/spectrograms`, capped at 500 MB: the least
 used files are deleted first) opens from a row's context menu
-(*Spettrogramma…*) or from the side panel with a single track selected. It also shows reference lines
+(*Spectrogram…*) or from the side panel with a single track selected. It also shows reference lines
 at 16, 19.5, 20, 22.05 and 24 kHz, the detected cutoff and the verdict.
 
 Limits: it is a heuristic and never blocks the export. A digital master filtered at 20 kHz can
@@ -294,9 +299,9 @@ inconclusive by construction.
 ### Reduced FLAC
 
 The fourth destination, `flac_lite`, is off by default: a FLAC with a cap on frequency and depth, for devices that cannot
-handle high resolution. In the export profile it has its own block (*FLAC ridotto*) with base folder, template, cover,
+handle high resolution. In the export profile it has its own block (*Reduced FLAC*) with base folder, template, cover,
 `cover.jpg`, ReplayGain and playlist like the other destinations. Existing profiles get it disabled through migration 0019.
-On the Export page it appears as the fourth checkbox, and in badges and in the history it is called «FLAC ridotto».
+On the Export page it appears as the fourth checkbox, and in badges and in the history it is called *Reduced FLAC*.
 
 - Limits, each of which can be enabled on its own: maximum frequency (88.2 and 176.4 kHz become 44.1 kHz, 96 and 192 kHz become 48 kHz, the same
   rule as for MP3) and maximum depth of 16 bit with triangular dither. To keep the frequency and reduce only the depth, switch off
@@ -312,17 +317,17 @@ On the Export page it appears as the fourth checkbox, and in badges and in the h
 - The default base folder is `flac_lite` inside an export root, but only if it neither contains nor sits inside the default folders of
   FLAC and MP3 (with a single `/export` root it is `/export/flac_lite`). With the default roots (`/export/flac`, `/export/mp3`) there is
   no default: to enable reduced FLAC you choose a base folder, and until one is set the profile cannot be saved as active and the preview
-  answers «Scegli una cartella base per FLAC ridotto» (choose a base folder for reduced FLAC). In no case can the base folder of an active destination sit inside that of
+  asks you to choose a base folder for *Reduced FLAC*. In no case can the base folder of an active destination sit inside that of
   another (or contain it), for all destinations: the profile is rejected and the preview reports the error. Identical folders remain the
   usual shared destination, and two destinations that write the same file in the same folder are a conflict reported by the preview.
-- The destination check and *Verifica cartella* recognize it (`flac -t` on its files), *Applica struttura* offers its template, and
+- The destination check and *Folder check* recognize it (`flac -t` on its files), *Apply structure* offers its template, and
   the settings import carries it along with the profile. Duplicate detection by MD5 remains only for the FLAC destination.
 - Requirements: `ffmpeg` and `flac` in the PATH, as for the other destinations.
 
 ### Post-export verification
 
-With *Verifica* on (per destination), each written file is read back before it is considered done;
-the item goes from *scritto* (written) to verified, or to verification failed (with the detail):
+With *Verify each file after writing* on (per destination), each written file is read back before it is considered done;
+the item goes from *written* to verified, or to verification failed (with the detail):
 
 - FLAC: `flac -t` on the exported file; STREAMINFO MD5 equal to the source's (if it is
   all zeros, the hash of the decoded PCM of source and output is compared); Vorbis comments and images
@@ -336,14 +341,14 @@ the item goes from *scritto* (written) to verified, or to verification failed (w
 - For a *forced* track, the `flac -t` on the output is replaced by a comparison of the decoded audio
   (skipping over errors) with the source.
 
-In the report: counts of *verificati* (verified) / *verifiche fallite* (verification failures), a list of the failures with the reason, a list
-of the forced tracks; during the export the file in progress shows the phase «verifica» (verification). With *Verifica*
-off, the items stay *scritti* (written).
+In the report: counts of *verified* / *verification failed*, a list of the failures with the reason, a list
+of the forced tracks; during the export the file in progress shows the phase *verification*. With *Verify each file after writing*
+off, the items stay *written*.
 
 ### ReplayGain
 
-An option per destination in the export profile (*Impostazioni › Export*): Disattivato (off, default),
-Traccia (track), Traccia + album. Only tags are written; the audio is never modified (no
+An option per destination in the export profile (*Settings › Export*): *Off* (default),
+*Track*, *Track + album*. Only tags are written; the audio is never modified (no
 `--scale`, no mp3gain).
 
 - Calculation: ReplayGain 2.0 (EBU R128, reference −18 LUFS) with `ffmpeg ebur128` on the FLAC source.
@@ -358,7 +363,7 @@ Traccia (track), Traccia + album. Only tags are written; the audio is never modi
 - Tags: FLAC `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK` and, in album mode,
   `REPLAYGAIN_ALBUM_GAIN`, `REPLAYGAIN_ALBUM_PEAK`; MP3 the same names as `TXXX` frames (ID3v2.4 and
   2.3). When the option is on, every ReplayGain tag in the overlay (in any case, plus
-  `REPLAYGAIN_REFERENCE_LOUDNESS`) is replaced by the computed ones; in *Traccia* mode the album
+  `REPLAYGAIN_REFERENCE_LOUDNESS`) is replaced by the computed ones; in *Track* mode the album
   ones are removed too, to avoid leaving inconsistent values. With the option off, the overlay
   tags stay as they are. The post-export verification expects these tags.
 - Silent tracks (loudness below the absolute threshold of −70 LUFS) or ones that cannot be measured: no
@@ -366,8 +371,8 @@ Traccia (track), Traccia + album. Only tags are written; the audio is never modi
 - Cache: measurements are saved in the database, per track (path, size, mtime) and per
   album (the set of tracks with size/mtime and the concat format); if a file changes, it is
   measured again. Each track and each album is measured only once even if both destinations need it.
-  The calculation happens at the start of the export (phase «ReplayGain», with progress),
-  occupies the same `MAX_ENCODERS` slots as the encoders and stops with *Interrompi export…*.
+  The calculation happens at the start of the export (phase *ReplayGain*, with progress),
+  occupies the same `MAX_ENCODERS` slots as the encoders and stops with *Stop export…*.
 - Report: per album, minimum and maximum track gain, album gain and peak, warnings.
 
 ### Export roots and base folders
@@ -376,10 +381,10 @@ Traccia (track), Traccia + album. Only tags are written; the audio is never modi
   only folders FlacFlow may write to. If the variable is not set, the two legacy variables
   `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` apply (defaults `/export/flac`, `/export/mp3`).
   The roots are created (if missing) and checked at startup; the list with any problems is
-  in `/api/config` and in Impostazioni › Export.
+  in `/api/config` and in Settings › Export.
 - Base folder of each destination in the export profile: an absolute container path
-  inside a root (resolved paths, symlinks included). You choose it with *Sfoglia…* (browse; a browser limited
-  to the roots, with «Nuova cartella», new folder); the template preview shows the full path. The
+  inside a root (resolved paths, symlinks included). You choose it with *Browse…* (a browser limited
+  to the roots, with *New folder…*); the template preview shows the full path. The
   folder is created at export if missing. Existing profiles receive the legacy roots as their base
   (FLAC → `/export/flac`, MP3 → `/export/mp3`).
 - Overlap check: a base folder (and each root, at startup) cannot be
@@ -393,7 +398,7 @@ Traccia (track), Traccia + album. Only tags are written; the audio is never modi
 - Shared destinations: FLAC and MP3 can have the same base folder (or nested folders);
   the templates stay separate. The same full path for the two destinations is a blocking
   error (in practice it does not happen, since the extensions differ); if both want `cover.jpg`
-  in the same folder it is written only once (the second row is «condiviso», shared).
+  in the same folder it is written only once (the second row is *shared*).
 - History and temporary file cleanup: the history stores the absolute path and the base folder of each
   file, as information only. Changing the base folder or the template of a profile does not touch the files
   already exported, which stay where they are. At startup, leftover temporary files from interrupted exports are cleaned up in
@@ -420,89 +425,89 @@ Examples:
   `tag_set` / `tag_from_path` rules skip them with an error warning.
 - Files that already exist at the destination (the only source of conflicts: the history does not count; compared case-insensitively, also on
   folders: the preview shows the real path on disk and new files go into the folders that already exist,
-  without creating twins that differ in case): you choose *salta* (skip) or *sovrascrivi* (overwrite, with confirmation).
+  without creating twins that differ in case): you choose *Skip existing files* or *Overwrite* (with confirmation).
 - Album written to several folders (non-blocking warning, highlighted): this happens, for example, when a
   track has an `ARTIST` with several values and `ALBUMARTIST` is missing, and `{albumartist|artist}` produces a
   different folder. The warning lists the folders and the tracks responsible. The fix is to set
   `ALBUMARTIST` on the album; when the first template segment uses only `albumartist`/`artist` there is the
-  *Imposta ALBUMARTIST su tutto l'album* button (set ALBUMARTIST on the whole album; uses the most frequent value; undoable with `⌘Z`).
+  *Set ALBUMARTIST on the whole album* button (uses the most frequent value; undoable with `⌘Z`).
 
 ### Comparison with the previous workflow
 
-The Confronto (compare) menu entry validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
+The Compare menu entry validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
 
-1. References: you drag in one or more `.mp3`/`.flac` files (uploaded as a stream to `/config/tmp/compare/<session>/`, max 300 MB per file; the 25 MB limit on images is unchanged), or you pick files or whole folders in the read-only browser of the `FLACFLOW_EXPORT_ROOTS` roots. If `FLACFLOW_REFERENCE_ROOTS` is configured, a third source «Riferimenti» (references) appears next to the export folders, with the same browser and the same automatic matching; without reference roots the source is not shown. The format is checked from the content, not from the extension.
-2. Matching with the workspace tracks: by tag (album + disc + track), then similar title (similarity ≥ 0.85 after removing case, punctuation and suffixes like «(Album Version)»), finally duration (±1.5 s). Each row shows the confidence and the reason; you can correct it with the searchable dropdown or exclude it. Pairs with confidence under 50% start out excluded.
-3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus and AAC those of the Opus/AAC destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Interrompi confronto* (stop comparison).
-4. Results: a summary per album and one row per track with the verdict; expanding it shows the *Formato*, *Tag*, *Copertina* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Scarica report JSON* (download JSON report) saves everything; *Scarta sessione* (discard session, with confirmation) deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
+1. References: you drag in one or more `.mp3`/`.flac` files (uploaded as a stream to `/config/tmp/compare/<session>/`, max 300 MB per file; the 25 MB limit on images is unchanged), or you pick files or whole folders in the read-only browser of the `FLACFLOW_EXPORT_ROOTS` roots. If `FLACFLOW_REFERENCE_ROOTS` is configured, a third source *References* appears next to the export folders, with the same browser and the same automatic matching; without reference roots the source is not shown. The format is checked from the content, not from the extension.
+2. Matching with the workspace tracks: by tag (album + disc + track), then similar title (similarity ≥ 0.85 after removing case, punctuation and suffixes like “(Album Version)”), finally duration (±1.5 s). Each row shows the confidence and the reason; you can correct it with the searchable dropdown or exclude it. Pairs with confidence under 50% start out excluded.
+3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus and AAC those of the Opus/AAC destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
+4. Results: a summary per album and one row per track with the verdict; expanding it shows the *Format*, *Tags*, *Cover* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Download JSON report* saves everything; *Discard session* deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
 
 What is compared:
 
-- *Formato* for MP3: version/layer, sample rate, channels and stereo mode, CRC, Xing (VBR/ABR) or Info (CBR), frames, minimum/maximum/average bitrate and, from the LAME tag, encoder version, VBR method, `-V` level (from the preset field, falling back to the quality field), `-q`, lowpass, minimum bitrate or ABR, encoder delay and padding, tag and music CRC. For FLAC: sample rate, bits, channels, samples, STREAMINFO MD5, vendor.
-- *Tag*: ID3 version, text encoding, each frame (TXXX by description) or Vorbis field: same / equivalent / different / only in the reference / only in FlacFlow. «Equivalente» (equivalent) flags differences of form only (date `2020` versus `2020-01-01`, trailing spaces, `3` versus `3/12`, multiple values joined by `/`); nothing is normalized behind the scenes. ID3v1 and APEv2 as well.
-- *Copertina*: presence, format, dimensions, size, type, identical sha256 or perceptual hash distance (aHash/dHash).
+- *Format* for MP3: version/layer, sample rate, channels and stereo mode, CRC, Xing (VBR/ABR) or Info (CBR), frames, minimum/maximum/average bitrate and, from the LAME tag, encoder version, VBR method, `-V` level (from the preset field, falling back to the quality field), `-q`, lowpass, minimum bitrate or ABR, encoder delay and padding, tag and music CRC. For FLAC: sample rate, bits, channels, samples, STREAMINFO MD5, vendor.
+- *Tags*: ID3 version, text encoding, each frame (TXXX by description) or Vorbis field: same / equivalent / different / only in the reference / only in FlacFlow. *Equivalent* flags differences of form only (date `2020` versus `2020-01-01`, trailing spaces, `3` versus `3/12`, multiple values joined by `/`); nothing is normalized behind the scenes. ID3v1 and APEv2 as well.
+- *Cover*: presence, format, dimensions, size, type, identical sha256 or perceptual hash distance (aHash/dHash).
 - *Audio*: for FLAC, equal MD5. For MP3, the reference, the FlacFlow output and the source are decoded to float32 at the same frequency (same rule as the encoder: 96/192 kHz → 48, 88.2/176.4 → 44.1). ffmpeg honors the encoder delay/padding of the LAME tag, then a fine alignment by cross-correlation (FFT, ±4096 samples, on a 10 s segment of the track) absorbs the residual differences, for example a reference without gapless info. The measurements are integrated loudness (LUFS) and true peak, the residual of the *null test* (reference − FlacFlow, in dBFS and relative to the signal), fidelity to the source (SNR of each MP3's residual against the FLAC), the cutoff frequency and the average spectrum.
 
 Verdict per track: equivalent (same mode/VBR quality/minimum bitrate or target, sample rate, channels, ID3 version; |ΔSNR| ≤ 1 dB; |ΔLUFS| ≤ 0.2 LU; tags and cover without real differences), metadata differences (equivalent audio but different tags, cover or ID3 version), audio differences (with the causes, for example «qualità VBR diversa», different VBR quality). The thresholds are constants in `backend/flacflow/core/compare/verdict.py`. Two MP3s from the same source are never byte-for-byte identical (dither, lame version): that is why fidelity to the source is used instead of file equality.
 
 ### Destination check
 
-When the workspace is loaded, a background job starts (job bar, with *Interrompi*) that looks at what is already where
+When the workspace is loaded, a background job starts (job bar, with *Stop*) that looks at what is already where
 the export would write. It repeats when the profile, its template or the destinations chosen on the Export page change. With the
 default profile (the first one) it uses its active destinations. These are non-blocking warnings: they appear on the album (the
-*Destinazioni* (destinations) column, the album card) and again in the export preview. Nothing is saved: the results live as long as the workspace.
+*Destinations* column, the album card) and again in the export preview. Nothing is saved: the results live as long as the workspace.
 
-- *Già presente in FLAC / MP3 / Opus / AAC / FLAC ridotto* (already present in…): the album folder computed from the template already contains files. The badge lists
+- *Already in FLAC* (or MP3, Opus/AAC, Reduced FLAC): the album folder computed from the template already contains files. The badge lists
   the folder and the first files. The real conflict (same file) is then decided in the preview: skip or overwrite, with confirmation.
-- *Probabile doppione* (likely duplicate; FLAC destination only): in the first-level folder of the template (usually the artist) it looks for
+- *Likely duplicate* (FLAC destination only): in the first-level folder of the template (usually the artist) it looks for
   FLACs with the same STREAMINFO audio MD5 as a track of the album, for example an album bought again under a different title. Only
   the file header is read and the search is limited to 2000 FLACs per searched folder: if the limit is hit the badge says so
-  («ricerca parziale», partial search). Files in the album's own folder are already covered by *Già presente*.
+  (“Partial search”). Files in the album's own folder are already covered by *Already in …*.
 
 ### Export history
 
 FlacFlow records every file it wrote and verified (destination, absolute path, size, mtime, sha256 computed on the final bytes,
 source track, album folder, workspace, profile) and the archive moves. Only *verified* files are recorded
-(or *scritti*, written, if verification is off in the profile); skipped files and files that failed verification do not enter the history.
+(or *written*, if verification is off in the profile); skipped files and files that failed verification do not enter the history.
 
 The history is informational only: no function reads it to decide anything (conflicts, cleanup, purchases, warnings).
 
-- Export › Storico (with a link from Impostazioni): list of runs (date, workspace folder, profile,
-  files written / removed per destination), expandable down to single files. *Dimentica questa esecuzione* (forget this run) and *Svuota storico* (clear history)
+- Export › History (with a link from Settings): list of runs (date, workspace folder, profile,
+  files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
   delete only the database entries (with confirmation): exported files are never touched.
-- Retention: in Export › Storico you set how many days to keep entries (default 90, `0` = no limit). Older
+- Retention: in Export › History you set how many days to keep entries (default 90, `0` = no limit). Older
   entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
   file (`general.history_retention_days`).
-- If a new export overwrites a file with the same path, the old entry stays but is marked «sovrascritto» (overwritten).
+- If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.
 
 ### Folder check
 
-Export › *Verifica cartella* checks a folder inside the export roots (you choose it with the same folder picker as the
+Export › *Folder check* checks a folder inside the export roots (you choose it with the same folder picker as the
 exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are accepted too). It does not use the history and changes nothing. For each audio file (`.flac`, `.mp3`, `.opus`, `.m4a`):
 
 - decoding: `flac -t` for FLACs (which also compares the STREAMINFO MD5; without an MD5 it is a warning), full decode with ffmpeg
   for MP3, Opus and M4A, with all the errors ffmpeg reports;
-- required tags: those of the active *Controlla tag obbligatori* (check required tags) rule in the Comune pipeline (if there are several, the union
+- required tags: those of the active *Check required tags* rule in the Common pipeline (if there are several, the union
   of their tags; if the rule is missing or off, the rule's default list: `TITLE`, `ARTIST`, `ALBUM`). For MP3s the tag is looked up
   in the matching ID3 frame (`TITLE` → `TIT2`, and so on, otherwise `TXXX`);
-- cover: embedded in the file, or an image file with one of the cover names (Impostazioni › Generali) in the folder;
+- cover: embedded in the file, or an image file with one of the cover names (Settings › General) in the folder;
 - manifest: if an album folder contains a `flacflow.json`, the size and sha256 of each listed file must match; missing
   files and differences are in the report.
 
 The report stays in memory (it is not saved) and downloads as JSON; the view shows the files with problems first. The job uses the same
-`MAX_ENCODERS` slots as the others, stops with *Interrompi*, shows progress in the job bar and does not start during an export.
-If it finds errors it sends the `audit_problems` notification («Verifica cartella: problemi trovati», folder check: problems found).
+`MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
+If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
 
 ### Apply structure
 
-Strumenti › *Applica struttura* reorganizes a folder that was already exported (or created by hand) with a template, without going through the workspace. It does not
+Tools › *Apply structure* reorganizes a folder that was already exported (or created by hand) with a template, without going through the workspace. It does not
 use the history: it looks only at the files that are there.
 
 1. You choose a folder inside the export roots (reference roots are read-only and are rejected, like the source,
    the configuration folder, the staging area and the archive roots; a folder that *contains* one of them is rejected too, for example
    `/source` mounted inside the chosen folder, and protected folders under the chosen folder are neither read nor touched) and a template: that of a destination of a profile, or one
    written there (with the same live validation as the export settings). The path is relative to the chosen folder.
-2. *Analizza cartella* (analyze folder) starts a background job (job bar, with the files read, *Interrompi*) that reads the tags of every `.flac`, `.mp3`, `.opus` and `.m4a` file (subfolders included; symbolic links are skipped)
+2. *Analyse folder* starts a background job (job bar, with the files read, *Stop*) that reads the tags of every `.flac`, `.mp3`, `.opus` and `.m4a` file (subfolders included; symbolic links are skipped)
    and computes the new path with the same template engine and the same sanitization as the export. Each file keeps its
    extension. `multidisc` and the disc number come from the tags (`DISCNUMBER`, `DISCTOTAL`) or, failing that, from the distinct discs
    found for the same album and the same album artist in the analyzed set (also from a folder name such as `CD2`).
@@ -513,7 +518,7 @@ use the history: it looks only at the files that are there.
    `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json` and the `.m3u8` playlists. Playlists and the manifest are rewritten with
    the new relative paths. If the album does not move as a whole (deselected files, conflicts) the related files stay where they are; a related
    file whose new place is already taken does not move and the report says so.
-5. *Applica* starts a background job (job bar, *Interrompi*). On the same filesystem it is a rename; across different filesystems
+5. *Apply* starts a background job (job bar, *Stop*). On the same filesystem it is a rename; across different filesystems
    the file is copied, verified (size and sha256) and only then is the original deleted. Nothing is ever overwritten: if the destination
    exists the file does not move. At the end, folders left empty are deleted up to the chosen folder, which is excluded.
 
@@ -523,35 +528,35 @@ an export or a folder check (and vice versa).
 
 ### Workspace cleanup
 
-After the export, *Pulisci workspace…* acts only on albums that were exported successfully and verified.
+After the export, *Clean up workspace…* acts only on albums that were exported successfully and verified.
 There are three modes:
 
 | Mode | Effect |
 |---|---|
-| Rimuovi dal workspace | The source files stay where they are; exported albums are removed from the workspace |
-| Archivia originali | The source folders are moved, unmodified, to the archive folder (see below); preselected if the archive is configured |
-| Elimina sorgenti e rimuovi | Permanent deletion, with a second confirmation by typing the number of files |
+| *Remove from workspace* | The source files stay where they are; exported albums are removed from the workspace |
+| *Archive originals* | The source folders are moved, unmodified, to the archive folder (see below); preselected if the archive is configured |
+| *Delete sources and remove* | Permanent deletion, with a second confirmation by typing the number of files |
 
-(The *Processati* (processed) folder and the «Sposta» (move) mode no longer exist. An imported settings file
+(The *Processed* folder and the *Move* mode no longer exist. An imported settings file
 that still contains `processed_dir` is accepted, but the entry is ignored with a warning
 in the preview.)
 
 Safety rules:
 
 - Albums with forced tracks (a corrupt source exported on request) can be left or archived
-  (moving destroys nothing), but not deleted: «Elimina sorgenti e rimuovi» does not apply to them,
+  (moving destroys nothing), but not deleted: *Delete sources and remove* does not apply to them,
   and the dialog explains why.
-- A file counts as exported only if it was written and verified by that export (*scritto* is enough
-  only if verification was off for that destination in that run; *verifica fallita* never
-  counts, and blocks the album even for «Rimuovi dal workspace»). Files *skipped* because they were already
+- A file counts as exported only if it was written and verified by that export (*written* is enough
+  only if verification was off for that destination in that run; *verification failed* never
+  counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source; skipped MP3 files cannot be verified.
   Albums with unverified skipped files appear in a separate list with a warning and are
-  admitted only to «Rimuovi dal workspace», unless you tick *Includi comunque questi album* (include these albums anyway; an explicit opt-in).
+  admitted only to *Remove from workspace*, unless you tick *Include these albums anyway in “Archive originals” and “Delete sources and remove” (I accept the risk)* (an explicit opt-in).
 - If tags, covers, album grouping or the source file were modified after the export,
-  the album is blocked for «Elimina sorgenti e rimuovi» («modificato dopo l'export: riesporta», modified after export: export again); «Rimuovi dal workspace»
+  the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*
   is always possible.
-- If the export had no FLAC destination (MP3 only), «Elimina sorgenti e rimuovi» requires an extra
+- If the export had no FLAC destination (MP3 only), *Delete sources and remove* requires an extra
   explicit confirmation: the source FLACs would be the only ones.
 - A folder is deleted whole only if every audio file inside it has been
   exported; the list of non-FLAC files that are deleted with the folder (images, PDFs, cue…) is
@@ -561,21 +566,21 @@ Safety rules:
 
 ### Archiving originals
 
-Archiving keeps purchases «as they arrived» (as received), separate from the processed FLACs/MP3s.
+Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3s.
 
 - Archive roots: `FLACFLOW_ARCHIVE_ROOTS` (comma-separated container paths, none by
   default), e.g. a dedicated volume `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive`.
   At startup they are created if missing and checked (writable, no overlaps): `/api/config` and
-  Impostazioni › Generali show their status. An archive root cannot overlap `/source`,
+  Settings › General show their status. An archive root cannot overlap `/source`,
   `/config` or the export roots (and vice versa).
-- Archive folder: Impostazioni › Generali › *Archivio degli originali* (archive of originals), with the same folder browser as the
-  exports (*Nuova cartella* included). It must be inside a root and outside the source,
+- Archive folder: Settings › General › *Archive of originals*, with the same folder browser as the
+  exports (*New folder…* included). It must be inside a root and outside the source,
   configuration, workspace and export base folders, and cannot contain them: the check compares paths
   and also device/inode (the same folder mounted twice under different names). Empty = archiving not
-  configured (in *Pulisci workspace…* the option is disabled with a link to the settings).
+  configured (in *Clean up workspace…* the option is disabled with a link to the settings).
   The settings file includes it; imported on an installation where it cannot be used, it becomes empty,
   with a warning (like the base folders).
-- What «Archivia originali» does: for eligible albums (the same rules as *Elimina*: exported and
+- What *Archive originals* does: for eligible albums (the same rules as *Delete*: exported and
   verified, not modified after the export) it moves the whole source folder, or only the exported files if
   other tracks remain in the folder, to `<archive folder>/<path relative to the workspace folder>`,
   for example `Acquisti/2026-12 OTOTOY/Night Signals` → `<archive>/2026-12 OTOTOY/Night Signals`.
@@ -587,16 +592,16 @@ Archiving keeps purchases «as they arrived» (as received), separate from the p
   directly in the archive folder.
 - History: every move is recorded as information (original path → archive path, date,
   run). Nothing reads it back: an archive opened later as a source is a source like any other.
-  *Dimentica* (forget) and the history retention delete these entries too.
+  *Forget* and the history retention delete these entries too.
 - The cleanup report lists every move (from → to) and any failures with the reason, in the
-  run view and in Export › Storico (*Originali archiviati*, archived originals).
+  run view and in Export › History (*Archived originals*).
 
 ### ZIP archives as source
 
 Purchases often arrive as `.zip` (Bandcamp, Qobuz…). The `/source` browser shows `.zip` files
 next to the folders, with an icon, the number of FLACs inside and the decompressed size
 (read only from the ZIP's central directory: nothing is extracted to browse).
-*Apri come workspace* (open as workspace) on a ZIP:
+*Open as workspace* on a ZIP:
 
 1. Checks the ZIP: valid file, no encrypted members (rejected with a message), protection against
    *zip-slip* (absolute names, `..`, drive letters, backslashes → ZIP rejected), symbolic links
@@ -610,7 +615,7 @@ next to the folders, with an icon, the number of FLACs inside and the decompress
    each member.
 3. It then works on the extracted copies (tags, integrity, analysis, ReplayGain, comparison, export). The ZIP
    is never modified; if it changes after opening (size or date) the export reports it as
-   «sorgente cambiata» (source changed).
+   “source changed”.
 
 The staging area is `FLACFLOW_STAGING` (default `/config/staging`). For very large hi-res ZIPs it is worth
 mounting a dedicated volume (e.g. an SSD cache: `/mnt/cache/flacflow-staging:/staging` with
@@ -623,17 +628,17 @@ In the history and in the headers the source is
 `/source`).
 
 The extracted copies are always deleted: when the workspace is closed and, in the three modes,
-as soon as no track is left in the workspace (if *Rimuovi dal workspace* leaves albums that have not been
-exported yet, the staging folder stays as long as they are needed). *Archivia* and *Elimina* act on the ZIP,
+as soon as no track is left in the workspace (if *Remove from workspace* leaves albums that have not been
+exported yet, the staging folder stays as long as they are needed). *Archive originals* and *Delete sources and remove* act on the ZIP,
 which is indivisible: they are possible only if all the albums inside are exported and verified (and the
-ZIP is still the one that was opened); otherwise only *Rimuovi dal workspace* remains, with the explanation in the dialog.
-*Elimina* asks you to type the number of files (1 ZIP + the files inside it, shown in the summary).
-*Archivia* moves the ZIP to `<archive folder>/<name>.zip`, regardless of the subfolder of
+ZIP is still the one that was opened); otherwise only *Remove from workspace* remains, with the explanation in the dialog.
+*Delete* asks you to type the number of files (1 ZIP + the files inside it, shown in the summary).
+*Archive originals* moves the ZIP to `<archive folder>/<name>.zip`, regardless of the subfolder of
 `/source` it came from (the workspace root is the folder that contains the ZIP, as for
-folders); if the name exists «(2)» is appended. The move is in the report and, as information, in the history.
+folders); if the name exists “(2)” is appended. The move is in the report and, as information, in the history.
 
 A ZIP workspace survives a restart as long as its staging folder exists; if it is missing
-it becomes an error «Staging mancante: riapri lo ZIP» (staging missing: reopen the ZIP). There is no automatic re-extraction: it could be
+it becomes an error *Staging missing: reopen the ZIP*. There is no automatic re-extraction: it could be
 tens of GB. An extraction interrupted by a restart ends with the interrupted-load error and
 the partial folder is removed.
 
@@ -652,13 +657,13 @@ Two export profile options, for the FLAC destination only.
   `cover.jpg`, with another extra or with a file of another album, the preview reports a blocking error.
   A file that already exists follows the skip / overwrite choice as for tracks.
 - If `cover.jpg` is active and `jpg` is among the extensions, the image chosen as the folder's cover
-  (the first one matching the names in Impostazioni › Generali) is not also copied as an extra, to avoid
+  (the first one matching the names in Settings › General) is not also copied as an extra, to avoid
   two copies of the same cover. Other images (`back.jpg`, scans) are copied. With `cover.jpg` off, the image
   is copied like any other file.
 - The copy goes through a temporary file with atomic rename; verification reads the file back and compares size and sha256
   with the source. The history records the file as `extra`. If the source changes
   after the preview, the export asks you to regenerate it.
-- A failed extra makes the album «not exported successfully»: the cleanup does not touch it.
+- A failed extra makes the album “not exported successfully”: the cleanup does not touch it.
 
 Provenance manifest (off by default). It writes `flacflow.json` in every destination album folder, UTF-8, indented and with
 a fixed key order:
@@ -693,24 +698,24 @@ shows it as skipped with the reason. A manifest that already exists follows the 
 
 A periodic check looks at the first two levels of `/source` (only the file listing and dates: no extraction and no
 writing) and reports folders and ZIPs with FLACs still to process that are not the open workspace. It does not look at the history:
-whatever is in `/source` has to be processed, and the cleanup (*Archivia originali* or *Elimina sorgenti e rimuovi*) takes it off the list. With
-*Rimuovi dal workspace* the files stay in `/source` and so show up again.
+whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. With
+*Remove from workspace* the files stay in `/source` and so show up again.
 
 - The tray icon in the header shows the number of new purchases; the panel lists name, type (folder or ZIP),
-  size, FLACs and when it was found, with *Apri come workspace* (disabled with a message if a workspace is already open),
-  *Ignora* (ignore) and *Ignora tutti* (ignore all), and *Controlla ora* (check now) for an immediate check even if the automatic one is off.
-- Interval in Impostazioni › Generali (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
+  size, FLACs and when it was found, with *Open as workspace*,
+  *Ignore* and *Ignore all*, and *Check now* for an immediate check even if the automatic one is off.
+- Interval in Settings › General (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
   remembered only in memory: after a container restart the list is rebuilt from `/source` and a single summary notification
-  is sent, «N acquisti da processare» (N purchases to process; if there is at least one purchase and the «nuovi acquisti» (new purchases) notification is on for a destination),
-  instead of one per folder. *Ignora* lasts until the next restart.
+  is sent, “N purchases to process” (if there is at least one purchase and the *New purchases found* notification is on for a destination),
+  instead of one per folder. *Ignore* lasts until the next restart.
 - A top-level container (`Acquisti`, `Bandcamp`) with no FLACs of its own is not a purchase: its folders and its
   ZIPs are. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
-  without FLACs is looked at again only if its date changes (or with *Controlla ora*). Items that disappeared from the source are forgotten.
+  without FLACs is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.
 
 ### Automatic mode
 
-An option per provider (Impostazioni › Provider › *Modalità automatica*), off by default, with: a switch, «esporta anche se ci sono avvisi» (export even if there are warnings),
-an export profile (the first if none is chosen) and cleanup (*Lascia* leave or *Archivia* archive; deleting originals does not exist in automatic mode).
+An option per provider (Settings › Provider › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
+an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode).
 If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
 exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
 recognized as automatic.
@@ -720,24 +725,24 @@ on, a job processes it in an internal workspace, which your workspace does not s
 
 1. opening and loading, integrity check, provider detection. If the purchase is not recognized with certainty as a provider
    with the mode on, the job leaves it to you without saying anything;
-2. provider and Comune rules, then validation (the pipeline's checks) and export preview with the path check;
+2. provider and Common rules, then validation (the pipeline's checks) and export preview with the path check;
 3. if there are no errors (and no warnings, unless the provider allows them), export with the provider's profile, file verification, the chosen cleanup;
-4. notification «Modalità automatica: acquisto elaborato» (automatic mode: purchase processed) and the internal workspace is discarded.
+4. notification *Automatic mode: purchase processed* and the internal workspace is discarded.
 
 It never overwrites: an occupied path, a corrupt file, an error, a warning that is not allowed, a failed export or a failed cleanup
 stops the job. In that case the source is not touched (nothing was written before the export), the
-notification «Richiede intervento» (needs attention) arrives with the reason, and the purchase stays in the bell with that reason (in memory, until restart).
+notification *Needs attention* arrives with the reason, and the purchase stays in the bell with that reason (in memory, until restart).
 The outcome also shows in the bell (queued, processing, processed, needs attention) and in the history (informational only).
-While the job is working, the job bar shows «Modalità automatica» with the phase.
+While the job is working, the job bar shows *Automatic mode* with the phase.
 
 The app has a single workspace at a time, so the job uses that same space, marked as internal: if a workspace of yours is open the jobs stay
-queued until you close it, and while a job is working you cannot open a workspace (a clear message is shown), nor start Verifica cartella or
-Applica struttura. Starting any of these jobs and the automatic job taking the slot all go through a single lock, so they cannot overtake each other. A job starts only if no export, folder check or apply structure is running. The export
+queued until you close it, and while a job is working you cannot open a workspace (a clear message is shown), nor start *Folder check* or
+*Apply structure*. Starting any of these jobs and the automatic job taking the slot all go through a single lock, so they cannot overtake each other. A job starts only if no export, folder check or apply structure is running. The export
 and cleanup notifications of the internal workspace are not sent: only one arrives. Media servers are notified as for any export.
 
 ### Notifications
 
-Impostazioni › Notifiche (notifications). You can add several destinations, each with its own switch and the events it cares about:
+Settings › Notifications. You can add several destinations, each with its own switch and the events it cares about:
 export finished (with counts and errors), export failed or interrupted, cleanup completed, new purchases found, integrity problems found, problems found by the folder check, media server scan failed, purchase processed automatically, purchase needing attention, backup failed.
 
 - ntfy: server URL, topic, optional token (`Authorization: Bearer`), priority 1-5.
@@ -746,14 +751,14 @@ export finished (with counts and errors), export failed or interrupted, cleanup 
   escaped so they sit inside the quotes of a JSON string) and optional headers.
 - Only `http://` and `https://` addresses are allowed. Sending happens in a separate thread with a 5 second timeout and a single retry
   (not for 4xx errors): it never slows down or blocks an export. The outcome of the last send is shown on each destination and errors
-  go to the log. *Invia notifica di prova* (send test notification) sends a message immediately.
+  go to the log. *Send test notification* sends a message immediately.
 - Tokens and header values are stored in the database, are never returned by the API (you can only replace or remove them) and are not
-  in the settings file, except with the «Includi i segreti» (include secrets) checkbox (off by default) in Importa / esporta (import / export). When importing a file without secrets,
+  in the settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets,
   an existing notification with the same name keeps its own.
 
 ### Media servers
 
-Impostazioni › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
+Settings › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
 add several servers, each with its own switch. If you change the scheme, host or port of the URL, the stored secret is not
 reused: it must be entered again (with an import the server stays off until you do). FlacFlow does not follow redirects from
 servers: a redirect is an error, so the keys do not end up at another address.
@@ -771,41 +776,40 @@ servers: a redirect is an error, so the keys do not end up at another address.
 - The folders sent are those of the albums written in the export (the common folder of the tracks, discs included) for the
   chosen destinations. If the export wrote nothing for those destinations (everything skipped), nothing starts. A scan starts
   even if some files in the export failed, as long as the export has finished and something was written.
-- *Prova* (test) checks the address and credentials without starting a scan (`ping` for Navidrome, `/System/Info` for Jellyfin, the list of
+- *Test* checks the address and credentials without starting a scan (`ping` for Navidrome, `/System/Info` for Jellyfin, the list of
   sections for Plex, which reports nonexistent ids).
 - Requests go out in a separate thread after the export ends, one thread per server: a slow or offline server neither delays nor blocks
   the export, which counts as finished at once. The outcome appears in the export report (the *Media server* tab, updated as soon as it finishes) and on the
   server (last request).
-- An error is never an export error: it is a warning in the report and a notification with the event «Media server: scansione non riuscita» (media server: scan failed;
-  to be enabled in the notifications).
+- An error is never an export error: it is a warning in the report and a notification with the event *Media server: scan failed* (to be enabled in the notifications).
 - Passwords, keys and tokens are stored in the database, are never returned by the API (you can only replace or remove them) and are not in the
-  settings file, except with the «Includi i segreti» checkbox (off by default) in Importa / esporta. When importing a file without secrets, an
+  settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets, an
   existing server with the same name keeps its own, and a new server stays off until you enter them.
 
 ### Settings
 
-The long forms (export profiles, encoder profiles, sanitization, general, provider hints) are saved with the «Modifiche non salvate · Annulla modifiche · Salva» (unsaved changes, discard changes, save) bar at the bottom of the page; changing tab or page with pending changes shows a warning. Fields that save by themselves (the provider's name and «usa pipeline Comune») show a temporary «Salvato» (saved).
+The long forms (export profiles, encoder profiles, sanitization, general, provider hints) are saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Fields that save by themselves (the provider's name and *Use Common pipeline (after this one)*) show a temporary *Saved*.
 
-- Provider: providers, pipelines and the Comune pipeline.
+- Provider: providers, pipelines and the Common pipeline.
 - Export: export profiles, encoder profiles, the filename sanitization table.
 - Media server: Navidrome, Jellyfin and Plex (see "Media servers").
-- Generali (general): disc folder regex (with a live test on sample names; it must contain a
+- General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
   one (default `cover, folder, front, albumart, album`), automatic analysis, interval of the new purchases check, history retention in days. Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
-- Importa / esporta: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
-  providers and rules (Comune included), encoder and export profiles, sanitization, notifications, media servers and general
+- Import / export: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
+  providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers and general
   settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
   of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
-  - *Unisci* (merge): entries with the same name are replaced, new ones are added, the rest stays; the
-    Comune pipeline is replaced only if the file contains one (non-empty); the sanitization table
+  - *Merge*: entries with the same name are replaced, new ones are added, the rest stays; the
+    Common pipeline is replaced only if the file contains one (non-empty); the sanitization table
     is merged.
-  - *Sostituisci tutto* (replace all): providers and profiles not present in the file are deleted; albums of the
+  - *Replace all*: providers and profiles not present in the file are deleted; albums of the
     open workspace assigned to a deleted provider are left without a provider.
 - Backup: scheduled and manual configuration backup (see "Configuration backup").
-- Notifiche: ntfy, Gotify and webhook destinations (see "Notifications").
-- *Prova template*: template editor with a preview on real tracks.
+- Notifications: ntfy, Gotify and webhook destinations (see "Notifications").
+- *Test template*: template editor with a preview on real tracks.
 
 ## Deploying on Unraid with Portainer
 
@@ -817,14 +821,14 @@ Container volumes:
 | `/export/flac` | FLAC destination (default root and base folder) | `/mnt/user/Music/FLAC` |
 | `/export/mp3` | MP3 destination (default root and base folder) | `/mnt/user/Music/MP3` |
 | `/config` | SQLite database, covers, thumbnails | `/mnt/user/appdata/flacflow` |
-| `/reference` (optional) | Reference folders, read-only, for Confronto and Verifica cartella | `/mnt/user/Music/Vecchio` (mounted with `:ro`) |
+| `/reference` (optional) | Reference folders, read-only, for *Compare* and *Folder check* | `/mnt/user/Music/Vecchio` (mounted with `:ro`) |
 
 Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`) with
 `FLACFLOW_EXPORT_ROOTS=/export`: the base folders are then chosen in the export profiles.
 
-Optional, for «Archivia originali»: a dedicated volume separate from the exports and the source, for
+Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
 example `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive` (in `compose.yaml` the
-two lines are already there, commented out); the archive folder is then chosen in Impostazioni › Generali.
+two lines are already there, commented out); the archive folder is then chosen in Settings › General.
 
 Optional, to compare with files produced outside FlacFlow: a read-only volume, for example
 `/mnt/user/Music/Vecchio:/reference:ro` with `FLACFLOW_REFERENCE_ROOTS=/reference`. FlacFlow never writes
@@ -842,11 +846,11 @@ Environment variables:
 | `TZ` | — | Time zone, e.g. `Europe/Rome` |
 | `ROOT_PATH` | empty | Only if the app is served under a subpath by the proxy |
 | `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Allowed export roots (container paths, comma-separated); see "Export roots and base folders" |
-| `FLACFLOW_ARCHIVE_ROOTS` | empty | Allowed archive roots for «Archivia originali» (container paths, comma-separated); see "Archiving originals" |
-| `FLACFLOW_REFERENCE_ROOTS` | empty | Read-only reference roots for Confronto and Verifica cartella (container paths, separated by colons or commas); see the volumes table above. A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
+| `FLACFLOW_ARCHIVE_ROOTS` | empty | Allowed archive roots for *Archive originals*; see "Archiving originals" |
+| `FLACFLOW_REFERENCE_ROOTS` | empty | Read-only reference roots for *Compare* and *Folder check* (container paths, separated by colons or commas); see the volumes table above. A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
 | `FLACFLOW_STAGING` | `/config/staging` | Area where ZIPs opened as a workspace are extracted; see "ZIP archives as source" |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Safety limits when opening a ZIP (bytes for `_MAX_BYTES` and `_FREE_MARGIN`) |
-| `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Impostazioni › Generali) |
+| `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › General) |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check |
 
 ### Image and versions
@@ -918,23 +922,23 @@ If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
 
 ### Configuration backup
 
-Impostazioni › Backup. Every day, and on demand with «Esegui backup ora» (run backup now), FlacFlow saves a copy of the configuration in `/config/backups`.
+Settings › Backup. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.
 Each backup is a pair of files with the same date:
 
 - `flacflow-backup-AAAAMMGG-HHMMSS.db`: a consistent copy of the SQLite database, made with SQLite's backup API, so it is correct even while the app is running;
-- `flacflow-backup-AAAAMMGG-HHMMSS.json`: the settings in the same format as Importa / esporta.
+- `flacflow-backup-AAAAMMGG-HHMMSS.json`: the settings in the same format as Import / export.
 
 Files are written under a temporary name and renamed at the end: a listed backup is always complete.
 
 - Schedule: on by default, every day at 03:30 in the container's time zone (the `TZ` variable). Time, activation and number of copies are changed in the tab.
-  The backup does not use the job slot and does not slow down exports or analyses; two backups cannot run together (a second manual request gets «409»).
+  The backup does not use the job slot and does not slow down exports or analyses; two backups cannot run together (a second manual request gets `409`).
 - Retention: the last N copies (default 7, minimum 1). After each backup the extra ones are deleted.
-- Secrets: the JSON contains no secrets, except with the «Includi i segreti nel backup» (include secrets in the backup) checkbox (off by default). Notification tokens and media server secrets
+- Secrets: the JSON contains no secrets, except with the *Include secrets in the backup* checkbox (off by default). Notification tokens and media server secrets
   are stored in the database, so the database copy always contains them: protect the `backups` folder as you protect the database.
-- Errors: a failed backup is written to the log, shown in the tab (last result) and notified with the event «Backup non riuscito» (backup failed, `backup_failed`).
+- Errors: a failed backup is written to the log, shown in the tab (last result) and notified with the event *Backup failed*.
 - The tab lists the backups with date and size and lets you download the JSON and the database and delete a copy (with confirmation).
 
-Restoring settings: download the backup's JSON and import it from Impostazioni › Importa / esporta.
+Restoring settings: download the backup's JSON and import it from Settings › Import / export.
 
 Restoring the database (manual procedure):
 
@@ -947,7 +951,7 @@ Restoring the database (manual procedure):
 
 - Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
   providers, history, the current workspace with its edits), covers and thumbnails.
-- In addition, Impostazioni › Importa / esporta › *Scarica impostazioni* (download settings) produces a portable JSON file
+- In addition, Settings › Import / export › *Download settings (JSON)* produces a portable JSON file
   with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
   versioning it or restoring it on a new installation. The current workspace is not included.
 
@@ -990,7 +994,7 @@ podman compose -f compose.dev.yaml down
 ```
 
 `compose.dev.yaml` mounts `./dev/source`, `./dev/export/*` and `./dev/config` and runs as root (`PUID=0`).
-Note that the «Elimina sorgenti e rimuovi» cleanup really does modify `dev/source`.
+Note that the *Delete sources and remove* cleanup really does modify `dev/source`.
 The container starts as root only to apply `PUID`/`PGID`/`UMASK` and drops
 privileges right afterwards (`setpriv`): `/config` is reassigned to `PUID:PGID` (recursively, only if the ownership
 of the database or the folder differs); root's supplementary groups are discarded and, if

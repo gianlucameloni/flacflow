@@ -42,6 +42,7 @@ from ..core.rules import describe_rule_types, get_rule_type
 from ..core.rules.pipeline import RuleSpec, format_validation_error
 from ..core.workspace import WorkspaceManager
 from ..db.models import Album, ExportProfile, Provider, Rule, Track, Workspace
+from ..i18n import Msg, detail, error_msg, fail, join, validation_msg  # noqa: F401
 from .deps import get_bus, get_manager, get_session, require_workspace
 
 router = APIRouter(prefix="/api")
@@ -91,21 +92,21 @@ def provider_view(p: Provider, rules: list[Rule]) -> dict[str, Any]:
 def _validated_params(rule_type: str, params: dict[str, Any]) -> dict[str, Any]:
     rt = get_rule_type(rule_type)
     if rt is None:
-        raise HTTPException(422, f"Tipo di regola sconosciuto: {rule_type}")
+        raise fail(422, "rule.unknown_type_named", type=rule_type)
     try:
         return rt.params_model(**params).model_dump()
     except Exception as exc:  # pydantic ValidationError
         from pydantic import ValidationError
 
         if isinstance(exc, ValidationError):
-            raise HTTPException(422, format_validation_error(exc)) from exc
+            raise HTTPException(422, detail(format_validation_error(exc))) from exc
         raise
 
 
 def _provider(session: Session, provider_id: int) -> Provider:
     p = session.get(Provider, provider_id)
     if p is None:
-        raise HTTPException(404, "Provider non trovato")
+        raise fail(404, "provider.not_found")
     return p
 
 
@@ -113,7 +114,7 @@ def _check_hints(hints: dict[str, Any]) -> dict[str, Any]:
     try:
         return normalize_hints(hints)
     except ValueError as exc:
-        raise HTTPException(422, f"Indizi: {exc}") from exc
+        raise HTTPException(422, detail(Msg("pipeline.hints_error", error=error_msg(exc)))) from exc
 
 
 # ------------------------------------------------------------------ registry
@@ -155,14 +156,14 @@ class ProviderPatch(BaseModel):
 def _unique_name(session: Session, name: str, exclude: int | None = None) -> None:
     other = session.exec(select(Provider).where(Provider.name == name)).first()
     if other is not None and other.id != exclude:
-        raise HTTPException(409, f"Esiste già un provider «{name}»")
+        raise fail(409, "provider.exists", name=name)
 
 
 @router.post("/providers", status_code=201)
 def create_provider(body: ProviderIn, session: Session = Depends(get_session)) -> dict[str, Any]:
     name = body.name.strip()
     if not name:
-        raise HTTPException(422, "Nome obbligatorio")
+        raise fail(422, "common.name_required")
     _unique_name(session, name)
     last = session.exec(select(Provider).order_by(col(Provider.position).desc())).first()
     p = Provider(
@@ -185,7 +186,7 @@ def patch_provider(
     if body.name is not None:
         name = body.name.strip()
         if not name:
-            raise HTTPException(422, "Nome obbligatorio")
+            raise fail(422, "common.name_required")
         _unique_name(session, name, p.id)
         p.name = name
     if body.use_common is not None:
@@ -196,10 +197,10 @@ def patch_provider(
         try:
             auto = normalize_auto(body.auto)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise HTTPException(422, detail(exc)) from exc
         pid = auto["export_profile_id"]
         if pid is not None and session.get(ExportProfile, pid) is None:
-            raise HTTPException(422, "Profilo di export inesistente")
+            raise fail(422, "provider.no_profile")
         p.auto = auto
     session.add(p)
     session.commit()
@@ -300,7 +301,7 @@ def reorder_rules(body: RuleOrder, session: Session = Depends(get_session)) -> l
         else common_rules(session)
     )
     if sorted(r.id for r in existing if r.id is not None) != sorted(body.ids):
-        raise HTTPException(422, "Elenco di regole non coerente con la pipeline")
+        raise fail(422, "rule.order_mismatch")
     by_id = {r.id: r for r in existing}
     for pos, rid in enumerate(body.ids):
         by_id[rid].position = pos
@@ -313,7 +314,7 @@ def reorder_rules(body: RuleOrder, session: Session = Depends(get_session)) -> l
 def patch_rule(rule_id: int, body: RulePatch, session: Session = Depends(get_session)) -> dict[str, Any]:
     r = session.get(Rule, rule_id)
     if r is None:
-        raise HTTPException(404, "Regola non trovata")
+        raise fail(404, "rule.not_found")
     if body.params is not None:
         r.params = _validated_params(r.type, body.params)
     if body.enabled is not None:
@@ -327,7 +328,7 @@ def patch_rule(rule_id: int, body: RulePatch, session: Session = Depends(get_ses
 def delete_rule(rule_id: int, session: Session = Depends(get_session)) -> None:
     r = session.get(Rule, rule_id)
     if r is None:
-        raise HTTPException(404, "Regola non trovata")
+        raise fail(404, "rule.not_found")
     session.delete(r)
     session.commit()
 
@@ -418,12 +419,12 @@ def test_pipeline(
         _provider(session, body.provider_id)
         rules = book.pipeline_for(body.provider_id)
     else:
-        raise HTTPException(422, "Specificare rules, provider_id o common_only")
+        raise fail(422, "pipeline.need_rules")
     prov_name = book.providers[body.provider_id].name if body.provider_id in book.providers else None
     try:
         ap = dry_run_rules(session, ws, body.album_id, rules, prov_name)
     except LookupError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, detail(exc)) from exc
     return plan_album_view(session, ap)
 
 
@@ -434,7 +435,7 @@ def preview_pipeline(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     if not body.album_ids and not body.track_ids:
-        raise HTTPException(422, "Specificare album_ids o track_ids")
+        raise fail(422, "pipeline.need_ids")
     return plan_view(session, make_plan(session, ws, body.album_ids, body.track_ids))
 
 
@@ -449,13 +450,13 @@ def apply_pipeline(
     from .routes import _history_result
 
     if not body.album_ids and not body.track_ids:
-        raise HTTPException(422, "Specificare album_ids o track_ids")
+        raise fail(422, "pipeline.need_ids")
     try:
         cs = apply_with_token(session, ws, body.album_ids, body.track_ids, body.token)
     except StalePreviewError as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(409, detail(exc)) from exc
     except overlay.OverlayError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -541,7 +542,7 @@ def test_hints(
             "album_id": a.id,
             "name": _label(session, a, ctx.tracks),
             "score": combine(ev),
-            "reason": ", ".join(e.text for e in ev[:2]) or None,
+            "reason": join([e.text for e in ev[:2]], sep=", ") if ev else None,
             "winner_id": det.provider_id,
             "winner_name": book.providers[det.provider_id].name if det.provider_id is not None else None,
             "assigned": det.auto and det.provider_id == provider_id,
@@ -625,7 +626,7 @@ def template_preview(
         )
         u = set(res.unknown_vars)
         unknown_all = u if unknown_all is None else unknown_all & u
-    warnings = [f"Variabile sconosciuta: {{{v}}}" for v in sorted(unknown_all or [])]
+    warnings = [Msg("template.unknown_var", var=v) for v in sorted(unknown_all or [])]
     return {"ok": True, "error": None, "items": items, "warnings": warnings}
 
 
@@ -652,14 +653,14 @@ def uniform_tag(
     album = _get_album(session, ws, album_id)
     ids = [t.id for t in tracks_by_album(session, ws, [album.id]).get(album.id, [])]  # type: ignore[arg-type]
     if not ids:
-        raise HTTPException(404, "Album senza tracce")
+        raise fail(404, "album.no_tracks_found")
     try:
         tag = overlay.validate_key(body.tag.strip())
         cs = overlay.edit_tags(
-            session, ws, ids, [overlay.TagOp("set", tag, body.values)], f"Uniforma {tag.upper()} a «{', '.join(body.values)}»"
+            session, ws, ids, [overlay.TagOp("set", tag, body.values)], Msg("label.unify_tag", tag=tag.upper(), values=", ".join(body.values))
         )
     except overlay.OverlayError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -673,11 +674,10 @@ class RegexTestRequest(BaseModel):
     limit: int = Field(300, ge=1, le=2000)
 
 
-def _short(exc: Exception) -> str:
-    for line in str(exc).splitlines():
-        if "Value error, " in line:
-            return line.split("Value error, ", 1)[-1].split(" [type=", 1)[0].strip()
-    return "regex non valida"
+def _short(exc: Exception) -> Msg:
+    from pydantic import ValidationError
+
+    return validation_msg(exc) if isinstance(exc, ValidationError) else error_msg(exc)
 
 
 @router.post("/pipeline/test-regex")
@@ -698,7 +698,7 @@ def test_regex(
     if body.album_id is not None:
         album = session.get(Album, body.album_id)
         if album is None or album.workspace_id != ws.id:
-            raise HTTPException(404, "Album non trovato")
+            raise fail(404, "album.not_found")
     by_album = tracks_by_album(session, ws, [body.album_id] if body.album_id is not None else None)
     states = [track_state(t) for ts in by_album.values() for t in ts]
     items: list[dict[str, Any]] = []

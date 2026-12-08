@@ -7,10 +7,12 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function DiffRow({ label, d }: { label: string; d?: NameDiff }) {
+  const t = useT();
   if (!d) return null;
   const part = (cls: string, title: string, names: string[]) =>
     names.length > 0 && (
@@ -22,55 +24,56 @@ function DiffRow({ label, d }: { label: string; d?: NameDiff }) {
     <div className="space-y-0.5 text-sm">
       <h3 className="font-semibold">
         {label}
-        {d.rules != null && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {d.rules} regole nel file</span>}
+        {d.rules != null && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {t("settings.rulesInFile", { n: d.rules })}</span>}
       </h3>
-      {part("text-green-700 dark:text-green-400", "Aggiunti", d.added)}
-      {part("text-amber-700 dark:text-amber-400", "Sostituiti", d.replaced)}
-      {part("text-red-700 dark:text-red-400", "Rimossi", d.removed)}
-      {!d.added.length && !d.replaced.length && !d.removed.length && <div className="text-zinc-500 dark:text-zinc-400">Nessuna voce.</div>}
+      {part("text-green-700 dark:text-green-400", t("settings.added"), d.added)}
+      {part("text-amber-700 dark:text-amber-400", t("settings.replaced"), d.replaced)}
+      {part("text-red-700 dark:text-red-400", t("settings.removed"), d.removed)}
+      {!d.added.length && !d.replaced.length && !d.removed.length && <div className="text-zinc-500 dark:text-zinc-400">{t("settings.noEntries")}</div>}
     </div>
   );
 }
 
 function PreviewView({ pv }: { pv: ImportPreview }) {
+  const t = useT();
   const s = pv.sections ?? {};
   return (
     <div className="space-y-3" data-testid="import-preview">
       {(pv.warnings?.length ?? 0) > 0 && (
         <Alert tone="warn" data-testid="import-warnings">
-          {pv.warnings!.map((w) => (
-            <p key={w}>{w}</p>
+          {pv.warnings!.map((w, i) => (
+            <p key={i}>{t.msg(w)}</p>
           ))}
         </Alert>
       )}
-      <DiffRow label="Provider" d={s.providers} />
+      <DiffRow label={t("common.provider")} d={s.providers} />
       {pv.albums_losing_provider ? (
         <p className="text-sm text-red-700 dark:text-red-400">
-          {pv.albums_losing_provider} album del workspace aperto resteranno senza provider.
+          {t("settings.albumsLosingProvider", { n: pv.albums_losing_provider })}
         </p>
       ) : null}
       {s.common && (
         <div className="text-sm">
-          <h3 className="font-semibold">Pipeline Comune</h3>
+          <h3 className="font-semibold">{t("settings.commonPipeline")}</h3>
           {s.common.action === "replaced"
-            ? `Sostituita: ${s.common.current} → ${s.common.incoming} regole.`
-            : "Il file non contiene regole Comuni: quella attuale resta invariata."}
+            ? t("settings.commonReplaced", { current: s.common.current, incoming: s.common.incoming })
+            : t("settings.theFileContains")}
         </div>
       )}
-      <DiffRow label="Profili encoder" d={s.encoder_profiles} />
-      <DiffRow label="Profili di export" d={s.export_profiles} />
+      <DiffRow label={t("settings.encoderProfiles")} d={s.encoder_profiles} />
+      <DiffRow label={t("common.exportProfiles")} d={s.export_profiles} />
       {s.sanitize_replacements && (
         <div className="text-sm">
-          <h3 className="font-semibold">Sanificazione nomi</h3>
+          <h3 className="font-semibold">{t("common.nameSanitisation")}</h3>
           {s.sanitize_replacements.changed.length
-            ? `Caratteri modificati: ${s.sanitize_replacements.changed.join(" ")}`
-            : "Nessuna modifica."}
+            ? t("settings.changedChars", { list: s.sanitize_replacements.changed.join(" ") })
+            : t("common.noChanges")}
         </div>
       )}
       {s.general && (
         <div className="text-sm">
-          <h3 className="font-semibold">Generali</h3>
-          {s.general.changes.length === 0 && "Nessuna modifica."}
+          <h3 className="font-semibold">{t("settings.general")}</h3>
+          {s.general.changes.length === 0 && t("common.noChanges")}
           {s.general.changes.map((c) => (
             <div key={c.key}>
               <code>{c.key}</code>: <code>{JSON.stringify(c.old)}</code> → <code>{JSON.stringify(c.new)}</code>
@@ -83,6 +86,7 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
 }
 
 export function SettingsFilePanel() {
+  const t = useT();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [doc, setDoc] = useState<unknown>(null);
@@ -96,7 +100,7 @@ export function SettingsFilePanel() {
   const run = useMutation({
     mutationFn: () => api.importSettings(doc, mode),
     onSuccess: () => {
-      toast("Impostazioni importate");
+      toast(t("settings.settingsImported"));
       setConfirm(false);
       setDoc(null);
       setFileName("");
@@ -120,7 +124,7 @@ export function SettingsFilePanel() {
       setDoc(parsed);
       preview.mutate({ d: parsed, m: mode });
     } catch (e) {
-      setReadError(`File non leggibile come JSON: ${errMsg(e)}`);
+      setReadError(t("settings.notReadableJson", { message: errMsg(e) }));
     }
   };
   const changeMode = (m: ImportMode) => {
@@ -132,17 +136,16 @@ export function SettingsFilePanel() {
   return (
     <div className="space-y-4">
       <div className="card space-y-2 p-4">
-        <h2 className="text-lg font-semibold">Esporta impostazioni</h2>
+        <h2 className="text-lg font-semibold">{t("settings.exportSettings")}</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Un unico file JSON con provider e regole (Comune inclusa), profili encoder e di export, tabella di sanificazione, notifiche, media server e impostazioni generali.
-          Utile come backup o per trasferire la configurazione.
+          {t("settings.aSingleJson")}
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} data-testid="include-secrets" />
-          Includi i segreti (token delle notifiche, intestazioni dei webhook, password e chiavi dei media server)
+          {t("settings.includeSecretsNotification")}
         </label>
         {secrets && (
-          <Alert tone="warn">Il file conterrà i token in chiaro: conservalo con la stessa cura di una password.</Alert>
+          <Alert tone="warn">{t("settings.theFileWill")}</Alert>
         )}
         <a
           className="btn btn-primary self-start"
@@ -150,69 +153,69 @@ export function SettingsFilePanel() {
           download
           data-testid="export-settings"
         >
-          <Download size={16} aria-hidden /> Scarica impostazioni (JSON)
+          <Download size={16} aria-hidden /> {t("settings.downloadSettingsJson")}
         </a>
       </div>
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">Importa impostazioni</h2>
+        <h2 className="text-lg font-semibold">{t("settings.importSettings")}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileRef}
             type="file"
             accept="application/json,.json"
-            aria-label="File impostazioni"
+            aria-label={t("settings.settingsFile")}
             className="hidden"
             onChange={(e) => void onFile(e.target.files?.[0])}
           />
           <Button icon={FileUp} onClick={() => fileRef.current?.click()}>
-            Scegli file…
+            {t("common.chooseFile")}
           </Button>
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">{fileName || "Nessun file scelto"}</span>
+          <span className="text-sm text-zinc-500 dark:text-zinc-400">{fileName || t("settings.noFileChosen")}</span>
         </div>
         <fieldset className="space-y-1 text-sm">
           <label className="flex items-center gap-2">
             <input type="radio" name="imode" checked={mode === "merge"} onChange={() => changeMode("merge")} />
             <span>
-              <strong>Unisci</strong>: aggiunge le voci nuove e sostituisce quelle con lo stesso nome; il resto resta com'è.
+              {t.rich("settings.mergeHelp", { name: <strong>{t("settings.merge")}</strong> })}
             </span>
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="imode" checked={mode === "replace"} onChange={() => changeMode("replace")} />
             <span>
-              <strong>Sostituisci tutto</strong>: provider, profili e regole non presenti nel file vengono eliminati.
+              {t.rich("settings.replaceHelp", { name: <strong>{t("settings.replaceAll")}</strong> })}
             </span>
           </label>
         </fieldset>
         {readError && <Alert tone="error">{readError}</Alert>}
         {preview.error && <Alert tone="error">{errMsg(preview.error)}</Alert>}
         {pv && !pv.valid && (
-          <Alert tone="error" title={`Il file non è valido (${pv.errors.length}):`} data-testid="import-errors">
+          <Alert tone="error" title={t("settings.fileInvalid", { n: pv.errors.length })} data-testid="import-errors">
             <ul className="list-disc pl-5">
               {pv.errors.map((e, i) => (
-                <li key={i}>{e}</li>
+                <li key={i}>{t.msg(e)}</li>
               ))}
             </ul>
           </Alert>
         )}
         {pv?.valid && (
           <>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Anteprima — {fileName}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("settings.previewFile", { name: fileName })}</h3>
             <PreviewView pv={pv} />
             <Button variant={mode === "replace" ? "danger-ghost" : "primary"} className="self-start" onClick={() => setConfirm(true)} data-testid="import-confirm">
-              {mode === "replace" ? "Sostituisci tutto…" : "Importa…"}
+              {mode === "replace" ? t("settings.replaceAll2") : t("settings.import")}
             </Button>
           </>
         )}
       </div>
       <ConfirmDialog
         open={confirm}
-        title={mode === "replace" ? "Sostituire tutte le impostazioni?" : "Importare le impostazioni?"}
+        title={mode === "replace" ? t("settings.replaceAllSettings") : t("settings.importTheSettings")}
         message={
           mode === "replace"
-            ? "Provider, regole e profili non presenti nel file verranno eliminati. L'operazione è atomica ma non annullabile: esporta prima le impostazioni attuali se vuoi un backup."
-            : "Le voci con lo stesso nome verranno sostituite. L'operazione non è annullabile."
+            ? t("settings.providersRulesAnd")
+            : t("settings.entriesWithThe")
         }
-        confirmLabel={mode === "replace" ? "Sostituisci tutto" : "Importa"}
+        confirmLabel={mode === "replace" ? t("settings.replaceAll") : t("settings.import2")}
         danger={mode === "replace"}
         onConfirm={() => run.mutate()}
         onCancel={() => setConfirm(false)}

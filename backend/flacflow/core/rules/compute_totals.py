@@ -6,6 +6,7 @@ from collections import Counter
 
 from pydantic import BaseModel
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, TrackState, clone_tracks
 
@@ -34,7 +35,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             elif T.leading_int(existing) != value:
                 warnings.append(
                     RuleWarning(
-                        t.id, "compute_totals", f"{key} esistente ({existing}) diverso dal calcolato ({value})"
+                        t.id, "compute_totals", Msg("rule.totals_differ", key=key, existing=existing, value=value)
                     )
                 )
     return RuleResult(tracks, warnings)

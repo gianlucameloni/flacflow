@@ -27,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from ..i18n import LocalizedError, Msg, dec, join, raw
 from .export.mp3_encoder import ProcessRegistry
 
 ANALYSIS_VERSION = 1
@@ -60,21 +61,14 @@ CD_OK_CUTOFF = 20000.0
 
 VERDICTS = ("hires_ok", "cd_ok", "inconclusive", "upsampled", "lossy_source", "fake_24bit")
 SUSPECT = ("lossy_source", "upsampled", "fake_24bit")  # worst first
-TITLES = {
-    "hires_ok": "Hi-Res autentico",
-    "cd_ok": "Qualità CD coerente",
-    "inconclusive": "Analisi non conclusiva",
-    "upsampled": "Probabile upsampling",
-    "lossy_source": "Probabile sorgente lossy",
-    "fake_24bit": "Falso 24 bit",
-}
+TITLES = {v: f"analysis.title.{v}" for v in ("hires_ok", "cd_ok", "inconclusive", "upsampled", "lossy_source", "fake_24bit")}
 CONF_IT = {"high": "alta", "medium": "media", "low": "bassa"}
-HEURISTIC_NOTE = "È un'indicazione euristica, non una certezza."
+HEURISTIC_NOTE = "analysis.heuristic"
 
 Decoder = Callable[[float, float], np.ndarray]  # (start_s, length_s) -> int32 array (n, channels)
 
 
-class AnalysisError(Exception):
+class AnalysisError(LocalizedError):
     pass
 
 
@@ -117,7 +111,7 @@ def ffmpeg_decoder(
                 cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
         except OSError as exc:
-            raise AnalysisError(f"Impossibile avviare ffmpeg: {exc}") from exc
+            raise AnalysisError(Msg("analysis.start_failed", error=str(exc))) from exc
         if registry is not None:
             registry.add(proc)
         try:
@@ -129,8 +123,9 @@ def ffmpeg_decoder(
             raise InterruptedError
         if proc.returncode != 0:
             if proc.returncode < 0:
-                raise AnalysisError(f"ffmpeg terminato dal segnale {-proc.returncode}")
-            raise AnalysisError(err.decode(errors="replace").strip()[-300:] or "ffmpeg ha fallito")
+                raise AnalysisError(Msg("analysis.signal", sig=-proc.returncode))
+            tail = err.decode(errors="replace").strip()[-300:]
+            raise AnalysisError(raw(tail) if tail else Msg("analysis.ffmpeg_failed"))
         usable = len(out) // (4 * ch) * (4 * ch)
         return np.frombuffer(out[:usable], dtype="<i4").reshape(-1, ch)
 
@@ -285,8 +280,8 @@ def effective_bits(windows: list[np.ndarray], bit_depth: int) -> dict[str, Any]:
 # ---------------------------------------------------------------------------- verdict
 
 
-def _khz(hz: float | None) -> str:
-    return "?" if hz is None else f"{hz / 1000:.1f}".replace(".", ",")
+def _khz(hz: float | None) -> Any:
+    return "?" if hz is None else dec(hz / 1000, 1)
 
 
 def decide(sample_rate: int, bit_depth: int, spec: dict[str, Any] | None, bits: dict[str, Any]):
@@ -299,21 +294,18 @@ def decide(sample_rate: int, bit_depth: int, spec: dict[str, Any] | None, bits: 
     strong = dyn >= 40
     findings: list[str] = []
     conf = "medium"
-    why: list[str] = []
+    why: list[Msg] = []
     hires = sample_rate >= HIRES_MIN_RATE
 
     if spec is None or cut is None:
-        why.append(spec["reason"] if spec and spec.get("reason") else "Segnale insufficiente per valutare lo spettro.")
+        why.append(spec["reason"] if spec and spec.get("reason") else Msg("analysis.insufficient"))
         spectral = "inconclusive"
         conf = "low"
     elif hires:
         if cut >= HIRES_MIN_CUTOFF and not (brick and cut <= UPSAMPLE_MAX_CUTOFF):
             spectral = "hires_ok"
             conf = "high" if top else "medium"
-            why.append(
-                f"Lo spettro arriva fino a circa {_khz(cut)} kHz, oltre i 22–24 kHz di una "
-                "sorgente CD: coerente con un vero hi-res."
-            )
+            why.append(Msg("analysis.hires_ok", khz=_khz(cut)))
         elif brick and cut <= UPSAMPLE_MAX_CUTOFF and cut >= LOSSY_MIN:
             lossy = cut < 19000
             spectral = "lossy_source" if lossy else "upsampled"
@@ -321,47 +313,36 @@ def decide(sample_rate: int, bit_depth: int, spec: dict[str, Any] | None, bits: 
             if lossy:
                 findings = ["lossy_source", "upsampled"]
             conf = "high" if (cut >= 20000 or lossy) and cut <= UPSAMPLE_SURE_CUTOFF and drop >= 35 and strong else "medium"
-            why.append(
-                f"Il contenuto termina nettamente a circa {_khz(cut)} kHz (caduta di {drop:.0f} dB in "
-                f"300 Hz) in un file a {sample_rate / 1000:g} kHz: tipico di un master a "
-                "44,1/48 kHz convertito"
-                + (" o di una sorgente lossy." if cut < LOSSY_MAX else ".")
-            )
+            why.append(Msg(
+                "analysis.upsampled_lossy" if cut < LOSSY_MAX else "analysis.upsampled",
+                khz=_khz(cut), drop=f"{drop:.0f}", rate=f"{sample_rate / 1000:g}",
+            ))
         else:
             spectral = "inconclusive"
             conf = "low"
-            why.append(
-                f"Il contenuto arriva a circa {_khz(cut)} kHz senza un taglio netto riconoscibile: "
-                "non basta per concludere."
-            )
+            why.append(Msg("analysis.no_clear_cut", khz=_khz(cut)))
     elif sample_rate >= 44100:
         if top or cut >= CD_OK_CUTOFF:
             spectral = "cd_ok"
             conf = "high" if (top or cut >= 21000) else "medium"
-            why.append(f"Contenuto fino a circa {_khz(cut)} kHz: coerente con una sorgente CD senza tagli.")
+            why.append(Msg("analysis.cd_ok", khz=_khz(cut)))
             if brick:
-                why.append("Il taglio è netto ma a ridosso del limite del CD (filtri tipici di un master a 20 kHz).")
+                why.append(Msg("analysis.cd_brick"))
         elif brick and LOSSY_MIN <= cut < CD_OK_CUTOFF:
             spectral = "lossy_source"
             findings = ["lossy_source"]
             conf = "high" if (cut < 19000 and drop >= 30 and strong) else ("medium" if cut < 19000 else "low")
-            why.append(
-                f"Il contenuto termina nettamente a circa {_khz(cut)} kHz (caduta di {drop:.0f} dB in "
-                "300 Hz): tipico del filtro passa-basso di MP3/AAC."
-            )
+            why.append(Msg("analysis.lossy_cut", khz=_khz(cut), drop=f"{drop:.0f}"))
             if cut >= 19000:
-                why.append("Un taglio simile può avere anche un master digitale filtrato: confidenza ridotta.")
+                why.append(Msg("analysis.lossy_maybe_master"))
         else:
             spectral = "inconclusive"
             conf = "low"
-            why.append(
-                f"Il contenuto arriva a circa {_khz(cut)} kHz"
-                + (" con un taglio netto fuori dagli intervalli tipici." if brick else " con un calo graduale, compatibile con il materiale musicale.")
-            )
+            why.append(Msg("analysis.reaches_brick" if brick else "analysis.reaches_gradual", khz=_khz(cut)))
     else:
         spectral = "inconclusive"
         conf = "low"
-        why.append(f"Frequenza di campionamento ({sample_rate} Hz) inferiore a quella del CD: nessun verdetto.")
+        why.append(Msg("analysis.low_rate", rate=sample_rate))
 
     if spectral in ("lossy_source", "upsampled") and not findings:
         findings = [spectral]
@@ -376,16 +357,13 @@ def decide(sample_rate: int, bit_depth: int, spec: dict[str, Any] | None, bits: 
         # a file with padded bits is not "authentic" whatever the spectrum says
         findings = [x for x in findings if x not in ("hires_ok", "cd_ok")]
         fconf = "high" if bits.get("nonzero_samples", 0) >= 50000 else "medium"
-        why.append(
-            f"Gli ultimi {pb} bit sono a zero nel {bits['padded_fraction'] * 100:.2f}% dei campioni: "
-            f"il segnale ha al più {eff} bit effettivi su {bit_depth} (16 bit imbottito)."
-        )
+        why.append(Msg("analysis.padded", pb=pb, pct=f"{bits['padded_fraction'] * 100:.2f}", eff=eff, depth=bit_depth))
         if not any(x in ("lossy_source", "upsampled") for x in findings):
             spectral, conf = "fake_24bit", fconf
         elif conf == "low":
             conf = fconf
     elif eff is not None and bit_depth > 16:
-        why.append(f"Bit effettivi: {eff} su {bit_depth}.")
+        why.append(Msg("analysis.effective_bits", eff=eff, depth=bit_depth))
 
     verdict = "inconclusive"
     order = SUSPECT
@@ -404,7 +382,7 @@ def decide(sample_rate: int, bit_depth: int, spec: dict[str, Any] | None, bits: 
         conf = "high" if bits.get("nonzero_samples", 0) >= 50000 else "medium"
     if not findings:
         findings = ["inconclusive"]
-    return verdict, conf, findings, " ".join(why)
+    return verdict, conf, findings, why
 
 
 def analyze_samples(windows: list[np.ndarray], sample_rate: int, bit_depth: int) -> dict[str, Any]:
@@ -413,16 +391,16 @@ def analyze_samples(windows: list[np.ndarray], sample_rate: int, bit_depth: int)
     sp = power_spectrum(windows, sample_rate)
     spec: dict[str, Any] | None
     if sp is None:
-        spec = {"reason": "Audio troppo breve o silenzioso per l'analisi spettrale."}
+        spec = {"reason": Msg("analysis.too_short")}
         rms = None
     else:
         rms = round(sp.rms_db, 1)
         spec = find_cutoff(sp, sample_rate)
         if sp.rms_db < MIN_RMS_DB:
-            spec["reason"] = f"Segnale molto debole (RMS {sp.rms_db:.0f} dBFS): materiale troppo quieto per giudicare lo spettro."
+            spec["reason"] = Msg("analysis.too_quiet", rms=f"{sp.rms_db:.0f}")
             spec["cutoff_hz"] = None
         elif spec["mid_db"] < MIN_MID_LEVEL_DB:
-            spec["reason"] = "Poco contenuto alle medie frequenze (materiale quasi solo grave o silenzioso): lo spettro non è valutabile."
+            spec["reason"] = Msg("analysis.little_mid")
             spec["cutoff_hz"] = None
     verdict, conf, findings, text = decide(sample_rate, bit_depth, spec, bits)
     spec = spec or {}
@@ -444,8 +422,8 @@ def analyze_samples(windows: list[np.ndarray], sample_rate: int, bit_depth: int)
         "verdict": verdict,
         "confidence": conf,
         "findings": findings,
-        "title": TITLES[verdict],
-        "explanation": f"{text} {HEURISTIC_NOTE}".strip(),
+        "title": Msg(TITLES[verdict]),
+        "explanation": join([*text, Msg(HEURISTIC_NOTE)], sep=" "),
     }
 
 
@@ -468,7 +446,7 @@ def analyze_file(
         if len(w):
             wins.append(w)
     if not wins:
-        raise AnalysisError("Nessun campione decodificato")
+        raise AnalysisError(Msg("analysis.no_samples"))
     return analyze_samples(wins, sample_rate, bit_depth)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import LocalizedValueError, Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
 
@@ -25,7 +26,7 @@ class Params(BaseModel):
     @classmethod
     def _m(cls, v: str) -> str:
         if v not in ("front_only", "remove_all", "keep_all"):
-            raise ValueError("modalità non valida")
+            raise LocalizedValueError(Msg("rule.mode_invalid"))
         return v
 
 

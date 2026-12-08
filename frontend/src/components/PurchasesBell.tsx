@@ -9,30 +9,28 @@ import { Popover, anchorOf, type Anchor } from "./Popover";
 import { toast } from "./Toast";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { labelMap, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const AUTO_LABEL: Record<NonNullable<PurchaseItem["auto"]>["status"], string> = {
-  queued: "In coda per la modalità automatica",
-  running: "Elaborazione automatica in corso",
-  done: "Elaborato in automatico",
-  needs_attention: "Richiede intervento",
-};
+const AUTO_LABEL = labelMap<NonNullable<PurchaseItem["auto"]>["status"]>("purchaseAuto");
 
 /** Outcome of the automatic mode (DESIGN 14.11), with the reason when it stopped. */
 function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
+  const t = useT();
   const tone = auto.status === "needs_attention" ? "warn" : auto.status === "done" ? "ok" : "info";
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5 pl-6 text-xs" data-testid="purchase-auto">
       <Badge tone={tone}>{AUTO_LABEL[auto.status]}</Badge>
       {auto.provider && <span className="text-zinc-500 dark:text-zinc-400">{auto.provider}</span>}
-      {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{auto.reason}</span>}
+      {auto.reason && <span className="min-w-0 flex-1 text-zinc-700 dark:text-zinc-300">{t.msg(auto.reason)}</span>}
     </div>
   );
 }
 
 /** Header bell: new purchases found in the source (DESIGN 13.6). */
 export function PurchasesBell() {
+  const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -49,11 +47,11 @@ export function PurchasesBell() {
       toast(
         v.found
           ? v.found === 1
-            ? "Trovato 1 nuovo acquisto"
-            : `Trovati ${v.found} nuovi acquisti`
+            ? t("common.found1New")
+            : t("common.foundNNew", { n: v.found })
           : v.count > 0
-            ? "Nessun altro nuovo acquisto"
-            : "Nessun nuovo acquisto",
+            ? t("common.noOtherNew")
+            : t("common.noNewPurchases"),
       );
     },
     onError: (e) => toast(errMsg(e), "error"),
@@ -83,10 +81,10 @@ export function PurchasesBell() {
       <button
         type="button"
         className="btn btn-ghost btn-icon relative"
-        aria-label={count ? `Nuovi acquisti: ${count}` : "Nuovi acquisti"}
+        aria-label={count ? t("common.newPurchasesN", { n: count }) : t("common.newPurchases")}
         aria-haspopup="dialog"
         aria-expanded={anchor !== null}
-        title="Nuovi acquisti"
+        title={t("common.newPurchases")}
         data-testid="purchases-bell"
         onClick={(e) => {
           if (anchor || Date.now() - closedAt.current < 250) return;
@@ -107,25 +105,25 @@ export function PurchasesBell() {
         <Popover
           anchor={{ ...anchor, x: Math.max(8, (anchor.right ?? anchor.x) - 420) }}
           onClose={close}
-          label="Nuovi acquisti"
+          label={t("common.newPurchases")}
           className="w-[420px] max-w-[calc(100vw-16px)]"
         >
           <div data-testid="purchases-panel">
             <div className="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-              <h2 className="text-sm font-semibold">Nuovi acquisti</h2>
+              <h2 className="text-sm font-semibold">{t("common.newPurchases")}</h2>
               <div className="ml-auto flex gap-1">
                 <Button size="sm" icon={RefreshCw} disabled={check.isPending} onClick={() => check.mutate()} data-testid="purchases-check">
-                  {check.isPending ? "Controllo…" : "Controlla ora"}
+                  {check.isPending ? t("common.checking") : t("common.checkNow")}
                 </Button>
-                <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} title="Fino al prossimo riavvio di FlacFlow" data-testid="purchases-ignore-all">
-                  Ignora tutti
+                <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} title={t("common.untilTheNext")} data-testid="purchases-ignore-all">
+                  {t("common.ignoreAll")}
                 </Button>
               </div>
             </div>
             {count === 0 ? (
               <p className="px-3 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                Nessun nuovo acquisto.
-                {data && data.interval_min === 0 && " Il controllo automatico è spento (Impostazioni › Generali)."}
+                {t("common.noNewPurchases")}.
+                {data && data.interval_min === 0 && t("common.automaticCheckingIs")}
               </p>
             ) : (
               <ul className="max-h-[60vh] divide-y divide-zinc-100 overflow-auto dark:divide-zinc-800">
@@ -142,19 +140,19 @@ export function PurchasesBell() {
                           {it.name}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                          <Badge tone={it.kind === "zip" ? "info" : "neutral"}>{it.kind === "zip" ? "ZIP" : "Cartella"}</Badge>
+                          <Badge tone={it.kind === "zip" ? "info" : "neutral"}>{it.kind === "zip" ? "ZIP" : t("common.folder")}</Badge>
                           <span>{it.flac_count} FLAC</span>
                           <span>{fmtSize(it.size)}</span>
-                          <span title={it.found_at}>trovato {fmtDateTime(it.found_at)}</span>
+                          <span title={it.found_at}>{t("common.foundAt", { when: fmtDateTime(it.found_at) })}</span>
                         </div>
                       </div>
                     </div>
                     {it.auto && <AutoLine auto={it.auto} />}
                     <div className="flex justify-end gap-1">
                       <Button size="sm" onClick={() => ignore.mutate([it.path])} disabled={ignore.isPending}>
-                        Ignora
+                        {t("common.ignore")}
                       </Button>
-                      <span title={workspaceOpen ? "Chiudi prima il workspace aperto" : undefined}>
+                      <span title={workspaceOpen ? t("common.closeTheOpen") : undefined}>
                         <Button
                           size="sm"
                           variant="primary"
@@ -162,7 +160,7 @@ export function PurchasesBell() {
                           onClick={() => open.mutate(it.path)}
                           data-testid="purchase-open"
                         >
-                          Apri come workspace
+                          {t("common.openAsWorkspace")}
                         </Button>
                       </span>
                     </div>
@@ -170,11 +168,11 @@ export function PurchasesBell() {
                 ))}
               </ul>
             )}
-            {data?.error && <p className="border-t border-zinc-200 px-3 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{data.error}</p>}
+            {data?.error && <p className="border-t border-zinc-200 px-3 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{t.msg(data.error)}</p>}
             {data?.last_check && (
               <p className="border-t border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                Ultimo controllo: {fmtDateTime(data.last_check)}
-                {data.interval_min > 0 ? ` · ogni ${data.interval_min} min` : ""}
+                {t("common.lastCheck", { when: fmtDateTime(data.last_check) })}
+                {data.interval_min > 0 ? ` · ${t("common.everyMin", { n: data.interval_min })}` : ""}
               </p>
             )}
           </div>

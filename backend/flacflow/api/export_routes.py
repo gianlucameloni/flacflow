@@ -30,6 +30,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
+from ..i18n import Msg, detail, error_msg, fail, validation_msg  # noqa: F401
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 
@@ -45,7 +46,7 @@ def _commit_unique(session: Session, name: str) -> None:
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(409, f"Esiste già un profilo chiamato «{name}»") from exc
+        raise fail(409, "export.profile_exists", name=name) from exc
 
 
 # ------------------------------------------------------------------ encoder profiles
@@ -76,7 +77,7 @@ def update_encoder_profile(
 ) -> dict[str, Any]:
     p = session.get(EncoderProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo encoder non trovato")
+        raise fail(404, "encoder.not_found")
     for k, v in body.model_dump().items():
         setattr(p, k, v)
     session.add(p)
@@ -89,7 +90,7 @@ def update_encoder_profile(
 def duplicate_encoder_profile(profile_id: int, session: Session = Depends(get_session)) -> dict[str, Any]:
     p = session.get(EncoderProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo encoder non trovato")
+        raise fail(404, "encoder.not_found")
     names = {x.name for x in session.exec(select(EncoderProfile)).all()}
     name, n = f"{p.name} (copia)", 2
     while name in names:
@@ -108,15 +109,15 @@ def duplicate_encoder_profile(profile_id: int, session: Session = Depends(get_se
 def delete_encoder_profile(profile_id: int, session: Session = Depends(get_session)) -> None:
     p = session.get(EncoderProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo encoder non trovato")
+        raise fail(404, "encoder.not_found")
     if session.exec(select(func.count()).select_from(EncoderProfile)).one() <= 1:
-        raise HTTPException(409, "Deve esistere almeno un profilo encoder")
+        raise fail(409, "encoder.last")
     users = [
         ep.name for ep in session.exec(select(ExportProfile)).all()
         if ep.mp3.get("encoder_profile_id") == profile_id
     ]
     if users:
-        raise HTTPException(409, "Profilo usato da: " + ", ".join(users))
+        raise fail(409, "encoder.in_use", names=", ".join(users))
     session.delete(p)
     session.commit()
 
@@ -129,7 +130,7 @@ def _apply_profile(
 ) -> None:
     enc_id = body.mp3.encoder_profile_id
     if enc_id is not None and session.get(EncoderProfile, enc_id) is None:
-        raise HTTPException(400, "Profilo encoder inesistente")
+        raise fail(400, "encoder.missing")
     guard = dst.Guard(settings)
     cfgs = {
         "flac": body.flac.model_dump(), "mp3": body.mp3.model_dump(), "opus": body.opus.model_dump(),
@@ -141,13 +142,13 @@ def _apply_profile(
             continue  # off and without a folder (no default exists): nothing to check yet
         base, err = dst.validate_base(settings, guard, cfg["base_path"], d)
         if base is None:
-            raise HTTPException(400, err)
+            raise HTTPException(400, detail(err))
         cfg["base_path"] = str(base)
         if cfg["enabled"]:
             bases[d] = base
     nested = dst.nested_problems(bases, {d: prof.dest_label(d) for d in bases})
     if nested:
-        raise HTTPException(400, nested[0])
+        raise HTTPException(400, detail(nested[0]))
     p.name = body.name
     p.flac = cfgs["flac"]
     p.mp3 = cfgs["mp3"]
@@ -188,7 +189,7 @@ def update_export_profile(
 ) -> dict[str, Any]:
     p = session.get(ExportProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo di export non trovato")
+        raise fail(404, "export.profile_not_found")
     _apply_profile(p, body, session, settings)
     session.add(p)
     _commit_unique(session, body.name)
@@ -204,7 +205,7 @@ def duplicate_export_profile(
 ) -> dict[str, Any]:
     p = session.get(ExportProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo di export non trovato")
+        raise fail(404, "export.profile_not_found")
     names = {x.name for x in session.exec(select(ExportProfile)).all()}
     name, n = f"{p.name} (copia)", 2
     while name in names:
@@ -223,9 +224,9 @@ def delete_export_profile(profile_id: int, session: Session = Depends(get_sessio
     is switched off (never a silent fallback to another profile); their names are returned."""
     p = session.get(ExportProfile, profile_id)
     if p is None:
-        raise HTTPException(404, "Profilo di export non trovato")
+        raise fail(404, "export.profile_not_found")
     if session.exec(select(func.count()).select_from(ExportProfile)).one() <= 1:
-        raise HTTPException(409, "Deve esistere almeno un profilo di export")
+        raise fail(409, "export.profile_last")
     disabled: list[str] = []
     for prov in session.exec(select(Provider).order_by(col(Provider.id))).all():
         auto = auto_of(prov)
@@ -274,7 +275,7 @@ def put_export_settings(
         try:
             table = prof.validate_replacements(body.replacements)
         except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+            raise HTTPException(400, detail(exc)) from exc
         prof.set_setting(session, prof.SETTING_REPLACEMENTS, table)
     return _settings_view(session, settings)
 
@@ -295,9 +296,9 @@ def export_folders(
     try:
         return dst.list_subfolders(settings, guard, path, kind)
     except FileNotFoundError as exc:
-        raise HTTPException(404, "Cartella non trovata") from exc
+        raise fail(404, "browse.folder_not_found") from exc
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
 
 
 class CreateFolder(BaseModel):
@@ -316,27 +317,29 @@ def create_export_folder(
     """Create one folder inside an allowed root (never over the source / config folders)."""
     name = body.name.strip()
     if not name or name in (".", "..") or any(c in name for c in '/\\\x00'):
-        raise HTTPException(400, "Nome cartella non valido")
+        raise fail(400, "folder.name_invalid")
     guard = _guard(settings, session, manager, body.kind)
     if body.kind == "archive":
         parent, err = dst.validate_archive_dir(settings, guard, body.parent)
         if parent is None and err is None:
-            err = "Cartella non valida"
+            err = Msg("folder.invalid")
     else:
         parent, err = dst.validate_base(settings, guard, body.parent, "flac")
     if parent is None:
-        raise HTTPException(400, (err or "").replace("cartella base FLAC", "cartella"))
+        if err is not None and err["code"] in ("dest.base_not_absolute", "dest.base_dotdot", "dest.base_outside_roots", "dest.base_problem"):
+            err = Msg(err["code"].replace("dest.base_", "dest.folder_"), **{k: v for k, v in err["params"].items() if k != "label"})
+        raise HTTPException(400, detail(err))
     if not parent.is_dir():
-        raise HTTPException(404, "Cartella non trovata")
+        raise fail(404, "browse.folder_not_found")
     target = parent / name
     if (why := guard.dir_problem(target)) is not None:
-        raise HTTPException(400, why)
+        raise HTTPException(400, detail(why))
     try:
         target.mkdir(exist_ok=False)
     except FileExistsError as exc:
-        raise HTTPException(409, "Esiste già una cartella con questo nome") from exc
+        raise fail(409, "folder.exists") from exc
     except OSError as exc:
-        raise HTTPException(400, f"Impossibile creare la cartella: {exc.strerror or exc}") from exc
+        raise fail(400, "folder.create_failed", error=exc.strerror or str(exc)) from exc
     return {"path": str(target), "name": name}
 
 
@@ -373,7 +376,7 @@ def _plan(
 ) -> tuple[planner.ExportPlan, ExportProfile]:
     profile = session.get(ExportProfile, body.profile_id)
     if profile is None:
-        raise HTTPException(404, "Profilo di export non trovato")
+        raise fail(404, "export.profile_not_found")
     try:
         plan = planner.make_plan(
             session, ws, settings, profile, list(body.destinations), body.album_ids,
@@ -381,9 +384,9 @@ def _plan(
         )
         return plan, profile
     except planner.PlanError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     except ValidationError as exc:
-        raise HTTPException(400, f"Profilo non valido: {exc.errors()[0]['msg']}") from exc
+        raise fail(400, "export.profile_invalid", error=validation_msg(exc)) from exc
 
 
 @router.post("/export/plan")
@@ -492,22 +495,20 @@ def start_run(
 ) -> dict[str, Any]:
     with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
         if exporter.is_running():
-            raise HTTPException(409, "Un export è già in corso")
+            raise fail(409, "export.running")
         check = getattr(request.app.state, "folder_check", None)
         if check is not None and check.is_running():
-            raise HTTPException(409, "Verifica cartella in corso: attendi la fine o annullala")
+            raise fail(409, "export.folder_check_running")
         moving = getattr(request.app.state, "restructure", None)
         if moving is not None and moving.is_running():
-            raise HTTPException(409, "Applica struttura in corso: attendi la fine o annullala")
+            raise fail(409, "export.restructure_running")
         plan, profile = _plan(session, ws, settings, body)
         if plan.token != body.token:
-            raise HTTPException(409, "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
+            raise fail(409, "export.plan_changed")
         if plan.error_count:
-            raise HTTPException(400, f"Il piano ha {plan.error_count} errori bloccanti")
+            raise fail(400, "export.plan_errors", n=plan.error_count)
         if plan.existing_count and body.conflict is None:
-            raise HTTPException(
-                400, f"{plan.existing_count} file esistono già a destinazione: scegli salta o sovrascrivi"
-            )
+            raise fail(400, "export.existing_files", n=plan.existing_count)
         enc = None
         if "mp3" in plan.destinations:
             enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
@@ -516,7 +517,7 @@ def start_run(
                 session, ws, plan, profile, body.conflict or "skip", enc,
             )
         except ExportBusy as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, detail(exc)) from exc
     return run_view(session, run, exporter)
 
 
@@ -531,7 +532,7 @@ def list_runs(
 def _run(session: Session, run_id: int) -> ExportRun:
     run = session.get(ExportRun, run_id)
     if run is None:
-        raise HTTPException(404, "Export non trovato")
+        raise fail(404, "export.not_found")
     return run
 
 
@@ -619,18 +620,18 @@ def cleanup_run(
     bus: EventBus = Depends(get_bus),
 ) -> dict[str, Any]:
     if exporter.is_running():
-        raise HTTPException(409, "Export in corso")
+        raise fail(409, "export.running_short")
     run = _run(session, run_id)
     if run.status == "running":
-        raise HTTPException(409, "Export in corso")
+        raise fail(409, "export.running_short")
     try:
         report = cleanup_mod.execute_cleanup(
             session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified, body.allow_delete_without_flac,
         )
     except cleanup_mod.ConfirmationError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     except cleanup_mod.CleanupError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     notifier = getattr(request.app.state, "notifier", None)
     if notifier is not None:
         notifier.notify("cleanup_done", {
@@ -676,9 +677,9 @@ def fix_albumartist(
         tracks = list(session.exec(select(Track).where(Track.album_id == album.id)).all())
         values = planner.majority_albumartist(tracks)
         if not tracks or not values:
-            raise HTTPException(400, "Nessun valore ARTIST/ALBUMARTIST da cui partire")
+            raise fail(400, "export.no_artist")
         cs = overlay.edit_tags(
             session, ws, [t.id for t in tracks if t.id is not None],
-            [overlay.TagOp("set", "ALBUMARTIST", values)], "Imposta ALBUMARTIST sull'album",
+            [overlay.TagOp("set", "ALBUMARTIST", values)], Msg("label.set_albumartist"),
         )
     return _history_result(cs, session, ws, bus, manager)

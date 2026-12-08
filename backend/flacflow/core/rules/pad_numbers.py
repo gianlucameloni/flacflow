@@ -6,6 +6,7 @@ import re
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import LocalizedValueError, Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
 
@@ -23,7 +24,7 @@ class Params(BaseModel):
     @classmethod
     def _d(cls, v: str) -> str:
         if v not in ("0", "2"):
-            raise ValueError("cifre: 0 oppure 2")
+            raise LocalizedValueError(Msg("rule.digits"))
         return v
 
 

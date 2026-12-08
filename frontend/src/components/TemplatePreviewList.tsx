@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { useT } from "../i18n";
 
 /** Debounced live preview of a path template on real workspace tracks. */
 export function TemplatePreviewList({
@@ -18,6 +19,7 @@ export function TemplatePreviewList({
   albumId?: number;
   limit?: number;
 }) {
+  const t = useT();
   const [debounced, setDebounced] = useState(template);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(template), 250);
@@ -34,11 +36,11 @@ export function TemplatePreviewList({
   const data = preview.data;
   return (
     <div className="space-y-1">
-      {!loaded && <p className="text-sm text-zinc-500 dark:text-zinc-400">Apri un workspace per vedere l'anteprima su tracce reali.</p>}
+      {!loaded && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.openAWorkspaceToSee")}</p>}
       {data && !data.ok && data.error && (
         <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
           <div>
-            {data.error.message} (posizione {data.error.position})
+            {t.msg(data.error.message)} ({t("export.position", { n: data.error.position })})
           </div>
           <pre className="font-mono text-xs">
             {debounced}
@@ -47,9 +49,9 @@ export function TemplatePreviewList({
           </pre>
         </div>
       )}
-      {data?.warnings.map((w) => (
-        <p key={w} className="flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400">
-          <AlertTriangle size={14} aria-hidden /> {w}
+      {data?.warnings.map((w, i) => (
+        <p key={i} className="flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400">
+          <AlertTriangle size={14} aria-hidden /> {t.msg(w)}
         </p>
       ))}
       {data?.ok && (
@@ -57,9 +59,9 @@ export function TemplatePreviewList({
           {data.items.map((i) => (
             <li key={i.track_id}>
               {prefix && <span className="text-zinc-500 dark:text-zinc-400">{prefix.replace(/\/+$/, "")}/</span>}
-              {i.path || <span className="text-red-700 dark:text-red-400">(percorso vuoto)</span>}
+              {i.path || <span className="text-red-700 dark:text-red-400">{t("export.emptyPath")}</span>}
               {i.empty_vars.length > 0 && (
-                <span className="ml-2 text-amber-700 dark:text-amber-400">vuote: {i.empty_vars.join(", ")}</span>
+                <span className="ml-2 text-amber-700 dark:text-amber-400">{t("export.emptyVars", { list: i.empty_vars.join(", ") })}</span>
               )}
             </li>
           ))}

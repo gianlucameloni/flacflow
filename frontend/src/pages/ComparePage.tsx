@@ -16,13 +16,13 @@ import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { plural } from "../lib";
+import { fmtNumber, translate, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const mb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const mb = (n: number) => (n >= 1048576 ? `${fmtNumber(n / 1048576, 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 /** "3/12" (number/total) -> "3": the workspace notation is disc-track without totals */
 const noTotal = (v: string) => v.split("/")[0]?.trim() ?? "";
-const trackLabel = (t: { title: string; album: string; disc: string; track: string }) => `${t.album || "?"} · ${noTotal(t.disc) ? `${noTotal(t.disc)}-` : ""}${noTotal(t.track) || "?"} · ${t.title || "(senza titolo)"}`;
+const trackLabel = (t: { title: string; album: string; disc: string; track: string }) => `${t.album || "?"} · ${noTotal(t.disc) ? `${noTotal(t.disc)}-` : ""}${noTotal(t.track) || "?"} · ${t.title || translate("compare.untitled")}`;
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -35,6 +35,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 // ------------------------------------------------------------------ step 1: references
 
 function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: string[]) => void; busy: boolean; scope?: "export" | "reference" }) {
+  const t = useT();
   const [path, setPath] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const q = useQuery({ queryKey: ["compare-browse", scope, path], queryFn: () => api.compareBrowse(path, scope), retry: false });
@@ -50,20 +51,20 @@ function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: strin
   return (
     <div className="space-y-2" data-testid="cmp-browser">
       <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400" data-testid="cmp-browser-path">
-        {path === "" ? (scope === "reference" ? "Cartelle di riferimento (sola lettura)" : "Radici di export (sola lettura)") : d?.path ?? path}
+        {path === "" ? (scope === "reference" ? t("compare.referenceFoldersRead") : t("compare.exportRootsRead")) : d?.path ?? path}
       </p>
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
       <ul className="max-h-64 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
         {path !== "" && (
           <li>
             <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60" onClick={() => setPath(d?.parent ?? "")}>
-              <ArrowUp size={14} aria-hidden className="mr-1 inline" /> {d?.is_root ? "Tutte le radici" : "Su di un livello"}
+              <ArrowUp size={14} aria-hidden className="mr-1 inline" /> {d?.is_root ? t("common.allRoots") : t("common.upOneLevel")}
             </button>
           </li>
         )}
         {(d?.entries ?? []).map((e) => (
           <li key={e.path} className="flex items-center gap-2 px-3 py-1 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
-            {path !== "" && <input type="checkbox" aria-label={`Seleziona ${e.name}`} checked={sel.has(e.path)} onChange={() => toggle(e.path)} />}
+            {path !== "" && <input type="checkbox" aria-label={t("tools.selectNamed", { name: e.name })} checked={sel.has(e.path)} onChange={() => toggle(e.path)} />}
             {e.dir ? (
               <button className="min-w-0 flex-1 truncate text-left" onClick={() => setPath(e.path)}>
                 <Folder size={14} aria-hidden className="mr-1 inline" /> {e.name}
@@ -76,15 +77,15 @@ function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: strin
             {!e.dir && <span className="text-xs text-zinc-500 dark:text-zinc-400">{mb(e.size)}</span>}
           </li>
         ))}
-        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Nessun file .mp3/.flac/.opus/.m4a né sottocartelle.</li>}
+        {d && d.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">{t("compare.noMp3Flac")}</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || sel.size === 0} onClick={() => onAdd([...sel])} data-testid="cmp-add-selected">
-          Aggiungi selezionati ({sel.size})
+          {t("compare.addSelected", { n: sel.size })}
         </Button>
         {path !== "" && d && !d.is_root && (
-          <Button disabled={busy || !d.entries.some((x) => !x.dir)} title={d.entries.some((x) => !x.dir) ? undefined : "La cartella non contiene file audio"} onClick={() => onAdd([d.path])} data-testid="cmp-add-folder">
-            Aggiungi tutta questa cartella
+          <Button disabled={busy || !d.entries.some((x) => !x.dir)} title={d.entries.some((x) => !x.dir) ? undefined : t("compare.theFolderContains")} onClick={() => onAdd([d.path])} data-testid="cmp-add-folder">
+            {t("compare.addThisWhole")}
           </Button>
         )}
       </div>
@@ -93,6 +94,7 @@ function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: strin
 }
 
 function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boolean }) {
+  const t = useT();
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -110,13 +112,13 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
       }}
       className={`flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-4 text-center text-sm ${over ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30" : "border-zinc-300 dark:border-zinc-700"}`}
     >
-      <p>Trascina qui file .mp3, .flac, .opus o .m4a</p>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">oppure</p>
+      <p>{t("compare.dropMp3Flac")}</p>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("compare.or")}</p>
       <Button icon={Upload} disabled={busy} onClick={() => input.current?.click()}>
-        Scegli file…
+        {t("common.chooseFile")}
       </Button>
       <input ref={input} type="file" multiple accept=".mp3,.flac,.opus,.m4a,audio/mpeg,audio/flac,audio/ogg,audio/opus,audio/mp4,audio/x-m4a" className="hidden" data-testid="cmp-file-input" onChange={(e) => onFiles([...(e.target.files ?? [])])} />
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">Max 300 MB per file. I file caricati restano nella sessione per al massimo 24 ore.</p>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("compare.max300Mb")}</p>
     </div>
   );
 }
@@ -124,6 +126,7 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
 // ------------------------------------------------------------------ step 2: matching
 
 function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; value: CompareWsTrack | undefined; onPick: (id: number | null) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const shown = useMemo(() => {
@@ -136,7 +139,7 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
       <input
         className="input"
         data-testid="cmp-track-search"
-        placeholder="Cerca traccia…"
+        placeholder={t("compare.searchTrack")}
         value={open ? text : value ? trackLabel(value) : ""}
         onFocus={() => {
           setOpen(true);
@@ -149,7 +152,7 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
         <ul className="absolute z-30 mt-1 max-h-64 w-[28rem] max-w-[80vw] overflow-auto rounded-md border border-zinc-200 bg-white text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           <li>
             <button className="w-full px-3 py-1.5 text-left text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800" onMouseDown={() => onPick(null)}>
-              — nessun abbinamento —
+              {t("compare.noMatch")}
             </button>
           </li>
           {shown.map((t) => (
@@ -159,7 +162,7 @@ function TrackPicker({ tracks, value, onPick }: { tracks: CompareWsTrack[]; valu
               </button>
             </li>
           ))}
-          {shown.length === 0 && <li className="px-3 py-2 text-zinc-500 dark:text-zinc-400">Nessun risultato.</li>}
+          {shown.length === 0 && <li className="px-3 py-2 text-zinc-500 dark:text-zinc-400">{t("compare.noResults")}</li>}
         </ul>
       )}
     </div>
@@ -179,6 +182,7 @@ function Confidence({ v }: { v: number }) {
 }
 
 function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; tracks: CompareWsTrack[]; disabled: boolean; onChange: () => void }) {
+  const t = useT();
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const act = useMutation({
     mutationFn: (v: { id: string; body: { track_id?: number | null; included?: boolean; clear?: boolean } }) => api.compareMatch(v.id, v.body),
@@ -191,12 +195,12 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
       <table className="w-full text-sm" data-testid="cmp-match-table">
         <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
           <tr>
-            <th className="px-2 py-1">Includi</th>
-            <th className="px-2 py-1">Riferimento</th>
-            <th className="px-2 py-1">Tag del file</th>
-            <th className="px-2 py-1">Traccia del workspace</th>
-            <th className="px-2 py-1">Confidenza</th>
-            <th className="px-2 py-1">Motivo</th>
+            <th className="px-2 py-1">{t("compare.include")}</th>
+            <th className="px-2 py-1">{t("compare.reference")}</th>
+            <th className="px-2 py-1">{t("compare.fileTags")}</th>
+            <th className="px-2 py-1">{t("compare.workspaceTrack")}</th>
+            <th className="px-2 py-1">{t("compare.confidence")}</th>
+            <th className="px-2 py-1">{t("compare.reason")}</th>
             <th className="px-2 py-1" />
           </tr>
         </thead>
@@ -204,12 +208,12 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
           {refs.map((r) => (
             <tr key={r.id} className="border-t border-zinc-100 dark:border-zinc-800" data-ref={r.id} data-included={r.included}>
               <td className="px-2 py-1.5">
-                <input type="checkbox" aria-label={`Includi ${r.name}`} checked={r.included} disabled={disabled || r.track_id === null} onChange={(e) => act.mutate({ id: r.id, body: { included: e.target.checked } })} />
+                <input type="checkbox" aria-label={t("workspace.includeNamed", { name: r.name })} checked={r.included} disabled={disabled || r.track_id === null} onChange={(e) => act.mutate({ id: r.id, body: { included: e.target.checked } })} />
               </td>
               <td className="px-2 py-1.5">
                 <div className="font-medium">{r.name}</div>
                 <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                  <Badge>{r.format.toUpperCase()}</Badge> {mb(r.size)} · {r.kind === "upload" ? "caricato" : r.display}
+                  <Badge>{r.format.toUpperCase()}</Badge> {mb(r.size)} · {r.kind === "upload" ? t("compare.uploadedWord") : r.display}
                 </div>
               </td>
               <td className="px-2 py-1.5 text-xs">
@@ -227,12 +231,12 @@ function MatchTable({ refs, tracks, disabled, onChange }: { refs: CompareRef[]; 
                 <Confidence v={r.confidence} />
               </td>
               <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                {r.reason}
-                {r.manual && <Badge className="ml-1">manuale</Badge>}
+                {t.msg(r.reason)}
+                {r.manual && <Badge className="ml-1">{t("compare.manual")}</Badge>}
               </td>
               <td className="px-2 py-1.5">
-                <Button size="sm" icon={Trash2} disabled={disabled} onClick={() => rm.mutate(r.id)} aria-label={`Rimuovi ${r.name}`}>
-                  Rimuovi
+                <Button size="sm" icon={Trash2} disabled={disabled} onClick={() => rm.mutate(r.id)} aria-label={t("compare.removeNamed", { name: r.name })}>
+                  {t("common.remove")}
                 </Button>
               </td>
             </tr>
@@ -256,6 +260,7 @@ function Card({ label, value, sub, tone }: { label: string; value: string; sub?:
 }
 
 function Results() {
+  const t = useT();
   const q = useQuery({ queryKey: ["compare-report"], queryFn: api.compareReport });
   const [open, setOpen] = useState<string | null>(null);
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
@@ -263,7 +268,7 @@ function Results() {
   if (!r)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   const s = r.summary;
@@ -271,27 +276,27 @@ function Results() {
   return (
     <div className="space-y-4" data-testid="cmp-results">
       <div className={`grid gap-3 sm:grid-cols-2 ${s.counts.audio_better > 0 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
-        <Card label="Tracce confrontate" value={String(s.tracks)} sub={`profilo «${r.profile.name}»`} />
-        <Card label="Equivalenti" value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone={s.counts.equivalent > 0 ? "text-green-700 dark:text-green-400" : undefined} />
-        <Card label="Differenze metadati" value={`${s.counts.metadata_differences}`} tone={s.counts.metadata_differences > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
-        <Card label="Differenze audio" value={`${s.counts.audio_differences + s.counts.error}`} tone={s.counts.audio_differences + s.counts.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
-        {s.counts.audio_better > 0 && <Card label="Audio migliore" value={`${s.counts.audio_better}`} sub="fedeltà SNR oltre la tolleranza" tone="text-green-700 dark:text-green-400" />}
-        <Card label="Fedeltà (ΔSNR medio)" value={sgn(s.mean_delta_snr_db, "dB")} sub={`SNR medio: rif. ${s.mean_snr_ref_db ?? "—"} dB · FlacFlow ${s.mean_snr_ours_db ?? "—"} dB · Δ loudness medio ${sgn(s.mean_delta_lufs, "LU")}`} />
+        <Card label={t("compare.tracksCompared")} value={String(s.tracks)} sub={t("compare.profileNamed", { name: r.profile.name })} />
+        <Card label={t("compare.equivalent2")} value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone={s.counts.equivalent > 0 ? "text-green-700 dark:text-green-400" : undefined} />
+        <Card label={t("compare.metadataDifferences2")} value={`${s.counts.metadata_differences}`} tone={s.counts.metadata_differences > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
+        <Card label={t("compare.audioDifferences")} value={`${s.counts.audio_differences + s.counts.error}`} tone={s.counts.audio_differences + s.counts.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
+        {s.counts.audio_better > 0 && <Card label={t("compare.betterAudio")} value={`${s.counts.audio_better}`} sub={t("compare.snrBeyondTolerance")} tone="text-green-700 dark:text-green-400" />}
+        <Card label={t("compare.fidelityAverageSnr")} value={sgn(s.mean_delta_snr_db, "dB")} sub={t("compare.meanSnrSub", { ref: s.mean_snr_ref_db ?? "—", ours: s.mean_snr_ours_db ?? "—", lufs: sgn(s.mean_delta_lufs, "LU") })} />
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Soglie: ΔSNR ≤ {r.thresholds.snr_tolerance_db} dB, Δ loudness ≤ {r.thresholds.lufs_tolerance} LU.
+        {t("compare.thresholds", { snr: r.thresholds.snr_tolerance_db ?? "—", lufs: r.thresholds.lufs_tolerance ?? "—" })}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="cmp-result-table">
           <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
               <th className="px-2 py-1" />
-              <th className="min-w-[11rem] px-2 py-1">Traccia</th>
-              <th className="px-2 py-1">Formato</th>
-              <th className="whitespace-nowrap px-2 py-1">Verdetto</th>
-              <th className="min-w-[16rem] px-2 py-1">Cause principali</th>
-              <th className="whitespace-nowrap px-2 py-1 text-right">ΔSNR</th>
-              <th className="whitespace-nowrap px-2 py-1 text-right">ΔLUFS</th>
+              <th className="min-w-[11rem] px-2 py-1">{t("common.track")}</th>
+              <th className="px-2 py-1">{t("common.format")}</th>
+              <th className="whitespace-nowrap px-2 py-1">{t("compare.verdict")}</th>
+              <th className="min-w-[16rem] px-2 py-1">{t("compare.mainCauses")}</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.snr")}</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.lufs")}</th>
             </tr>
           </thead>
           <tbody>
@@ -300,7 +305,7 @@ function Results() {
               return (
                 <Fragment key={it.ref_id}>
                   <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict}>
-                    <td className="px-2 py-1.5">{open === it.ref_id ? <ChevronDown size={14} aria-label="Comprimi" /> : <ChevronRight size={14} aria-label="Espandi" />}</td>
+                    <td className="px-2 py-1.5">{open === it.ref_id ? <ChevronDown size={14} aria-label={t("compare.collapse")} /> : <ChevronRight size={14} aria-label={t("compare.expand")} />}</td>
                     <td className="px-2 py-1.5">
                       <div className="font-medium">{it.match.track?.title || it.name}</div>
                       <div className="text-xs text-zinc-500 dark:text-zinc-400">{it.name}</div>
@@ -309,8 +314,8 @@ function Results() {
                     <td className="whitespace-nowrap px-2 py-1.5">
                       <VerdictBadge kind={it.verdict.verdict} label={it.verdict.label} />
                     </td>
-                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ?? (causes.join(" · ") || "—")}</td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.includes("migliore")) ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
+                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ? t.msg(it.error) : causes.map((c) => t.msg(c)).join(" · ") || "—"}</td>
+                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.code === "cmp.cause_snr_better") ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
                   </tr>
                   {open === it.ref_id && (
@@ -333,6 +338,7 @@ function Results() {
 // ------------------------------------------------------------------ page
 
 export function ComparePage() {
+  const t = useT();
   const qc = useQueryClient();
   const st = useQuery({ queryKey: ["compare-session"], queryFn: api.compareState, refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false) });
   const s = st.data;
@@ -358,7 +364,7 @@ export function ComparePage() {
     setBusy(true);
     try {
       const r = await api.compareAdd(paths);
-      toast(`${plural(r.added, "file aggiunto", "file aggiunti")}${r.skipped.length ? `, ${plural(r.skipped.length, "scartato", "scartati")}` : ""}`, r.skipped.length ? "error" : "info");
+      toast(`${t("compare.filesAddedN", { n: r.added })}${r.skipped.length ? `, ${t("compare.skippedN", { n: r.skipped.length })}` : ""}`, r.skipped.length ? "error" : "info");
     } catch (e) {
       toast(errMsg(e), "error");
     } finally {
@@ -373,13 +379,13 @@ export function ComparePage() {
       try {
         const r = await api.compareUpload(f);
         added += r.added;
-        for (const e of r.errors) toast(`${e.name}: ${e.error}`, "error");
+        for (const e of r.errors) toast(`${e.name}: ${t.msg(e.error)}`, "error");
       } catch (e) {
         toast(`${f.name}: ${errMsg(e)}`, "error");
       }
     }
     setBusy(false);
-    if (added) toast(plural(added, "file caricato", "file caricati"));
+    if (added) toast(t("compare.filesUploadedN", { n: added }));
     refresh();
   };
   const run = useMutation({ mutationFn: () => api.compareRun(profile), onSuccess: refresh, onError: (e) => toast(errMsg(e), "error") });
@@ -395,7 +401,7 @@ export function ComparePage() {
       qc.removeQueries({ queryKey: ["compare-report"] });
       await qc.invalidateQueries({ queryKey: ["compare-session"] });
       setDiscarding(false);
-      toast("Sessione scartata, file temporanei eliminati");
+      toast(t("compare.sessionDiscardedTemporary"));
     },
   });
   const rematch = useMutation({ mutationFn: api.compareRematch, onSuccess: refresh });
@@ -403,7 +409,7 @@ export function ComparePage() {
   if (!s)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   const running = s.status === "running";
@@ -413,33 +419,35 @@ export function ComparePage() {
 
   return (
     <div className="space-y-4" data-testid="compare-page">
-      <PageHeader title="Confronto" subtitle="Confronta gli export di altri strumenti con quello che produrrebbe FlacFlow dalla stessa sorgente." />
+      <PageHeader title={t("compare.compare")} subtitle={t("compare.compareTheExports")} />
       <p className="max-w-4xl text-sm text-zinc-600 dark:text-zinc-400">
-        Due file lossy (MP3, Opus, AAC) della stessa sorgente non sono mai identici byte per byte (dither, versione dell'encoder): la metrica chiave è la <b>fedeltà rispetto alla sorgente FLAC</b> (SNR del residuo), non l'uguaglianza dei file. I riferimenti non vengono mai modificati.
+        {t.rich("compare.intro", { key: <b>{t("compare.fidelityToTheFlacSource")}</b> })}
       </p>
       {!wsOpen ? (
         <div className="card p-4 text-sm" data-testid="cmp-no-workspace">
-          Il confronto richiede un workspace aperto: i riferimenti vengono abbinati alle sue tracce.{" "}
-          <Link to="/" className="link underline">
-            Apri un workspace
-          </Link>
-          .
+          {t.rich("compare.requiresWorkspace", {
+            link: (
+              <Link to="/" className="link underline">
+                {t("compare.openAWorkspace")}
+              </Link>
+            ),
+          })}
         </div>
       ) : (
         <>
-          <Step n={1} title="Riferimenti">
+          <Step n={1} title={t("compare.references")}>
             <div className="grid gap-4 md:grid-cols-2">
               <DropZone onFiles={(f) => void upload(f)} busy={busy || running} />
               <div className="space-y-2">
                 {hasReference && (
                   <Segmented
                     size="sm"
-                    label="Origine dei riferimenti da cartella"
+                    label={t("compare.sourceOfThe")}
                     value={origin}
                     onChange={setOrigin}
                     items={[
-                      { value: "export", label: "Cartelle di export" },
-                      { value: "reference", label: "Riferimenti" },
+                      { value: "export", label: t("compare.exportFolders") },
+                      { value: "reference", label: t("compare.references") },
                     ]}
                   />
                 )}
@@ -447,22 +455,22 @@ export function ComparePage() {
               </div>
             </div>
           </Step>
-          <Step n={2} title="Abbinamento alle tracce del workspace">
+          <Step n={2} title={t("compare.matchingWithThe")}>
             {refs.length === 0 ? (
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun riferimento aggiunto.</p>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("compare.noReferencesAdded")}</p>
             ) : (
               <div className="space-y-2">
                 <MatchTable refs={refs} tracks={tracks.data ?? []} disabled={running} onChange={refresh} />
                 <Button disabled={running} onClick={() => rematch.mutate()}>
-                  Ricalcola abbinamenti
+                  {t("compare.recomputeMatches")}
                 </Button>
               </div>
             )}
           </Step>
-          <Step n={3} title="Profilo e confronto">
+          <Step n={3} title={t("compare.profileAndComparison")}>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm">
-                Profilo di export
+                {t("common.exportProfile")}
                 <select className="select !w-auto" value={profile ?? ""} onChange={(e) => setProfile(Number(e.target.value))} disabled={running} data-testid="cmp-profile">
                   {(s.profiles ?? []).map((pr) => (
                     <option key={pr.id} value={pr.id}>
@@ -471,14 +479,14 @@ export function ComparePage() {
                   ))}
                 </select>
               </label>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">Per i riferimenti MP3 valgono le impostazioni MP3 del profilo, per i FLAC quelle FLAC, per Opus e AAC quelle della destinazione Opus/AAC (copertina, ReplayGain).</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("compare.forMp3References")}</span>
               {running ? (
                 <Button variant="danger-ghost" icon={Square} onClick={() => cancel.mutate()} data-testid="cmp-cancel">
-                  Interrompi confronto
+                  {t("compare.stopComparison")}
                 </Button>
               ) : (
                 <Button variant="primary" disabled={included === 0 || profile === null} onClick={() => run.mutate()} data-testid="cmp-run">
-                  Confronta {plural(included, "coppia", "coppie")}
+                  {t("compare.compareNPairs", { n: included })}
                 </Button>
               )}
             </div>
@@ -488,21 +496,21 @@ export function ComparePage() {
                 testId="cmp-progress"
                 done={p.done}
                 total={p.total}
-                label={`${p.stage ?? "Confronto"}${p.current ? ` · ${p.current}` : ""}`}
+                label={`${p.stage ? t.msg(p.stage) : t("compare.compare")}${p.current ? ` · ${p.current}` : ""}`}
                 detail={`${p.done}/${p.total}`}
               />
             )}
-            {s.status === "error" && <Alert tone="error" className="mt-2">{s.message}</Alert>}
-            {s.status === "cancelled" && <Alert tone="warn" className="mt-2">Confronto interrotto.</Alert>}
+            {s.status === "error" && <Alert tone="error" className="mt-2">{t.msg(s.message)}</Alert>}
+            {s.status === "cancelled" && <Alert tone="warn" className="mt-2">{t("compare.comparisonStopped")}</Alert>}
           </Step>
           {s.has_results && !discarding && (
-            <Step n={4} title="Risultati">
+            <Step n={4} title={t("compare.results")}>
               <div className="mb-3 flex flex-wrap gap-2">
                 <a className="btn" href={api.compareReportDownloadUrl} download data-testid="cmp-download">
-                  <Download size={16} aria-hidden /> Scarica report JSON
+                  <Download size={16} aria-hidden /> {t("compare.downloadJsonReport")}
                 </a>
                 <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
-                  Scarta sessione
+                  {t("compare.discardSession")}
                 </Button>
               </div>
               <Results />
@@ -510,16 +518,16 @@ export function ComparePage() {
           )}
           {!s.has_results && s.exists && refs.length > 0 && (
             <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDiscard(true)} data-testid="cmp-discard">
-              Scarta sessione
+              {t("compare.discardSession")}
             </Button>
           )}
         </>
       )}
       <ConfirmDialog
         open={confirmDiscard}
-        title="Scartare la sessione di confronto?"
-        message="I file caricati e gli export temporanei di FlacFlow vengono eliminati. I file nelle cartelle di export non vengono toccati."
-        confirmLabel="Scarta sessione"
+        title={t("compare.discardTheComparison")}
+        message={t("compare.uploadedFilesAnd")}
+        confirmLabel={t("compare.discardSession")}
         danger
         onConfirm={() => {
           setConfirmDiscard(false);

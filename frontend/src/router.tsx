@@ -7,6 +7,7 @@ import {
 import { type ReactNode, Suspense, lazy } from "react";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui/Spinner";
+import { tNow } from "./i18n";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
 // route-level code splitting: the album page (tag grid) and settings load on demand
@@ -19,7 +20,7 @@ const lazyPage = (node: ReactNode) => (
   <Suspense
     fallback={
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {tNow()("common.loading")}
       </p>
     }
   >

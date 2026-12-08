@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import wait_loaded
+from conftest import txt, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -104,7 +104,7 @@ def test_check_md5_zero_but_corrupt_is_corrupt(flac_ok):
 def test_check_flac_missing_is_error(flac_ok, monkeypatch):
     monkeypatch.setenv("PATH", "/nonexistent")
     res = integrity.run_flac_test(flac_ok)
-    assert res.status == "error" and "flac" in res.message
+    assert res.status == "error" and res.message["code"] == "integrity.flac_missing"
 
 
 def test_check_unreadable_file_is_error(tmp_path):
@@ -313,7 +313,7 @@ def test_planner_warns_unverifiable_and_pending(client, library):
     open_ws(client)
     wait_integrity(client)
     pl = plan(client, ("flac",))
-    assert pl["ok"] and any("non verificabili" in w for w in pl["warnings"])
+    assert pl["ok"] and any("non verificabil" in w for w in pl["warnings"])
     u = next(i for i in pl["items"] if i["integrity"] == "unverifiable")
     assert u["warnings"] and not u["errors"]
     # not yet checked
@@ -431,15 +431,15 @@ def test_verify_mp3_unit_checks(tmp_path, make_flac):
         assert verify.verify_mp3(0.3, out, tags, cover, ver, v1) == (True, None)
         # wrong expectations are detected
         ok, msg = verify.verify_mp3(0.3, out, tags, cover, ver, not v1)
-        assert not ok and "ID3v1" in msg
+        assert not ok and "ID3v1" in txt(msg)
         ok, msg = verify.verify_mp3(0.3, out, tags, None, ver, v1)
         assert not ok
         ok, msg = verify.verify_mp3(0.3, out, {**tags, "TITLE": ["Other"]}, cover, ver, v1)
-        assert not ok and "TIT2" in msg
+        assert not ok and "TIT2" in txt(msg)
         ok, msg = verify.verify_mp3(5.0, out, tags, cover, ver, v1)
-        assert not ok and "Durata" in msg
+        assert not ok and "Durata" in txt(msg)
     ok, msg = verify.verify_mp3(0.3, out, tags, cover, "2.4" if ver == "2.3" else "2.3", v1)
-    assert not ok and "Versione ID3" in msg
+    assert not ok and "Versione ID3" in txt(msg)
     # truncated/garbage data fails the decode
     bad = tmp_path / "bad.mp3"
     bad.write_bytes(out.read_bytes()[:200] + b"\x00" * 2000)

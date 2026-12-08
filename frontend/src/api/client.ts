@@ -65,39 +65,53 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
+import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
+
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 // Relative URLs on purpose: the app may be served behind a reverse proxy / under a path.
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** stable code of the server's message (DESIGN 15.3), "" for a plain text */
+  code: string;
+  constructor(status: number, message: string, code = "") {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
-/** Sent with every request: the server refuses state-changing calls without it, so a page on
- * another site (which cannot add a custom header without a CORS preflight) cannot drive the API. */
-const CSRF_HEADER = { "X-FlacFlow": "1" };
+/** `detail` of an error response: a message `{code, params, message}` (rendered here by code), with optional
+ * `errors` (settings import: a list of messages); older servers sent plain text. */
+export function errorFromDetail(status: number, detail: unknown, fallback: string): ApiError {
+  const d = detail as (Msg & { errors?: Msg[] }) | string | null | undefined;
+  if (typeof d === "string") return new ApiError(status, d);
+  if (d && typeof d === "object" && typeof d.code === "string") {
+    const lines = [msgText(d), ...(Array.isArray(d.errors) ? d.errors.map((e) => msgText(e)) : [])].filter(Boolean);
+    return new ApiError(status, lines.join("\n"), d.code);
+  }
+  if (Array.isArray(d)) return new ApiError(status, d.map((e: { msg?: string }) => e.msg ?? JSON.stringify(e)).join("\n"));
+  return new ApiError(status, d ? JSON.stringify(d) : fallback);
+}
+
+/** Sent with every request. `X-FlacFlow` is the CSRF guard: the server refuses state-changing calls without it,
+ * so a page on another site (which cannot add a custom header without a CORS preflight) cannot drive the API.
+ * `X-FlacFlow-Lang` tells the server which language to write messages in (DESIGN 15.3). */
+export const apiHeaders = (): Record<string, string> => ({ "X-FlacFlow": "1", "X-FlacFlow-Lang": getLang() });
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    headers: { "Content-Type": "application/json", ...CSRF_HEADER, ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...apiHeaders(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    let msg = res.statusText;
+    let detail: unknown;
     try {
-      const body = (await res.json()) as { detail?: unknown };
-      const d = body.detail as { message?: string; errors?: string[] } | string | undefined;
-      if (typeof d === "string") msg = d;
-      else if (d && Array.isArray(d.errors)) msg = [d.message, ...d.errors].filter(Boolean).join("\n");
-      else if (d && typeof d.message === "string") msg = d.message;
-      else if (d) msg = JSON.stringify(d);
+      detail = ((await res.json()) as { detail?: unknown }).detail;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, msg);
+    throw errorFromDetail(res.status, detail, res.statusText);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -169,7 +183,7 @@ export const api = {
     `api/source-image?path=${encodeURIComponent(path)}&size=${size}`,
 
   // --- grid edits
-  editTracks: (items: EditItem[], label?: string) =>
+  editTracks: (items: EditItem[], label?: Msg) =>
     request<HistoryResult>("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
   bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
     request<HistoryResult>("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
@@ -181,16 +195,10 @@ export const api = {
   uploadPicture: async (file: File): Promise<UploadedPicture> => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch("api/pictures/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
+    const res = await fetch("api/pictures/upload", { method: "POST", headers: apiHeaders(), body: fd });
     if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        const b = (await res.json()) as { detail?: unknown };
-        if (typeof b.detail === "string") msg = b.detail;
-      } catch {
-        /* not JSON */
-      }
-      throw new ApiError(res.status, msg);
+      const b = (await res.json().catch(() => ({}))) as { detail?: unknown };
+      throw errorFromDetail(res.status, b.detail, res.statusText);
     }
     return (await res.json()) as UploadedPicture;
   },
@@ -258,13 +266,15 @@ export const api = {
   ignorePurchases: (paths: string[] | null) =>
     request<PurchasesView>("api/purchases/ignore", { method: "POST", ...json({ paths }) }),
   notifications: () => request<NotificationsView>("api/notifications"),
+  setNotificationLanguage: (language: "it" | "en") =>
+    request<{ language: string }>("api/notifications/language", { method: "PUT", ...json({ language }) }),
   createNotification: (b: NotificationInput) =>
     request<NotificationTarget>("api/notifications", { method: "POST", ...json(b) }),
   updateNotification: (id: number, b: NotificationInput) =>
     request<NotificationTarget>(`api/notifications/${id}`, { method: "PUT", ...json(b) }),
   deleteNotification: (id: number) => request<void>(`api/notifications/${id}`, { method: "DELETE" }),
   testNotification: (id: number) =>
-    request<{ ok: boolean; message: string; target: NotificationTarget | null }>(
+    request<{ ok: boolean; message: MsgText; target: NotificationTarget | null }>(
       `api/notifications/${id}/test`,
       { method: "POST" },
     ),
@@ -274,7 +284,7 @@ export const api = {
     request<MediaServer>(`api/media-servers/${id}`, { method: "PUT", ...json(b) }),
   deleteMediaServer: (id: number) => request<void>(`api/media-servers/${id}`, { method: "DELETE" }),
   testMediaServer: (id: number) =>
-    request<{ ok: boolean; message: string; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
+    request<{ ok: boolean; message: MsgText; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>
@@ -296,13 +306,13 @@ export const api = {
   compareState: () => request<CompareState>("api/compare/session"),
   compareTracks: () => request<CompareWsTrack[]>("api/compare/tracks"),
   compareAdd: (paths: string[]) =>
-    request<{ added: number; skipped: { name: string; error: string }[] }>("api/compare/session/references", { method: "POST", ...json({ paths }) }),
-  compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: string }[] }> => {
+    request<{ added: number; skipped: { name: string; error: MsgText }[] }>("api/compare/session/references", { method: "POST", ...json({ paths }) }),
+  compareUpload: async (file: File): Promise<{ added: number; errors: { name: string; error: MsgText }[] }> => {
     const fd = new FormData();
     fd.append("files", file, file.name);
-    const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: CSRF_HEADER, body: fd });
-    const body = (await res.json().catch(() => ({}))) as { detail?: string; added?: number; errors?: { name: string; error: string }[] };
-    if (!res.ok) throw new ApiError(res.status, body.detail ?? res.statusText);
+    const res = await fetch("api/compare/session/references/upload", { method: "POST", headers: apiHeaders(), body: fd });
+    const body = (await res.json().catch(() => ({}))) as { detail?: unknown; added?: number; errors?: { name: string; error: MsgText }[] };
+    if (!res.ok) throw errorFromDetail(res.status, body.detail, res.statusText);
     return { added: body.added ?? 0, errors: body.errors ?? [] };
   },
   compareRemove: (id: string) => request<void>(`api/compare/session/references/${id}`, { method: "DELETE" }),
@@ -353,7 +363,7 @@ export const api = {
   /** Applica struttura (DESIGN 14.7) */
   restructureState: () => request<RestructureState>("api/restructure"),
   restructureTemplateCheck: (template: string) =>
-    request<{ ok: boolean; error: { message: string; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
+    request<{ ok: boolean; error: { message: MsgText; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
   /** starts the scan job; the plan is fetched with restructurePlan() when it is done */
   restructurePreview: (path: string, template: string) =>
     request<{ started: boolean }>("api/restructure/preview", { method: "POST", ...json({ path, template }) }),

@@ -68,7 +68,7 @@ def read_tags(path: Path, kind: str) -> dict[str, Any]:
     if kind == "aac":
         f4 = MP4(path)
         frames = {k: {"values": v, "encoding": "UTF-8"} for k, v in atoms_to_tags(f4.tags or {}).items()}
-        return {"kind": "aac", "version": "Atomi MP4", "frames": frames, "id3v1": False,
+        return {"kind": "aac", "version": "MP4 atoms", "frames": frames, "id3v1": False,
                 "apev2": False, "vendor": None}  # fmt: skip
     if kind == "opus":
         fo = OggOpus(path)

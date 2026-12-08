@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import { parseTsv } from "./tags";
 
 /**
@@ -33,9 +34,9 @@ export function cellsFromText(text: string): ClipCell[][] {
   return parseTsv(text).map((row) => row.map((value): ClipCell => ({ kind: "text", value })));
 }
 
-export const COVER_ONLY_MSG = "Nel campo copertina si può incollare solo una copertina copiata da FlacFlow";
-export const NO_COVER_IN_TAG_MSG = "Una copertina non si può incollare in un campo tag";
+export const coverOnlyMsg = () => translate("workspace.coverOnlyMsg");
+export const noCoverInTagMsg = () => translate("workspace.noCoverInTagMsg");
 
 export function coverText(width: number, height: number): string {
-  return `[copertina ${width}×${height}]`;
+  return translate("workspace.coverText", { width, height });
 }

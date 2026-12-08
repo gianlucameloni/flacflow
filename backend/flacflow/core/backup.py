@@ -28,6 +28,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from ..i18n import LocalizedError, LocalizedValueError, Msg
 from ..settings import Settings
 from .export import profiles as prof
 
@@ -56,7 +57,11 @@ KEYS = {
 }
 
 
-class BackupBusy(Exception):
+class BackupError(LocalizedError, RuntimeError):
+    pass
+
+
+class BackupBusy(LocalizedError):
     """A backup is already running."""
 
 
@@ -65,26 +70,26 @@ class BackupBusy(Exception):
 
 def validate_enabled(v: Any) -> bool:
     if not isinstance(v, bool):
-        raise ValueError("backup: «attivo» deve essere true/false")
+        raise LocalizedValueError(Msg("backup.v.active"))
     return v
 
 
 def validate_time(v: Any) -> str:
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", v.strip()) if isinstance(v, str) else None
     if not m or int(m[1]) > 23 or int(m[2]) > 59:
-        raise ValueError("orario del backup non valido: usa il formato HH:MM (es. 03:30)")
+        raise LocalizedValueError(Msg("backup.v.time"))
     return f"{int(m[1]):02d}:{m[2]}"
 
 
 def validate_keep(v: Any) -> int:
     if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_KEEP:
-        raise ValueError(f"numero di backup da conservare non valido: da 1 a {MAX_KEEP}")
+        raise LocalizedValueError(Msg("backup.v.keep", max=MAX_KEEP))
     return v
 
 
 def validate_secrets(v: Any) -> bool:
     if not isinstance(v, bool):
-        raise ValueError("backup: «includi i segreti» deve essere true/false")
+        raise LocalizedValueError(Msg("backup.v.secrets"))
     return v
 
 
@@ -202,7 +207,7 @@ def _copy_database(src_path: Path, dest: Path) -> None:
             dst.execute("PRAGMA journal_mode=DELETE")  # a single self-contained file, no -wal/-shm
             ok = dst.execute("PRAGMA quick_check").fetchone()
             if not ok or ok[0] != "ok":
-                raise RuntimeError(f"la copia del database non supera il controllo: {ok}")
+                raise BackupError(Msg("backup.db_check", result=str(ok)))
         finally:
             dst.close()
     finally:
@@ -300,7 +305,7 @@ class BackupManager:
             doc = settings_io.export_document(s, self.settings, cfg["backup_include_secrets"])
         name = PREFIX + started.strftime("%Y%m%d-%H%M%S")
         if any((d / (name + ext)).exists() for ext in KINDS.values()):
-            raise RuntimeError(f"esiste già un backup «{name}»")
+            raise BackupError(Msg("backup.name_exists", name=name))
         tmp = {k: d / f".{name}{ext}.tmp" for k, ext in KINDS.items()}
         final = {k: d / (name + ext) for k, ext in KINDS.items()}
         try:

@@ -12,6 +12,7 @@ from sqlmodel import Session, col, func, select
 from ..core import media_servers as ms
 from ..core.export.profiles import DESTINATIONS
 from ..db.models import MediaServer
+from ..i18n import detail, fail  # noqa: F401
 from .deps import get_session
 
 router = APIRouter(prefix="/api")
@@ -48,10 +49,10 @@ def _apply(s: MediaServer, body: ServerIn) -> None:
         pmap = ms.clean_path_map(body.path_map)
         timeout = ms.clean_timeout(body.timeout)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     s.name = body.name.strip()
     if not s.name:
-        raise HTTPException(400, "Nome vuoto")
+        raise fail(400, "name.empty")
     s.kind, s.enabled, s.config = body.kind, body.enabled, cfg
     s.destinations, s.path_map, s.timeout = dests, pmap, timeout
 
@@ -61,7 +62,7 @@ def _commit(session: Session) -> None:
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        raise HTTPException(409, "Esiste già un media server con questo nome") from exc
+        raise fail(409, "media.exists") from exc
 
 
 @router.get("/media-servers")
@@ -91,7 +92,7 @@ def update_server(
 ) -> dict[str, Any]:
     s = session.get(MediaServer, server_id)
     if s is None:
-        raise HTTPException(404, "Media server non trovato")
+        raise fail(404, "media.not_found")
     _apply(s, body)
     session.add(s)
     _commit(session)
@@ -103,7 +104,7 @@ def update_server(
 def delete_server(server_id: int, session: Session = Depends(get_session)) -> None:
     s = session.get(MediaServer, server_id)
     if s is None:
-        raise HTTPException(404, "Media server non trovato")
+        raise fail(404, "media.not_found")
     session.delete(s)
     session.commit()
 
@@ -116,7 +117,7 @@ def test_server(
 ) -> dict[str, Any]:
     """Prova: checks address and credentials without starting a scan."""
     if session.get(MediaServer, server_id) is None:
-        raise HTTPException(404, "Media server non trovato")
+        raise fail(404, "media.not_found")
     ok, message = hub.test(server_id)
     session.expire_all()
     s = session.get(MediaServer, server_id)

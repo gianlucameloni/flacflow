@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import wait_loaded
+from conftest import txt, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from sqlmodel import Session, select
@@ -192,9 +192,9 @@ def test_verify_converted_file(tmp_path):
     # wrong expectation: the file is not what the decision says
     wrong = decide(lite(limit_rate=False), 96000, 24)
     ok, msg = verify_flac_lite(src, dest, tags, [], COVER, wrong, dur, 2)
-    assert not ok and "Frequenza" in (msg or "")
+    assert not ok and "Frequenza" in txt(msg or "")
     ok, msg = verify_flac_lite(src, dest, {"TITLE": ["altro"]}, [], COVER, d, dur, 2)
-    assert not ok and "Tag" in (msg or "")
+    assert not ok and "Tag" in txt(msg or "")
 
 
 def test_verify_runs_flac_t_and_catches_damage(tmp_path):
@@ -205,7 +205,7 @@ def test_verify_runs_flac_t_and_catches_damage(tmp_path):
     raw[len(raw) // 2] ^= 0xFF  # damage a frame in the middle of the audio
     dest.write_bytes(bytes(raw))
     ok, msg = verify_flac_lite(src, dest, tags, [], COVER, d, FLAC(src).info.length, 2)
-    assert not ok and "flac -t" in (msg or "")
+    assert not ok and "flac -t" in txt(msg or "")
 
 
 def test_verify_passthrough_uses_flac_checks(tmp_path):
@@ -216,7 +216,7 @@ def test_verify_passthrough_uses_flac_checks(tmp_path):
     other = hires(tmp_path / "other.flac", 44100, 16, seed=9)
     dest.write_bytes(other.read_bytes())  # a different audio: the MD5 differs from the source
     ok, msg = verify_flac_lite(src, dest, tags, [], COVER, d, 0.6, 2)
-    assert not ok and "MD5" in (msg or "")
+    assert not ok and "MD5" in txt(msg or "")
 
 
 # ------------------------------------------------------------------ profiles / API
@@ -489,7 +489,7 @@ def test_jellyfin_requests_partial_full_and_unmapped():
     # a folder outside the mapping: full refresh, with a note
     p = ms.build_scan("jellyfin", cfg, ["/music/a", "/elsewhere/b"], pm)
     assert [r.url for r in p.requests] == ["http://jf:8096/Library/Refresh"] and p.requests[0].body is None
-    assert p.notes and "non mappato" in p.notes[0]
+    assert p.notes and "non mappato" in txt(p.notes[0])
     full = ms.clean_config("jellyfin", {"url": "http://jf:8096", "secret": "KEY", "scan": "full"})
     assert ms.build_scan("jellyfin", full, ["/music/a"], pm).requests[0].url.endswith("/Library/Refresh")
     many = ms.build_scan("jellyfin", cfg, [f"/music/{i}" for i in range(ms.MAX_PATHS + 1)], pm)
@@ -744,7 +744,7 @@ def test_error_becomes_report_warning_and_notification(client, library, fake):
     client.app.state.notifier.wait()
     rep = client.get(f"/api/export/runs/{run['id']}").json()["media_servers"]
     assert rep["servers"][0]["ok"] is False and "credenziali" in rep["servers"][0]["message"]
-    assert len(sent) == 1 and sent[0][0] == "media_server_failed" and "Navi" in sent[0][1]
+    assert len(sent) == 1 and sent[0][0] == "media_server_failed" and "Navi" in txt(sent[0][1])
     row = client.get("/api/media-servers").json()["servers"][0]
     assert row["last"]["ok"] is False
 

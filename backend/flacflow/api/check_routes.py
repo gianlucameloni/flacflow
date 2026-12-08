@@ -15,6 +15,7 @@ from ..core.dest_check import DestinationCheckManager
 from ..core.folder_check import FolderCheckBusy, FolderCheckError, FolderCheckManager
 from ..core.jobslot import JOB_SLOT
 from ..db.models import ExportProfile
+from ..i18n import detail, fail, localize  # noqa: F401
 from .deps import get_session
 
 router = APIRouter(prefix="/api")
@@ -47,19 +48,19 @@ def folder_check_start(
     """Check a folder inside the export roots (read-only on the files)."""
     with JOB_SLOT:
         if request.app.state.exporter.is_running():
-            raise HTTPException(409, "Export in corso: attendi la fine prima di verificare")
+            raise fail(409, "check.export_running")
         if request.app.state.restructure.is_running():
-            raise HTTPException(409, "Applica struttura in corso: attendi la fine prima di verificare")
+            raise fail(409, "check.restructure_running")
         if request.app.state.automatic.is_active():
-            raise HTTPException(409, "Elaborazione automatica in corso: attendi la fine prima di verificare")
+            raise fail(409, "check.automatic_running")
         try:
             n = mgr.start(body.path)
         except FolderCheckBusy as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, detail(exc)) from exc
         except FolderCheckError as exc:
-            raise HTTPException(400, str(exc)) from exc
+            raise HTTPException(400, detail(exc)) from exc
     if n == 0:
-        raise HTTPException(404, "Nessun file audio (FLAC, MP3, Opus, M4A) in questa cartella")
+        raise fail(404, "check.no_audio")
     return {"started": True, "total": n}
 
 
@@ -72,13 +73,13 @@ def folder_check_cancel(mgr: FolderCheckManager = Depends(folder_dep)) -> dict[s
 def folder_check_report(download: bool = False, mgr: FolderCheckManager = Depends(folder_dep)) -> Response:
     rep = mgr.report()
     if rep is None:
-        raise HTTPException(404, "Nessun report: avvia una verifica")
+        raise fail(404, "check.no_report")
     headers = {}
     if download:
-        name = f"flacflow-verifica-{date.today().isoformat()}.json"
+        name = f"flacflow-folder-check-{date.today().isoformat()}.json"
         headers["Content-Disposition"] = f'attachment; filename="{name}"'
     return Response(
-        json.dumps(rep, indent=2, ensure_ascii=False) + "\n", media_type="application/json", headers=headers
+        json.dumps(localize(rep), indent=2, ensure_ascii=False) + "\n", media_type="application/json", headers=headers
     )
 
 
@@ -105,7 +106,7 @@ def dest_check_start(
     """Make sure the check ran for this profile and destinations (idempotent: it starts again
     only when the profile, its template or the destinations changed)."""
     if session.get(ExportProfile, body.profile_id) is None:
-        raise HTTPException(404, "Profilo di export non trovato")
+        raise fail(404, "export.profile_not_found")
     started = mgr.ensure(body.profile_id, list(body.destinations), body.force)
     return {"started": started, **mgr.view()}
 

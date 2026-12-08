@@ -10,6 +10,7 @@ import re
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, check_regex, clone_tracks, param
 
@@ -58,7 +59,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                 if not nv and v.strip():
                     warnings.append(
                         RuleWarning(
-                            t.id, "strip_patterns", f"{key} resterebbe vuoto: valore mantenuto"
+                            t.id, "strip_patterns", Msg("rule.strip_empty", key=key)
                         )
                     )
                     nv = v

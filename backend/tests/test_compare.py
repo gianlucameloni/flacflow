@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import hash_tree, wait_loaded
+from conftest import hash_tree, txt, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC, Picture
 from PIL import Image
@@ -182,24 +182,24 @@ LIB = [(1, K(track=1, title="alpha")), (2, K(track=2, title="beta", dur=9.0)), (
 
 def test_match_exact_tags():
     m = matching.match_one(K(track=2, title="beta", dur=9.0), LIB)
-    assert m["track_id"] == 2 and m["confidence"] >= 0.9 and "album + disco + traccia" in m["reason"]
+    assert m["track_id"] == 2 and m["confidence"] >= 0.9 and "album + disco + traccia" in txt(m["reason"])
 
 
 def test_match_fuzzy_title_and_suffix():
     assert matching.norm_text("Alpha (Album Version)") == "alpha"
     ref = K(album="other album", track=9, title=matching.norm_text("Alpha (Album Version)"))
     m = matching.match_one(ref, LIB)
-    assert m["track_id"] == 1 and "titolo simile" in m["reason"] and 0.5 <= m["confidence"] < 0.95
+    assert m["track_id"] == 1 and "titolo simile" in txt(m["reason"]) and 0.5 <= m["confidence"] < 0.95
     m = matching.match_one(K(album="x", track=None, title=matching.norm_text("Gammaa")), LIB)
     assert m["track_id"] == 3  # difflib ratio >= 0.85
 
 
 def test_match_duration_fallback_and_ambiguous():
     m = matching.match_one(K(album="", track=None, title="", dur=11.0), LIB)
-    assert m["track_id"] == 3 and m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "durata" in m["reason"]
+    assert m["track_id"] == 3 and m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "durata" in txt(m["reason"])
     twins = [(1, K(track=1, title="aaa", dur=8.0)), (2, K(track=2, title="bbb", dur=8.5))]
     m = matching.match_one(K(album="", track=None, title="zzz", dur=8.2), twins)
-    assert m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "ambiguo" in m["reason"]
+    assert m["confidence"] < matching.MIN_AUTO_CONFIDENCE and "ambiguo" in txt(m["reason"])
     assert matching.match_one(K(album="", track=None, title="qqq", dur=99), LIB)["track_id"] is None
 
 
@@ -237,7 +237,7 @@ def test_e2e_equivalent_and_metadata(wsc: TestClient, lib: Path, settings: Setti
     assert any(r["status"] == "equivalent" and r["key"] == "TDRC" for r in it["Beta"]["tags"]["rows"])
     g = it["Gamma"]
     assert g["verdict"]["verdict"] == "metadata_differences"
-    assert "tag diversi" in g["verdict"]["metadata_causes"] and "copertina diversa" in g["verdict"]["metadata_causes"]
+    assert g["verdict"]["metadata_causes"] == ["tag diversi", "copertina diversa"]
     assert g["cover"]["status"] in ("different", "similar") and g["cover"]["ref"]["sha256"] != g["cover"]["ours"]["sha256"]
     rows = {r["key"]: r for r in g["format"]["rows"]}
     assert rows["mode"]["status"] == "equal" and rows["v_level"]["status"] == "equal"
@@ -266,7 +266,7 @@ def test_e2e_lower_quality_reference(wsc: TestClient, lib: Path, settings: Setti
     rep = run_compare(wsc, [str(d / "01 Alpha.mp3")])
     it = rep["items"][0]
     assert it["verdict"]["verdict"] == "audio_differences"
-    assert "qualità VBR diversa" in it["verdict"]["audio_causes"]
+    assert "qualità VBR diversa" in txt(it["verdict"]["audio_causes"])
     m = it["audio"]["metrics"]
     assert m["snr_ref_db"] < m["snr_ours_db"] - 1 and it["audio"]["delta_snr_db"] > 1
     assert m["null_residual_dbfs"] is not None and m["null_residual_rel_db"] < 0

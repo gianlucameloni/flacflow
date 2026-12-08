@@ -15,6 +15,7 @@ from ..core.events import EventBus
 from ..core.pictures import clamp_size, thumbnail
 from ..core.workspace import WorkspaceManager
 from ..db.models import Workspace
+from ..i18n import LocalizedValueError, Msg, detail, fail, label_of  # noqa: F401
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 from .routes import _get_album, _history_result
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/api")
 
 
 def _bad_request(exc: Exception) -> HTTPException:
-    return HTTPException(400, str(exc))
+    return HTTPException(400, detail(exc))
 
 
 # ------------------------------------------------------------------ per-track ops
@@ -45,13 +46,13 @@ class TrackOps(BaseModel):
     @model_validator(mode="after")
     def _not_empty(self) -> TrackOps:
         if not self.ops and self.pictures is None:
-            raise ValueError("ops or pictures required")
+            raise LocalizedValueError(Msg("edit.ops_required"))
         return self
 
 
 class EditTracksRequest(BaseModel):
     items: list[TrackOps] = Field(min_length=1)
-    label: str | None = None
+    label: Any = None  # a message {code, params} (or a plain text)
 
 
 @router.post("/tracks/edit")
@@ -75,9 +76,9 @@ def edit_tracks(
     ]
     try:
         if pics:
-            cs = covers.edit_combined(session, ws, items, pics, body.label)
+            cs = covers.edit_combined(session, ws, items, pics, label_of(body.label))
         else:
-            cs = overlay.edit_tracks(session, ws, items, body.label)
+            cs = overlay.edit_tracks(session, ws, items, label_of(body.label))
     except (covers.CoverError, overlay.OverlayError) as exc:
         raise _bad_request(exc) from exc
     return _history_result(cs, session, ws, bus, manager)
@@ -131,7 +132,7 @@ def upload_picture(
     try:
         pic = covers.ingest_image(session, settings.pictures_dir, data)
     except covers.CoverError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, detail(exc)) from exc
     return _picture_view(pic)
 
 
@@ -161,7 +162,7 @@ def import_picture(
         path = covers.safe_source_image(settings.source, ws, body.path)
         pic = covers.ingest_image(session, settings.pictures_dir, path.read_bytes())
     except covers.CoverError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, detail(exc)) from exc
     return _picture_view(pic)
 
 
@@ -186,7 +187,7 @@ def source_image(
     try:
         p = covers.safe_source_image(settings.source, ws, path)
     except covers.CoverError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, detail(exc)) from exc
     headers = {"Cache-Control": "private, max-age=60"}
     if size == 0:
         return FileResponse(p, headers=headers)

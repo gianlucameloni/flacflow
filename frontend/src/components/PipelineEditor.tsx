@@ -11,6 +11,8 @@ import { Button } from "./ui/Button";
 import { RuleCard } from "./RuleCard";
 import { defaultParams } from "./RuleForm";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { ruleTypeDescription, ruleTypeLabel } from "../lib";
+import { useT } from "../i18n";
 
 interface Props {
   /** null = the Common pipeline */
@@ -20,6 +22,7 @@ interface Props {
 
 /** Ordered rule list with drag & drop, add-rule picker and the "Prova" panel. */
 export function PipelineEditor({ providerId, rules }: Props) {
+  const t = useT();
   const qc = useQueryClient();
   const types = useQuery({ queryKey: ["rule-types"], queryFn: api.ruleTypes, staleTime: Infinity });
   const wsLoaded = useWorkspaceLoaded();
@@ -65,12 +68,12 @@ export function PipelineEditor({ providerId, rules }: Props) {
   const hasAlbum = albumId !== "";
   const runRule = (rule: RuleDef, params: Record<string, unknown>) =>
     test.mutate({
-      label: `Regola «${types.data?.find((t) => t.type === rule.type)?.label ?? rule.type}»`,
+      label: t("settings.ruleNamed", { name: (() => { const info = types.data?.find((ty) => ty.type === rule.type); return info ? ruleTypeLabel(info) : rule.type; })() }),
       body: { album_id: Number(albumId), rules: [{ type: rule.type, params, enabled: true }] },
     });
   const runPipeline = () =>
     test.mutate({
-      label: providerId === null ? "Pipeline Comune" : "Pipeline completa (provider + Comune)",
+      label: providerId === null ? t("settings.commonPipeline") : t("settings.fullPipelineProvider"),
       body:
         providerId === null
           ? { album_id: Number(albumId), common_only: true }
@@ -94,26 +97,26 @@ export function PipelineEditor({ providerId, rules }: Props) {
           </div>
         </SortableContext>
       </DndContext>
-      {rules.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">Pipeline vuota.</p>}
+      {rules.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.emptyPipeline")}</p>}
 
       {picker ? (
         <div className="card space-y-2 p-3">
           <div className="flex items-center">
-            <h3 className="text-sm font-semibold">Scegli il tipo di regola</h3>
+            <h3 className="text-sm font-semibold">{t("settings.chooseTheRule")}</h3>
             <Button size="sm" className="ml-auto" onClick={() => setPicker(false)}>
-              Chiudi
+              {t("common.close")}
             </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            {(types.data ?? []).map((t) => (
+            {(types.data ?? []).map((ty) => (
               <button
-                key={t.type}
+                key={ty.type}
                 disabled={add.isPending}
                 className="rounded-md border border-zinc-200 p-2 text-left hover:border-indigo-400 hover:bg-indigo-50 dark:border-zinc-700 dark:hover:bg-indigo-950/40"
-                onClick={() => add.mutate(t.type)}
+                onClick={() => add.mutate(ty.type)}
               >
-                <div className="text-sm font-medium">{t.label}</div>
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">{t.description}</div>
+                <div className="text-sm font-medium">{ruleTypeLabel(ty)}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{ruleTypeDescription(ty)}</div>
               </button>
             ))}
           </div>
@@ -121,24 +124,24 @@ export function PipelineEditor({ providerId, rules }: Props) {
         </div>
       ) : (
         <Button icon={Plus} onClick={() => setPicker(true)}>
-          Aggiungi regola
+          {t("settings.addRule")}
         </Button>
       )}
       {reorder.error && <Alert tone="error">{reorder.error.message}</Alert>}
 
       <div className="card space-y-3 p-3">
-        <h3 className="text-sm font-semibold">Prova (anteprima su un album del workspace aperto)</h3>
+        <h3 className="text-sm font-semibold">{t("settings.testPreviewOn")}</h3>
         {albums.error ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Apri un workspace per provare le regole.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.openAWorkspace")}</p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <select
               className="select w-auto max-w-sm"
               value={albumId}
               onChange={(e) => setAlbumId(e.target.value === "" ? "" : Number(e.target.value))}
-              aria-label="Album di prova"
+              aria-label={t("common.testAlbum")}
             >
-              <option value="">Scegli un album…</option>
+              <option value="">{t("settings.chooseAnAlbum")}</option>
               {(albums.data ?? []).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name ?? a.folder_name}
@@ -146,9 +149,9 @@ export function PipelineEditor({ providerId, rules }: Props) {
               ))}
             </select>
             <Button icon={FlaskConical} disabled={!hasAlbum || test.isPending} onClick={runPipeline}>
-              Prova pipeline completa
+              {t("settings.testTheFull")}
             </Button>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">«Prova» su una regola usa i parametri non ancora salvati.</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("settings.testOnA")}</span>
           </div>
         )}
         {test.error && <Alert tone="error">{test.error.message}</Alert>}

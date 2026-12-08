@@ -23,8 +23,10 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
 import { TabPanel, Tabs } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
+import { useT } from "../i18n";
 
 function ProviderEditor({ provider }: { provider: ProviderDef }) {
+  const t = useT();
   const qc = useQueryClient();
   const [name, setName] = useState(provider.name);
   const [hints, setHints] = useState<Hints>(provider.hints);
@@ -60,7 +62,7 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
   const invalid = hintsInvalid(hints);
   useFormGuard({
     id: `hints:${provider.id}`,
-    label: `Indizi di «${provider.name}»`,
+    label: t("settings.cluesOf", { name: provider.name }),
     dirty: hintsDirty,
     saving: patch.isPending,
     valid: !invalid,
@@ -75,7 +77,7 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Nome" className="min-w-48 flex-1">
+          <Field label={t("common.name")} className="min-w-48 flex-1">
             <input
               className="input"
               value={name}
@@ -86,20 +88,20 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
           </Field>
           <label className="flex items-center gap-2 pb-1 text-sm">
             <input type="checkbox" checked={provider.use_common} onChange={(e) => patch.mutate({ use_common: e.target.checked })} />
-            Usa pipeline Comune (dopo questa)
+            {t("settings.useCommonPipeline")}
           </label>
           <span className="pb-1">
             <SavedMark show={saved} />
           </span>
           <Button icon={Copy} onClick={() => dup.mutate()}>
-            Duplica
+            {t("common.duplicate")}
           </Button>
           <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
-            Elimina provider
+            {t("settings.deleteProvider")}
           </Button>
         </div>
         <details data-testid="provider-hints">
-          <summary className="cursor-pointer rounded text-sm font-medium">Riconoscimento del provider (indizi)</summary>
+          <summary className="cursor-pointer rounded text-sm font-medium">{t("settings.providerRecognitionClues")}</summary>
           <div className="mt-2 space-y-3">
             <HintsEditor hints={hints} onChange={setHints} />
             <HintsTester providerId={provider.id} hints={hints} hasWorkspace={wsStatus === "loaded"} />
@@ -107,7 +109,7 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
         </details>
         <details data-testid="provider-auto" open={provider.auto.enabled}>
           <summary className="cursor-pointer rounded text-sm font-medium">
-            Modalità automatica {provider.auto.enabled ? "(attiva)" : "(spenta)"}
+            {t("settings.automaticModeState", { state: provider.auto.enabled ? t("settings.stateOn") : t("settings.stateOff") })}
           </summary>
           <div className="mt-2">
             <AutoModeEditor auto={auto} onChange={setAuto} />
@@ -117,13 +119,13 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
           <Alert tone="error">{(patch.error ?? dup.error ?? del.error)?.message}</Alert>
         )}
       </div>
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Pipeline di {provider.name}</h2>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("settings.pipelineOf", { name: provider.name })}</h2>
       <PipelineEditor providerId={provider.id} rules={provider.rules} />
       <ConfirmDialog
         open={confirmDelete}
-        title={`Eliminare «${provider.name}»?`}
-        message="Le regole del provider vengono eliminate e gli album che lo usano restano senza provider."
-        confirmLabel="Elimina provider"
+        title={t("settings.deleteQuestion", { name: provider.name })}
+        message={t("settings.theProviderS")}
+        confirmLabel={t("settings.deleteProvider")}
         danger
         onConfirm={() => del.mutate()}
         onCancel={() => setConfirmDelete(false)}
@@ -133,6 +135,7 @@ function ProviderEditor({ provider }: { provider: ProviderDef }) {
 }
 
 function ProviderSettings() {
+  const t = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["providers"], queryFn: api.providers });
   const [selected, setSelected] = useState<number | "common">("common");
@@ -150,7 +153,7 @@ function ProviderSettings() {
   if (q.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
@@ -170,7 +173,7 @@ function ProviderSettings() {
         ))}
         <div className="my-1 border-t border-zinc-200 dark:border-zinc-700" />
         <button className={item(selected === "common")} onClick={() => leave(() => setSelected("common"))}>
-          Pipeline Comune <span className="text-xs text-zinc-500 dark:text-zinc-400">({data.common.length})</span>
+          {t("settings.commonPipeline")} <span className="text-xs text-zinc-500 dark:text-zinc-400">({data.common.length})</span>
         </button>
         <form
           className="flex gap-1 pt-2"
@@ -179,8 +182,8 @@ function ProviderSettings() {
             if (newName.trim()) create.mutate();
           }}
         >
-          <input className="input" placeholder="Nuovo provider" aria-label="Nome del nuovo provider" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <Button type="submit" iconOnly icon={Plus} label="Aggiungi provider" disabled={!newName.trim() || create.isPending} />
+          <input className="input" placeholder={t("settings.newProvider")} aria-label={t("settings.newProviderName")} value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <Button type="submit" iconOnly icon={Plus} label={t("settings.addProvider")} disabled={!newName.trim() || create.isPending} />
         </form>
         {create.error && <p className="px-1 text-xs text-red-700 dark:text-red-400">{create.error.message}</p>}
       </aside>
@@ -188,15 +191,15 @@ function ProviderSettings() {
         {selected === "common" ? (
           <div className="space-y-3">
             <div className="card p-4">
-              <h2 className="text-lg font-semibold">Pipeline Comune</h2>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">Eseguita dopo la pipeline del provider (se «usa pipeline Comune» è attivo) e per gli album senza provider.</p>
+              <h2 className="text-lg font-semibold">{t("settings.commonPipeline")}</h2>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.runsAfterThe")}</p>
             </div>
             <PipelineEditor providerId={null} rules={data.common} />
           </div>
         ) : current ? (
           <ProviderEditor provider={current} />
         ) : (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Provider non trovato.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.providerNotFound")}</p>
         )}
       </section>
     </div>
@@ -206,6 +209,7 @@ function ProviderSettings() {
 type SettingsTab = "providers" | "export" | "general" | "notifications" | "media" | "backup" | "file" | "template";
 
 function SettingsContent() {
+  const t = useT();
   const [stored, setTab] = usePersistentState<string>("flacflow.settingsTab", "providers");
   // "history" used to be a tab here: it moved to Export › Storico
   const tab = (["providers", "export", "general", "notifications", "media", "backup", "file", "template"].includes(stored) ? stored : "providers") as SettingsTab;
@@ -225,28 +229,28 @@ function SettingsContent() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Impostazioni"
-        subtitle="Provider e pipeline, profili di export, preferenze generali e strumenti di prova."
+        title={t("settings.settings")}
+        subtitle={t("settings.providersAndPipelines")}
         actions={
           <Link to="/export" search={{ view: "history" }} className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
-            Storico degli export <ArrowRight size={14} aria-hidden />
+            {t("settings.exportHistory")} <ArrowRight size={14} aria-hidden />
           </Link>
         }
       />
       <Tabs
-        label="Sezioni delle impostazioni"
+        label={t("settings.settingsSections")}
         idPrefix="settings"
         value={tab}
         onChange={(v) => leave(() => setTab(v))}
         items={[
-          { value: "providers", label: "Provider" },
-          { value: "export", label: "Export" },
-          { value: "general", label: "Generali" },
-          { value: "notifications", label: "Notifiche" },
-          { value: "media", label: "Media server" },
-          { value: "backup", label: "Backup" },
-          { value: "file", label: "Importa / esporta" },
-          { value: "template", label: "Prova template" },
+          { value: "providers", label: t("common.provider") },
+          { value: "export", label: t("common.export") },
+          { value: "general", label: t("settings.general") },
+          { value: "notifications", label: t("settings.notifications") },
+          { value: "media", label: t("common.mediaServer") },
+          { value: "backup", label: t("settings.backup") },
+          { value: "file", label: t("settings.importExport") },
+          { value: "template", label: t("common.testTemplate") },
         ]}
       />
       {panel("providers", <ProviderSettings />)}

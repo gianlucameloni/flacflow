@@ -358,7 +358,7 @@ def test_manifest_rules_and_provider(client, library, settings):
     assert len(docs) == 1
     doc = docs[0]
     assert doc["provider"] == "OTOTOY"
-    assert doc["rules_applied"] == [{"type": "pipeline", "label": ap.json()["changeset"]["label"]}]
+    assert [(r["type"], r["label"]["code"]) for r in doc["rules_applied"]] == [("pipeline", "label.pipeline")]
     assert doc["album"]["discs"] == 2 and doc["album"]["tracks"] == 4
     assert len(doc["files"]) == 4
 

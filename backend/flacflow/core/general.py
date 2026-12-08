@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlmodel import Session
 
+from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
 from .export import destinations as dst
 from .export import profiles as prof
@@ -20,30 +21,30 @@ SETTING_ARCHIVE_DIR = "archive_dir"
 
 def validate_disc_regex(rx: str) -> str:
     if not isinstance(rx, str) or not rx.strip():
-        raise ValueError("regex vuota")
+        raise LocalizedValueError(Msg("general.regex_empty"))
     try:
         compiled = re.compile(rx, re.IGNORECASE)
     except re.error as exc:
-        raise ValueError(f"regex non valida: {exc}") from exc
+        raise LocalizedValueError(Msg("rule.regex_invalid", error=str(exc))) from exc
     if "disc" not in compiled.groupindex:
-        raise ValueError("la regex deve contenere un gruppo con nome «disc», es. (?P<disc>\\d+)")
+        raise LocalizedValueError(Msg("general.disc_group"))
     return rx
 
 
 def validate_cover_names(names: Any) -> list[str]:
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        raise ValueError("i nomi delle copertine devono essere una lista di testi")
+        raise LocalizedValueError(Msg("general.cover_names_list"))
     out: list[str] = []
     for n in names:
         n = n.strip().casefold()
         if not n:
             continue
         if any(c in n for c in "/\\\x00") or "." in n:
-            raise ValueError(f"nome non valido «{n}»: indicare solo il nome senza estensione")
+            raise LocalizedValueError(Msg("general.cover_name_invalid", name=n))
         if n not in out:
             out.append(n)
     if not out:
-        raise ValueError("indicare almeno un nome di copertina")
+        raise LocalizedValueError(Msg("general.cover_name_required"))
     return out
 
 
@@ -64,15 +65,21 @@ def get_archive_dir(session: Session) -> str:
 
 def validate_archive_dir(
     session: Session, settings: Settings, raw: str, ws_dir: Path | None = None
-) -> tuple[Path | None, str | None]:
+) -> tuple[Path | None, Msg | None]:
     """``(resolved, None)`` / ``(None, error)``; empty input -> ``(None, None)`` (not configured)."""
     if not isinstance(raw, str):
-        return None, "La cartella d'archivio deve essere un testo"
+        return None, Msg("general.archive_text")
     return dst.validate_archive_dir(settings, dst.archive_guard(settings, session, ws_dir), raw)
 
 
 def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
-    from . import backup, history, providers, purchases  # (purchases imports this module)
+    from . import (  # (purchases imports this module)
+        backup,
+        history,
+        notifications,
+        providers,
+        purchases,
+    )
 
     archive_dir = get_archive_dir(session)
     _resolved, archive_error = validate_archive_dir(session, settings, archive_dir, ws_dir)
@@ -94,6 +101,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "detect_margin": providers.get_detect_params(session)[1],
         "default_detect_threshold": providers.DEFAULT_THRESHOLD,
         "default_detect_margin": providers.DEFAULT_MARGIN,
+        "notification_language": notifications.get_language(session),
         "source_name": settings.source.name or "source",
     }
 

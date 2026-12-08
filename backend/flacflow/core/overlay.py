@@ -21,10 +21,11 @@ from typing import Any, Literal
 from sqlmodel import Session, col, delete, select
 
 from ..db.models import Change, Changeset, ExportItem, Track, Workspace
+from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
 
 
-class OverlayError(ValueError):
+class OverlayError(LocalizedValueError):
     pass
 
 
@@ -89,9 +90,7 @@ _KEY_RE = re.compile(r"^[\x20-\x3c\x3e-\x7d]+$")
 def validate_key(key: str) -> str:
     """Vorbis comment field names: printable ASCII 0x20-0x7D excluding '='. Returns the key."""
     if not key or not _KEY_RE.match(key):
-        raise OverlayError(
-            f"invalid tag name {key!r}: only printable ASCII characters other than '=' are allowed"
-        )
+        raise OverlayError(Msg("overlay.invalid_tag", key=repr(key)))
     return key
 
 
@@ -108,7 +107,7 @@ def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
     out = copy.deepcopy(tags)
     for op in ops:
         if not op.key.strip():
-            raise OverlayError("empty tag key")
+            raise OverlayError(Msg("overlay.empty_key"))
         if op.op == "set":
             values = [v for v in (op.values or []) if v != ""]  # empty values never persist
             out = T.set_values(out, validate_key(op.key.strip()), values)
@@ -116,10 +115,10 @@ def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
             out = T.remove_key(out, op.key)
         elif op.op == "rename":
             if not op.new_key or not op.new_key.strip():
-                raise OverlayError("rename needs new_key")
+                raise OverlayError(Msg("overlay.rename_needs_key"))
             out = T.rename_key(out, op.key, validate_key(op.new_key.strip()))
         else:  # pragma: no cover
-            raise OverlayError(f"unknown op {op.op}")
+            raise OverlayError(Msg("overlay.unknown_op", op=op.op))
     return out
 
 
@@ -156,7 +155,7 @@ def load_tracks(session: Session, ws: Workspace, track_ids: list[int]) -> list[T
     by_id = {t.id: t for t in rows}
     missing = [i for i in ids if i not in by_id]
     if missing:
-        raise OverlayError(f"unknown tracks: {missing}")
+        raise OverlayError(Msg("overlay.unknown_tracks", ids=str(missing)))
     return [by_id[i] for i in ids]
 
 
@@ -172,7 +171,7 @@ def _set_facets(track: Track, facets: dict[str, Any]) -> None:
 
 @locked
 def record_changeset(
-    session: Session, ws: Workspace, label: str, changes: list[TrackChange], kind: str = "edit"
+    session: Session, ws: Workspace, label: Any, changes: list[TrackChange], kind: str = "edit"
 ) -> Changeset | None:
     """Apply ``changes`` to the tracks and push them as a new changeset (discarding redo tail)."""
     if not changes:
@@ -233,10 +232,10 @@ def edit_tracks(
     Returns None if nothing changed. A track listed twice has its ops applied in order.
     """
     if not items:
-        raise OverlayError("no operations")
+        raise OverlayError(Msg("overlay.no_ops"))
     all_ops = [op for _, ops in items for op in ops]
     if not all_ops:
-        raise OverlayError("no operations")
+        raise OverlayError(Msg("overlay.no_ops"))
     return record_changeset(session, ws, label or _label_for(all_ops), tag_changes(session, ws, items))
 
 
@@ -250,17 +249,18 @@ def edit_tags(
 ) -> Changeset | None:
     """Apply the same tag ops to several tracks as ONE changeset."""
     if not ops:
-        raise OverlayError("no operations")
+        raise OverlayError(Msg("overlay.no_ops"))
     return edit_tracks(session, ws, [(tid, ops) for tid in dict.fromkeys(track_ids)], label)
 
 
-def _label_for(ops: list[TagOp]) -> str:
-    parts: list[str] = []
+def _label_for(ops: list[TagOp]) -> Msg:
+    parts: list[Msg] = []
     for op in ops:
-        text = {"set": "Imposta", "remove": "Rimuovi", "rename": "Rinomina"}[op.op] + f" {op.key}"
+        text = Msg(f"label.op_{op.op}", key=op.key)
         if text not in parts:
             parts.append(text)
-    return "; ".join(parts[:3]) + ("…" if len(parts) > 3 else "")
+    items = join(parts[:3])
+    return Msg("label.ops_more", items=items) if len(parts) > 3 else items
 
 
 @locked
@@ -280,7 +280,7 @@ def restore_original(
             after["pictures"] = copy.deepcopy(track.original_pictures)
         if after:
             changes.append(TrackChange(track.id, before, after))  # type: ignore[arg-type]
-    return record_changeset(session, ws, label or "Torna all'originale", changes, kind="restore")
+    return record_changeset(session, ws, label or Msg("label.restore_original"), changes, kind="restore")
 
 
 def _changeset_at(session: Session, ws: Workspace, seq: int) -> Changeset | None:

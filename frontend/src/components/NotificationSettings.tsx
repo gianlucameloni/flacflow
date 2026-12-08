@@ -3,7 +3,7 @@ import { Bell, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { NotificationInput, NotificationKind, NotificationTarget, NotificationsView } from "../api/types";
-import { fmtDateTime } from "../lib";
+import { fmtDateTime, notificationEventLabel } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -11,9 +11,11 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
+import { labelMap, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const KIND_LABEL: Record<NotificationKind, string> = { ntfy: "ntfy", gotify: "Gotify", webhook: "Webhook generico" };
+const KIND_LABEL = labelMap<NotificationKind>("notifKind");
+const KINDS: NotificationKind[] = ["ntfy", "gotify", "webhook"];
 
 interface Draft {
   name: string;
@@ -72,6 +74,7 @@ function inputOf(d: Draft, t: NotificationTarget | null): NotificationInput {
 }
 
 function TargetCard({ target, view, onDone }: { target: NotificationTarget | null; view: NotificationsView; onDone: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(() => draftOf(target, view));
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -80,11 +83,11 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
   const save = useMutation({
     meta: { inline: true },
     mutationFn: () => (target ? api.updateNotification(target.id, inputOf(d, target)) : api.createNotification(inputOf(d, null))),
-    onSuccess: (t) => {
-      toast("Notifica salvata");
+    onSuccess: (saved) => {
+      toast(t("settings.notificationSaved"));
       refresh();
       if (!target) onDone();
-      else setD(draftOf(t, view));
+      else setD(draftOf(saved, view));
     },
   });
   const del = useMutation({
@@ -100,7 +103,7 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
     mutationFn: () => api.testNotification(target!.id),
     onSuccess: (r) => {
       refresh();
-      toast(r.ok ? "Notifica di prova inviata" : `Invio non riuscito: ${r.message}`, r.ok ? "info" : "error");
+      toast(r.ok ? t("settings.testNotificationSent") : t("settings.sendFailedMsg", { message: t.msg(r.message) }), r.ok ? "info" : "error");
     },
   });
   const dirty = !target || JSON.stringify(draftOf(target, view)) !== JSON.stringify(d);
@@ -112,27 +115,27 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
     <div className="card space-y-3 p-4" data-testid={tid}>
       <div className="flex flex-wrap items-center gap-2">
         <Bell size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />
-        <h3 className="text-base font-semibold">{target ? target.name : "Nuova notifica"}</h3>
+        <h3 className="text-base font-semibold">{target ? target.name : t("settings.newNotification")}</h3>
         <Badge tone="info">{KIND_LABEL[d.kind]}</Badge>
-        {target && !target.enabled && <Badge>spenta</Badge>}
+        {target && !target.enabled && <Badge>{t("settings.off2")}</Badge>}
         <label className="ml-auto flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={d.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label="Notifica attiva" />
-          Attiva
+          <input type="checkbox" checked={d.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label={t("settings.notificationEnabled")} />
+          {t("settings.enabled2")}
         </label>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Nome">
-          <input className="input" value={d.name} onChange={(e) => set({ name: e.target.value })} aria-label="Nome della notifica" />
+        <Field label={t("common.name")}>
+          <input className="input" value={d.name} onChange={(e) => set({ name: e.target.value })} aria-label={t("settings.notificationName")} />
         </Field>
-        <Field label="Servizio">
+        <Field label={t("settings.service")}>
           <select
             className="input"
             value={d.kind}
             disabled={!!target}
             onChange={(e) => set({ kind: e.target.value as NotificationKind, priority: e.target.value === "gotify" ? "5" : "3" })}
-            aria-label="Servizio"
+            aria-label={t("settings.service")}
           >
-            {(Object.keys(KIND_LABEL) as NotificationKind[]).map((k) => (
+            {KINDS.map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}
               </option>
@@ -140,26 +143,26 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
           </select>
         </Field>
         <Field
-          label={d.kind === "webhook" ? "URL del webhook" : "URL del server"}
-          hint="Solo indirizzi http:// o https://"
+          label={d.kind === "webhook" ? t("settings.webhookUrl") : t("settings.serverUrl")}
+          hint={t("settings.onlyHttpOr")}
           className="sm:col-span-2"
         >
           <input className="input font-mono" spellCheck={false} value={d.url} placeholder={d.kind === "gotify" ? "http://gotify.local" : "https://ntfy.sh"} onChange={(e) => set({ url: e.target.value })} aria-label="URL" />
         </Field>
         {d.kind === "ntfy" && (
-          <Field label="Argomento (topic)">
-            <input className="input font-mono" value={d.topic} onChange={(e) => set({ topic: e.target.value })} aria-label="Argomento" />
+          <Field label={t("settings.topic")}>
+            <input className="input font-mono" value={d.topic} onChange={(e) => set({ topic: e.target.value })} aria-label={t("settings.topic2")} />
           </Field>
         )}
         {d.kind !== "webhook" && (
-          <Field label={d.kind === "ntfy" ? "Priorità (1-5)" : "Priorità (0-10)"}>
-            <input className="input w-24 tabular-nums" inputMode="numeric" value={d.priority} onChange={(e) => set({ priority: e.target.value })} aria-label="Priorità" />
+          <Field label={d.kind === "ntfy" ? t("settings.priority15") : t("settings.priority010")}>
+            <input className="input w-24 tabular-nums" inputMode="numeric" value={d.priority} onChange={(e) => set({ priority: e.target.value })} aria-label={t("settings.priority")} />
           </Field>
         )}
         {d.kind !== "webhook" && (
           <Field
-            label={d.kind === "ntfy" ? "Token di accesso (facoltativo)" : "Token dell'applicazione"}
-            hint={target?.has_token ? "Impostato: lascia vuoto per non modificarlo. Il valore non viene mai mostrato." : undefined}
+            label={d.kind === "ntfy" ? t("settings.accessTokenOptional") : t("settings.applicationToken")}
+            hint={target?.has_token ? t("settings.setLeaveEmpty") : undefined}
             className="sm:col-span-2"
           >
             <div className="flex flex-wrap items-center gap-3">
@@ -170,12 +173,12 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
                 value={d.token}
                 placeholder={target?.has_token ? "••••••••" : ""}
                 onChange={(e) => set({ token: e.target.value, clearToken: false })}
-                aria-label="Token"
+                aria-label={t("settings.token")}
               />
               {target?.has_token && (
                 <label className="flex items-center gap-1 text-xs">
                   <input type="checkbox" checked={d.clearToken} onChange={(e) => set({ clearToken: e.target.checked, token: "" })} />
-                  Rimuovi il token
+                  {t("settings.removeTheToken")}
                 </label>
               )}
             </div>
@@ -184,37 +187,37 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
         {d.kind === "webhook" && (
           <>
             <Field
-              label="Corpo della richiesta (JSON, metodo POST)"
+              label={t("settings.requestBodyJson")}
               hint={
                 <>
-                  Segnaposto: {view.placeholders.map((p) => `{${p}}`).join(" ")}. Vanno dentro le virgolette dei testi.
+                  {t("settings.placeholdersHelp", { list: view.placeholders.map((p) => `{${p}}`).join(" ") })}
                 </>
               }
               className="sm:col-span-2"
             >
-              <textarea className="input h-24 font-mono text-xs" spellCheck={false} value={d.template} onChange={(e) => set({ template: e.target.value })} aria-label="Modello del corpo" />
+              <textarea className="input h-24 font-mono text-xs" spellCheck={false} value={d.template} onChange={(e) => set({ template: e.target.value })} aria-label={t("settings.bodyTemplate")} />
             </Field>
             <Field
-              label="Intestazioni (una per riga, «Nome: valore»)"
+              label={t("settings.headersOnePer")}
               hint={
                 target?.header_names?.length
-                  ? `Impostate: ${target.header_names.join(", ")} (i valori non vengono mostrati). Scrivi qui per sostituirle tutte.`
-                  : "Facoltative, ad esempio Authorization."
+                  ? t("settings.headersSetHelp", { list: target.header_names.join(", ") })
+                  : t("settings.optionalEG")
               }
               className="sm:col-span-2"
             >
-              <textarea className="input h-16 font-mono text-xs" spellCheck={false} value={d.headersText} onChange={(e) => set({ headersText: e.target.value, headersTouched: true })} aria-label="Intestazioni" />
+              <textarea className="input h-16 font-mono text-xs" spellCheck={false} value={d.headersText} onChange={(e) => set({ headersText: e.target.value, headersTouched: true })} aria-label={t("settings.headers")} />
             </Field>
           </>
         )}
       </div>
       <fieldset>
-        <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Eventi</legend>
+        <legend className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("settings.events")}</legend>
         <div className="grid gap-1 sm:grid-cols-2">
           {Object.entries(view.events).map(([ev, label]) => (
             <label key={ev} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={d.events.includes(ev)} onChange={() => toggleEvent(ev)} data-testid={`event-${ev}`} />
-              {label}
+              {notificationEventLabel(ev, t.msg(label))}
             </label>
           ))}
         </div>
@@ -222,25 +225,25 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
       {err && <Alert tone="error">{errMsg(err)}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="notification-save">
-          {save.isPending ? "Salvataggio…" : "Salva"}
+          {save.isPending ? t("settings.saving") : t("common.save")}
         </Button>
-        {!target && <Button onClick={onDone}>Annulla</Button>}
+        {!target && <Button onClick={onDone}>{t("common.cancel")}</Button>}
         {target && (
           <>
-            <Button icon={Send} disabled={test.isPending || dirty} title={dirty ? "Salva prima le modifiche" : undefined} onClick={() => test.mutate()} data-testid="notification-test">
-              {test.isPending ? "Invio…" : "Invia notifica di prova"}
+            <Button icon={Send} disabled={test.isPending || dirty} title={dirty ? t("settings.saveTheChanges") : undefined} onClick={() => test.mutate()} data-testid="notification-test">
+              {test.isPending ? t("settings.sending") : t("settings.sendTestNotification")}
             </Button>
             <Button variant="danger-ghost" icon={Trash2} onClick={() => setConfirmDelete(true)}>
-              Elimina
+              {t("settings.delete")}
             </Button>
             <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400" data-testid="notification-last">
               {last?.at ? (
                 <>
-                  Ultimo invio: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? "riuscito" : "non riuscito"}</Badge> {fmtDateTime(last.at)}
-                  {!last.ok && last.message ? ` · ${last.message}` : ""}
+                  {t.rich("settings.lastSend", { badge: <Badge tone={last.ok ? "ok" : "error"}>{last.ok ? t("settings.succeededM") : t("settings.failed2")}</Badge>, when: fmtDateTime(last.at) })}
+                  {!last.ok && last.message ? ` · ${t.msg(last.message)}` : ""}
                 </>
               ) : (
-                "Nessun invio finora"
+                t("settings.nothingSentYet")
               )}
             </span>
           </>
@@ -249,9 +252,9 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
       {target && (
         <ConfirmDialog
           open={confirmDelete}
-          title="Eliminare la notifica?"
-          message={`«${target.name}» non riceverà più messaggi.`}
-          confirmLabel="Elimina"
+          title={t("settings.deleteTheNotification")}
+          message={t("settings.notificationDeleteMessage", { name: target.name })}
+          confirmLabel={t("settings.delete")}
           danger
           busy={del.isPending}
           onConfirm={() => del.mutate()}
@@ -263,22 +266,34 @@ function TargetCard({ target, view, onDone }: { target: NotificationTarget | nul
 }
 
 export function NotificationSettingsPanel() {
+  const t = useT();
   const q = useQuery({ queryKey: ["notifications"], queryFn: api.notifications });
   const [adding, setAdding] = useState(false);
   if (!q.data)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   const view = q.data;
   return (
     <div className="space-y-4" data-testid="notification-settings">
       <Alert tone="info">
-        FlacFlow può avvisarti con ntfy, Gotify o un webhook generico. L&apos;invio avviene in secondo plano (5 secondi di attesa, un solo
-        nuovo tentativo) e non rallenta né blocca mai un export. I token restano nel database di FlacFlow e non vengono mai mostrati né
-        esportati con le impostazioni, salvo richiesta esplicita.
+        {t("settings.flacflowCanNotify")}
       </Alert>
+      <div className="card p-4">
+        <Field label={t("settings.notificationLanguage")} hint={t("settings.notificationLanguageHint")}>
+          <select
+            className="select w-auto"
+            value={view.language}
+            onChange={(e) => void api.setNotificationLanguage(e.target.value as "it" | "en").then(() => q.refetch())}
+            data-testid="notification-language"
+          >
+            <option value="it">Italiano</option>
+            <option value="en">English</option>
+          </select>
+        </Field>
+      </div>
       {view.targets.map((t) => (
         <TargetCard key={`${t.id}:${t.last.at ?? ""}`} target={t} view={view} onDone={() => undefined} />
       ))}
@@ -286,7 +301,7 @@ export function NotificationSettingsPanel() {
         <TargetCard target={null} view={view} onDone={() => setAdding(false)} />
       ) : (
         <Button icon={Plus} onClick={() => setAdding(true)} data-testid="notification-add">
-          Aggiungi notifica
+          {t("settings.addNotification")}
         </Button>
       )}
     </div>

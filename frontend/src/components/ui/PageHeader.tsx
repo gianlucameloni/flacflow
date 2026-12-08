@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
+import { useT } from "../../i18n";
 
 export interface Crumb {
   label: string;
@@ -10,10 +11,11 @@ export interface Crumb {
 
 /** Page title (= nav label), one-line subtitle, optional breadcrumb and actions slot. */
 export function PageHeader({ title, subtitle, actions, breadcrumb }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; breadcrumb?: Crumb[] }) {
+  const t = useT();
   return (
     <div className="space-y-1">
       {breadcrumb && breadcrumb.length > 0 && (
-        <nav aria-label="Percorso" className="flex flex-wrap items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <nav aria-label={t("common.path")} className="flex flex-wrap items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           {breadcrumb.map((c, i) => (
             <Fragment key={i}>
               {i > 0 && <ChevronRight size={12} aria-hidden />}

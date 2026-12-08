@@ -1,18 +1,20 @@
+import { translate, type MessageKey } from "./i18n";
+
 /** Pure logic of the tag_from_path pattern builder (DESIGN 13.5): assignments on a sample string -> Python regex. */
 
 export interface FieldDef {
   id: string;
-  label: string;
+  label: MessageKey;
   kind: "disc" | "track" | "year" | "text";
 }
 
 export const BUILDER_FIELDS: FieldDef[] = [
-  { id: "disc", label: "Disco", kind: "disc" },
-  { id: "track", label: "Traccia", kind: "track" },
-  { id: "title", label: "Titolo", kind: "text" },
-  { id: "artist", label: "Artista", kind: "text" },
-  { id: "album", label: "Album", kind: "text" },
-  { id: "year", label: "Anno", kind: "year" },
+  { id: "disc", label: "builder.disc", kind: "disc" },
+  { id: "track", label: "builder.track", kind: "track" },
+  { id: "title", label: "builder.title", kind: "text" },
+  { id: "artist", label: "builder.artist", kind: "text" },
+  { id: "album", label: "builder.album", kind: "text" },
+  { id: "year", label: "builder.year", kind: "year" },
 ];
 
 export interface Assignment {
@@ -92,7 +94,7 @@ function groupBody(a: Assignment, text: string, greedy: boolean, notes: string[]
   const k = fieldKind(a.field);
   if (k === "disc" || k === "track" || k === "year") {
     if (/^\d+$/.test(text)) return k === "year" && text.length === 4 ? "\\d{4}" : "\\d+";
-    notes.push(`«${text}» non è un numero: il campo ${a.field} è trattato come testo`);
+    notes.push(translate("builder.notANumber", { text, field: a.field }));
   }
   return greedy ? ".+" : ".+?";
 }

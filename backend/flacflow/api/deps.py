@@ -1,11 +1,12 @@
 from collections.abc import Iterator
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
 from sqlmodel import Session
 
 from ..core.events import EventBus
 from ..core.workspace import WorkspaceManager
 from ..db.models import Workspace
+from ..i18n import fail
 from ..settings import Settings
 
 
@@ -31,7 +32,7 @@ def require_workspace(
 ) -> Workspace:
     ws = manager.current(session)
     if ws is None:
-        raise HTTPException(404, "Nessun workspace aperto")
+        raise fail(404, "workspace.none")
     if ws.status != "loaded":
-        raise HTTPException(409, f"Workspace non pronto ({ws.status})")
+        raise fail(409, "workspace.not_ready", status=ws.status)
     return ws

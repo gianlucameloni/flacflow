@@ -14,12 +14,13 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ..db.models import Album, Changeset, Track, Workspace
+from ..i18n import LocalizedValueError, Msg
 from . import overlay
 from . import tags as T
 from .scan import natural_key
 
 
-class AlbumError(ValueError):
+class AlbumError(LocalizedValueError):
     pass
 
 
@@ -33,7 +34,7 @@ def track_order_key(t: Track) -> tuple[Any, ...]:
 def get_album(session: Session, ws: Workspace, album_id: int) -> Album:
     album = session.get(Album, album_id)
     if album is None or album.workspace_id != ws.id:
-        raise AlbumError(f"unknown album: {album_id}")
+        raise AlbumError(Msg("album.unknown", id=album_id))
     return album
 
 
@@ -73,7 +74,7 @@ def move_tracks(
     """
     moving = overlay.load_tracks(session, ws, track_ids)
     if not moving:
-        raise AlbumError("no tracks")
+        raise AlbumError(Msg("album.no_tracks"))
     if target_album_id is None:
         src = get_album(session, ws, moving[0].album_id)
         last = session.exec(
@@ -104,7 +105,7 @@ def move_tracks(
     cs = overlay.record_changeset(
         session,
         ws,
-        label or ("Sposta tracce in un nuovo album" if new_album else "Sposta tracce"),
+        label or Msg("label.move_tracks_new" if new_album else "label.move_tracks"),
         changes,
         kind="album",
     )
@@ -123,7 +124,7 @@ def merge_albums(
     target = get_album(session, ws, target_id)
     sources = [get_album(session, ws, a) for a in dict.fromkeys(album_ids) if a != target_id]
     if not sources:
-        raise AlbumError("select at least two albums")
+        raise AlbumError(Msg("album.merge_min"))
     src_ids = [a.id for a in sources]
     moving = list(
         session.exec(select(Track).where(col(Track.album_id).in_(src_ids))).all()
@@ -131,6 +132,6 @@ def merge_albums(
     existing = list(session.exec(select(Track).where(Track.album_id == target.id)).all())
     changes = _resort_changes(existing + moving, target_id, {t.id for t in moving})  # type: ignore[misc]
     return overlay.record_changeset(
-        session, ws, label or f"Unisci {len(sources) + 1} album", changes, kind="album"
+        session, ws, label or Msg("label.merge_albums", n=len(sources) + 1), changes, kind="album"
     )
 

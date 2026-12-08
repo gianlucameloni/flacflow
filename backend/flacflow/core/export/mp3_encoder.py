@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ...db.models import EncoderProfile
+from ...i18n import LocalizedError, Msg
 from .. import tags as T
 from .flac_writer import Cancelled, tmp_path_for
 from .id3 import build_id3, write_id3
@@ -22,7 +23,7 @@ from .profiles import lame_args
 LAME_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 
 
-class EncodeError(RuntimeError):
+class EncodeError(LocalizedError, RuntimeError):
     pass
 
 
@@ -102,7 +103,7 @@ def encode_mp3(
     """Write ``out`` (no tags). Raises :class:`EncodeError` / :class:`Cancelled`."""
     for tool in ("ffmpeg", "lame"):
         if shutil.which(tool) is None:
-            raise EncodeError(f"{tool} non trovato nel PATH")
+            raise EncodeError(Msg("encode.tool_missing", tool=tool))
     ff_cmd = ffmpeg_args(src, sample_rate, channels)
     lame_cmd = ["lame", "--quiet", "--nohist", *lame_args(profile), "-", str(out)]
     with tempfile.TemporaryFile() as ff_err, tempfile.TemporaryFile() as lame_err:
@@ -134,7 +135,7 @@ def encode_mp3(
             ff_err.seek(0)
             lame_err.seek(0)
             msg = (ff_err.read().decode(errors="replace").strip() or lame_err.read().decode(errors="replace").strip())
-            raise EncodeError(f"codifica fallita (ffmpeg={ff_rc}, lame={lame_rc}): {msg[-300:]}")
+            raise EncodeError(Msg("encode.failed_mp3", ffmpeg=ff_rc, lame=lame_rc, output=msg[-300:]))
 
 
 def write_mp3(

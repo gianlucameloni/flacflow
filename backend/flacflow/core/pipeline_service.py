@@ -10,6 +10,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ..db.models import Album, Track, Workspace
+from ..i18n import LocalizedError, LocalizedLookupError, Msg, join
 from . import overlay
 from .paths import folder_name, logical_rel, split_zip_rel
 from .providers import PipelineBook, detect, get_detect_params, load_book
@@ -17,7 +18,7 @@ from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
 
 
-class StalePreviewError(Exception):
+class StalePreviewError(LocalizedError):
     pass
 
 
@@ -72,15 +73,17 @@ def tracks_by_album(session: Session, ws: Workspace, album_ids: list[int] | None
 def aggregate_warnings(warnings: list[RuleWarning]) -> list[dict[str, Any]]:
     """Group by (rule, message, severity) with a count (and the track-less ones count 1)."""
     agg: dict[tuple[str, str, str], int] = {}
+    msgs: dict[tuple[str, str, str], Any] = {}
     extra: dict[tuple[str, str, str], dict[str, Any]] = {}
     for w in warnings:
-        key = (w.rule, w.message, w.severity)
+        key = (w.rule, json.dumps(w.message, sort_keys=True, ensure_ascii=False), w.severity)
         agg[key] = agg.get(key, 0) + 1
+        msgs[key] = w.message
         if w.data is not None:
             extra.setdefault(key, w.data)
     return [
-        {"rule": r, "message": m, "severity": sev, "count": c, **({"data": extra[(r, m, sev)]} if (r, m, sev) in extra else {})}
-        for (r, m, sev), c in agg.items()
+        {"rule": k[0], "message": msgs[k], "severity": k[2], "count": c, **({"data": extra[k]} if k in extra else {})}
+        for k, c in agg.items()
     ]
 
 
@@ -193,9 +196,11 @@ def apply_plan(
             if fa:
                 changes.append(overlay.TrackChange(after.id, fb, fa))
     if label is None:
-        names = sorted({ap.provider_name or "Comune" for ap in plan.albums})
-        label = f"Pipeline {', '.join(names)}" + (
-            f" ({len(plan.albums)} album)" if len(plan.albums) > 1 else ""
+        raw_names = sorted({ap.provider_name or "" for ap in plan.albums})  # "" = the common pipeline
+        names = join([n or Msg("label.pipeline_common") for n in raw_names], sep=", ")
+        label = (
+            Msg("label.pipeline_albums", names=names, n=len(plan.albums))
+            if len(plan.albums) > 1 else Msg("label.pipeline", names=names)
         )
     return overlay.record_changeset(session, ws, label, changes, kind="pipeline")
 
@@ -206,7 +211,7 @@ def apply_with_token(
 ) -> overlay.Changeset | None:
     plan = make_plan(session, ws, album_ids, track_ids)
     if plan.token != token:
-        raise StalePreviewError("Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.")
+        raise StalePreviewError(Msg("export.plan_changed"))
     return apply_plan(session, ws, plan)
 
 
@@ -220,7 +225,7 @@ def dry_run_rules(
     """Dry run of arbitrary rules on a whole album (nothing is stored)."""
     album = session.get(Album, album_id)
     if album is None or album.workspace_id != ws.id:
-        raise LookupError("Album non trovato")
+        raise LocalizedLookupError(Msg("album.not_found"))
     book = load_book(session)
     tracks = tracks_by_album(session, ws, [album_id]).get(album_id, [])
     ctx = album_context(album, tracks, book)

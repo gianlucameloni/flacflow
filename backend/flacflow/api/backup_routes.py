@@ -12,6 +12,7 @@ from sqlmodel import Session
 from ..core import backup
 from ..core.backup import BackupBusy, BackupManager
 from ..core.export import profiles as prof
+from ..i18n import detail, fail  # noqa: F401
 from ..settings import Settings
 from .deps import get_session, get_settings_dep
 
@@ -47,7 +48,7 @@ def put_settings(
         for key, val in body.model_dump(exclude_none=True).items():
             clean[key] = backup.VALIDATORS[key](val)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     for key, val in clean.items():
         prof.set_setting(session, backup.KEYS[key], val)
     return mgr.view(session)
@@ -60,9 +61,9 @@ def run_backup(
     try:
         mgr.run("manual")
     except BackupBusy:
-        raise HTTPException(409, "Un backup è già in corso") from None
+        raise fail(409, "backup.busy") from None
     except Exception as exc:  # noqa: BLE001 - recorded, logged and notified by the manager
-        raise HTTPException(500, f"Backup non riuscito: {exc}") from exc
+        raise fail(500, "backup.failed", error=str(exc)) from exc
     return mgr.view(session)
 
 
@@ -72,7 +73,7 @@ def download(
 ) -> FileResponse:
     path = backup.resolve_file(settings, name, kind)
     if path is None:
-        raise HTTPException(404, "Backup non trovato")
+        raise fail(404, "backup.not_found")
     media = "application/json" if kind == "json" else "application/vnd.sqlite3"
     return FileResponse(path, media_type=media, filename=path.name)
 
@@ -80,4 +81,4 @@ def download(
 @router.delete("/{name}", status_code=204)
 def delete(name: str, settings: Settings = Depends(get_settings_dep)) -> None:
     if not backup.delete_backup(settings, name):
-        raise HTTPException(404, "Backup non trovato")
+        raise fail(404, "backup.not_found")

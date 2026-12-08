@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import LocalizedValueError, Msg
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks, param
 
@@ -55,7 +56,7 @@ class Params(BaseModel):
     @classmethod
     def _mode(cls, v: str) -> str:
         if v not in ("to_title", "to_artists", "warn"):
-            raise ValueError("modalità non valida")
+            raise LocalizedValueError(Msg("rule.mode_invalid"))
         return v
 
     @field_validator("markers")
@@ -63,7 +64,7 @@ class Params(BaseModel):
     def _markers(cls, v: list[str]) -> list[str]:
         out = [m.strip() for m in v if m.strip()]
         if not out:
-            raise ValueError("indicare almeno un marcatore")
+            raise LocalizedValueError(Msg("rule.marker_required"))
         return out
 
 
@@ -173,7 +174,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             for label, f in (("ARTIST", found), ("ALBUMARTIST", found_aa)):
                 if f is not None:
                     warnings.append(
-                        RuleWarning(t.id, "split_feat", f"{label}: ospite «{', '.join(f[1])}» da separare", "warning")
+                        RuleWarning(t.id, "split_feat", Msg("rule.feat_to_split", label=label, guests=", ".join(f[1])), "warning")
                     )
             continue
         new_tags = t.tags
@@ -186,14 +187,14 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                 titles = [v for v in T.get_values(t.tags, "TITLE") if v.strip()]
                 if not titles:
                     warnings.append(
-                        RuleWarning(t.id, "split_feat", f"Ospite «{', '.join(written)}» non spostato: manca il TITLE", "warning")
+                        RuleWarning(t.id, "split_feat", Msg("rule.feat_no_title", guests=", ".join(written)), "warning")
                     )
                     continue
                 title = titles[0]
                 state = _title_has_feat(title, names, pats)
                 if state is False:
                     warnings.append(
-                        RuleWarning(t.id, "split_feat", "Il titolo ha già un «feat.» diverso: ospiti non spostati", "warning")
+                        RuleWarning(t.id, "split_feat", Msg("rule.feat_title_has"), "warning")
                     )
                     continue
                 new_tags = T.set_values(new_tags, "ARTIST", mains)
@@ -209,7 +210,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                 new_tags = T.set_values(new_tags, "ALBUMARTISTS", _dedupe([*mains_aa, *names_aa]))
             else:
                 warnings.append(
-                    RuleWarning(t.id, "split_feat", f"ALBUMARTIST: ospite «{', '.join(written_aa)}» non spostato", "info")
+                    RuleWarning(t.id, "split_feat", Msg("rule.feat_aa_not_moved", guests=", ".join(written_aa)), "info")
                 )
         t.tags = new_tags
     return RuleResult(tracks, warnings)

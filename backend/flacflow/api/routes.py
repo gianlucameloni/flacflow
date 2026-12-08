@@ -25,6 +25,7 @@ from ..core.scan import natural_key, scan_album_dirs
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
 from ..db.models import Album, Picture, Track, Workspace
+from ..i18n import Msg, detail, fail, get_lang, label_of, localize  # noqa: F401
 from ..settings import Settings
 from .deps import (
     get_bus,
@@ -42,7 +43,7 @@ def _safe(root: Path, rel: str) -> Path:
     try:
         return resolve_inside(root, rel)
     except UnsafePathError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
 
 
 def _safe_src(settings: Settings, rel: str) -> Path:
@@ -50,7 +51,7 @@ def _safe_src(settings: Settings, rel: str) -> Path:
     try:
         return sources.resolve_source(settings, rel)
     except UnsafePathError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
 
 
 # ------------------------------------------------------------------ misc
@@ -90,7 +91,7 @@ def browse(
     target = _safe(root, path)
     disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
     if not target.is_dir():
-        raise HTTPException(404, "Cartella non trovata")
+        raise fail(404, "browse.folder_not_found")
     entries = []
     for e in sorted(os.scandir(target), key=lambda e: natural_key(e.name)):
         if e.name.startswith(".") or e.name.startswith("._"):
@@ -215,16 +216,16 @@ def open_workspace(
         _safe(manager.settings.source, body.path)
         with JOB_SLOT:  # the automatic job claims the workspace slot under the same lock
             if request.app.state.automatic.is_active():
-                raise WorkspaceBusy("Elaborazione automatica di un acquisto in corso: attendi la fine.")
+                raise WorkspaceBusy(Msg("workspace.busy_automatic"))
             ws = manager.open(body.path)
     except WorkspaceBusy as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(409, detail(exc)) from exc
     except UnsafePathError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     except zipimport.ZipImportError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, detail(exc)) from exc
     except WorkspaceError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, detail(exc)) from exc
     return _ws_view(session, ws, manager)
 
 
@@ -239,23 +240,18 @@ def close_workspace(
     (DESIGN 14.1). With unexported changes the client must confirm with ``discard=true``."""
     with JOB_SLOT:  # a job (automatic, export...) cannot start between the checks and the close
         if request.app.state.exporter.is_running():
-            raise HTTPException(409, "Export in corso: annullalo prima di chiudere il workspace")
+            raise fail(409, "workspace.close_export_running")
         if request.app.state.automatic.is_active() or (
             manager.current(session) is None and manager.automatic_active()
         ):
-            raise HTTPException(409, "Elaborazione automatica in corso: nessun workspace da chiudere")
+            raise fail(409, "workspace.close_automatic_running")
         ws = manager.current(session)
         if ws is not None and ws.status == "loaded" and not discard:
             pending = overlay.unexported_changes(session, ws)
             if pending:
                 raise HTTPException(
                     409,
-                    {
-                        "code": "unexported_changes",
-                        "message": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
-                        "tracks": sum(pending.values()),
-                        "albums": len(pending),
-                    },
+                    detail(Msg("unexported_changes"), tracks=sum(pending.values()), albums=len(pending)),
                 )
         manager.close()
 
@@ -293,7 +289,7 @@ def undo(
 ) -> dict[str, Any]:
     cs = overlay.undo(session, ws)
     if cs is None:
-        raise HTTPException(409, "Niente da annullare")
+        raise fail(409, "history.nothing_undo")
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -306,7 +302,7 @@ def redo(
 ) -> dict[str, Any]:
     cs = overlay.redo(session, ws)
     if cs is None:
-        raise HTTPException(409, "Niente da ripristinare")
+        raise fail(409, "history.nothing_redo")
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -327,7 +323,7 @@ def _tracks_by_album(session: Session, ws: Workspace) -> dict[int, list[Track]]:
 def _get_album(session: Session, ws: Workspace, album_id: int) -> Album:
     album = session.get(Album, album_id)
     if album is None or album.workspace_id != ws.id:
-        raise HTTPException(404, "Album non trovato")
+        raise fail(404, "album.not_found")
     return album
 
 
@@ -482,7 +478,7 @@ def album_cover(
         path = _safe_src(settings, album.cover_file)
         if path.is_file():
             return _serve_image(path, size, settings, immutable=False)
-    raise HTTPException(404, "Nessuna copertina")
+    raise fail(404, "cover.none")
 
 
 @router.get("/pictures/{pic_hash}")
@@ -494,10 +490,10 @@ def picture(
 ) -> FileResponse:
     pic = session.get(Picture, pic_hash)
     if pic is None:
-        raise HTTPException(404, "Immagine non trovata")
+        raise fail(404, "picture.not_found")
     path = settings.pictures_dir / f"{pic.hash}.{pic.ext}"
     if not path.is_file():
-        raise HTTPException(404, "Immagine non trovata")
+        raise fail(404, "picture.not_found")
     return _serve_image(path, size, settings, key=pic.hash)
 
 
@@ -514,9 +510,9 @@ def edit_tags(
 ) -> dict[str, Any]:
     ops = [overlay.TagOp(o.op, o.key, o.values, o.new_key) for o in body.ops]
     try:
-        cs = overlay.edit_tags(session, ws, body.track_ids, ops, body.label)
+        cs = overlay.edit_tags(session, ws, body.track_ids, ops, label_of(body.label))
     except overlay.OverlayError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -529,19 +525,19 @@ def restore(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     ids = list(body.track_ids or [])
-    label = "Torna all'originale"
+    label = Msg("label.restore_original")
     if body.album_id is not None:
         _get_album(session, ws, body.album_id)
         ids += [
             t.id for t in session.exec(select(Track).where(Track.album_id == body.album_id)).all()
         ]  # type: ignore[misc]
-        label = "Torna all'originale (album)"
+        label = Msg("label.restore_original_album")
     if not ids:
-        raise HTTPException(400, "Specificare track_ids o album_id")
+        raise fail(400, "restore.need_ids")
     try:
         cs = overlay.restore_original(session, ws, ids, label)
     except overlay.OverlayError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, detail(exc)) from exc
     return _history_result(cs, session, ws, bus, manager)
 
 
@@ -551,6 +547,7 @@ def restore(
 @router.get("/events")
 async def events(request: Request, bus: EventBus = Depends(get_bus)) -> StreamingResponse:
     queue = bus.subscribe()
+    lang = get_lang()  # from the ``lang`` query parameter (an EventSource cannot send headers)
 
     async def gen():  # noqa: ANN202
         try:
@@ -561,7 +558,7 @@ async def events(request: Request, bus: EventBus = Depends(get_bus)) -> Streamin
                     break
                 try:
                     ev = await asyncio.wait_for(queue.get(), timeout=15)
-                    yield f"event: {ev['type']}\ndata: {json.dumps(ev['data'])}\n\n"
+                    yield f"event: {ev['type']}\ndata: {json.dumps(localize(ev['data'], lang))}\n\n"
                 except TimeoutError:
                     yield ": keepalive\n\n"
         finally:

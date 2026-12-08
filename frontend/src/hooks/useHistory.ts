@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { WorkspaceInfo } from "../api/types";
 import { toast } from "../components/Toast";
 import { isTextEntry } from "../grid/tags";
+import { tMsg, translate } from "../i18n";
 
 /** Fired after an undo / redo: pages holding derived state (the export plan) drop it. */
 export const HISTORY_EVENT = "flacflow:history-undone";
@@ -12,12 +13,12 @@ const announce = () => window.dispatchEvent(new Event(HISTORY_EVENT));
 /** Toast with an "Annulla modifica" action that undoes the last changeset (mass removals, paste). */
 export function toastUndoable(qc: QueryClient, text: string, undoneText?: string) {
   toast(text, "info", {
-    label: "Annulla modifica",
+    label: translate("workspace.undo"),
     onClick: () => {
       const label = qc.getQueryData<WorkspaceInfo>(["workspace"])?.undo_label;
       void api.undo().then(
         () => {
-          toast(undoneText ?? `Annullato: ${label ?? "ultima modifica"}`);
+          toast(undoneText ?? translate("workspace.undone", { label: label ? tMsg(label) : translate("workspace.lastChange") }));
           announce();
           void qc.invalidateQueries();
         },
@@ -36,7 +37,7 @@ export function useHistory() {
   const undo = useMutation({
     mutationFn: api.undo,
     onSuccess: () => {
-      toast(`Annullato: ${ws.data?.undo_label ?? ""}`);
+      toast(translate("workspace.undone", { label: tMsg(ws.data?.undo_label) }));
       announce();
       refresh();
     },
@@ -45,7 +46,7 @@ export function useHistory() {
   const redo = useMutation({
     mutationFn: api.redo,
     onSuccess: () => {
-      toast(`Ripetuto: ${ws.data?.redo_label ?? ""}`);
+      toast(translate("workspace.redone", { label: tMsg(ws.data?.redo_label) }));
       announce();
       refresh();
     },

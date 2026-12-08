@@ -3,25 +3,17 @@ import { api } from "../api/client";
 import type { BulkAction, BulkPreview } from "../api/types";
 import { COMMON_KEYS, formatValues, isValidKey } from "../grid/tags";
 import type { TrackActions } from "../hooks/useTrackActions";
-import { plural } from "../lib";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { labelMap, useT } from "../i18n";
 
 export interface BulkSpec {
   action: BulkAction;
   tagKey?: string;
 }
 
-const TITLES: Record<BulkAction, string> = {
-  set_value: "Imposta valore",
-  find_replace: "Cerca e sostituisci",
-  case: "Maiuscole/minuscole",
-  rename_tag: "Rinomina tag",
-  renumber: "Rinumera tracce",
-  from_filename: "Tag da nome file",
-  totals: "Calcola totali",
-};
+const TITLES = labelMap<BulkAction>("bulkTitle");
 
 
 type P = Record<string, unknown>;
@@ -78,6 +70,7 @@ export function BulkDialog({
   actions: TrackActions;
   onClose: () => void;
 }) {
+  const t = useT();
   const [p, setP] = useState<P>({});
   const [scope, setScope] = useState<"selected" | "visible">("selected");
   const [preview, setPreview] = useState<BulkPreview | null>(null);
@@ -138,25 +131,25 @@ export function BulkDialog({
   if (action === "set_value") {
     form = (
       <>
-        <Field label="Tag">
-          <input className="input" list="bulk-keys" value={String(p.tag ?? "")} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag" />
+        <Field label={t("workspace.tag")}>
+          <input className="input" list="bulk-keys" value={String(p.tag ?? "")} onChange={(e) => set({ tag: e.target.value })} aria-label={t("workspace.tag")} />
         </Field>
-        <Field label="Valore (template)">
+        <Field label={t("workspace.valueTemplate")}>
           <input
             className="input"
             value={String(p.value ?? "")}
             onChange={(e) => set({ value: e.target.value })}
             placeholder="{artist} - {title}"
-            aria-label="Valore"
+            aria-label={t("workspace.value")}
           />
           <Hint>
-            Variabili: {"{artist}"}, {"{title}"}, {"{track:02}"}, {"{a|b}"} (fallback), {"{cond?testo}"}. Valore vuoto = rimuove il tag.
+            {t("workspace.bulkVariables", { v1: "{artist}", v2: "{title}", v3: "{track:02}", v4: "{a|b}", v5: "{cond?testo}" })}
           </Hint>
         </Field>
-        <Field label="Modalità">
+        <Field label={t("common.mode")}>
           <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
-            <option value="overwrite">Sovrascrivi</option>
-            <option value="only_if_empty">Solo se vuoto</option>
+            <option value="overwrite">{t("common.overwrite")}</option>
+            <option value="only_if_empty">{t("workspace.onlyIfEmpty")}</option>
           </select>
         </Field>
       </>
@@ -164,9 +157,9 @@ export function BulkDialog({
   } else if (action === "find_replace") {
     form = (
       <>
-        <Field label="Tag">
-          <select className="input" value={String(p.tag)} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag">
-            <option value="*">Tutti i tag</option>
+        <Field label={t("workspace.tag")}>
+          <select className="input" value={String(p.tag)} onChange={(e) => set({ tag: e.target.value })} aria-label={t("workspace.tag")}>
+            <option value="*">{t("workspace.allTags")}</option>
             {keys.map((k) => (
               <option key={k} value={k}>
                 {k}
@@ -174,21 +167,21 @@ export function BulkDialog({
             ))}
           </select>
         </Field>
-        <Field label="Cerca">
-          <input className="input" value={String(p.find ?? "")} onChange={(e) => set({ find: e.target.value })} aria-label="Cerca" />
+        <Field label={t("workspace.find")}>
+          <input className="input" value={String(p.find ?? "")} onChange={(e) => set({ find: e.target.value })} aria-label={t("workspace.find")} />
         </Field>
-        <Field label="Sostituisci con">
-          <input className="input" value={String(p.replace ?? "")} onChange={(e) => set({ replace: e.target.value })} aria-label="Sostituisci con" />
-          {Boolean(p.regex) && <Hint>Gruppi: $1 oppure \1 (sintassi Python).</Hint>}
+        <Field label={t("workspace.replaceWith")}>
+          <input className="input" value={String(p.replace ?? "")} onChange={(e) => set({ replace: e.target.value })} aria-label={t("workspace.replaceWith")} />
+          {Boolean(p.regex) && <Hint>{t("workspace.groups1Or")}</Hint>}
         </Field>
         <div className="flex gap-4 text-sm">
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={Boolean(p.regex)} onChange={(e) => set({ regex: e.target.checked })} />
-            Espressione regolare
+            {t("workspace.regularExpression")}
           </label>
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={Boolean(p.case_sensitive)} onChange={(e) => set({ case_sensitive: e.target.checked })} />
-            Maiuscole/minuscole
+            {t("workspace.matchCase")}
           </label>
         </div>
       </>
@@ -200,7 +193,7 @@ export function BulkDialog({
       <>
         <div role="group" aria-labelledby="bulk-case-fields">
           <div id="bulk-case-fields" className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Campi
+            {t("workspace.fields")}
           </div>
           <div className="flex max-h-32 flex-wrap gap-x-4 gap-y-1 overflow-auto text-sm">
             {options.map((k) => (
@@ -215,12 +208,12 @@ export function BulkDialog({
             ))}
           </div>
         </div>
-        <Field label="Modalità">
-          <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })} aria-label="Modalità">
-            <option value="title">Title Case</option>
-            <option value="lower">minuscolo</option>
-            <option value="upper">MAIUSCOLO</option>
-            <option value="sentence">Frase (prima lettera maiuscola)</option>
+        <Field label={t("common.mode")}>
+          <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })} aria-label={t("common.mode")}>
+            <option value="title">{t("workspace.titleCase")}</option>
+            <option value="lower">{t("workspace.lowercase")}</option>
+            <option value="upper">{t("workspace.uppercase")}</option>
+            <option value="sentence">{t("workspace.sentenceCaseFirst")}</option>
           </select>
         </Field>
       </>
@@ -228,12 +221,12 @@ export function BulkDialog({
   } else if (action === "rename_tag") {
     form = (
       <>
-        <Field label="Tag attuale">
+        <Field label={t("workspace.currentTag")}>
           <input className="input" value={String(p.key ?? "")} readOnly />
         </Field>
-        <Field label="Nuovo nome">
-          <input className="input" list="bulk-keys" value={String(p.new_key ?? "")} onChange={(e) => set({ new_key: e.target.value })} aria-label="Nuovo nome" />
-          <Hint>Se esiste già un tag con quel nome i valori vengono uniti.</Hint>
+        <Field label={t("workspace.newName")}>
+          <input className="input" list="bulk-keys" value={String(p.new_key ?? "")} onChange={(e) => set({ new_key: e.target.value })} aria-label={t("workspace.newName")} />
+          <Hint>{t("workspace.ifATag")}</Hint>
         </Field>
       </>
     );
@@ -241,49 +234,49 @@ export function BulkDialog({
     form = (
       <>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Numero iniziale">
-            <input type="number" min={0} className="input" value={Number(p.start)} onChange={(e) => set({ start: Number(e.target.value) })} aria-label="Numero iniziale" />
+          <Field label={t("workspace.startNumber")}>
+            <input type="number" min={0} className="input" value={Number(p.start)} onChange={(e) => set({ start: Number(e.target.value) })} aria-label={t("workspace.startNumber")} />
           </Field>
-          <Field label="Cifre (zero-padding)">
-            <select className="input" value={Number(p.pad)} onChange={(e) => set({ pad: Number(e.target.value) })} aria-label="Cifre">
-              <option value={0}>Nessuno (1, 2, 3)</option>
-              <option value={2}>2 cifre (01, 02)</option>
-              <option value={3}>3 cifre (001, 002)</option>
+          <Field label={t("workspace.digitsZeroPadding")}>
+            <select className="input" value={Number(p.pad)} onChange={(e) => set({ pad: Number(e.target.value) })} aria-label={t("workspace.digits")}>
+              <option value={0}>{t("workspace.none12")}</option>
+              <option value={2}>{t("workspace.2Digits01")}</option>
+              <option value={3}>{t("workspace.3Digits001")}</option>
             </select>
           </Field>
         </div>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" checked={Boolean(p.per_disc)} onChange={(e) => set({ per_disc: e.target.checked })} />
-          Riparti da capo per ogni disco
+          {t("workspace.restartForEach")}
         </label>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" checked={Boolean(p.set_total)} onChange={(e) => set({ set_total: e.target.checked })} />
-          Imposta anche TRACKTOTAL
+          {t("workspace.alsoSetTracktotal")}
         </label>
-        <Hint>Segue l'ordine attuale della griglia; ogni album viene numerato separatamente.</Hint>
+        <Hint>{t("workspace.followsTheCurrent")}</Hint>
       </>
     );
   } else if (action === "from_filename") {
     form = (
       <>
-        <Field label="Pattern (gruppi nominati)">
-          <input className={`input font-mono`} value={String(p.pattern ?? "")} onChange={(e) => set({ pattern: e.target.value })} aria-label="Pattern" />
+        <Field label={t("workspace.patternNamedGroups")}>
+          <input className={`input font-mono`} value={String(p.pattern ?? "")} onChange={(e) => set({ pattern: e.target.value })} aria-label={t("workspace.pattern")} />
           <Hint>
-            Es. {"^(?P<track>\\d+) - (?P<title>.+)$"} — gruppi: disc, track, title, artist, album, albumartist, year; altri nomi diventano tag.
+            {t("workspace.bulkPatternHelp", { example: "^(?P<track>\\d+) - (?P<title>.+)$" })}
           </Hint>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Applica a">
+          <Field label={t("workspace.applyTo")}>
             <select className="input" value={String(p.source)} onChange={(e) => set({ source: e.target.value })}>
-              <option value="filename">Nome file</option>
-              <option value="folder">Nome cartella</option>
-              <option value="path">Percorso relativo</option>
+              <option value="filename">{t("workspace.fileName")}</option>
+              <option value="folder">{t("workspace.folderName")}</option>
+              <option value="path">{t("workspace.relativePath")}</option>
             </select>
           </Field>
-          <Field label="Modalità">
+          <Field label={t("common.mode")}>
             <select className="input" value={String(p.mode)} onChange={(e) => set({ mode: e.target.value })}>
-              <option value="only_if_empty">Solo se vuoto</option>
-              <option value="overwrite">Sovrascrivi</option>
+              <option value="only_if_empty">{t("workspace.onlyIfEmpty")}</option>
+              <option value="overwrite">{t("common.overwrite")}</option>
             </select>
           </Field>
         </div>
@@ -294,9 +287,9 @@ export function BulkDialog({
       <>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" checked={Boolean(p.overwrite)} onChange={(e) => set({ overwrite: e.target.checked })} />
-          Ricalcola anche se TRACKTOTAL/DISCTOTAL esistono già
+          {t("workspace.recomputeEvenIf")}
         </label>
-        <Hint>TRACKTOTAL per disco e DISCTOTAL sono calcolati sull'intero album di ogni traccia.</Hint>
+        <Hint>{t("workspace.tracktotalPerDisc")}</Hint>
       </>
     );
   }
@@ -321,22 +314,22 @@ export function BulkDialog({
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
-            Annulla
+            {t("common.cancel")}
           </Button>
           <Button variant="primary" disabled={!canApply} onClick={() => void apply()}>
-            Applica
+            {t("common.apply")}
           </Button>
         </>
       }
     >
-      <fieldset className="flex flex-wrap gap-4 text-sm" aria-label="Righe">
+      <fieldset className="flex flex-wrap gap-4 text-sm" aria-label={t("workspace.rows")}>
         <label className="flex items-center gap-1.5">
           <input type="radio" checked={scope === "selected"} disabled={selectedIds.length === 0} onChange={() => setScope("selected")} />
-          Righe selezionate ({selectedIds.length})
+          {t("workspace.selectedRows", { n: selectedIds.length })}
         </label>
         <label className="flex items-center gap-1.5">
           <input type="radio" checked={scope === "visible"} onChange={() => setScope("visible")} />
-          Tutte le righe visibili ({visibleIds.length})
+          {t("workspace.allVisibleRows", { n: visibleIds.length })}
         </label>
       </fieldset>
       {form}
@@ -349,12 +342,12 @@ export function BulkDialog({
         {error ? (
           <span className="text-red-700 dark:text-red-400">{error}</span>
         ) : !preview ? (
-          <span className="text-zinc-500 dark:text-zinc-400">Anteprima: compila i campi.</span>
+          <span className="text-zinc-500 dark:text-zinc-400">{t("workspace.previewFillIn")}</span>
         ) : (
           <>
             <div className="font-medium">
-              {plural(preview.changed_tracks, "traccia", "tracce")} da modificare
-              {action === "find_replace" ? ` · ${preview.matches} occorrenze` : ""}
+              {t("workspace.tracksToChangeN", { n: preview.changed_tracks })}
+              {action === "find_replace" ? ` · ${t("workspace.occurrencesN", { n: preview.matches })}` : ""}
             </div>
             <ul className="mt-1 max-h-40 space-y-0.5 overflow-auto text-xs">
               {preview.items.slice(0, 40).map((it) => (
@@ -372,7 +365,7 @@ export function BulkDialog({
             {preview.warnings.length > 0 && (
               <ul className="mt-1 list-disc pl-5 text-xs text-amber-700 dark:text-amber-400">
                 {preview.warnings.slice(0, 5).map((w, i) => (
-                  <li key={i}>{w}</li>
+                  <li key={i}>{t.msg(w)}</li>
                 ))}
               </ul>
             )}

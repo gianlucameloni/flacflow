@@ -19,6 +19,7 @@ from ..db.models import (
     Provider,
     Rule,
 )
+from ..i18n import LocalizedValueError, Msg, error_msg, join
 from ..settings import Settings
 from . import backup, general, history, purchases
 from . import media_servers as ms
@@ -35,9 +36,9 @@ VERSION = 1
 Mode = Literal["replace", "merge"]
 
 
-class ImportInvalid(ValueError):
-    def __init__(self, errors: list[str]) -> None:
-        super().__init__("; ".join(errors))
+class ImportInvalid(LocalizedValueError):
+    def __init__(self, errors: list[Any]) -> None:
+        super().__init__(join(errors))
         self.errors = errors
 
 
@@ -141,6 +142,7 @@ def export_document(
             **backup.get_config(session),
             "detect_threshold": providers_mod.get_detect_params(session)[0],
             "detect_margin": providers_mod.get_detect_params(session)[1],
+            "notification_language": nt.get_language(session),
         },
         "notifications": [
             _notification_doc(t, include_secrets)
@@ -186,57 +188,54 @@ class Parsed:
     exports: list[dict[str, Any]] | None = None
     notifications: list[dict[str, Any]] | None = None
     media_servers: list[dict[str, Any]] | None = None
-    errors: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    errors: list[Any] = field(default_factory=list)
+    warnings: list[Any] = field(default_factory=list)
 
 
-PROCESSED_WARNING = (
-    "La cartella Processati non esiste più: «processed_dir» è stato ignorato "
-    "(per sapere cosa è già stato esportato c'è il segno «già esportato»)."
-)
+PROCESSED_WARNING = Msg("imp.warn_processed")
 
 
-def _rules(raw: Any, where: str, errors: list[str]) -> list[dict[str, Any]]:
+def _rules(raw: Any, where: str, errors: list[Any]) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
-        errors.append(f"{where}: deve essere una lista di regole")
+        errors.append(Msg("imp.rules_list", where=where))
         return []
     out = []
     for i, r in enumerate(raw):
         w = f"{where}[{i}]"
         if not isinstance(r, dict):
-            errors.append(f"{w}: regola non valida")
+            errors.append(Msg("imp.rule_invalid", where=w))
             continue
         rt = get_rule_type(str(r.get("type")))
         if rt is None:
-            errors.append(f"{w}: tipo di regola sconosciuto «{r.get('type')}»")
+            errors.append(Msg("imp.rule_unknown", where=w, type=str(r.get("type"))))
             continue
         params = r.get("params", {})
         if not isinstance(params, dict):
-            errors.append(f"{w} ({rt.type}): «params» deve essere un oggetto")
+            errors.append(Msg("imp.rule_params_obj", where=w, type=rt.type))
             continue
         try:
             norm = rt.params_model(**params).model_dump()
         except ValidationError as exc:
-            errors.append(f"{w} ({rt.type}): {format_validation_error(exc)}")
+            errors.append(Msg("imp.rule_params", where=w, type=rt.type, error=format_validation_error(exc)))
             continue
         enabled = r.get("enabled", True)
         if not isinstance(enabled, bool):
-            errors.append(f"{w}: «enabled» deve essere true/false")
+            errors.append(Msg("imp.enabled_bool", where=w))
             continue
         out.append({"type": rt.type, "params": norm, "enabled": enabled})
     return out
 
 
-def _names(items: list[Any], where: str, errors: list[str]) -> None:
+def _names(items: list[Any], where: str, errors: list[Any]) -> None:
     seen: set[str] = set()
     for i, it in enumerate(items):
         n = it.get("name") if isinstance(it, dict) else None
         if not isinstance(n, str) or not n.strip():
-            errors.append(f"{where}[{i}]: nome mancante")
+            errors.append(Msg("imp.name_missing", where=where, i=i))
             continue
         key = n.strip().casefold()
         if key in seen:
-            errors.append(f"{where}: nome duplicato «{n.strip()}»")
+            errors.append(Msg("imp.name_dup", where=where, name=n.strip()))
         seen.add(key)
 
 
@@ -245,19 +244,19 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     p = Parsed()
     e = p.errors
     if not isinstance(doc, dict):
-        e.append("Il documento deve essere un oggetto JSON")
+        e.append(Msg("imp.doc_object"))
         return p
     if doc.get("format") != FORMAT:
-        e.append(f"Formato sconosciuto: atteso «{FORMAT}»")
+        e.append(Msg("imp.format_unknown", format=FORMAT))
         return p
     if doc.get("version") != VERSION:
-        e.append(f"Versione non supportata: {doc.get('version')!r} (supportata: {VERSION})")
+        e.append(Msg("imp.version", version=repr(doc.get("version")), supported=VERSION))
         return p
 
     g = doc.get("general")
     if g is not None:
         if not isinstance(g, dict):
-            e.append("general: deve essere un oggetto")
+            e.append(Msg("imp.section_object", where="general"))
         else:
             out: dict[str, Any] = {}
             try:
@@ -267,7 +266,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["cover_names"] = general.validate_cover_names(g["cover_names"])
                 if "archive_dir" in g:
                     if not isinstance(g["archive_dir"], str):
-                        raise ValueError("archive_dir: deve essere un testo")
+                        raise LocalizedValueError(Msg("imp.archive_text"))
                     out["archive_dir"] = g["archive_dir"].strip()  # checked in validate_against
                 if "purchases_interval_min" in g:
                     out["purchases_interval_min"] = purchases.validate_interval(
@@ -280,14 +279,16 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 for bk, check in backup.VALIDATORS.items():
                     if bk in g:
                         out[bk] = check(g[bk])
-                for gk, what in (("detect_threshold", "soglia di riconoscimento"),
-                                 ("detect_margin", "margine di riconoscimento")):
+                for gk, what in (("detect_threshold", Msg("prov.what_threshold")),
+                                 ("detect_margin", Msg("prov.what_margin"))):
                     if gk in g:
                         out[gk] = providers_mod.validate_fraction(g[gk], what)
+                if "notification_language" in g:
+                    out["notification_language"] = nt.validate_language(g["notification_language"])
                 if "processed_dir" in g:
                     p.warnings.append(PROCESSED_WARNING)
             except ValueError as exc:
-                e.append(f"general: {exc}")
+                e.append(Msg("imp.at", where="general", message=error_msg(exc)))
             p.general = out
 
     if "processed_dir" in doc and PROCESSED_WARNING not in p.warnings:
@@ -296,7 +297,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     notes = doc.get("notifications")
     if notes is not None:
         if not isinstance(notes, list):
-            e.append("notifications: deve essere una lista")
+            e.append(Msg("imp.section_list", where="notifications"))
         else:
             _names(notes, "notifications", e)
             p.notifications = []
@@ -311,16 +312,13 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     events = nt.clean_events(n.get("events", []))
                     enabled = n.get("enabled", True)
                     if not isinstance(enabled, bool):
-                        raise ValueError("«enabled» deve essere true/false")
+                        raise LocalizedValueError(Msg("imp.enabled_bool_short"))
                 except ValueError as exc:
-                    e.append(f"{w}: {exc}")
+                    e.append(Msg("imp.at", where=w, message=error_msg(exc)))
                     continue
                 has_secret = ("token" in n) if kind in ("ntfy", "gotify") else ("headers" in n)
                 if not has_secret and kind == "gotify":
-                    p.warnings.append(
-                        f"{w}: il file non contiene il token; se la notifica non esiste già "
-                        "resta disattivata finché non lo inserisci."
-                    )
+                    p.warnings.append(Msg("imp.warn_no_token", where=w))
                 p.notifications.append({
                     "name": str(n.get("name", "")).strip(), "kind": kind, "enabled": enabled,
                     "events": events, "config": cfg, "has_secret": has_secret,
@@ -329,7 +327,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     mservers = doc.get("media_servers")
     if mservers is not None:
         if not isinstance(mservers, list):
-            e.append("media_servers: deve essere una lista")
+            e.append(Msg("imp.section_list", where="media_servers"))
         else:
             _names(mservers, "media_servers", e)
             p.media_servers = []
@@ -346,16 +344,13 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     timeout = ms.clean_timeout(n.get("timeout", ms.DEFAULT_TIMEOUT))
                     enabled = n.get("enabled", True)
                     if not isinstance(enabled, bool):
-                        raise ValueError("«enabled» deve essere true/false")
+                        raise LocalizedValueError(Msg("imp.enabled_bool_short"))
                 except ValueError as exc:
-                    e.append(f"{w}: {exc}")
+                    e.append(Msg("imp.at", where=w, message=error_msg(exc)))
                     continue
                 has_secret = "secret" in n
                 if not has_secret:
-                    p.warnings.append(
-                        f"{w}: il file non contiene la password o il token; se il server non esiste "
-                        "già resta disattivato finché non li inserisci."
-                    )
+                    p.warnings.append(Msg("imp.warn_no_secret", where=w))
                 p.media_servers.append({
                     "name": str(n.get("name", "")).strip(), "kind": kind, "enabled": enabled,
                     "config": cfg, "destinations": dests, "path_map": pmap, "timeout": timeout,
@@ -366,27 +361,27 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     if rep is not None:
         try:
             if not isinstance(rep, dict):
-                raise ValueError("deve essere un oggetto {carattere: sostituto}")
+                raise LocalizedValueError(Msg("imp.replacements_obj"))
             p.replacements = prof.validate_replacements(rep)
         except ValueError as exc:
-            e.append(f"sanitize_replacements: {exc}")
+            e.append(Msg("imp.at", where="sanitize_replacements", message=error_msg(exc)))
 
     provs = doc.get("providers")
     if provs is not None:
         if not isinstance(provs, list):
-            e.append("providers: deve essere una lista")
+            e.append(Msg("imp.section_list", where="providers"))
         else:
             _names(provs, "providers", e)
             p.providers = []
             for i, pr in enumerate(provs):
                 if not isinstance(pr, dict):
-                    e.append(f"providers[{i}]: non valido")
+                    e.append(Msg("imp.provider_invalid", i=i))
                     continue
                 w = f"providers[{i}] «{pr.get('name')}»"
                 try:
                     hints = normalize_hints(pr.get("hints"))
                 except ValueError as exc:
-                    e.append(f"{w}.hints: {exc}")
+                    e.append(Msg("imp.at", where=f"{w}.hints", message=error_msg(exc)))
                     hints = dict(EMPTY_HINTS)
                 auto_raw = pr.get("auto") or {}
                 auto: dict[str, Any] = {**EMPTY_AUTO, "export_profile": None}
@@ -395,14 +390,14 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                                          if isinstance(auto_raw, dict) else auto_raw)
                     name = auto_raw.get("export_profile") if isinstance(auto_raw, dict) else None
                     if name is not None and not isinstance(name, str):
-                        raise ValueError("export_profile: deve essere un nome di profilo")
+                        raise LocalizedValueError(Msg("imp.export_profile_name"))
                     auto = {"enabled": chk["enabled"], "allow_warnings": chk["allow_warnings"],
                             "cleanup": chk["cleanup"], "export_profile": name}
                 except ValueError as exc:
-                    e.append(f"{w}.auto: {exc}")
+                    e.append(Msg("imp.at", where=f"{w}.auto", message=error_msg(exc)))
                 use_common = pr.get("use_common", True)
                 if not isinstance(use_common, bool):
-                    e.append(f"{w}.use_common: deve essere true/false")
+                    e.append(Msg("imp.use_common_bool", where=w))
                     use_common = True
                 p.providers.append(
                     {
@@ -420,7 +415,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     encs = doc.get("encoder_profiles")
     if encs is not None:
         if not isinstance(encs, list):
-            e.append("encoder_profiles: deve essere una lista")
+            e.append(Msg("imp.section_list", where="encoder_profiles"))
         else:
             _names(encs, "encoder_profiles", e)
             p.encoders = []
@@ -428,13 +423,13 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 try:
                     p.encoders.append(prof.EncoderProfileIn(**(ep if isinstance(ep, dict) else {})).model_dump())
                 except ValidationError as exc:
-                    e.append(f"encoder_profiles[{i}]: {format_validation_error(exc)}")
+                    e.append(Msg("imp.at", where=f"encoder_profiles[{i}]", message=format_validation_error(exc)))
 
     guard = dst.Guard(settings)
     exps = doc.get("export_profiles")
     if exps is not None:
         if not isinstance(exps, list):
-            e.append("export_profiles: deve essere una lista")
+            e.append(Msg("imp.section_list", where="export_profiles"))
         else:
             _names(exps, "export_profiles", e)
             p.exports = []
@@ -444,14 +439,14 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 enc_name = mp3.pop("encoder_profile", None)
                 mp3.pop("encoder_profile_id", None)
                 if enc_name is not None and not isinstance(enc_name, str):
-                    e.append(f"export_profiles[{i}].mp3.encoder_profile: deve essere un nome")
+                    e.append(Msg("imp.encoder_name", i=i))
                     enc_name = None
                 try:
                     m = prof.ExportProfileIn(name=xp.get("name", ""), flac=xp.get("flac") or {}, mp3=mp3,
                                          opus=xp.get("opus") or {},
                                          flac_lite=xp.get("flac_lite") or {})
                 except ValidationError as exc:
-                    e.append(f"export_profiles[{i}] «{xp.get('name')}»: {format_validation_error(exc)}")
+                    e.append(Msg("imp.at", where=f"export_profiles[{i}] «{xp.get('name')}»", message=format_validation_error(exc)))
                     continue
                 d = m.model_dump()
                 for dest in prof.DESTINATIONS:
@@ -463,10 +458,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     if base is None:
                         default, _ = dst.validate_base(settings, guard, "", dest)
                         d[dest]["base_path"] = str(default or settings.default_base_opt(dest) or "")
-                        p.warnings.append(
-                            f"export_profiles «{xp.get('name')}»: cartella base {prof.dest_label(dest)} "
-                            f"non utilizzabile qui ({err}); uso «{d[dest]['base_path']}»."
-                        )
+                        p.warnings.append(Msg("imp.warn_base", name=str(xp.get("name")), label=prof.dest_label(dest), error=err, path=d[dest]["base_path"]))
                     else:
                         d[dest]["base_path"] = str(base)
                 d["mp3"].pop("encoder_profile_id", None)
@@ -496,17 +488,14 @@ def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings
         resolved, err = dst.validate_archive_dir(settings, guard, raw)
         if err:
             p.general["archive_dir"] = ""
-            p.warnings.append(
-                f"general: cartella d'archivio «{raw}» non utilizzabile qui ({err}); "
-                "l'archiviazione resta non configurata."
-            )
+            p.warnings.append(Msg("imp.warn_archive", path=raw, error=err))
         else:
             p.general["archive_dir"] = str(resolved)
     if mode == "replace":
         if p.encoders is not None and not p.encoders:
-            e.append("encoder_profiles: serve almeno un profilo encoder")
+            e.append(Msg("imp.need_encoder"))
         if p.exports is not None and not p.exports:
-            e.append("export_profiles: serve almeno un profilo di export")
+            e.append(Msg("imp.need_export"))
     if p.exports:
         if mode == "replace" and p.encoders is not None:
             known = {x["name"] for x in p.encoders}
@@ -515,9 +504,7 @@ def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings
             known |= {x["name"] for x in (p.encoders or [])}
         for x in p.exports:
             if x["encoder_profile"] is not None and x["encoder_profile"] not in known:
-                e.append(
-                    f"export_profiles «{x['name']}»: profilo encoder «{x['encoder_profile']}» inesistente"
-                )
+                e.append(Msg("imp.encoder_missing", name=x["name"], encoder=x["encoder_profile"]))
 
 
 # ------------------------------------------------------------------ preview / apply
@@ -767,6 +754,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "history_retention_days": history.SETTING_RETENTION,
             "detect_threshold": providers_mod.SETTING_THRESHOLD,
             "detect_margin": providers_mod.SETTING_MARGIN,
+            "notification_language": nt.SETTING_LANGUAGE,
             **backup.KEYS,
         }
         for k, v in p.general.items():

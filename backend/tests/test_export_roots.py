@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree
+from conftest import hash_tree, txt
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 from test_cleanup import album_id, open_ws
@@ -88,7 +88,7 @@ def test_root_overlapping_source_or_config_is_flagged(tmp_path: Path, settings: 
     s = Settings(source=settings.source, config=tmp_path / "cfg",
                  export_roots=f"{settings.source / 'out'},{tmp_path / 'cfg'},{tmp_path}")
     statuses = dst.check_roots(s)
-    assert all(st.error and "si sovrappone" in st.error for st in statuses)
+    assert all(st.error and "si sovrappone" in txt(st.error) for st in statuses)
 
 
 # ------------------------------------------------------------------ base path validation
@@ -183,10 +183,10 @@ def test_alias_by_identity_is_detected_for_base_and_roots(
     # base path below / equal to the aliased source
     for p in (mnt, mnt / "a"):
         base, err = dst.validate_base(s, guard, str(p), "flac")
-        assert base is None and "montata con un altro nome" in err, err
+        assert base is None and "montata con un altro nome" in txt(err), err
     # the root itself contains the aliased source (bounded search below it, same device)
     status = dst.check_roots(s)[0]
-    assert status.error and "contiene" in status.error
+    assert status.error and "contiene" in txt(status.error)
     # a sibling is fine
     assert dst.validate_base(s, guard, str(root / "Musica"), "flac")[0] is not None
 
@@ -222,10 +222,10 @@ def test_symlink_alias_is_caught_by_the_normalized_check(tmp_path: Path, setting
     (root / "lnk").symlink_to(settings.source)
     s = Settings(source=settings.source, config=settings.config, export_roots=f"{root},{settings.source}")
     base, err = dst.validate_base(s, dst.Guard(s), str(root / "lnk" / "x"), "mp3")
-    assert base is None and "si sovrappone" in err
+    assert base is None and "si sovrappone" in txt(err)
     s = Settings(source=settings.source, config=settings.config, export_roots=str(root))
     base, err = dst.validate_base(s, dst.Guard(s), str(root / "lnk" / "x"), "mp3")
-    assert base is None and "fuori dalle radici" in err
+    assert base is None and "fuori dalle radici" in txt(err)
 
 
 # ------------------------------------------------------------------ migration 0011

@@ -26,25 +26,25 @@ Backend
 - Tests: scan/grouping, case-insensitive tags, overlay undo/redo, path safety, untouched originals.
 
 Frontend
-- Scaffold, layout with navigation (Workspace, Export, Impostazioni (Settings)), API client, Query.
-- Workspace screen: folder browser → "Apri" (Open, with progress) → album list (cover, artist, album, year, tracks/discs, format, warnings) → a click opens a provisional album view (read-only table of the tags; the real tag grid is phase 3).
+- Scaffold, layout with navigation (Workspace, Export, Settings), API client, Query.
+- Workspace screen: folder browser → *Open* (with progress) → album list (cover, artist, album, year, tracks/discs, format, warnings) → a click opens a provisional album view (read-only table of the tags; the real tag grid is phase 3).
 
 Container
 - Multi-stage `Containerfile`, `compose.yaml` (deploy), `compose.dev.yaml`, entrypoint with PUID/PGID/UMASK (gosu or `setpriv`), `.containerignore`.
 
-## Phase 2: "Tutte le tracce" view, templates, providers and rules
+## Phase 2: "All tracks" view, templates, providers and rules
 
-- "Tutte le tracce" (All tracks) view (DESIGN §5/§7): an endpoint for the tracks of the whole workspace, a *Per album / Tutte le tracce* (By album / All tracks) switch on the Workspace screen (choice remembered), a read-only grid with album/path columns, grouping by album, and a filter. The grid is virtualized and shared with the album view, so that phase 3 can make it editable in both modes.
+- *All tracks* view (DESIGN §5/§7): an endpoint for the tracks of the whole workspace, a *By album / All tracks* switch on the Workspace screen (choice remembered), a read-only grid with album/path columns, grouping by album, and a filter. The grid is virtualized and shared with the album view, so that phase 3 can make it editable in both modes.
 
 - `core/template.py`: parser + renderer (DESIGN §6.1), path sanitization, errors with position; exhaustive tests.
 - `core/rules/`: all the §4.2 rule types as pure functions, with a type registry carrying the parameter schema (to generate the UI forms).
-- Provider + Comune pipeline in the DB, initial seed, provider suggestion (§4.4), assignment per album / all.
+- Provider + Common pipeline in the DB, initial seed, provider suggestion (§4.4), assignment per album / all.
 - API: CRUD for providers/rules, rule test on workspace tracks, pipeline preview (diff + warnings), apply (→ changeset).
-- UI: Impostazioni → Provider (list, pipeline editor with drag & drop, a form per rule type, live test); in the album view: provider selector, "Esegui pipeline" (Run pipeline) with a diff dialog, warnings panel.
+- UI: Settings › Provider (list, pipeline editor with drag & drop, a form per rule type, live test); in the album view: provider selector, *Run pipeline…* with a diff dialog, warnings panel.
 
 ## Phase 3: Tag grid
 
-- All of DESIGN §5: virtualized TanStack Table grid, multiple selection, side panel with "‹valori diversi›" (‹different values›), column menu (delete/rename/set/case/find-replace), keyboard in-cell editing, + column with autocomplete, tools (renumber, tags from file name, case, totals), covers (upload, from a file in the folder, remove, apply to the whole album), highlighting of changes with an original-value tooltip, keyboard undo/redo, album merge / track move.
+- All of DESIGN §5: virtualized TanStack Table grid, multiple selection, side panel with "‹different values›", column menu (delete/rename/set/case/find-replace), keyboard in-cell editing, + column with autocomplete, tools (renumber, tags from file name, case, totals), covers (upload, from a file in the folder, remove, apply to the whole album), highlighting of changes with an original-value tooltip, keyboard undo/redo, album merge / track move.
 
 ## Phase 4: Export and cleanup
 
@@ -52,12 +52,12 @@ Container
 - Export planner: paths, internal conflicts, existing files, missing tags.
 - FLAC writer (copy + metadata and image rewrite), MP3 encoder (`ffmpeg | lame`, resample by family, 16-bit dither, ID3v2.4 with mutagen), resized covers (Pillow), optional `cover.jpg`, temp write + atomic rename.
 - Job runner with `ProcessPoolExecutor(MAX_ENCODERS)`, SSE events, cancellation, report.
-- `core/cleanup.py`: leave / move to Processati / delete, exported albums only.
-- UI: Export screen (profile, destinations, album selection, preview with conflicts and a skip/overwrite choice, progress, report, cleanup dialog); Impostazioni → export profiles (template editor with live preview) and encoders.
+- `core/cleanup.py`: leave / move to Processed / delete, exported albums only.
+- UI: Export screen (profile, destinations, album selection, preview with conflicts and a skip/overwrite choice, progress, report, cleanup dialog); Settings › Export (export profiles with a template editor and live preview) and encoders.
 
 ## Phase 5: Polish
 
-- JSON settings import/export, general settings (disc regex, Processati folder, sanitization table).
+- JSON settings import/export, general settings (disc regex, Processed folder, sanitization table).
 - Check for changed source files before export.
 - End-to-end tests on the container with podman and sample folders; README with Unraid/Portainer and Caddy deployment.
 
@@ -76,8 +76,8 @@ Container
 
 - Persistent history tables (independent of the workspace) with sha256 computed on write. "Already exported" badge in the folder browser and the album list.
 - The planner detects previous exports at other paths. The deletion switches per destination and per file (default off) act after writing and verification, only on unmodified files, and remove the folders left empty.
-- Cleanup reduced to Lascia/Elimina (Leave/Delete), removal of Processati (migration and settings import). For albums with forced tracks only Lascia is possible.
-- Impostazioni → Storico export (Export history).
+- Cleanup reduced to leave/delete, removal of Processed (migration and settings import). For albums with forced tracks only leaving is possible.
+- Export › *History* (with a link from Settings).
 
 ## Phase 8: ReplayGain (DESIGN §12.3)
 
@@ -88,7 +88,7 @@ Container
 
 - `FLACFLOW_EXPORT_ROOTS` with compatibility for the old variables, a per-destination base folder in the profile (migration), a folder browser limited to the roots, overlap check with `samefile`/inode, shared destinations, history and cleanup based on the effective folder, compose and README update.
 
-## Phase 9: "Confronto" screen (DESIGN §12.4-B)
+## Phase 9: *Compare* screen (DESIGN §12.4-B)
 
 - References from upload or from the read-only browser of `/export/*`, automatic and manual matching, in-memory export, comparison of format, tags, cover and audio (alignment, null test, SNR against the source, spectrum), verdict, JSON summary.
 
@@ -116,7 +116,13 @@ Container
 
 ## Phase 15b: Reference folders (§14.13)
 
-## Phase 16: Applica struttura (Apply structure, §14.7)
+## Phase 16: Apply structure (§14.7)
 ## Phase 17: Reduced FLAC and media server notification (§14.8-14.9)
 ## Phase 18: Provider recognition and automatic mode (§14.10-14.11)
 ## Phase 19: Configuration backup (§14.12)
+
+## Phase 20: Interface languages (§15)
+
+- 20a: i18n infrastructure in frontend and backend, language selection, catalogs and checks; frontend strings moved to catalogs.
+- 20b: backend message codes, persisted results with codes, notification language.
+- 20c: English catalogs and glossary, end-to-end pass in both languages, documentation switched to English UI labels.

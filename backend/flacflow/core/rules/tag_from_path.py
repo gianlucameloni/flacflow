@@ -6,6 +6,7 @@ import re
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import LocalizedValueError, Msg, error_msg
 from .. import tags as T
 from ..overlay import OverlayError, validate_key
 from .base import (
@@ -63,14 +64,14 @@ class Params(BaseModel):
     @classmethod
     def _source(cls, v: str) -> str:
         if v not in ("filename", "folder", "path"):
-            raise ValueError("sorgente non valida")
+            raise LocalizedValueError(Msg("rule.source_invalid"))
         return v
 
     @field_validator("mode")
     @classmethod
     def _mode(cls, v: str) -> str:
         if v not in ("only_if_empty", "overwrite"):
-            raise ValueError("modalità non valida")
+            raise LocalizedValueError(Msg("rule.mode_invalid"))
         return v
 
 
@@ -101,7 +102,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         groups = match_track(params, t)
         if groups is None:
             warnings.append(
-                RuleWarning(t.id, "tag_from_path", "Il nome non corrisponde al pattern", "info")
+                RuleWarning(t.id, "tag_from_path", Msg("rule.path_no_match"), "info")
             )
             continue
         for g, value in groups.items():
@@ -110,7 +111,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
                 validate_key(name)
             except OverlayError as exc:
                 warnings.append(
-                    RuleWarning(t.id, "tag_from_path", f"Gruppo «{g}» ignorato: {exc}", "error")
+                    RuleWarning(t.id, "tag_from_path", Msg("rule.path_group_ignored", group=g, error=error_msg(exc)), "error")
                 )
                 continue
             value = value.strip()

@@ -9,6 +9,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from ...db.models import AppSetting, EncoderProfile, ExportProfile
+from ...i18n import LocalizedValueError, Msg
 from ...settings import Settings
 from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
 
@@ -52,22 +53,22 @@ class EncoderProfileIn(BaseModel):
     def _strip(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("nome vuoto")
+            raise LocalizedValueError(Msg("profile.name_empty"))
         return v
 
     @model_validator(mode="after")
     def _check(self) -> EncoderProfileIn:
         if self.mode == "vbr":
-            for label, v in (("minimo", self.min_bitrate), ("massimo", self.max_bitrate)):
+            for label, v in (("profile.bitrate_min", self.min_bitrate), ("profile.bitrate_max", self.max_bitrate)):
                 if v not in LAME_BITRATES:
-                    raise ValueError(f"bitrate {label} non valido: {v}")
+                    raise LocalizedValueError(Msg("profile.bitrate_invalid", label=Msg(label), value=v))
             if self.min_bitrate > self.max_bitrate:
-                raise ValueError("il bitrate minimo supera il massimo")
+                raise LocalizedValueError(Msg("profile.bitrate_minmax"))
         elif self.mode == "cbr":
             if self.bitrate not in LAME_BITRATES:
-                raise ValueError(f"bitrate CBR non valido: {self.bitrate}")
+                raise LocalizedValueError(Msg("profile.cbr_invalid", value=self.bitrate))
         elif not 8 <= self.bitrate <= 320:
-            raise ValueError("bitrate ABR fuori intervallo (8-320)")
+            raise LocalizedValueError(Msg("profile.abr_range"))
         return self
 
 
@@ -89,7 +90,7 @@ class DestinationConfig(BaseModel):
     def _base(cls, v: str) -> str:
         v = v.strip()
         if "\x00" in v:
-            raise ValueError("cartella base non valida")
+            raise LocalizedValueError(Msg("profile.base_invalid"))
         return v if v in ("", "/") else v.rstrip("/")
 
     @field_validator("template")
@@ -98,17 +99,17 @@ class DestinationConfig(BaseModel):
         from ..template import validate
 
         if not v.strip():
-            raise ValueError("template vuoto")
+            raise LocalizedValueError(Msg("profile.template_empty"))
         err = validate(v)
         if err is not None:
-            raise ValueError(f"template non valido: {err}")
+            raise LocalizedValueError(Msg("profile.template_invalid", error=err))
         return v
 
     @field_validator("cover_max_px")
     @classmethod
     def _px(cls, v: int) -> int:
         if not 100 <= v <= 10000:
-            raise ValueError("dimensione copertina fuori intervallo (100-10000)")
+            raise LocalizedValueError(Msg("profile.cover_size"))
         return v
 
 
@@ -128,7 +129,7 @@ class FlacConfig(DestinationConfig):
             if e == "jpeg":
                 e = "jpg"
             if e not in EXTRA_EXTENSIONS:
-                raise ValueError(f"estensione non consentita: «{e}»")
+                raise LocalizedValueError(Msg("profile.ext_not_allowed", ext=e))
             if e not in out:
                 out.append(e)
         return [e for e in EXTRA_EXTENSIONS if e in out]
@@ -171,7 +172,7 @@ class OpusConfig(DestinationConfig):
             self.bitrate = OPUS_DEFAULT_BITRATE if self.codec == "opus" else AAC_DEFAULT_BITRATE
         lo, hi = (6, 510) if self.codec == "opus" else (32, 512)
         if not lo <= self.bitrate <= hi:
-            raise ValueError(f"bitrate {self.codec.upper()} fuori intervallo ({lo}-{hi} kbps)")
+            raise LocalizedValueError(Msg("profile.lossy_bitrate", codec=self.codec.upper(), lo=lo, hi=hi))
         return self
 
     @property
@@ -197,7 +198,7 @@ class FlacLiteConfig(DestinationConfig):
     compression: int = Field(LITE_DEFAULT_COMPRESSION, ge=0, le=LITE_MAX_COMPRESSION)
 
 
-def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> str:
+def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> Any:
     """Human label of a destination: FLAC / MP3, and for the third one Opus or AAC (from the
     profile's codec, or - history, reports - from the extension of the file)."""
     if destination == "flac":
@@ -205,7 +206,7 @@ def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str
     if destination == "mp3":
         return "MP3"
     if destination == "flac_lite":
-        return "FLAC ridotto"
+        return Msg("dest.flac_lite")
     if isinstance(cfg, OpusConfig):
         return cfg.label
     if path:
@@ -238,7 +239,7 @@ class ExportProfileIn(BaseModel):
     def _strip(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("nome vuoto")
+            raise LocalizedValueError(Msg("profile.name_empty"))
         return v
 
 
@@ -365,11 +366,11 @@ def validate_replacements(table: dict[str, str]) -> dict[str, str]:
     out: dict[str, str] = {}
     for k, v in table.items():
         if len(k) != 1:
-            raise ValueError(f"la chiave «{k}» deve essere un solo carattere")
+            raise LocalizedValueError(Msg("profile.key_single", key=k))
         if not isinstance(v, str):
-            raise ValueError("i valori devono essere testo")
+            raise LocalizedValueError(Msg("profile.values_text"))
         if any(c in v for c in ("/", "\\", "\x00")):
-            raise ValueError(f"il valore per «{k}» non può contenere / \\")
+            raise LocalizedValueError(Msg("profile.value_slash", key=k))
         out[k] = v
     for ch in '/\\:*?"<>|':
         if ch not in out:  # the illegal ones must always be handled

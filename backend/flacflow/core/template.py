@@ -21,6 +21,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+from ..i18n import LocalizedValueError, Msg
 from . import tags as T
 
 SEP = "\x00"  # internal marker for "/" coming from the template text (never from values)
@@ -40,9 +41,9 @@ DEFAULT_REPLACEMENTS: dict[str, str] = {
 }
 
 
-class TemplateError(ValueError):
-    def __init__(self, message: str, position: int) -> None:
-        super().__init__(f"{message} (posizione {position})")
+class TemplateError(LocalizedValueError):
+    def __init__(self, message: Msg, position: int) -> None:
+        super().__init__(Msg("template.error_at", message=message, position=position))
         self.message = message
         self.position = position
 
@@ -112,7 +113,7 @@ class _Parser:
                         buf.append("}")
                         self.i += 2
                         continue
-                    raise TemplateError("graffa '}' non bilanciata", self.i)
+                    raise TemplateError(Msg("template.unbalanced_close"), self.i)
                 if s.startswith("}}", self.i):
                     saved, n_open = self.i, len(self.open_conds)
                     self.i += 2
@@ -130,7 +131,7 @@ class _Parser:
             buf.append(c)
             self.i += 1
         if depth > 0:
-            raise TemplateError("condizione non chiusa: manca '}'", self.open_conds[-1])
+            raise TemplateError(Msg("template.cond_unclosed"), self.open_conds[-1])
         flush()
         return out
 
@@ -146,28 +147,28 @@ class _Parser:
         while self.i < len(s) and s[self.i] not in "?}{":
             self.i += 1
         if self.i >= len(s):
-            raise TemplateError("graffa '{' non chiusa", start)
+            raise TemplateError(Msg("template.brace_unclosed"), start)
         if s[self.i] == "{":
-            raise TemplateError("'{' inatteso nel nome della variabile", self.i)
+            raise TemplateError(Msg("template.brace_unexpected"), self.i)
         header = s[h_start : self.i]
         names_part, colon, fmt = header.partition(":")
         names = tuple(n.strip() for n in names_part.split("|"))
         if any(not n for n in names):
-            raise TemplateError("nome variabile vuoto", h_start)
+            raise TemplateError(Msg("template.var_empty"), h_start)
         width: int | None = None
         if colon:
             f = fmt.strip()
             if not re.fullmatch(r"\d{1,2}", f) or int(f) > MAX_PAD:
-                raise TemplateError(f"formato non valido: '{fmt}' (atteso un numero, es. 02)", h_start)
+                raise TemplateError(Msg("template.format_invalid", fmt=fmt), h_start)
             width = int(f)
         if s[self.i] == "}":
             self.i += 1
             if negate:
-                raise TemplateError("la negazione '!' richiede una condizione '?'", start)
+                raise TemplateError(Msg("template.negation"), start)
             return Var(names, width, start)
         # '?'
         if width is not None:
-            raise TemplateError("il formato numerico non si applica a una condizione", h_start)
+            raise TemplateError(Msg("template.format_cond"), h_start)
         self.i += 1
         self.open_conds.append(start)
         body = self.body(depth + 1)

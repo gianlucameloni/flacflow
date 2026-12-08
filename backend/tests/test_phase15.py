@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import hash_tree, jpeg_bytes, wait_loaded
+from conftest import hash_tree, jpeg_bytes, txt, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -422,14 +422,14 @@ def test_folder_check_reports_corrupt_missing_tags_cover_and_manifest(client, li
     bad = by[rel(files[0])]
     assert bad["status"] == "error" and any(i["kind"] == "decode" for i in bad["issues"])
     miss = next(i for i in by[rel(files[1])]["issues"] if i["kind"] == "tags")
-    assert miss["message"] == "Tag mancanti: TITLE" and miss["level"] == "warning"  # the rule only warns
+    assert txt(miss["message"]) == "Tag mancanti: TITLE" and miss["level"] == "warning"  # the rule only warns
     assert any(i["kind"] == "cover" for i in by[rel(files[1])]["issues"])
     assert rel(files[3]) not in by  # gone
     t = rep["totals"]
     assert t["errors"] >= 2 and t["files"] == 3
     man = rep["manifests"][0]["manifest"]
     reasons = {m["path"].split("/")[-1]: m["reason"] for m in man["mismatched"]}
-    assert reasons[files[0].name] == "sha256 diverso"
+    assert txt(reasons[files[0].name]) == "sha256 diverso"
     assert reasons[files[2].name].startswith("dimensione")
     assert [m.split("/")[-1] for m in man["missing"]] == [files[3].name]
     assert reasons[files[1].name] == "sha256 diverso"  # its tags and cover were edited too

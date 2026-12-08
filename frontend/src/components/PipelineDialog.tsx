@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
-import { plural } from "../lib";
 import { DiffView } from "./DiffView";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { useT } from "../i18n";
 
 interface Props {
   /** null = closed */
@@ -19,6 +19,7 @@ interface Props {
 
 /** Preview of "Esegui pipeline…": diff grouped by album/track + warnings, then Applica. */
 export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
+  const t = useT();
   const qc = useQueryClient();
   const open = request !== null;
 
@@ -45,10 +46,10 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
     <Dialog
       open={open}
       onClose={onClose}
-      title={title ?? "Esegui pipeline"}
+      title={title ?? t("common.runPipeline")}
       subtitle={
         data
-          ? `${plural(data.changed_tracks, "traccia", "tracce")} da modificare in ${plural(data.albums.length, "album", "album")} · ${plural(data.warning_count, "avviso", "avvisi")}`
+          ? t("workspace.pipelineSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: t("count.warning", { n: data.warning_count }) })
           : undefined
       }
       size="lg"
@@ -56,21 +57,21 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       footer={
         <>
           <Button onClick={onClose} disabled={apply.isPending}>
-            Annulla
+            {t("common.cancel")}
           </Button>
           <Button
             variant="primary"
             disabled={!data || data.changed_tracks === 0 || apply.isPending || preview.isFetching}
             onClick={() => apply.mutate()}
           >
-            Applica
+            {t("common.apply")}
           </Button>
         </>
       }
     >
       {preview.isLoading && (
         <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> Calcolo dell'anteprima…
+          <Spinner /> {t("export.computingThePreview")}
         </p>
       )}
       {preview.error && <Alert tone="error">{preview.error.message}</Alert>}
@@ -85,7 +86,7 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
                 void preview.refetch();
               }}
             >
-              Rigenera anteprima
+              {t("export.regeneratePreview")}
             </button>
           )}
         </Alert>

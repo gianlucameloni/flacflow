@@ -34,6 +34,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import Workspace
+from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
 from . import general, zipimport
 from .events import EventBus
@@ -59,7 +60,7 @@ def get_interval(session: Session) -> int:
 
 def validate_interval(v: Any) -> int:
     if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_INTERVAL_MIN:
-        raise ValueError(f"intervallo non valido: indica i minuti (0 = spento, massimo {MAX_INTERVAL_MIN})")
+        raise LocalizedValueError(Msg("purchases.interval_invalid", max=MAX_INTERVAL_MIN))
     return v
 
 
@@ -221,7 +222,7 @@ class PurchaseWatcher:
         source = self.settings.source
         res = ScanResult(at=time.time())
         if not source.is_dir():
-            self.last_error = "La cartella sorgente non esiste"
+            self.last_error = Msg("purchases.no_source")
             return res
         self.last_error = None
         src = source.resolve()

@@ -213,7 +213,7 @@ def test_failure_is_recorded_and_notified(client: TestClient, settings: Settings
     assert v["last"]["ok"] is False and "disco pieno" in v["last"]["error"]
     assert v["backups"] == [] and not any((settings.config / "backups").iterdir())
     msg = nt.build_message("backup_failed", events[0][1])
-    assert "disco pieno" in msg.body and "backup_failed" in nt.EVENTS
+    assert "disco pieno" in msg.body_text and "backup_failed" in nt.EVENTS
     assert not m.is_running()
 
 

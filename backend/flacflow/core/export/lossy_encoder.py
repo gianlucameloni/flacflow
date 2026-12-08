@@ -28,6 +28,7 @@ from mutagen.flac import Picture
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 
+from ...i18n import LocalizedError, Msg
 from .. import tags as T
 from .flac_writer import Cancelled, tmp_path_for
 from .images import PreparedImage
@@ -37,7 +38,7 @@ from .profiles import OPUS_SAMPLE_RATE, OpusConfig
 ITUNES = "com.apple.iTunes"
 
 
-class EncodeError(RuntimeError):
+class EncodeError(LocalizedError, RuntimeError):
     pass
 
 
@@ -53,13 +54,13 @@ def _encoder_names() -> frozenset[str]:
     )
 
 
-def encoder_missing(codec: str) -> str | None:
+def encoder_missing(codec: str) -> Msg | None:
     """A plan error when the local ffmpeg lacks the encoder of ``codec`` (None when it is there)."""
     if shutil.which("ffmpeg") is None:
-        return "ffmpeg non trovato nel PATH."
+        return Msg("encode.ffmpeg_missing_dot")
     want = "libopus" if codec == "opus" else "aac"
     if want not in _encoder_names():
-        return f"Questo ffmpeg non include l'encoder {want} (destinazione {'Opus' if codec == 'opus' else 'AAC'})."
+        return Msg("encode.ffmpeg_no_encoder", encoder=want, dest="Opus" if codec == "opus" else "AAC")
     return None
 
 
@@ -103,7 +104,7 @@ def encode(
     check_cancel: Callable[[], None] | None = None,
 ) -> None:
     if shutil.which("ffmpeg") is None:
-        raise EncodeError("ffmpeg non trovato nel PATH")
+        raise EncodeError(Msg("encode.ffmpeg_missing"))
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
             ffmpeg_args(src, out, cfg, sample_rate, channels),
@@ -121,7 +122,7 @@ def encode(
         if rc != 0:
             err.seek(0)
             msg = err.read().decode(errors="replace").strip()
-            raise EncodeError(f"codifica {cfg.label} fallita (ffmpeg={rc}): {msg[-300:]}")
+            raise EncodeError(Msg("encode.failed_lossy", label=cfg.label, rc=rc, output=msg[-300:]))
 
 
 # ------------------------------------------------------------------ Opus tags

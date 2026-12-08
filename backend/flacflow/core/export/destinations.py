@@ -17,9 +17,11 @@ from collections import deque
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlmodel import Session, select
 
+from ...i18n import LocalizedValueError, Msg, render
 from ...settings import Settings
 
 log = logging.getLogger("flacflow.export")
@@ -84,10 +86,16 @@ def _find_below(root: Path, targets: dict[Ident, str]) -> str | None:
     return None
 
 
-def _never_written(name: str) -> str:
-    if "riferimento" in name:
-        return "le radici di riferimento sono in sola lettura"
-    return "non si scrive mai nella sorgente"
+def _never_written(kind: str) -> Msg:
+    return Msg("guard.never_reference" if kind == "reference" else "guard.never_source")
+
+
+def _to(kind: str) -> Msg:
+    return Msg(f"guard.to.{kind}")
+
+
+def _name(kind: str) -> Msg:
+    return Msg(f"guard.name.{kind}")
 
 
 class Guard:
@@ -117,87 +125,83 @@ class Guard:
         self,
         settings: Settings,
         ws_dir: Path | None = None,
-        extra: Sequence[tuple[str, str, Path]] = (),
+        extra: Sequence[tuple[str, Path]] = (),
         with_archive: bool = True,
         with_reference: bool = True,
     ) -> None:
-        """``extra``: further ``(to-label "alla ...", name "la ...", path)`` entries that must stay
+        """``extra``: further ``(kind, path)`` entries (``guard.to.<kind>`` / ``guard.name.<kind>``) that must stay
         clear (the archive checks pass the export roots and base paths); ``with_archive``: the
         archive roots count as forbidden too (export side of DESIGN 12.7); the valid reference
         roots (read-only, DESIGN 14.13) are always forbidden unless ``with_reference`` is off."""
-        # (to-label "alla ...", name "la ...", resolved path)
-        entries: list[tuple[str, str, Path]] = []
+        # (kind, resolved path)
+        entries: list[tuple[str, Path]] = []
         src = settings.source.resolve()
         if ws_dir is not None:
             wd = ws_dir.resolve()
             if wd != src:
-                entries.append(("alla cartella del workspace", "la cartella del workspace", wd))
-        entries.append(("alla cartella sorgente", "la cartella sorgente", src))
-        entries.append(("alla cartella di configurazione", "la cartella di configurazione", settings.config.resolve()))
+                entries.append(("workspace", wd))
+        entries.append(("source", src))
+        entries.append(("config", settings.config.resolve()))
         if with_archive:
             for ar in settings.archive_root_paths:
-                entries.append(("alla radice d'archivio", "la radice d'archivio", ar.resolve()))
+                entries.append(("archive", ar.resolve()))
         if with_reference:
             for rr in forbidden_reference_roots(settings):
-                entries.append(("alla radice di riferimento", "la radice di riferimento", rr.resolve()))
-        for to, name, p in extra:
-            entries.append((to, name, p.resolve()))
-        self.entries = [(to, name, p, ident(p)) for to, name, p in entries]
-        self._own: dict[Path, str | None] = {}
+                entries.append(("reference", rr.resolve()))
+        for kind, p in extra:
+            entries.append((kind, p.resolve()))
+        self.entries = [(kind, p, ident(p)) for kind, p in entries]
+        self._own: dict[Path, Msg | None] = {}
 
     def _identity_match(self, aid: Ident) -> str | None:
-        for to, _name, _p, fid in self.entries:
+        for kind, _p, fid in self.entries:
             if fid is not None and fid == aid:
-                return to
+                return kind
         return None
 
-    def static_problem(self, path: Path) -> str | None:
+    def static_problem(self, path: Path) -> Msg | None:
         """Why a base path / root may not be used (None when it is fine)."""
         rp = path.resolve()
-        for to, name, f, _fid in self.entries:
+        for kind, f, _fid in self.entries:
+            to, name = _to(kind), _name(kind)
             if inside(f, rp):
-                how = "coincide con" if rp == f else "sta dentro"
-                return f"si sovrappone {to} ({f}): {how} {name}"
+                return Msg("guard.overlap_equals" if rp == f else "guard.overlap_inside", to=to, path=f, name=name)
             if inside(rp, f):
-                return f"si sovrappone {to} ({f}): contiene {name}"
+                return Msg("guard.overlap_contains", to=to, path=f, name=name)
         for anc in walk_up(rp):
             aid = ident(anc)
-            if aid is not None and (to := self._identity_match(aid)) is not None:
-                return (
-                    f"si sovrappone {to}: è la stessa cartella montata con un altro nome "
-                    f"({anc})"
-                )
+            if aid is not None and (kind := self._identity_match(aid)) is not None:
+                return Msg("guard.overlap_same_mount", to=_to(kind), path=anc)
         pid = ident(rp)
         if pid is None:
             return None
-        for to, name, f, _fid in self.entries:
+        for kind, f, _fid in self.entries:
             for anc in walk_up(f):
                 if ident(anc) == pid:
-                    return f"si sovrappone {to}: contiene {name} (stessa cartella montata con un altro nome)"
-        targets = {fid: to for to, _n, _p, fid in self.entries if fid is not None and fid[0] == pid[0]}
-        if targets and (to := _find_below(rp, targets)) is not None:
-            return f"si sovrappone {to}: la contiene (stessa cartella montata con un altro nome)"
+                    return Msg("guard.overlap_contains_mount", to=_to(kind), name=_name(kind))
+        targets = {fid: kind for kind, _p, fid in self.entries if fid is not None and fid[0] == pid[0]}
+        if targets and (kind := _find_below(rp, targets)) is not None:
+            return Msg("guard.overlap_contained_mount", to=_to(kind))
         return None
 
-    def _own_problem(self, d: Path) -> str | None:
+    def _own_problem(self, d: Path) -> Msg | None:
         if d in self._own:
             return self._own[d]
-        problem: str | None = None
+        problem: Msg | None = None
         aid = ident(d)
         if aid is not None:
-            to = self._identity_match(aid)
-            if to is not None:
-                name = to.replace("alla ", "la ", 1)
-                problem = f"Destinazione dentro {name} ({d}): {_never_written(name)}"
+            kind = self._identity_match(aid)
+            if kind is not None:
+                problem = Msg("guard.dir_inside", name=_name(kind), path=d, never=_never_written(kind))
         self._own[d] = problem
         return problem
 
-    def dir_problem(self, directory: Path) -> str | None:
+    def dir_problem(self, directory: Path) -> Msg | None:
         """Why FlacFlow must not write into ``directory`` (None when it may)."""
         d = directory.resolve()
-        for _to, name, f, _fid in self.entries:
+        for kind, f, _fid in self.entries:
             if inside(f, d):
-                return f"Destinazione dentro {name} ({f}): {_never_written(name)}"
+                return Msg("guard.dir_inside", name=_name(kind), path=f, never=_never_written(kind))
         for anc in walk_up(d):
             if (p := self._own_problem(anc)) is not None:
                 return p
@@ -210,38 +214,36 @@ def _is_posix_abs(raw: str) -> bool:
 
 def validate_base(
     settings: Settings, guard: Guard, raw: str, destination: str
-) -> tuple[Path | None, str | None]:
+) -> tuple[Path | None, Msg | None]:
     """``(resolved base path, None)`` or ``(None, error message)`` for a profile's base path.
 
     An empty value means the destination default. The returned path is resolved (symlinks
     followed), inside an allowed root and clear of the source / config / workspace folders.
     """
-    label = {"opus": "Opus/AAC", "flac_lite": "FLAC ridotto"}.get(destination, destination.upper())
+    label: Msg | str = Msg("dest.flac_lite") if destination == "flac_lite" else {"opus": "Opus/AAC"}.get(destination, destination.upper())
     raw = (raw or "").strip()
     if not raw and settings.default_base_opt(destination) is None:
-        return None, f"Scegli una cartella base per {label}"
+        return None, Msg("dest.base_choose", label=label)
     base = settings.default_base(destination) if not raw else Path(raw)
     if raw and not _is_posix_abs(raw):
-        return None, f"La cartella base {label} deve essere un percorso assoluto del container"
+        return None, Msg("dest.base_not_absolute", label=label)
     if ".." in base.parts:
-        return None, f"La cartella base {label} non può contenere «..»"
+        return None, Msg("dest.base_dotdot", label=label)
     resolved = Path(os.path.normpath(base)).resolve()
     roots = [r.resolve() for r in settings.allowed_roots]
     if not any(inside(r, resolved) for r in roots):
         listed = ", ".join(str(r) for r in settings.allowed_roots)
-        return None, (
-            f"La cartella base {label} ({resolved}) è fuori dalle radici consentite ({listed})"
-        )
+        return None, Msg("dest.base_outside_roots", label=label, path=resolved, roots=listed)
     problem = guard.static_problem(resolved)
     if problem:
-        return None, f"La cartella base {label} ({resolved}) {problem}"
+        return None, Msg("dest.base_problem", label=label, path=resolved, problem=problem)
     return resolved, None
 
 
-def nested_problems(bases: dict[str, Path], labels: dict[str, str]) -> list[str]:
+def nested_problems(bases: dict[str, Path], labels: dict[str, Any]) -> list[Msg]:
     """Errors for destinations whose base path lies inside another destination's base path (equal
     paths are the shared-destination case and are allowed)."""
-    out: list[str] = []
+    out: list[Msg] = []
     items = list(bases.items())
     for i, (a, pa) in enumerate(items):
         for b, pb in items[i + 1:]:
@@ -253,10 +255,8 @@ def nested_problems(bases: dict[str, Path], labels: dict[str, str]) -> list[str]
                 inner, outer = b, a
             else:
                 continue
-            out.append(
-                f"La cartella base {labels[inner]} ({bases[inner]}) è dentro la cartella base "
-                f"{labels[outer]} ({bases[outer]}): scegline una separata."
-            )
+            out.append(Msg("dest.nested", inner=labels[inner], inner_path=bases[inner],
+                           outer=labels[outer], outer_path=bases[outer]))
     return out
 
 
@@ -273,18 +273,16 @@ class RootStatus:
     path: str
     exists: bool
     writable: bool
-    error: str | None
+    error: Msg | None
 
     def view(self) -> dict[str, object]:
         return {"path": self.path, "exists": self.exists, "writable": self.writable, "error": self.error}
 
 
-def export_extras(settings: Settings, bases: Sequence[Path | str] = ()) -> list[tuple[str, str, Path]]:
+def export_extras(settings: Settings, bases: Sequence[Path | str] = ()) -> list[tuple[str, Path]]:
     """Guard entries for the export roots and the given export base paths (archive checks)."""
-    extra = [("alla radice di export", "la radice di export", r) for r in settings.allowed_roots]
-    extra += [
-        ("a una cartella base di export", "una cartella base di export", Path(b)) for b in bases if b
-    ]
+    extra = [("export_root", r) for r in settings.allowed_roots]
+    extra += [("export_base", Path(b)) for b in bases if b]
     return extra
 
 
@@ -315,29 +313,29 @@ def check_roots(settings: Settings, create: bool = False, kind: str = "export") 
         guard = Guard(settings, with_reference=False)
     out: list[RootStatus] = []
     for root in settings.roots_for(kind):
-        error: str | None = None
+        error: Msg | None = None
         if create and not root.exists():
             try:
                 root.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                error = f"impossibile creare la radice: {exc.strerror or exc}"
+                error = Msg("root.cannot_create", error=exc.strerror or str(exc))
         exists = root.is_dir()
         if error is None and root.exists() and not exists:
-            error = "non è una cartella"
+            error = Msg("path.not_dir")
         if error is None:
             problem = guard.static_problem(root)
             if problem:
-                error = f"la radice {problem}"
+                error = Msg("root.problem", problem=problem)
         writable = exists and os.access(root, os.W_OK | os.X_OK)
         if error is None and exists and not writable:
-            error = "non è scrivibile (controlla permessi, PUID/PGID e il montaggio del volume)"
+            error = Msg("path.not_writable")
         out.append(RootStatus(str(root), exists, writable, error))
     return out
 
 
 def _reference_guard(settings: Settings) -> Guard:
     extra = export_extras(settings)
-    extra.append(("alla cartella di staging", "la cartella di staging", settings.staging_dir))
+    extra.append(("staging", settings.staging_dir))
     return Guard(settings, extra=extra, with_reference=False)
 
 
@@ -350,17 +348,17 @@ def reference_status(settings: Settings) -> list[RootStatus]:
     guard = _reference_guard(settings)
     out: list[RootStatus] = []
     for root in settings.reference_root_paths:
-        error: str | None = None
+        error: Msg | None = None
         if not root.exists():
-            error = "non esiste (controlla il montaggio del volume)"
+            error = Msg("path.missing_mount")
         elif not root.is_dir():
-            error = "non è una cartella"
+            error = Msg("path.not_dir")
         elif not os.access(root, os.R_OK | os.X_OK):
-            error = "non è leggibile (controlla permessi, PUID/PGID e il montaggio del volume)"
+            error = Msg("path.not_readable")
         else:
             problem = guard.static_problem(root)
             if problem:
-                error = f"la radice {problem}"
+                error = Msg("root.problem", problem=problem)
         out.append(RootStatus(str(root), root.is_dir(), False, error))
     return out
 
@@ -386,17 +384,17 @@ def startup_check(settings: Settings) -> list[RootStatus]:
     statuses = check_roots(settings, create=True)
     for s in statuses:
         if s.error:
-            log.error("Radice di export %s: %s", s.path, s.error)
+            log.error("Radice di export %s: %s", s.path, render(s.error, "it"))
         else:
             log.info("Radice di export %s: ok", s.path)
     for s in check_roots(settings, create=True, kind="archive"):
         if s.error:
-            log.error("Radice d'archivio %s: %s", s.path, s.error)
+            log.error("Radice d'archivio %s: %s", s.path, render(s.error, "it"))
         else:
             log.info("Radice d'archivio %s: ok", s.path)
     for s in reference_status(settings):
         if s.error:
-            log.warning("Radice di riferimento %s ignorata: %s", s.path, s.error)
+            log.warning("Radice di riferimento %s ignorata: %s", s.path, render(s.error, "it"))
         else:
             log.info("Radice di riferimento %s: ok (sola lettura)", s.path)
     return statuses
@@ -439,11 +437,11 @@ def list_subfolders(
         }
     p = Path(os.path.normpath(path))
     if not _is_posix_abs(path) or ".." in Path(path).parts:
-        raise ValueError("Percorso non valido")
+        raise LocalizedValueError(Msg("path.invalid"))
     rp = p.resolve()
     roots = [r.resolve() for r in roots_list]
     if not any(inside(r, rp) for r in roots):
-        raise ValueError("Percorso fuori dalle radici consentite")
+        raise LocalizedValueError(Msg("path.outside_roots"))
     if not rp.is_dir():
         raise FileNotFoundError(str(rp))
     entries = []
@@ -484,7 +482,7 @@ def archive_guard(settings: Settings, session: Session, ws_dir: Path | None = No
 
 def validate_archive_dir(
     settings: Settings, guard: Guard, raw: str
-) -> tuple[Path | None, str | None]:
+) -> tuple[Path | None, Msg | None]:
     """``(resolved folder, None)`` or ``(None, error)``. An empty value means "not configured"
     and returns ``(None, None)``. The folder must be inside an archive root and clear of every
     guarded folder; it need not exist yet (it is created when used)."""
@@ -492,17 +490,17 @@ def validate_archive_dir(
     if not raw:
         return None, None
     if not settings.archive_root_paths:
-        return None, "Nessuna radice d'archivio configurata (FLACFLOW_ARCHIVE_ROOTS)"
+        return None, Msg("archive.no_root")
     if not _is_posix_abs(raw):
-        return None, "La cartella d'archivio deve essere un percorso assoluto del container"
+        return None, Msg("archive.not_absolute")
     if ".." in Path(raw).parts:
-        return None, "La cartella d'archivio non può contenere «..»"
+        return None, Msg("archive.dotdot")
     resolved = Path(os.path.normpath(raw)).resolve()
     roots = [r.resolve() for r in settings.archive_root_paths]
     if not any(inside(r, resolved) for r in roots):
         listed = ", ".join(str(r) for r in settings.archive_root_paths)
-        return None, f"La cartella d'archivio ({resolved}) è fuori dalle radici d'archivio ({listed})"
+        return None, Msg("archive.outside_roots", path=resolved, roots=listed)
     problem = guard.static_problem(resolved)
     if problem:
-        return None, f"La cartella d'archivio ({resolved}) {problem}"
+        return None, Msg("archive.problem", path=resolved, problem=problem)
     return resolved, None

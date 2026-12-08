@@ -17,9 +17,11 @@ import { Alert } from "../components/ui/Alert";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { albumTitle, formatDuration, plural } from "../lib";
+import { albumTitle, formatDuration } from "../lib";
+import { useT } from "../i18n";
 
 export function AlbumPage({ albumId }: { albumId: number }) {
+  const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const wsLoaded = ws.data?.status === "loaded";
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: wsLoaded });
@@ -37,14 +39,14 @@ export function AlbumPage({ albumId }: { albumId: number }) {
 
   if (!ws.isLoading && !wsLoaded)
     return (
-      <EmptyState title="Nessun workspace caricato" action={<Link to="/" className="btn btn-primary">Apri una cartella</Link>}>
-        Apri una cartella nel Workspace per vederne gli album.
+      <EmptyState title={t("common.noWorkspaceLoaded")} action={<Link to="/" className="btn btn-primary">{t("common.openAFolder")}</Link>}>
+        {t("workspace.openAFolder")}
       </EmptyState>
     );
   if (ws.isLoading || q.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   if (q.error) {
@@ -52,7 +54,7 @@ export function AlbumPage({ albumId }: { albumId: number }) {
       <div className="space-y-3">
         <Alert tone="error">{q.error.message}</Alert>
         <Link to="/" className="btn">
-          Workspace
+          {t("common.workspace")}
         </Link>
       </div>
     );
@@ -66,11 +68,11 @@ export function AlbumPage({ albumId }: { albumId: number }) {
         actions={<UndoRedo />}
         title={albumTitle(album)}
         breadcrumb={[
-          { label: "Workspace", to: "/" },
-          { label: ws.data?.root_rel || ws.data?.name || album.folder_rel.split("/")[0] || "Cartella", to: "/" },
+          { label: t("common.workspace"), to: "/" },
+          { label: ws.data?.root_rel || ws.data?.name || album.folder_rel.split("/")[0] || t("common.folder"), to: "/" },
           { label: albumTitle(album) },
         ]}
-        subtitle={`${album.artist ?? "Artista sconosciuto"}${album.year ? ` · ${album.year}` : ""} · ${plural(album.track_count, "traccia", "tracce")}${album.disc_count > 1 ? ` · ${album.disc_count} dischi` : ""} · ${album.format} · ${formatDuration(album.duration)}`}
+        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${album.format} · ${formatDuration(album.duration)}`}
       />
       <div className="card flex flex-wrap items-center gap-4 p-4">
         <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
@@ -84,24 +86,28 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           <WarningChips album={album} />
           {first && first.pictures[0] ? (
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Copertina incorporata: {first.pictures[0].width}×{first.pictures[0].height} · {first.pictures[0].mime} ·{" "}
-              {Math.round(first.pictures[0].size / 1024)} KB
+              {t("workspace.embeddedCoverInfo", {
+                width: first.pictures[0].width,
+                height: first.pictures[0].height,
+                mime: first.pictures[0].mime ?? "",
+                size: Math.round(first.pictures[0].size / 1024),
+              })}
             </p>
           ) : (
-            album.cover === "file" && <p className="text-xs text-zinc-500 dark:text-zinc-400">Copertina da cartella: nessuna traccia la incorpora nei tag.</p>
+            album.cover === "file" && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.coverFromThe")}</p>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">Provider</span>
+          <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("common.provider")}</span>
           <ProviderPicker album={album} />
         </div>
       </div>
 
       {album.track_count === 0 ? (
-        <EmptyState title="Questo album è vuoto">
-          Le tracce sono state unite o spostate: Annulla modifica (⌘Z) per riportarle qui.{" "}
+        <EmptyState title={t("workspace.thisAlbumIs")}>
+          {t("workspace.tracksWereMerged")}{" "}
           <Link to="/" className="link">
-            Torna al Workspace
+            {t("workspace.backToWorkspace")}
           </Link>
         </EmptyState>
       ) : (
@@ -114,16 +120,16 @@ export function AlbumPage({ albumId }: { albumId: number }) {
           filters={
             <div className="relative">
               <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input className="input w-56 !pl-7" placeholder="Filtra tag, file…" aria-label="Filtra" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input className="input w-56 !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
           }
-          countLabel={`${visible.length} / ${plural(tracks?.length ?? 0, "traccia", "tracce")}`}
+          countLabel={`${visible.length} / ${t("count.track", { n: tracks?.length ?? 0 })}`}
           onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
-          pipelineTitle={(n) => (n > 0 ? `Esegui la pipeline su ${plural(n, "traccia selezionata", "tracce selezionate")}` : "Esegui la pipeline su tutto l'album")}
+          pipelineTitle={(n) => (n > 0 ? t("workspace.runPipelineOnN", { n }) : t("workspace.runThePipeline"))}
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
         />
       )}
-      <PipelineDialog request={request} title={`Esegui pipeline — ${albumTitle(album)}`} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={t("workspace.runPipelineTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
     </div>
   );
 }

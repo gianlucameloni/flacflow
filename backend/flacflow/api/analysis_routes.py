@@ -14,6 +14,7 @@ from ..core.analysis_job import AnalysisManager, album_analysis
 from ..core.export.mp3_encoder import ProcessRegistry
 from ..core.paths import UnsafePathError
 from ..db.models import Track, Workspace
+from ..i18n import detail, error_msg, fail
 from ..settings import Settings
 from .deps import get_session, get_settings_dep, require_workspace
 
@@ -53,13 +54,13 @@ def analysis_run(
     q = select(Track.id).where(Track.workspace_id == ws.id)
     if not body.all:
         if not body.album_ids and not body.track_ids:
-            raise HTTPException(400, "Nessuna traccia o album indicato")
+            raise fail(400, "integrity.none_given")
         q = q.where(
             col(Track.album_id).in_(body.album_ids or [-1]) | col(Track.id).in_(body.track_ids or [-1])
         )
     ids = [i for i in session.exec(q).all() if i is not None]
     if not ids:
-        raise HTTPException(404, "Nessuna traccia corrispondente")
+        raise fail(404, "integrity.none_matching")
     return {"queued": mgr.enqueue(ids, body.force), "matched": len(ids)}
 
 
@@ -84,12 +85,12 @@ def track_spectrogram(
 ) -> FileResponse:
     t = session.get(Track, track_id)
     if t is None or t.workspace_id != ws.id:
-        raise HTTPException(404, "Traccia non trovata")
+        raise fail(404, "track.not_found")
     try:
         src = sources.resolve_source(settings, t.rel_path)
         st = src.stat()
     except (OSError, UnsafePathError) as exc:
-        raise HTTPException(404, "File sorgente non disponibile") from exc
+        raise fail(404, "track.source_unavailable") from exc
     w, h = spectrogram.clamp_size(w, h)
     key = spectrogram.cache_key(t.rel_path, st.st_size, st.st_mtime_ns)
     try:
@@ -97,9 +98,9 @@ def track_spectrogram(
             src, settings.spectrograms_dir, key, w, h, request.app.state.gate, _SPECTROGRAM_PROCS
         )
     except spectrogram.Busy as exc:
-        raise HTTPException(503, str(exc), headers={"Retry-After": "5"}) from exc
+        raise HTTPException(503, detail(exc), headers={"Retry-After": "5"}) from exc
     except RuntimeError as exc:
-        raise HTTPException(500, f"Spettrogramma non generato: {exc}") from exc
+        raise fail(500, "spectrogram.failed", error=error_msg(exc)) from exc
     x, y, pw, ph = spectrogram.plot_box(t.sample_rate, w, h)
     return FileResponse(
         path,

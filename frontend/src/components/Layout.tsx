@@ -10,16 +10,18 @@ import { PhaseIndicator } from "./PhaseIndicator";
 import { PurchasesBell } from "./PurchasesBell";
 import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
+import { useT } from "../i18n";
 
 const navItems = [
-  { to: "/", label: "Workspace" },
-  { to: "/export", label: "Export" },
-  { to: "/compare", label: "Confronto" },
-  { to: "/tools", label: "Strumenti" },
-  { to: "/settings", label: "Impostazioni" },
+  { to: "/", label: "nav.workspace" },
+  { to: "/export", label: "nav.export" },
+  { to: "/compare", label: "nav.compare" },
+  { to: "/tools", label: "nav.tools" },
+  { to: "/settings", label: "nav.settings" },
 ] as const;
 
 export function Layout() {
+  const t = useT();
   useServerEvents();
   const path = useRouterState({ select: (s) => s.location.pathname });
   useUndoShortcuts(isHistoryRoute(path));
@@ -46,13 +48,13 @@ export function Layout() {
             {version.data && (
               <span
                 className="hidden whitespace-nowrap text-xs font-normal tabular-nums text-zinc-500 dark:text-zinc-400 xl:inline"
-                title="Versione di FlacFlow"
+                title={t("common.flacflowVersion")}
               >
                 v{version.data.version}
               </span>
             )}
           </div>
-          <nav aria-label="Principale" className="flex shrink-0 gap-0.5 xl:gap-1">
+          <nav aria-label={t("common.main")} className="flex shrink-0 gap-0.5 xl:gap-1">
             {navItems.map((n) => (
               <Link
                 key={n.to}
@@ -64,7 +66,7 @@ export function Layout() {
                     "!bg-indigo-50 !text-indigo-700 dark:!bg-indigo-950 dark:!text-indigo-300",
                 }}
               >
-                {n.label}
+                {t(n.label)}
               </Link>
             ))}
           </nav>

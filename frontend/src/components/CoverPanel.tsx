@@ -6,12 +6,12 @@ import type { PictureInfo, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { formatBytes, pictureTypeName } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
-import { plural } from "../lib";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { useT } from "../i18n";
 
 interface Group {
   pic: PictureInfo;
@@ -20,6 +20,7 @@ interface Group {
 
 /** Cover panel of the selection: thumbnails + metadata, upload / folder image / remove / album-wide. */
 export function CoverPanel({ selected, actions }: { selected: TrackRow[]; actions: TrackActions }) {
+  const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
   const [wholeAlbum, setWholeAlbum] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -58,8 +59,8 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
       toastUndoable(
         qc,
         wholeAlbum
-          ? `Copertine rimosse da ${plural(n, "album", "album")}`
-          : `Copertine rimosse da ${plural(ids.length, "traccia", "tracce")}`,
+          ? t("workspace.coversRemovedFromAlbums", { n })
+          : t("workspace.coversRemovedFromTracks", { n: ids.length }),
       );
   };
 
@@ -94,19 +95,19 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
               {g.pic.width}×{g.pic.height} · {formatBytes(g.pic.size)} · {g.pic.mime}
             </div>
             <div className="text-zinc-500 dark:text-zinc-400">
-              su {g.ids.length}/{selected.length} tracce
+              {t("workspace.onTracksOf", { n: g.ids.length, total: selected.length })}
             </div>
             <div className="mt-1 flex flex-wrap gap-1">
               <Button
                 size="sm"
                 icon={Check}
                 onClick={() => void applyHash(g.pic.hash)}
-                title={wholeAlbum ? "Imposta come copertina di tutte le tracce degli album selezionati" : "Imposta come copertina delle tracce selezionate"}
+                title={wholeAlbum ? t("workspace.setAsCover") : t("workspace.setAsCoverOfThe")}
               >
-                Usa come copertina
+                {t("workspace.useAsCover")}
               </Button>
               <Button size="sm" variant="danger-ghost" icon={Trash2} onClick={() => void removeCovers("remove", g.pic.hash)}>
-                Rimuovi
+                {t("common.remove")}
               </Button>
             </div>
           </div>
@@ -115,22 +116,22 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
       {without > 0 && (
         <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
           <AlertTriangle size={12} aria-hidden />
-          {without === selected.length ? "Nessuna copertina" : `${plural(without, "traccia senza copertina", "tracce senza copertina")}`}
+          {without === selected.length ? t("workspace.noCover") : t("workspace.tracksWithoutCoverN", { n: without })}
         </p>
       )}
       <label className="flex items-center gap-1.5 text-xs">
         <input type="checkbox" checked={wholeAlbum} onChange={(e) => setWholeAlbum(e.target.checked)} />
-        Ambito: tutto l'album
+        {t("workspace.scopeWholeAlbum")}
       </label>
       <div className="flex flex-wrap gap-1">
         <Button size="sm" icon={Upload} onClick={() => fileRef.current?.click()}>
-          Carica…
+          {t("workspace.upload")}
         </Button>
         <Button size="sm" icon={Folder} onClick={() => setFolder(true)}>
-          Scegli da cartella…
+          {t("workspace.chooseFromFolder")}
         </Button>
         <Button size="sm" variant="danger-ghost" icon={Trash2} disabled={groups.size === 0} onClick={() => void removeCovers("remove_all")}>
-          Rimuovi tutte
+          {t("workspace.removeAll")}
         </Button>
       </div>
       <input
@@ -145,7 +146,7 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
           if (f) void upload(f);
         }}
       />
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">Trascina qui un'immagine JPEG/PNG per usarla come copertina.</p>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.dropAJpeg")}</p>
       {folder && firstAlbum !== undefined && (
         <FolderImages
           albumId={firstAlbum}
@@ -174,16 +175,17 @@ function FolderImages({
   onClose: () => void;
   onPick: (path: string) => void;
 }) {
+  const t = useT();
   const q = useQuery({ queryKey: ["album-images", albumId], queryFn: () => api.albumImages(albumId) });
   return (
-    <Dialog open onClose={onClose} title="Immagini nella cartella sorgente" size="md" footer={<Button onClick={onClose}>Chiudi</Button>}>
+    <Dialog open onClose={onClose} title={t("workspace.imagesInThe")} size="md" footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
       {q.isLoading && (
         <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <Spinner /> Caricamento…
+          <Spinner /> {t("common.loading")}
         </p>
       )}
       {q.error && <Alert tone="error">{q.error.message}</Alert>}
-      {q.data && q.data.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessuna immagine JPEG/PNG trovata.</p>}
+      {q.data && q.data.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.noJpegPng")}</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {(q.data ?? []).map((img) => (
           <button
@@ -196,7 +198,7 @@ function FolderImages({
             <img src={api.sourceImageUrl(img.path, 256)} alt="" className="mb-1 aspect-square w-full rounded object-cover" />
             <div className="flex items-center gap-1 truncate font-medium">
               <span className="truncate">{img.name}</span>
-              {img.preferred && <Star size={12} aria-label="Immagine consigliata" className="shrink-0 fill-current text-indigo-600 dark:text-indigo-400" />}
+              {img.preferred && <Star size={12} aria-label={t("workspace.suggestedImage")} className="shrink-0 fill-current text-indigo-600 dark:text-indigo-400" />}
             </div>
             <div className="text-zinc-500 dark:text-zinc-400">
               {img.width}×{img.height} · {formatBytes(img.size)}

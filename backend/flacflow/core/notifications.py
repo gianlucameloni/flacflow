@@ -24,21 +24,17 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import NotificationTarget, utcnow
+from ..i18n import LANGS, LocalizedError, LocalizedValueError, Msg, error_msg, is_msg, join, render
 
 log = logging.getLogger("flacflow.notifications")
 
 KINDS = ("ntfy", "gotify", "webhook")
 EVENTS: dict[str, str] = {
-    "export_finished": "Export terminato",
-    "export_failed": "Export fallito o interrotto",
-    "cleanup_done": "Pulizia completata",
-    "purchases_new": "Nuovi acquisti trovati",
-    "integrity_problems": "Problemi di integrità trovati",
-    "audit_problems": "Verifica cartella: problemi trovati",
-    "media_server_failed": "Media server: scansione non riuscita",
-    "auto_done": "Modalità automatica: acquisto elaborato",
-    "auto_attention": "Richiede intervento",
-    "backup_failed": "Backup non riuscito",
+    e: f"notify.event.{e}"
+    for e in (
+        "export_finished", "export_failed", "cleanup_done", "purchases_new", "integrity_problems",
+        "audit_problems", "media_server_failed", "auto_done", "auto_attention", "backup_failed",
+    )
 }
 TIMEOUT = 5.0
 RETRIES = 1
@@ -49,28 +45,57 @@ PLACEHOLDERS = ("event", "title", "message", "app", "version")
 MASK = "********"
 
 
-class NotificationError(Exception):
+SETTING_LANGUAGE = "notification_language"
+DEFAULT_LANGUAGE = "it"
+
+
+class NotificationError(LocalizedError):
     pass
 
 
 @dataclass
 class Message:
+    """A notification: ``title`` and ``body`` are messages (code + params), rendered in the notification
+    language when sent; ``lang`` is that language."""
+
     event: str
-    title: str
-    body: str
+    title: Any
+    body: Any
     data: dict[str, Any]
+    lang: str = DEFAULT_LANGUAGE
+
+    @property
+    def title_text(self) -> str:
+        return render(self.title, self.lang)
+
+    @property
+    def body_text(self) -> str:
+        return render(self.body, self.lang)
+
+
+def get_language(session: Session) -> str:
+    from .export import profiles as prof
+
+    v = prof.get_setting(session, SETTING_LANGUAGE, DEFAULT_LANGUAGE)
+    return v if v in LANGS else DEFAULT_LANGUAGE
+
+
+def validate_language(v: Any) -> str:
+    if v not in LANGS:
+        raise LocalizedValueError(Msg("notify.v.language"))
+    return str(v)
 
 
 # ------------------------------------------------------------------ validation
 
 
-def validate_url(raw: Any, what: str = "URL") -> str:
+def validate_url(raw: Any, what: Any = "URL") -> str:
     if not isinstance(raw, str) or not raw.strip():
-        raise ValueError(f"{what} mancante")
+        raise LocalizedValueError(Msg("notify.v.missing", what=what))
     raw = raw.strip()
     parts = urlsplit(raw)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"{what} non valido: usa un indirizzo http:// o https://")
+        raise LocalizedValueError(Msg("notify.v.url_invalid", what=what))
     return raw
 
 
@@ -85,12 +110,12 @@ def render_template(template: str, values: dict[str, str]) -> str:
 
 def validate_template(template: Any) -> str:
     if not isinstance(template, str) or not template.strip():
-        raise ValueError("modello del corpo mancante")
+        raise LocalizedValueError(Msg("notify.v.template_missing"))
     sample = render_template(template, {k: "x" for k in PLACEHOLDERS})
     try:
         json.loads(sample)
     except ValueError as exc:
-        raise ValueError(f"il modello del corpo non è un JSON valido ({exc})") from exc
+        raise LocalizedValueError(Msg("notify.v.template_json", error=str(exc))) from exc
     return template
 
 
@@ -106,31 +131,31 @@ def clean_config(
     token is an error unless ``require_secret`` is off (settings import)."""
     old = old or {}
     if kind not in KINDS:
-        raise ValueError("tipo di notifica sconosciuto")
-    out: dict[str, Any] = {"url": validate_url(cfg.get("url"), "URL del server")}
+        raise LocalizedValueError(Msg("notify.v.unknown_kind"))
+    out: dict[str, Any] = {"url": validate_url(cfg.get("url"), Msg("notify.v.what_server_url"))}
     token = cfg.get("token")
     out["token"] = old.get("token", "") if token is None else str(token).strip()
     if kind == "ntfy":
         topic = str(cfg.get("topic") or "").strip()
         if not topic or any(c in topic for c in "/\\ \x00"):
-            raise ValueError("argomento (topic) mancante o non valido")
+            raise LocalizedValueError(Msg("notify.v.topic"))
         out["topic"] = topic
         try:
             prio = int(cfg.get("priority", 3))
         except (TypeError, ValueError) as exc:
-            raise ValueError("priorità non valida (1-5)") from exc
+            raise LocalizedValueError(Msg("notify.v.priority_5")) from exc
         if not 1 <= prio <= 5:
-            raise ValueError("priorità non valida (1-5)")
+            raise LocalizedValueError(Msg("notify.v.priority_5"))
         out["priority"] = prio
     elif kind == "gotify":
         if not out["token"] and require_secret:
-            raise ValueError("token dell'applicazione mancante")
+            raise LocalizedValueError(Msg("notify.v.token_missing"))
         try:
             prio = int(cfg.get("priority", 5))
         except (TypeError, ValueError) as exc:
-            raise ValueError("priorità non valida (0-10)") from exc
+            raise LocalizedValueError(Msg("notify.v.priority_10")) from exc
         if not 0 <= prio <= 10:
-            raise ValueError("priorità non valida (0-10)")
+            raise LocalizedValueError(Msg("notify.v.priority_10"))
         out["priority"] = prio
     else:
         out["method"] = "POST"
@@ -140,15 +165,15 @@ def clean_config(
             out["headers"] = dict(old.get("headers") or {})
         else:
             if not isinstance(headers, dict):
-                raise ValueError("le intestazioni devono essere un elenco nome/valore")
+                raise LocalizedValueError(Msg("notify.v.headers_dict"))
             clean: dict[str, str] = {}
             for k, v in headers.items():
                 k = str(k).strip()
                 if not _header_name_ok(k):
-                    raise ValueError(f"nome di intestazione non valido: «{k}»")
+                    raise LocalizedValueError(Msg("notify.v.header_name", name=k))
                 v = str(v)
                 if any(c in v for c in "\r\n\x00"):
-                    raise ValueError(f"valore non valido per l'intestazione «{k}»")
+                    raise LocalizedValueError(Msg("notify.v.header_value", name=k))
                 clean[k] = v
             out["headers"] = clean
         out.pop("token", None)
@@ -157,10 +182,10 @@ def clean_config(
 
 def clean_events(events: Any) -> list[str]:
     if not isinstance(events, list):
-        raise ValueError("gli eventi devono essere una lista")
+        raise LocalizedValueError(Msg("notify.v.events_list"))
     bad = [e for e in events if e not in EVENTS]
     if bad:
-        raise ValueError(f"evento sconosciuto: {bad[0]}")
+        raise LocalizedValueError(Msg("notify.v.unknown_event", event=bad[0]))
     return [e for e in EVENTS if e in events]
 
 
@@ -195,98 +220,95 @@ def target_view(t: NotificationTarget) -> dict[str, Any]:
 # ------------------------------------------------------------------ messages
 
 
-def _plural(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
+def _short(v: Any, n: int) -> Any:
+    """Plain texts are cut to ``n`` characters; a message stays whole."""
+    return v if isinstance(v, dict) else str(v)[:n]
 
 
-def build_message(event: str, data: dict[str, Any]) -> Message:
-    title = EVENTS.get(event, event)
+def _names_text(names: list[str], n: int) -> Any:
+    shown = ", ".join(names[:5])
+    return Msg("notify.names_more", names=shown, more=n - 5) if n > 5 else shown
+
+
+def build_message(event: str, data: dict[str, Any], lang: str = DEFAULT_LANGUAGE) -> Message:
+    """The message of an event (language neutral: codes and parameters; ``lang`` is for the sender)."""
+    title: Any = Msg(EVENTS[event]) if event in EVENTS else event
     if event == "export_finished":
         t = data.get("totals", {})
         ok = int(t.get("verified", 0)) + int(t.get("written", 0))
-        parts = [f"{_plural(ok, 'file scritto', 'file scritti')}"]
-        for key, one, many in (
-            ("skipped", "saltato", "saltati"),
-            ("error", "errore", "errori"),
-            ("verify_failed", "verifica fallita", "verifiche fallite"),
-        ):
+        parts = [Msg("notify.n_files_written", n=ok)]
+        for key, code in (("skipped", "notify.n_skipped"), ("error", "notify.n_errors"),
+                          ("verify_failed", "notify.n_verify_failed")):
             if t.get(key):
-                parts.append(_plural(int(t[key]), one, many))
-        body = f"Profilo «{data.get('profile_name', '')}»: " + ", ".join(parts) + "."
+                parts.append(Msg(code, n=int(t[key])))
+        profile, plist = data.get("profile_name", ""), join(parts, sep=", ")
         if data.get("errors"):
-            body += " Primo errore: " + str(data["errors"][0])[:200]
+            body = Msg("notify.body.export_finished_err", profile=profile, parts=plist,
+                       error=_short(data["errors"][0], 200))
+        else:
+            body = Msg("notify.body.export_finished", profile=profile, parts=plist)
     elif event == "export_failed":
-        reason = {
-            "error": "Export fallito",
-            "cancelled": "Export annullato",
-            "interrupted": "Export interrotto",
-        }.get(str(data.get("status")), "Export non completato")
-        body = f"{reason} (profilo «{data.get('profile_name', '')}»)."
-        if data.get("error"):
-            body += " " + str(data["error"])[:300]
+        status = str(data.get("status"))
+        reason = Msg(f"notify.export_failed.{status}" if status in ("error", "cancelled", "interrupted")
+                     else "notify.export_failed.default")
+        profile = data.get("profile_name", "")
+        body = (Msg("notify.body.export_failed_err", reason=reason, profile=profile, error=_short(data["error"], 300))
+                if data.get("error") else Msg("notify.body.export_failed", reason=reason, profile=profile))
     elif event == "cleanup_done":
-        mode = {"keep": "Tieni", "archive": "Archivia", "delete": "Elimina"}.get(
-            str(data.get("mode")), str(data.get("mode", ""))
-        )
-        body = f"{mode}: {_plural(int(data.get('albums', 0)), 'album', 'album')}, " \
-               f"{_plural(int(data.get('tracks', 0)), 'traccia', 'tracce')}."
-        if data.get("errors"):
-            body += f" {_plural(int(data['errors']), 'errore', 'errori')}."
+        m = str(data.get("mode"))
+        mode: Any = Msg(f"notify.mode.{m}") if m in ("keep", "archive", "delete") else str(data.get("mode", ""))
+        albums, tracks = Msg("notify.n_albums", n=int(data.get("albums", 0))), Msg("notify.n_tracks", n=int(data.get("tracks", 0)))
+        body = (Msg("notify.body.cleanup_err", mode=mode, albums=albums, tracks=tracks,
+                    errors=Msg("notify.n_errors", n=int(data["errors"])))
+                if data.get("errors") else Msg("notify.body.cleanup", mode=mode, albums=albums, tracks=tracks))
     elif event == "purchases_new":
         names = list(data.get("names", []))
         n = int(data.get("count", len(names)))
         if data.get("summary"):  # after a restart (DESIGN 14.6): the app keeps no memory of what it announced
-            title = "Acquisti da processare"
-            body = f"{n} acquisti da processare" if n != 1 else "1 acquisto da processare"
-            body += (": " + ", ".join(names[:5]) + (f" e altri {n - 5}" if n > 5 else "")) if names else ""
-            body += "."
+            title = Msg("notify.title.purchases_summary")
+            body = (Msg("notify.body.purchases_summary_names", n=n, names=_names_text(names, n))
+                    if names else Msg("notify.body.purchases_summary", n=n))
         else:
-            title = "Nuovo acquisto trovato" if n == 1 else "Nuovi acquisti trovati"
-            body = ", ".join(names[:5]) + (f" e altri {n - 5}" if n > 5 else "") + "."
+            title = Msg("notify.title.purchase_one") if n == 1 else Msg("notify.event.purchases_new")
+            body = Msg("notify.body.purchases_new", names=_names_text(names, n))
     elif event == "integrity_problems":
-        body = (
-            f"{_plural(int(data.get('corrupt', 0)), 'file corrotto', 'file corrotti')}"
-            + (f", {_plural(int(data['error']), 'controllo non riuscito', 'controlli non riusciti')}"
-               if data.get("error") else "")
-            + f" nel workspace «{data.get('workspace', '')}»."
-        )
+        corrupt = Msg("notify.n_corrupt", n=int(data.get("corrupt", 0)))
+        ws = data.get("workspace", "")
+        body = (Msg("notify.body.integrity_err", corrupt=corrupt, failed=Msg("notify.n_check_failed", n=int(data["error"])), workspace=ws)
+                if data.get("error") else Msg("notify.body.integrity", corrupt=corrupt, workspace=ws))
     elif event == "audit_problems":
         bits = [
-            _plural(int(data[k]), one, many)
-            for k, one, many in (
-                ("errors", "file con errori", "file con errori"),
-                ("manifest", "differenza dal manifest", "differenze dal manifest"),
-                ("warnings", "avviso", "avvisi"),
-            )
+            Msg(code, n=int(data[k]))
+            for k, code in (("errors", "notify.n_files_errors"), ("manifest", "notify.n_manifest"),
+                            ("warnings", "notify.n_warnings"))
             if data.get(k)
         ]
-        body = ", ".join(bits) + f" su {_plural(int(data.get('checked', 0)), 'file controllato', 'file controllati')}."
+        body = Msg("notify.body.audit", bits=join(bits, sep=", "), checked=Msg("notify.n_checked", n=int(data.get("checked", 0))))
     elif event == "media_server_failed":
-        body = (
-            f"{data.get('server', '')} ({str(data.get('kind', '')).capitalize()}): "
-            f"{str(data.get('error') or 'scansione non riuscita')[:250]}"
-            + (f" Export «{data['profile_name']}»." if data.get("profile_name") else "")
-        )
+        err = _short(data["error"], 250) if data.get("error") else Msg("notify.scan_failed")
+        kw = {"server": data.get("server", ""), "kind": str(data.get("kind", "")).capitalize(), "error": err}
+        body = (Msg("notify.body.media_failed_profile", profile=data["profile_name"], **kw)
+                if data.get("profile_name") else Msg("notify.body.media_failed", **kw))
     elif event == "auto_done":
-        mode = {"keep": "lasciato in /source", "archive": "archiviato"}.get(str(data.get("mode")), "")
-        body = (
-            f"{data.get('name', '')}: {_plural(int(data.get('albums', 0)), 'album', 'album')}, "
-            f"{_plural(int(data.get('tracks', 0)), 'traccia', 'tracce')} "
-            f"({data.get('provider', '')}, profilo «{data.get('profile', '')}»)"
-            + (f"; originale {mode}." if mode else ".")
-        )
+        m = str(data.get("mode"))
+        kw = {"name": data.get("name", ""), "albums": Msg("notify.n_albums", n=int(data.get("albums", 0))),
+              "tracks": Msg("notify.n_tracks", n=int(data.get("tracks", 0))),
+              "provider": data.get("provider", ""), "profile": data.get("profile", "")}
+        body = (Msg("notify.body.auto_done_mode", mode=Msg(f"notify.auto_mode.{m}"), **kw)
+                if m in ("keep", "archive") else Msg("notify.body.auto_done", **kw))
     elif event == "auto_attention":
-        title = "Richiede intervento"
+        title = Msg("notify.event.auto_attention")
         prov = f" ({data['provider']})" if data.get("provider") else ""
-        body = f"{data.get('name', '')}{prov}: {str(data.get('reason') or 'motivo non indicato')[:300]}"
+        body = Msg("notify.body.auto_attention", name=data.get("name", ""), provider=prov,
+                   reason=_short(data["reason"], 300) if data.get("reason") else Msg("notify.no_reason"))
     elif event == "backup_failed":
-        body = "Backup della configurazione non riuscito: " + str(data.get("error") or "errore sconosciuto")[:300]
+        body = Msg("notify.body.backup_failed", error=_short(data["error"], 300) if data.get("error") else Msg("notify.unknown_error"))
     elif event == "test":
-        title = "Notifica di prova"
-        body = "FlacFlow riesce a raggiungere questo servizio."
+        title = Msg("notify.title.test")
+        body = Msg("notify.body.test")
     else:
         body = ""
-    return Message(event, title, body, data)
+    return Message(event, title, body, data, lang)
 
 
 # ------------------------------------------------------------------ sending
@@ -296,7 +318,7 @@ def _post(url: str, data: bytes, headers: dict[str, str]) -> None:
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")  # noqa: S310
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
         if resp.status >= 400:
-            raise NotificationError(f"HTTP {resp.status}")
+            raise NotificationError(Msg("notify.http", code=resp.status))
         resp.read(4096)
 
 
@@ -315,16 +337,16 @@ def build_request(
     base = cfg["url"].rstrip("/")
     if kind == "ntfy":
         headers = {
-            "Title": _header_text(msg.title),
+            "Title": _header_text(msg.title_text),
             "Priority": str(cfg.get("priority", 3)),
             "Tags": "musical_note",
             "Content-Type": "text/plain; charset=utf-8",
         }
         if cfg.get("token"):
             headers["Authorization"] = "Bearer " + cfg["token"]
-        return f"{base}/{cfg['topic']}", msg.body.encode(), headers
+        return f"{base}/{cfg['topic']}", msg.body_text.encode(), headers
     if kind == "gotify":
-        payload = {"title": msg.title, "message": msg.body or msg.title,
+        payload = {"title": msg.title_text, "message": msg.body_text or msg.title_text,
                    "priority": int(cfg.get("priority", 5))}
         return (
             f"{base}/message",
@@ -333,31 +355,46 @@ def build_request(
         )
     body = render_template(
         cfg.get("template") or DEFAULT_TEMPLATE,
-        {"event": msg.event, "title": msg.title, "message": msg.body, "app": "FlacFlow",
+        {"event": msg.event, "title": msg.title_text, "message": msg.body_text, "app": "FlacFlow",
          "version": version},
     )
     headers = {"Content-Type": "application/json", **(cfg.get("headers") or {})}
-    return cfg["url"], body.encode(), headers
+    return cfg["url"], _with_code(body, msg).encode(), headers
+
+
+def _with_code(body: str, msg: Message) -> str:
+    """The webhook payload also carries the stable ``code`` and ``params`` of the body (DESIGN 15.3),
+    whatever the user's template says."""
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(doc, dict):
+        return body
+    m = msg.body if is_msg(msg.body) else None
+    doc.setdefault("code", m["code"] if m else "")
+    doc.setdefault("params", m["params"] if m else {})
+    return json.dumps(doc, ensure_ascii=False)
 
 
 def send_once(kind: str, cfg: dict[str, Any], msg: Message, version: str = "") -> None:
-    """Send with one retry; raises ``NotificationError`` with a short Italian message."""
+    """Send with one retry; raises ``NotificationError`` with a short message."""
     url, body, headers = build_request(kind, cfg, msg, version)
-    last = "errore sconosciuto"
+    last: Any = Msg("notify.unknown_error")
     for _attempt in range(1 + RETRIES):
         try:
             _post(url, body, headers)
             return
         except urllib.error.HTTPError as exc:
-            last = f"HTTP {exc.code}"
+            last = Msg("notify.http", code=exc.code)
             if 400 <= exc.code < 500 and exc.code != 429:
                 break  # a client error will not fix itself
         except urllib.error.URLError as exc:
-            last = f"connessione non riuscita ({exc.reason})"
+            last = Msg("notify.conn_failed", reason=str(exc.reason))
         except TimeoutError:
-            last = "tempo scaduto"
+            last = Msg("notify.timeout")
         except (OSError, NotificationError, ValueError) as exc:
-            last = f"{type(exc).__name__}: {exc}"
+            last = Msg("error.exception", type=type(exc).__name__, error=str(exc))
     raise NotificationError(last)
 
 
@@ -375,8 +412,8 @@ class Notifier:
     def notify(self, event: str, data: dict[str, Any] | None = None) -> None:
         """Queue the event; never raises, never blocks."""
         try:
-            msg = build_message(event, data or {})
             with Session(self.engine) as s:
+                msg = build_message(event, data or {}, get_language(s))
                 targets = [
                     (t.id, t.kind, dict(t.config))
                     for t in s.exec(
@@ -398,14 +435,15 @@ class Notifier:
                 self._threads.append(th)
             th.start()
 
-    def send_test(self, target_id: int) -> tuple[bool, str]:
+    def send_test(self, target_id: int) -> tuple[bool, Any]:
         """Synchronous test send (the user is waiting for the answer)."""
         with Session(self.engine) as s:
             t = s.get(NotificationTarget, target_id)
             if t is None:
                 raise KeyError(target_id)
             kind, cfg = t.kind, dict(t.config)
-        return self._deliver(target_id, kind, cfg, build_message("test", {}))
+            lang = get_language(s)
+        return self._deliver(target_id, kind, cfg, build_message("test", {}, lang))
 
     def wait(self, timeout: float = 10.0) -> None:
         """Join the pending deliveries (tests, shutdown)."""
@@ -414,13 +452,13 @@ class Notifier:
         for t in threads:
             t.join(timeout)
 
-    def _deliver(self, tid: int | None, kind: str, cfg: dict[str, Any], msg: Message) -> tuple[bool, str]:
-        ok, text = True, "Inviata"
+    def _deliver(self, tid: int | None, kind: str, cfg: dict[str, Any], msg: Message) -> tuple[bool, Any]:
+        ok, text = True, Msg("notify.sent")
         try:
             self.sender(kind, cfg, msg, self.version)
         except Exception as exc:  # noqa: BLE001 - a notification never breaks anything
-            ok, text = False, str(exc)[:300]
-            log.warning("notifica «%s» non inviata (target %s): %s", msg.event, tid, text)
+            ok, text = False, error_msg(exc)
+            log.warning("notifica «%s» non inviata (target %s): %s", msg.event, tid, render(text, "it"))
         try:
             with Session(self.engine) as s:
                 t = s.get(NotificationTarget, tid)

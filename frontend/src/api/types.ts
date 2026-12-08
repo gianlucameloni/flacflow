@@ -1,3 +1,5 @@
+import { msgText, translate, type Msg, type MsgText } from "../i18n/core";
+
 export interface BrowseEntry {
   name: string;
   path: string;
@@ -5,7 +7,7 @@ export interface BrowseEntry {
   kind: "folder" | "zip";
   /** zip only: uncompressed size in bytes, and why it cannot be read (broken file) */
   size?: number;
-  error?: string | null;
+  error?: MsgText | null;
   flac_count: number;
   capped: boolean;
   has_subdirs: boolean;
@@ -23,7 +25,7 @@ export interface Progress {
   stage: string;
   done: number;
   total: number;
-  message: string;
+  message: MsgText;
 }
 
 export type WorkspaceStatus = "empty" | "loading" | "loaded" | "error";
@@ -34,8 +36,8 @@ export interface WorkspaceInfo {
   root_rel?: string;
   source_kind?: "folder" | "zip";
   name?: string;
-  error?: string | null;
-  warnings?: string[];
+  error?: MsgText | null;
+  warnings?: MsgText[];
   album_count?: number;
   track_count?: number;
   progress?: Progress | null;
@@ -43,14 +45,14 @@ export interface WorkspaceInfo {
   /** edits no successful export carries: closing the workspace would discard them (DESIGN 14.1) */
   unexported_changes?: { tracks: number; albums: number };
   can_redo?: boolean;
-  undo_label?: string | null;
-  redo_label?: string | null;
+  undo_label?: MsgText;
+  redo_label?: MsgText;
 }
 
 export type IntegrityStatus = "pending" | "running" | "ok" | "corrupt" | "unverifiable" | "error";
 export interface TrackIntegrity {
   status: IntegrityStatus;
-  message: string | null;
+  message: MsgText | null;
   checked_at: string | null;
 }
 export interface AlbumIntegrity {
@@ -93,13 +95,13 @@ export interface AnalysisData {
   verdict: Verdict;
   confidence: "high" | "medium" | "low";
   findings: Verdict[];
-  title: string;
-  explanation: string;
+  title: MsgText;
+  explanation: MsgText;
 }
 export type AnalysisStatus = "pending" | "running" | "done" | "error";
 export interface TrackAnalysis {
   status: AnalysisStatus;
-  message: string | null;
+  message: MsgText | null;
   data: AnalysisData | null;
   checked_at: string | null;
 }
@@ -142,9 +144,9 @@ export interface AlbumSummary {
   suggested_provider_name: string | null;
   suggestion_score: number;
   /** why the best provider was proposed ("tag COMMENT: bandcamp.com") */
-  suggestion_reason: string | null;
+  suggestion_reason: MsgText | null;
   /** why the provider was assigned by itself (null = chosen by the user) */
-  provider_reason: string | null;
+  provider_reason: MsgText | null;
   check_warnings: CheckWarning[];
   check_count: number;
   integrity: AlbumIntegrity;
@@ -157,14 +159,14 @@ export interface AlbumSummary {
 
 export interface DestPresent {
   destination: Destination;
-  label: string;
+  label: MsgText;
   folder: string;
   files: string[];
   total: number;
 }
 export interface DestDuplicate {
   destination: Destination;
-  label: string;
+  label: MsgText;
   tracks: number;
   paths: string[];
   search: string;
@@ -179,7 +181,7 @@ export interface DestCheckState {
   running: boolean;
   done: number;
   total: number;
-  error: string | null;
+  error: MsgText | null;
   profile_id: number | null;
   destinations: Destination[];
   signature: string;
@@ -190,12 +192,12 @@ export interface DestCheckState {
 export interface PlanDestCheck {
   state: "stale" | "running" | "done";
   albums: Record<string, DestAlbumCheck>;
-  warnings: string[];
+  warnings: MsgText[];
 }
 
 export interface CheckWarning {
   rule: string;
-  message: string;
+  message: MsgText;
   severity: Severity;
   count: number;
   /** machine-readable extras: check_consistency offers a one-click fix */
@@ -318,7 +320,7 @@ export interface HintsTestAlbum {
   album_id: number;
   name: string;
   score: number;
-  reason: string | null;
+  reason: MsgText | null;
   winner_id: number | null;
   winner_name: string | null;
   assigned: boolean;
@@ -337,7 +339,7 @@ export interface AutomaticState {
 }
 export interface PurchaseAuto {
   status: "queued" | "running" | "done" | "needs_attention";
-  reason: string | null;
+  reason: MsgText | null;
   provider: string | null;
   at: string;
 }
@@ -380,7 +382,7 @@ export interface TrackDiff {
 export interface PlanWarning {
   track_id: number | null;
   rule: string;
-  message: string;
+  message: MsgText;
   severity: Severity;
 }
 
@@ -411,9 +413,9 @@ export interface PipelineRequest {
 
 export interface TemplatePreview {
   ok: boolean;
-  error: { message: string; position: number } | null;
+  error: { message: MsgText; position: number } | null;
   items: { track_id: number; rel_path: string; path: string; segments: string[]; empty_vars: string[] }[];
-  warnings: string[];
+  warnings: MsgText[];
 }
 
 // ---- grid edits (Phase 3)
@@ -452,11 +454,11 @@ export interface BulkPreview {
   changed_values: number;
   matches: number;
   items: { track_id: number; name: string; changes: { key: string; old: string[]; new: string[] }[] }[];
-  warnings: string[];
+  warnings: MsgText[];
 }
 
 export interface HistoryResult {
-  changeset: { seq: number; label: string } | null;
+  changeset: { seq: number; label: MsgText } | null;
   workspace: WorkspaceInfo;
   album_id?: number;
   changed_tracks?: number;
@@ -568,9 +570,9 @@ export interface ExportSettings {
 export type Destination = "flac" | "mp3" | "opus" | "flac_lite";
 export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus", "flac_lite"];
 /** Label of a destination: the third one is Opus or AAC by the profile's codec (or the plan's labels). */
-export function destLabel(d: Destination, labels?: Partial<Record<Destination, string>>, cfg?: { codec?: string }): string {
-  if (labels?.[d]) return labels[d]!;
-  if (d === "flac_lite") return "FLAC ridotto";
+export function destLabel(d: Destination, labels?: Partial<Record<Destination, MsgText>>, cfg?: { codec?: string }): string {
+  if (d === "flac_lite") return translate("dest.flacLite");
+  if (labels?.[d]) return msgText(labels[d]);
   if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC";
   return d.toUpperCase();
 }
@@ -579,7 +581,7 @@ export interface ExportRoot {
   path: string;
   exists: boolean;
   writable: boolean;
-  error: string | null;
+  error: MsgText | null;
 }
 /** GET /api/config: the roots carry an error when they are ignored (DESIGN 12.6, 14.13). */
 export interface AppConfig {
@@ -591,14 +593,14 @@ export interface AppConfig {
 export interface FolderEntry {
   name: string;
   path: string;
-  blocked: string | null;
+  blocked: MsgText | null;
   is_root: boolean;
 }
 export interface FolderListing {
   path: string;
   parent: string | null;
   is_root: boolean;
-  blocked?: string | null;
+  blocked?: MsgText | null;
   entries: FolderEntry[];
 }
 
@@ -608,8 +610,8 @@ export interface PlanItem {
   destination: Destination;
   src_rel: string;
   path: string;
-  errors: string[];
-  warnings: string[];
+  errors: MsgText[];
+  warnings: MsgText[];
   exists: boolean;
   integrity: IntegrityStatus;
   forced: boolean;
@@ -618,7 +620,7 @@ export interface PlanCover {
   album_id: number;
   destination: Destination;
   path: string;
-  errors: string[];
+  errors: MsgText[];
   exists: boolean;
   /** written once, by the other destination (same folder) */
   shared: boolean;
@@ -629,21 +631,21 @@ export interface PlanExtra {
   src_rel: string;
   size: number;
   path: string;
-  errors: string[];
+  errors: MsgText[];
   exists: boolean;
 }
 export interface PlanManifest {
   album_id: number;
   destination: Destination;
   path: string;
-  errors: string[];
+  errors: MsgText[];
   exists: boolean;
 }
 export interface PlanPlaylist {
   album_id: number;
   destination: Destination;
   path: string;
-  errors: string[];
+  errors: MsgText[];
   exists: boolean;
 }
 export interface PlanSplit {
@@ -653,7 +655,7 @@ export interface PlanSplit {
   folders: { folder: string; count: number; main: boolean }[];
   culprits: { track_id: number; src_rel: string; title: string; folder: string }[];
   fixable: boolean;
-  hint: string;
+  hint: MsgText;
 }
 export interface ExportPlan {
   token: string;
@@ -664,8 +666,8 @@ export interface ExportPlan {
   bases: Partial<Record<Destination, string>>;
   album_ids: number[];
   albums: Record<string, string>;
-  errors: string[];
-  warnings: string[];
+  errors: MsgText[];
+  warnings: MsgText[];
   splits: PlanSplit[];
   error_count: number;
   existing_count: number;
@@ -676,7 +678,7 @@ export interface ExportPlan {
   manifests: PlanManifest[];
   playlists: PlanPlaylist[];
   /** FLAC / MP3 / Opus / AAC per destination */
-  labels: Partial<Record<Destination, string>>;
+  labels: Partial<Record<Destination, MsgText>>;
   /** what the destination check found for these albums (DESIGN 14.3); only warnings */
   destination_check: PlanDestCheck;
   ok: boolean;
@@ -713,7 +715,7 @@ export interface RunItem {
   src_rel: string;
   path: string;
   status: ItemStatus;
-  message: string | null;
+  message: MsgText | null;
   forced: boolean;
   verify_enabled: boolean;
 }
@@ -741,10 +743,10 @@ export interface CleanupReport {
   deleted: string[];
   /** archive mode: what was moved, from the source to the archive */
   moved?: ArchivedItem[];
-  failed?: { from: string; reason: string }[];
+  failed?: { from: string; reason: MsgText }[];
   archive_dir?: string;
   left: string[];
-  errors: string[];
+  errors: MsgText[];
   albums: number;
   tracks: number;
   workspace_closed?: boolean;
@@ -758,20 +760,20 @@ export interface ReplayGainAlbum {
   track_gain_max: number | null;
   album_gain: number | null;
   album_peak: number | null;
-  warnings: string[];
+  warnings: MsgText[];
 }
 export interface ReplayGainReport {
   albums: ReplayGainAlbum[];
-  warnings: string[];
+  warnings: MsgText[];
 }
 export interface ExportRun {
   id: number;
   status: "running" | "done" | "cancelled" | "error" | "interrupted";
-  error: string | null;
+  error: MsgText | null;
   profile_name: string;
   destinations: Destination[];
   /** FLAC / MP3 / Opus / AAC per destination */
-  labels?: Partial<Record<Destination, string>>;
+  labels?: Partial<Record<Destination, MsgText>>;
   policy: string;
   created_at: string;
   finished_at: string | null;
@@ -792,13 +794,13 @@ export interface ExportRun {
 }
 export interface MediaScanReport {
   at: string;
-  servers: { id: number; name: string; kind: MediaServerKind; ok: boolean; message: string; folders: number }[];
+  servers: { id: number; name: string; kind: MediaServerKind; ok: boolean; message: MsgText; folders: number }[];
 }
 export interface ArchivePreview {
   roots_configured: boolean;
   configured: boolean;
   archive_dir: string;
-  error: string | null;
+  error: MsgText | null;
   allowed: boolean;
   album_ids: number[];
   track_count: number;
@@ -818,29 +820,29 @@ export interface ZipCleanup {
   albums: number;
   eligible: number;
   /** why archive/delete are not possible (null = possible) */
-  reason: string | null;
+  reason: MsgText | null;
 }
 export interface CleanupPreview {
   zip: ZipCleanup | null;
   archive: ArchivePreview;
   album_ids: number[];
   /** exported albums with already-present (unverifiable) files: keep only, unless opted in */
-  unverified: { album_id: number; name: string; reason: string; files: string[] }[];
+  unverified: { album_id: number; name: string; reason: MsgText; files: string[] }[];
   /** albums "keep" forgets (everything exported, even modified/unverified ones) */
   keep_album_count: number;
   /** albums with forced tracks (corrupt sources exported on request): keep only */
-  forced_albums: { album_id: number; name: string; reason: string }[];
+  forced_albums: { album_id: number; name: string; reason: MsgText }[];
   delete_allowed: boolean;
   has_flac: boolean;
   extra_files: string[];
   extra_files_more: number;
-  blocked: { album_id: number; name: string; reason: string; kind: "failed" | "modified" }[];
+  blocked: { album_id: number; name: string; reason: MsgText; kind: "failed" | "modified" }[];
   whole_folders: string[];
   files: string[];
   left: string[];
   file_count: number;
   track_count: number;
-  errors: string[];
+  errors: MsgText[];
 }
 
 export interface BackupInfo {
@@ -857,7 +859,7 @@ export interface BackupView {
   backup_keep: number;
   backup_include_secrets: boolean;
   backups: BackupInfo[];
-  last: { ok: boolean; at: string; trigger: string; error?: string } | null;
+  last: { ok: boolean; at: string; trigger: string; error?: MsgText } | null;
   running: boolean;
   next_run: string | null;
   directory: string;
@@ -883,13 +885,13 @@ export interface GeneralSettings {
   source_name: string;
   archive_dir: string;
   /** why the stored archive folder stopped being usable (environment changed) */
-  archive_error: string | null;
+  archive_error: MsgText | null;
   archive_roots: ExportRoot[];
 }
 
 export interface RegexTestResult {
   ok: boolean;
-  error?: string;
+  error?: MsgText;
   results: { name: string; disc: number | null }[];
 }
 
@@ -902,8 +904,8 @@ export interface NameDiff {
 }
 export interface ImportPreview {
   valid: boolean;
-  errors: string[];
-  warnings?: string[];
+  errors: MsgText[];
+  warnings?: MsgText[];
   mode?: ImportMode;
   albums_losing_provider?: number;
   sections?: {
@@ -921,12 +923,12 @@ export interface HistoryCounts {
   removed: number;
   present: number;
   /** Opus or AAC (third destination only) */
-  label?: string;
+  label?: MsgText;
 }
 export interface FolderCheckIssue {
   kind: "decode" | "md5" | "tags" | "cover";
   level: "error" | "warning";
-  message: string;
+  message: MsgText;
 }
 export interface FolderCheckFile {
   path: string;
@@ -940,9 +942,9 @@ export interface FolderCheckManifest {
     present: boolean;
     checked: number;
     ok: number;
-    mismatched: { path: string; reason: string }[];
+    mismatched: { path: string; reason: MsgText }[];
     missing: string[];
-    error: string | null;
+    error: MsgText | null;
   };
 }
 export interface FolderCheckReport {
@@ -950,7 +952,7 @@ export interface FolderCheckReport {
   started_at: string;
   finished_at: string;
   cancelled: boolean;
-  error: string | null;
+  error: MsgText | null;
   required_tags: string[];
   required_tags_source: "common" | "default";
   totals: { files: number; ok: number; warnings: number; errors: number; manifest_problems: number; of: number };
@@ -975,11 +977,11 @@ export interface RestructureRelated {
   from: string;
   to: string;
   kind: "image" | "extra" | "manifest" | "playlist";
-  skip: string | null;
+  skip: MsgText;
 }
 export interface RestructureAlbum {
   key: string;
-  label: string;
+  label: MsgText;
   files: RestructureFile[];
   related: RestructureRelated[];
 }
@@ -989,10 +991,10 @@ export interface RestructurePreview {
   template: string;
   albums: RestructureAlbum[];
   in_place: string[];
-  missing: { path: string; reasons: string[] }[];
-  conflicts: { path: string; to: string; reason: string }[];
-  unreadable: { path: string; error: string }[];
-  warnings: string[];
+  missing: { path: string; reasons: MsgText[] }[];
+  conflicts: { path: string; to: string; reason: MsgText }[];
+  unreadable: { path: string; error: MsgText }[];
+  warnings: MsgText[];
   totals: {
     audio: number;
     movable: number;
@@ -1016,7 +1018,7 @@ export interface RestructureState {
   /** "scan" = the preview job (total 0 while the folder is being listed), "move" = the run */
   phase: "scan" | "move";
   has_preview: boolean;
-  preview_error: string | null;
+  preview_error: MsgText | null;
   preview_cancelled: boolean;
 }
 export interface RestructureReport {
@@ -1025,10 +1027,10 @@ export interface RestructureReport {
   started_at: string;
   finished_at: string;
   cancelled: boolean;
-  error: string | null;
+  error: MsgText | null;
   totals: Record<string, number>;
   excluded: Record<string, number>;
-  files: { from: string; to: string; kind: string; status: "moved" | "failed" | "skipped" | "cancelled"; method: string | null; error: string | null }[];
+  files: { from: string; to: string; kind: string; status: "moved" | "failed" | "skipped" | "cancelled"; method: string | null; error: MsgText }[];
   removed_folders: string[];
 }
 export interface HistoryRunInfo {
@@ -1038,13 +1040,13 @@ export interface HistoryRunInfo {
   restructured?: number;
   finished_at: string | null;
   workspace_rel: string;
-  profile_name: string;
+  profile_name: MsgText;
   destinations: Destination[];
   counts: Partial<Record<Destination, HistoryCounts>>;
   archived?: number;
   /** produced (or stopped) by the automatic mode (DESIGN 14.11); information only */
   automatic?: boolean;
-  auto_outcome?: string | null;
+  auto_outcome?: MsgText | null;
 }
 export interface ArchiveMoveInfo {
   id: number;
@@ -1061,7 +1063,7 @@ export interface HistoryFileInfo {
   kind: "track" | "cover" | "extra" | "manifest" | "playlist";
   destination: Destination;
   /** FLAC / MP3 / Opus / AAC */
-  label: string;
+  label: MsgText;
   dest_path: string;
   size: number;
   sha256: string;
@@ -1070,7 +1072,7 @@ export interface HistoryFileInfo {
   album_artist: string;
   status: "verified" | "written";
   removed_at: string | null;
-  removed_reason: string | null;
+  removed_reason: MsgText | null;
 }
 
 // ---------------------------------------------------------------- compare (Confronto, DESIGN 12.4-B)
@@ -1095,7 +1097,7 @@ export interface CompareRef {
   track_id: number | null;
   track: CompareTrackLabel | null;
   confidence: number;
-  reason: string;
+  reason: MsgText;
   candidates: number[];
   included: boolean;
   manual: boolean;
@@ -1105,13 +1107,13 @@ export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_
 export interface CompareState {
   exists: boolean;
   status: "idle" | "running" | "done" | "cancelled" | "error";
-  message?: string | null;
+  message?: MsgText;
   refs: CompareRef[];
   workspace_open?: boolean;
   profiles?: { id: number; name: string }[];
   profile_id?: number | null;
   profile_name?: string;
-  progress?: { done: number; total: number; current: string | null; stage: string | null };
+  progress?: { done: number; total: number; current: string | null; stage: MsgText };
   has_results?: boolean;
   expires_hours?: number;
 }
@@ -1173,9 +1175,9 @@ export interface CompareItem {
   display: string;
   kind: "mp3" | "flac" | "opus" | "aac";
   size: number;
-  match: { track: CompareTrackLabel | null; confidence: number; reason: string; manual: boolean };
-  error?: string;
-  verdict: { verdict: CompareVerdictKind; label: string; audio_causes: string[]; metadata_causes: string[] };
+  match: { track: CompareTrackLabel | null; confidence: number; reason: MsgText; manual: boolean };
+  error?: MsgText;
+  verdict: { verdict: CompareVerdictKind; label: MsgText; audio_causes: Msg[]; metadata_causes: Msg[] };
   [k: string]: any;
 }
 export interface CompareReport {
@@ -1223,7 +1225,7 @@ export interface PurchasesView {
   count: number;
   interval_min: number;
   last_check: string | null;
-  error: string | null;
+  error: MsgText | null;
   found?: number;
 }
 
@@ -1240,13 +1242,14 @@ export interface NotificationTarget {
   topic?: string;
   template?: string;
   header_names?: string[];
-  last: { at: string | null; ok: boolean | null; message: string | null };
+  last: { at: string | null; ok: boolean | null; message: MsgText };
 }
 export interface NotificationsView {
   targets: NotificationTarget[];
-  events: Record<string, string>;
+  events: Record<string, MsgText>;
   default_template: string;
   placeholders: string[];
+  language: "it" | "en";
 }
 /** write-only: `token` / `headers` left undefined keep the stored value */
 export interface NotificationInput {
@@ -1277,7 +1280,7 @@ export interface MediaServer {
   username?: string;
   scan?: "partial" | "full";
   sections?: string[];
-  last: { at: string | null; ok: boolean | null; message: string | null };
+  last: { at: string | null; ok: boolean | null; message: MsgText };
 }
 export interface MediaServersView {
   servers: MediaServer[];

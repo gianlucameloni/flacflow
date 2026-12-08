@@ -13,7 +13,7 @@ import { CleanupReportView } from "../components/CleanupReportView";
 import { FolderCheckPanel } from "../components/FolderCheckPanel";
 import { HistoryPanel } from "../components/HistoryPanel";
 import { IntegrityBadge } from "../components/IntegrityBadge";
-import { STOP_EXPORT_MESSAGE, fmtEta } from "../components/JobsBar";
+import { stopExportMessage, fmtEta } from "../components/JobsBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { toast } from "../components/Toast";
 import { albumWarningItems } from "../components/WarningChips";
@@ -29,22 +29,21 @@ import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { albumTitle, plural } from "../lib";
+import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const STATUS_LABEL: Record<string, string> = {
-  running: "In corso",
-  done: "Completato",
-  cancelled: "Interrotto",
-  error: "Errore",
-  interrupted: "Interrotto",
-};
+const STATUS_LABEL = labelMap("runStatus");
+
+const sameMsg = (a: MsgText, b: MsgText) => JSON.stringify(a) === JSON.stringify(b);
+/** Plan warnings that the destination check did not already show. */
+const planOnlyWarnings = (plan: ExportPlan) => plan.warnings.filter((w) => !plan.destination_check?.warnings.some((x) => sameMsg(x, w)));
 
 /** FLAC / MP3 / Opus / AAC of the plan or run on screen (the third destination depends on the codec). */
-const DestLabelCtx = createContext<Partial<Record<Destination, string>>>({});
+const DestLabelCtx = createContext<Partial<Record<Destination, MsgText>>>({});
 const useDestLabel = () => {
   const labels = useContext(DestLabelCtx);
   return (d: Destination) => destLabel(d, labels);
@@ -62,8 +61,9 @@ const DestChips = ({ dests }: { dests: Destination[] }) => {
 };
 
 /** A plan message; the technical part (raw flac text) goes into <details>. */
-function PlanMessage({ msg, tone }: { msg: string; tone: "error" | "warn" }) {
-  const { summary, detail } = tone === "error" ? splitTechnical(msg) : { summary: msg, detail: null };
+function PlanMessage({ msg, tone }: { msg: MsgText; tone: "error" | "warn" }) {
+  const t = useT();
+  const { summary, detail } = tone === "error" ? splitTechnical(msg) : { summary: t.msg(msg), detail: null };
   const Icon = tone === "error" ? X : AlertTriangle;
   return (
     <div className={`font-sans ${tone === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
@@ -72,7 +72,7 @@ function PlanMessage({ msg, tone }: { msg: string; tone: "error" | "warn" }) {
       </div>
       {detail && (
         <details className="ml-4 text-zinc-600 dark:text-zinc-400">
-          <summary className="cursor-pointer text-xs">Dettaglio tecnico</summary>
+          <summary className="cursor-pointer text-xs">{t("export.technicalDetail")}</summary>
           <code className="break-all text-xs">{detail}</code>
         </details>
       )}
@@ -95,6 +95,7 @@ function ErrorGroups({
   onForce: (trackIds: number[]) => void;
   onShowRows: () => void;
 }) {
+  const t = useT();
   const byAlbum = new Map<number, ErrorGroup[]>();
   for (const g of groups) byAlbum.set(g.albumId, [...(byAlbum.get(g.albumId) ?? []), g]);
   return (
@@ -103,10 +104,10 @@ function ErrorGroups({
         <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
           <div className="flex flex-wrap items-center gap-2">
             <strong>{gs[0]?.albumName}</strong>
-            <Badge tone="error">{plural(gs.length, "problema", "problemi")}</Badge>
+            <Badge tone="error">{t("count.problem", { n: gs.length })}</Badge>
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <Link to="/album/$albumId" params={{ albumId: String(albumId) }} className="btn btn-sm" data-testid="open-album">
-                <ExternalLink size={14} aria-hidden /> Apri album
+                <ExternalLink size={14} aria-hidden /> {t("export.openAlbum")}
               </Link>
               {(() => {
                 const a = albums.find((x) => x.id === albumId);
@@ -116,10 +117,10 @@ function ErrorGroups({
                     size="sm"
                     icon={Play}
                     data-testid="run-pipeline-album"
-                    title={sug ? `Assegna il provider suggerito (${sug}) ed esegui la sua pipeline sull'album` : undefined}
+                    title={sug ? t("export.assignSuggestedTitle", { name: sug }) : undefined}
                     onClick={() => onRunPipeline(albumId)}
                   >
-                    {sug ? `Assegna ${sug} ed esegui pipeline…` : "Esegui pipeline…"}
+                    {sug ? t("export.assignAndRun", { name: sug }) : t("common.runPipeline2")}
                   </Button>
                 );
               })()}
@@ -136,11 +137,11 @@ function ErrorGroups({
                   <DestChips dests={g.destinations} />
                   {g.forceable.length > 0 && (
                     <Button size="sm" variant="danger-ghost" data-testid="force-group" onClick={() => onForce(g.forceable)}>
-                      Forza…
+                      {t("export.force")}
                     </Button>
                   )}
                 </div>
-                {g.cause && <p className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">Causa probabile: {g.cause}</p>}
+                {g.cause && <p className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">{t("export.probableCause", { cause: g.cause })}</p>}
                 {g.kind !== "missing-tag" && g.messages[0] && g.messages[0] !== g.title && (
                   <div className="ml-5 text-xs">
                     <PlanMessage msg={g.messages[0]} tone="error" />
@@ -152,7 +153,7 @@ function ErrorGroups({
         </div>
       ))}
       <button className="link text-xs" onClick={onShowRows}>
-        Mostra le righe nel dettaglio dei file
+        {t("export.showTheRows")}
       </button>
     </div>
   );
@@ -161,6 +162,7 @@ function ErrorGroups({
 // ------------------------------------------------------------------ plan: split warnings (one block per album)
 
 function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolean; run: (albumId: number) => void } }) {
+  const t = useT();
   const byAlbum = new Map<number, typeof plan.splits>();
   for (const sp of plan.splits) byAlbum.set(sp.album_id, [...(byAlbum.get(sp.album_id) ?? []), sp]);
   return (
@@ -172,8 +174,8 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
           <ul className="list-disc pl-5">
             {sp.folders.map((f) => (
               <li key={f.folder}>
-                <code>{f.folder || "(radice)"}</code> — {plural(f.count, "traccia", "tracce")}
-                {f.main ? "" : " (anomala)"}
+                <code>{f.folder || t("export.rootFolder")}</code> — {t("count.track", { n: f.count })}
+                {f.main ? "" : ` (${t("export.anomalous")})`}
               </li>
             ))}
           </ul>
@@ -182,7 +184,7 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
           <div key={albumId} className="space-y-1 text-sm" data-testid="plan-split">
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle size={14} aria-hidden className="shrink-0 text-amber-700 dark:text-amber-400" />
-              <strong>{first.album_name}</strong> verrebbe scritto in più cartelle
+              <strong>{first.album_name}</strong> {t("export.wouldBeWritten")}
               <DestChips dests={sps.map((s) => s.destination)} />
             </div>
             {same
@@ -194,16 +196,16 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
                   </div>
                 ))}
             <div className="text-xs text-zinc-600 dark:text-zinc-400">
-              Tracce responsabili: {first.culprits.map((c) => `${c.title || c.src_rel}`).join(", ")}
+              {t("export.culprits", { list: first.culprits.map((c) => `${c.title || c.src_rel}`).join(", ") })}
             </div>
             <div className="text-xs">
-              Suggerimento: imposta ALBUMARTIST sull'album.{" "}
+              {t("export.hintAlbumartist")}{" "}
               {first.fixable ? (
                 <Button size="sm" disabled={fix.pending} onClick={() => fix.run(albumId)}>
-                  Imposta ALBUMARTIST su tutto l'album
+                  {t("export.setAlbumartistOn")}
                 </Button>
               ) : (
-                <span className="text-zinc-500 dark:text-zinc-400">(correzione automatica non disponibile con questo template: modifica i tag a mano)</span>
+                <span className="text-zinc-500 dark:text-zinc-400">{t("export.automaticFixNot")}</span>
               )}
             </div>
           </div>
@@ -216,6 +218,7 @@ function SplitWarnings({ plan, fix }: { plan: ExportPlan; fix: { pending: boolea
 // ------------------------------------------------------------------ plan: extra files and manifest (one block per album)
 
 function ExtrasSummary({ plan }: { plan: ExportPlan }) {
+  const t = useT();
   const label = useDestLabel();
   const extras = plan.extras ?? [];
   const manifests = plan.manifests ?? [];
@@ -223,13 +226,13 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
   if (extras.length === 0 && manifests.length === 0 && playlists.length === 0) return null;
   const ids = [...new Set([...extras, ...manifests, ...playlists].map((x) => x.album_id))];
   const parts = [
-    extras.length > 0 && plural(extras.length, "file extra", "file extra"),
-    manifests.length > 0 && `${plural(manifests.length, "manifest", "manifest")} (flacflow.json)`,
-    playlists.length > 0 && plural(playlists.length, "playlist", "playlist"),
+    extras.length > 0 && t("export.extraFilesN", { n: extras.length }),
+    manifests.length > 0 && `${t("export.manifestsN", { n: manifests.length })} (flacflow.json)`,
+    playlists.length > 0 && t("export.playlistsN", { n: playlists.length }),
   ].filter(Boolean);
   return (
     <div className="space-y-1 text-sm" data-testid="plan-extras">
-      <div className="font-medium">File extra, manifest e playlist: {parts.join(", ")}</div>
+      <div className="font-medium">{t("export.extrasSummary", { list: parts.join(", ") })}</div>
       <ul className="space-y-0.5">
         {ids.map((id) => {
           const ex = extras.filter((x) => x.album_id === id);
@@ -239,9 +242,9 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
             <li key={id} data-testid="plan-extras-album">
               <details>
                 <summary className="cursor-pointer">
-                  <span className="font-medium">{plan.albums[String(id)] ?? "Album"}</span>{" "}
+                  <span className="font-medium">{plan.albums[String(id)] ?? t("common.album")}</span>{" "}
                   <span className="text-zinc-500 dark:text-zinc-400">
-                    {[ex.length > 0 && plural(ex.length, "file extra", "file extra"), mf.length > 0 && "manifest", pl.length > 0 && plural(pl.length, "playlist", "playlist")]
+                    {[ex.length > 0 && t("export.extraFilesN", { n: ex.length }), mf.length > 0 && "manifest", pl.length > 0 && t("export.playlistsN", { n: pl.length })]
                       .filter(Boolean)
                       .join(" + ")}
                   </span>
@@ -250,11 +253,11 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
                   {[...ex, ...mf, ...pl].map((x, i) => (
                     <li key={`${x.path}-${i}`} className={x.errors.length ? "text-red-700 dark:text-red-400" : ""}>
                       <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{label(x.destination)}</span>
-                      {x.path || "(nessun percorso)"}
-                      {x.exists && " (esiste)"}
-                      {x.errors.map((e) => (
-                        <span key={e} className="ml-2 font-sans">
-                          {e}
+                      {x.path || t("export.noPath")}
+                      {x.exists && ` (${t("export.exists")})`}
+                      {x.errors.map((e, i) => (
+                        <span key={i} className="ml-2 font-sans">
+                          {t.msg(e)}
                         </span>
                       ))}
                     </li>
@@ -286,42 +289,43 @@ function destCheckEntries(plan: ExportPlan, live: DestCheckState | undefined): {
 }
 
 function DestCheckWarnings({ plan }: { plan: ExportPlan }) {
+  const t = useT();
   const live = useQuery({ queryKey: ["dest-check"], queryFn: api.destCheck, refetchInterval: (q) => (q.state.data?.running ? 2000 : false) });
   const entries = destCheckEntries(plan, live.data);
   const running = live.data?.running || plan.destination_check.state === "running";
   if (entries.length === 0 && !running) return null;
   return (
     <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-dest-check">
-      {running && <li className="text-xs text-zinc-500 dark:text-zinc-400">Controllo delle destinazioni in corso: altri avvisi potrebbero comparire.</li>}
+      {running && <li className="text-xs text-zinc-500 dark:text-zinc-400">{t("export.destinationCheckIn")}</li>}
       {entries.map(({ id, check }) => (
         <li key={id} data-testid="plan-dest-album">
           <details>
             <summary className="cursor-pointer">
               <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
               «{check.name}»:{" "}
-              {[...check.present.map((p) => `già presente in ${p.label}`), ...(check.duplicates.length ? ["probabile doppione"] : [])].join(", ")}
+              {[...check.present.map((p) => t("export.alreadyPresentIn", { label: t.msg(p.label) })), ...(check.duplicates.length ? [t("export.likelyDuplicate")] : [])].join(", ")}
             </summary>
             <div className="ml-5 mt-1 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
               {check.present.map((p) => (
                 <div key={p.destination}>
-                  {p.label}: <code className="break-all">{p.folder}</code> contiene {plural(p.total, "file", "file")}
+                  {t.rich("export.folderContains", { label: t.msg(p.label), folder: <code className="break-all">{p.folder}</code>, n: p.total })}
                   <ul className="list-disc font-mono">
                     {p.files.map((f) => (
                       <li key={f} className="break-all">{f}</li>
                     ))}
                   </ul>
-                  {p.total > p.files.length && <div>… e altri {p.total - p.files.length} file.</div>}
+                  {p.total > p.files.length && <div>{t("export.andOtherFiles", { n: p.total - p.files.length })}</div>}
                 </div>
               ))}
               {check.duplicates.map((d) => (
                 <div key={d.destination}>
-                  {plural(d.tracks, "traccia", "tracce")} con lo stesso audio (MD5 dello STREAMINFO) in:
+                  {t("export.sameAudioIn", { n: d.tracks })}
                   <ul className="list-disc font-mono">
                     {d.paths.map((f) => (
                       <li key={f} className="break-all">{f}</li>
                     ))}
                   </ul>
-                  {d.truncated && <div>Ricerca parziale: letti solo i primi file di <code className="break-all">{d.search}</code>.</div>}
+                  {d.truncated && <div>{t("export.partialSearchOnly")} <code className="break-all">{d.search}</code>.</div>}
                 </div>
               ))}
             </div>
@@ -345,6 +349,7 @@ function PlanTable({
   onForce: (trackId: number, on: boolean) => void;
   initialFilter: "all" | "errors" | "existing";
 }) {
+  const t = useT();
   const [filter, setFilter] = useState<"all" | "errors" | "existing">(initialFilter);
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
@@ -359,7 +364,7 @@ function PlanTable({
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
     const aux = <K extends "cover" | "extra" | "manifest" | "playlist">(
       kind: K,
-      list: { album_id: number; destination: Destination; path: string; errors: string[]; exists: boolean; src_rel?: string; shared?: boolean }[],
+      list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean }[],
       label: string,
     ) =>
       list.map((c) => ({
@@ -376,10 +381,10 @@ function PlanTable({
         kind,
         shared: c.shared ?? false,
       }));
-    const covers = aux("cover", plan.covers, "(copertina)");
-    const extras = aux("extra", plan.extras ?? [], "(extra)");
-    const manifests = aux("manifest", plan.manifests ?? [], "(manifest)");
-    const playlists = aux("playlist", plan.playlists ?? [], "(playlist)");
+    const covers = aux("cover", plan.covers, t("tools.cover"));
+    const extras = aux("extra", plan.extras ?? [], t("tools.extra"));
+    const manifests = aux("manifest", plan.manifests ?? [], t("tools.manifest"));
+    const playlists = aux("playlist", plan.playlists ?? [], t("tools.playlist"));
     return [...items, ...covers, ...extras, ...manifests, ...playlists].filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
@@ -395,19 +400,19 @@ function PlanTable({
       <div className="flex flex-wrap items-center gap-3">
         <Segmented
           size="sm"
-          label="Filtro righe"
+          label={t("export.rowFilter")}
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: `Tutti (${plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0)})` },
-            { value: "errors", label: `Errori (${plan.error_count})` },
-            { value: "existing", label: `Esistenti (${plan.existing_count})` },
+            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) }) },
+            { value: "errors", label: t("export.filterErrors", { n: plan.error_count }) },
+            { value: "existing", label: t("export.filterExisting", { n: plan.existing_count }) },
           ]}
         />
         {plan.destinations.length > 1 && (
           <Segmented
             size="sm"
-            label="Destinazione"
+            label={t("export.destination")}
             value={dest}
             onChange={setDest}
             items={[
@@ -416,14 +421,14 @@ function PlanTable({
             ]}
           />
         )}
-        <input className="input w-56" placeholder="Filtra…" aria-label="Filtra le righe" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input w-56" placeholder={t("export.filter")} aria-label={t("export.filterTheRows")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
             <tr>
-              <th className="px-2 py-1">Sorgente</th>
-              <th className="px-2 py-1">Destinazione (percorso relativo)</th>
+              <th className="px-2 py-1">{t("common.source")}</th>
+              <th className="px-2 py-1">{t("export.destinationRelativePath")}</th>
               <th className="px-2 py-1" />
               <th className="px-2 py-1" />
             </tr>
@@ -435,7 +440,7 @@ function PlanTable({
               <tbody key={d}>
                 <tr className="bg-zinc-50 dark:bg-zinc-900">
                   <td colSpan={4} className="px-2 py-1">
-                    <Badge>{label(d)}</Badge> <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span>{" "}
+                    <Badge>{label(d)}</Badge> <span className="text-zinc-500 dark:text-zinc-400">{t("export.baseFolder")}</span>{" "}
                     <code className="break-all" data-testid="plan-base">
                       {(plan.bases[d] ?? "").replace(/\/+$/, "")}/
                     </code>
@@ -447,28 +452,28 @@ function PlanTable({
                       {r.src_rel}
                     </td>
                     <td className="px-2 py-1 font-mono">
-                      {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">(nessun percorso)</em>}
-                      {r.errors.map((e) => (
-                        <PlanMessage key={e} msg={e} tone="error" />
+                      {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>}
+                      {r.errors.map((e, i) => (
+                        <PlanMessage key={i} msg={e} tone="error" />
                       ))}
-                      {r.warnings.map((e) => (
-                        <PlanMessage key={e} msg={e} tone="warn" />
+                      {r.warnings.map((e, i) => (
+                        <PlanMessage key={i} msg={e} tone="warn" />
                       ))}
                     </td>
                     <td className="whitespace-nowrap px-2 py-1">
-                      {r.exists && <Badge>esiste</Badge>}
+                      {r.exists && <Badge>{t("export.exists")}</Badge>}
                       {r.shared && (
-                        <Badge title="Un'altra destinazione scrive già questo cover.jpg nella stessa cartella: viene scritto una sola volta.">condiviso</Badge>
+                        <Badge title={t("export.anotherDestinationAlready")}>{t("export.shared")}</Badge>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-2 py-1">
                       {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
                         <label
                           className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
-                          title="Esporta comunque questa traccia corrotta"
+                          title={t("export.exportThisCorrupt")}
                         >
                           <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
-                          Forza
+                          {t("export.force2")}
                         </label>
                       )}
                     </td>
@@ -481,7 +486,7 @@ function PlanTable({
             <tbody>
               <tr>
                 <td colSpan={4} className="px-2 py-4 text-center text-zinc-500 dark:text-zinc-400">
-                  Nessuna riga.
+                  {t("export.noRows")}
                 </td>
               </tr>
             </tbody>
@@ -489,7 +494,7 @@ function PlanTable({
         </table>
         {rows.length > limit && (
           <Button className="m-2" onClick={() => setLimit(limit + 500)}>
-            Mostra altre {Math.min(500, rows.length - limit)} righe ({rows.length - limit} nascoste)
+            {t("export.showMoreRows", { n: Math.min(500, rows.length - limit), hidden: rows.length - limit })}
           </Button>
         )}
       </div>
@@ -499,15 +504,16 @@ function PlanTable({
 
 /** Scans asked to the media servers once the export finished (DESIGN 14.9): a failure is a warning here. */
 function MediaScanCard({ rep }: { rep: MediaScanReport }) {
+  const t = useT();
   const failed = rep.servers.filter((s) => !s.ok);
   return (
     <div className="card space-y-2 p-4" data-testid="run-media-servers">
-      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>Media server</h3>
+      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>{t("common.mediaServer")}</h3>
       <ul className="space-y-0.5 text-xs">
         {rep.servers.map((s) => (
           <li key={s.id} className={s.ok ? "" : "text-amber-700 dark:text-amber-400"}>
             <span className="font-medium">{s.name}</span>{" "}
-            {s.ok ? <Badge tone="ok">scansione richiesta</Badge> : <Badge tone="warn">scansione non riuscita</Badge>} {s.message}
+            {s.ok ? <Badge tone="ok">{t("export.scanRequested")}</Badge> : <Badge tone="warn">{t("export.scanFailed")}</Badge>} {t.msg(s.message)}
           </li>
         ))}
       </ul>
@@ -516,6 +522,7 @@ function MediaScanCard({ rep }: { rep: MediaScanReport }) {
 }
 
 function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
+  const t = useT();
   const g = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)} dB`);
   return (
     <div className="card space-y-2 p-4" data-testid="run-replaygain">
@@ -525,8 +532,8 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
           <li key={a.album_id}>
             <span className="font-medium">{a.name}</span>{" "}
             <span className="text-zinc-600 dark:text-zinc-400">
-              — tracce {a.tracks}, guadagno {g(a.track_gain_min)} … {g(a.track_gain_max)}
-              {a.mode === "album" && `, album ${g(a.album_gain)}${a.album_peak !== null ? ` (picco ${a.album_peak.toFixed(6)})` : ""}`}
+              — {t("export.rgTracks", { n: a.tracks, min: g(a.track_gain_min), max: g(a.track_gain_max) })}
+              {a.mode === "album" && `, ${t("export.rgAlbum", { gain: g(a.album_gain) })}${a.album_peak !== null ? ` (${t("export.rgPeak", { peak: a.album_peak.toFixed(6) })})` : ""}`}
             </span>
           </li>
         ))}
@@ -534,7 +541,7 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
       {rep.warnings.length > 0 && (
         <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="replaygain-warnings">
           {rep.warnings.map((w, i) => (
-            <li key={i}>{w}</li>
+            <li key={i}>{t.msg(w)}</li>
           ))}
         </ul>
       )}
@@ -545,6 +552,7 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
 // ------------------------------------------------------------------ section 1: profile and albums
 
 function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+  const t = useT();
   const warns = albumWarningItems(a);
   return (
     <li>
@@ -553,22 +561,22 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
         <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
         </span>
-        <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{plural(a.track_count, "traccia", "tracce")}</span>
+        <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
         <span className="col-start-2 col-end-4 flex flex-wrap items-center gap-1" data-testid="export-album-badges">
           <IntegrityBadge integrity={a.integrity} />
           <AnalysisBadge analysis={a.analysis} />
           {a.provider_name ? (
-            <Badge title="Provider assegnato">{a.provider_name}</Badge>
+            <Badge title={t("export.assignedProvider")}>{a.provider_name}</Badge>
           ) : (
-            <Badge tone="warn" title="Nessun provider assegnato: la pipeline non è stata eseguita su questo album" data-testid="no-provider">
-              <AlertTriangle size={12} aria-hidden /> nessun provider
+            <Badge tone="warn" title={t("export.noProviderAssigned")} data-testid="no-provider">
+              <AlertTriangle size={12} aria-hidden /> {t("common.noProvider")}
             </Badge>
           )}
           <AlbumBadges album={a} />
           {warns.length > 0 && (
             <Badge tone={warns.some((w) => w.tone === "error") ? "error" : "warn"} title={warns.map((w) => w.text).join("\n")}>
               <AlertTriangle size={12} aria-hidden />
-              {plural(warns.length, "avviso", "avvisi")}
+              {t("count.warning", { n: warns.length })}
             </Badge>
           )}
         </span>
@@ -579,19 +587,20 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
 
 /** «2 album senza provider · 1 traccia corrotta · 3 con avvisi» for the selected albums. */
 function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
+  const t = useT();
   const noProvider = albums.filter((a) => a.provider_id === null).length;
   const corrupt = albums.reduce((n, a) => n + a.integrity.corrupt, 0);
   const warned = albums.filter((a) => albumWarningItems(a).length > 0).length;
   const bits: { text: string; tone: "warn" | "error" }[] = [];
-  if (noProvider > 0) bits.push({ text: plural(noProvider, "album senza provider", "album senza provider"), tone: "warn" });
-  if (corrupt > 0) bits.push({ text: plural(corrupt, "traccia corrotta", "tracce corrotte"), tone: "error" });
-  if (warned > 0) bits.push({ text: `${warned} con avvisi`, tone: "warn" });
+  if (noProvider > 0) bits.push({ text: t("export.albumsWithoutProviderN", { n: noProvider }), tone: "warn" });
+  if (corrupt > 0) bits.push({ text: t("common.corruptTracksN", { n: corrupt }), tone: "error" });
+  if (warned > 0) bits.push({ text: t("export.withWarningsN", { n: warned }), tone: "warn" });
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-sm" data-testid="selection-summary">
       {bits.length === 0 ? (
         <span className="text-green-700 dark:text-green-400">
           <Check size={14} aria-hidden className="mr-1 inline" />
-          Nessun problema rilevato negli album selezionati.
+          {t("export.noProblemsFound")}
         </span>
       ) : (
         bits.map((b, i) => (
@@ -606,6 +615,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
 }
 
 function Setup({ onStarted }: { onStarted: (id: number) => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
@@ -675,7 +685,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
     onSuccess: () => {
-      toastUndoable(qc, "ALBUMARTIST impostato su tutto l'album", "ALBUMARTIST ripristinato");
+      toastUndoable(qc, t("export.albumartistSetOn"), t("export.albumartistRestored"));
       void qc.invalidateQueries();
       preview.mutate(undefined);
     },
@@ -704,13 +714,13 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   if (profiles.isLoading || albums.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   if (!profile)
     return (
-      <EmptyState title="Nessun profilo di export" action={<Link to="/settings" className="btn">Crea un profilo in Impostazioni</Link>}>
-        Un profilo definisce cartelle di destinazione, template dei percorsi e codifica.
+      <EmptyState title={t("export.noExportProfile")} action={<Link to="/settings" className="btn">{t("export.createAProfile")}</Link>}>
+        {t("export.aProfileDefines")}
       </EmptyState>
     );
   const toggleAlbum = (id: number) => {
@@ -753,9 +763,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   return (
     <DestLabelCtx.Provider value={plan?.labels ?? { opus: destLabel("opus", undefined, profile.opus) }}>
     <div className="space-y-4">
-      <Section step={1} title="Profilo e album" subtitle="Scegli il profilo di export, le destinazioni e gli album da scrivere." testId="export-step-1">
+      <Section step={1} title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Profilo di export">
+          <Field label={t("common.exportProfile")}>
             <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
               {profiles.data!.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -778,19 +788,19 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             </label>
           ))}
           <Link to="/settings" search={{ tab: "export" }} className="link pb-1.5 text-sm">
-            Modifica profili
+            {t("export.editProfiles")}
           </Link>
         </div>
         <div className="space-y-2">
           <div className="flex items-center gap-3 text-sm">
             <span className="font-medium">
-              Album ({sel.size}/{allIds.length})
+              {t("export.albumsSelectedOf", { n: sel.size, total: allIds.length })}
             </span>
             <button className="link" onClick={() => (setSelected(new Set(allIds)), invalidate())}>
-              Tutti
+              {t("common.all")}
             </button>
             <button className="link" onClick={() => (setSelected(new Set()), invalidate())}>
-              Nessuno
+              {t("export.none")}
             </button>
           </div>
           <SelectionSummary albums={selectedAlbums} />
@@ -804,42 +814,42 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
       <Section
         step={2}
-        title="Anteprima"
-        subtitle="Calcola cosa verrebbe scritto: errori, file già presenti e avvisi."
+        title={t("common.preview")}
+        subtitle={t("export.computeWhatWould")}
         testId="export-step-2"
         actions={
           <Button variant={plan ? "secondary" : "primary"} disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
-            {preview.isPending ? "Calcolo…" : plan ? "Ricalcola anteprima" : "Calcola anteprima"}
+            {preview.isPending ? t("export.computing") : plan ? t("export.recomputePreview") : t("export.computePreview")}
           </Button>
         }
       >
         {stale && !plan && (
-          <Alert tone="info">Hai annullato o ripetuto una modifica: l'anteprima non è più valida. Ricalcolala per continuare.</Alert>
+          <Alert tone="info">{t("export.youUndidOr")}</Alert>
         )}
-        {!plan && !stale && <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessuna anteprima: scegli gli album e premi «Calcola anteprima».</p>}
+        {!plan && !stale && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</p>}
         {plan && (
           <div className="space-y-3" data-testid="plan">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <span>
-                <strong>{plan.item_count}</strong> file da scrivere
+                <strong>{plan.item_count}</strong> {t("export.filesToWrite")}
               </span>
               {plan.error_count > 0 ? (
                 <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
-                  {plan.error_count} errori bloccanti
+                  {t("export.blockingErrorsN", { n: plan.error_count })}
                 </span>
               ) : (
                 <span className="text-green-700 dark:text-green-400">
                   <Check size={14} aria-hidden className="mr-1 inline" />
-                  Nessun errore
+                  {t("export.noErrors")}
                 </span>
               )}
-              {plan.existing_count > 0 && <Badge>{plan.existing_count} già esistenti</Badge>}
+              {plan.existing_count > 0 && <Badge>{t("export.alreadyExistingN", { n: plan.existing_count })}</Badge>}
             </div>
             <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
               {plan.destinations.map((d) => (
                 <li key={d}>
                   <Badge className="mr-2">{destLabel(d, plan.labels)}</Badge>
-                  <span className="text-zinc-500 dark:text-zinc-400">Cartella base:</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
+                  <span className="text-zinc-500 dark:text-zinc-400">{t("export.baseFolder")}</span> <code className="break-all">{plan.bases[d] ?? "—"}</code>
                 </li>
               ))}
             </ul>
@@ -847,9 +857,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             <ExtrasSummary plan={plan} />
 
             {/* 1. blocking errors */}
-            {plan.errors.map((e) => (
-              <Alert key={e} tone="error">
-                {e}
+            {plan.errors.map((e, i) => (
+              <Alert key={i} tone="error">
+                {t.msg(e)}
               </Alert>
             ))}
             {groups.length > 0 && (
@@ -859,14 +869,14 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             {/* 2. conflicts: existing files */}
             {plan.existing_count > 0 && (
               <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="plan-conflicts">
-                <legend className="px-1 font-medium">{plural(plan.existing_count, "file esiste già", "file esistono già")} a destinazione</legend>
+                <legend className="px-1 font-medium">{t("export.existingAtDestination", { n: plan.existing_count })}</legend>
                 <label className="mr-6 inline-flex items-center gap-2">
-                  <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> Salta i file esistenti
+                  <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> {t("export.skipExistingFiles")}
                 </label>
                 <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> Sovrascrivi
+                  <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> {t("common.overwrite")}
                 </label>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Per rinunciare basta non avviare l'export.</p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t("export.toGiveUp")}</p>
               </fieldset>
             )}
 
@@ -875,27 +885,27 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               <details className="rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" open={warnBlocks <= 2} data-testid="plan-splits">
                 <summary className="cursor-pointer font-semibold text-amber-800 dark:text-amber-300">
                   <AlertTriangle size={16} aria-hidden className="mr-1 inline" />
-                  {plural(warnBlocks, "avviso non bloccante", "avvisi non bloccanti")}
+                  {t("export.nonBlockingWarningsN", { n: warnBlocks })}
                 </summary>
                 <div className="mt-2 space-y-3">
                   <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
                   <DestCheckWarnings plan={plan} />
-                  {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).length > 0 && (
+                  {planOnlyWarnings(plan).length > 0 && (
                     <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-                      {plan.warnings.filter((w) => !plan.destination_check.warnings.includes(w)).map((w) => (
-                        <li key={w} className="flex items-center gap-1">
-                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {w}
+                      {planOnlyWarnings(plan).map((w, i) => (
+                        <li key={i} className="flex items-center gap-1">
+                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
                         </li>
                       ))}
                     </ul>
                   )}
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">Avvisi non bloccanti: puoi esportare comunque.</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("export.nonBlockingWarningsYouCan")}</p>
                 </div>
               </details>
             )}
 
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
-              <summary className="cursor-pointer text-sm font-medium">Dettaglio dei file ({plan.item_count})</summary>
+              <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
                 <PlanTable
                   plan={plan}
@@ -911,44 +921,44 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
       <Section
         step={3}
-        title="Esecuzione"
-        subtitle="Scrittura e verifica dei file, con l'avanzamento in tempo reale."
+        title={t("export.run")}
+        subtitle={t("export.writingAndVerifying")}
         testId="export-step-3"
         actions={
           <Button variant="primary" icon={Play} disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
-            {start.isPending ? "Avvio…" : "Avvia export"}
+            {start.isPending ? t("export.starting") : t("export.startExport")}
           </Button>
         }
         className={plan ? "" : "opacity-70"}
       >
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {!plan
-            ? "Calcola prima l'anteprima."
+            ? t("export.computeThePreview")
             : !plan.ok
-              ? "Correggi gli errori bloccanti dell'anteprima per esportare."
+              ? t("export.fixTheBlocking")
               : plan.existing_count > 0 && conflict === null
-                ? "Scegli cosa fare dei file già esistenti."
-                : `Pronto: ${plural(plan.item_count, "file", "file")} verranno scritti.`}
+                ? t("export.chooseWhatTo")
+                : t("export.readyToWriteN", { n: plan.item_count })}
         </p>
       </Section>
-      <Section step={4} title="Pulizia" subtitle="Dopo l'export potrai rimuovere dal workspace gli album esportati." className="opacity-70" testId="export-step-4">
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">Disponibile a export concluso.</p>
+      <Section step={4} title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-4">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
       </Section>
 
       <PipelineDialog
         request={pipeAlbum !== null ? { album_ids: [pipeAlbum] } : null}
-        title={`Esegui pipeline — ${list.find((a) => a.id === pipeAlbum)?.name ?? "album"}`}
+        title={t("workspace.runPipelineTitle", { name: list.find((a) => a.id === pipeAlbum)?.name ?? t("export.albumWord") })}
         onClose={() => setPipeAlbum(null)}
         onApplied={() => {
-          toast("Pipeline applicata: ricalcolo l'anteprima");
+          toast(t("export.pipelineAppliedRecomputing"));
           preview.mutate(undefined);
         }}
       />
       <ConfirmDialog
         open={forceAsk !== null}
-        title={forceAsk && forceAsk.length > 1 ? `Esportare ${forceAsk.length} file corrotti?` : "Esportare un file corrotto?"}
-        message="Il controllo di integrità (flac -t) ha rilevato errori in questo file sorgente. L'export copierà l'audio così com'è: la copia avrà gli stessi difetti (salti, rumori o brani troncati) e l'MP3 verrà codificato da un audio danneggiato. La forzatura resterà registrata nel report; la verifica post-export confronterà il risultato con la sorgente corrotta."
-        confirmLabel="Forza l'export"
+        title={forceAsk && forceAsk.length > 1 ? t("export.exportNCorrupt", { n: forceAsk.length }) : t("export.exportACorrupt")}
+        message={t("export.theIntegrityCheck")}
+        confirmLabel={t("export.forceTheExport")}
         danger
         onConfirm={() => {
           if (forceAsk !== null) setForce(forceAsk, true);
@@ -958,9 +968,9 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       />
       <ConfirmDialog
         open={confirmOverwrite}
-        title="Sovrascrivere i file esistenti?"
-        message={`${plural(plan?.existing_count ?? 0, "file a destinazione verrà sostituito", "file a destinazione verranno sostituiti")}.`}
-        confirmLabel="Sovrascrivi ed esporta"
+        title={t("export.overwriteTheExisting")}
+        message={t("export.overwriteMessage", { n: plan?.existing_count ?? 0 })}
+        confirmLabel={t("export.overwriteAndExport")}
         danger
         onConfirm={() => {
           setConfirmOverwrite(false);
@@ -976,15 +986,16 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 // ------------------------------------------------------------------ run view
 
 function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
+  const t = useT();
   return (
     <li className="space-y-0.5 py-1.5">
       <div className="flex items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 truncate">{a.name || "(album)"}</span>
+        <span className="min-w-0 flex-1 truncate">{a.name || `(${t("export.albumWord")})`}</span>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">
           {a.done}/{a.total}
         </span>
-        {a.verify_failed > 0 && <Badge tone="error">{plural(a.verify_failed, "verifica fallita", "verifiche fallite")}</Badge>}
-        {a.error > 0 && <Badge tone="error">{plural(a.error, "errore", "errori")}</Badge>}
+        {a.verify_failed > 0 && <Badge tone="error">{t("export.verificationsFailedN", { n: a.verify_failed })}</Badge>}
+        {a.error > 0 && <Badge tone="error">{t("count.error", { n: a.error })}</Badge>}
       </div>
       <Progress size="sm" done={a.done} total={a.total} tone={a.error || a.verify_failed ? "error" : ok && a.done >= a.total ? "ok" : "info"} />
     </li>
@@ -992,6 +1003,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
 }
 
 function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const run = useQuery({
     queryKey: ["export-run", runId],
@@ -1011,31 +1023,31 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   if (!r)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
-  const t = r.totals;
+  const tot = r.totals;
   const running = r.status === "running";
   const cleaned = r.cleanup ?? report;
-  const problems = t.error > 0 || t.verify_failed > 0;
+  const problems = tot.error > 0 || tot.verify_failed > 0;
   const success = r.status === "done" && !problems;
-  const exportedSomething = t.written + t.verified + t.skipped > 0;
+  const exportedSomething = tot.written + tot.verified + tot.skipped > 0;
   const albumsShown = albumsOpen ?? (running || problems || !success);
   const tone = problems || r.status === "cancelled" || r.status === "interrupted" ? "warn" : success ? "ok" : "info";
   const counters: { key: string; node: React.ReactNode }[] = [
-    { key: "files", node: <span>{t.done}/{t.total} file {running && fmtEta(r.eta_seconds)}</span> },
+    { key: "files", node: <span>{t("export.doneOfTotalFiles", { done: tot.done, total: tot.total })} {running && fmtEta(r.eta_seconds)}</span> },
   ];
-  if (t.verified > 0 || running)
-    counters.push({ key: "verified", node: <span className="text-green-700 dark:text-green-400" data-testid="count-verified">{t.verified} verificati</span> });
-  if (t.written > 0) counters.push({ key: "written", node: <span data-testid="count-written">{t.written} scritti (non verificati)</span> });
-  if (t.verify_failed > 0)
-    counters.push({ key: "vf", node: <span className="font-medium text-red-700 dark:text-red-400" data-testid="count-verify-failed">{t.verify_failed} verifiche fallite</span> });
+  if (tot.verified > 0 || running)
+    counters.push({ key: "verified", node: <span className="text-green-700 dark:text-green-400" data-testid="count-verified">{t("export.verifiedN", { n: tot.verified })}</span> });
+  if (tot.written > 0) counters.push({ key: "written", node: <span data-testid="count-written">{t("export.writtenUnverifiedN", { n: tot.written })}</span> });
+  if (tot.verify_failed > 0)
+    counters.push({ key: "vf", node: <span className="font-medium text-red-700 dark:text-red-400" data-testid="count-verify-failed">{t("export.verificationsFailedN", { n: tot.verify_failed })}</span> });
   const kinds = r.by_kind ?? {};
-  const kindLabel: [string, string, string][] = [
-    ["track", "traccia", "tracce"],
-    ["cover", "copertina", "copertine"],
-    ["extra", "file extra", "file extra"],
-    ["manifest", "manifest", "manifest"],
+  const kindLabel: [string, MessageKey][] = [
+    ["track", "count.track"],
+    ["cover", "export.coversN"],
+    ["extra", "export.extraFilesN"],
+    ["manifest", "export.manifestsN"],
   ];
   if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0)
     counters.push({
@@ -1044,14 +1056,14 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         <span data-testid="count-kinds">
           {kindLabel
             .filter(([k]) => (kinds[k]?.total ?? 0) > 0)
-            .map(([k, one, many]) => plural(kinds[k]!.total!, one, many))
+            .map(([k, key]) => t(key, { n: kinds[k]!.total! }))
             .join(" · ")}
         </span>
       ),
     });
-  if (t.skipped > 0) counters.push({ key: "skipped", node: <span>{t.skipped} saltati</span> });
-  if (t.error > 0) counters.push({ key: "error", node: <span className="font-medium text-red-700 dark:text-red-400">{plural(t.error, "errore", "errori")}</span> });
-  if (t.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{plural(t.cancelled, "interrotto", "interrotti")}</span> });
+  if (tot.skipped > 0) counters.push({ key: "skipped", node: <span>{t("export.skippedN", { n: tot.skipped })}</span> });
+  if (tot.error > 0) counters.push({ key: "error", node: <span className="font-medium text-red-700 dark:text-red-400">{t("count.error", { n: tot.error })}</span> });
+  if (tot.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{t("export.stoppedN", { n: tot.cancelled })}</span> });
 
   return (
     <DestLabelCtx.Provider value={r.labels ?? {}}>
@@ -1060,20 +1072,20 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="run-actions">
           {cleaned ? (
             <span className="flex items-center gap-1.5 text-sm font-medium text-green-700 dark:text-green-400">
-              <Check size={16} aria-hidden /> Pulizia eseguita
+              <Check size={16} aria-hidden /> {t("export.cleanupDone")}
             </span>
           ) : exportedSomething ? (
             <Button variant="primary" icon={FolderSync} onClick={() => setCleanupOpen(true)}>
-              Pulisci workspace…
+              {t("export.cleanUpWorkspace2")}
             </Button>
           ) : (
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</span>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</span>
           )}
           <Link to="/compare" className="btn" data-testid="go-compare">
-            Confronta con i riferimenti <ArrowRight size={16} aria-hidden />
+            {t("export.compareWithThe")} <ArrowRight size={16} aria-hidden />
           </Link>
           <Button className="ml-auto" onClick={onNew}>
-            Nuovo export
+            {t("export.newExport")}
           </Button>
         </div>
       )}
@@ -1084,29 +1096,29 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         title={
           <span className="flex items-center gap-2">
             {success && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
-            Esecuzione — «{r.profile_name}»: {STATUS_LABEL[r.status] ?? r.status}
+            {t("export.runTitle", { name: r.profile_name, status: STATUS_LABEL[r.status] ?? r.status })}
           </span>
         }
         subtitle={r.destinations.map((d) => destLabel(d, r.labels)).join(" + ")}
         actions={
           running && (
             <Button variant="danger-ghost" icon={Square} onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
-              Interrompi export…
+              {t("export.stopExport")}
             </Button>
           )
         }
       >
-        <Progress done={t.done} total={t.total} tone={tone} />
+        <Progress done={tot.done} total={tot.total} tone={tone} />
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm" data-testid="run-counts">
           {counters.map((c) => (
             <span key={c.key}>{c.node}</span>
           ))}
         </div>
-        {r.error && <Alert tone="error">{r.error}</Alert>}
+        {r.error && <Alert tone="error">{t.msg(r.error)}</Alert>}
         {running && r.rg_progress?.active && r.rg_progress.total > 0 && (
           <p className="text-sm text-indigo-700 dark:text-indigo-300" data-testid="rg-stage">
             <Badge tone="accent" className="mr-1">ReplayGain</Badge>
-            calcolo della loudness: {r.rg_progress.done}/{r.rg_progress.total}
+            {t("export.loudnessProgress", { done: r.rg_progress.done, total: r.rg_progress.total })}
           </p>
         )}
         {running && r.current.length > 0 && (
@@ -1114,7 +1126,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             {r.current.slice(0, 6).map((c) => (
               <li key={`${c.destination}${c.path}`} className="truncate">
                 <span className="mr-1 uppercase">{destLabel(c.destination, r.labels)}</span>
-                {c.stage === "verify" && <Badge tone="info" className="mr-1">verifica</Badge>}
+                {c.stage === "verify" && <Badge tone="info" className="mr-1">{t("export.verification")}</Badge>}
                 {c.path}
               </li>
             ))}
@@ -1122,7 +1134,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         )}
         <div>
           <button className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400" aria-expanded={albumsShown} onClick={() => setAlbumsOpen(!albumsShown)} data-testid="run-albums-toggle">
-            {albumsShown ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Album ({r.albums.length})
+            {albumsShown ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {t("export.albumsN", { n: r.albums.length })}
           </button>
           {albumsShown && (
             <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800" data-testid="run-albums">
@@ -1137,7 +1149,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       {(r.errors?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-errors">
           <button className="flex items-center gap-1 text-left text-sm font-semibold text-red-700 dark:text-red-400" onClick={() => setShowErrors(!showErrors)} aria-expanded={showErrors}>
-            {showErrors ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Errori e verifiche fallite ({t.error + t.verify_failed})
+            {showErrors ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {t("export.errorsAndFailed", { n: tot.error + tot.verify_failed })}
           </button>
           {showErrors && (
             <ul className="space-y-1 text-xs">
@@ -1146,9 +1158,9 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
                   <div className="font-mono">
                     <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
                     {e.path || e.src_rel}
-                    {e.status === "verify_failed" && <Badge tone="error" className="ml-2">verifica fallita</Badge>}
+                    {e.status === "verify_failed" && <Badge tone="error" className="ml-2">{t("export.verificationFailed")}</Badge>}
                   </div>
-                  <div className="text-red-700 dark:text-red-400">{e.message}</div>
+                  <div className="text-red-700 dark:text-red-400">{t.msg(e.message)}</div>
                 </li>
               ))}
             </ul>
@@ -1161,41 +1173,41 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
 
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">
-          <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">Tracce corrotte esportate su richiesta ({r.forced!.length})</h3>
+          <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">{t("export.forcedCorruptN", { n: r.forced!.length })}</h3>
           <ul className="space-y-1 text-xs">
             {r.forced!.map((e) => (
               <li key={e.id} className="rounded bg-amber-50 p-2 dark:bg-amber-950/30">
                 <div className="font-mono">
                   <span className="mr-1 uppercase">{destLabel(e.destination, r.labels)}</span>
-                  {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? "verificato" : e.status === "verify_failed" ? "verifica fallita" : e.status})</span>
+                  {e.path || e.src_rel} <span className="font-sans text-zinc-500 dark:text-zinc-400">({e.status === "verified" ? t("export.verifiedWord") : e.status === "verify_failed" ? t("export.verificationFailed") : e.status})</span>
                 </div>
-                {e.message && <div className="text-amber-800 dark:text-amber-300">{e.message}</div>}
+                {e.message && <div className="text-amber-800 dark:text-amber-300">{t.msg(e.message)}</div>}
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      <Section step={4} title="Pulizia" subtitle="Rimuovi dal workspace gli album esportati, lasciando, archiviando o eliminando i file sorgente." testId="export-step-4" className={running ? "opacity-70" : ""}>
+      <Section step={4} title={t("common.cleanup")} subtitle={t("export.removeTheExported")} testId="export-step-4" className={running ? "opacity-70" : ""}>
         {cleaned ? (
           <CleanupReportView report={cleaned} />
         ) : running ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Disponibile a export concluso.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
         ) : exportedSomething ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Usa «Pulisci workspace…» nella barra in alto. Solo gli album esportati con successo vengono presi in considerazione.
+            {t("export.useCleanUp")}
           </p>
         ) : (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Nessun file esportato: niente da pulire.</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</p>
         )}
       </Section>
 
       <ConfirmDialog
         open={confirmStop}
-        title="Interrompere l'export?"
-        message={STOP_EXPORT_MESSAGE}
-        confirmLabel="Interrompi export"
-        cancelLabel="Continua l'export"
+        title={t("export.stopTheExport")}
+        message={stopExportMessage()}
+        confirmLabel={t("export.stopExport2")}
+        cancelLabel={t("export.continueTheExport")}
         danger
         busy={cancel.isPending}
         onConfirm={() => cancel.mutate()}
@@ -1208,7 +1220,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         onDone={(rep) => {
           setCleanupOpen(false);
           setReport(rep);
-          toast(rep.workspace_closed ? "Pulizia eseguita: workspace chiuso" : "Pulizia eseguita");
+          toast(rep.workspace_closed ? t("export.cleanupDoneWorkspace") : t("export.cleanupDone"));
           void qc.invalidateQueries({ queryKey: ["export-run", runId] });
         }}
       />
@@ -1218,6 +1230,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
 }
 
 function ExportFlow() {
+  const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
   const [runId, setRunId] = useState<number | null>(null);
@@ -1225,13 +1238,13 @@ function ExportFlow() {
   if (ws.isLoading)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-        <Spinner /> Caricamento…
+        <Spinner /> {t("common.loading")}
       </p>
     );
   if (ws.data?.status !== "loaded") {
     return (
-      <EmptyState title="Nessun workspace caricato" action={<Link to="/" className="btn btn-primary">Apri una cartella</Link>}>
-        Apri una cartella nel Workspace per esportarne gli album.
+      <EmptyState title={t("common.noWorkspaceLoaded")} action={<Link to="/" className="btn btn-primary">{t("common.openAFolder")}</Link>}>
+        {t("export.openAFolder")}
       </EmptyState>
     );
   }
@@ -1251,22 +1264,23 @@ function ExportFlow() {
 }
 
 export function ExportPage() {
+  const t = useT();
   const search = useSearch({ strict: false }) as { view?: string };
   const navigate = useNavigate();
   const view: "export" | "history" | "verify" = search.view === "history" || search.view === "verify" ? search.view : "export";
   const setView = (v: "export" | "history" | "verify") => void navigate({ to: "/export", search: v === "export" ? {} : { view: v } });
   return (
     <div className="space-y-4">
-      <PageHeader title="Export" subtitle="Scrivi gli album del workspace nelle cartelle di destinazione, poi pulisci il workspace." />
+      <PageHeader title={t("common.export")} subtitle={t("export.writeTheWorkspace")} />
       <Segmented
-        label="Vista dell'export"
+        label={t("export.exportView")}
         idPrefix="export-view"
         value={view}
         onChange={setView}
         items={[
-          { value: "export", label: "Export" },
-          { value: "verify", label: "Verifica cartella" },
-          { value: "history", label: "Storico" },
+          { value: "export", label: t("common.export") },
+          { value: "verify", label: t("common.folderCheck") },
+          { value: "history", label: t("export.history") },
         ]}
       />
       <TabPanel idPrefix="export-view" value="export" active={view === "export"}>

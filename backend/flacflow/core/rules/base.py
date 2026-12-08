@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ...i18n import LocalizedValueError, Msg
 from .. import tags as T
 from ..template import TemplateContext, album_is_multidisc
 
@@ -79,7 +80,7 @@ class AlbumContext:
 class RuleWarning:
     track_id: int | None
     rule: str
-    message: str
+    message: Any
     severity: Severity = "warning"
     data: dict[str, Any] | None = None  # machine-readable extras, e.g. a suggested one-click fix
 
@@ -128,7 +129,7 @@ def check_regex(value: str) -> str:
     try:
         re.compile(value)
     except re.error as exc:
-        raise ValueError(f"regex non valida: {exc}") from exc
+        raise LocalizedValueError(Msg("rule.regex_invalid", error=str(exc))) from exc
     return value
 
 

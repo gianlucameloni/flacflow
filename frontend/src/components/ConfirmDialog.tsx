@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { useT } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -17,7 +18,8 @@ interface Props {
 }
 
 /** Confirmation built on <Dialog>: question title, explicit verb, danger variant focuses the secondary button. */
-export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel = "Annulla", danger, busy, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, danger, busy, onConfirm, onCancel }: Props) {
+  const t = useT();
   return (
     <Dialog
       open={open}
@@ -29,7 +31,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel 
       footer={
         <>
           <Button onClick={onCancel} disabled={busy}>
-            {cancelLabel}
+            {cancelLabel ?? t("common.cancel")}
           </Button>
           <Button variant={danger ? "danger" : "primary"} onClick={onConfirm} disabled={busy}>
             {confirmLabel}

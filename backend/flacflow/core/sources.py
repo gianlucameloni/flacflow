@@ -12,6 +12,7 @@ import threading
 from pathlib import Path
 
 from ..db.models import Workspace
+from ..i18n import Msg
 from ..settings import Settings
 from .paths import UnsafePathError, join_zip_rel, resolve_inside, split_zip_rel, to_rel
 
@@ -51,7 +52,7 @@ def resolve_in(source: Path, rel: str) -> Path:
     zip_rel, inner = z
     staging = staging_of(zip_rel)
     if staging is None:
-        raise UnsafePathError("ZIP non estratto")
+        raise UnsafePathError(Msg("zip.not_extracted"))
     return resolve_inside(staging, inner) if inner.strip("/") else staging.resolve()
 
 
@@ -75,7 +76,7 @@ def ws_root(settings: Settings, ws: Workspace) -> Path:
     """The folder that plays the workspace root: the source folder, or the staging directory."""
     if is_zip(ws):
         if not ws.staging_dir:
-            raise UnsafePathError("ZIP non estratto")
+            raise UnsafePathError(Msg("zip.not_extracted"))
         return Path(ws.staging_dir).resolve()
     return resolve_inside(settings.source, ws.root_rel) if ws.root_rel else settings.source.resolve()
 
@@ -95,14 +96,14 @@ def zip_path(settings: Settings, ws: Workspace) -> Path:
     return resolve_inside(settings.source, ws.root_rel)
 
 
-def zip_problem(settings: Settings, ws: Workspace) -> str | None:
+def zip_problem(settings: Settings, ws: Workspace) -> Msg | None:
     """None while the ZIP is the one that was opened (same size and mtime), else why not."""
     if not is_zip(ws):
         return None
     try:
         st = zip_path(settings, ws).stat()
     except (OSError, UnsafePathError):
-        return "Lo ZIP sorgente non è più disponibile"
+        return Msg("zip.missing")
     if st.st_size != ws.zip_size or st.st_mtime_ns != ws.zip_mtime_ns:
-        return "Lo ZIP sorgente è cambiato dopo l'apertura: riaprilo"
+        return Msg("zip.changed")
     return None

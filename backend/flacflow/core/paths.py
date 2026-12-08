@@ -3,8 +3,10 @@
 import re
 from pathlib import Path, PurePosixPath
 
+from ..i18n import LocalizedValueError, Msg
 
-class UnsafePathError(ValueError):
+
+class UnsafePathError(LocalizedValueError):
     pass
 
 
@@ -14,17 +16,17 @@ def resolve_inside(root: Path, rel: str) -> Path:
     Rejects absolute paths, ``..`` components, NUL bytes and symlinks that escape ``root``.
     """
     if "\x00" in rel:
-        raise UnsafePathError("invalid path")
+        raise UnsafePathError(Msg("path.unsafe_invalid"))
     rel = rel.strip()
     pure = PurePosixPath(rel)
     if pure.is_absolute() or rel.startswith(("/", "\\")):
-        raise UnsafePathError("absolute paths are not allowed")
+        raise UnsafePathError(Msg("path.unsafe_absolute"))
     if ".." in pure.parts or ".." in rel.replace("\\", "/").split("/"):
-        raise UnsafePathError("'..' is not allowed")
+        raise UnsafePathError(Msg("path.unsafe_dotdot"))
     root_resolved = root.resolve()
     target = (root_resolved / pure).resolve()
     if target != root_resolved and not target.is_relative_to(root_resolved):
-        raise UnsafePathError("path escapes its root")
+        raise UnsafePathError(Msg("path.unsafe_escapes"))
     return target
 
 

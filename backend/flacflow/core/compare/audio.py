@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from ...i18n import LocalizedError, Msg, raw
 from .. import replaygain as rgm
 from ..analysis import find_cutoff, plan_windows, power_spectrum
 from ..export.mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
@@ -35,7 +36,7 @@ DISPLAY_BANDS = 120
 DISPLAY_FMIN = 40.0
 
 
-class AudioCompareError(RuntimeError):
+class AudioCompareError(LocalizedError, RuntimeError):
     pass
 
 
@@ -63,7 +64,8 @@ def decode_f32(
     if cancel is not None and cancel.is_set():
         raise InterruptedError
     if p.returncode != 0:
-        raise AudioCompareError(err.decode(errors="replace").strip()[-300:] or "ffmpeg ha fallito")
+        tail = err.decode(errors="replace").strip()[-300:]
+        raise AudioCompareError(raw(tail) if tail else Msg("analysis.ffmpeg_failed"))
     return out.stat().st_size // (4 * channels)
 
 
@@ -206,10 +208,7 @@ def analyse_pcm(
         need = estimate_decode_bytes(seconds, rate, ch)
         free = shutil.disk_usage(work).free
         if need > free:
-            raise AudioCompareError(
-                f"Spazio su disco insufficiente per il confronto audio: servono circa "
-                f"{need // 2**20} MB nella cartella temporanea, ne restano {free // 2**20} MB"
-            )
+            raise AudioCompareError(Msg("cmp.audio_no_space", need=need // 2**20, free=free // 2**20))
     files = {"src": work / "src.f32", "ref": work / "ref.f32", "ours": work / "ours.f32"}
     try:
         for name, p in (("src", src), ("ref", ref), ("ours", ours)):
@@ -226,7 +225,7 @@ def analyse_pcm(
                           "ours_confidence": round(conf_o, 3), "max_lag": MAX_LAG},
         }  # fmt: skip
         if hi - lo < 1024:
-            raise AudioCompareError("tracce troppo corte o non sovrapponibili per il confronto")
+            raise AudioCompareError(Msg("cmp.audio_too_short"))
         sums = dict.fromkeys(("s", "r", "o", "re", "oe", "ro"), 0.0)
         maxdiff = 0.0
         for a in range(lo, hi, CHUNK):

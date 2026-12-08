@@ -1,12 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { useLang } from "../i18n";
 import type { AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
   const qc = useQueryClient();
+  const lang = useLang();
   useEffect(() => {
-    const es = new EventSource("api/events");
+    // EventSource cannot send headers: the language travels as a query parameter (same meaning as X-FlacFlow-Lang)
+    const es = new EventSource(`api/events?lang=${lang}`);
     es.addEventListener("workspace.progress", (e) => {
       const progress = JSON.parse((e as MessageEvent).data) as Progress;
       qc.setQueryData<WorkspaceInfo>(["workspace"], (prev) =>
@@ -142,5 +145,5 @@ export function useServerEvents() {
       window.clearTimeout(timer);
       es.close();
     };
-  }, [qc]);
+  }, [qc, lang]);
 }

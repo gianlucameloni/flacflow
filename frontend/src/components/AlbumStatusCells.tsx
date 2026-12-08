@@ -1,29 +1,31 @@
 import { AlertTriangle, Loader2, Minus } from "lucide-react";
 import { useState } from "react";
 import type { AlbumSummary } from "../api/types";
-import { HEURISTIC_NOTE, INTEGRITY_LABEL, VERDICT_LABEL, isSuspectVerdict, plural } from "../lib";
+import { heuristicNote, INTEGRITY_LABEL, VERDICT_LABEL, isSuspectVerdict } from "../lib";
 import { DestCheckBadges } from "./AlbumBadges";
 import { Popover, anchorOf, type Anchor } from "./Popover";
 import { IntegrityIcon, VerdictIcon } from "./StatusIcons";
 import { FixButton, albumWarningItems } from "./WarningChips";
 import { Badge } from "./ui/Badge";
+import { useT } from "../i18n";
 
 const cell = "inline-flex items-center gap-1 whitespace-nowrap text-xs";
 const muted = "text-zinc-500 dark:text-zinc-400";
 
 /** Integrity of an album as icon (+ count when there is a problem); the full text is the tooltip. */
 export function IntegrityCompact({ a }: { a: AlbumSummary }) {
+  const t = useT();
   const i = a.integrity;
   const busy = i.pending + i.running;
   let status = "pending";
-  let text = "Non ancora verificato";
+  let text = t("workspace.notVerifiedYet");
   let count = 0;
-  if (i.running > 0) (status = "running"), (text = `Verifica in corso: ${i.total - busy}/${i.total}`);
-  else if (i.corrupt > 0) (status = "corrupt"), (count = i.corrupt), (text = `${plural(i.corrupt, "traccia corrotta", "tracce corrotte")}: l'export è bloccato (si può forzare per singola traccia)`);
-  else if (i.error > 0) (status = "error"), (count = i.error), (text = `Controllo non riuscito su ${plural(i.error, "traccia", "tracce")}`);
-  else if (i.unverifiable > 0) (status = "unverifiable"), (count = i.unverifiable), (text = `${plural(i.unverifiable, "traccia non verificabile", "tracce non verificabili")}: MD5 assente nello STREAMINFO`);
-  else if (i.total > 0 && i.ok === i.total) (status = "ok"), (text = "Integro: tutti i file superano flac -t");
-  else if (busy < i.total) text = `Verificate ${i.total - busy} tracce su ${i.total}`;
+  if (i.running > 0) (status = "running"), (text = t("workspace.checkInProgressN", { done: i.total - busy, total: i.total }));
+  else if (i.corrupt > 0) (status = "corrupt"), (count = i.corrupt), (text = t("workspace.corruptExportBlocked", { n: i.corrupt }));
+  else if (i.error > 0) (status = "error"), (count = i.error), (text = t("workspace.checkFailedOn", { n: i.error }));
+  else if (i.unverifiable > 0) (status = "unverifiable"), (count = i.unverifiable), (text = t("workspace.unverifiableMd5Missing", { n: i.unverifiable }));
+  else if (i.total > 0 && i.ok === i.total) (status = "ok"), (text = t("workspace.intactAllFiles"));
+  else if (busy < i.total) text = t("workspace.verifiedNOfTotal", { done: i.total - busy, total: i.total });
   return (
     <span className={cell} title={text} data-integrity={status} data-testid="integrity-compact">
       <IntegrityIcon status={status} />
@@ -34,25 +36,26 @@ export function IntegrityCompact({ a }: { a: AlbumSummary }) {
 }
 
 export function AnalysisCompact({ a }: { a: AlbumSummary }) {
+  const t = useT();
   const an = a.analysis;
   if (an.running > 0)
     return (
-      <span className={cell} title="Analisi spettrale in corso" data-analysis="busy">
+      <span className={cell} title={t("common.spectralAnalysisIn")} data-analysis="busy">
         <Loader2 size={14} aria-hidden className="animate-spin text-sky-700 dark:text-sky-400" />
-        <span className="sr-only">Analisi in corso</span>
+        <span className="sr-only">{t("workspace.analysisInProgress")}</span>
       </span>
     );
   const verdict = an.suspects > 0 ? (an.worst ?? an.majority) : an.majority;
   if (an.done === 0 || !verdict)
     return (
-      <span className={`${cell} ${muted}`} title="Non analizzato" data-analysis="pending">
+      <span className={`${cell} ${muted}`} title={t("workspace.notAnalysed")} data-analysis="pending">
         <Minus size={14} aria-hidden />
-        <span className="sr-only">Non analizzato</span>
+        <span className="sr-only">{t("workspace.notAnalysed")}</span>
       </span>
     );
   const suspect = isSuspectVerdict(verdict);
   return (
-    <span className={cell} title={`${VERDICT_LABEL[verdict]}${suspect ? ` (${plural(an.suspects, "traccia", "tracce")} su ${an.total})` : an.done < an.total ? ` (${an.done}/${an.total} analizzate)` : ""}. ${HEURISTIC_NOTE}`} data-analysis={verdict}>
+    <span className={cell} title={`${VERDICT_LABEL[verdict]}${suspect ? ` (${t("workspace.tracksOfTotal", { n: an.suspects, total: an.total })})` : an.done < an.total ? ` (${t("workspace.analysedNOfTotal", { done: an.done, total: an.total })})` : ""}. ${heuristicNote()}`} data-analysis={verdict}>
       <VerdictIcon verdict={verdict} />
       {suspect && <span className="tabular-nums">{an.suspects}</span>}
       <span className="sr-only">{VERDICT_LABEL[verdict]}</span>
@@ -62,26 +65,27 @@ export function AnalysisCompact({ a }: { a: AlbumSummary }) {
 
 /** Counter of warnings; the click lists them in a popover. */
 export function WarningsCompact({ a }: { a: AlbumSummary }) {
+  const t = useT();
   const items = albumWarningItems(a);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   if (items.length === 0)
     return (
-      <span className={`${cell} ${muted}`} title="Nessun avviso">
+      <span className={`${cell} ${muted}`} title={t("workspace.noWarnings")}>
         <Minus size={14} aria-hidden />
-        <span className="sr-only">Nessun avviso</span>
+        <span className="sr-only">{t("workspace.noWarnings")}</span>
       </span>
     );
   const error = items.some((i) => i.tone === "error");
   return (
     <>
-      <button className="rounded-full" aria-haspopup="menu" aria-label={`${plural(items.length, "avviso", "avvisi")}: mostra l'elenco`} onClick={(e) => setAnchor(anchorOf(e.currentTarget))} data-testid="warnings-compact">
+      <button className="rounded-full" aria-haspopup="menu" aria-label={t("workspace.warningsShowList", { n: items.length })} onClick={(e) => setAnchor(anchorOf(e.currentTarget))} data-testid="warnings-compact">
         <Badge tone={error ? "error" : "warn"}>
           <AlertTriangle size={12} aria-hidden />
           {items.length}
         </Badge>
       </button>
       {anchor && (
-        <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 p-3" label={`Avvisi di ${a.name ?? a.folder_name}`}>
+        <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 p-3" label={t("workspace.warningsOf", { name: a.name ?? a.folder_name })}>
           <ul className="space-y-1.5 text-sm">
             {items.map((i) => (
               <li key={i.key} className="flex items-start gap-1.5">
@@ -105,11 +109,12 @@ export function WarningsCompact({ a }: { a: AlbumSummary }) {
 
 /** Destination check of an album (DESIGN 14.3) in the table: nothing, or the warning badges. */
 export function DestCheckCompact({ a }: { a: AlbumSummary }) {
+  const t = useT();
   if (!a.dest_check)
     return (
-      <span className={`${cell} ${muted}`} title="Nessun conflitto trovato nelle destinazioni (o controllo non ancora eseguito)" data-testid="export-compact">
+      <span className={`${cell} ${muted}`} title={t("workspace.noConflictsFound")} data-testid="export-compact">
         <Minus size={14} aria-hidden />
-        <span className="sr-only">Nessun avviso</span>
+        <span className="sr-only">{t("workspace.noWarnings")}</span>
       </span>
     );
   return (

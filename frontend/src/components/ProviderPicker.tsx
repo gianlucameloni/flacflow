@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
+import { useT } from "../i18n";
 
 export function useProviders() {
   return useQuery({ queryKey: ["providers"], queryFn: api.providers });
@@ -9,6 +10,7 @@ export function useProviders() {
 
 /** Provider selector for one album, with a chip offering the automatic suggestion. */
 export function ProviderPicker({ album }: { album: AlbumSummary }) {
+  const t = useT();
   const qc = useQueryClient();
   const providers = useProviders();
   const assign = useMutation({
@@ -25,9 +27,9 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
         value={album.provider_id ?? ""}
         disabled={assign.isPending}
         onChange={(e) => assign.mutate(e.target.value === "" ? null : Number(e.target.value))}
-        aria-label="Provider"
+        aria-label={t("common.provider")}
       >
-        <option value="">— nessuno —</option>
+        <option value="">{t("common.none")}</option>
         {list.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
@@ -37,20 +39,20 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       {showSuggestion && (
         <button
           className="badge badge-info hover:bg-sky-200 dark:hover:bg-sky-900/70"
-          title={`Punteggio ${Math.round(album.suggestion_score * 100)}%${album.suggestion_reason ? ` (${album.suggestion_reason})` : ""}. Clic per accettare`}
+          title={t("workspace.scoreClickToAccept", { score: Math.round(album.suggestion_score * 100), reason: album.suggestion_reason ? ` (${album.suggestion_reason})` : "" })}
           onClick={() => assign.mutate(album.suggested_provider_id)}
         >
-          Suggerito: {album.suggested_provider_name} <Check size={12} aria-hidden />
+          {t("workspace.suggested", { name: album.suggested_provider_name ?? "" })} <Check size={12} aria-hidden />
         </button>
       )}
       {showSuggestion && album.suggestion_reason && (
         <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="suggestion-reason">
-          {album.suggestion_reason}
+          {t.msg(album.suggestion_reason)}
         </span>
       )}
       {album.provider_reason && (
         <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="provider-reason">
-          Assegnato in automatico: {album.provider_reason}
+          {t("workspace.autoAssigned", { reason: t.msg(album.provider_reason) })}
         </span>
       )}
     </div>

@@ -22,6 +22,7 @@ from ..core.compare.session import (
 from ..core.tags import get_first
 from ..core.workspace import WorkspaceManager
 from ..db.models import ExportProfile, Track, Workspace
+from ..i18n import Msg, detail, error_msg, fail, localize  # noqa: F401
 from .deps import get_manager, get_session, require_workspace
 
 router = APIRouter(prefix="/api/compare")
@@ -32,7 +33,7 @@ def compare_dep(request: Request) -> CompareManager:
 
 
 def _err(exc: CompareError) -> HTTPException:
-    return HTTPException(409 if isinstance(exc, CompareBusy) else 400, str(exc))
+    return HTTPException(409 if isinstance(exc, CompareBusy) else 400, detail(exc))
 
 
 def _ws(session: Session, manager: WorkspaceManager) -> Workspace | None:
@@ -49,7 +50,7 @@ def browse(
     try:
         return cmp.browse(path, scope)
     except FileNotFoundError as exc:
-        raise HTTPException(404, "Cartella non trovata") from exc
+        raise fail(404, "browse.folder_not_found") from exc
     except CompareError as exc:
         raise _err(exc) from exc
 
@@ -112,12 +113,12 @@ async def upload_references(
     ctype, params = parse_options_header(request.headers.get("content-type", ""))
     boundary = params.get(b"boundary")
     if ctype != b"multipart/form-data" or not boundary:
-        raise HTTPException(400, "Atteso multipart/form-data")
+        raise fail(400, "cmp.multipart_expected")
     added: list[str] = []
     errors: list[dict[str, str]] = []
     st: dict[str, Any] = {"field": b"", "value": b"", "headers": {}, "fh": None, "rid": None,
                            "path": None, "name": None, "size": 0, "too_big": False,
-                           "why": "File troppo grande"}  # fmt: skip
+                           "why": Msg("cmp.upload_too_big")}  # fmt: skip
 
     def close_part() -> None:
         fh = st["fh"]
@@ -132,7 +133,7 @@ async def upload_references(
             try:
                 added.append(cmp.finish_upload(st["rid"], st["path"], st["name"]).id)
             except CompareError as exc:
-                errors.append({"name": st["name"], "error": str(exc)})
+                errors.append({"name": st["name"], "error": error_msg(exc)})
 
     def on_part_begin() -> None:
         st.update(headers={}, field=b"", value=b"")
@@ -156,10 +157,10 @@ async def upload_references(
         try:
             rid, path = cmp.upload_target(name)
         except CompareError as exc:
-            errors.append({"name": name, "error": str(exc)})
+            errors.append({"name": name, "error": error_msg(exc)})
             return
         st.update(fh=open(path, "wb"), rid=rid, path=path, name=name, size=0, too_big=False,  # noqa: SIM115
-                  why="File troppo grande", base=cmp.uploaded_bytes())
+                  why=Msg("cmp.upload_too_big"), base=cmp.uploaded_bytes())
 
     def on_part_data(data: bytes, s: int, e: int) -> None:
         if st["fh"] is None or st["too_big"]:
@@ -169,7 +170,7 @@ async def upload_references(
             st["too_big"] = True
             return
         if st["base"] + st["size"] > MAX_SESSION_UPLOAD_BYTES:  # enforced while streaming
-            st["too_big"], st["why"] = True, "Spazio di caricamento della sessione esaurito (2 GB)"
+            st["too_big"], st["why"] = True, Msg("cmp.upload_session_full")
             return
         st["fh"].write(data[s:e])
 
@@ -193,7 +194,7 @@ async def upload_references(
         if st["fh"] is not None:
             st["fh"].close()
             st["path"].unlink(missing_ok=True)
-        raise HTTPException(400, f"Upload non valido: {exc}") from exc
+        raise fail(400, "cmp.upload_invalid", error=str(exc)) from exc
     if added:
         await run_in_threadpool(cmp.auto_match, session, ws)
     return {"added": len(added), "errors": errors}
@@ -223,7 +224,7 @@ def set_match(
     if body.track_id is not None:
         t = session.get(Track, body.track_id)
         if t is None or t.workspace_id != ws.id:
-            raise HTTPException(404, "Traccia non trovata")
+            raise fail(404, "track.not_found")
     try:
         return cmp.override(rid, None if body.clear else body.track_id, body.included).view()
     except CompareError as exc:
@@ -276,9 +277,9 @@ def report(
     try:
         data = cmp.report(session)
     except CompareError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    body = json.dumps(data, ensure_ascii=False, indent=2 if download else None)
-    headers = {"Content-Disposition": 'attachment; filename="flacflow-confronto.json"'} if download else {}
+        raise HTTPException(404, detail(exc)) from exc
+    body = json.dumps(localize(data), ensure_ascii=False, indent=2 if download else None)
+    headers = {"Content-Disposition": 'attachment; filename="flacflow-compare.json"'} if download else {}
     return Response(body, media_type="application/json", headers=headers)
 
 
@@ -287,5 +288,5 @@ def cover(rid: str, side: str = Query("ref", pattern="^(ref|ours)$"), cmp: Compa
     try:
         data, mime = cmp.cover_bytes(rid, side)
     except CompareError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, detail(exc)) from exc
     return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=60"})

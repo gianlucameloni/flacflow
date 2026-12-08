@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, field_validator
 
+from ...i18n import LocalizedValueError, Msg, error_msg
 from .. import tags as T
 from ..overlay import OverlayError, validate_key
 from ..template import TemplateError, parse, render_text
@@ -25,7 +26,7 @@ class Params(BaseModel):
     @classmethod
     def _tag(cls, v: str) -> str:
         if not v.strip():
-            raise ValueError("indicare un tag")
+            raise LocalizedValueError(Msg("rule.tag_required"))
         return v.strip()
 
     @field_validator("value")
@@ -34,14 +35,14 @@ class Params(BaseModel):
         try:
             parse(v)
         except TemplateError as exc:
-            raise ValueError(str(exc)) from exc
+            raise LocalizedValueError(exc.msg) from exc
         return v
 
     @field_validator("mode")
     @classmethod
     def _mode(cls, v: str) -> str:
         if v not in ("only_if_empty", "overwrite"):
-            raise ValueError("modalità non valida")
+            raise LocalizedValueError(Msg("rule.mode_invalid"))
         return v
 
 
@@ -53,7 +54,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         validate_key(params.tag)
     except OverlayError as exc:
         return RuleResult(
-            tracks, [RuleWarning(None, "tag_set", f"Nome tag non valido, regola saltata: {exc}", "error")]
+            tracks, [RuleWarning(None, "tag_set", Msg("rule.tagset_invalid", error=error_msg(exc)), "error")]
         )
     for t in tracks:
         if params.mode == "only_if_empty" and any(
@@ -63,7 +64,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         rendered = render_text(params.value, ctx.template_ctx(t, multidisc)).text.strip()
         if not rendered:
             warnings.append(
-                RuleWarning(t.id, "tag_set", f"{params.tag}: il template produce un valore vuoto", "info")
+                RuleWarning(t.id, "tag_set", Msg("rule.tagset_empty", tag=params.tag), "info")
             )
             continue
         t.tags = T.set_values(t.tags, params.tag, [rendered])

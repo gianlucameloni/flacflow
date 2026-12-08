@@ -3,7 +3,7 @@ import { Download, FolderOpen, ShieldCheck, Square } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { FolderCheckFile, FolderCheckReport } from "../api/types";
-import { fmtDateTime, plural } from "../lib";
+import { fmtDateTime } from "../lib";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -11,12 +11,14 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Progress } from "./ui/Progress";
 import { Segmented } from "./ui/Tabs";
+import { labelMap, useT } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const TONE = { ok: "ok", warning: "warn", error: "error" } as const;
-const LABEL = { ok: "ok", warning: "avviso", error: "errore" } as const;
+const LABEL = labelMap<"ok" | "warning" | "error">("checkStatus");
 
 function FileRow({ f }: { f: FolderCheckFile }) {
+  const t = useT();
   return (
     <li className="flex flex-wrap items-start gap-2 px-2 py-1" data-testid="check-file" data-status={f.status}>
       <Badge tone={TONE[f.status]}>{LABEL[f.status]}</Badge>
@@ -26,7 +28,7 @@ function FileRow({ f }: { f: FolderCheckFile }) {
         <ul className="w-full list-disc pl-6 text-zinc-600 dark:text-zinc-400">
           {f.issues.map((i, n) => (
             <li key={n} className={i.level === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}>
-              {i.message}
+              {t.msg(i.message)}
             </li>
           ))}
         </ul>
@@ -36,30 +38,31 @@ function FileRow({ f }: { f: FolderCheckFile }) {
 }
 
 function Report({ rep }: { rep: FolderCheckReport }) {
+  const t = useT();
   const [filter, setFilter] = useState<"problems" | "all">("problems");
-  const t = rep.totals;
+  const tot = rep.totals;
   const files = filter === "problems" ? rep.files.filter((f) => f.status !== "ok") : rep.files;
-  const problems = t.errors + t.manifest_problems;
+  const problems = tot.errors + tot.manifest_problems;
   return (
     <div className="space-y-3" data-testid="check-report">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <strong>{rep.folder}</strong>
         <span className="text-zinc-500 dark:text-zinc-400">{fmtDateTime(rep.finished_at)}</span>
-        {rep.cancelled && <Badge tone="warn">interrotta</Badge>}
-        <Badge tone={problems > 0 ? "error" : t.warnings > 0 ? "warn" : "ok"}>
-          {problems > 0 ? plural(problems, "problema", "problemi") : t.warnings > 0 ? plural(t.warnings, "avviso", "avvisi") : "nessun problema"}
+        {rep.cancelled && <Badge tone="warn">{t("tools.stopped")}</Badge>}
+        <Badge tone={problems > 0 ? "error" : tot.warnings > 0 ? "warn" : "ok"}>
+          {problems > 0 ? t("count.problem", { n: problems }) : tot.warnings > 0 ? t("count.warning", { n: tot.warnings }) : t("tools.noProblems")}
         </Badge>
         <a className="btn ml-auto" href="api/folder-check/report?download=true" download data-testid="check-download">
-          <Download size={14} aria-hidden /> Scarica il report (JSON)
+          <Download size={14} aria-hidden /> {t("tools.downloadTheReport")}
         </a>
       </div>
-      {rep.error && <Alert tone="error">{rep.error}</Alert>}
+      {rep.error && <Alert tone="error">{t.msg(rep.error)}</Alert>}
       <p className="text-sm" data-testid="check-totals">
-        {plural(t.files, "file controllato", "file controllati")}: {t.ok} ok, {plural(t.warnings, "avviso", "avvisi")}, {plural(t.errors, "errore", "errori")}
-        {rep.manifests.length > 0 && `; manifest: ${plural(t.manifest_problems, "differenza", "differenze")}`}.
+        {t("tools.checkedSummary", { files: t("tools.filesCheckedN", { n: tot.files }), ok: tot.ok, warnings: t("count.warning", { n: tot.warnings }), errors: t("count.error", { n: tot.errors }) })}
+        {rep.manifests.length > 0 && `; ${t("tools.manifestDiffs", { n: tot.manifest_problems })}`}.
       </p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Tag obbligatori ({rep.required_tags_source === "common" ? "regola «Controlla tag obbligatori» della Pipeline Comune" : "elenco predefinito della regola"}):{" "}
+        {t("tools.requiredTagsSource", { source: rep.required_tags_source === "common" ? t("tools.checkRequiredTags") : t("tools.theRuleS") })}{" "}
         <span className="font-mono">{rep.required_tags.join(", ")}</span>
       </p>
       {rep.manifests.map((m) => {
@@ -69,14 +72,14 @@ function Report({ rep }: { rep: FolderCheckReport }) {
           <div key={m.folder} className="rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-manifest">
             <div className="flex flex-wrap items-center gap-2">
               <strong>flacflow.json</strong> <span className="font-mono">{m.folder}</span>
-              <Badge tone={bad ? "error" : "ok"}>{bad ? plural(bad, "differenza", "differenze") : `${x.ok}/${x.checked} file coincidono`}</Badge>
+              <Badge tone={bad ? "error" : "ok"}>{bad ? t("count.difference", { n: bad }) : t("tools.filesMatch", { ok: x.ok, checked: x.checked })}</Badge>
             </div>
-            {x.error && <div className="text-red-700 dark:text-red-400">{x.error}</div>}
+            {x.error && <div className="text-red-700 dark:text-red-400">{t.msg(x.error)}</div>}
             {x.mismatched.length > 0 && (
               <ul className="list-disc pl-5">
                 {x.mismatched.map((e) => (
                   <li key={e.path} className="break-all">
-                    <span className="font-mono">{e.path}</span>: {e.reason}
+                    <span className="font-mono">{e.path}</span>: {t.msg(e.reason)}
                   </li>
                 ))}
               </ul>
@@ -85,7 +88,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
               <ul className="list-disc pl-5">
                 {x.missing.map((e) => (
                   <li key={e} className="break-all">
-                    <span className="font-mono">{e}</span>: file mancante
+                    <span className="font-mono">{e}</span>{t("tools.fileMissing")}
                   </li>
                 ))}
               </ul>
@@ -95,27 +98,28 @@ function Report({ rep }: { rep: FolderCheckReport }) {
       })}
       <Segmented
         size="sm"
-        label="Quali file mostrare"
+        label={t("tools.whichFilesTo")}
         value={filter}
         onChange={setFilter}
         items={[
-          { value: "problems", label: "Solo con problemi" },
-          { value: "all", label: "Tutti" },
+          { value: "problems", label: t("tools.onlyWithProblems") },
+          { value: "all", label: t("common.all") },
         ]}
       />
       <ul className="max-h-[28rem] divide-y divide-zinc-100 overflow-auto rounded border border-zinc-200 text-xs dark:divide-zinc-800 dark:border-zinc-800">
         {files.map((f) => (
           <FileRow key={f.path} f={f} />
         ))}
-        {files.length === 0 && <li className="px-2 py-2 text-zinc-500 dark:text-zinc-400">Nessun file da mostrare.</li>}
+        {files.length === 0 && <li className="px-2 py-2 text-zinc-500 dark:text-zinc-400">{t("tools.noFilesTo")}</li>}
       </ul>
-      {rep.truncated > 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">…e altri {rep.truncated} file nel report scaricabile.</p>}
+      {rep.truncated > 0 && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("tools.andOthersInReport", { n: rep.truncated })}</p>}
     </div>
   );
 }
 
 /** "Verifica cartella" (DESIGN 14.4): decode, tags, cover and manifest of a folder under the export roots. */
 export function FolderCheckPanel() {
+  const t = useT();
   const qc = useQueryClient();
   const [picker, setPicker] = useState(false);
   const [path, setPath] = useState("");
@@ -124,7 +128,7 @@ export function FolderCheckPanel() {
   const report = useQuery({ queryKey: ["folder-check-report"], queryFn: api.folderCheckReport, enabled: hasReport });
   const start = useMutation({
     mutationFn: () => api.folderCheckStart(path),
-    onSuccess: (r) => (toast(`Verifica avviata su ${plural(r.total, "file", "file")}`, "info"), void qc.invalidateQueries({ queryKey: ["folder-check"] })),
+    onSuccess: (r) => (toast(t("tools.checkStartedOn", { n: r.total }), "info"), void qc.invalidateQueries({ queryKey: ["folder-check"] })),
     onError: (e) => toast(errMsg(e), "error"),
   });
   const stop = useMutation({ mutationFn: api.folderCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }) });
@@ -132,30 +136,28 @@ export function FolderCheckPanel() {
   return (
     <div className="space-y-4" data-testid="folder-check-panel">
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">Verifica cartella</h2>
+        <h2 className="text-lg font-semibold">{t("common.folderCheck")}</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Scegli una cartella dentro le radici di export o di riferimento. FlacFlow decodifica ogni file audio (<code>flac -t</code> per i FLAC, ffmpeg per MP3, Opus e M4A),
-          controlla i tag obbligatori e la copertina e, se nella cartella di un album c&apos;è un <code>flacflow.json</code>, confronta dimensione e sha256 dei
-          file con il manifest. I file non vengono mai modificati; il report non viene salvato oltre la sessione, ma si può scaricare.
+          {t.rich("tools.folderCheckIntro", { flac: <code>flac -t</code>, json: <code>flacflow.json</code> })}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button icon={FolderOpen} onClick={() => setPicker(true)} disabled={running}>
-            Scegli cartella…
+            {t("tools.chooseFolder")}
           </Button>
           <span className="min-w-0 break-all font-mono text-xs" data-testid="check-path">
-            {path || "Nessuna cartella scelta"}
+            {path || t("tools.noFolderChosen")}
           </span>
           {running ? (
             <Button icon={Square} onClick={() => stop.mutate()} disabled={stop.isPending}>
-              Interrompi
+              {t("common.stop")}
             </Button>
           ) : (
             <Button variant="primary" icon={ShieldCheck} disabled={!path || start.isPending} onClick={() => start.mutate()} data-testid="check-start">
-              Avvia verifica
+              {t("tools.startCheck")}
             </Button>
           )}
         </div>
-        {running && st.data && <Progress size="sm" done={st.data.done} total={st.data.total} label="Verifica cartella" detail={`${st.data.done}/${st.data.total}`} />}
+        {running && st.data && <Progress size="sm" done={st.data.done} total={st.data.total} label={t("common.folderCheck")} detail={`${st.data.done}/${st.data.total}`} />}
       </div>
       {report.data && !running && (
         <div className="card p-4">
@@ -165,7 +167,7 @@ export function FolderCheckPanel() {
       <ExportFolderPicker
         open={picker}
         initial={path}
-        title="Cartella da verificare"
+        title={t("tools.folderToCheck")}
         kind="check"
         onPick={(p) => {
           setPath(p);

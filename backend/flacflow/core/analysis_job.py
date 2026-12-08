@@ -19,6 +19,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from ..db.models import Track, utcnow
+from ..i18n import Msg
 from ..settings import Settings
 from . import overlay, sources
 from .analysis import AnalysisError, album_summary, analyze_file
@@ -236,7 +237,7 @@ class AnalysisManager:
             known = (t.size, t.mtime_ns)
         st = self._stat(rel)
         if st is None:
-            self._store(tid, "error", None, "Il file sorgente non è più disponibile", known)
+            self._store(tid, "error", None, Msg("plan.source_missing"), known)
             return
         path, size, mtime = st
         self._set_running(tid)

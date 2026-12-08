@@ -7,6 +7,7 @@ from collections import Counter
 from typing import Any
 
 from ..db.models import Album, Track
+from ..i18n import Msg
 from . import tags as T
 from .analysis_job import album_analysis
 from .analysis_job import view as analysis_view
@@ -22,10 +23,10 @@ def effective_disc(track: Track) -> int | None:
     return d if d is not None else track.suggested_disc
 
 
-def format_label(tracks: list[Track]) -> str:
+def format_label(tracks: list[Track]) -> Any:
     fmts = {(t.sample_rate, t.bit_depth) for t in tracks}
     if len(fmts) != 1:
-        return "FLAC misto"
+        return Msg("summary.mixed_flac")
     sr, bd = next(iter(fmts))
     khz = sr / 1000
     khz_s = f"{khz:g}"

@@ -7,6 +7,8 @@ from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .i18n import LocalizedValueError, Msg
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEV_DIR = REPO_ROOT / "dev"
 
@@ -151,7 +153,7 @@ class Settings(BaseSettings):
         if destination == "flac_lite":
             base = self.lite_default_base()
             if base is None:
-                raise ValueError("FLAC ridotto non ha una cartella base di default")
+                raise LocalizedValueError(Msg("dest.lite_no_default"))
             return base
         p = self.export_flac if destination == "flac" else self.export_mp3
         p = Path(os.path.normpath(p.absolute()))
