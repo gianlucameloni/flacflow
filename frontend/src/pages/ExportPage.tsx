@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Info, Play, Square, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Info, Play, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, AutoOptions, ExportRun, Tier, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, HookReport, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
+import type { AlbumSummary, AutoOptions, ExportRun, Tier, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { albumStatus } from "../components/statusModel";
 import { CleanupDialog } from "../components/CleanupDialog";
@@ -86,12 +86,14 @@ function ErrorGroups({
   albums,
   onRunPipeline,
   onForce,
+  onExclude,
   onShowRows,
 }: {
   groups: ErrorGroup[];
   albums: AlbumSummary[];
   onRunPipeline: (albumId: number) => void;
   onForce: (trackIds: number[]) => void;
+  onExclude: (albumIds: number[]) => void;
   onShowRows: () => void;
 }) {
   const t = useT();
@@ -99,58 +101,59 @@ function ErrorGroups({
   for (const g of groups) byAlbum.set(g.albumId, [...(byAlbum.get(g.albumId) ?? []), g]);
   return (
     <div className="space-y-2" data-testid="plan-error-groups">
-      {[...byAlbum.entries()].map(([albumId, gs]) => (
-        <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong>{gs[0]?.albumName}</strong>
-            <Badge tone="error">{t("count.problem", { n: gs.length })}</Badge>
-            <span className="ml-auto flex flex-wrap items-center gap-2">
-              <Link to="/album/$albumId" params={{ albumId: String(albumId) }} className="btn btn-sm" data-testid="open-album">
-                <ExternalLink size={14} aria-hidden /> {t("export.openAlbum")}
-              </Link>
-              {(() => {
-                const a = albums.find((x) => x.id === albumId);
-                const sug = a && a.provider_id === null ? a.suggested_provider_name : null;
-                return (
-                  <Button
-                    size="sm"
-                    icon={Play}
-                    data-testid="run-pipeline-album"
-                    title={sug ? t("export.assignSuggestedTitle", { name: sug }) : undefined}
-                    onClick={() => onRunPipeline(albumId)}
-                  >
+      {[...byAlbum.entries()].map(([albumId, gs]) => {
+        const onlyCorrupt = gs.every((g) => g.kind === "corrupt");
+        const a = albums.find((x) => x.id === albumId);
+        const sug = a && a.provider_id === null ? a.suggested_provider_name : null;
+        return (
+          <div key={albumId} className="space-y-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm dark:border-red-800 dark:bg-red-950/30" data-testid="error-album">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong>{gs[0]?.albumName}</strong>
+              <span className="ml-auto flex flex-wrap items-center gap-2">
+                {!onlyCorrupt && (
+                  <Link to="/album/$albumId" params={{ albumId: String(albumId) }} className="btn btn-sm" data-testid="open-album">
+                    <ExternalLink size={14} aria-hidden /> {t("export.openAlbum")}
+                  </Link>
+                )}
+                {!onlyCorrupt && (
+                  <Button size="sm" icon={Play} data-testid="run-pipeline-album" title={sug ? t("export.assignSuggestedTitle", { name: sug }) : undefined} onClick={() => onRunPipeline(albumId)}>
                     {sug ? t("export.assignAndRun", { name: sug }) : t("common.runPipeline2")}
                   </Button>
-                );
-              })()}
-            </span>
-          </div>
-          <ul className="space-y-2">
-            {gs.map((g) => (
-              <li key={g.key} className="space-y-0.5" data-testid="error-group">
-                <div className="flex flex-wrap items-center gap-2">
-                  <X size={14} aria-hidden className="shrink-0 text-red-700 dark:text-red-400" />
-                  <span className="font-medium text-red-800 dark:text-red-300">
-                    {g.albumName}: {g.title}
-                  </span>
-                  <DestChips dests={g.destinations} />
-                  {g.forceable.length > 0 && (
-                    <Button size="sm" variant="danger-ghost" data-testid="force-group" onClick={() => onForce(g.forceable)}>
-                      {t("export.force")}
-                    </Button>
-                  )}
-                </div>
-                {g.cause && <p className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">{t("export.probableCause", { cause: g.cause })}</p>}
-                {g.kind !== "missing-tag" && g.messages[0] && g.messages[0] !== g.title && (
-                  <div className="ml-5 text-xs">
-                    <PlanMessage msg={g.messages[0]} tone="error" />
-                  </div>
                 )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                <Button size="sm" data-testid="exclude-album" onClick={() => onExclude([albumId])}>
+                  {t("export.excludeAlbum")}
+                </Button>
+              </span>
+            </div>
+            <ul className="space-y-2">
+              {gs.map((g) => {
+                const raw = g.messages[0] ? splitTechnical(g.messages[0]) : null;
+                return (
+                  <li key={g.key} className="space-y-0.5" data-testid="error-group">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <X size={14} aria-hidden className="shrink-0 text-red-700 dark:text-red-400" />
+                      <span className="font-medium text-red-800 dark:text-red-300">{g.title}</span>
+                      {g.forceable.length > 0 && (
+                        <Button size="sm" variant="danger-ghost" data-testid="force-group" onClick={() => onForce(g.forceable)}>
+                          {t("export.force")}
+                        </Button>
+                      )}
+                    </div>
+                    {(g.cause || raw?.detail) && (
+                      <details className="ml-5 text-xs text-zinc-600 dark:text-zinc-400">
+                        <summary className="cursor-pointer">{t("export.technicalDetail")}</summary>
+                        {g.cause && <p>{g.cause}</p>}
+                        {raw?.detail && <code className="break-all">{raw.detail}</code>}
+                        {!raw?.detail && g.kind !== "missing-tag" && g.kind !== "corrupt" && g.messages[0] && <p>{t.msg(g.messages[0])}</p>}
+                      </details>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
       <button className="link text-xs" onClick={onShowRows}>
         {t("export.showTheRows")}
       </button>
@@ -305,7 +308,7 @@ function DestCheckWarnings({ plan, kind }: { plan: ExportPlan; kind: "present" |
           <details>
             <summary className="cursor-pointer">
               «{check.name}»:{" "}
-              {kind === "present" ? t("status.alreadyExported", { list: check.present.map((p) => t.msg(p.label)).join(", ") }) : t("export.likelyDuplicate")}
+              {kind === "present" ? t("status.alreadyExported", { list: [...new Set(check.present.map((p) => t.msg(p.label)))].join(", ") }) : t("export.likelyDuplicate")}
             </summary>
             <div className="ml-5 mt-1 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
               {kind === "present" &&
@@ -507,79 +510,99 @@ function PlanTable({
   );
 }
 
-/** Scripts run after the export (DESIGN 17.10): a failure is a warning here, never an export error. */
-function HookCard({ rep }: { rep: HookReport }) {
-  const t = useT();
-  const failed = rep.hooks.filter((h) => h.status !== "ok");
+/** One post-export outcome (MD5, ReplayGain, media server, hook) as a row of the run card: same layout for all of them. */
+function OutcomeRow({ ok, label, children, detail, testId }: { ok: boolean; label: string; children: React.ReactNode; detail?: React.ReactNode; testId: string }) {
+  const Icon = ok ? Check : AlertTriangle;
   return (
-    <div className="card space-y-2 p-4" data-testid="run-hooks">
-      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>{t("hooks.title")}</h3>
-      <ul className="space-y-2 text-xs">
-        {rep.hooks.map((h) => (
-          <li key={h.script} data-testid="run-hook">
-            <div className={h.status === "ok" ? "" : "text-amber-700 dark:text-amber-400"}>
-              <span className="font-mono font-medium">{h.script}</span>{" "}
-              <Badge tone={h.status === "ok" ? "ok" : "warn"}>{HOOK_STATUS[h.status]}</Badge>
-              {h.exit_code !== null && <span className="ml-2 text-zinc-500 dark:text-zinc-400">{t("hooks.exitCode", { code: h.exit_code })}</span>}
-              <span className="ml-2 text-zinc-500 dark:text-zinc-400">{t("hooks.seconds", { s: h.duration })}</span>
-              {h.message && h.status !== "ok" && <span className="ml-2">{t.msg(h.message)}</span>}
-            </div>
-            {h.output.trim() !== "" && (
-              <details className="mt-1">
-                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("hooks.outputTail")}</summary>
-                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-zinc-100 p-2 font-mono text-[11px] dark:bg-zinc-900">{h.output}</pre>
-              </details>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <li className="grid grid-cols-[1rem_8rem_minmax(0,1fr)] items-start gap-x-2 py-1.5 text-sm" data-testid={testId} data-ok={ok ? "1" : "0"}>
+      <Icon size={14} aria-hidden className={`mt-0.5 ${ok ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`} />
+      <span className="truncate font-medium" title={label}>{label}</span>
+      <div className={`min-w-0 ${ok ? "text-zinc-700 dark:text-zinc-300" : "text-amber-800 dark:text-amber-300"}`}>
+        {children}
+        {detail}
+      </div>
+    </li>
   );
 }
 
-/** Scans asked to the media servers once the export finished (DESIGN 14.9): a failure is a warning here. */
-function MediaScanCard({ rep }: { rep: MediaScanReport }) {
-  const t = useT();
-  const failed = rep.servers.filter((s) => !s.ok);
+/** What happened after the files were written: MD5, ReplayGain, media server scans and scripts (a failure is a warning, never an export error). */
+function runOutcomeWarnings(r: ExportRun): number {
   return (
-    <div className="card space-y-2 p-4" data-testid="run-media-servers">
-      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>{t("common.mediaServer")}</h3>
-      <ul className="space-y-0.5 text-xs">
-        {rep.servers.map((s) => (
-          <li key={s.id} className={s.ok ? "" : "text-amber-700 dark:text-amber-400"}>
-            <span className="font-medium">{s.name}</span>{" "}
-            {s.ok ? <Badge tone="ok">{t("export.scanRequested")}</Badge> : <Badge tone="warn">{t("export.scanFailed")}</Badge>} {t.msg(s.message)}
-          </li>
-        ))}
-      </ul>
-    </div>
+    (r.media_servers?.servers.filter((s) => !s.ok).length ?? 0) +
+    (r.hooks?.hooks.filter((h) => h.status !== "ok").length ?? 0) +
+    (r.replaygain && r.replaygain.warnings.length > 0 ? 1 : 0)
   );
 }
 
-function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
+function RunOutcomes({ r }: { r: ExportRun }) {
   const t = useT();
   const g = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)} dB`);
+  const rg = r.replaygain && r.replaygain.albums.length > 0 ? r.replaygain : null;
+  const servers = r.media_servers?.servers ?? [];
+  const hooks = r.hooks?.hooks ?? [];
+  const md5 = r.md5_filled ?? 0;
+  if (!rg && servers.length === 0 && hooks.length === 0 && md5 === 0) return null;
   return (
-    <div className="card space-y-2 p-4" data-testid="run-replaygain">
-      <h3 className="text-sm font-semibold">ReplayGain</h3>
-      <ul className="space-y-0.5 text-xs">
-        {rep.albums.map((a) => (
-          <li key={a.album_id}>
-            <span className="font-medium">{a.name}</span>{" "}
-            <span className="text-zinc-600 dark:text-zinc-400">
-              — {t("export.rgTracks", { n: a.tracks, min: g(a.track_gain_min), max: g(a.track_gain_max) })}
-              {a.mode === "album" && `, ${t("export.rgAlbum", { gain: g(a.album_gain) })}${a.album_peak !== null ? ` (${t("export.rgPeak", { peak: a.album_peak.toFixed(6) })})` : ""}`}
-            </span>
-          </li>
+    <div data-testid="run-outcomes">
+      <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("export.afterOutcomes")}</div>
+      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+        {md5 > 0 && (
+          <OutcomeRow ok label="MD5" testId="run-md5-filled">
+            {t("export.md5Filled", { n: md5 })}
+          </OutcomeRow>
+        )}
+        {rg && (
+          <OutcomeRow
+            ok={rg.warnings.length === 0}
+            label="ReplayGain"
+            testId="run-replaygain"
+            detail={
+              <details className="text-xs">
+                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("status.details")}</summary>
+                <ul className="space-y-0.5">
+                  {rg.albums.map((a) => (
+                    <li key={a.album_id}>
+                      <span className="font-medium">{a.name}</span> — {t("export.rgTracks", { n: a.tracks, min: g(a.track_gain_min), max: g(a.track_gain_max) })}
+                      {a.mode === "album" && `, ${t("export.rgAlbum", { gain: g(a.album_gain) })}${a.album_peak !== null ? ` (${t("export.rgPeak", { peak: a.album_peak.toFixed(6) })})` : ""}`}
+                    </li>
+                  ))}
+                </ul>
+                {rg.warnings.map((w, i) => (
+                  <p key={i} data-testid="replaygain-warnings" className="text-amber-700 dark:text-amber-400">{t.msg(w)}</p>
+                ))}
+              </details>
+            }
+          >
+            {t("export.rgAlbumsN", { n: rg.albums.length })}
+            {rg.warnings.length > 0 && ` — ${t.msg(rg.warnings[0]!)}`}
+          </OutcomeRow>
+        )}
+        {servers.map((s) => (
+          <OutcomeRow key={`ms${s.id}`} ok={s.ok} label={s.name} testId="run-media-server">
+            {s.ok ? t.msg(s.message) || t("export.scanRequested") : `${t("export.scanFailed")} — ${t.msg(s.message)}`}
+          </OutcomeRow>
+        ))}
+        {hooks.map((h) => (
+          <OutcomeRow
+            key={`h${h.script}`}
+            ok={h.status === "ok"}
+            label={h.script}
+            testId="run-hook"
+            detail={
+              h.output.trim() !== "" && (
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("hooks.outputTail")}</summary>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-zinc-100 p-2 font-mono text-[11px] text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">{h.output}</pre>
+                </details>
+              )
+            }
+          >
+            {HOOK_STATUS[h.status]}
+            {h.exit_code !== null && ` · ${t("hooks.exitCode", { code: h.exit_code })}`} · {t("hooks.seconds", { s: h.duration })}
+            {h.message && h.status !== "ok" && ` — ${t.msg(h.message)}`}
+          </OutcomeRow>
         ))}
       </ul>
-      {rep.warnings.length > 0 && (
-        <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="replaygain-warnings">
-          {rep.warnings.map((w, i) => (
-            <li key={i}>{t.msg(w)}</li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -775,8 +798,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   /** «Esegui pipeline…» from the plan: the dialog runs it with the effective provider and assigns it on Apply */
   const runPipelineFor = (albumId: number) => setPipeAlbum(albumId);
   const selectedAlbums = list.filter((a) => sel.has(a.id));
+  const excludeAlbums = (ids: number[]) => setSelected(new Set([...sel].filter((id) => !ids.includes(id))));
   const canStart = !!plan && fresh && plan.ok && !start.isPending && !preview.isPending;
   const groups = plan ? groupPlanErrors(plan, list) : [];
+  const blockedIds = [...new Set(groups.map((g) => g.albumId))];
   const decisionWarns = plan ? planWarnings(plan, "decision") : [];
   const noteWarns = plan ? planWarnings(plan, "note") : [];
   const hasPresent = !!plan && (plan.existing_count > 0 || plan.warnings.some((w) => typeof w === "object" && !!w && w.code === "destcheck.already_present"));
@@ -860,7 +885,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
                   </span>
                   {plan.tiers.block > 0 ? (
                     <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
-                      {t("export.blockingErrorsN", { n: plan.tiers.block })}
+                      {blockedIds.length > 0 ? t("export.blockedAlbumsN", { n: blockedIds.length }) : t("export.blockingErrorsN", { n: plan.tiers.block })}
                     </span>
                   ) : (
                     <span className="text-green-700 dark:text-green-400">
@@ -886,6 +911,11 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               </>
             )}
           </div>
+          {blockedIds.length > 0 && blockedIds.length < sel.size && (
+            <Button data-testid="export-without-blocked" onClick={() => excludeAlbums(blockedIds)}>
+              {t("export.exportWithoutBlocked")}
+            </Button>
+          )}
           <Button
             variant="primary"
             icon={Play}
@@ -917,7 +947,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               </Alert>
             ))}
             {groups.length > 0 && (
-              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onShowRows={() => setRowsOpen(true)} />
+              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onExclude={excludeAlbums} onShowRows={() => setRowsOpen(true)} />
             )}
 
             {/* tier 2: needs a decision (amber, always open, one-click fix) */}
@@ -1066,7 +1096,8 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
 function AutoModeSuggestion({ run }: { run: ExportRun }) {
   const t = useT();
   const qc = useQueryClient();
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums });
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const providers = useQuery({ queryKey: ["providers"], queryFn: api.providers });
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const enable = useMutation({
@@ -1130,9 +1161,10 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const cleaned = r.cleanup ?? report;
   const problems = tot.error > 0 || tot.verify_failed > 0;
   const success = r.status === "done" && !problems;
+  const outcomeWarnings = r.status === "done" && !problems ? runOutcomeWarnings(r) : 0;
   const exportedSomething = tot.written + tot.verified + tot.skipped > 0;
   const albumsShown = albumsOpen ?? (running || problems || !success);
-  const tone = problems || r.status === "cancelled" || r.status === "interrupted" ? "warn" : success ? "ok" : "info";
+  const tone = problems || outcomeWarnings > 0 || r.status === "cancelled" || r.status === "interrupted" ? "warn" : success ? "ok" : "info";
   const counters: { key: string; node: React.ReactNode }[] = [
     { key: "files", node: <span>{t("export.doneOfTotalFiles", { done: tot.done, total: tot.total })} {running && fmtEta(r.eta_seconds)}</span> },
   ];
@@ -1169,24 +1201,8 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
     <DestLabelCtx.Provider value={r.labels ?? {}}>
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
       {!running && (
-        <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="run-actions">
-          {cleaned ? (
-            <span className="flex items-center gap-1.5 text-sm font-medium text-green-700 dark:text-green-400">
-              <Check size={16} aria-hidden /> {t("export.cleanupDone")}
-            </span>
-          ) : exportedSomething ? (
-            <Button variant="primary" icon={FolderSync} onClick={() => setCleanupOpen(true)}>
-              {t("export.cleanUpWorkspace2")}
-            </Button>
-          ) : (
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</span>
-          )}
-          <Link to="/tools/compare" className="btn" data-testid="go-compare">
-            {t("export.compareWithThe")} <ArrowRight size={16} aria-hidden />
-          </Link>
-          <Button className="ml-auto" onClick={onNew}>
-            {t("export.newExport")}
-          </Button>
+        <div className="flex justify-end" data-testid="run-actions">
+          <Button onClick={onNew}>{t("export.newExport")}</Button>
         </div>
       )}
 
@@ -1195,11 +1211,12 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         testId="export-step-2"
         title={
           <span className="flex items-center gap-2">
-            {success && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
-            {t("export.runTitle", { name: r.profile_name, status: STATUS_LABEL[r.status] ?? r.status })}
+            {success && outcomeWarnings === 0 && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
+            {success && outcomeWarnings > 0 && <AlertTriangle size={18} aria-hidden className="text-amber-700 dark:text-amber-400" />}
+            {outcomeWarnings > 0 ? t("export.completedWithWarnings", { n: outcomeWarnings }) : t("export.runTitle", { name: r.profile_name, status: STATUS_LABEL[r.status] ?? r.status })}
           </span>
         }
-        subtitle={r.destinations.map((d) => destLabel(d, r.labels)).join(" + ")}
+        subtitle={`${outcomeWarnings > 0 ? `${r.profile_name} · ` : ""}${r.destinations.map((d) => destLabel(d, r.labels)).join(" + ")}`}
         actions={
           running && (
             <Button variant="danger-ghost" icon={Square} onClick={() => setConfirmStop(true)} disabled={cancel.isPending}>
@@ -1244,6 +1261,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
             </ul>
           )}
         </div>
+        <RunOutcomes r={r} />
       </Section>
 
       {(r.errors?.length ?? 0) > 0 && (
@@ -1267,15 +1285,6 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           )}
         </div>
       )}
-
-      {(r.md5_filled ?? 0) > 0 && (
-        <p className="text-sm text-zinc-700 dark:text-zinc-300" data-testid="run-md5-filled">
-          {t("export.md5Filled", { n: r.md5_filled ?? 0 })}
-        </p>
-      )}
-      {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
-      {r.media_servers && r.media_servers.servers.length > 0 && <MediaScanCard rep={r.media_servers} />}
-      {r.hooks && r.hooks.hooks.length > 0 && <HookCard rep={r.hooks} />}
 
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">
@@ -1302,6 +1311,9 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         ) : exportedSomething ? (
           <div className="space-y-2">
             <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.useCleanUp")}</p>
+            <Button variant="primary" icon={FolderSync} onClick={() => setCleanupOpen(true)} data-testid="cleanup-open">
+              {t("export.cleanUpWorkspace2")}
+            </Button>
             {success && (r.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={r} />}
           </div>
         ) : (
@@ -1331,7 +1343,6 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           if (!rep.workspace_closed) void qc.invalidateQueries({ queryKey: ["export-run", runId] });
           // the workspace is gone: back to the Workspace, whose empty state lists the next purchases
           if (rep.workspace_closed) {
-            for (const k of ["albums", "album-tracks", "integrity", "analysis"]) qc.removeQueries({ queryKey: [k] });
             // the archived / deleted source is no longer a purchase: look again so the list is right
             void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
             void navigate({ to: "/" });

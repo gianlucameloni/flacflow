@@ -3,7 +3,7 @@ import { useHistory } from "../hooks/useHistory";
 import { Button } from "./ui/Button";
 import { useT } from "../i18n";
 
-/** Annulla modifica / Ripeti buttons (tooltips show the history label). The ⌘Z / ⇧⌘Z shortcuts live in the layout. */
+/** Icon-only while there is nothing to undo / redo (the tooltip says so). Annulla modifica / Ripeti buttons (tooltips show the history label). The ⌘Z / ⇧⌘Z shortcuts live in the layout. */
 export function UndoRedo() {
   const t = useT();
   const h = useHistory();
@@ -12,6 +12,8 @@ export function UndoRedo() {
     <>
       <Button
         icon={Undo2}
+        iconOnly={!h.canUndo}
+        label={t("workspace.undo")}
         disabled={!h.canUndo}
         onClick={h.undo}
         title={w?.undo_label ? t("workspace.undoLabel", { label: t.msg(w.undo_label) }) : t("workspace.nothingToUndo")}
@@ -20,6 +22,8 @@ export function UndoRedo() {
       </Button>
       <Button
         icon={Redo2}
+        iconOnly={!h.canRedo}
+        label={t("workspace.redo")}
         disabled={!h.canRedo}
         onClick={h.redo}
         title={w?.redo_label ? t("workspace.redoLabel", { label: t.msg(w.redo_label) }) : t("workspace.nothingToRedo")}

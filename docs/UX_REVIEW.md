@@ -99,6 +99,9 @@ The Italian terms are the canonical UI copy. The first column says what the term
 | export preview | Anteprima e avvio; Ricalcola (secondary); Vai all'export (N pronti); Esporta N pronti | Calcola anteprima as a required step |
 | new purchases | Nuovi acquisti; Apri; Sfoglia la sorgente | — |
 | the phone destination (Opus, AAC or ALAC) | Telefono, the codec as a suffix: Telefono (Opus), Telefono (ALAC) | Opus/AAC/ALAC, "Opus (telefono)" |
+| blocked albums in the export preview (phase 22) | «1 album bloccato» / «1 blocked album»; Escludi album / Exclude album; Esporta senza gli album bloccati / Export without blocked albums | Per-destination error counts |
+| run with a failed media server or script (phase 22) | Completato con N avvisi / Completed with N warnings; the rows under «Dopo l'export» / «After the export» | Separate cards per outcome |
+| a required tag that is missing | Tag mancante: X / Missing tag: X (one finding, any source) | «N. traccia mancante» / «Missing track no.» |
 
 In English: Annulla modifica = undo edit; Ripeti = redo; Interrompi = stop; Rimuovi = remove; Elimina = delete; Svuota storico = clear history; Dimentica = forget; Scarta le modifiche = discard changes; Torna all'originale = back to original; Valori predefiniti = default values; Avvia verifica integrità = start integrity check; Avvia analisi = start analysis; Calcola anteprima = compute preview; Avvia export = start export; Pulisci workspace = clean up workspace; Integro = intact; Corrotto = corrupt; Non verificabile = not verifiable; Sospetto = suspect; Avviso = warning; Errore bloccante = blocking error.
 

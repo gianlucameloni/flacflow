@@ -23,8 +23,6 @@ NOTE: Tier = "note"
 
 # album summary warning codes (core/summary.py)
 ALBUM_WARNING_TIERS: dict[str, Tier] = {
-    "missing_tracknumber": BLOCK,
-    "missing_title": DECISION,
     "mixed_album_tag": DECISION,
     "cover_folder_only": DECISION,
     "no_cover": NOTE,
@@ -51,6 +49,11 @@ _NOTE_RULE_CODES = {
 _BLOCK_TAGS = {"TRACKNUMBER"}
 
 
+def missing_tag_tier(tag: str) -> Tier:
+    """A missing TRACKNUMBER blocks the export; any other required tag needs a decision (the same rule for the album summary and ``rule.tag_missing``)."""
+    return BLOCK if tag.upper() in _BLOCK_TAGS else DECISION
+
+
 def check_tier(w: dict[str, Any]) -> Tier:
     """Tier of one aggregated pipeline check warning (``{"rule", "message", "severity", ...}``)."""
     msg = w.get("message")
@@ -58,7 +61,7 @@ def check_tier(w: dict[str, Any]) -> Tier:
     params = msg.get("params", {}) if isinstance(msg, dict) else {}
     if code == "rule.num_missing":
         return BLOCK
-    if code == "rule.tag_missing" and str(params.get("tag", "")).upper() in _BLOCK_TAGS:
+    if code == "rule.tag_missing" and missing_tag_tier(str(params.get("tag", ""))) == BLOCK:
         return BLOCK
     if code in _NOTE_RULE_CODES or w.get("severity") == "info":
         return NOTE

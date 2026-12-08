@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight } from "lucide-react";
+import { Archive, ArrowRight, Info } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { CleanupReport } from "../api/types";
@@ -10,6 +10,7 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
+import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
 
 type Mode = "keep" | "archive" | "delete";
@@ -78,9 +79,8 @@ export function CleanupDialog({
     onSuccess: (r) => {
       if (mode !== "delete") setLastMode(mode); // never preselect the destructive choice
       // the run (and its cleanup preview) may be gone with the workspace: do not ask for them again
-      const gone = r.workspace_closed;
-      const workspaceData = ["export-run", "albums", "album-tracks", "integrity", "analysis", "dest-check"];
-      void qc.invalidateQueries({ predicate: (q) => !(gone && workspaceData.includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" });
+      if (r.workspace_closed) markWorkspaceClosed(qc);
+      void qc.invalidateQueries({ predicate: (q) => !(r.workspace_closed && [...WORKSPACE_KEYS, "export-run"].includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" });
       onDone(r);
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),
@@ -169,14 +169,11 @@ export function CleanupDialog({
             </div>
           )}
           {p.unverified.length > 0 && (
-            <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs dark:border-red-900 dark:bg-red-950/40" data-testid="cleanup-unverified">
-              <div className="font-medium">
-                {t("export.filesAlreadyAt")}
-              </div>
-              <ul className="list-disc pl-4">
+            <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
+              <ul className="space-y-0.5">
                 {p.unverified.map((u) => (
-                  <li key={u.album_id}>
-                    {u.name}: {t.msg(u.reason)}
+                  <li key={u.album_id} className="flex items-start gap-1">
+                    <Info size={13} aria-hidden className="mt-0.5 shrink-0" /> {t("export.skippedAtDestination", { name: u.name })}
                   </li>
                 ))}
               </ul>

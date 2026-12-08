@@ -166,7 +166,7 @@ export interface AlbumSummary {
   modified_tracks: number;
   warnings: string[];
   /** the same warnings with their tier (and the derived «cover only in the folder») */
-  warning_items: { code: string; tier: Tier }[];
+  warning_items: { code: string; tier: Tier; /** tag_missing: the missing tag */ tag?: string }[];
   /** the pipeline would still change tags of this album */
   pipeline_pending: boolean;
   provider_id: number | null;

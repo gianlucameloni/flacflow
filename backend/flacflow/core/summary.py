@@ -9,6 +9,7 @@ from typing import Any
 from ..db.models import Album, Track
 from ..i18n import Msg
 from . import tags as T
+from . import tiers
 from .analysis_job import album_analysis
 from .analysis_job import view as analysis_view
 from .integrity import album_integrity
@@ -60,16 +61,24 @@ def _most_common(values: list[str]) -> str | None:
     return Counter(values).most_common(1)[0][0]
 
 
+def album_missing_tags(tracks: list[Track]) -> list[str]:
+    """Tags every album needs that at least one track lacks (one ``tag_missing`` finding each, like the pipeline check)."""
+    out: list[str] = []
+    if any(T.leading_int(T.get_first(t.current_tags, "TRACKNUMBER")) is None for t in tracks):
+        out.append("TRACKNUMBER")
+    if any(not T.get_first(t.current_tags, "TITLE") for t in tracks):
+        out.append("TITLE")
+    return out
+
+
 def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     w: list[str] = []
     if not has_cover:
         w.append("no_cover")
     if len({(t.sample_rate, t.bit_depth) for t in tracks}) > 1:
         w.append("mixed_format")
-    if any(not T.get_first(t.current_tags, "TITLE") for t in tracks):
-        w.append("missing_title")
-    if any(T.leading_int(T.get_first(t.current_tags, "TRACKNUMBER")) is None for t in tracks):
-        w.append("missing_tracknumber")
+    if album_missing_tags(tracks):
+        w.append("tag_missing")
     if any(
         T.get_first(t.current_tags, "DISCNUMBER") is None and t.suggested_disc is not None
         for t in tracks
@@ -80,10 +89,15 @@ def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     return w
 
 
-def album_warning_items(codes: list[str], cover: str | None) -> list[dict[str, str]]:
-    """Each album warning with its tier (core/tiers.py); a cover that only sits in the folder is a decision."""
-    all_codes = [*codes, "cover_folder_only"] if cover == "file" else codes
-    return [{"code": c, "tier": ALBUM_WARNING_TIERS.get(c, "note")} for c in all_codes]
+def album_warning_items(codes: list[str], cover: str | None, missing: list[str] | None = None) -> list[dict[str, str]]:
+    """Each album warning with its tier (core/tiers.py); ``tag_missing`` is one item per tag, a cover that only sits in the folder is a decision."""
+    items: list[dict[str, str]] = []
+    for c in [*codes, *(["cover_folder_only"] if cover == "file" else [])]:
+        if c == "tag_missing":
+            items.extend({"code": c, "tag": tag, "tier": tiers.missing_tag_tier(tag)} for tag in missing or [])
+        else:
+            items.append({"code": c, "tier": ALBUM_WARNING_TIERS.get(c, "note")})
+    return items
 
 
 def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
@@ -119,7 +133,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
             or t.current_pictures != t.original_pictures
         ),
         "warnings": album_warnings(tracks, cover is not None),
-        "warning_items": album_warning_items(album_warnings(tracks, cover is not None), cover),
+        "warning_items": album_warning_items(album_warnings(tracks, cover is not None), cover, album_missing_tags(tracks)),
         "integrity": album_integrity(tracks),
         "analysis": album_analysis(tracks),
     }

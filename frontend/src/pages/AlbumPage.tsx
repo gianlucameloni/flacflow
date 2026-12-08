@@ -80,10 +80,7 @@ export function AlbumPage({ albumId, focusTag }: { albumId: number; focusTag?: s
       <PageHeader
         actions={<UndoRedo />}
         title={albumTitle(album)}
-        breadcrumb={[
-          { label: t("common.workspace"), to: "/" },
-          { label: albumTitle(album) },
-        ]}
+        breadcrumb={[{ label: t("common.workspace"), to: "/" }]}
         subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}${album.unexported_changes > 0 ? ` · ${t("status.unexportedChanges", { n: album.unexported_changes })}` : ""}`}
       />
       <div className="card flex flex-wrap items-start gap-4 p-4">

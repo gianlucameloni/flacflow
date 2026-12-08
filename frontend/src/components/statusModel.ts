@@ -54,7 +54,6 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
       .filter((c) => typeof c.message === "object" && c.message?.code === "rule.tag_missing")
       .map((c) => String((c.message as { params?: { tag?: string } }).params?.tag ?? "").toUpperCase()),
   );
-  const WARNING_TAG: Record<string, string> = { missing_title: "TITLE", missing_tracknumber: "TRACKNUMBER" };
 
   const i = a.integrity;
   if (i.corrupt > 0) push({ key: "corrupt", tier: "block", text: t("status.corruptTracks", { n: i.corrupt }) });
@@ -62,9 +61,14 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   if (i.unverifiable > 0) push({ key: "int-md5", tier: "note", text: t("workspace.unverifiableMd5Missing", { n: i.unverifiable }) });
 
   for (const w of a.warning_items) {
-    const tag = WARNING_TAG[w.code];
-    if (tag && missing.has(tag)) continue;
-    push({ key: `w:${w.code}`, tier: w.tier, text: WARNING_LABELS[w.code] ?? w.code, fix: tag ? { kind: "focus", tag } : undefined });
+    const tag = w.code === "tag_missing" ? (w.tag ?? "") : "";
+    if (tag && missing.has(tag.toUpperCase())) continue;
+    push({
+      key: `w:${w.code}${tag ? `:${tag}` : ""}`,
+      tier: w.tier,
+      text: tag ? t("warning.tag_missing", { tag }) : (WARNING_LABELS[w.code] ?? w.code),
+      fix: tag ? { kind: "focus", tag } : undefined,
+    });
   }
   for (const [n, c] of a.check_warnings.entries()) {
     const code = typeof c.message === "object" ? c.message?.code : "";
@@ -80,7 +84,7 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   if (suspect) push({ key: "suspect", tier: "note", text: t("status.suspect", { detail: suspect }) });
   const dc = a.dest_check;
   if (dc && dc.present.length > 0)
-    push({ key: "present", tier: "note", text: t("status.alreadyExported", { list: dc.present.map((p) => tMsg(p.label)).join(", ") }) });
+    push({ key: "present", tier: "note", text: t("status.alreadyExported", { list: [...new Set(dc.present.map((p) => tMsg(p.label)))].join(", ") }) });
   if (dc && dc.duplicates.length > 0) push({ key: "dup", tier: "note", text: t("workspace.likelyDuplicate") });
   if (a.provider_id === null && a.suggested_provider_id === null) push({ key: "no-provider", tier: "note", text: t("status.noProvider") });
 

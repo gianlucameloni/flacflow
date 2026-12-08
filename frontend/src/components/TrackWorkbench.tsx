@@ -10,6 +10,7 @@ import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
 import { albumQueue, toPlayItem, usePlayer } from "./Player";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { SelectionPanel } from "./SelectionPanel";
 import { SpectrogramDialog } from "./SpectrogramDialog";
 import { toast } from "./Toast";
@@ -153,7 +154,7 @@ export function TrackWorkbench({
   const openBulk = (spec: BulkSpec) =>
     setBulk({ spec, selectedIds: selectedOrdered(), visibleIds: visibleOrdered() });
 
-  const defs = defaultColumnIds(mode, knownKeys, layout.custom);
+  const defs = defaultColumnIds(mode, knownKeys, layout.custom, !!groupByAlbum && showAlbumHeaders !== false);
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
@@ -193,7 +194,8 @@ export function TrackWorkbench({
   const nSel = selection.size;
 
   const player = usePlayer();
-  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false });
+  const wsLoaded = useWorkspaceLoaded();
+  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
   const albumNames = useMemo(() => new Map((albumList.data ?? []).map((a) => [a.id, a.name ?? a.folder_name] as const)), [albumList.data]);
   const onPlay = (id: number, at?: number) => {
     const trk = allTracks.find((x) => x.id === id);

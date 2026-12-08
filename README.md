@@ -44,7 +44,7 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
    of the Workspace follows the workflow: *Run pipeline…* while some album has not been processed, then
    *Go to export (N ready)* (or *Export N ready* with a one-line alert naming the blocked albums). In the
    *Run pipeline…* dialog every album has a provider select (change it per album); *Apply* writes the tags and
-   assigns that provider to the album. *Assign provider…* (selection zone) sets one provider on the selected albums.
+   assigns that provider to the album. *Assign provider…* sets one provider on the selected albums: the selection zone (count, *Deselect*, *Merge*, *Assign provider…*) appears only while something is selected. *Close workspace* is a neutral ghost button; *Undo* / *Redo* are icon-only while there is nothing to undo or redo.
    A per-track diff appears (tags added / changed / removed, and the findings that need a decision).
 3. The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing,
    multiple selection with a side panel (`‹different values›`), column menus, tools
@@ -66,13 +66,16 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
 4. The Export page is divided into numbered steps: 1 *Profile and albums* (one status pill per album and a summary:
    blocked / to decide), 2 *Preview and start* (the preview computes itself, debounced, when the page opens and whenever the
    albums, destinations or profile change; *Recalculate* is a secondary link; *Start export* sits next to the summary and is
-   enabled when nothing blocks; the plan is sorted by consequence: blocking errors grouped by album and cause with
-   *Open album*, *Run pipeline…* and *Force…*, then everything that *needs a decision* — split albums with *Set ALBUMARTIST on
+   enabled when nothing blocks; the plan is sorted by consequence: the blocked albums, counted as "1 blocked album"
+   (one sentence per problem, the technical detail in a disclosure; *Exclude album* on every blocked album, plus *Open album* and
+   *Run pipeline…* for missing tags and *Force…* for a corrupt file; *Export without blocked albums* leaves them out of the selection), then everything that *needs a decision* — split albums with *Set ALBUMARTIST on
    the whole album*, files already at the destination with *Skip existing files* preselected, other decisions — and a
    collapsed *Notes* list; the header says "No errors" and "N to decide"; the file detail) and 3 *Cleanup*, with the
    live progress of the run in step 2 (*Stop export…* asks for
-   confirmation and leaves the files already written on disk). When the export finishes, a bar at the top offers
-   *Clean up workspace…*, *Compare with the references* and *New export*. The main menu is
+   confirmation and leaves the files already written on disk). When the export finishes, the run card lists what happened
+   after the files were written, one row each with the same layout (MD5 filled, ReplayGain, media servers, scripts); the title
+   becomes "Completed with N warnings" when any of them failed. *Clean up workspace…* is the primary button of step 3 and
+   *New export* sits above the run. The main menu is
    Workspace · Export · Tools ▾ · Settings. *Workspace* shows the number of albums, *Export* shows how many albums are
    left to export (for example "6 to export") or "Cleanup pending" once a finished run waits for cleanup; the tooltip
    of each item has the detail. On every page, a status bar below
@@ -368,7 +371,9 @@ popover, the rows of the Export page). It shows a single pill, the worst of thre
 (amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
 album's tags (what it would fix is not counted yet). Only items of the *block* and *decision* tiers are action items (at most three,
 then "+N", each with its one-click fix: *Unify to “X”*, *Crop to a square*, or *Go to the field*, which selects every track
-of the album and focuses that field of the side panel); notes never count. *Details* (closed, remembered) lists, as plain
+of the album and focuses that field of the side panel); notes never count. A required tag that is missing is one
+kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others), whether it
+comes from the album summary or from the pipeline check. *Details* (closed, remembered) lists, as plain
 rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
 check, path and the notes. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
 place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
@@ -719,7 +724,7 @@ Safety rules:
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source; skipped MP3 files cannot be verified.
-  Albums with unverified skipped files appear in a separate list with a warning and are
+  Albums with unverified skipped files appear as an information line (“X” was skipped (already at the destination): it stays in the workspace) and are
   admitted only to *Remove from workspace*, unless you tick *Include these albums anyway in “Archive originals” and “Delete sources and remove” (I accept the risk)* (an explicit opt-in).
 - If tags, covers, album grouping or the source file were modified after the export,
   the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*
@@ -990,7 +995,7 @@ servers: a redirect is an error, so the keys do not end up at another address.
 - *Test* checks the address and credentials without starting a scan (`ping` for Navidrome, `/System/Info` for Jellyfin, the list of
   sections for Plex, which reports nonexistent ids).
 - Requests go out in a separate thread after the export ends, one thread per server: a slow or offline server neither delays nor blocks
-  the export, which counts as finished at once. The outcome appears in the export report (the *Media server* tab, updated as soon as it finishes) and on the
+  the export, which counts as finished at once. The outcome appears as a row of the export report (updated as soon as it finishes) and on the
   server (last request).
 - An error is never an export error: it is a warning in the report and a notification with the event *Media server: scan failed* (to be enabled in the notifications).
 - Passwords, keys and tokens are stored in the database, are never returned by the API (you can only replace or remove them) and are not in the
@@ -1059,7 +1064,7 @@ call a webhook, and so on. It is built so that the web interface can never run a
   ```
 
   `kind` is `track`, `cover`, `extra`, `manifest`, `playlist` or `checksum`; `status` is `verified` or `written` (verification off).
-- **Report.** The run report has a *Command after export* card with, for each script, the outcome (succeeded, failed, timed out, not run, script missing), the exit code, the duration and the
+- **Report.** The run report has a row for each script (under "After the export") with the outcome (succeeded, failed, timed out, not run, script missing), the exit code, the duration and the
   last 4 KB of its output (stdout and stderr together). A failure, a timeout or a refusal is a warning in the report and a notification with the event *Command after export: failed*
   (to be enabled in the notifications); the export stays successful.
 

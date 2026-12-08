@@ -27,7 +27,9 @@ def test_tier_of_check_warnings():
 
 
 def test_album_warning_tiers():
-    assert tiers.ALBUM_WARNING_TIERS["missing_tracknumber"] == "block"
+    assert tiers.missing_tag_tier("tracknumber") == "block"
+    assert tiers.missing_tag_tier("TITLE") == "decision"
+    assert "missing_tracknumber" not in tiers.ALBUM_WARNING_TIERS
     assert tiers.ALBUM_WARNING_TIERS["cover_folder_only"] == "decision"
     assert tiers.ALBUM_WARNING_TIERS["no_cover"] == "note"
 
@@ -100,3 +102,22 @@ def test_pipeline_pending_follows_the_pipeline(client, store):  # noqa: F811
     prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
     client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
     assert albums_by_name(client)["Night Signals"]["pipeline_pending"] is False
+
+
+def test_missing_tags_are_one_kind_of_finding():
+    from types import SimpleNamespace
+
+    from flacflow.core import summary
+
+    def trk(tags):
+        return SimpleNamespace(current_tags=tags, sample_rate=44100, bit_depth=16, suggested_disc=None)
+
+    tracks = [trk({"TITLE": ["a"], "TRACKNUMBER": ["1"]}), trk({"TITLE": [""], "ALBUM": ["x"]})]
+    assert summary.album_missing_tags(tracks) == ["TRACKNUMBER", "TITLE"]
+    codes = summary.album_warnings(tracks, True)
+    assert "tag_missing" in codes and not {"missing_title", "missing_tracknumber"} & set(codes)
+    items = summary.album_warning_items(codes, None, summary.album_missing_tags(tracks))
+    assert [(i["code"], i["tag"], i["tier"]) for i in items if i["code"] == "tag_missing"] == [
+        ("tag_missing", "TRACKNUMBER", "block"),
+        ("tag_missing", "TITLE", "decision"),
+    ]

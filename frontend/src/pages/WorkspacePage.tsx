@@ -28,7 +28,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
 import { usePurchases } from "../components/PurchaseList";
-import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
 
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
@@ -130,20 +130,24 @@ function AlbumList() {
     <div className="space-y-3">
       {/* two zones: selection | actions (flow: pipeline, then export); buttons never move, only the primary changes */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="albums-toolbar">
+        {picked.size > 0 ? (
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm" data-zone="selection">
           <span className="min-w-[6.5rem] tabular-nums" data-testid="selection-count">
             {t("count.selectedM", { n: picked.size })}
           </span>
-          <Button size="sm" icon={X} disabled={picked.size === 0} onClick={() => setPicked(new Set())}>
+          <Button size="sm" icon={X} onClick={() => setPicked(new Set())}>
             {t("workspace.deselect")}
           </Button>
           <Button size="sm" icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
             {t("workspace.merge")}
           </Button>
-          <Button size="sm" disabled={picked.size === 0 || assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
+          <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
             {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
           </Button>
         </div>
+        ) : (
+          <div className="flex-1" />
+        )}
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
           <Button icon={ShieldCheck} aria-haspopup="menu" data-testid="controls-button" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
             {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
@@ -248,8 +252,8 @@ export function WorkspacePage() {
     mutationFn: () => api.closeWorkspace(pending > 0),
     onSuccess: () => {
       setConfirmClose(false);
-      qc.removeQueries({ queryKey: ["albums"] });
-      qc.removeQueries({ queryKey: ["album-tracks"] });
+      markWorkspaceClosed(qc);
+      void qc.invalidateQueries({ queryKey: ["workspace"] });
       refresh();
     },
   });
@@ -267,7 +271,7 @@ export function WorkspacePage() {
   if (!w || w.status === "empty") return <FolderBrowser />;
 
   const closeButton = (
-    <Button icon={X} variant="danger-ghost" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
+    <Button icon={X} variant="ghost" onClick={() => setConfirmClose(true)} disabled={close.isPending}>
       {t("workspace.closeWorkspace")}
     </Button>
   );
