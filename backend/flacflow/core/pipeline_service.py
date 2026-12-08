@@ -18,6 +18,7 @@ from .providers import PipelineBook, detect, get_detect_params, load_book
 from .quality import quality_warnings
 from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
+from .tiers import check_tier, count_tiers
 
 
 class StalePreviewError(LocalizedError):
@@ -84,7 +85,11 @@ def aggregate_warnings(warnings: list[RuleWarning]) -> list[dict[str, Any]]:
         if w.data is not None:
             extra.setdefault(key, w.data)
     return [
-        {"rule": k[0], "message": msgs[k], "severity": k[2], "count": c, **({"data": extra[k]} if k in extra else {})}
+        {
+            "rule": k[0], "message": msgs[k], "severity": k[2], "count": c,
+            "tier": check_tier({"message": msgs[k], "severity": k[2]}),
+            **({"data": extra[k]} if k in extra else {}),
+        }
         for k, c in agg.items()
     ]
 
@@ -107,6 +112,11 @@ class AlbumPlan:
     selected: set[int]
     warnings: list[RuleWarning]
     diffs: list[dict[str, Any]] = field(default_factory=list)
+    # the provider the pipeline ran with (UX review 2, P1-2): assigned, else suggested, or the user's choice
+    provider_id: int | None = None
+    provider_source: str = "none"  # assigned | suggested | chosen | none
+    suggested_provider_id: int | None = None
+    suggested_reason: Any = None
 
 
 @dataclass
@@ -127,8 +137,14 @@ def make_plan(
     ws: Workspace,
     album_ids: list[int] | None,
     track_ids: list[int] | None,
+    providers: dict[int, int | None] | None = None,
+    effective: bool = False,
 ) -> Plan:
-    """Run each affected album's pipeline; keep only the changes of the selected tracks."""
+    """Run each affected album's pipeline; keep only the changes of the selected tracks.
+
+    ``effective`` (the preview / apply of the app) runs each album with its effective provider: the one the
+    user picked in ``providers`` (album id -> provider id or None), else the assigned one, else the suggested
+    one. Without it only the assigned provider counts (automatic mode)."""
     album_ids = album_ids or []
     track_ids = track_ids or []
     wanted_albums = set(album_ids)
@@ -146,14 +162,27 @@ def make_plan(
         ).all()
     )
     book = load_book(session)
+    threshold, margin = get_detect_params(session)
+    providers = providers or {}
     by_album = tracks_by_album(session, ws, [a.id for a in albums])  # type: ignore[misc]
     plans: list[AlbumPlan] = []
     state: list[Any] = []
     for album in albums:
         tracks = by_album.get(album.id, [])  # type: ignore[arg-type]
         ctx = album_context(album, tracks, book)
+        eff, source, sug, sug_reason = album.provider_id, ("assigned" if album.provider_id is not None else "none"), None, None
+        if effective:
+            det = detect(ctx, book, threshold, margin)
+            sug, sug_reason = det.provider_id, det.reason or None
+            if album.id in providers:
+                eff, source = providers[album.id], ("chosen" if providers[album.id] is not None else "none")
+            elif album.provider_id is None and sug is not None:
+                eff, source = sug, "suggested"
+            if eff is not None and eff not in book.providers:
+                eff, source = None, "none"
+            ctx.provider_name = book.providers[eff].name if eff is not None else None
         selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
-        rules = book.pipeline_for(album.provider_id)
+        rules = book.pipeline_for(eff)
         res = run_pipeline(ctx, rules)
         warnings = [w for w in res.warnings if w.track_id is None or w.track_id in selected]
         before = {t.id: t for t in ctx.tracks}
@@ -165,6 +194,10 @@ def make_plan(
             after=res.tracks,
             selected=selected,  # type: ignore[arg-type]
             warnings=warnings,
+            provider_id=eff,
+            provider_source=source,
+            suggested_provider_id=sug,
+            suggested_reason=sug_reason,
         )
         for after in res.tracks:
             if after.id in selected:
@@ -176,6 +209,7 @@ def make_plan(
             [
                 album.id,
                 album.provider_id,
+                eff,
                 sorted(selected),  # type: ignore[type-var]
                 [[t.id, t.tags, t.pictures] for t in ctx.tracks],
                 [[r.type, r.params, r.enabled] for r in rules],
@@ -209,12 +243,30 @@ def apply_plan(
 
 @overlay.locked
 def apply_with_token(
-    session: Session, ws: Workspace, album_ids: list[int] | None, track_ids: list[int] | None, token: str
+    session: Session,
+    ws: Workspace,
+    album_ids: list[int] | None,
+    track_ids: list[int] | None,
+    token: str,
+    providers: dict[int, int | None] | None = None,
 ) -> overlay.Changeset | None:
-    plan = make_plan(session, ws, album_ids, track_ids)
+    """Apply the pipeline with the effective provider, and assign that provider to the albums that did not
+    have it (the one the user saw in the dialog becomes the album's provider)."""
+    plan = make_plan(session, ws, album_ids, track_ids, providers, effective=True)
     if plan.token != token:
         raise StalePreviewError(Msg("export.plan_changed"))
-    return apply_plan(session, ws, plan)
+    cs = apply_plan(session, ws, plan)
+    changed = False
+    for ap in plan.albums:
+        if ap.provider_id != ap.album.provider_id:
+            ap.album.provider_id = ap.provider_id
+            # a suggestion the user saw and applied is their choice now, not an automatic assignment
+            ap.album.provider_reason = None
+            session.add(ap.album)
+            changed = True
+    if changed:
+        session.commit()
+    return cs
 
 
 def dry_run_rules(
@@ -239,6 +291,8 @@ def dry_run_rules(
         album, ctx.provider_name, [r.type for r in rules if r.enabled], ctx.tracks, res.tracks,
         {t.id for t in ctx.tracks}, res.warnings,
     )
+    plan.provider_id = album.provider_id
+    plan.provider_source = "assigned" if album.provider_id is not None else "none"
     for after in res.tracks:
         d = diff_track(before[after.id], after)
         if d is not None:
@@ -263,7 +317,13 @@ def album_extras(
         sid, score = det.provider_id, det.score
         checks = [*album_check_warnings(ctx, book, a.provider_id), *quality_warnings(session, by_album.get(a.id, []), min_side)]  # type: ignore[arg-type]
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
+        eff = a.provider_id if a.provider_id is not None else sid
+        ctx.provider_name = book.providers[eff].name if eff in book.providers else None
+        full = run_pipeline(ctx, book.pipeline_for(eff))
+        before = {t.id: t for t in ctx.tracks}
         out[a.id] = {  # type: ignore[index]
+            # the pipeline (with the provider it would run with) would still change tags of this album
+            "pipeline_pending": any(diff_track(before[t.id], t) is not None for t in full.tracks),
             "provider_id": a.provider_id,
             "provider_name": prov.name if prov else None,
             "suggested_provider_id": sid,
@@ -274,6 +334,7 @@ def album_extras(
             "provider_reason": a.provider_reason if a.provider_id is not None else None,
             "check_warnings": checks,
             "check_count": sum(c["count"] for c in checks if c["severity"] != "info"),
+            "tiers": count_tiers(checks),
         }
     return out
 

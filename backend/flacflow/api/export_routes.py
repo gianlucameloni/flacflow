@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 
 from ..core import cleanup as cleanup_mod
-from ..core import dest_check, sources
+from ..core import dest_check, sources, tiers
 from ..core.events import EventBus
 from ..core.export import destinations as dst
 from ..core.export import planner
@@ -407,6 +407,13 @@ def export_plan(
     )
     view["destination_check"] = check
     view["warnings"] = [*view["warnings"], *check["warnings"]]
+    view["warning_tiers"] = [tiers.plan_tier(w) for w in view["warnings"]]
+    view["tiers"] = tiers.plan_tiers(
+        error_count=view["error_count"],
+        split_albums=len({s["album_id"] for s in view["splits"]}),
+        existing=view["existing_count"] > 0,
+        warnings=view["warnings"],
+    )
     view["notes"] = [*view["notes"], *check.get("notes", [])]
     return view
 

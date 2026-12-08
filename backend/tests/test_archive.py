@@ -69,7 +69,18 @@ def test_startup_creates_archive_roots_and_config_lists_them(aclient, arch):
     roots = aclient.get("/api/config").json()["archive_roots"]
     assert roots == [{"path": str(arch), "exists": True, "writable": True, "error": None}]
     g = aclient.get("/api/settings/general").json()
-    assert g["archive_dir"] == "" and g["archive_roots"] == roots
+    # exactly one archive root: it is the default archive folder until the user chooses another or clears it
+    assert g["archive_dir"] == str(arch) and g["archive_roots"] == roots
+    assert set_archive(aclient, "").status_code == 200
+    assert aclient.get("/api/settings/general").json()["archive_dir"] == ""  # an explicit clear stays cleared
+
+
+def test_archive_dir_is_not_defaulted_with_several_roots(tmp_path, settings):
+    a, b = tmp_path / "a1", tmp_path / "a2"
+    s = Settings(source=settings.source, export_flac=settings.export_flac, export_mp3=settings.export_mp3,
+                 config=settings.config, archive_roots=f"{a},{b}")
+    with TestClient(create_app(s)) as c:
+        assert c.get("/api/settings/general").json()["archive_dir"] == ""
 
 
 def test_archive_dir_validation(aclient, arch, settings, tmp_path):
@@ -227,6 +238,8 @@ def test_missing_archive_folder_is_created_below_the_root(aclient, library, sett
 @pytest.mark.parametrize("with_roots", [False, True])
 def test_archive_not_configured_or_without_roots_is_refused(request, library, settings, with_roots):
     c = request.getfixturevalue("aclient" if with_roots else "client")
+    if with_roots:
+        assert set_archive(c, "").status_code == 200  # cleared on purpose: the single root is no longer the default
     open_ws(c)
     run = export(c, ["Night"])
     before = hash_tree(settings.source)
@@ -570,3 +583,12 @@ def test_archive_removes_an_album_folder_that_is_the_workspace_root(aclient, lib
     assert archive(aclient, run).json()["errors"] == []
     assert not (settings.source / "Acquisti/Nested/Rina/Blue").exists()
     assert (settings.source / "Acquisti/Nested").is_dir()  # above the workspace root: untouched
+
+
+def test_cleanup_archives_into_the_only_root_without_any_setting(aclient, library, arch):
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()["archive"]
+    assert pv["configured"] is True and pv["allowed"] is True and pv["archive_dir"] == str(arch)
+    rep = archive(aclient, run).json()
+    assert rep["moved"] and rep["moved"][0]["to"].startswith(str(arch))

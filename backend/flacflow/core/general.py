@@ -85,9 +85,14 @@ def get_cover_min_side(session: Session) -> int:
     return val if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 10000 else DEFAULT_COVER_MIN_SIDE
 
 
-def get_archive_dir(session: Session) -> str:
+def get_archive_dir(session: Session, settings: Settings | None = None) -> str:
+    """The archive folder. Never chosen (no value stored) and exactly one archive root configured: that root is
+    the default, so the archive works without visiting Settings. An explicit empty value (Clear) stays empty."""
     val = prof.get_setting(session, SETTING_ARCHIVE_DIR)
-    return val if isinstance(val, str) else ""
+    if isinstance(val, str):
+        return val
+    roots = settings.archive_root_paths if settings is not None else []
+    return str(roots[0]) if len(roots) == 1 else ""
 
 
 def validate_archive_dir(
@@ -108,7 +113,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         purchases,
     )
 
-    archive_dir = get_archive_dir(session)
+    archive_dir = get_archive_dir(session, settings)
     _resolved, archive_error = validate_archive_dir(session, settings, archive_dir, ws_dir)
     return {
         "archive_dir": archive_dir,

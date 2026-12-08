@@ -15,6 +15,7 @@ from .integrity import album_integrity
 from .integrity import view as integrity_view
 from .overlay import modified_keys
 from .paths import folder_name, logical_rel
+from .tiers import ALBUM_WARNING_TIERS
 
 
 def effective_disc(track: Track) -> int | None:
@@ -79,6 +80,12 @@ def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     return w
 
 
+def album_warning_items(codes: list[str], cover: str | None) -> list[dict[str, str]]:
+    """Each album warning with its tier (core/tiers.py); a cover that only sits in the folder is a decision."""
+    all_codes = [*codes, "cover_folder_only"] if cover == "file" else codes
+    return [{"code": c, "tier": ALBUM_WARNING_TIERS.get(c, "note")} for c in all_codes]
+
+
 def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
     cur = [t.current_tags for t in tracks]
     name = _most_common([T.get_first(c, "ALBUM") or "" for c in cur])
@@ -112,6 +119,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
             or t.current_pictures != t.original_pictures
         ),
         "warnings": album_warnings(tracks, cover is not None),
+        "warning_items": album_warning_items(album_warnings(tracks, cover is not None), cover),
         "integrity": album_integrity(tracks),
         "analysis": album_analysis(tracks),
     }

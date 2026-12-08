@@ -26,10 +26,14 @@ import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { AnalysisCell } from "./AnalysisBadge";
-import { IntegrityCell } from "./IntegrityBadge";
+import { IntegrityCell, integrityTitle } from "./IntegrityBadge";
+import { IntegrityIcon, VerdictIcon } from "./StatusIcons";
+import { VERDICT_LABEL, isSuspectVerdict } from "../lib";
 import {
   FIXED_LABELS,
   FIXED_TAGS,
+  REQUIRED_TAGS,
+  isRequiredTag,
   formatValues,
   isTextEntry,
   lookup,
@@ -75,21 +79,26 @@ export interface GridLayout {
 }
 export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
 
-/** Columns that start hidden (available in the column chooser). */
+/** Columns that start hidden (available in the column chooser): the check results, which only matter when a track
+ * is not OK (the File cell shows an icon then). The user opts in from the Columns menu (layout.shown). */
 export const DEFAULT_HIDDEN = new Set(["_integrity", "_analysis"]);
-/** Default-hidden columns that hold results for these tracks: they show up on their own once a
- * check has run (integrity, spectral analysis), unless the user hid them explicitly. */
-export function columnsWithData(tracks: readonly TrackRow[]): Set<string> {
-  const out = new Set<string>();
+/** Tag columns that are hidden by default while there is nothing to tell: the disc ones of a single-disc album. */
+export const DISC_COLUMNS = new Set(["tag:DISCNUMBER", "tag:DISCTOTAL"]);
+/** True when the tracks span more than one disc of some album. */
+export function isMultiDisc(tracks: readonly TrackRow[]): boolean {
+  const discs = new Map<number, Set<number>>();
   for (const t of tracks) {
-    if (t.integrity && t.integrity.status !== "pending") out.add("_integrity");
-    if (t.analysis && t.analysis.status !== "pending") out.add("_analysis");
-    if (out.size === 2) break;
+    const set = discs.get(t.album_id) ?? new Set<number>();
+    set.add(t.disc ?? 1);
+    discs.set(t.album_id, set);
   }
-  return out;
+  return [...discs.values()].some((s) => s.size > 1);
 }
-export const isColumnHidden = (l: GridLayout, id: string, withData?: ReadonlySet<string>): boolean =>
-  l.hidden.includes(id) || (DEFAULT_HIDDEN.has(id) && !(l.shown ?? []).includes(id) && !withData?.has(id));
+/** A column is hidden when the user hid it, or by default (check columns; DISC on a single disc) unless the user
+ * turned it on (`shown`). Layouts saved before these defaults keep what they customised: only `hidden` and `shown`
+ * entries count, everything else follows the new defaults. */
+export const isColumnHidden = (l: GridLayout, id: string, multidisc = true): boolean =>
+  l.hidden.includes(id) || ((DEFAULT_HIDDEN.has(id) || (!multidisc && DISC_COLUMNS.has(id))) && !(l.shown ?? []).includes(id));
 export function withHidden(l: GridLayout, id: string, hidden: boolean): GridLayout {
   const shown = (l.shown ?? []).filter((s) => s !== id);
   return {
@@ -214,6 +223,7 @@ export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[
     out.push({ id: tagColId(k), key: k });
   };
   for (const k of FIXED_TAGS) add(k);
+  for (const k of REQUIRED_TAGS) add(k);
   for (const k of keys) add(k);
   for (const k of custom) add(k);
   return out;
@@ -227,6 +237,25 @@ export function orderedColumnIds(layout: GridLayout, available: string[]): strin
 }
 
 // ---------------------------------------------------------------- cells
+
+/** The File cell tells about a track that is not OK (integrity, suspect analysis) while those columns are hidden. */
+function fileFlag(trk: TrackRow, visible: Record<string, boolean>): React.ReactNode {
+  const badIntegrity = ["corrupt", "error"].includes(trk.integrity.status);
+  const verdict = trk.analysis.data?.verdict;
+  if (badIntegrity && !visible["_integrity"])
+    return (
+      <span title={integrityTitle(trk.integrity)} data-testid="file-flag" data-integrity={trk.integrity.status} className="shrink-0">
+        <IntegrityIcon status={trk.integrity.status} />
+      </span>
+    );
+  if (isSuspectVerdict(verdict) && !visible["_analysis"])
+    return (
+      <span title={VERDICT_LABEL[verdict as string]} data-testid="file-flag" data-analysis={verdict} className="shrink-0">
+        <VerdictIcon verdict={verdict as string} />
+      </span>
+    );
+  return null;
+}
 
 function isModified(t: TrackRow, key: string): boolean {
   const f = key.toUpperCase();
@@ -248,6 +277,13 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
       </span>
     );
   }
+  if (!val && !modified && isRequiredTag(tagKey))
+    return (
+      <span className="block w-full truncate rounded bg-amber-100 px-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" title={t("status.requiredEmpty", { tag: tagKey.toUpperCase() })} data-missing="1">
+        <span aria-hidden>—</span>
+        <span className="sr-only">{t("status.requiredEmpty", { tag: tagKey.toUpperCase() })}</span>
+      </span>
+    );
   const title = modified ? t("workspace.originalValue", { value: orig ? formatValues(orig) : t("workspace.absent") }) : undefined;
   if (!val && modified && orig) {
     return (
@@ -450,8 +486,8 @@ export function TrackGrid({
   );
 
   const columnOrder = useMemo(() => orderedColumnIds(layout, defs.map((d) => d.id)), [layout, defs]);
-  const withData = useMemo(() => columnsWithData(tracks), [tracks]);
-  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, withData)])), [defs, layout, withData]);
+  const multidisc = useMemo(() => isMultiDisc(tracks), [tracks]);
+  const columnVisibility = useMemo(() => Object.fromEntries(defs.map((d) => [d.id, !isColumnHidden(layout, d.id, multidisc)])), [defs, layout, multidisc]);
   const [sorting, setSorting] = useState<SortingState>([]);
 
   // Column widths: TanStack's resizing state (applied live while dragging), saved into the layout when a drag ends.
@@ -1279,12 +1315,16 @@ export function TrackGrid({
                     );
                   else {
                     const val = cellText(trk, colId);
+                    const flag = meta.kind === "file" ? fileFlag(trk, columnVisibility) : null;
                     content = (
-                      <span
-                        className={`block truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
-                        title={val}
-                      >
-                        {val}
+                      <span className="flex min-w-0 items-center gap-1">
+                        {flag}
+                        <span
+                          className={`block min-w-0 truncate ${meta.kind === "album" ? "" : "font-mono text-xs text-zinc-500 dark:text-zinc-400"}`}
+                          title={val}
+                        >
+                          {val}
+                        </span>
                       </span>
                     );
                   }

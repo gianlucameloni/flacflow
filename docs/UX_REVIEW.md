@@ -93,6 +93,11 @@ The Italian terms are the canonical UI copy. The first column says what the term
 | export | Calcola anteprima → Avvia export → Pulisci workspace… | — |
 | cleanup | Rimuovi dal workspace / Elimina sorgenti e rimuovi | — |
 | states | Integro / Corrotto / Non verificabile; Sospetto (analysis); Avviso / Errore bloccante | — |
+| findings by consequence (phase 22a) | Bloccato (red) / Da decidere (amber) / Note (neutral, never counted); Pronto per l'export (green); Pipeline da eseguire | Avvisi / «N avvisi non bloccanti» as a count |
+| album status | Stato; Dettagli (closed disclosure) | Warnings column |
+| provider the pipeline uses | «OTOTOY (suggerito)»; Assegna provider… | Accetta i suggerimenti |
+| export preview | Anteprima e avvio; Ricalcola (secondary); Vai all'export (N pronti); Esporta N pronti | Calcola anteprima as a required step |
+| new purchases | Nuovi acquisti; Apri; Sfoglia la sorgente | — |
 
 In English: Annulla modifica = undo edit; Ripeti = redo; Interrompi = stop; Rimuovi = remove; Elimina = delete; Svuota storico = clear history; Dimentica = forget; Scarta le modifiche = discard changes; Torna all'originale = back to original; Valori predefiniti = default values; Avvia verifica integrità = start integrity check; Avvia analisi = start analysis; Calcola anteprima = compute preview; Avvia export = start export; Pulisci workspace = clean up workspace; Integro = intact; Corrotto = corrupt; Non verificabile = not verifiable; Sospetto = suspect; Avviso = warning; Errore bloccante = blocking error.
 
@@ -123,6 +128,11 @@ The English UI (DESIGN 15) follows the same concepts as the Italian glossary abo
 | reset | Defaults | Reset to defaults |
 | features | Apply structure, Folder check, Compare, Reduced FLAC, Destination check, Automatic mode, Cleanup, Archive originals, Delete sources and remove, New purchases | - |
 | states | Intact / Corrupt / Not verifiable; Suspect (analysis); Warning / Blocking error | - |
+| findings by consequence (phase 22a) | Blocked (red) / To decide (amber) / Notes (neutral, never counted); Ready to export (green); Pipeline not run | Warnings / "N non-blocking warnings" as a count |
+| album status | Status; Details (closed disclosure) | Warnings column |
+| provider the pipeline uses | "OTOTOY (suggested)"; Assign provider... | Accept the suggestions |
+| export preview | Preview and start; Recalculate (secondary); Go to export (N ready); Export N ready | Compute preview as a required step |
+| new purchases | New purchases; Open; Browse source | - |
 | long jobs | Start integrity check / Start analysis | - |
 | export | Compute preview, Start export, Clean up workspace... | - |
 

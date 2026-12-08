@@ -291,7 +291,10 @@ def make_plan(
                     s.tags = T.remove_key(T.remove_key(s.tags, "TRACKTOTAL"), "DISCTOTAL")
             module = tag_from_path if action == "from_filename" else compute_totals
             rule_params = params if action == "from_filename" else compute_totals.Params()
-            res = module.run(ctx, rule_params)  # type: ignore[attr-defined]
+            if action == "totals":
+                res = compute_totals.run(ctx, compute_totals.Params(), album_tags=False)
+            else:
+                res = module.run(ctx, rule_params)  # type: ignore[attr-defined]
             names = {t.id: _name(t) for t in tracks}
             for s in res.tracks:
                 if s.id in wanted:

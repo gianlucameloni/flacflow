@@ -24,6 +24,7 @@ export function IntegrityIcon({ status }: { status: string }): ReactElement {
 /** Spectral verdict icon (same tone as VERDICT_TONE). */
 export function VerdictIcon({ verdict }: { verdict: string }): ReactElement {
   if (verdict === "hires_ok" || verdict === "cd_ok") return <Check {...P} className="shrink-0 text-green-700 dark:text-green-400" />;
-  if (verdict === "inconclusive") return <Minus {...P} className="shrink-0 text-zinc-500 dark:text-zinc-400" />;
+  // not the glyph of "not analysed" (a dash): an inconclusive analysis ran and could not tell
+  if (verdict === "inconclusive") return <CircleHelp {...P} className="shrink-0 text-zinc-500 dark:text-zinc-400" />;
   return <AlertTriangle {...P} className="shrink-0 text-amber-700 dark:text-amber-400" />;
 }

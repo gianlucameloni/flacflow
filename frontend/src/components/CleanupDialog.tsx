@@ -9,6 +9,7 @@ import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { labelMap, useT } from "../i18n";
 
 type Mode = "keep" | "archive" | "delete";
@@ -37,6 +38,8 @@ export function CleanupDialog({
   const t = useT();
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("keep");
+  // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies (UX review 2, F)
+  const [lastMode, setLastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
   const [confirm, setConfirm] = useState("");
   const [includeUnverified, setIncludeUnverified] = useState(false);
   const [allowNoFlac, setAllowNoFlac] = useState(false);
@@ -56,13 +59,15 @@ export function CleanupDialog({
     enabled: open,
   });
   const p = preview.data;
-  // archive is preselected when an archive folder is configured (DESIGN 12.7)
+  // the last mode is preselected when it still applies; the first time, archive when an archive folder exists (DESIGN 12.7)
   useEffect(() => {
     if (open && p && !defaulted) {
       setDefaulted(true);
-      if (p.archive.allowed) setMode("archive");
+      const ok = (m: Mode) => (m === "archive" ? p.archive.allowed : true);
+      const want: Mode = lastMode !== null && ok(lastMode) ? lastMode : p.archive.allowed ? "archive" : "keep";
+      setMode(want);
     }
-  }, [open, p, defaulted]);
+  }, [open, p, defaulted, lastMode]);
   const run = useMutation({
     mutationFn: () =>
       api.cleanup(runId, mode, {
@@ -71,9 +76,11 @@ export function CleanupDialog({
         allow_delete_without_flac: allowNoFlac,
       }),
     onSuccess: (r) => {
+      if (mode !== "delete") setLastMode(mode); // never preselect the destructive choice
       // the run (and its cleanup preview) may be gone with the workspace: do not ask for them again
       const gone = r.workspace_closed;
-      void qc.invalidateQueries({ predicate: (q) => !(gone && q.queryKey[0] === "export-run") && q.queryKey[0] !== "cleanup-preview" });
+      const workspaceData = ["export-run", "albums", "album-tracks", "integrity", "analysis", "dest-check"];
+      void qc.invalidateQueries({ predicate: (q) => !(gone && workspaceData.includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" });
       onDone(r);
     },
     onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),

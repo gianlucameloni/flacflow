@@ -14,7 +14,6 @@ A single-artist album is left alone.
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 
 from pydantic import BaseModel, field_validator
@@ -26,7 +25,6 @@ from .base import AlbumContext, RuleResult, RuleType, TrackState, clone_tracks, 
 DEFAULT_VALUE = "Various Artists"
 _TRUE = {"1", "true", "yes", "y"}
 _FALSE = {"0", "false", "no", "n"}
-_FEAT = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
 
 
 class Params(BaseModel):
@@ -53,7 +51,7 @@ def _flag(t: TrackState) -> bool | None:
 def _artist_key(t: TrackState) -> str:
     vals = [v for v in T.get_values(t.tags, "ARTIST") if v.strip()]
     first = vals[0] if vals else ""
-    return re.sub(r"\s+", " ", _FEAT.sub("", first)).strip().casefold()
+    return T.main_artist(first).casefold()
 
 
 def _albumartist(t: TrackState) -> str:

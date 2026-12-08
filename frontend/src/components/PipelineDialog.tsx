@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
 import { DiffView } from "./DiffView";
@@ -6,6 +7,7 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { useProviders } from "./ProviderPicker";
 import { useT } from "../i18n";
 
 interface Props {
@@ -22,17 +24,23 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const open = request !== null;
+  const providers = useProviders();
+  // the provider chosen per album in this dialog; the others run with their effective one (assigned, else suggested)
+  const [choices, setChoices] = useState<Record<number, number | null>>({});
+  useEffect(() => setChoices({}), [request]);
+  const full: PipelineRequest | null = request && Object.keys(choices).length > 0 ? { ...request, providers: choices } : request;
 
   const preview = useQuery({
-    queryKey: ["pipeline-preview", request],
-    queryFn: () => api.previewPipeline(request as PipelineRequest),
+    queryKey: ["pipeline-preview", full],
+    queryFn: () => api.previewPipeline(full as PipelineRequest),
     enabled: open,
     staleTime: 0,
     gcTime: 0,
+    placeholderData: keepPreviousData,
   });
   const apply = useMutation({
     meta: { inline: true },
-    mutationFn: () => api.applyPipeline({ ...(request as PipelineRequest), token: preview.data!.token }),
+    mutationFn: () => api.applyPipeline({ ...(full as PipelineRequest), token: preview.data!.token }),
     onSuccess: () => {
       void qc.invalidateQueries();
       onApplied?.();
@@ -49,7 +57,7 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       title={title ?? t("common.runPipeline")}
       subtitle={
         data
-          ? t("workspace.pipelineSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: t("count.warning", { n: data.warning_count }) })
+          ? t("workspace.pipelineSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: data.decision_count > 0 ? t("status.decide", { n: data.decision_count }) : t("status.nothingToDecide") })
           : undefined
       }
       size="lg"
@@ -91,7 +99,12 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
           )}
         </Alert>
       )}
-      {data && <DiffView albums={data.albums} />}
+      {data && (
+        <DiffView
+          albums={data.albums}
+          providers={{ list: providers.data?.providers ?? [], onChange: (albumId, pid) => setChoices({ ...choices, [albumId]: pid }) }}
+        />
+      )}
     </Dialog>
   );
 }

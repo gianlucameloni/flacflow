@@ -33,30 +33,45 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
 
 ## How to use it
 
-1. In the Workspace you pick a subfolder of the source volume (e.g. `Acquisti/2026-12 OTOTOY`):
-   every `.flac` inside it is read and grouped into albums. There is one workspace at a time, and it is a
+1. The empty Workspace lists the *New purchases* found in the source, each with an *Open* button (the bell in the
+   header is only a counter that links there), above a *Browse source* disclosure for picking any subfolder
+   (e.g. `Acquisti/2026-12 OTOTOY`): every `.flac` inside it is read and grouped into albums. There is one workspace at a time, and it is a
    work session. If the container restarts while it is open, your work is still there as you left it; when you close it
    (or after the cleanup that follows an export) edits, history, analyses and comparisons are discarded,
    and reloading the same folder starts again from the original files.
-2. You assign a provider to each album (an automatic suggestion is offered) and
-   press *Run pipeline…*. A per-track diff appears (tags added / changed / removed, warnings), which
-   you apply with *Apply*.
+2. Each album shows one *Status* pill (see "Status of an album") and its provider. An album without a provider
+   shows the suggested one as "OTOTOY (suggested)": that is the provider the pipeline uses. The primary button
+   of the Workspace follows the workflow: *Run pipeline…* while some album has not been processed, then
+   *Go to export (N ready)* (or *Export N ready* with a one-line alert naming the blocked albums). In the
+   *Run pipeline…* dialog every album has a provider select (change it per album); *Apply* writes the tags and
+   assigns that provider to the album. *Assign provider…* (selection zone) sets one provider on the selected albums.
+   A per-track diff appears (tags added / changed / removed, and the findings that need a decision).
 3. The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing,
    multiple selection with a side panel (`‹different values›`), column menus, tools
    (renumber, tags from filename, upper/lower case, totals), covers, album merge and track
    moves. Edited cells are highlighted and the tooltip shows the original value. The selection
    column and the first identity column (Album / File) stay fixed when scrolling horizontally; the
    side panel closes with the button on the right of the toolbar (the state is remembered) and below 1440 px
-   it opens as an overlaid drawer. The toolbar has three zones: filters and *View*, selection, then *Actions*,
+   it opens as an overlaid drawer, by default as soon as you select something (the *Side panel* option of the *View*
+   menu overrides it). The side panel always lists the required tags, an empty one as a highlighted field,
+   and the grid always has their columns (the empty cells are highlighted; the disc columns are hidden while the album
+   has a single disc). The *Integrity* and *Analysis* columns are off by default: the *File* cell shows an icon for a
+   track that is corrupt, whose check failed, or whose analysis is suspect; turn the columns on from *Columns*.
+   Layouts saved before this change keep what the user customised (columns hidden or turned on, order, widths); only the
+   new defaults apply to everything else. The toolbar has three zones: filters and *View*, selection, then *Actions*,
    *Columns*, *Controls* (checks: integrity verification, analysis) and the primary *Run pipeline…*.
    Every column header has a drag handle on its right edge: drag to resize, double-click to fit the widest visible
    value, or focus it and use the arrow keys (Enter fits the content). New columns start as wide as their header
    needs. The widths are remembered separately for *By album* and *All tracks*; *Columns › Reset widths* restores the defaults.
-4. The Export page is divided into numbered steps: 1 *Profile and albums* (shows integrity, analysis, provider and
-   destination warnings for each album, and a summary of problems), 2 *Preview* (blocking errors grouped by
-   album and cause, with *Open album*, *Run pipeline…* and *Force…*; then conflicts, warnings and the
-   file detail), 3 *Run* (*Start export*, live progress; *Stop export…* asks for
-   confirmation and leaves the files already written on disk) and 4 *Cleanup*. When the export finishes, a bar at the top offers
+4. The Export page is divided into numbered steps: 1 *Profile and albums* (one status pill per album and a summary:
+   blocked / to decide), 2 *Preview and start* (the preview computes itself, debounced, when the page opens and whenever the
+   albums, destinations or profile change; *Recalculate* is a secondary link; *Start export* sits next to the summary and is
+   enabled when nothing blocks; the plan is sorted by consequence: blocking errors grouped by album and cause with
+   *Open album*, *Run pipeline…* and *Force…*, then everything that *needs a decision* — split albums with *Set ALBUMARTIST on
+   the whole album*, files already at the destination with *Skip existing files* preselected, other decisions — and a
+   collapsed *Notes* list; the header says "No errors" and "N to decide"; the file detail) and 3 *Cleanup*, with the
+   live progress of the run in step 2 (*Stop export…* asks for
+   confirmation and leaves the files already written on disk). When the export finishes, a bar at the top offers
    *Clean up workspace…*, *Compare with the references* and *New export*. The main menu is
    Workspace · Export · Tools ▾ · Settings. *Workspace* shows the number of albums, *Export* shows how many albums are
    left to export (for example "6 to export") or "Cleanup pending" once a finished run waits for cleanup; the tooltip
@@ -68,7 +83,9 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
    (the old `#/compare` and `#/export?view=verify` addresses redirect there).
 5. In the cleanup you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them,
    unmodified, to the archive folder) or *Delete sources and remove* (double
-   confirmation with the number of files). The workspace is emptied and you start over. FlacFlow does not remember what has already been
+   confirmation with the number of files); the last choice other than *Delete* is preselected next time. For a clean run
+   of a recognised provider whose automatic mode is off, the cleanup step offers to enable it ("This purchase could have run
+   automatically"). After the cleanup you land on the Workspace, whose empty state lists the next purchases. FlacFlow does not remember what has already been
    exported: whatever remains in the source still has to be processed, and what is already at the destination shows up in the destination
    check (see "Destination check").
 
@@ -78,7 +95,8 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
 
 A provider stands for a store and has a pipeline: an ordered list of rules (possibly empty).
 The *Common* pipeline runs *after* the provider's one (if *Use Common pipeline (after this one)* is on)
-and for albums with no provider. Rules work only on the overlay tags: the output file names are decided
+and for albums with no provider. *Run pipeline…* runs each album with its effective provider: the assigned one, else the
+suggested one, else (or when you pick *none* in the dialog) only the Common pipeline. Rules work only on the overlay tags: the output file names are decided
 by the export templates.
 
 ### Provider detection
@@ -130,14 +148,14 @@ remembered.
 | `tag_replace` | Regex search and replace in values (specific tags or `*`) |
 | `tag_case` | Title Case / lower case / UPPER CASE / sentence case, with exceptions; CJK text is left untouched |
 | `tag_set` | Sets a tag to a value that can be a template, e.g. `{artist}`; *Only if empty* or *Overwrite* |
-| `compute_totals` | `TRACKTOTAL` per disc and `DISCTOTAL` if missing |
+| `compute_totals` | when missing: `TRACKTOTAL` per disc, `DISCTOTAL`, `DISCNUMBER` (single disc or disc folder) and `ALBUMARTIST` (the main artist all tracks share; `feat.` / `ft.` / `featuring` guests, bare or in `()` / `[]`, are ignored, `A & B` is not split; the `compilation` rule runs first and wins when artists differ) |
 | `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Keep only the front cover / remove all / keep all |
 | `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the pipeline you want (with `tag_whitelist` in the Comune, put it before or add `ARTISTS` to the kept tags) |
 | `sort_tags` | Fills `ARTISTSORT` and `ALBUMARTISTSORT` when missing, moving a leading article to the end (`The Beatles` → `Beatles, The`, `Il Volo` → `Volo, Il`, `L'Amour` → `Amour, L'`). The article list is a parameter (default: The, A, An, Il, Lo, La, Gli, Le, L'; `I` is left out because of names such as `I Am Kloot`, add it if you need it). Case-insensitive, the original spelling is kept; a word article needs a space after it. Multi-value tags are handled value by value, existing sort tags are never overwritten, and a sort tag is written only when an article was actually moved. Option *Also COMPOSERSORT* |
 | `compilation` | Album level. When the tracks have different `ARTIST` values (a `feat.` guest does not count) and no track has an `ALBUMARTIST` (and none says `COMPILATION=0`), sets `ALBUMARTIST` to a value of your choice (default `Various Artists`) and `COMPILATION=1` on every track. When some track already has `COMPILATION=1`, makes sure `ALBUMARTIST` is set (the value other tracks have, else the configured one) and adds `COMPILATION=1` where it is missing. Single-artist albums are left alone |
 | `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
-| `check_required` | Warnings only: tracks that lack the listed tags |
+| `check_required` | Warnings only: tracks that lack the listed tags (a missing `TRACKNUMBER` blocks the export, the others are decisions) |
 | `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals |
 
 Each rule has its own form and a live test on an album in the workspace.
@@ -331,7 +349,7 @@ track, tied to the source's size and mtime: if the file changes it is checked ag
 | *Check in progress* / *Not verified yet* | check queued or running |
 
 The UI shows a badge in the album list (*N corrupt*, *not verifiable*, *checking n/m*, *intact*),
-the *Integrity* column in the grid (hidden by default: enable it from *Columns*), the
+the *Integrity* column in the grid (hidden by default: enable it from *Columns*; a corrupt track gets an icon in the *File* cell anyway), the
 *Problems only* filter in the *All tracks* view and the *Start integrity check* button (all albums, the
 checked albums, the track selection) with a progress indicator and *Stop*. The job uses at
 most `MAX_ENCODERS` processes, shared with the export and the post-export verification.
@@ -340,6 +358,19 @@ In the export: a corrupt track is a blocking error, unless *Force* is switched o
 preview (with confirmation: the copy will have the same defects). Forced tracks are
 recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only an information note in the
 preview (not a warning); if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
+
+### Status of an album
+
+One `AlbumStatus` summarises an album in three densities (album page card, the *Status* column of the Workspace list with a
+popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
+(amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
+album's tags (what it would fix is not counted yet). Only items of the *block* and *decision* tiers are action items (at most three,
+then "+N", each with its one-click fix: *Unify to “X”*, *Crop to a square*, or *Go to the field*, which selects every track
+of the album and focuses that field of the side panel); notes never count. *Details* (closed, remembered) lists, as plain
+rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
+check, path and the notes. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
+place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
+provider evidence ("why suggested") is the tooltip of the provider select.
 
 ### Spectral analysis and hi-res authenticity
 
@@ -549,10 +580,15 @@ Examples:
   loading, export roots that are not writable or that overlap the source.
 - Invalid tag names (non-ASCII characters or `=`) are blocking errors for that track; the
   `tag_set` / `tag_from_path` rules skip them with an error warning.
+- Everything in the preview has one of three tiers, by consequence: *blocks* (red: corrupt files, missing `TRACKNUMBER`), *needs a
+  decision* (amber, always open, with a one-click fix when there is one: split album, inconsistent values, required tag missing,
+  files already at the destination, cover only in the folder) and *notes* (neutral, collapsed, never counted: DR, true peak,
+  clipping, upsampling or lossy suspicion, small or non-square cover, missing MD5, likely duplicate, no provider). The mapping lives in
+  `backend/flacflow/core/tiers.py`; the API carries a `tier` field.
 - Files that already exist at the destination (the only source of conflicts: the history does not count; compared case-insensitively, also on
   folders: the preview shows the real path on disk and new files go into the folders that already exist,
   without creating twins that differ in case): you choose *Skip existing files* or *Overwrite* (with confirmation).
-- Album written to several folders (non-blocking warning, highlighted): this happens, for example, when a
+- Album written to several folders (a decision, highlighted): this happens, for example, when a
   track has an `ARTIST` with several values and `ALBUMARTIST` is missing, and `{albumartist|artist}` produces a
   different folder. The warning lists the folders and the tracks responsible. The fix is to set
   `ALBUMARTIST` on the album; when the first template segment uses only `albumartist`/`artist` there is the
@@ -663,7 +699,7 @@ There are three modes:
 | Mode | Effect |
 |---|---|
 | *Remove from workspace* | The source files stay where they are; exported albums are removed from the workspace |
-| *Archive originals* | The source folders are moved, unmodified, to the archive folder (see below); preselected if the archive is configured |
+| *Archive originals* | The source folders are moved, unmodified, to the archive folder (see below); preselected if the archive is configured, or when it was the last choice |
 | *Delete sources and remove* | Permanent deletion, with a second confirmation by typing the number of files |
 
 (The *Processed* folder and the *Move* mode no longer exist. An imported settings file
@@ -705,7 +741,8 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
 - Archive folder: Settings › General › *Archive of originals*, with the same folder browser as the
   exports (*New folder…* included). It must be inside a root and outside the source,
   configuration, workspace and export base folders, and cannot contain them: the check compares paths
-  and also device/inode (the same folder mounted twice under different names). Empty = archiving not
+  and also device/inode (the same folder mounted twice under different names). With exactly one archive root and nothing ever chosen, that root is the archive folder; *Clear* (an
+  explicit empty value) turns archiving off. Empty = archiving not
   configured (in *Clean up workspace…* the option is disabled with a link to the settings).
   The settings file includes it; imported on an installation where it cannot be used, it becomes empty,
   with a warning (like the base folders).
@@ -872,9 +909,9 @@ writing) and reports folders and ZIPs with FLACs still to process that are not t
 whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. With
 *Remove from workspace* the files stay in `/source` and so show up again.
 
-- The tray icon in the header shows the number of new purchases; the panel lists name, type (folder or ZIP),
-  size, FLACs and when it was found, with *Open as workspace*,
-  *Ignore* and *Ignore all*, and *Check now* for an immediate check even if the automatic one is off.
+- The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
+  them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
+  automatic one is off). With a workspace open the Workspace says how many are waiting.
 - Interval in Settings › General (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
   remembered only in memory: after a container restart the list is rebuilt from `/source` and a single summary notification
   is sent, “N purchases to process” (if there is at least one purchase and the *New purchases found* notification is on for a destination),

@@ -165,6 +165,10 @@ export interface AlbumSummary {
   notes: MsgText[];
   modified_tracks: number;
   warnings: string[];
+  /** the same warnings with their tier (and the derived «cover only in the folder») */
+  warning_items: { code: string; tier: Tier }[];
+  /** the pipeline would still change tags of this album */
+  pipeline_pending: boolean;
   provider_id: number | null;
   provider_name: string | null;
   suggested_provider_id: number | null;
@@ -230,11 +234,16 @@ export interface CheckWarning {
   message: MsgText;
   severity: Severity;
   count: number;
+  /** consequence of the finding (backend core/tiers.py): block | decision | note */
+  tier: Tier;
   /** machine-readable extras: check_consistency offers a one-click fix */
   data?: { fix?: { tag: string; values: string[] }; crop?: { hash: string; track_ids: number[] } };
 }
 
 export type Severity = "info" | "warning" | "error";
+
+/** Three tiers by consequence (UX review 2, P1-3): stops the export, needs a decision, information. */
+export type Tier = "block" | "decision" | "note";
 
 export type Tags = Record<string, string[]>;
 
@@ -416,14 +425,20 @@ export interface PlanWarning {
   rule: string;
   message: MsgText;
   severity: Severity;
+  tier: Tier;
 }
 
 export interface AlbumDiff {
   album_id: number;
   album_name: string;
   folder_rel: string;
+  /** the provider the pipeline ran with (assigned, else suggested, or the user's choice) */
   provider_id: number | null;
   provider_name: string | null;
+  provider_source: "assigned" | "suggested" | "chosen" | "none";
+  assigned_provider_id: number | null;
+  suggested_provider_id: number | null;
+  suggestion_reason: MsgText;
   rule_types: string[];
   track_count: number;
   track_names: Record<string, string>;
@@ -436,11 +451,15 @@ export interface PipelinePreview {
   albums: AlbumDiff[];
   changed_tracks: number;
   warning_count: number;
+  /** warnings that need a decision or block (notes excluded) */
+  decision_count: number;
 }
 
 export interface PipelineRequest {
   album_ids?: number[];
   track_ids?: number[];
+  /** album id -> provider id (null = none): the choice made in the dialog */
+  providers?: Record<number, number | null>;
 }
 
 export interface TemplatePreview {
@@ -721,6 +740,10 @@ export interface ExportPlan {
   albums: Record<string, string>;
   errors: MsgText[];
   warnings: MsgText[];
+  /** tier of each warning, same order */
+  warning_tiers: Tier[];
+  /** counts of the header: blocks / decisions (split albums, the conflicts block, other decisions) / notes */
+  tiers: { block: number; decision: number; note: number };
   /** informational lines (never stop automatic mode) */
   notes: MsgText[];
   splits: PlanSplit[];

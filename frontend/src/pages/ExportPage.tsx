@@ -4,18 +4,16 @@ import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLi
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, HookReport, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
-import { AnalysisBadge } from "../components/AnalysisBadge";
+import type { AlbumSummary, AutoOptions, ExportRun, Tier, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, HookReport, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
+import { AlbumStatus } from "../components/AlbumStatus";
+import { albumStatus } from "../components/statusModel";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { AlbumBadges } from "../components/AlbumBadges";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { HistoryPanel } from "../components/HistoryPanel";
-import { IntegrityBadge } from "../components/IntegrityBadge";
 import { stopExportMessage, fmtEta } from "../components/JobsBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { toast } from "../components/Toast";
-import { albumWarningItems } from "../components/WarningChips";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -38,9 +36,10 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const STATUS_LABEL = labelMap("runStatus");
 const HOOK_STATUS = labelMap("hookStatus");
 
-const sameMsg = (a: MsgText, b: MsgText) => JSON.stringify(a) === JSON.stringify(b);
-/** Plan warnings that the destination check did not already show. */
-const planOnlyWarnings = (plan: ExportPlan) => plan.warnings.filter((w) => !plan.destination_check?.warnings.some((x) => sameMsg(x, w)));
+/** The destination check's own lines are shown by DestCheckWarnings (present = conflicts block, duplicate = notes). */
+const isDestCheck = (w: MsgText) => typeof w === "object" && !!w && typeof w.code === "string" && w.code.startsWith("destcheck.");
+/** Plan warnings of one tier (backend core/tiers.py), without the destination check's lines. */
+const planWarnings = (plan: ExportPlan, tier: Tier) => plan.warnings.filter((w, i) => plan.warning_tiers[i] === tier && !isDestCheck(w));
 
 /** FLAC / MP3 / Opus / AAC of the plan or run on screen (the third destination depends on the codec). */
 const DestLabelCtx = createContext<Partial<Record<Destination, MsgText>>>({});
@@ -291,46 +290,48 @@ function destCheckEntries(plan: ExportPlan, live: DestCheckState | undefined): {
   });
 }
 
-function DestCheckWarnings({ plan }: { plan: ExportPlan }) {
+/** What the destination check found: `present` lines belong to the conflicts block (a decision), `duplicate` ones to the notes. */
+function DestCheckWarnings({ plan, kind }: { plan: ExportPlan; kind: "present" | "duplicate" }) {
   const t = useT();
   const live = useQuery({ queryKey: ["dest-check"], queryFn: api.destCheck, refetchInterval: (q) => (q.state.data?.running ? 2000 : false) });
-  const entries = destCheckEntries(plan, live.data).filter((e) => e.check.present.length > 0 || e.check.duplicates.length > 0);
-  const running = live.data?.running || plan.destination_check.state === "running";
+  const entries = destCheckEntries(plan, live.data).filter((e) => (kind === "present" ? e.check.present.length > 0 : e.check.duplicates.length > 0));
+  const running = kind === "present" && (live.data?.running || plan.destination_check.state === "running");
   if (entries.length === 0 && !running) return null;
   return (
-    <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-dest-check">
+    <ul className="space-y-1 text-sm" data-testid={kind === "present" ? "plan-dest-check" : "plan-dest-duplicates"}>
       {running && <li className="text-xs text-zinc-500 dark:text-zinc-400">{t("export.destinationCheckIn")}</li>}
       {entries.map(({ id, check }) => (
         <li key={id} data-testid="plan-dest-album">
           <details>
             <summary className="cursor-pointer">
-              <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
               «{check.name}»:{" "}
-              {[...check.present.map((p) => t("export.alreadyPresentIn", { label: t.msg(p.label) })), ...(check.duplicates.length ? [t("export.likelyDuplicate")] : [])].join(", ")}
+              {kind === "present" ? t("status.alreadyExported", { list: check.present.map((p) => t.msg(p.label)).join(", ") }) : t("export.likelyDuplicate")}
             </summary>
             <div className="ml-5 mt-1 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
-              {check.present.map((p) => (
-                <div key={p.destination}>
-                  {t.rich("export.folderContains", { label: t.msg(p.label), folder: <code className="break-all">{p.folder}</code>, n: p.total })}
-                  <ul className="list-disc font-mono">
-                    {p.files.map((f) => (
-                      <li key={f} className="break-all">{f}</li>
-                    ))}
-                  </ul>
-                  {p.total > p.files.length && <div>{t("export.andOtherFiles", { n: p.total - p.files.length })}</div>}
-                </div>
-              ))}
-              {check.duplicates.map((d) => (
-                <div key={d.destination}>
-                  {t("export.sameAudioIn", { n: d.tracks })}
-                  <ul className="list-disc font-mono">
-                    {d.paths.map((f) => (
-                      <li key={f} className="break-all">{f}</li>
-                    ))}
-                  </ul>
-                  {d.truncated && <div>{t("export.partialSearchOnly")} <code className="break-all">{d.search}</code>.</div>}
-                </div>
-              ))}
+              {kind === "present" &&
+                check.present.map((p) => (
+                  <div key={p.destination}>
+                    {t.rich("export.folderContains", { label: t.msg(p.label), folder: <code className="break-all">{p.folder}</code>, n: p.total })}
+                    <ul className="list-disc font-mono">
+                      {p.files.map((f) => (
+                        <li key={f} className="break-all">{f}</li>
+                      ))}
+                    </ul>
+                    {p.total > p.files.length && <div>{t("export.andOtherFiles", { n: p.total - p.files.length })}</div>}
+                  </div>
+                ))}
+              {kind === "duplicate" &&
+                check.duplicates.map((d) => (
+                  <div key={d.destination}>
+                    {t("export.sameAudioIn", { n: d.tracks })}
+                    <ul className="list-disc font-mono">
+                      {d.paths.map((f) => (
+                        <li key={f} className="break-all">{f}</li>
+                      ))}
+                    </ul>
+                    {d.truncated && <div>{t("export.partialSearchOnly")} <code className="break-all">{d.search}</code>.</div>}
+                  </div>
+                ))}
             </div>
           </details>
         </li>
@@ -587,48 +588,33 @@ function ReplayGainCard({ rep }: { rep: ReplayGainReport }) {
 
 function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   const t = useT();
-  const warns = albumWarningItems(a);
   return (
     <li>
-      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
         <input type="checkbox" checked={checked} onChange={onToggle} />
         <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
         </span>
         <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
-        <span className="col-start-2 col-end-4 flex flex-wrap items-center gap-1" data-testid="export-album-badges">
-          <IntegrityBadge integrity={a.integrity} />
-          <AnalysisBadge analysis={a.analysis} />
-          {a.provider_name ? (
-            <Badge title={t("export.assignedProvider")}>{a.provider_name}</Badge>
-          ) : (
-            <Badge tone="warn" title={t("export.noProviderAssigned")} data-testid="no-provider">
-              <AlertTriangle size={12} aria-hidden /> {t("common.noProvider")}
-            </Badge>
-          )}
-          <AlbumBadges album={a} />
-          {warns.length > 0 && (
-            <Badge tone={warns.some((w) => w.tone === "error") ? "error" : "warn"} title={warns.map((w) => w.text).join("\n")}>
-              <AlertTriangle size={12} aria-hidden />
-              {t("count.warning", { n: warns.length })}
-            </Badge>
-          )}
+        <span data-testid="export-album-badges">
+          <AlbumStatus album={a} density="row" />
         </span>
       </label>
     </li>
   );
 }
 
-/** «2 album senza provider · 1 traccia corrotta · 3 con avvisi» for the selected albums. */
+/** «1 album bloccato · 2 da decidere» for the selected albums (the same tiers as the album status). */
 function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   const t = useT();
-  const noProvider = albums.filter((a) => a.provider_id === null).length;
-  const corrupt = albums.reduce((n, a) => n + a.integrity.corrupt, 0);
-  const warned = albums.filter((a) => albumWarningItems(a).length > 0).length;
+  const models = albums.map(albumStatus);
+  const blocked = models.filter((m) => m.level === "block").length;
+  const decide = models.filter((m) => m.level === "decision").length;
+  const pending = models.filter((m) => m.level === "pending").length;
   const bits: { text: string; tone: "warn" | "error" }[] = [];
-  if (noProvider > 0) bits.push({ text: t("export.albumsWithoutProviderN", { n: noProvider }), tone: "warn" });
-  if (corrupt > 0) bits.push({ text: t("common.corruptTracksN", { n: corrupt }), tone: "error" });
-  if (warned > 0) bits.push({ text: t("export.withWarningsN", { n: warned }), tone: "warn" });
+  if (blocked > 0) bits.push({ text: t("export.blockedAlbumsN", { n: blocked }), tone: "error" });
+  if (decide > 0) bits.push({ text: t("status.decide", { n: decide }), tone: "warn" });
+  if (pending > 0) bits.push({ text: t("export.pipelinePendingN", { n: pending }), tone: "warn" });
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-sm" data-testid="selection-summary">
       {bits.length === 0 ? (
@@ -651,6 +637,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
 function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const t = useT();
   const qc = useQueryClient();
+  const search = useSearch({ strict: false }) as { exclude?: string };
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
@@ -658,37 +645,34 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
-  const [stale, setStale] = useState(false);
-  const [conflict, setConflict] = useState<"skip" | "overwrite" | null>(null);
+  /** the request key the plan on screen was computed for: a plan of another key must not be started */
+  const [planKey, setPlanKey] = useState("");
+  // how to treat files already at the destination: «skip» is preselected (the safe answer)
+  const [conflict, setConflict] = useState<"skip" | "overwrite">("skip");
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   // corrupt tracks the user chose to export anyway (sent as force_tracks)
   const [forced, setForced] = useState<Set<number>>(new Set());
   const [forceAsk, setForceAsk] = useState<number[] | null>(null);
   const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
   const [rowsOpen, setRowsOpen] = useState(false);
+  // bumped when something outside the form changes what the plan would be (undo / redo, pipeline, a fix)
+  const [tick, setTick] = useState(0);
 
   const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
     if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // an undo / redo changes the tags the plan was computed from: drop it
-  const planRef = useRef(plan);
-  planRef.current = plan;
+  // an undo / redo changes the tags the plan was computed from: compute it again
   useEffect(() => {
-    const drop = () => {
-      if (planRef.current) {
-        setPlan(null);
-        setStale(true);
-      }
-    };
-    window.addEventListener(HISTORY_EVENT, drop);
-    return () => window.removeEventListener(HISTORY_EVENT, drop);
+    const again = () => setTick((n) => n + 1);
+    window.addEventListener(HISTORY_EVENT, again);
+    return () => window.removeEventListener(HISTORY_EVENT, again);
   }, []);
   const allIds = useMemo(() => (albums.data ?? []).map((a) => a.id), [albums.data]);
-  const sel = selected ?? new Set(allIds);
+  const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
+  const sel = selected ?? new Set(allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
-  const invalidate = () => setPlan(null);
   // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
   // destinations change (the server starts a job only when something really changed)
   const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";
@@ -701,27 +685,43 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey]);
 
+  // the preview computes itself (UX review 2, C): on open and whenever the albums, destinations, profile or forced
+  // tracks change, debounced; only the latest answer is kept
+  const wantKey = profile && dests ? JSON.stringify([checkKey, [...sel].sort((x, y) => x - y), [...forced].sort((x, y) => x - y), tick]) : "";
+  const seq = useRef(0);
   const preview = useMutation({
-    mutationFn: (force?: Set<number>) =>
-      api.exportPlan({
+    mutationFn: async (key: string) => {
+      const n = ++seq.current;
+      const p = await api.exportPlan({
         profile_id: profile!.id,
         destinations: activeDests,
         album_ids: sel.size === allIds.length ? null : [...sel],
-        force_tracks: [...(force ?? forced)],
-      }),
-    onSuccess: (p) => {
+        force_tracks: [...forced],
+      });
+      return { p, key, n };
+    },
+    onSuccess: ({ p, key, n }) => {
+      if (n !== seq.current) return;
       setPlan(p);
-      setStale(false);
-      setConflict(null);
+      setPlanKey(key);
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  const canPreview = !!profile && activeDests.length > 0 && sel.size > 0 && albums.isSuccess;
+  useEffect(() => {
+    if (!canPreview || wantKey === "") return;
+    const id = window.setTimeout(() => preview.mutate(wantKey), 350);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantKey, canPreview]);
+  const recompute = () => preview.mutate(wantKey);
+  const fresh = plan !== null && planKey === wantKey;
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
     onSuccess: () => {
       toastUndoable(qc, t("export.albumartistSetOn"), t("export.albumartistRestored"));
       void qc.invalidateQueries();
-      preview.mutate(undefined);
+      setTick((n) => n + 1);
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -732,7 +732,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         destinations: plan!.destinations,
         album_ids: plan!.album_ids,
         token: plan!.token,
-        conflict,
+        conflict: plan!.existing_count > 0 ? conflict : null,
         force_tracks: [...forced],
       }),
     onSuccess: (r) => {
@@ -741,7 +741,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     },
     onError: (e) => {
       toast(errMsg(e), "error");
-      setPlan(null);
+      setTick((n) => n + 1);
     },
   });
 
@@ -762,7 +762,6 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
     if (n.has(id)) n.delete(id);
     else n.add(id);
     setSelected(n);
-    invalidate();
   };
   const setForce = (trackIds: number[], on: boolean) => {
     const n = new Set(forced);
@@ -770,29 +769,19 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       if (on) n.add(id);
       else n.delete(id);
     }
-    setForced(n);
-    preview.mutate(n); // the plan token depends on the forced set
+    setForced(n); // the plan token depends on the forced set: the preview follows
   };
   const list = albums.data ?? [];
-  /** «Esegui pipeline…» from the plan: an album without provider first gets the suggested one (otherwise only Common runs) */
-  const runPipelineFor = async (albumId: number) => {
-    const a = list.find((x) => x.id === albumId);
-    if (a && a.provider_id === null && a.suggested_provider_id !== null) {
-      try {
-        await api.assignProvider({ album_ids: [albumId], provider_id: a.suggested_provider_id });
-        await qc.invalidateQueries({ queryKey: ["albums"] });
-      } catch (e) {
-        toast(errMsg(e), "error");
-        return;
-      }
-    }
-    setPipeAlbum(albumId);
-  };
+  /** «Esegui pipeline…» from the plan: the dialog runs it with the effective provider and assigns it on Apply */
+  const runPipelineFor = (albumId: number) => setPipeAlbum(albumId);
   const selectedAlbums = list.filter((a) => sel.has(a.id));
-  const canPreview = activeDests.length > 0 && sel.size > 0 && !preview.isPending;
-  const canStart = plan && plan.ok && (plan.existing_count === 0 || conflict !== null) && !start.isPending;
+  const canStart = !!plan && fresh && plan.ok && !start.isPending && !preview.isPending;
   const groups = plan ? groupPlanErrors(plan, list) : [];
-  const warnBlocks = plan ? new Set(plan.splits.map((s) => s.album_id)).size + plan.warnings.length : 0;
+  const decisionWarns = plan ? planWarnings(plan, "decision") : [];
+  const noteWarns = plan ? planWarnings(plan, "note") : [];
+  const hasPresent = !!plan && (plan.existing_count > 0 || plan.warnings.some((w) => typeof w === "object" && !!w && w.code === "destcheck.already_present"));
+  const dupNotes = !!plan && plan.warnings.some((w) => typeof w === "object" && !!w && w.code === "destcheck.duplicate");
+  const nNotes = noteWarns.length + (plan?.notes.length ?? 0) + (dupNotes ? 1 : 0);
 
   return (
     <DestLabelCtx.Provider value={plan?.labels ?? { opus: destLabel("opus", undefined, profile.opus) }}>
@@ -813,10 +802,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               <input
                 type="checkbox"
                 checked={!!dests?.[d]}
-                onChange={(e) => {
-                  setDests({ ...(dests as Record<Destination, boolean>), [d]: e.target.checked });
-                  invalidate();
-                }}
+                onChange={(e) => setDests({ ...(dests as Record<Destination, boolean>), [d]: e.target.checked })}
               />
               {destLabel(d, undefined, profile.opus)}
             </label>
@@ -830,10 +816,10 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
             <span className="font-medium">
               {t("export.albumsSelectedOf", { n: sel.size, total: allIds.length })}
             </span>
-            <button className="link" onClick={() => (setSelected(new Set(allIds)), invalidate())}>
+            <button className="link" onClick={() => setSelected(new Set(allIds))}>
               {t("common.all")}
             </button>
-            <button className="link" onClick={() => (setSelected(new Set()), invalidate())}>
+            <button className="link" onClick={() => setSelected(new Set())}>
               {t("export.none")}
             </button>
           </div>
@@ -848,37 +834,71 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
       <Section
         step={2}
-        title={t("common.preview")}
+        title={t("export.previewAndStart")}
         subtitle={t("export.computeWhatWould")}
         testId="export-step-2"
         actions={
-          <Button variant={plan ? "secondary" : "primary"} disabled={!canPreview} onClick={() => preview.mutate(undefined)}>
-            {preview.isPending ? t("export.computing") : plan ? t("export.recomputePreview") : t("export.computePreview")}
-          </Button>
+          <button className="link text-sm" disabled={!canPreview || preview.isPending} onClick={recompute} data-testid="recompute">
+            {t("export.recomputePreview")}
+          </button>
         }
       >
-        {stale && !plan && (
-          <Alert tone="info">{t("export.youUndidOr")}</Alert>
-        )}
-        {!plan && !stale && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</p>}
-        {plan && (
-          <div className="space-y-3" data-testid="plan">
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <span>
-                <strong>{plan.item_count}</strong> {t("export.filesToWrite")}
+        {/* the summary and the start button, side by side: nothing else to press */}
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="export-summary">
+          <div className="min-w-0 flex-1 space-y-0.5 text-sm">
+            {!canPreview ? (
+              <span className="text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</span>
+            ) : !plan ? (
+              <span className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400" data-testid="plan-computing">
+                <Spinner /> {t("export.computingThePreview")}
               </span>
-              {plan.error_count > 0 ? (
-                <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
-                  {t("export.blockingErrorsN", { n: plan.error_count })}
-                </span>
-              ) : (
-                <span className="text-green-700 dark:text-green-400">
-                  <Check size={14} aria-hidden className="mr-1 inline" />
-                  {t("export.noErrors")}
-                </span>
-              )}
-              {plan.existing_count > 0 && <Badge>{t("export.alreadyExistingN", { n: plan.existing_count })}</Badge>}
-            </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="plan-header">
+                  <span>
+                    <strong>{plan.item_count}</strong> {t("export.filesToWrite")}
+                  </span>
+                  {plan.tiers.block > 0 ? (
+                    <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
+                      {t("export.blockingErrorsN", { n: plan.tiers.block })}
+                    </span>
+                  ) : (
+                    <span className="text-green-700 dark:text-green-400">
+                      <Check size={14} aria-hidden className="mr-1 inline" />
+                      {t("export.noErrors")}
+                    </span>
+                  )}
+                  {plan.tiers.decision > 0 && (
+                    <span className="font-medium text-amber-700 dark:text-amber-400" data-testid="plan-decisions">
+                      <AlertTriangle size={14} aria-hidden className="mr-1 inline" />
+                      {t("status.decide", { n: plan.tiers.decision })}
+                    </span>
+                  )}
+                  {(preview.isPending || !fresh) && (
+                    <span className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                      <Spinner /> {t("export.computing")}
+                    </span>
+                  )}
+                </div>
+                <div className="text-zinc-500 dark:text-zinc-400">
+                  {!plan.ok ? t("export.fixTheBlocking") : t("export.readyToWriteN", { n: plan.item_count })}
+                </div>
+              </>
+            )}
+          </div>
+          <Button
+            variant="primary"
+            icon={Play}
+            disabled={!canStart}
+            data-testid="start-export"
+            onClick={() => (hasPresent && conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}
+          >
+            {start.isPending ? t("export.starting") : t("export.startExport")}
+          </Button>
+        </div>
+
+        {plan && (
+          <div className={`space-y-3 ${fresh ? "" : "opacity-60"}`} data-testid="plan">
             <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
               {plan.destinations.map((d) => (
                 <li key={d}>
@@ -890,7 +910,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
 
             <ExtrasSummary plan={plan} />
 
-            {/* 1. blocking errors */}
+            {/* tier 1: blocks the export (red) */}
             {plan.errors.map((e, i) => (
               <Alert key={i} tone="error">
                 {t.msg(e)}
@@ -900,56 +920,67 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
               <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onShowRows={() => setRowsOpen(true)} />
             )}
 
-            {/* 2. conflicts: existing files */}
-            {plan.existing_count > 0 && (
-              <fieldset className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30" data-testid="plan-conflicts">
-                <legend className="px-1 font-medium">{t("export.existingAtDestination", { n: plan.existing_count })}</legend>
-                <label className="mr-6 inline-flex items-center gap-2">
-                  <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> {t("export.skipExistingFiles")}
-                </label>
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> {t("common.overwrite")}
-                </label>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t("export.toGiveUp")}</p>
-              </fieldset>
-            )}
-
-            {/* 3. warnings (collapsible when there are more than two blocks) */}
-            {warnBlocks > 0 && (
-              <details className="rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" open={warnBlocks <= 2} data-testid="plan-splits">
-                <summary className="cursor-pointer font-semibold text-amber-800 dark:text-amber-300">
+            {/* tier 2: needs a decision (amber, always open, one-click fix) */}
+            {(plan.splits.length > 0 || hasPresent || decisionWarns.length > 0) && (
+              <div className="space-y-3 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" data-testid="plan-decision-block">
+                <div className="font-semibold text-amber-800 dark:text-amber-300">
                   <AlertTriangle size={16} aria-hidden className="mr-1 inline" />
-                  {t("export.nonBlockingWarningsN", { n: warnBlocks })}
-                </summary>
-                <div className="mt-2 space-y-3">
-                  <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
-                  <DestCheckWarnings plan={plan} />
-                  {planOnlyWarnings(plan).length > 0 && (
-                    <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="plan-warnings">
-                      {planOnlyWarnings(plan).map((w, i) => (
-                        <li key={i} className="flex items-center gap-1">
-                          <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("export.nonBlockingWarningsYouCan")}</p>
+                  {t("status.decide", { n: plan.tiers.decision })}
                 </div>
-              </details>
+                {plan.splits.length > 0 && (
+                  <div className="space-y-3" data-testid="plan-splits">
+                    <SplitWarnings plan={plan} fix={{ pending: fix.isPending, run: (id) => fix.mutate(id) }} />
+                  </div>
+                )}
+                {hasPresent && (
+                  <fieldset className="space-y-2 text-amber-900 dark:text-amber-200" data-testid="plan-conflicts">
+                    <legend className="font-medium">
+                      {plan.existing_count > 0 ? t("export.existingAtDestination", { n: plan.existing_count }) : t("export.alreadyAtDestination")}
+                    </legend>
+                    <DestCheckWarnings plan={plan} kind="present" />
+                    {plan.existing_count > 0 && (
+                      <div>
+                        <label className="mr-6 inline-flex items-center gap-2">
+                          <input type="radio" name="conflict" checked={conflict === "skip"} onChange={() => setConflict("skip")} /> {t("export.skipExistingFiles")}
+                        </label>
+                        <label className="inline-flex items-center gap-2">
+                          <input type="radio" name="conflict" checked={conflict === "overwrite"} onChange={() => setConflict("overwrite")} /> {t("common.overwrite")}
+                        </label>
+                      </div>
+                    )}
+                  </fieldset>
+                )}
+                {decisionWarns.length > 0 && (
+                  <ul className="space-y-0.5 text-amber-800 dark:text-amber-300" data-testid="plan-warnings">
+                    {decisionWarns.map((w, i) => (
+                      <li key={i} className="flex items-center gap-1">
+                        <AlertTriangle size={14} aria-hidden className="shrink-0" /> {t.msg(w)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
 
-            {plan.notes.length > 0 && (
-              <div className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/30" data-testid="plan-notes">
-                <div className="font-semibold text-sky-800 dark:text-sky-300">
+            {/* tier 3: notes (neutral, collapsed, never counted) */}
+            {nNotes > 0 && (
+              <details className="rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-notes">
+                <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-300">
                   <Info size={16} aria-hidden className="mr-1 inline" />
-                  {t("export.planNotes")}
-                </div>
-                <ul className="mt-1 space-y-0.5 text-sky-900 dark:text-sky-200">
+                  {t("status.notes", { n: nNotes })}
+                </summary>
+                <ul className="mt-2 space-y-0.5 text-zinc-700 dark:text-zinc-300">
+                  {noteWarns.map((w, i) => (
+                    <li key={`w${i}`}>{t.msg(w)}</li>
+                  ))}
                   {plan.notes.map((n, i) => (
-                    <li key={i}>{t.msg(n)}</li>
+                    <li key={`n${i}`}>{t.msg(n)}</li>
                   ))}
                 </ul>
-              </div>
+                <div className="mt-1">
+                  <DestCheckWarnings plan={plan} kind="duplicate" />
+                </div>
+              </details>
             )}
 
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
@@ -967,29 +998,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         )}
       </Section>
 
-      <Section
-        step={3}
-        title={t("export.run")}
-        subtitle={t("export.writingAndVerifying")}
-        testId="export-step-3"
-        actions={
-          <Button variant="primary" icon={Play} disabled={!canStart} onClick={() => (conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}>
-            {start.isPending ? t("export.starting") : t("export.startExport")}
-          </Button>
-        }
-        className={plan ? "" : "opacity-70"}
-      >
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          {!plan
-            ? t("export.computeThePreview")
-            : !plan.ok
-              ? t("export.fixTheBlocking")
-              : plan.existing_count > 0 && conflict === null
-                ? t("export.chooseWhatTo")
-                : t("export.readyToWriteN", { n: plan.item_count })}
-        </p>
-      </Section>
-      <Section step={4} title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-4">
+      <Section step={3} title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-3">
         <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
       </Section>
 
@@ -999,7 +1008,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         onClose={() => setPipeAlbum(null)}
         onApplied={() => {
           toast(t("export.pipelineAppliedRecomputing"));
-          preview.mutate(undefined);
+          setTick((n) => n + 1);
         }}
       />
       <ConfirmDialog
@@ -1050,9 +1059,51 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   );
 }
 
+/**
+ * After a clean run for a recognised provider, the cleanup step offers the automatic mode of that provider (only when
+ * it is not enabled already): the next purchase of it could go from the source to the destinations with no one here.
+ */
+function AutoModeSuggestion({ run }: { run: ExportRun }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums });
+  const providers = useQuery({ queryKey: ["providers"], queryFn: api.providers });
+  const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
+  const enable = useMutation({
+    mutationFn: (p: { id: number; auto: AutoOptions }) => api.patchProvider(p.id, { auto: p.auto }),
+    onSuccess: (_d, p) => {
+      void qc.invalidateQueries({ queryKey: ["providers"] });
+      toast(t("export.autoEnabled", { name: providers.data?.providers.find((x) => x.id === p.id)?.name ?? "" }));
+    },
+    onError: (e) => toast(errMsg(e), "error"),
+  });
+  const ids = new Set(run.albums.map((a) => a.album_id));
+  const used = (albums.data ?? []).filter((a) => ids.has(a.id));
+  const profile = profiles.data?.find((p) => p.name === run.profile_name);
+  if (used.length === 0 || used.some((a) => a.provider_id === null) || !profile) return null;
+  const todo = [...new Set(used.map((a) => a.provider_id as number))]
+    .map((id) => providers.data?.providers.find((p) => p.id === id))
+    .filter((p): p is NonNullable<typeof p> => !!p && !p.auto.enabled);
+  if (todo.length === 0) return null;
+  return (
+    <div className="space-y-1" data-testid="auto-suggestion">
+      {todo.map((p) => (
+        <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-md border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950/30">
+          <Info size={14} aria-hidden className="shrink-0" />
+          <span className="min-w-0 flex-1">{t("export.couldBeAutomatic", { name: p.name })}</span>
+          <Button size="sm" disabled={enable.isPending} data-testid="enable-auto" onClick={() => enable.mutate({ id: p.id, auto: { ...p.auto, enabled: true, export_profile_id: profile.id } })}>
+            {t("export.enableAuto")}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const run = useQuery({
     queryKey: ["export-run", runId],
     queryFn: () => api.exportRun(runId),
@@ -1140,8 +1191,8 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       )}
 
       <Section
-        step={3}
-        testId="export-step-3"
+        step={2}
+        testId="export-step-2"
         title={
           <span className="flex items-center gap-2">
             {success && <Check size={18} aria-hidden className="text-green-700 dark:text-green-400" />}
@@ -1243,15 +1294,16 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
-      <Section step={4} title={t("common.cleanup")} subtitle={t("export.removeTheExported")} testId="export-step-4" className={running ? "opacity-70" : ""}>
+      <Section step={3} title={t("common.cleanup")} subtitle={t("export.removeTheExported")} testId="export-step-3" className={running ? "opacity-70" : ""}>
         {cleaned ? (
           <CleanupReportView report={cleaned} />
         ) : running ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
         ) : exportedSomething ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            {t("export.useCleanUp")}
-          </p>
+          <div className="space-y-2">
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.useCleanUp")}</p>
+            {success && (r.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={r} />}
+          </div>
         ) : (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</p>
         )}
@@ -1276,7 +1328,14 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
           setCleanupOpen(false);
           setReport(rep);
           toast(rep.workspace_closed ? t("export.cleanupDoneWorkspace") : t("export.cleanupDone"));
-          void qc.invalidateQueries({ queryKey: ["export-run", runId] });
+          if (!rep.workspace_closed) void qc.invalidateQueries({ queryKey: ["export-run", runId] });
+          // the workspace is gone: back to the Workspace, whose empty state lists the next purchases
+          if (rep.workspace_closed) {
+            for (const k of ["albums", "album-tracks", "integrity", "analysis"]) qc.removeQueries({ queryKey: [k] });
+            // the archived / deleted source is no longer a purchase: look again so the list is right
+            void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
+            void navigate({ to: "/" });
+          }
         }}
       />
     </div>

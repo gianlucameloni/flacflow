@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight, AudioLines, Check, ChevronDown, FolderOpen, GitMerge, Image as ImageIcon, Play, ShieldCheck, X } from "lucide-react";
+import { Archive, ArrowRight, AudioLines, ChevronDown, GitMerge, Play, ShieldCheck, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { MergeDialog } from "../components/AlbumDialogs";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
-import { AnalysisCompact, DestCheckCompact, IntegrityCompact, WarningsCompact } from "../components/AlbumStatusCells";
-import { AlbumBadges, SourceBadges } from "../components/AlbumBadges";
+import { AlbumStatus } from "../components/AlbumStatus";
+import { isBlocked } from "../components/statusModel";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
@@ -27,6 +27,7 @@ import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
+import { usePurchases } from "../components/PurchaseList";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
 
@@ -51,66 +52,38 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
-function CoverCell({ a }: { a: AlbumSummary }) {
-  const t = useT();
-  return (
-    <div className="flex flex-col items-start gap-0.5">
-      <Cover albumId={a.id} has={a.cover !== null} />
-      {a.cover === "file" ? (
-        <Badge tone="warn" title={t("workspace.theCoverIs")} data-testid="cover-folder">
-          <FolderOpen size={11} aria-hidden /> {t("workspace.folder")}
-        </Badge>
-      ) : a.cover === "embedded" ? (
-        <Badge title={t("workspace.coverEmbeddedIn")} data-testid="cover-embedded">
-          <ImageIcon size={11} aria-hidden /> {t("workspace.embedded")}
-        </Badge>
-      ) : null}
-    </div>
-  );
-}
-
 function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   const t = useT();
+  const sourceFormats = a.source_formats.filter((f) => f !== "FLAC");
+  const subtitle = [
+    a.artist ?? t("workspace.unknownArtist"),
+    a.year,
+    t("count.track", { n: a.track_count }) + (a.disc_count > 1 ? ` · ${t("workspace.discsN", { n: a.disc_count })}` : ""),
+    t.msg(a.format) + (sourceFormats.length > 0 ? ` (${t("status.fromFormat", { format: sourceFormats.join(", ") })})` : ""),
+    formatDuration(a.duration),
+    a.unexported_changes > 0 ? t("status.unexportedChanges", { n: a.unexported_changes }) : null,
+  ].filter(Boolean);
   return (
     <tr className="border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" data-album-id={a.id}>
       <td className="px-3 py-2">
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={t("tools.selectNamed", { name: albumTitle(a) })} />
       </td>
       <td className="px-3 py-2">
-        <CoverCell a={a} />
+        <Cover albumId={a.id} has={a.cover !== null} />
       </td>
-      <td className="px-3 py-2">
+      <td className="min-w-0 px-3 py-2">
         <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
           {albumTitle(a)}
         </Link>
-        <div className="text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</div>
-        <AlbumBadges album={a} dest={false} />
-      </td>
-      <td className="min-w-[9rem] px-3 py-2">{a.artist ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
-      <td className="px-3 py-2">{a.year ?? <span className="text-zinc-500 dark:text-zinc-400">—</span>}</td>
-      <td className="px-3 py-2 whitespace-nowrap">
-        {t("count.track", { n: a.track_count })}
-        {a.disc_count > 1 && <span className="text-zinc-500 dark:text-zinc-400"> · {t("workspace.discsN", { n: a.disc_count })}</span>}
-        <div className="text-xs text-zinc-500 dark:text-zinc-400">{formatDuration(a.duration)}</div>
-      </td>
-      <td className="px-3 py-2">
-        <span className="whitespace-nowrap">{t.msg(a.format)}</span>
-        <SourceBadges album={a} />
+        <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
+          {subtitle.join(" · ")}
+        </div>
       </td>
       <td className="px-3 py-2">
         <ProviderPicker album={a} />
       </td>
-      <td className="px-2 py-2 text-center">
-        <IntegrityCompact a={a} />
-      </td>
-      <td className="px-2 py-2 text-center">
-        <AnalysisCompact a={a} />
-      </td>
-      <td className="px-2 py-2 text-center">
-        <WarningsCompact a={a} />
-      </td>
-      <td className="px-2 py-2">
-        <DestCheckCompact a={a} />
+      <td className="px-3 py-2">
+        <AlbumStatus album={a} density="cell" />
       </td>
     </tr>
   );
@@ -123,11 +96,11 @@ function AlbumList() {
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
-  const [bulk, setBulk] = useState("");
   const actions = useTrackActions();
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [merge, setMerge] = useState(false);
   const [menu, setMenu] = useState<Anchor | null>(null);
+  const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const integrity = useIntegrityCheck();
   const analysis = useAnalysisRun();
   const assign = useMutation({
@@ -143,35 +116,22 @@ function AlbumList() {
   if (albums.error) return <Alert tone="error">{albums.error.message}</Alert>;
   const list = albums.data ?? [];
   if (list.length === 0) return <EmptyState title={t("workspace.noFlacFiles")} />;
-  const nSuggest = list.filter((a) => a.suggested_provider_id !== null && a.suggested_provider_id !== a.provider_id).length;
   const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
+  // the primary button follows the workflow (UX review 2, A): pipeline while some album has not been
+  // processed, then the export; buttons keep their place, only the style changes
+  const pending = list.filter((a) => a.pipeline_pending);
+  const blocked = list.filter(isBlocked);
+  const ready = list.length - blocked.length;
+  const stage: "pipeline" | "export" = pending.length > 0 ? "pipeline" : "export";
+  const pipelineIds = picked.size > 0 ? [...picked] : (pending.length > 0 ? pending : list).map((a) => a.id);
+  const exportLabel = blocked.length > 0 && stage === "export" ? t("workspace.exportReadyN", { n: ready }) : stage === "export" ? t("workspace.goToExportReady", { n: ready }) : t("workspace.goToExport");
+  const allPicked = picked.size === list.length;
   return (
     <div className="space-y-3">
-      {/* three zones: provider assignment | selection | actions (flow: pipeline, then export) */}
+      {/* two zones: selection | actions (flow: pipeline, then export); buttons never move, only the primary changes */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="albums-toolbar">
-        <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 min-[1500px]:flex-1 min-[1500px]:basis-0" data-zone="providers">
-          <Button
-            icon={Check}
-            disabled={nSuggest === 0 || assign.isPending}
-            onClick={() => assign.mutate({ use_suggestions: true })}
-            title={t("workspace.assignEachAlbum")}
-          >
-            {t("workspace.acceptSuggestions", { n: nSuggest })}
-          </Button>
-          <select className="select w-auto" value={bulk} onChange={(e) => setBulk(e.target.value)} aria-label={t("workspace.providerForAll")}>
-            <option value="">{t("workspace.provider")}</option>
-            {(providers.data?.providers ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <Button disabled={bulk === ""  || assign.isPending} onClick={() => assign.mutate({ provider_id: Number(bulk) })}>
-            {t("workspace.assignToAll")}
-          </Button>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 text-sm" data-zone="selection">
-          <span className="min-w-[6.5rem] text-right tabular-nums" data-testid="selection-count">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm" data-zone="selection">
+          <span className="min-w-[6.5rem] tabular-nums" data-testid="selection-count">
             {t("count.selectedM", { n: picked.size })}
           </span>
           <Button size="sm" icon={X} disabled={picked.size === 0} onClick={() => setPicked(new Set())}>
@@ -180,19 +140,38 @@ function AlbumList() {
           <Button size="sm" icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
             {t("workspace.merge")}
           </Button>
+          <Button size="sm" disabled={picked.size === 0 || assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
+            {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
+          </Button>
         </div>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
           <Button icon={ShieldCheck} aria-haspopup="menu" data-testid="controls-button" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
             {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
           </Button>
-          <Button variant="primary" icon={Play} onClick={() => setRequest(picked.size > 0 ? { album_ids: [...picked] } : { album_ids: list.map((a) => a.id) })}>
-            {picked.size > 0 ? t("workspace.runPipelineSelected", { n: picked.size }) : t("workspace.runPipelineOn")}
+          <Button variant={stage === "pipeline" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={() => setRequest({ album_ids: pipelineIds })}>
+            {picked.size > 0 ? t("workspace.runPipelineSelected", { n: picked.size }) : pending.length > 0 ? t("workspace.runPipelinePending", { n: pending.length }) : t("workspace.runPipelineOn")}
           </Button>
-          <Link to="/export" className="btn" data-testid="go-export" title={t("workspace.nextStepWrite")}>
-            {t("workspace.goToExport")} <ArrowRight size={16} aria-hidden />
+          <Link to="/export" search={blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}} className={`btn ${stage === "export" ? "btn-primary" : ""}`} data-testid="go-export" title={t("workspace.nextStepWrite")}>
+            {exportLabel} <ArrowRight size={16} aria-hidden />
           </Link>
         </div>
       </div>
+      {blocked.length > 0 && stage === "export" && (
+        <Alert tone="warn" data-testid="blocked-alert">
+          {t("workspace.blockedAlbumsN", { n: blocked.length, names: blocked.map(albumTitle).join(", ") })}
+        </Alert>
+      )}
+      {assignMenu && (
+        <Popover anchor={assignMenu} onClose={() => setAssignMenu(null)} className="min-w-52 py-1" label={t("workspace.assignProvider")}>
+          <MenuHeading>{t("workspace.onAlbumsSelectedN", { n: picked.size })}</MenuHeading>
+          {(providers.data?.providers ?? []).map((p) => (
+            <MenuItem key={p.id} onClick={() => (setAssignMenu(null), assign.mutate({ album_ids: [...picked], provider_id: p.id }))}>
+              {p.name}
+            </MenuItem>
+          ))}
+          <MenuItem onClick={() => (setAssignMenu(null), assign.mutate({ album_ids: [...picked], provider_id: null }))}>{t("common.none")}</MenuItem>
+        </Popover>
+      )}
       {menu && (
         <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.controls")}>
           <MenuHeading>{picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}</MenuHeading>
@@ -205,26 +184,26 @@ function AlbumList() {
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyFlac")}</p>
         </Popover>
       )}
-      <div className="card relative overflow-x-auto">
-        <table className="w-full text-left text-sm">
+      <div className="card relative">
+        <table className="w-full table-fixed text-left text-sm">
+          <colgroup>
+            <col className="w-10" />
+            <col className="w-20" />
+            <col />
+            <col className="w-52" />
+            <col className="w-56" />
+          </colgroup>
           <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
               <th className="px-3 py-2 font-medium">
-                <span className="sr-only">{t("workspace.selection")}</span>
+                <input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((a) => a.id)))} aria-label={t("workspace.selectAllAlbums")} data-testid="select-all-albums" />
               </th>
               <th className="px-3 py-2 font-medium">
                 <span className="sr-only">{t("common.cover")}</span>
               </th>
               <th className="px-3 py-2 font-medium">{t("common.album")}</th>
-              <th className="min-w-[9rem] px-3 py-2 font-medium">{t("workspace.artist")}</th>
-              <th className="px-3 py-2 font-medium">{t("workspace.year")}</th>
-              <th className="px-3 py-2 font-medium">{t("workspace.tracks")}</th>
-              <th className="px-3 py-2 font-medium">{t("common.format")}</th>
               <th className="px-3 py-2 font-medium">{t("common.provider")}</th>
-              <th className="px-2 py-2 text-center font-medium" title={t("workspace.fileIntegrityFlac")}>{t("workspace.integrity")}</th>
-              <th className="px-2 py-2 text-center font-medium" title={t("workspace.spectralAnalysis")}>{t("common.analysis")}</th>
-              <th className="px-2 py-2 text-center font-medium" title={t("workspace.tagWarningsAnd")}>{t("workspace.warnings")}</th>
-              <th className="px-2 py-2 font-medium" title={t("workspace.destinationCheckWhat")}>{t("workspace.destinations")}</th>
+              <th className="px-3 py-2 font-medium">{t("status.column")}</th>
             </tr>
           </thead>
           <tbody>
@@ -275,6 +254,7 @@ export function WorkspacePage() {
     },
   });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
+  const waiting = usePurchases().data?.count ?? 0;
 
   if (ws.isLoading)
     return (
@@ -350,6 +330,11 @@ export function WorkspacePage() {
           </>
         }
       />
+      {waiting > 0 && (
+        <Alert tone="info" data-testid="purchases-waiting">
+          {t("purchases.openWorkspaceInfo", { n: waiting })}
+        </Alert>
+      )}
       {w.warnings && w.warnings.length > 0 && (
         <Alert tone="warn" title={`${w.source_kind === "zip" ? t("count.warning", { n: w.warnings.length }) : t("workspace.unreadableFilesN", { n: w.warnings.length })}:`}>
           <ul className="mt-1 list-disc pl-5">

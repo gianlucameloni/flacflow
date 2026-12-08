@@ -37,17 +37,23 @@ const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", com
 const albumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/album/$albumId",
+  // ?focus=ALBUMARTIST: select the album's tracks and put the cursor in that field (a missing tag in the status)
+  validateSearch: (s: Record<string, unknown>): { focus?: string } => (typeof s.focus === "string" && s.focus ? { focus: s.focus } : {}),
   component: function AlbumRoute() {
     const { albumId } = albumRoute.useParams();
-    return lazyPage(<AlbumPage albumId={Number(albumId)} />);
+    const { focus } = albumRoute.useSearch();
+    return lazyPage(<AlbumPage albumId={Number(albumId)} focusTag={focus} />);
   },
 });
 const exportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/export",
   // ?view=history opens the "Storico" view of the Export page; the old ?view=verify moved to Tools › Folder check
-  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify" } =>
-    s.view === "history" || s.view === "verify" ? { view: s.view } : {},
+  // ?exclude=1,2: album ids left out of the selection (the blocked ones, from «Esporta N pronti»)
+  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify"; exclude?: string } => ({
+    ...(s.view === "history" || s.view === "verify" ? { view: s.view } : {}),
+    ...(typeof s.exclude === "string" && s.exclude ? { exclude: s.exclude } : {}),
+  }),
   beforeLoad: ({ search }) => {
     if (search.view === "verify") throw redirect({ to: "/tools/folder-check", replace: true });
   },
