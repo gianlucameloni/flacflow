@@ -419,7 +419,7 @@ export function ComparePage() {
 
   return (
     <div className="space-y-4" data-testid="compare-page">
-      <PageHeader title={t("compare.compare")} subtitle={t("compare.compareTheExports")} breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("compare.compare") }]} />
+      <PageHeader title={t("tools.titleCompare")} subtitle={t("compare.compareTheExports")} breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("compare.compare") }]} />
       <p className="max-w-4xl text-sm text-zinc-600 dark:text-zinc-400">
         {t.rich("compare.intro", { key: <b>{t("compare.fidelityToTheFlacSource")}</b> })}
       </p>

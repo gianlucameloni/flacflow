@@ -16,6 +16,8 @@ export interface PlayItem {
   title: string;
   album: string;
   duration: number;
+  /** the integrity check found the file corrupt: a failure to play is explained with it */
+  corrupt?: boolean;
 }
 
 export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
@@ -23,6 +25,7 @@ export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
   title: lookup(t.tags, "TITLE")?.[0] || t.filename,
   album: t.album_name ?? albumName ?? "",
   duration: t.duration,
+  corrupt: t.integrity?.status === "corrupt",
 });
 
 /** The tracks of the album of `track`, in the order of `all`. */
@@ -78,6 +81,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const tRef = useRef(t);
   tRef.current = t;
+  const playRef = useRef<{ current: PlayItem | null; next: PlayItem | undefined; load: (i: PlayItem) => void }>({ current: null, next: undefined, load: () => undefined });
 
   const load = useCallback((item: PlayItem, at?: number) => {
     const a = audio.current;
@@ -153,6 +157,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     else if (p) load(p);
   }, [queue, idx, load]);
 
+  playRef.current = { current, next: queue[idx + 1], load };
+
   // element events -> state
   useEffect(() => {
     const a = audio.current;
@@ -171,19 +177,37 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       error: () => {
         if (!a.getAttribute("src")) return;
         // a closed workspace also ends here: only a track that cannot be read in a live workspace is reported
-        const name = current?.title ?? "";
+        const { current: item, next: following, load: loadItem } = playRef.current;
+        const tr = tRef.current;
+        const code = a.error?.code;
+        const why = item?.corrupt
+          ? tr("player.errorCorrupt")
+          : code === 2
+            ? tr("player.errorNetwork")
+            : code === 3
+              ? tr("player.errorDecode")
+              : code === 4
+                ? tr("player.errorFormat")
+                : tr("player.errorUnknown");
         void qc
           .fetchQuery({ queryKey: ["workspace"], queryFn: api.workspace, staleTime: 0 })
-          .then((w) => w.status === "loaded" && w.id === wsId.current && toast(tRef.current("player.error", { name }), "error"))
-          .catch(() => undefined)
-          .finally(close);
+          .then((w) => {
+            if (w.status !== "loaded" || w.id !== wsId.current) return close();
+            toast(`${tr("player.error", { name: item?.title ?? "" })}: ${why}.${following ? ` ${tr("player.skipping")}` : ""}`, "error");
+            if (!following) return close();
+            // short pause so the toast can be read, then the next track (unless the user chose another one meanwhile)
+            setTimeout(() => {
+              if (playRef.current.current?.id === item?.id) loadItem(following);
+            }, 1500);
+          })
+          .catch(() => close());
       },
     };
     for (const [k, f] of Object.entries(on)) a.addEventListener(k, f);
     return () => {
       for (const [k, f] of Object.entries(on)) a.removeEventListener(k, f);
     };
-  }, [current?.title, close, qc]);
+  }, [close, qc]);
 
   // end of a track: the next one of the album, otherwise stop at the start
   useEffect(() => {

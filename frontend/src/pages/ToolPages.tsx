@@ -8,8 +8,8 @@ export function FolderCheckPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={t("common.folderCheck")}
-        subtitle={t("tools.descFolderCheck")}
+        title={t("tools.titleFolderCheck")}
+        subtitle={t("tools.subtitleFolderCheck")}
         breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("common.folderCheck") }]}
       />
       <FolderCheckPanel />
@@ -22,8 +22,8 @@ export function ApplyStructurePage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={t("common.applyStructure")}
-        subtitle={t("tools.applyStructureReorganise")}
+        title={t("tools.titleApplyStructure")}
+        subtitle={t("tools.subtitleApplyStructure")}
         breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("common.applyStructure") }]}
       />
       <RestructurePanel />

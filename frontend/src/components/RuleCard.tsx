@@ -79,7 +79,6 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
         <button className="min-w-0 flex-1 rounded text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <div className="truncate text-sm font-medium">
             {ruleName}
-            {info?.is_check && <span className="ml-2 text-xs font-normal text-zinc-500 dark:text-zinc-400">{t("settings.warningsOnly")}</span>}
           </div>
           <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}</div>
         </button>

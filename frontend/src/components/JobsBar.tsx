@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Square } from "lucide-react";
+import { CircleStop } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "../api/client";
 import { fmtSize } from "../lib";
@@ -255,7 +255,7 @@ export function JobsBar() {
                 )}
                 {j.link}
                 {j.onStop && (
-                  <Button size="sm" icon={Square} onClick={j.onStop} disabled={j.stopping} title={t("common.stopsTheCurrent")}>
+                  <Button size="sm" icon={CircleStop} onClick={j.onStop} disabled={j.stopping} title={t("common.stopsTheCurrent")}>
                     {j.stopLabel ?? t("common.stop")}
                   </Button>
                 )}
