@@ -17,6 +17,7 @@ import {
   type GridMode,
   TrackGrid,
   defaultColumnIds,
+  columnsWithData,
   isColumnHidden,
   orderedColumnIds,
   tagColId,
@@ -325,7 +326,7 @@ export function TrackWorkbench({
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
           {order.map((id) => {
             const d = defById.get(id);
-            const hidden = isColumnHidden(layout, id);
+            const hidden = isColumnHidden(layout, id, columnsWithData(tracks));
             return (
               <div key={id} className="flex items-center gap-2 px-3 py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-2">
