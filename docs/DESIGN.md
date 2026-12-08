@@ -642,3 +642,67 @@ Decided on 2026-12-07. The interface is available in Italian and English; the do
 
 - The quality is used only when a cover is re-encoded: `cover_mode` is `max` (resized covers), or `cover_jpg` is on and the source cover is not a JPEG.
 - The field is disabled when `cover_mode` is `source` and `cover_jpg` is off. A help line under the cover row states the rule in both languages. The three-column row keeps its layout; the help line sits outside the grid.
+
+## 17. v1.5 roadmap
+
+Decided on 2026-12-08, in priority order. All of it follows §1 (originals never modified, preview before applying, nothing overwritten without confirmation) and §14 (no memory between purchases). The guiding UX rule for this round: one obvious path through Workspace, Export and Cleanup; new options default to the behaviour most users want and stay out of the way otherwise.
+
+### 17.1 Grid "Tools" button renamed
+
+The tag grid toolbar button "Tools" becomes "Actions" (Italian "Azioni"), so it no longer clashes with the Tools menu.
+
+### 17.2 Other lossless and DSD sources
+
+- A workspace accepts ALAC (`.m4a` with the ALAC codec), WAV, AIFF/AIF, and DSD (`.dsf`, `.dff`) next to FLAC. On load each one is converted into a FLAC in the staging area (the same place used for ZIPs, §13.2); the originals are never touched and cleanup (keep, archive, delete) acts on them as for FLAC.
+- Tags are mapped to Vorbis comments: MP4 atoms (reverse of the export mapping), ID3 chunks in WAV/AIFF/DSF, RIFF INFO when there is nothing else. Embedded covers come along.
+- PCM sources are converted losslessly (`flac -8`, bit depth and rate kept, 32-bit integer and float sources reduced to 24-bit with a visible note). The converted FLAC is checked against the decoded source PCM (same MD5 rule as §16.1).
+- DSD is converted to PCM with ffmpeg at 24 bit and a selectable rate (default 88.2 kHz for DSD64, 176.4 kHz for DSD128 and above; low-pass as ffmpeg applies). This is a transform, not lossless: the album shows a "converted from DSD" badge and the export manifest records it.
+- The album list shows the source format ("ALAC", "WAV", "DSD64"). Rules, integrity (checks the converted FLAC and the decode of the original), analysis and export work unchanged on the converted files.
+- The conversion is a background job with progress, cancellable; the workspace opens when it is done.
+
+### 17.3 Listening in the browser
+
+- A play button on each track row (and in the selection panel) streams the source through `GET /api/tracks/{id}/audio` with HTTP range support. FLAC is served as is (browsers play it); for sources browsers cannot play (DSD before conversion is never served, so in practice none) the server transcodes to FLAC on the fly.
+- One small player bar at the bottom of the page: play/pause, seek, current track, next/previous within the album. It survives navigation between workspace pages and stops when the workspace closes.
+- The spectrogram dialog gets a play button synchronised with a cursor on the image.
+
+### 17.4 Functions in templates
+
+- Pipe functions after a variable, chainable: `{artist|upper}`, `{artist|lower}`, `{artist|title}`, `{artist|left:1}` (first N characters, for A-Z folders), `{album|right:4}`, `{title|replace:old:new}`, `{title|regex:pattern:replacement}`, `{track|pad:3}`, `{artist|initial}` (first letter after stripping leading articles "The", "A", "Il", "La"…, digits become "0-9"), `{genre|first}` (first value of a multi-value tag), `{artist|default:Unknown}`.
+- The existing fallback `{albumartist|artist}` keeps working: a pipe segment that is a known function name is a function, anything else is a fallback variable. Function names win; a tag that happens to share a function name can be reached with `{tag:name}`.
+- Live preview, validation errors and the template help list every function with an example.
+
+### 17.5 Sort tags and compilations
+
+- New rule `sort_tags`: fills `ARTISTSORT` and `ALBUMARTISTSORT` when missing ("The Beatles" → "Beatles, The"; configurable article list, default English and Italian articles), never overwrites existing values, optional for `COMPOSERSORT`.
+- New rule `compilation`: when the tracks of an album have different artists and no album artist, set `ALBUMARTIST` to a configurable value (default "Various Artists") and `COMPILATION=1`; when `COMPILATION=1` exists, make sure `ALBUMARTIST` is set.
+- Both are added, enabled, to the Comune pipeline of new installations; for existing ones they are offered once as a suggestion in Settings › Providers (not forced).
+- Templates get `{compilation}` (true/false) for paths like `{compilation?Compilations/}`.
+
+### 17.6 Dynamic range and true peak
+
+- The spectral analysis job also computes, per track and per album: DR value (DR Meter method: RMS of the loudest 20% of 3-second blocks against the second-highest peak), true peak (dBTP, 4x oversampling via ffmpeg `ebur128=peak=true`), and the number of clipped samples (consecutive full-scale samples).
+- The Analysis column shows DR next to the verdict; the album card shows album DR and the worst true peak. Warnings: true peak above 0 dBTP, clipping above a small threshold. They are information, not blocking.
+
+### 17.7 Cover checks and cropping
+
+- Validation warning when the front cover is smaller than a minimum side (default 500 px) or not square (ratio outside 0.98-1.02), configurable in Settings › General.
+- In the cover editor: crop to square (centre, with a draggable square selection) and the existing resize; the result becomes a new cover in the overlay (undoable), the original picture is untouched.
+
+### 17.8 ALAC destination
+
+- The third destination (§13.11) gets a third codec, ALAC (`.m4a`, lossless, bit depth and rate kept by default, optional limits like Reduced FLAC). Tags, cover, ReplayGain and verification as for AAC; verification compares decoded PCM with the source.
+
+### 17.9 Checksum files
+
+- FLAC destination option (off by default): write a checksum file per album folder, choosing `.ffp` (FLAC fingerprint: the STREAMINFO MD5 per file, the format used by archivists) and/or `.md5` (MD5 of each whole file). Also available for Reduced FLAC. Folder check (§14.4) verifies these files when present.
+
+### 17.10 Command after export
+
+- Scripts live in `/config/hooks/` and must be executable; they are put there on the host by the administrator. The UI never accepts a command line: it only lists the scripts found there and lets the user enable one, choose which destinations trigger it and set a timeout (default 300 s).
+- The script runs after a successful export, without a shell, with the working directory set to the destination root, and receives environment variables: `FLACFLOW_EVENT=export_done`, `FLACFLOW_RUN_ID`, `FLACFLOW_PROFILE`, `FLACFLOW_DESTINATIONS`, and a JSON file path `FLACFLOW_RESULT` describing every album folder and file written. Output (last 4 KB) and exit code go into the run report; a failure is a warning and a notification, never a failed export.
+- Same mechanism, same scripts directory, for automatic mode (§14.11) runs.
+
+### 17.11 UX review
+
+After the features above, an Opus UX review of the whole flow (open, edit, export, cleanup, tools, settings) in both languages, with the fixes it finds that keep the path short.
