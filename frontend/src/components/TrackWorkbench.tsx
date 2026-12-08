@@ -340,6 +340,16 @@ export function TrackWorkbench({
           })}
           <MenuSep />
           <MenuItem onClick={() => setMenu({ kind: "add", anchor: menu.anchor })}>{t("workspace.addColumn")}</MenuItem>
+          <MenuItem
+            disabled={!layout.widths || Object.keys(layout.widths).length === 0}
+            onClick={() => {
+              const { widths: _w, ...rest } = layout;
+              setLayout(rest);
+              setMenu(null);
+            }}
+          >
+            {t("workspace.resetWidths")}
+          </MenuItem>
           <MenuItem onClick={() => setLayout(EMPTY_LAYOUT)}>{t("common.defaults")}</MenuItem>
         </Popover>
       )}

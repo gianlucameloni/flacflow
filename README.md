@@ -49,16 +49,23 @@ notifications sent to ntfy, Gotify and webhooks is chosen separately under *Sett
    side panel closes with the button on the right of the toolbar (the state is remembered) and below 1440 px
    it opens as an overlaid drawer. The toolbar has three zones: filters and *View*, selection, then *Tools*,
    *Columns*, *Controls* (checks: integrity verification, analysis) and the primary *Run pipeline…*.
+   Every column header has a drag handle on its right edge: drag to resize, double-click to fit the widest visible
+   value, or focus it and use the arrow keys (Enter fits the content). New columns start as wide as their header
+   needs. The widths are remembered separately for *By album* and *All tracks*; *Columns › Reset widths* restores the defaults.
 4. The Export page is divided into numbered steps: 1 *Profile and albums* (shows integrity, analysis, provider and
    destination warnings for each album, and a summary of problems), 2 *Preview* (blocking errors grouped by
    album and cause, with *Open album*, *Run pipeline…* and *Force…*; then conflicts, warnings and the
    file detail), 3 *Run* (*Start export*, live progress; *Stop export…* asks for
    confirmation and leaves the files already written on disk) and 4 *Cleanup*. When the export finishes, a bar at the top offers
-   *Clean up workspace…*, *Compare with the references* and *New export*. The indicator in the header
-   (1 Workspace → 2 Export → 3 Cleanup) shows the counts and the current step. On every page, a status bar below
+   *Clean up workspace…*, *Compare with the references* and *New export*. The main menu is
+   Workspace · Export · Tools ▾ · Settings. *Workspace* shows the number of albums, *Export* shows how many albums are
+   left to export (for example "6 to export") or "Cleanup pending" once a finished run waits for cleanup; the tooltip
+   of each item has the detail. On every page, a status bar below
    the header lists the running jobs (integrity, analysis, destination check, export, folder check, apply structure, comparison) with *Stop*.
-   The *Folder check* and *History* views of the same page check an exported folder and list the recorded runs.
-   *Tools › Apply structure* reorganizes an already exported folder with a template.
+   The *History* view of the Export page lists the recorded runs. The *Tools* menu opens a dropdown with *Compare*,
+   *Folder check* and *Apply structure*, each with a one-line description, and *All tools* (an index page with the same
+   three as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check` and `#/tools/apply-structure`
+   (the old `#/compare` and `#/export?view=verify` addresses redirect there).
 5. In the cleanup you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them,
    unmodified, to the archive folder) or *Delete sources and remove* (double
    confirmation with the number of files). The workspace is emptied and you start over. FlacFlow does not remember what has already been
@@ -463,7 +470,7 @@ Examples:
 
 ### Comparison with the previous workflow
 
-The Compare menu entry validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
+Tools › *Compare* validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
 
 1. References: you drag in one or more `.mp3`/`.flac` files (uploaded as a stream to `/config/tmp/compare/<session>/`, max 300 MB per file; the 25 MB limit on images is unchanged), or you pick files or whole folders in the read-only browser of the `FLACFLOW_EXPORT_ROOTS` roots. If `FLACFLOW_REFERENCE_ROOTS` is configured, a third source *References* appears next to the export folders, with the same browser and the same automatic matching; without reference roots the source is not shown. The format is checked from the content, not from the extension.
 2. Matching with the workspace tracks: by tag (album + disc + track), then similar title (similarity ≥ 0.85 after removing case, punctuation and suffixes like “(Album Version)”), finally duration (±1.5 s). Each row shows the confidence and the reason; you can correct it with the searchable dropdown or exclude it. Pairs with confidence under 50% start out excluded.
@@ -512,7 +519,7 @@ The history is informational only: no function reads it to decide anything (conf
 
 ### Folder check
 
-Export › *Folder check* checks a folder inside the export roots (you choose it with the same folder picker as the
+Tools › *Folder check* checks a folder inside the export roots (you choose it with the same folder picker as the
 exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are accepted too). It does not use the history and changes nothing. For each audio file (`.flac`, `.mp3`, `.opus`, `.m4a`):
 
 - decoding: `flac -t` for FLACs (which also compares the STREAMINFO MD5; without an MD5 it is a warning), full decode with ffmpeg

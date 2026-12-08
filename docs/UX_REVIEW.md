@@ -134,7 +134,7 @@ Conventions: sentence case for labels, curly quotes around quoted names, "Worksp
 - F1 (high) The export plan errors must be grouped by cause and by album, e.g. "Night Signals: 6 tracce senza TRACKNUMBER" (6 tracks without TRACKNUMBER), with the probable cause ("nessun provider / pipeline non eseguita", no provider / pipeline not run) and the actions "Apri album" (Open album), "Esegui pipeline…", "Forza…" (Force…). File: `pages/ExportPage.tsx` ~128-137, ~580-590.
 - F2 (high) The Export album list needs the same badges as the Workspace list (integrity, analysis, provider or "nessun provider", already exported). Above the list, a summary such as "2 album senza provider · 1 traccia corrotta" (2 albums without provider · 1 corrupt track). The "⚠ 30" badge must be replaced with something understandable. File: ExportPage ~494-509.
 - F3 (high)
-  - Phase indicator in the header: "1 Workspace → 2 Export → 3 Pulizia" (1 Workspace → 2 Export → 3 Cleanup), with counts.
+  - Phase indicator in the header: "1 Workspace → 2 Export → 3 Pulizia" (1 Workspace → 2 Export → 3 Cleanup), with counts. Superseded: the stepper is gone and its information lives in the main nav (see "Navigation patterns" below).
   - A "Vai all'export →" (Go to export →) button in the album list toolbar.
   - In the final report, an action bar at the top: "Pulisci workspace…" as the primary action, "Confronta con i riferimenti" (Compare with references) and "Nuovo export" (New export) as secondary ones.
   - Export is split into numbered sections: 1 Profilo e album (Profile and albums), 2 Anteprima (Preview), 3 Esecuzione (Execution), 4 Pulizia (Cleanup).
@@ -245,3 +245,17 @@ Conventions: sentence case for labels, curly quotes around quoted names, "Worksp
 - The honest explanatory texts about limits.
 - The dark theme.
 - The zinc palette with a single indigo accent.
+
+## 5. Navigation patterns (nav badges and Tools menu)
+
+- Main menu: Workspace · Export · Tools ▾ · Settings. There is no separate stepper in the header.
+- Nav badge: a small pill inside a nav item that carries live status. Workspace shows the album count while a workspace is
+  loaded; Export shows "N da esportare" (N to export, same rule as the old stepper) or an amber "Pulizia da fare" (Cleanup pending)
+  when a finished run awaits cleanup; nothing when idle. Below `lg` the pill shows only the number (or a dot), from `lg` up the
+  full label. The tooltip of the item keeps the detail. Badges are status, never actions.
+- Tools menu: a dropdown (the shared `Popover` with `role="menu"`, arrow keys, Escape, click outside) listing each tool with an icon,
+  its name and a one-line description, then "Tutti gli strumenti" (All tools). The Tools item is highlighted on any `/tools/*` route.
+  The tool list lives in `components/toolsList.ts` and feeds both the dropdown and the index page cards.
+- Tool pages: breadcrumb "Strumenti › <tool>", a title equal to the menu name and a one-line subtitle.
+- Resizable grid columns: a 8 px handle on the right edge of every header (`role="separator"`, keyboard: arrows resize, Enter fits),
+  widths saved in the grid layout (`widths`) and reset from the Columns menu.

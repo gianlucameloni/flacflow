@@ -156,7 +156,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       onStop: () => stopFolderCheck.mutate(),
       stopping: stopFolderCheck.isPending,
       link: (
-        <Link to="/export" search={{ view: "verify" }} className="link text-xs">
+        <Link to="/tools/folder-check" className="link text-xs">
           {t("common.open")}
         </Link>
       ),
@@ -171,7 +171,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       onStop: () => stopRestructure.mutate(),
       stopping: stopRestructure.isPending,
       link: (
-        <Link to="/tools" className="link text-xs">
+        <Link to="/tools/apply-structure" className="link text-xs">
           {t("common.open")}
         </Link>
       ),
@@ -186,7 +186,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       stopping: stopDestCheck.isPending,
     });
   if (compare.data?.status === "running" && compare.data.progress)
-    jobs.push({ key: "compare", label: t("nav.compare"), done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending });
+    jobs.push({ key: "compare", label: t("nav.compare"), done: compare.data.progress.done, total: compare.data.progress.total, onStop: () => stopCompare.mutate(), stopping: stopCompare.isPending, link: <Link to="/tools/compare" className="link text-xs">{t("common.open")}</Link> });
 
   return {
     jobs,

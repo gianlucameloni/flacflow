@@ -136,7 +136,6 @@ export function FolderCheckPanel() {
   return (
     <div className="space-y-4" data-testid="folder-check-panel">
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">{t("common.folderCheck")}</h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t.rich("tools.folderCheckIntro", { flac: <code>flac -t</code>, json: <code>flacflow.json</code> })}
         </p>
