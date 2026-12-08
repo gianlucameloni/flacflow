@@ -487,8 +487,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                 for dest in prof.DESTINATIONS:
                     # base paths are machine specific: an unusable one falls back to the default
                     # of this installation, with a warning (the document stays portable)
-                    if dest == "flac_lite" and not d[dest]["base_path"]:
-                        continue  # FLAC ridotto without a folder: the default here (if any) or a choice later
+                    if dest in ("opus", "flac_lite") and not d[dest]["base_path"]:
+                        continue  # phone / FLAC ridotto without a folder: the default here (if any) or a choice later
                     base, err = dst.validate_base(settings, guard, d[dest]["base_path"], dest)
                     if base is None:
                         default, _ = dst.validate_base(settings, guard, "", dest)

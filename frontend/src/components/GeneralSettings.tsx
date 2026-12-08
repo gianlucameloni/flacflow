@@ -27,6 +27,7 @@ export function GeneralSettingsPanel() {
   const [dsdRate, setDsdRate] = useState<"auto" | "88.2" | "176.4">("auto");
   const [coverMin, setCoverMin] = useState("500");
   const [archiveDir, setArchiveDir] = useState("");
+  const [retention, setRetention] = useState("90");
   const [interval, setIntervalMin] = useState("5");
   const [threshold, setThreshold] = useState("0.7");
   const [margin, setMargin] = useState("0.2");
@@ -42,6 +43,7 @@ export function GeneralSettingsPanel() {
       setDsdRate(q.data.dsd_rate);
       setCoverMin(String(q.data.cover_min_side));
       setArchiveDir(q.data.archive_dir);
+      setRetention(String(q.data.history_retention_days));
       setIntervalMin(String(q.data.purchases_interval_min));
       setThreshold(String(q.data.detect_threshold));
       setMargin(String(q.data.detect_margin));
@@ -68,9 +70,11 @@ export function GeneralSettingsPanel() {
   const thrNum = frac(threshold);
   const marginNum = frac(margin);
   const detectOk = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
+  const retentionNum = /^\d+$/.test(retention.trim()) ? Number(retention.trim()) : NaN;
+  const retentionOk = Number.isInteger(retentionNum) && retentionNum >= 0;
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
@@ -81,13 +85,13 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: t("settings.generalSettings"),
     dirty,
     saving: save.isPending,
-    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk,
+    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk && retentionOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -97,6 +101,7 @@ export function GeneralSettingsPanel() {
       setDsdRate(d.dsd_rate);
       setCoverMin(String(d.cover_min_side));
       setArchiveDir(d.archive_dir);
+      setRetention(String(d.history_retention_days));
       setIntervalMin(String(d.purchases_interval_min));
       setThreshold(String(d.detect_threshold));
       setMargin(String(d.detect_margin));
@@ -226,6 +231,15 @@ export function GeneralSettingsPanel() {
           />
         </Field>
       </div>
+      <div className="card space-y-3 p-4" data-testid="history-settings">
+        <h2 className="text-lg font-semibold">{t("tools.exportHistory")}</h2>
+        <Field label={t("tools.keepHistoryFor")} hint={t("tools.retentionHelp", { n: d.default_history_retention_days })} error={retentionOk ? undefined : t("settings.retentionInvalid")}>
+          <div className="flex items-center gap-2">
+            <input className="input w-24 tabular-nums" inputMode="numeric" value={retention} data-testid="history-retention-days" aria-label={t("tools.keepHistoryFor")} onChange={(e) => setRetention(e.target.value)} />
+            <span className="text-sm">{t("tools.days")}</span>
+          </div>
+        </Field>
+      </div>
       <div className="card space-y-3 p-4" data-testid="detect-settings">
         <h2 className="text-lg font-semibold">{t("settings.providerRecognition")}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -279,8 +293,8 @@ export function GeneralSettingsPanel() {
                 <Button className="whitespace-nowrap" icon={Folder} data-testid="pick-archive" onClick={() => setPicking(true)}>
                   {t("common.browse")}
                 </Button>
-                <Button onClick={() => setArchiveDir("")} disabled={archiveDir === ""}>
-                  {t("settings.none")}
+                <Button onClick={() => setArchiveDir("")} disabled={archiveDir === ""} data-testid="archive-clear">
+                  {t("common.remove")}
                 </Button>
               </div>
             </Field>
@@ -290,7 +304,7 @@ export function GeneralSettingsPanel() {
       <ExportFolderPicker
         open={picking}
         kind="archive"
-        initial={archiveDir}
+        initial={archiveDir || (d.archive_roots.length === 1 ? (d.archive_roots[0]?.path ?? "") : "")}
         title={t("settings.archiveFolder")}
         onCancel={() => setPicking(false)}
         onPick={(p) => {

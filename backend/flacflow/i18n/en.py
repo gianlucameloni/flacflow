@@ -481,6 +481,9 @@ EN: dict[str, Any] = {
     "media.plex_missing": "Plex sections not found: {ids}",
     # ---- misc
     "dest.lite_no_default": "Reduced FLAC has no default base folder",
+    "dest.phone": "Phone ({codec})",
+    "dest.phone_any": "Phone",
+    "dest.phone_no_default": "Phone has no default base folder",
     # ---- notif_catalog
     "notify.event.export_finished": "Export finished",
     "notify.event.export_failed": "Export failed or interrupted",

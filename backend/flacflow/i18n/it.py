@@ -481,6 +481,9 @@ IT: dict[str, Any] = {
     "media.plex_missing": "Sezioni Plex inesistenti: {ids}",
     # ---- misc
     "dest.lite_no_default": "FLAC ridotto non ha una cartella base di default",
+    "dest.phone": "Telefono ({codec})",
+    "dest.phone_any": "Telefono",
+    "dest.phone_no_default": "Il telefono non ha una cartella base di default",
     # ---- notif_catalog
     "notify.event.export_finished": "Export terminato",
     "notify.event.export_failed": "Export fallito o interrotto",

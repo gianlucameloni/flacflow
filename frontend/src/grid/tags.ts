@@ -1,5 +1,5 @@
 import type { TagOp, Tags, TrackRow } from "../api/types";
-import { labelMap, translate, type MessageKey } from "../i18n";
+import { translate, type MessageKey } from "../i18n";
 
 /** Visible separator for multi-value tags in cells and fields. */
 export const SEP = "; ";
@@ -45,7 +45,9 @@ export const REQUIRED_TAGS = ["ALBUMARTIST", "ALBUM", "DATE", "DISCTOTAL", "TRAC
 export const isRequiredTag = (key: string) => FIXED_TAGS.includes(key.toUpperCase()) || REQUIRED_TAGS.includes(key.toUpperCase());
 
 export const FIXED_TAGS = ["DISCNUMBER", "TRACKNUMBER", "TITLE", "ARTIST"];
-export const FIXED_LABELS = labelMap("fixedTag");
+/** Tag columns use the raw tag key everywhere (UX review 2, P2-12): no translated names, so this map stays empty and
+ * callers fall back to the key. */
+export const FIXED_LABELS: Record<string, string> = {};
 const PREFERRED = ["ALBUMARTIST", "ALBUM", "DATE"];
 
 /** Vorbis comment field name: printable ASCII 0x20-0x7D except "=". */

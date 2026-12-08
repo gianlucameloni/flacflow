@@ -1,18 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Folder, Plus, Trash2, X } from "lucide-react";
+import { ChevronRight, Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE } from "../api/types";
+import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
+import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { EmptyState } from "./ui/EmptyState";
 import { Spinner } from "./ui/Spinner";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { TabPanel, Tabs } from "./ui/Tabs";
 import { useT } from "../i18n";
@@ -50,6 +52,7 @@ function DestinationEditor<T extends DestinationConfig>({
   presets,
   roots,
   extra,
+  advanced,
 }: {
   title: string;
   ext: "flac" | "mp3" | "opus" | "m4a" | "flac_lite";
@@ -57,7 +60,10 @@ function DestinationEditor<T extends DestinationConfig>({
   onChange: (v: T) => void;
   presets: number[];
   roots: string[];
+  /** always visible, under the cover options (codec, encoder profile, ceilings) */
   extra?: React.ReactNode;
+  /** behind the per-destination «Avanzate» disclosure (in addition to ReplayGain, verify and playlist) */
+  advanced?: React.ReactNode;
 }) {
   const t = useT();
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
@@ -65,12 +71,27 @@ function DestinationEditor<T extends DestinationConfig>({
   const base = value.base_path.replace(/\/+$/, "");
   const inRoot = roots.some((r) => base === r.replace(/\/+$/, "") || base.startsWith(r.replace(/\/+$/, "") + "/"));
   const baseError = !base.startsWith("/") ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
+  const [advOpen, setAdvOpen] = usePersistentState<boolean>(`flacflow.exportAdvanced.${ext}`, false);
+  const phone = ext === "opus" || ext === "m4a";
+  // a disabled destination is one line: its fields are not needed until it is turned on
+  if (!value.enabled)
+    return (
+      <fieldset className="card flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5" data-testid={`dest-${ext}`}>
+        <legend className="sr-only">{title}</legend>
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={false} onChange={(e) => set({ enabled: e.target.checked })} data-testid={`dest-enable-${ext}`} aria-label={t("exportSettings.enabledByDefaultNamed", { title })} />
+          {title}
+        </label>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.destOff")}</span>
+      </fieldset>
+    );
   return (
     <fieldset className="card space-y-3 p-4" data-testid={`dest-${ext}`}>
-      <legend className="px-1 text-sm font-semibold">{title}</legend>
+      <legend className="sr-only">{title}</legend>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        {t("exportSettings.enabledByDefault")}
+        <input type="checkbox" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} data-testid={`dest-enable-${ext}`} aria-label={t("exportSettings.enabledByDefaultNamed", { title })} />
+        <span className="text-sm font-semibold">{title}</span>
+        <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.enabledByDefault")}</span>
       </label>
       <Field label={t("exportSettings.baseFolder")}>
         <div className="flex gap-2">
@@ -89,6 +110,7 @@ function DestinationEditor<T extends DestinationConfig>({
         {baseError && (
           <span className="mt-1 block text-xs text-red-700 dark:text-red-400" data-testid={`base-error-${ext}`}>
             {baseError}
+            {phone && base === "" && ` ${t("exportSettings.phoneChooseFolder")}`}
           </span>
         )}
       </Field>
@@ -112,7 +134,6 @@ function DestinationEditor<T extends DestinationConfig>({
           aria-label={t("exportSettings.templateOf", { title })}
         />
       </Field>
-      <Help />
       <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
@@ -150,34 +171,43 @@ function DestinationEditor<T extends DestinationConfig>({
         <input type="checkbox" checked={value.cover_jpg} onChange={(e) => set({ cover_jpg: e.target.checked })} />
         {t.rich("exportSettings.writeCoverJpg", { name: <code>cover.jpg</code> })}
       </label>
-      <Field label="ReplayGain">
-        <select
-          className="input"
-          data-testid="replaygain-select"
-          value={value.replaygain ?? "off"}
-          onChange={(e) => set({ replaygain: e.target.value as "off" | "track" | "album" })}
-        >
-          <option value="off">{t("exportSettings.off")}</option>
-          <option value="track">{t("common.track")}</option>
-          <option value="album">{t("exportSettings.trackAlbum")}</option>
-        </select>
-      </Field>
-      {(value.replaygain ?? "off") !== "off" && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="replaygain-help">
-          {t("exportSettings.rgHelp1")}
-          {value.replaygain === "album" && t("exportSettings.theAlbumIs")}{" "}
-          {t("exportSettings.rgHelp2", { extra: value.replaygain === "track" ? t("exportSettings.includingAlbumLevel") : "" })}
-        </p>
-      )}
-      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.reReadsEvery")}>
-        <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
-        {t("exportSettings.verifyEachFile")}
-      </label>
-      <label className="flex items-center gap-2 text-sm" title={t("exportSettings.oneM3u8File")}>
-        <input type="checkbox" data-testid={`playlist-toggle-${ext}`} checked={value.playlist ?? false} onChange={(e) => set({ playlist: e.target.checked })} />
-        {t.rich("exportSettings.writePlaylist", { ext: <code>.m3u8</code> })}
-      </label>
       {extra}
+      <details open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={`advanced-${ext}`} className="group rounded-md border border-zinc-200 dark:border-zinc-700">
+        <summary className="flex cursor-pointer select-none items-center gap-1 rounded px-3 py-2 text-sm font-medium" aria-label={t("exportSettings.advancedOf", { title })}>
+          <ChevronRight size={14} aria-hidden className="transition-transform group-open:rotate-90" />
+          {t("exportSettings.advanced")}
+        </summary>
+        <div className="space-y-3 border-t border-zinc-200 p-3 dark:border-zinc-700">
+          <Field label="ReplayGain">
+            <select
+              className="input max-w-72"
+              data-testid="replaygain-select"
+              value={value.replaygain ?? "off"}
+              onChange={(e) => set({ replaygain: e.target.value as "off" | "track" | "album" })}
+            >
+              <option value="off">{t("exportSettings.off")}</option>
+              <option value="track">{t("common.track")}</option>
+              <option value="album">{t("exportSettings.trackAlbum")}</option>
+            </select>
+          </Field>
+          {(value.replaygain ?? "off") !== "off" && (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="replaygain-help">
+              {t("exportSettings.rgHelp1")}
+              {value.replaygain === "album" && t("exportSettings.theAlbumIs")}{" "}
+              {t("exportSettings.rgHelp2", { extra: value.replaygain === "track" ? t("exportSettings.includingAlbumLevel") : "" })}
+            </p>
+          )}
+          <label className="flex items-center gap-2 text-sm" title={t("exportSettings.reReadsEvery")}>
+            <input type="checkbox" data-testid="verify-toggle" checked={value.verify} onChange={(e) => set({ verify: e.target.checked })} />
+            {t("exportSettings.verifyEachFile")}
+          </label>
+          <label className="flex items-center gap-2 text-sm" title={t("exportSettings.oneM3u8File")}>
+            <input type="checkbox" data-testid={`playlist-toggle-${ext}`} checked={value.playlist ?? false} onChange={(e) => set({ playlist: e.target.checked })} />
+            {t.rich("exportSettings.writePlaylist", { ext: <code>.m3u8</code> })}
+          </label>
+          {advanced}
+        </div>
+      </details>
     </fieldset>
   );
 }
@@ -205,8 +235,16 @@ function ChecksumField({ value, onChange, id }: { value: ChecksumMode; onChange:
   );
 }
 
-/** Opus / AAC / ALAC for the phone: codec and bitrate live here (no shared encoder profile). */
-function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
+const PHONE_CODECS = (t: ReturnType<typeof useT>) => (
+  <>
+    <option value="opus">{t("exportSettings.opusOpus")}</option>
+    <option value="aac">{t("exportSettings.aacM4a")}</option>
+    <option value="alac">{t("exportSettings.alacM4a")}</option>
+  </>
+);
+
+/** Codec, mode and bitrate of the phone destination (no shared encoder profile): always visible. */
+function PhoneExtras({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
   const t = useT();
   const aac = value.codec === "aac";
   const alac = value.codec === "alac";
@@ -218,41 +256,24 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
       mode: codec === "opus" ? "vbr" : "cbr",
       bitrate: value.bitrate === (codec === "opus" ? AAC_DEFAULT_BITRATE : OPUS_DEFAULT_BITRATE) ? (codec === "opus" ? OPUS_DEFAULT_BITRATE : AAC_DEFAULT_BITRATE) : value.bitrate,
     });
+  const codec = (
+    <Field label={t("exportSettings.codec")} className={alac ? "max-w-72" : ""}>
+      <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac" | "alac")}>
+        {PHONE_CODECS(t)}
+      </select>
+    </Field>
+  );
   if (alac)
     return (
       <div className="space-y-2" data-testid="opus-extras">
-        <Field label={t("exportSettings.codec")} className="max-w-72">
-          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac" | "alac")}>
-            <option value="opus">{t("exportSettings.opusOpus")}</option>
-            <option value="aac">{t("exportSettings.aacM4a")}</option>
-            <option value="alac">{t("exportSettings.alacM4a")}</option>
-          </select>
-        </Field>
-        <div className="flex flex-wrap gap-x-6 gap-y-1">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" data-testid="alac-limit-rate" checked={value.limit_rate ?? false} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
-            {t("exportSettings.maximumFrequency44")}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" data-testid="alac-limit-depth" checked={value.limit_depth ?? false} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
-            {t("exportSettings.maximumDepth16")}
-          </label>
-        </div>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          {t("exportSettings.alacHelp")} {t("exportSettings.extrasNotCopied")}
-        </p>
+        {codec}
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.alacHelp")} {t("exportSettings.extrasNotCopied")}</p>
       </div>
     );
   return (
     <div className="space-y-2" data-testid="opus-extras">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={t("exportSettings.codec")}>
-          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac" | "alac")}>
-            <option value="opus">{t("exportSettings.opusOpus")}</option>
-            <option value="aac">{t("exportSettings.aacM4a")}</option>
-            <option value="alac">{t("exportSettings.alacM4a")}</option>
-          </select>
-        </Field>
+        {codec}
         <Field label={t("common.mode")}>
           <select className="input" data-testid="opus-mode" value={value.mode} onChange={(e) => onChange({ ...value, mode: e.target.value as "vbr" | "cbr" })}>
             <option value="vbr">VBR</option>
@@ -270,30 +291,51 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
         )}
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        {aac
-          ? t("exportSettings.ffmpegNativeAac")
-          : t("exportSettings.libopusVbr160")}{" "}
-        {t("exportSettings.extrasNotCopied")}
+        {aac ? t("exportSettings.ffmpegNativeAac") : t("exportSettings.libopusVbr160")} {t("exportSettings.extrasNotCopied")}
       </p>
     </div>
   );
 }
 
-/** FLAC ridotto: the ceilings and the compression level (DESIGN 14.8). */
+/** ALAC limits (advanced): only for the lossless phone codec. */
+function PhoneAdvanced({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
+  const t = useT();
+  if (value.codec !== "alac") return null;
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-1" data-testid="alac-limits">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" data-testid="alac-limit-rate" checked={value.limit_rate ?? false} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
+        {t("exportSettings.maximumFrequency44")}
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" data-testid="alac-limit-depth" checked={value.limit_depth ?? false} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
+        {t("exportSettings.maximumDepth16")}
+      </label>
+    </div>
+  );
+}
+
+/** FLAC ridotto: the ceilings that define the destination stay visible. */
 function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: (v: FlacLiteConfig) => void }) {
   const t = useT();
   return (
-    <div className="space-y-2" data-testid="flac-lite-extras">
-      <div className="flex flex-wrap gap-x-6 gap-y-1">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" data-testid="lite-limit-rate" checked={value.limit_rate} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
-          {t("exportSettings.maximumFrequency44")}
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" data-testid="lite-limit-depth" checked={value.limit_depth} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
-          {t("exportSettings.maximumDepth16")}
-        </label>
-      </div>
+    <div className="flex flex-wrap gap-x-6 gap-y-1" data-testid="flac-lite-extras">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" data-testid="lite-limit-rate" checked={value.limit_rate} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
+        {t("exportSettings.maximumFrequency44")}
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" data-testid="lite-limit-depth" checked={value.limit_depth} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
+        {t("exportSettings.maximumDepth16")}
+      </label>
+    </div>
+  );
+}
+
+function FlacLiteAdvanced({ value, onChange }: { value: FlacLiteConfig; onChange: (v: FlacLiteConfig) => void }) {
+  const t = useT();
+  return (
+    <div className="space-y-2">
       <Field label={t("exportSettings.compressionLevel0")} className="max-w-48">
         <input
           type="number"
@@ -427,6 +469,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
           </p>
         ))}
       </div>
+      <Help />
       <DestinationEditor<FlacConfig>
         title="FLAC"
         ext="flac"
@@ -434,7 +477,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         onChange={(flac) => setDraft({ ...draft, flac })}
         presets={settings.cover_presets}
         roots={rootPaths}
-        extra={<FlacExtras value={draft.flac} onChange={(flac) => setDraft({ ...draft, flac })} />}
+        advanced={<FlacExtras value={draft.flac} onChange={(flac) => setDraft({ ...draft, flac })} />}
       />
       <DestinationEditor<Mp3Config>
         title="MP3"
@@ -461,13 +504,14 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         }
       />
       <DestinationEditor<OpusConfig>
-        title={draft.opus.codec === "aac" ? t("exportSettings.aacPhone") : draft.opus.codec === "alac" ? t("exportSettings.alacPhone") : t("exportSettings.opusPhone")}
+        title={destLabel("opus", undefined, draft.opus)}
         ext={draft.opus.codec === "opus" ? "opus" : "m4a"}
         value={draft.opus}
         onChange={(opus) => setDraft({ ...draft, opus })}
         presets={settings.cover_presets}
         roots={rootPaths}
-        extra={<OpusExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
+        extra={<PhoneExtras value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
+        advanced={<PhoneAdvanced value={draft.opus} onChange={(opus) => setDraft({ ...draft, opus })} />}
       />
       <DestinationEditor<FlacLiteConfig>
         title={t("exportSettings.reducedFlac")}
@@ -477,6 +521,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         presets={settings.cover_presets}
         roots={rootPaths}
         extra={<FlacLiteExtras value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
+        advanced={<FlacLiteAdvanced value={draft.flac_lite} onChange={(flac_lite) => setDraft({ ...draft, flac_lite })} />}
       />
       <ConfirmDialog
         open={confirmDelete}
@@ -819,12 +864,37 @@ function GeneralSettings() {
   );
 }
 
+const trimSlash = (p: string) => p.replace(/\/+$/, "");
+
+/** One-time notice (UX review 2, P2-5): a phone folder equal to the MP3 one is suggested to be separate. Nothing is changed. */
+function PhoneFolderNotice() {
+  const t = useT();
+  const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
+  const [dismissed, setDismissed] = usePersistentState<boolean>("flacflow.phoneFolderNotice", false);
+  if (dismissed) return null;
+  const shared = (profiles.data ?? []).find((p) => p.opus.enabled && trimSlash(p.opus.base_path) !== "" && trimSlash(p.opus.base_path) === trimSlash(p.mp3.base_path));
+  if (!shared) return null;
+  const mp3 = trimSlash(shared.mp3.base_path);
+  const suggestion = `${mp3.slice(0, Math.max(mp3.lastIndexOf("/"), 0))}/phone`;
+  return (
+    <Alert tone="info" data-testid="phone-folder-notice">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1">{t("exportSettings.phoneSharesMp3", { name: shared.name, path: suggestion })}</span>
+        <Button size="sm" onClick={() => setDismissed(true)} data-testid="phone-folder-notice-dismiss">
+          {t("common.close")}
+        </Button>
+      </div>
+    </Alert>
+  );
+}
+
 export function ExportSettingsPanel() {
   const t = useT();
   const [sub, setSub] = useState<"profiles" | "encoders" | "general">("profiles");
   const leave = useLeave();
   return (
     <div className="space-y-4">
+      <PhoneFolderNotice />
       <Tabs
         label={t("exportSettings.exportSections")}
         idPrefix="export-settings"

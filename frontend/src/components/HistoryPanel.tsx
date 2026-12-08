@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type HistoryFileInfo, type HistoryRunInfo } from "../api/types";
@@ -83,49 +84,6 @@ function RunFiles({ run }: { run: HistoryRunInfo }) {
   );
 }
 
-/** How long the history is kept (DESIGN 14.5): older entries are deleted at startup and once a day. */
-function RetentionField() {
-  const t = useT();
-  const qc = useQueryClient();
-  const g = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings });
-  const [text, setText] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: (days: number) => api.putGeneralSettings({ history_retention_days: days }),
-    onSuccess: () => {
-      setText(null);
-      toast(t("tools.historyRetentionSaved"));
-      void qc.invalidateQueries({ queryKey: ["general-settings"] });
-      void qc.invalidateQueries({ queryKey: ["export-history"] });
-    },
-    onError: (e) => toast(errMsg(e), "error"),
-  });
-  if (!g.data) return null;
-  const value = text ?? String(g.data.history_retention_days);
-  const n = Number(value);
-  const valid = value.trim() !== "" && Number.isInteger(n) && n >= 0;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="history-retention">
-      <label htmlFor="history-retention-days">{t("tools.keepHistoryFor")}</label>
-      <input
-        id="history-retention-days"
-        className="input w-20"
-        type="number"
-        min={0}
-        value={value}
-        onChange={(e) => setText(e.target.value)}
-        aria-describedby="history-retention-help"
-      />
-      <span>{t("tools.days")}</span>
-      <Button size="sm" disabled={!valid || text === null || save.isPending} onClick={() => save.mutate(n)}>
-        {t("common.save")}
-      </Button>
-      <span id="history-retention-help" className="text-xs text-zinc-500 dark:text-zinc-400">
-        {t("tools.retentionHelp", { n: g.data.default_history_retention_days })}
-      </span>
-    </div>
-  );
-}
-
 export function HistoryPanel() {
   const t = useT();
   const qc = useQueryClient();
@@ -159,7 +117,15 @@ export function HistoryPanel() {
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t("tools.listOfThe")}
         </p>
-        <RetentionField />
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="history-retention-link">
+          {t.rich("tools.retentionMoved", {
+            link: (
+              <Link to="/settings" search={{ tab: "general" }} className="link">
+                {t("tools.retentionLink")}
+              </Link>
+            ),
+          })}
+        </p>
       </div>
       {q.isLoading && (
         <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
