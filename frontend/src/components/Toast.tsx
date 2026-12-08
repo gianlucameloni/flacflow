@@ -39,7 +39,7 @@ function subscribe(l: () => void) {
 export function Toaster() {
   const list = useSyncExternalStore(subscribe, () => items);
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-[calc(1rem+var(--player-h,0px))] left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" role="status" aria-live="polite">
       {list.map((t) => (
         <div
           key={t.id}

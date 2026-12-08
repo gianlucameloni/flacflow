@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, apiHeaders } from "../api/client";
 import type { TrackRow } from "../api/types";
 import { useAnalysisRun } from "../hooks/useAnalysis";
@@ -7,6 +8,7 @@ import { VerdictIcon } from "./StatusIcons";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { usePlayer, usePlayerClock } from "./Player";
 import { fmtNumber, useT } from "../i18n";
 
 const GUIDES = [16000, 19500, 20000, 22050, 24000];
@@ -20,8 +22,13 @@ interface Loaded {
 }
 
 /** The spectrogram of one track (ffmpeg PNG) with a frequency guide and the analysis verdict. */
-export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; onClose: () => void }) {
+export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow | null; onClose: () => void; onPlay?: (trackId: number, at?: number) => void }) {
   const t = useT();
+  const player = usePlayer();
+  const { time } = usePlayerClock();
+  const cursor = useRef<SVGLineElement | null>(null);
+  const isCurrent = track !== null && player.current?.id === track.id;
+  const dur = track?.duration || 0;
   const [img, setImg] = useState<Loaded | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +65,31 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, attempt]);
+
+  // playback cursor: follows the audio clock frame by frame while playing
+  useEffect(() => {
+    const line = cursor.current;
+    if (!line || !img || !size || !isCurrent || dur <= 0) return;
+    const [x0, , w] = img.box;
+    let raf = 0;
+    const draw = () => {
+      const x = x0 + w * Math.min(1, player.now() / dur);
+      line.setAttribute("x1", String(x));
+      line.setAttribute("x2", String(x));
+      if (player.playing) raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [img, size, isCurrent, dur, player.playing, player.now, player.playing ? 0 : time]);
+
+  const seekTo = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!track || !onPlay || !img || !size || dur <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * size[0];
+    const [x0, , w] = img.box;
+    if (x < x0 || x > x0 + w) return;
+    onPlay(track.id, ((x - x0) / w) * dur);
+  };
 
   const a = track?.analysis;
   const d = a?.data ?? null;
@@ -101,7 +133,7 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
             )}
             {!img && !error && <p className="p-4 text-sm text-zinc-300">{t("common.generatingTheSpectrogram")}</p>}
             {img && (
-              <div className="relative inline-block min-w-full" data-testid="spectro-image">
+              <div className={`relative inline-block min-w-full ${onPlay ? "cursor-crosshair" : ""}`} data-testid="spectro-image" onClick={seekTo}>
                 <img
                   src={img.url}
                   alt={t("common.spectrogramOf", { name: track.filename })}
@@ -118,6 +150,9 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
                         </text>
                       </g>
                     ))}
+                    {isCurrent && (
+                      <line ref={cursor} data-testid="spectro-cursor" x1={bx} x2={bx} y1={by} y2={by + bh} stroke="#fff" strokeWidth={2} opacity={0.9} />
+                    )}
                     {d?.cutoff_hz != null && d.cutoff_hz < img.nyquist * 0.995 && (
                       <g>
                         <line x1={bx} x2={bx + bw} y1={yOf(d.cutoff_hz)} y2={yOf(d.cutoff_hz)} stroke="#22d3ee" strokeWidth={1.5} />
@@ -131,9 +166,25 @@ export function SpectrogramDialog({ track, onClose }: { track: TrackRow | null; 
               </div>
             )}
           </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            {t("common.yellowLinesReference")}
-          </p>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+            {onPlay && (
+              <>
+                <Button
+                  size="sm"
+                  icon={isCurrent && player.playing ? Pause : Play}
+                  data-testid="spectro-play"
+                  onClick={() => (isCurrent ? player.toggle() : onPlay(track.id))}
+                >
+                  {isCurrent && player.playing ? t("player.pause") : t("player.play")}
+                </Button>
+                <span className="tabular-nums" data-testid="spectro-time">
+                  {formatDuration(isCurrent ? time : 0)} / {formatDuration(dur)}
+                </span>
+                <span>{t("player.seekHint")}</span>
+              </>
+            )}
+            <span>{t("common.yellowLinesReference")}</span>
+          </div>
 
           <div className="rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="spectro-verdict">
             {a?.status === "done" && d ? (

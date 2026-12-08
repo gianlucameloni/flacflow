@@ -621,6 +621,12 @@ IT: dict[str, Any] = {
     "template.format_invalid": "formato non valido: '{fmt}' (atteso un numero, es. 02)",
     "template.negation": "la negazione '!' richiede una condizione '?'",
     "template.format_cond": "il formato numerico non si applica a una condizione",
+    "template.fn_args": "funzione '{name}': attesi {expected} argomenti, trovati {found} (i caratteri ':' '|' '}}' vanno preceduti da '\\')",
+    "template.fn_arg_int": "funzione '{name}': '{arg}' non è un numero valido (da {lo} a {hi})",
+    "template.fn_empty_arg": "funzione '{name}': il testo da cercare non può essere vuoto",
+    "template.regex_invalid": "espressione regolare non valida: {error}",
+    "template.regex_group": "riferimento al gruppo \\{ref} inesistente nell'espressione regolare",
+    "template.regex_too_long": "espressione regolare troppo lunga (massimo {max} caratteri)",
     "template.error_at": "{message} (posizione {position})",
     # ---- providers
     "prov.hints_object": "gli indizi devono essere un oggetto",

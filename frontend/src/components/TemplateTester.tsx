@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { useT } from "../i18n";
 
@@ -42,6 +43,7 @@ export function TemplateTester() {
           close: <code>{"}}"}</code>,
         })}
       </p>
+      <TemplateFunctionsHelp />
       <textarea
         className="input font-mono"
         aria-label={t("common.template")}

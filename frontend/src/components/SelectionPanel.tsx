@@ -1,4 +1,4 @@
-import { AudioLines, ChevronDown, List, Plus, Trash2 } from "lucide-react";
+import { AudioLines, ChevronDown, List, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TrackRow } from "../api/types";
@@ -17,6 +17,7 @@ import {
 import { formatDuration } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
+import { usePlayer } from "./Player";
 import { MultiValueEditor } from "./MultiValueEditor";
 import { type Anchor, MenuItem, Popover, anchorOf } from "./Popover";
 import { toast } from "./Toast";
@@ -212,6 +213,17 @@ function AnalysisSummary({ track }: { track: TrackRow }) {
   );
 }
 
+function PlayButton({ trackId, onPlay }: { trackId: number; onPlay: (id: number) => void }) {
+  const t = useT();
+  const p = usePlayer();
+  const active = p.current?.id === trackId && p.playing;
+  return (
+    <Button icon={active ? Pause : Play} data-testid="panel-play" onClick={() => onPlay(trackId)}>
+      {active ? t("player.pause") : t("player.play")}
+    </Button>
+  );
+}
+
 function StreamInfo({ selected }: { selected: TrackRow[] }) {
   const tr = useT();
   const formats = new Map<string, number>();
@@ -251,12 +263,14 @@ export function SelectionPanel({
   actions,
   knownKeys,
   onSpectrogram,
+  onPlay,
 }: {
   tracks: TrackRow[];
   selection: ReadonlySet<number>;
   actions: TrackActions;
   knownKeys: string[];
   onSpectrogram?: (trackId: number) => void;
+  onPlay?: (trackId: number) => void;
 }) {
   const t = useT();
   const selected = useMemo(() => tracks.filter((t) => selection.has(t.id)), [tracks, selection]);
@@ -342,9 +356,12 @@ export function SelectionPanel({
         {selected.length === 1 && onSpectrogram && (
           <>
             <AnalysisSummary track={selected[0] as TrackRow} />
-            <Button className="mt-1" icon={AudioLines} data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
-              {t("workspace.spectrogram")}
-            </Button>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {onPlay && <PlayButton trackId={(selected[0] as TrackRow).id} onPlay={onPlay} />}
+              <Button icon={AudioLines} data-testid="open-spectrogram" onClick={() => onSpectrogram((selected[0] as TrackRow).id)}>
+                {t("workspace.spectrogram")}
+              </Button>
+            </div>
           </>
         )}
       </div>

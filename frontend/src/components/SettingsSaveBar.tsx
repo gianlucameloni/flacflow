@@ -42,7 +42,7 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
       {children}
       {dirty.length > 0 && (
         <div
-          className="sticky bottom-3 z-20 mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50/95 px-4 py-2 shadow-lg backdrop-blur dark:border-amber-800 dark:bg-amber-950/90"
+          className="sticky bottom-[calc(0.75rem+var(--player-h,0px))] z-20 mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50/95 px-4 py-2 shadow-lg backdrop-blur dark:border-amber-800 dark:bg-amber-950/90"
           role="region"
           aria-label={t("settings.unsavedChanges")}
           data-testid="unsaved-bar"

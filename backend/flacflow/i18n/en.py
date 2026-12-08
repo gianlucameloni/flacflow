@@ -621,6 +621,12 @@ EN: dict[str, Any] = {
     "template.format_invalid": "invalid format: '{fmt}' (a number such as 02 is expected)",
     "template.negation": "the negation '!' requires a condition '?'",
     "template.format_cond": "the numeric format does not apply to a condition",
+    "template.fn_args": "function '{name}': expected {expected} arguments, found {found} (escape ':' '|' '}}' with '\\')",
+    "template.fn_arg_int": "function '{name}': '{arg}' is not a valid number ({lo} to {hi})",
+    "template.fn_empty_arg": "function '{name}': the text to search for cannot be empty",
+    "template.regex_invalid": "invalid regular expression: {error}",
+    "template.regex_group": "reference to missing group \\{ref} in the regular expression",
+    "template.regex_too_long": "regular expression too long (maximum {max} characters)",
     "template.error_at": "{message} (position {position})",
     # ---- providers
     "prov.hints_object": "the hints must be an object",

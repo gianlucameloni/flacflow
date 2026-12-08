@@ -17,6 +17,7 @@ export const SHORTCUT_GROUPS: Group[] = [
       ["⌘Z", "shortcuts.undo"],
       ["⇧⌘Z", "shortcuts.redo"],
       ["Esc", "shortcuts.escape"],
+      ["shortcuts.keySpace", "shortcuts.playPause"],
     ],
   },
   {

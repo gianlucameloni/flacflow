@@ -5,6 +5,8 @@ Syntax::
     {var}                    variable (tag or derived), case-insensitive
     {track:02}               zero-padded when the value is numeric (otherwise as is)
     {albumartist|artist}     fallback chain: first non-empty value
+    {artist|upper}           functions after a pipe (DESIGN 17.4), chainable: {artist|initial|upper}
+    {tag:name}               the tag called "name" even when it is also a function name
     {cond?text}              text included when cond is truthy (non-empty and not "0")
     {!cond?text}             negation; ``text`` may contain any template construct
     {{  }}                   literal braces
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -57,10 +60,30 @@ class Text:
 
 
 @dataclass(frozen=True)
+class VarRef:
+    """A variable inside an expression: the value when the current one is still empty."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class Fn:
+    """A pipe function with its (already validated) arguments."""
+
+    name: str
+    args: tuple[str, ...]
+    apply: Callable[[list[str]], list[str]]
+
+
+Step = VarRef | Fn
+
+
+@dataclass(frozen=True)
 class Var:
-    names: tuple[str, ...]
+    names: tuple[str, ...]  # variable names only (fallback chain), for the callers that inspect them
     width: int | None
     pos: int
+    steps: tuple[Step, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,12 +92,228 @@ class Cond:
     negate: bool
     body: tuple[Node, ...]
     pos: int
+    steps: tuple[Step, ...] = ()
 
 
 Node = Text | Var | Cond
 
 
+# ------------------------------------------------------------------ functions (DESIGN 17.4)
+
+# leading articles stripped by ``initial`` (matched case-insensitively, followed by a space; "L'" directly)
+INITIAL_ARTICLES = ("The", "A", "An", "Il", "Lo", "La", "I", "Gli", "Le", "L'", "Un", "Una", "Uno")
+MAX_CUT = 255
+MAX_REGEX = 200
+
+
+def _joined(values: list[str]) -> str:
+    return ", ".join(v for v in values if v)
+
+
+def _title(s: str) -> str:
+    return re.sub(
+        r"(?<![\w'\u2019])\w[\w'\u2019]*",
+        lambda m: m.group()[0].upper() + m.group()[1:].lower(),
+        s,
+    )
+
+
+def _strip_article(s: str) -> str:
+    t = s.lstrip()
+    low = t.casefold()
+    for art in INITIAL_ARTICLES:
+        a = art.casefold()
+        if a.endswith("'"):
+            n = len(a)
+            hit = low[:n] in (a, a[:-1] + "\u2019")
+        else:
+            n = len(a)
+            hit = low.startswith(a) and len(t) > n and t[n].isspace()
+        if hit and t[n:].strip():
+            return t[n:].lstrip()
+    return t
+
+
+def initial_of(s: str) -> str:
+    """First letter for A-Z folders: articles skipped, digits -> "0-9", accents dropped on Latin."""
+    t = _strip_article(s)
+    for ch in t:
+        if not ch.isalnum():
+            continue
+        if ch.isdigit():
+            return "0-9"
+        if unicodedata.name(ch, "").startswith("LATIN"):
+            return unicodedata.normalize("NFKD", ch)[0].upper()[:1]
+        return ch
+    return ""
+
+
+def _int_arg(fn: str, raw: str, lo: int, hi: int, pos: int) -> int:
+    t = raw.strip()
+    if not re.fullmatch(r"\d{1,4}", t) or not lo <= int(t) <= hi:
+        raise TemplateError(Msg("template.fn_arg_int", name=fn, arg=raw, lo=lo, hi=hi), pos)
+    return int(t)
+
+
+def _per_text(f: Callable[[str], str]) -> Callable[[list[str]], list[str]]:
+    return lambda vals: [f(_joined(vals))]
+
+
+def _mk_upper(a: tuple[str, ...], pos: int):
+    return _per_text(str.upper)
+
+
+def _mk_lower(a: tuple[str, ...], pos: int):
+    return _per_text(str.lower)
+
+
+def _mk_title(a: tuple[str, ...], pos: int):
+    return _per_text(_title)
+
+
+def _mk_initial(a: tuple[str, ...], pos: int):
+    return _per_text(initial_of)
+
+
+def _mk_first(a: tuple[str, ...], pos: int):
+    return lambda vals: [next((v for v in vals if v), "")]
+
+
+def _mk_left(a: tuple[str, ...], pos: int):
+    n = _int_arg("left", a[0], 1, MAX_CUT, pos)
+    return _per_text(lambda s: s[:n])
+
+
+def _mk_right(a: tuple[str, ...], pos: int):
+    n = _int_arg("right", a[0], 1, MAX_CUT, pos)
+    return _per_text(lambda s: s[-n:])
+
+
+def _mk_pad(a: tuple[str, ...], pos: int):
+    n = _int_arg("pad", a[0], 1, MAX_PAD, pos)
+    return _per_text(lambda s: s.strip().zfill(n) if s.strip().isascii() and s.strip().isdigit() else s)
+
+
+def _mk_replace(a: tuple[str, ...], pos: int):
+    old, new = a
+    if not old:
+        raise TemplateError(Msg("template.fn_empty_arg", name="replace"), pos)
+    return _per_text(lambda s: s.replace(old, new))
+
+
+def _mk_regex(a: tuple[str, ...], pos: int):
+    pattern, repl = a
+    if not pattern:
+        raise TemplateError(Msg("template.fn_empty_arg", name="regex"), pos)
+    if len(pattern) > MAX_REGEX:
+        raise TemplateError(Msg("template.regex_too_long", max=MAX_REGEX), pos)
+    try:
+        rx = re.compile(pattern)
+    except re.error as exc:
+        raise TemplateError(Msg("template.regex_invalid", error=str(exc)), pos) from None
+    for ref in re.findall(r"(?<!\\)\\(\d+)", repl):
+        if int(ref) > rx.groups:
+            raise TemplateError(Msg("template.regex_group", ref=ref), pos)
+    try:
+        rx.sub(repl, "")
+    except (re.error, IndexError) as exc:
+        raise TemplateError(Msg("template.regex_invalid", error=str(exc)), pos) from None
+    return _per_text(lambda s: rx.sub(repl, s))
+
+
+def _mk_default(a: tuple[str, ...], pos: int):
+    text = a[0]
+    return lambda vals: vals if _joined(vals).strip() else [text]
+
+
+# name -> (number of arguments, builder)
+FUNCTIONS: dict[str, tuple[int, Callable]] = {
+    "upper": (0, _mk_upper),
+    "lower": (0, _mk_lower),
+    "title": (0, _mk_title),
+    "left": (1, _mk_left),
+    "right": (1, _mk_right),
+    "replace": (2, _mk_replace),
+    "regex": (2, _mk_regex),
+    "pad": (1, _mk_pad),
+    "initial": (0, _mk_initial),
+    "first": (0, _mk_first),
+    "default": (1, _mk_default),
+}
+
+
 # ------------------------------------------------------------------ parser
+
+
+ESCAPABLE = ("\\", ":", "|", "}", "{", "?")
+
+
+def _split_unescaped(raw: str, sep: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if c == "\\" and raw[i + 1 : i + 2] in ESCAPABLE:
+            cur.append(raw[i : i + 2])
+            i += 2
+            continue
+        if c == sep:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return parts
+
+
+def _unescape(raw: str) -> str:
+    return re.sub(r"\\([\\:|}{?])", r"\1", raw)
+
+
+def _parse_header(header: str, pos: int) -> tuple[tuple[str, ...], int | None, tuple[Step, ...]]:
+    """``a|b|upper|left:1`` (or ``track:02``) -> variable names, numeric width, steps.
+
+    A segment after the first that is a function name (with the right number of arguments) is a
+    function; anything else is a fallback variable. ``tag:name`` always names a variable.
+    """
+    segments = _split_unescaped(header, "|")
+    names: list[str] = []
+    steps: list[Step] = []
+    width: int | None = None
+    last = len(segments) - 1
+    for i, seg in enumerate(segments):
+        name_raw, *args_raw = _split_unescaped(seg, ":")
+        name = _unescape(name_raw).strip()
+        if not name:
+            raise TemplateError(Msg("template.var_empty"), pos)
+        spec = FUNCTIONS.get(name.casefold()) if i > 0 else None
+        if spec is not None:
+            n_args, build = spec
+            if len(args_raw) != n_args:
+                raise TemplateError(
+                    Msg("template.fn_args", name=name.casefold(), expected=n_args, found=len(args_raw)), pos
+                )
+            args = tuple(_unescape(a) for a in args_raw)
+            steps.append(Fn(name.casefold(), args, build(args, pos)))
+            continue
+        if args_raw:
+            fmt = ":".join(_unescape(a) for a in args_raw)
+            if name.casefold() == "tag" and len(args_raw) == 1 and not re.fullmatch(r"\s*\d{1,2}\s*", fmt):
+                var = fmt.strip()
+                if not var:
+                    raise TemplateError(Msg("template.var_empty"), pos)
+                names.append(var)
+                steps.append(VarRef(var))
+                continue
+            f = fmt.strip()
+            if i != last or not re.fullmatch(r"\d{1,2}", f) or int(f) > MAX_PAD:
+                raise TemplateError(Msg("template.format_invalid", fmt=fmt), pos)
+            width = int(f)
+        names.append(name)
+        steps.append(VarRef(name))
+    return tuple(names), width, tuple(steps)
 
 
 class _Parser:
@@ -145,27 +384,18 @@ class _Parser:
             self.i += 1
         h_start = self.i
         while self.i < len(s) and s[self.i] not in "?}{":
-            self.i += 1
+            self.i += 2 if s[self.i] == "\\" and s[self.i + 1 : self.i + 2] in ESCAPABLE else 1
         if self.i >= len(s):
             raise TemplateError(Msg("template.brace_unclosed"), start)
         if s[self.i] == "{":
             raise TemplateError(Msg("template.brace_unexpected"), self.i)
         header = s[h_start : self.i]
-        names_part, colon, fmt = header.partition(":")
-        names = tuple(n.strip() for n in names_part.split("|"))
-        if any(not n for n in names):
-            raise TemplateError(Msg("template.var_empty"), h_start)
-        width: int | None = None
-        if colon:
-            f = fmt.strip()
-            if not re.fullmatch(r"\d{1,2}", f) or int(f) > MAX_PAD:
-                raise TemplateError(Msg("template.format_invalid", fmt=fmt), h_start)
-            width = int(f)
+        names, width, steps = _parse_header(header, h_start)
         if s[self.i] == "}":
             self.i += 1
             if negate:
                 raise TemplateError(Msg("template.negation"), start)
-            return Var(names, width, start)
+            return Var(names, width, start, steps)
         # '?'
         if width is not None:
             raise TemplateError(Msg("template.format_cond"), h_start)
@@ -174,7 +404,7 @@ class _Parser:
         body = self.body(depth + 1)
         self.open_conds.pop()
         self.i += 1
-        return Cond(names, negate, tuple(body), start)
+        return Cond(names, negate, tuple(body), start, steps)
 
 
 @lru_cache(maxsize=512)
@@ -277,16 +507,21 @@ class TemplateContext:
             }
         return self._derived
 
-    def get(self, name: str) -> str | None:
-        """Value of a variable; ``None`` if it is neither derived nor present as a tag."""
+    def get_values(self, name: str) -> list[str] | None:
+        """Values of a variable; ``None`` if it is neither derived nor present as a tag."""
         n = name.strip().casefold()
         d = self.derived()
         if n in d:
-            return d[n]
+            return [d[n]]
         k = T.find_key(self.tags, n)
         if k is None:
             return None
-        return ", ".join(v for v in self.tags[k] if v)
+        return [v for v in self.tags[k] if v]
+
+    def get(self, name: str) -> str | None:
+        """Value of a variable (multi-value tags joined with ", "); ``None`` if unknown."""
+        vals = self.get_values(name)
+        return None if vals is None else ", ".join(vals)
 
 
 DERIVED_VARS = (
@@ -366,18 +601,28 @@ class _Renderer:
         self.unknown: list[str] = []
         self.sanitized_empty: list[str] = []  # non-empty values that vanish when sanitized
 
-    def chain(self, names: tuple[str, ...]) -> str:
+    def chain(self, steps: tuple[Step, ...]) -> str:
+        """Evaluate an expression: variables fill in while the value is empty, functions transform it."""
+        cur: list[str] = []
         unknown: list[str] = []
-        for n in names:
-            v = self.ctx.get(n)
-            if v is None:
-                unknown.append(n)
-            elif v.strip():
-                return v
-        for n in unknown:
-            if n.casefold() not in self.unknown:
-                self.unknown.append(n.casefold())
-        return ""
+        for st in steps:
+            if isinstance(st, VarRef):
+                if _joined(cur).strip():
+                    continue
+                vals = self.ctx.get_values(st.name)
+                if vals is None:
+                    unknown.append(st.name)
+                else:
+                    cur = vals
+            else:
+                cur = st.apply(cur)
+        text = _joined(cur)
+        if not text.strip():
+            for n in unknown:
+                if n.casefold() not in self.unknown:
+                    self.unknown.append(n.casefold())
+            return ""
+        return text
 
     def render(self, nodes: list[Node] | tuple[Node, ...]) -> str:
         out: list[str] = []
@@ -385,7 +630,7 @@ class _Renderer:
             if isinstance(node, Text):
                 out.append(node.text.replace("/", SEP) if self.cfg else node.text)
             elif isinstance(node, Var):
-                v = self.chain(node.names)
+                v = self.chain(node.steps)
                 if not v.strip():
                     label = "|".join(node.names)
                     if label not in self.empty:
@@ -401,7 +646,7 @@ class _Renderer:
                             self.sanitized_empty.append(label)
                 out.append(v)
             else:
-                truth = _truthy(self.chain(node.names))
+                truth = _truthy(self.chain(node.steps))
                 if truth != node.negate:
                     out.append(self.render(node.body))
         return "".join(out)

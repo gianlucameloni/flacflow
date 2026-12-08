@@ -6,6 +6,7 @@ import { AAC_DEFAULT_BITRATE, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAUL
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
+import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
@@ -20,15 +21,18 @@ import { useT } from "../i18n";
 function Help() {
   const t = useT();
   return (
-    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-      {t.rich("exportSettings.templateHelp", {
-        album: <code>{"{album}"}</code>,
-        track: <code>{"{track:02}"}</code>,
-        alt: <code>{"{albumartist|artist}"}</code>,
-        cond1: <code>{"{year?[{year}] }"}</code>,
-        cond2: <code>{"{!multidisc?…}"}</code>,
-      })}
-    </p>
+    <div className="space-y-1">
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        {t.rich("exportSettings.templateHelp", {
+          album: <code>{"{album}"}</code>,
+          track: <code>{"{track:02}"}</code>,
+          alt: <code>{"{albumartist|artist}"}</code>,
+          cond1: <code>{"{year?[{year}] }"}</code>,
+          cond2: <code>{"{!multidisc?…}"}</code>,
+        })}
+      </p>
+      <TemplateFunctionsHelp />
+    </div>
   );
 }
 

@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { TrackPlayButton } from "./Player";
 import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
@@ -118,6 +119,8 @@ export interface TrackGridProps {
   onRowAction: (action: RowAction) => void;
   /** opens the spectrogram of a track (context menu) */
   onSpectrogram?: (trackId: number) => void;
+  /** plays a track in the global player (play button of the identity cell) */
+  onPlay?: (trackId: number) => void;
   /** reports the ids in displayed order (sorted/filtered/grouped): bulk operations use it */
   onOrder?: (ids: number[]) => void;
 }
@@ -375,6 +378,7 @@ export function TrackGrid({
   onColumnAction,
   onRowAction,
   onSpectrogram,
+  onPlay,
   onOrder,
 }: TrackGridProps) {
   const t = useT();
@@ -1280,6 +1284,14 @@ export function TrackGrid({
                         title={val}
                       >
                         {val}
+                      </span>
+                    );
+                  }
+                  if (colId === identityId && onPlay && !isEditing) {
+                    content = (
+                      <span className="flex min-w-0 flex-1 items-center gap-1">
+                        <TrackPlayButton trackId={trk.id} onPlay={onPlay} />
+                        <span className="min-w-0 flex-1 overflow-hidden">{content}</span>
                       </span>
                     );
                   }
