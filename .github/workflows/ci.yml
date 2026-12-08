@@ -16,6 +16,7 @@ jobs:
   backend:
     name: Backend (ruff + pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -25,7 +26,18 @@ jobs:
           persist-credentials: false
       - name: System tools (ffmpeg, lame, flac)
         working-directory: .
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg lame flac
+        # a slow Ubuntu mirror once hung this step for 30+ minutes: bound each attempt and retry
+        timeout-minutes: 12
+        run: |
+          for i in 1 2 3; do
+            if timeout 180 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
+              && timeout 300 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
+                   install -y --no-install-recommends ffmpeg lame flac; then
+              exit 0
+            fi
+            echo "apt attempt $i failed, retrying"; sleep 10
+          done
+          exit 1
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
