@@ -10,7 +10,10 @@ every audio file under the chosen folder the job checks
   applies (``TITLE``, ``ARTIST``, ``ALBUM``);
 * a cover exists: embedded in the file, or an image file next to it (the configured cover names);
 * when the folder holds a ``flacflow.json``, the size and sha256 of every file it lists match
-  (the manifest travels with the files, it is not memory of the app).
+  (the manifest travels with the files, it is not memory of the app);
+* when the folder holds ``.ffp`` / ``.md5`` checksum files (DESIGN 17.9), every line is checked: the
+  STREAMINFO MD5 of each FLAC (``.ffp``) or the MD5 of each whole file (``.md5``); mismatches and
+  missing files are reported.
 
 The result is a report kept in memory (shown in the UI, downloadable as JSON). Files are only read.
 Same shape as the integrity job: one background thread, the shared process gate bounds the
@@ -46,11 +49,13 @@ from ..settings import Settings
 from . import general
 from .compare.tagscmp import read_tags
 from .events import EventBus
+from .export import checksums as cks
 from .export import destinations as dst
 from .export.mp3_encoder import ProcessRegistry
 from .export.profiles import MANIFEST_NAME
 from .export.verify import VerifyCancelled, VerifyError
 from .export.verify import _run as run_cmd
+from .history import streaminfo_md5
 from .integrity import run_flac_test
 from .procgate import ProcessGate
 
@@ -222,6 +227,57 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
     return res
 
 
+def check_checksum_file(path: Path, kind: str, cancel: threading.Event) -> dict[str, Any]:
+    """Verify one ``.ffp`` / ``.md5`` file against the files it names (relative to its folder)."""
+    folder = path.parent
+    res: dict[str, Any] = {"kind": kind, "checked": 0, "ok": 0, "mismatched": [], "missing": [],
+                           "ignored": 0, "error": None}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        res["error"] = Msg("fcheck.checksum_unreadable", type=type(exc).__name__)
+        return res
+    entries, res["ignored"] = cks.parse(kind, text)
+    if not entries:
+        res["error"] = Msg("fcheck.checksum_empty")
+        return res
+    root = folder.resolve()
+    for name, want in entries:
+        if cancel.is_set():
+            raise InterruptedError
+        rel = name.replace("\\", "/")
+        if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+            res["mismatched"].append({"path": name, "reason": Msg("fcheck.manifest_bad_path")})
+            continue
+        p = folder / rel
+        res["checked"] += 1
+        if not p.is_file() or not dst.inside(root, p.resolve()):
+            res["missing"].append(rel)
+            continue
+        try:
+            if kind == "ffp":
+                got = streaminfo_md5(p)
+                if got is None:
+                    res["mismatched"].append({"path": rel, "reason": Msg("fcheck.checksum_no_md5")})
+                    continue
+            else:
+                got = cks.file_md5(p, lambda: _raise_if(cancel))
+            if got == want:
+                res["ok"] += 1
+            else:
+                res["mismatched"].append({"path": rel, "reason": Msg("fcheck.checksum_differs")})
+        except InterruptedError:
+            raise
+        except OSError as exc:
+            res["mismatched"].append({"path": rel, "reason": Msg("fcheck.unreadable_file", error=os_msg(exc))})
+    return res
+
+
+def _raise_if(cancel: threading.Event) -> None:
+    if cancel.is_set():
+        raise InterruptedError
+
+
 # ------------------------------------------------------------------ the job
 
 
@@ -275,7 +331,7 @@ class FolderCheckManager:
         with self._start_lock:
             if self.is_running():
                 raise FolderCheckBusy(Msg("fcheck.busy"))
-            files, manifests = self._collect(folder)
+            files, manifests, sums = self._collect(folder)
             if not files:
                 return 0
             with Session(self.engine) as s:
@@ -287,7 +343,7 @@ class FolderCheckManager:
                 self._folder, self._active, self._report = str(folder), True, None
             self._thread = threading.Thread(
                 target=self._run,
-                args=(folder, files, manifests, required, source, cover_names, self._cancel),
+                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel),
                 name="folder-check", daemon=True,
             )
             self._thread.start()
@@ -309,9 +365,10 @@ class FolderCheckManager:
     # -------------------------------------------------------------- internals
 
     @staticmethod
-    def _collect(folder: Path) -> tuple[list[Path], list[Path]]:
+    def _collect(folder: Path) -> tuple[list[Path], list[Path], list[Path]]:
         files: list[Path] = []
         manifests: list[Path] = []
+        sums: list[Path] = []
         for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
             dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
             for name in sorted(filenames):
@@ -321,7 +378,9 @@ class FolderCheckManager:
                     manifests.append(Path(dirpath))
                 elif os.path.splitext(name)[1].lower() in AUDIO_EXTS:
                     files.append(Path(dirpath) / name)
-        return files, manifests
+                elif os.path.splitext(name)[1].lower().lstrip(".") in cks.KINDS:
+                    sums.append(Path(dirpath) / name)
+        return files, manifests, sums
 
     def _emit(self, force: bool = False) -> None:
         now = time.monotonic()
@@ -366,12 +425,13 @@ class FolderCheckManager:
         return entry
 
     def _run(
-        self, root: Path, files: list[Path], manifests: list[Path], required: list[str],
-        source: str, cover_names: list[str], cancel: threading.Event,
+        self, root: Path, files: list[Path], manifests: list[Path], sums: list[Path],
+        required: list[str], source: str, cover_names: list[str], cancel: threading.Event,
     ) -> None:
         started = datetime.now(UTC)
         results: list[dict[str, Any]] = []
         albums: list[dict[str, Any]] = []
+        checksums: list[dict[str, Any]] = []
         error: Any = None
         try:
             folder_covers = {d: folder_cover(d, cover_names) for d in {f.parent for f in files}}
@@ -396,6 +456,16 @@ class FolderCheckManager:
                 with self._lock:
                     if bad:
                         self._counts["manifest_problems"] += bad
+            for c in sums:
+                if cancel.is_set():
+                    break
+                info = check_checksum_file(c, c.suffix.lower().lstrip("."), cancel)
+                rel_dir = c.parent.relative_to(root).as_posix()
+                checksums.append({"folder": rel_dir or ".", "file": c.name, **info})
+                bad = len(info["mismatched"]) + len(info["missing"]) + (1 if info["error"] else 0)
+                with self._lock:
+                    if bad:
+                        self._counts["checksum_problems"] += bad
         except InterruptedError:
             pass
         except Exception as exc:  # noqa: BLE001
@@ -419,21 +489,24 @@ class FolderCheckManager:
                 "warnings": counts.get("warning", 0),
                 "errors": counts.get("error", 0),
                 "manifest_problems": counts.get("manifest_problems", 0),
+                "checksum_problems": counts.get("checksum_problems", 0),
                 "of": len(files),
             },
             "files": shown[:MAX_ISSUES_FILES],
             "truncated": max(0, len(shown) - MAX_ISSUES_FILES),
             "manifests": albums,
+            "checksums": checksums,
         }
         with self._lock:
             self._report = report
             self._active = False
         self._emit(force=True)
         self.bus.publish("foldercheck.finished", {"cancelled": cancelled})
-        problems = counts.get("error", 0) + counts.get("manifest_problems", 0)
+        problems = counts.get("error", 0) + counts.get("manifest_problems", 0) + counts.get("checksum_problems", 0)
         if problems and not cancelled and self.on_event is not None:
             with contextlib.suppress(Exception):  # a notification never disturbs the check
                 self.on_event("audit_problems", {
                     "errors": counts.get("error", 0), "manifest": counts.get("manifest_problems", 0),
+                    "checksum": counts.get("checksum_problems", 0),
                     "warnings": counts.get("warning", 0), "checked": len(results), "folder": str(root),
                 })

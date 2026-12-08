@@ -10,7 +10,8 @@ Thresholds (constants, documented):
     the same two tolerances per codec: MP3 uses the two above, AAC and Opus wider ones.
 
 Verdicts
-    ``equivalent``          settings equal on what matters (VBR mode / quality / minimum bitrate or
+    ``equivalent``          (ALAC: the decoded PCM of the reference and of FlacFlow's file is identical,
+                            sample rate, depth and channels equal) settings equal on what matters (VBR mode / quality / minimum bitrate or
                             CBR-ABR bitrate, sample rate, channels; for Opus / AAC the channels and
                             the average bitrate within 15%, for AAC also sample rate and profile), audio within both tolerances,
                             tags and cover without real differences (``equivalent`` formatting
@@ -51,6 +52,10 @@ def audio_causes(kind: str, audio: dict[str, Any]) -> list[Any]:
     if kind == "flac":
         if not audio.get("md5_equal") and not (audio.get("metrics") or {}).get("identical_pcm"):
             causes.append(Msg("cmp.cause_md5"))
+        return causes
+    if kind == "alac":  # lossless: the decoded PCM is the same, or it is not (DESIGN 17.8)
+        if not audio.get("pcm_equal") and not (audio.get("metrics") or {}).get("identical_pcm"):
+            causes.append(Msg("cmp.cause_pcm"))
         return causes
     snr_tol, lufs_tol = CODEC_TOLERANCES.get(kind, (SNR_TOLERANCE_DB, LUFS_TOLERANCE))
     m = audio.get("metrics") or {}

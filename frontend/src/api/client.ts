@@ -31,6 +31,8 @@ import type {
   GeneralSettings,
   MediaServer,
   MediaServerInput,
+  HookSettingInput,
+  HooksView,
   MediaServersView,
   NotificationInput,
   NotificationTarget,
@@ -292,6 +294,8 @@ export const api = {
       `api/notifications/${id}/test`,
       { method: "POST" },
     ),
+  hooks: () => request<HooksView>("api/hooks"),
+  saveHooks: (hooks: HookSettingInput[]) => request<HooksView>("api/hooks", { method: "PUT", ...json({ hooks }) }),
   mediaServers: () => request<MediaServersView>("api/media-servers"),
   createMediaServer: (b: MediaServerInput) => request<MediaServer>("api/media-servers", { method: "POST", ...json(b) }),
   updateMediaServer: (id: number, b: MediaServerInput) =>

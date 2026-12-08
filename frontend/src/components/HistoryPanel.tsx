@@ -26,6 +26,7 @@ function FileRow({ f }: { f: HistoryFileInfo }) {
         {f.kind === "extra" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.extra")}</span>}
         {f.kind === "manifest" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.manifest")}</span>}
         {f.kind === "playlist" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.playlist")}</span>}
+        {f.kind === "checksum" && <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{t("tools.checksum")}</span>}
         {f.dest_path}
       </span>
       <span className="text-zinc-500 dark:text-zinc-400">{fmtSize(f.size)}</span>

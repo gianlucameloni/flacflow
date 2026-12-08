@@ -43,14 +43,23 @@ from ..paths import UnsafePathError, resolve_inside, split_zip_rel
 from ..procgate import ProcessGate
 from ..providers import load_book
 from ..summary import album_summary, effective_disc
+from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
 from . import playlists as pl
 from .flac_lite import decide as lite_decide
 from .flac_lite import write_flac_lite
-from .flac_writer import LEGACY_TMP_MARK, TMP_MARK, Cancelled, PictureSpec, tmp_path_for, write_flac
+from .flac_writer import (
+    LEGACY_TMP_MARK,
+    TMP_MARK,
+    Cancelled,
+    PictureSpec,
+    decoded_pcm_md5,
+    tmp_path_for,
+    write_flac,
+)
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
-from .lossy_encoder import write_lossy
+from .lossy_encoder import alac_decision, write_lossy
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan
 from .profiles import (
@@ -61,7 +70,14 @@ from .profiles import (
     OpusConfig,
     load_configs,
 )
-from .verify import VerifyCancelled, verify_flac, verify_flac_lite, verify_lossy, verify_mp3
+from .verify import (
+    VerifyCancelled,
+    verify_alac,
+    verify_flac,
+    verify_flac_lite,
+    verify_lossy,
+    verify_mp3,
+)
 
 TERMINAL = ("written", "verified", "verify_failed", "skipped", "error", "cancelled")
 
@@ -190,7 +206,26 @@ class PlaylistJob:
     message: str | None = None
 
 
-Job = TrackJob | CoverJob | ExtraJob | ManifestJob | PlaylistJob
+@dataclass
+class ChecksumJob:
+    """``<album folder>.ffp`` / ``.md5``, written once the album folder's tracks are in place and
+    verified (DESIGN 17.9)."""
+
+    item_id: int
+    album_id: int
+    destination: str
+    dest: Path
+    path: str
+    folder: str  # relative to the base path
+    fmt: str  # ffp | md5
+    members: list[TrackJob] = field(default_factory=list)
+    album: AlbumRef = field(default_factory=AlbumRef)
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
+
+
+Job = TrackJob | CoverJob | ExtraJob | ManifestJob | PlaylistJob | ChecksumJob
 
 
 @dataclass
@@ -268,6 +303,10 @@ class ExportManager:
     # media server hook (DESIGN 14.9): called once, after a finished run, with the folders written;
     # it must return at once (the scans run in their own threads)
     on_done: Callable[[int, str, dict[str, list[str]]], None] | None = None
+    # scripts hook (DESIGN 17.10): called once with ``(run_id, automatic)`` at the same moment; the
+    # scripts run in their own thread and never delay or fail the run
+    on_hooks: Callable[[int, bool], None] | None = None
+    _automatic: bool = False
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -639,6 +678,40 @@ class ExportManager:
                 )
             )
             rows[row.id] = (pi.album_id, name, pi.destination, "playlist", "pending")  # type: ignore[index]
+        for ci in plan.checksums:
+            name = plan.albums.get(ci.album_id, "")
+            row = ExportItem(
+                run_id=run.id,  # type: ignore[arg-type]
+                album_id=ci.album_id,
+                album_name=name,
+                track_id=None,
+                kind="checksum",
+                destination=ci.destination,
+                path=ci.path,
+                base_path=str(plan.bases[ci.destination]),
+                verify_enabled=cfgs[ci.destination].verify,
+            )
+            session.add(row)
+            session.flush()
+            prefix = ci.folder + "/"
+            jobs.append(
+                ChecksumJob(
+                    row.id,  # type: ignore[arg-type]
+                    ci.album_id,
+                    ci.destination,
+                    resolve_inside(plan.bases[ci.destination], ci.path),
+                    ci.path,
+                    ci.folder,
+                    ci.fmt,
+                    [
+                        j for j in jobs
+                        if isinstance(j, TrackJob) and j.album_id == ci.album_id
+                        and j.destination == ci.destination and j.path.startswith(prefix)
+                    ],
+                    album_refs[ci.album_id],
+                )
+            )
+            rows[row.id] = (ci.album_id, name, ci.destination, "checksum", "pending")  # type: ignore[index]
         session.commit()
         session.refresh(run)
 
@@ -654,6 +727,7 @@ class ExportManager:
             self._started = time.monotonic()
         self._cancel.clear()
         self._finalizing.clear()
+        self._automatic = bool(ws.automatic)
         self._rg = None
         self._rg_report = None
         self._md5_filled = 0
@@ -802,12 +876,15 @@ class ExportManager:
                 self._replaygain_stage(run_id, jobs, cfg)
             # tracks first (album order), cover.jpg and extra files after them (no ordering among
             # them), the manifests last: each one describes the files its album really got
-            rest = [j for j in jobs if not isinstance(j, ManifestJob | PlaylistJob)]
+            rest = [j for j in jobs if not isinstance(j, ManifestJob | PlaylistJob | ChecksumJob)]
             ordered = sorted(rest, key=lambda j: isinstance(j, CoverJob | ExtraJob))
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
                 list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
             for j in jobs:
                 if isinstance(j, ManifestJob | PlaylistJob):
+                    self._do(run_id, j, cfg)
+            for j in jobs:  # the checksum files last: they describe the files as they are now
+                if isinstance(j, ChecksumJob):
                     self._do(run_id, j, cfg)
         except Cancelled:
             pass  # cancelled during the ReplayGain stage: everything is still pending
@@ -841,6 +918,7 @@ class ExportManager:
             )
             if not error and not cancelled:
                 self._media_hook(run_id)
+                self._scripts_hook(run_id)
 
     def _media_hook(self, run_id: int) -> None:
         """Hand the album folders written by a finished run to the media server scanner."""
@@ -857,6 +935,13 @@ class ExportManager:
                     )
                 ).all()
             self.on_done(run_id, name, album_folders(items))
+
+    def _scripts_hook(self, run_id: int) -> None:
+        """Hand the finished run to the command-after-export runner (DESIGN 17.10)."""
+        if self.on_hooks is None:
+            return
+        with contextlib.suppress(Exception):  # never disturbs the run, which is already closed
+            self.on_hooks(run_id, self._automatic)
 
     def _replaygain_stage(self, run_id: int, jobs: list[Job], cfg: RunConfig) -> None:
         """Measure (or fetch from the cache) loudness, then put the ReplayGain tags into the jobs'
@@ -955,6 +1040,11 @@ class ExportManager:
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = job.fp or hist.fingerprint(job.dest)
+            elif isinstance(job, ChecksumJob):
+                status, message = self._export_checksum(job, cfg)
+                wrote = status in ("written", "verified", "verify_failed")
+                if status in ("written", "verified"):
+                    fp = hist.fingerprint(job.dest)
             elif isinstance(job, PlaylistJob):
                 status, message = self._export_playlist(job, cfg)
                 wrote = status in ("written", "verified", "verify_failed")
@@ -995,7 +1085,8 @@ class ExportManager:
         kind = (
             "track" if is_track else "cover" if isinstance(job, CoverJob)
             else "extra" if isinstance(job, ExtraJob)
-            else "playlist" if isinstance(job, PlaylistJob) else "manifest"
+            else "playlist" if isinstance(job, PlaylistJob)
+            else "checksum" if isinstance(job, ChecksumJob) else "manifest"
         )
         with contextlib.suppress(Exception):  # the history must never break an export
             hist.record_file(
@@ -1057,7 +1148,7 @@ class ExportManager:
             write_lossy(
                 job.src, job.dest, job.tags, prepared, ocfg, job.sample_rate, job.channels,
                 registry=self.registry, register_tmp=self._reg, unregister_tmp=self._unreg,
-                check_cancel=self._check_cancel,
+                check_cancel=self._check_cancel, bit_depth=job.bit_depth,
             )
             return prepared
         assert cfg.encoder is not None
@@ -1100,10 +1191,17 @@ class ExportManager:
         elif job.destination == "opus":
             ocfg = cfg.cfgs["opus"]
             assert isinstance(ocfg, OpusConfig)
-            ok, msg = verify_lossy(
-                job.duration, job.dest, job.tags, prepared, ocfg.codec,
-                registry=self.registry, cancel=self._cancel,
-            )
+            if ocfg.codec == "alac":
+                ok, msg = verify_alac(
+                    job.src, job.dest, job.tags, prepared,
+                    alac_decision(ocfg, job.sample_rate, job.bit_depth), job.duration, job.channels,
+                    forced=job.forced, registry=self.registry, cancel=self._cancel,
+                )
+            else:
+                ok, msg = verify_lossy(
+                    job.duration, job.dest, job.tags, prepared, ocfg.codec,
+                    registry=self.registry, cancel=self._cancel,
+                )
         else:
             assert cfg.encoder is not None
             ok, msg = verify_mp3(
@@ -1211,6 +1309,49 @@ class ExportManager:
             except OSError:
                 same = False
             return ("verified", None) if same else ("verify_failed", Msg("export.playlist_reread_differs"))
+        return "written", None
+
+    def _export_checksum(self, job: ChecksumJob, cfg: RunConfig) -> tuple[str, str | None]:
+        """Write the ``.ffp`` / ``.md5`` once every track of the folder is in place and verified (or
+        was already there). Values are read from the files as they are on disk now."""
+        self._check_cancel()
+        dcfg = cfg.cfgs[job.destination]
+        if not job.members:
+            return "skipped", Msg("export.no_tracks_checksum")
+        for m in job.members:
+            there = m.status == "skipped" and code_of(m.message) == "export.already_present"
+            if not (there or _counts_as_exported(m.status, cfg.cfgs[m.destination].verify)):
+                return "skipped", Msg("export.checksum_not_written")
+        prefix = job.folder + "/"
+        entries: list[tuple[str, str]] = []
+        for m in job.members:
+            self._check_cancel()
+            if job.fmt == "ffp":
+                md5 = hist.streaminfo_md5(m.dest)
+                if md5 is None:  # no MD5 in the file (a forced track): the audio's own, computed now
+                    md5 = f"{decoded_pcm_md5(m.dest, self.registry, self._check_cancel):032x}"
+            else:
+                md5 = cks.file_md5(m.dest, self._check_cancel)
+            entries.append((m.path[len(prefix):], md5))
+        data = cks.build_ffp(entries) if job.fmt == "ffp" else cks.build_md5(entries)
+        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_path_for(job.dest)
+        self._reg(tmp)
+        try:
+            tmp.write_bytes(data)
+            self._check_cancel()
+            os.replace(tmp, job.dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            self._unreg(tmp)
+        if dcfg.verify:
+            try:
+                same = job.dest.read_bytes() == data
+            except OSError:
+                same = False
+            return ("verified", None) if same else ("verify_failed", Msg("export.checksum_reread_differs"))
         return "written", None
 
     def _export_manifest(self, job: ManifestJob, cfg: RunConfig) -> tuple[str, str | None]:

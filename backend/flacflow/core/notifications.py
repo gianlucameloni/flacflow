@@ -33,7 +33,7 @@ EVENTS: dict[str, str] = {
     e: f"notify.event.{e}"
     for e in (
         "export_finished", "export_failed", "cleanup_done", "purchases_new", "integrity_problems",
-        "audit_problems", "media_server_failed", "auto_done", "auto_attention", "backup_failed",
+        "audit_problems", "media_server_failed", "hook_failed", "auto_done", "auto_attention", "backup_failed",
     )
 }
 TIMEOUT = 5.0
@@ -280,7 +280,7 @@ def build_message(event: str, data: dict[str, Any], lang: str = DEFAULT_LANGUAGE
         bits = [
             Msg(code, n=int(data[k]))
             for k, code in (("errors", "notify.n_files_errors"), ("manifest", "notify.n_manifest"),
-                            ("warnings", "notify.n_warnings"))
+                            ("checksum", "notify.n_checksum"), ("warnings", "notify.n_warnings"))
             if data.get(k)
         ]
         body = Msg("notify.body.audit", bits=join(bits, sep=", "), checked=Msg("notify.n_checked", n=int(data.get("checked", 0))))
@@ -289,6 +289,11 @@ def build_message(event: str, data: dict[str, Any], lang: str = DEFAULT_LANGUAGE
         kw = {"server": data.get("server", ""), "kind": str(data.get("kind", "")).capitalize(), "error": err}
         body = (Msg("notify.body.media_failed_profile", profile=data["profile_name"], **kw)
                 if data.get("profile_name") else Msg("notify.body.media_failed", **kw))
+    elif event == "hook_failed":
+        err = _short(data["error"], 200) if data.get("error") else Msg("notify.hook_failed")
+        kw = {"script": data.get("script", ""), "error": err}
+        body = (Msg("notify.body.hook_failed_profile", profile=data["profile_name"], **kw)
+                if data.get("profile_name") else Msg("notify.body.hook_failed", **kw))
     elif event == "auto_done":
         m = str(data.get("mode"))
         kw = {"name": data.get("name", ""), "albums": Msg("notify.n_albums", n=int(data.get("albums", 0))),

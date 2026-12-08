@@ -65,10 +65,10 @@ def read_tags(path: Path, kind: str) -> dict[str, Any]:
             }
         return {"kind": "mp3", "version": ".".join(map(str, id3.version)), "frames": frames,
                 "id3v1": _has_v1(path), "apev2": _has_ape(path)}  # fmt: skip
-    if kind == "aac":
+    if kind in ("aac", "alac"):
         f4 = MP4(path)
         frames = {k: {"values": v, "encoding": "UTF-8"} for k, v in atoms_to_tags(f4.tags or {}).items()}
-        return {"kind": "aac", "version": "MP4 atoms", "frames": frames, "id3v1": False,
+        return {"kind": kind, "version": "MP4 atoms", "frames": frames, "id3v1": False,
                 "apev2": False, "vendor": None}  # fmt: skip
     if kind == "opus":
         fo = OggOpus(path)

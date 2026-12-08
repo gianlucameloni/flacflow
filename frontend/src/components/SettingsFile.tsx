@@ -62,6 +62,7 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
       )}
       <DiffRow label={t("settings.encoderProfiles")} d={s.encoder_profiles} />
       <DiffRow label={t("common.exportProfiles")} d={s.export_profiles} />
+      <DiffRow label={t("hooks.title")} d={s.hooks} />
       {s.sanitize_replacements && (
         <div className="text-sm">
           <h3 className="font-semibold">{t("common.nameSanitisation")}</h3>

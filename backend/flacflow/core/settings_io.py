@@ -21,7 +21,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedValueError, Msg, error_msg, join
 from ..settings import Settings
-from . import backup, general, history, purchases
+from . import backup, general, history, hooks, purchases
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
@@ -160,6 +160,7 @@ def export_document(
                 select(MediaServer).order_by(col(MediaServer.position), col(MediaServer.id))
             ).all()
         ],
+        "hooks": hooks.load(session),  # script names and their options: never a command or a path
         "sanitize_replacements": prof.get_replacements(session),
         "providers": [
             {
@@ -190,6 +191,7 @@ class Parsed:
     exports: list[dict[str, Any]] | None = None
     notifications: list[dict[str, Any]] | None = None
     media_servers: list[dict[str, Any]] | None = None
+    hooks: list[dict[str, Any]] | None = None
     errors: list[Any] = field(default_factory=list)
     warnings: list[Any] = field(default_factory=list)
 
@@ -362,6 +364,33 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     "config": cfg, "destinations": dests, "path_map": pmap, "timeout": timeout,
                     "has_secret": has_secret,
                 })
+
+    hk = doc.get("hooks")
+    if hk is not None:
+        if not isinstance(hk, list):
+            e.append(Msg("imp.section_list", where="hooks"))
+        else:
+            # DESIGN 17.10: only script names and options; a script that is not in this
+            # installation's hooks folder stays in the list but disabled (with a warning)
+            have = set(hooks.list_scripts(settings))
+            p.hooks = []
+            seen_h: set[str] = set()
+            for i, h in enumerate(hk):
+                w = f"hooks[{i}]"
+                try:
+                    item = hooks.HookIn(**(h if isinstance(h, dict) else {"script": None})).model_dump()
+                except ValidationError as exc:
+                    e.append(Msg("imp.at", where=w, message=format_validation_error(exc)))
+                    continue
+                if item["script"] in seen_h:
+                    e.append(Msg("imp.at", where=w, message=Msg("hooks.v.duplicate", script=item["script"])))
+                    continue
+                seen_h.add(item["script"])
+                if item["script"] not in have:
+                    if item["enabled"]:
+                        p.warnings.append(Msg("imp.warn_hook_missing", script=item["script"]))
+                    item["enabled"] = False
+                p.hooks.append(item)
 
     rep = doc.get("sanitize_replacements")
     if rep is not None:
@@ -568,6 +597,10 @@ def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict
             [x["name"] for x in p.media_servers],
             mode,
         )
+    if p.hooks is not None:
+        sec["hooks"] = _diff(
+            [x["script"] for x in hooks.load(session)], [x["script"] for x in p.hooks], mode
+        )
     if p.replacements is not None:
         cur = prof.get_replacements(session)
         new = {**cur, **p.replacements} if mode == "merge" else p.replacements
@@ -748,6 +781,12 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
     if p.media_servers is not None:
         _apply_media_servers(session, p.media_servers, mode)
 
+    if p.hooks is not None:
+        if mode == "merge":
+            incoming = {x["script"] for x in p.hooks}
+            _put(session, hooks.SETTING, [*[x for x in hooks.load(session) if x["script"] not in incoming], *p.hooks])
+        else:
+            _put(session, hooks.SETTING, p.hooks)  # (no commit here: the import is one transaction)
     if p.replacements is not None:
         table = {**prof.get_replacements(session), **p.replacements} if mode == "merge" else p.replacements
         _put(session, prof.SETTING_REPLACEMENTS, table)

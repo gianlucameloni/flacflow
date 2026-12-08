@@ -220,7 +220,7 @@ def validate_base(
     An empty value means the destination default. The returned path is resolved (symlinks
     followed), inside an allowed root and clear of the source / config / workspace folders.
     """
-    label: Msg | str = Msg("dest.flac_lite") if destination == "flac_lite" else {"opus": "Opus/AAC"}.get(destination, destination.upper())
+    label: Msg | str = Msg("dest.flac_lite") if destination == "flac_lite" else {"opus": "Opus/AAC/ALAC"}.get(destination, destination.upper())
     raw = (raw or "").strip()
     if not raw and settings.default_base_opt(destination) is None:
         return None, Msg("dest.base_choose", label=label)

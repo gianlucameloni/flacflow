@@ -250,6 +250,8 @@ class ExportRun(SQLModel, table=True):
     media_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # tracks whose missing STREAMINFO MD5 was computed by a lossless re-encode (FLAC destinations)
     md5_filled: int = 0
+    # scripts run after the export (DESIGN 17.10): {"hooks": [{script, status, exit_code, ...}], "at"}
+    hook_report: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class ExportItem(SQLModel, table=True):
@@ -260,7 +262,7 @@ class ExportItem(SQLModel, table=True):
     album_id: int | None = None
     album_name: str = ""
     track_id: int | None = None  # None for cover.jpg items
-    kind: str = "track"  # track | cover
+    kind: str = "track"  # track | cover | extra | manifest | playlist | checksum
     destination: str  # flac | mp3 | opus | flac_lite
     src_rel: str = ""
     path: str = ""  # relative to the destination base path
@@ -302,7 +304,7 @@ class HistoryFile(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     run_id: int = Field(foreign_key="historyrun.id", index=True)
-    kind: str = "track"  # track | cover | extra | manifest | playlist
+    kind: str = "track"  # track | cover | extra | manifest | playlist | checksum
     destination: str  # flac | mp3 | opus | flac_lite
     dest_path: str  # absolute container path of the file (DESIGN 12.6)
     base_path: str = ""  # absolute base path it was written under: deletion/pruning never go above

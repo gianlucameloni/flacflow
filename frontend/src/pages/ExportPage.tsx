@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLi
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
+import type { AlbumSummary, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, HookReport, MediaScanReport, PlanItem, ReplayGainReport, RunAlbum } from "../api/types";
 import { AnalysisBadge } from "../components/AnalysisBadge";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -36,6 +36,7 @@ import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const STATUS_LABEL = labelMap("runStatus");
+const HOOK_STATUS = labelMap("hookStatus");
 
 const sameMsg = (a: MsgText, b: MsgText) => JSON.stringify(a) === JSON.stringify(b);
 /** Plan warnings that the destination check did not already show. */
@@ -222,12 +223,14 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
   const extras = plan.extras ?? [];
   const manifests = plan.manifests ?? [];
   const playlists = plan.playlists ?? [];
-  if (extras.length === 0 && manifests.length === 0 && playlists.length === 0) return null;
-  const ids = [...new Set([...extras, ...manifests, ...playlists].map((x) => x.album_id))];
+  const checksums = plan.checksums ?? [];
+  if (extras.length === 0 && manifests.length === 0 && playlists.length === 0 && checksums.length === 0) return null;
+  const ids = [...new Set([...extras, ...manifests, ...playlists, ...checksums].map((x) => x.album_id))];
   const parts = [
     extras.length > 0 && t("export.extraFilesN", { n: extras.length }),
     manifests.length > 0 && `${t("export.manifestsN", { n: manifests.length })} (flacflow.json)`,
     playlists.length > 0 && t("export.playlistsN", { n: playlists.length }),
+    checksums.length > 0 && t("export.checksumsN", { n: checksums.length }),
   ].filter(Boolean);
   return (
     <div className="space-y-1 text-sm" data-testid="plan-extras">
@@ -237,19 +240,20 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
           const ex = extras.filter((x) => x.album_id === id);
           const mf = manifests.filter((x) => x.album_id === id);
           const pl = playlists.filter((x) => x.album_id === id);
+          const ck = checksums.filter((x) => x.album_id === id);
           return (
             <li key={id} data-testid="plan-extras-album">
               <details>
                 <summary className="cursor-pointer">
                   <span className="font-medium">{plan.albums[String(id)] ?? t("common.album")}</span>{" "}
                   <span className="text-zinc-500 dark:text-zinc-400">
-                    {[ex.length > 0 && t("export.extraFilesN", { n: ex.length }), mf.length > 0 && "manifest", pl.length > 0 && t("export.playlistsN", { n: pl.length })]
+                    {[ex.length > 0 && t("export.extraFilesN", { n: ex.length }), mf.length > 0 && "manifest", pl.length > 0 && t("export.playlistsN", { n: pl.length }), ck.length > 0 && t("export.checksumsN", { n: ck.length })]
                       .filter(Boolean)
                       .join(" + ")}
                   </span>
                 </summary>
                 <ul className="ml-5 list-disc font-mono text-xs">
-                  {[...ex, ...mf, ...pl].map((x, i) => (
+                  {[...ex, ...mf, ...pl, ...ck].map((x, i) => (
                     <li key={`${x.path}-${i}`} className={x.errors.length ? "text-red-700 dark:text-red-400" : ""}>
                       <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{label(x.destination)}</span>
                       {x.path || t("export.noPath")}
@@ -361,7 +365,7 @@ function PlanTable({
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
-    const aux = <K extends "cover" | "extra" | "manifest" | "playlist">(
+    const aux = <K extends "cover" | "extra" | "manifest" | "playlist" | "checksum">(
       kind: K,
       list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean }[],
       label: string,
@@ -384,7 +388,8 @@ function PlanTable({
     const extras = aux("extra", plan.extras ?? [], t("tools.extra"));
     const manifests = aux("manifest", plan.manifests ?? [], t("tools.manifest"));
     const playlists = aux("playlist", plan.playlists ?? [], t("tools.playlist"));
-    return [...items, ...covers, ...extras, ...manifests, ...playlists].filter(
+    const checksums = aux("checksum", plan.checksums ?? [], t("tools.checksum"));
+    return [...items, ...covers, ...extras, ...manifests, ...playlists, ...checksums].filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
         (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
@@ -403,7 +408,7 @@ function PlanTable({
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) }) },
+            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) + (plan.checksums?.length ?? 0) }) },
             { value: "errors", label: t("export.filterErrors", { n: plan.error_count }) },
             { value: "existing", label: t("export.filterExisting", { n: plan.existing_count }) },
           ]}
@@ -497,6 +502,36 @@ function PlanTable({
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Scripts run after the export (DESIGN 17.10): a failure is a warning here, never an export error. */
+function HookCard({ rep }: { rep: HookReport }) {
+  const t = useT();
+  const failed = rep.hooks.filter((h) => h.status !== "ok");
+  return (
+    <div className="card space-y-2 p-4" data-testid="run-hooks">
+      <h3 className={`text-sm font-semibold ${failed.length ? "text-amber-700 dark:text-amber-400" : ""}`}>{t("hooks.title")}</h3>
+      <ul className="space-y-2 text-xs">
+        {rep.hooks.map((h) => (
+          <li key={h.script} data-testid="run-hook">
+            <div className={h.status === "ok" ? "" : "text-amber-700 dark:text-amber-400"}>
+              <span className="font-mono font-medium">{h.script}</span>{" "}
+              <Badge tone={h.status === "ok" ? "ok" : "warn"}>{HOOK_STATUS[h.status]}</Badge>
+              {h.exit_code !== null && <span className="ml-2 text-zinc-500 dark:text-zinc-400">{t("hooks.exitCode", { code: h.exit_code })}</span>}
+              <span className="ml-2 text-zinc-500 dark:text-zinc-400">{t("hooks.seconds", { s: h.duration })}</span>
+              {h.message && h.status !== "ok" && <span className="ml-2">{t.msg(h.message)}</span>}
+            </div>
+            {h.output.trim() !== "" && (
+              <details className="mt-1">
+                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("hooks.outputTail")}</summary>
+                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-zinc-100 p-2 font-mono text-[11px] dark:bg-zinc-900">{h.output}</pre>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1061,8 +1096,9 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
     ["cover", "export.coversN"],
     ["extra", "export.extraFilesN"],
     ["manifest", "export.manifestsN"],
+    ["checksum", "export.checksumsN"],
   ];
-  if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0)
+  if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0 || (kinds.checksum?.total ?? 0) > 0)
     counters.push({
       key: "kinds",
       node: (
@@ -1188,6 +1224,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       )}
       {r.replaygain && r.replaygain.albums.length > 0 && <ReplayGainCard rep={r.replaygain} />}
       {r.media_servers && r.media_servers.servers.length > 0 && <MediaScanCard rep={r.media_servers} />}
+      {r.hooks && r.hooks.hooks.length > 0 && <HookCard rep={r.hooks} />}
 
       {(r.forced?.length ?? 0) > 0 && (
         <div className="card space-y-2 p-4" data-testid="run-forced">

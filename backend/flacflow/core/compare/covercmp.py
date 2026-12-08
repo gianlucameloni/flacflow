@@ -49,7 +49,7 @@ def extract_cover(path: Path, kind: str) -> dict[str, Any] | None:
             except Exception:  # noqa: BLE001
                 continue
             pics.append((bytes(p.data), p.mime, int(p.type)))
-    elif kind == "aac":
+    elif kind in ("aac", "alac"):
         mp4 = MP4(path)
         for c in (mp4.tags or {}).get("covr", []):
             mime = "image/png" if c.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"

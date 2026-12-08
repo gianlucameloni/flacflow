@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { AAC_DEFAULT_BITRATE, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE } from "../api/types";
+import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE } from "../api/types";
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
@@ -182,11 +182,35 @@ function DestinationEditor<T extends DestinationConfig>({
   );
 }
 
-/** Opus / AAC for the phone: codec and bitrate live here (no shared encoder profile). */
+/** Checksum files per album folder (FLAC and Reduced FLAC, DESIGN 17.9): off by default, a help line only when on. */
+function ChecksumField({ value, onChange, id }: { value: ChecksumMode; onChange: (v: ChecksumMode) => void; id: string }) {
+  const t = useT();
+  const mode = value ?? "none";
+  return (
+    <div className="space-y-1">
+      <Field label={t("exportSettings.checksums")} className="max-w-72">
+        <select className="input" data-testid={`checksums-${id}`} value={mode} onChange={(e) => onChange(e.target.value as ChecksumMode)}>
+          <option value="none">{t("exportSettings.checksumNone")}</option>
+          <option value="ffp">{t("exportSettings.checksumFfp")}</option>
+          <option value="md5">{t("exportSettings.checksumMd5")}</option>
+          <option value="both">{t("exportSettings.checksumBoth")}</option>
+        </select>
+      </Field>
+      {mode !== "none" && (
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid={`checksums-help-${id}`}>
+          {t("exportSettings.checksumsHelp")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Opus / AAC / ALAC for the phone: codec and bitrate live here (no shared encoder profile). */
 function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: OpusConfig) => void }) {
   const t = useT();
   const aac = value.codec === "aac";
-  const setCodec = (codec: "opus" | "aac") =>
+  const alac = value.codec === "alac";
+  const setCodec = (codec: "opus" | "aac" | "alac") =>
     onChange({
       ...value,
       codec,
@@ -194,13 +218,39 @@ function OpusExtras({ value, onChange }: { value: OpusConfig; onChange: (v: Opus
       mode: codec === "opus" ? "vbr" : "cbr",
       bitrate: value.bitrate === (codec === "opus" ? AAC_DEFAULT_BITRATE : OPUS_DEFAULT_BITRATE) ? (codec === "opus" ? OPUS_DEFAULT_BITRATE : AAC_DEFAULT_BITRATE) : value.bitrate,
     });
+  if (alac)
+    return (
+      <div className="space-y-2" data-testid="opus-extras">
+        <Field label={t("exportSettings.codec")} className="max-w-72">
+          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac" | "alac")}>
+            <option value="opus">{t("exportSettings.opusOpus")}</option>
+            <option value="aac">{t("exportSettings.aacM4a")}</option>
+            <option value="alac">{t("exportSettings.alacM4a")}</option>
+          </select>
+        </Field>
+        <div className="flex flex-wrap gap-x-6 gap-y-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" data-testid="alac-limit-rate" checked={value.limit_rate ?? false} onChange={(e) => onChange({ ...value, limit_rate: e.target.checked })} />
+            {t("exportSettings.maximumFrequency44")}
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" data-testid="alac-limit-depth" checked={value.limit_depth ?? false} onChange={(e) => onChange({ ...value, limit_depth: e.target.checked })} />
+            {t("exportSettings.maximumDepth16")}
+          </label>
+        </div>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          {t("exportSettings.alacHelp")} {t("exportSettings.extrasNotCopied")}
+        </p>
+      </div>
+    );
   return (
     <div className="space-y-2" data-testid="opus-extras">
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("exportSettings.codec")}>
-          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac")}>
+          <select className="input" data-testid="opus-codec" value={value.codec} onChange={(e) => setCodec(e.target.value as "opus" | "aac" | "alac")}>
             <option value="opus">{t("exportSettings.opusOpus")}</option>
             <option value="aac">{t("exportSettings.aacM4a")}</option>
+            <option value="alac">{t("exportSettings.alacM4a")}</option>
           </select>
         </Field>
         <Field label={t("common.mode")}>
@@ -255,6 +305,7 @@ function FlacLiteExtras({ value, onChange }: { value: FlacLiteConfig; onChange: 
           onChange={(e) => onChange({ ...value, compression: Math.max(0, Math.min(8, Math.round(Number(e.target.value)) || 0)) })}
         />
       </Field>
+      <ChecksumField id="flac_lite" value={value.checksums} onChange={(checksums) => onChange({ ...value, checksums })} />
       <label className="flex items-center gap-2 text-sm" title={t("exportSettings.fillMd5Help")}>
         <input type="checkbox" data-testid="lite-fill-md5" checked={value.fill_md5 ?? true} onChange={(e) => onChange({ ...value, fill_md5: e.target.checked })} />
         {t("exportSettings.fillMd5")}
@@ -300,6 +351,7 @@ function FlacExtras({ value, onChange }: { value: FlacConfig; onChange: (v: Flac
         <input type="checkbox" data-testid="manifest-toggle" checked={value.manifest ?? false} onChange={(e) => onChange({ ...value, manifest: e.target.checked })} />
         {t.rich("exportSettings.writeManifest", { name: <code>flacflow.json</code> })}
       </label>
+      <ChecksumField id="flac" value={value.checksums} onChange={(checksums) => onChange({ ...value, checksums })} />
     </div>
   );
 }
@@ -409,8 +461,8 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         }
       />
       <DestinationEditor<OpusConfig>
-        title={draft.opus.codec === "aac" ? t("exportSettings.aacPhone") : t("exportSettings.opusPhone")}
-        ext={draft.opus.codec === "aac" ? "m4a" : "opus"}
+        title={draft.opus.codec === "aac" ? t("exportSettings.aacPhone") : draft.opus.codec === "alac" ? t("exportSettings.alacPhone") : t("exportSettings.opusPhone")}
+        ext={draft.opus.codec === "opus" ? "opus" : "m4a"}
         value={draft.opus}
         onChange={(opus) => setDraft({ ...draft, opus })}
         presets={settings.cover_presets}
@@ -499,10 +551,10 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false, fill_md5: true } as FlacConfig),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false, fill_md5: true, checksums: "none" } as FlacConfig),
         mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
-        opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1 } as OpusConfig),
-        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8, fill_md5: true } as FlacLiteConfig),
+        opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1, limit_rate: false, limit_depth: false } as OpusConfig),
+        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8, fill_md5: true, checksums: "none" } as FlacLiteConfig),
       });
     },
     onSuccess: (p) => {

@@ -26,6 +26,7 @@ from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
 from ..summary import album_summary
+from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
 from . import flac_lite
@@ -35,7 +36,6 @@ from .profiles import (
     MANIFEST_NAME,
     PLAYLIST_EXT,
     FlacConfig,
-    FlacLiteConfig,
     Mp3Config,
     OpusConfig,
     dest_label,
@@ -172,6 +172,29 @@ class PlaylistItem:
 
 
 @dataclass
+class ChecksumItem:
+    """``<album folder>.ffp`` / ``.md5`` of one album folder of a destination (DESIGN 17.9)."""
+
+    album_id: int
+    destination: str
+    folder: str  # relative to the base path
+    path: str
+    fmt: str  # ffp | md5
+    errors: list[str] = field(default_factory=list)
+    exists: bool = False
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album_id,
+            "destination": self.destination,
+            "path": self.path,
+            "fmt": self.fmt,
+            "errors": self.errors,
+            "exists": self.exists,
+        }
+
+
+@dataclass
 class AlbumSplit:
     """One album that would be written to more than one folder for a destination."""
 
@@ -211,6 +234,7 @@ class ExportPlan:
     extras: list[ExtraItem] = field(default_factory=list)
     manifests: list[ManifestItem] = field(default_factory=list)
     playlists: list[PlaylistItem] = field(default_factory=list)
+    checksums: list[ChecksumItem] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
     notes: list[Any] = field(default_factory=list)  # informational lines: never stop automatic mode
 
@@ -219,7 +243,7 @@ class ExportPlan:
         and already-existing ones included)."""
         out = [str(self.bases[i.destination] / i.path) for i in self.items if i.path and i.destination in self.bases]
         out += [str(self.bases[c.destination] / c.path) for c in self.covers if c.path and c.destination in self.bases]
-        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests, *self.playlists)
+        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums)
                 if e.path and e.destination in self.bases]
         return out
 
@@ -229,7 +253,7 @@ class ExportPlan:
             len(self.errors)
             + sum(1 for i in self.items if i.errors)
             + sum(1 for c in self.covers if c.errors)
-            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists) if e.errors)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums) if e.errors)
         )
 
     @property
@@ -237,7 +261,7 @@ class ExportPlan:
         return (
             sum(1 for i in self.items if i.exists)
             + sum(1 for c in self.covers if c.exists and not c.shared)
-            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists) if e.exists)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums) if e.exists)
         )
 
     def view(self) -> dict[str, Any]:
@@ -261,6 +285,7 @@ class ExportPlan:
             "extras": [e.view() for e in self.extras],
             "manifests": [m.view() for m in self.manifests],
             "playlists": [m.view() for m in self.playlists],
+            "checksums": [m.view() for m in self.checksums],
             "labels": self.labels,
             "ok": self.error_count == 0,
         }
@@ -602,6 +627,7 @@ def make_plan(
     extra_items: list[ExtraItem] = []
     manifest_items: list[ManifestItem] = []
     playlist_items: list[PlaylistItem] = []
+    checksum_items: list[ChecksumItem] = []
     album_names: dict[int, str] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
@@ -812,6 +838,40 @@ def make_plan(
                     pi.path, pi.exists = reserve(d, pi.path, pi.errors)
                 playlist_items.append(pi)
 
+        # checksum files: .ffp / .md5 per album folder of the FLAC destinations that ask (DESIGN 17.9)
+        ck_first: dict[tuple[str, str, str], str] = {}
+        for d in destinations:
+            kinds = cks.wanted(getattr(cfgs[d], "checksums", "none"))
+            if not kinds or d not in bases:
+                continue
+            dpaths = [i.path for i in items[first_item:] if i.destination == d and i.path]
+            dfolders = [posixpath.dirname(p) for p in dpaths]
+            dcommon = posixpath.commonpath(dfolders) if dfolders else ""
+            dtargets = [dcommon] if dcommon else _split_cover_folders(dfolders)
+            for folder in dtargets or [""]:
+                for kind in kinds:
+                    if not folder:
+                        checksum_items.append(ChecksumItem(
+                            album.id, d, "", "", kind,  # type: ignore[arg-type]
+                            [Msg("plan.checksum_folder_unknown")],
+                        ))
+                        continue
+                    key = (str(bases[d]), folder, kind)
+                    first = ck_first.setdefault(key, d)  # two destinations in one folder: label the 2nd
+                    stem = posixpath.basename(folder)
+                    fname = f"{stem}.{kind}" if first == d else f"{stem} ({labels[d]}).{kind}"
+                    rel, err = ex.dest_name(fname, cfg)
+                    ci = ChecksumItem(album.id, d, folder, posixpath.join(folder, rel) if rel else "", kind)  # type: ignore[arg-type]
+                    if err:
+                        ci.errors.append(err)
+                    else:
+                        try:
+                            resolve_inside(bases[d], ci.path)
+                        except UnsafePathError as exc:
+                            ci.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
+                        ci.path, ci.exists = reserve(d, ci.path, ci.errors)
+                    checksum_items.append(ci)
+
     # collisions (case-insensitive, across destinations: they may share a base path)
     for group in seen.values():
         if len(group) > 1:
@@ -841,8 +901,8 @@ def make_plan(
                 c.errors.append(Msg("plan.cover_clash_track"))
 
     # extras and manifests: collisions with tracks, covers and each other (case-insensitive)
-    aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem]] = {}
-    for a in (*extra_items, *manifest_items, *playlist_items):
+    aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem | ChecksumItem]] = {}
+    for a in (*extra_items, *manifest_items, *playlist_items, *checksum_items):
         if a.path and a.destination in bases:
             aux_seen.setdefault(full_key(a.destination, a.path), []).append(a)
     for k, group in aux_seen.items():
@@ -866,20 +926,24 @@ def make_plan(
                 Msg("plan.replaygain_album" if mode == "album" else "plan.replaygain_track", label=labels[d], tags=tag_kind)
             )
 
+    # destinations that cap rate / depth: Reduced FLAC and ALAC with limits (same decision code)
+    capped: list[tuple[str, Any]] = []
     if "flac_lite" in destinations:
-        lcfg = cfgs["flac_lite"]
-        assert isinstance(lcfg, FlacLiteConfig)
+        capped.append(("flac_lite", cfgs["flac_lite"]))
+    if "opus" in destinations and isinstance(cfgs["opus"], OpusConfig) and cfgs["opus"].lossless:
+        capped.append(("opus", cfgs["opus"]))
+    for d, ccfg in capped:
         counts: Counter[str] = Counter()
         n_pass = 0
         for t in all_tracks:
-            dec = flac_lite.decide(lcfg, t.sample_rate, t.bit_depth)
+            dec = flac_lite.decide(ccfg, t.sample_rate, t.bit_depth)
             if dec.convert:
                 counts[dec.describe(t.sample_rate, t.bit_depth)] += 1
             else:
                 n_pass += 1
         if counts:
             plan_warnings.append(
-                Msg("plan.lite_reduced", label=labels["flac_lite"], n=sum(counts.values()),
+                Msg("plan.lite_reduced", label=labels[d], n=sum(counts.values()),
                     detail="; ".join(f"{n} × {k}" for k, n in counts.most_common()), rest=n_pass)
             )
 
@@ -927,6 +991,7 @@ def make_plan(
                        for e in extra_items],
             "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
             "playlists": [[m.album_id, m.destination, m.path, m.exists, m.errors] for m in playlist_items],
+            "checksums": [[m.album_id, m.destination, m.path, m.fmt, m.exists, m.errors] for m in checksum_items],
             "errors": plan_errors,
         }
     )
@@ -946,6 +1011,7 @@ def make_plan(
         extra_items,
         manifest_items,
         playlist_items,
+        checksum_items,
         labels,
         plan_notes,
     )

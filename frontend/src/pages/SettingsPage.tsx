@@ -11,6 +11,7 @@ import { AutoModeEditor, HintsEditor, HintsTester, hintsInvalid } from "../compo
 import { BackupSettingsPanel } from "../components/BackupSettings";
 import { ExportSettingsPanel } from "../components/ExportSettings";
 import { GeneralSettingsPanel } from "../components/GeneralSettings";
+import { HooksSettingsPanel } from "../components/HooksSettings";
 import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
 import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { SavedMark, SettingsGuard, useSavedFlash } from "../components/SettingsSaveBar";
@@ -249,7 +250,7 @@ function SettingsContent() {
           { value: "export", label: t("common.export") },
           { value: "general", label: t("settings.general") },
           { value: "notifications", label: t("settings.notifications") },
-          { value: "media", label: t("common.mediaServer") },
+          { value: "media", label: t("settings.afterExport") },
           { value: "backup", label: t("settings.backup") },
           { value: "file", label: t("settings.importExport") },
           { value: "template", label: t("common.testTemplate") },
@@ -259,7 +260,19 @@ function SettingsContent() {
       {panel("export", <ExportSettingsPanel />)}
       {panel("general", <GeneralSettingsPanel />)}
       {panel("notifications", <NotificationSettingsPanel />)}
-      {panel("media", <MediaServerSettingsPanel />)}
+      {panel(
+        "media",
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold">{t("common.mediaServer")}</h2>
+            <MediaServerSettingsPanel />
+          </section>
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold">{t("hooks.title")}</h2>
+            <HooksSettingsPanel />
+          </section>
+        </div>,
+      )}
       {panel("backup", <BackupSettingsPanel onOpenImport={() => leave(() => setTab("file"))} />)}
       {panel("file", <SettingsFilePanel />)}
       {panel("template", <TemplateTester />)}

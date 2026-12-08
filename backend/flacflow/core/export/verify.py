@@ -7,6 +7,11 @@ FLAC
       (or the track is forced) the PCM decoded from source and output must hash the same;
     * Vorbis comments and pictures re-read from the file equal what was meant to be written.
 
+ALAC (DESIGN 17.8)
+    * without limits the decoded PCM (32 bit little endian, any depth) of the output must hash like
+      the decoded PCM of the source; with a limit that applies: a clean decode, rate / depth /
+      channels as decided and the duration within ``DURATION_TOLERANCE_S``; tags and cover as AAC;
+
 FLAC ridotto (DESIGN 14.8)
     * within the limits: as FLAC; re-encoded: ``flac -t``, STREAMINFO rate / depth / channels,
       duration within ``DURATION_TOLERANCE_S``, tags and pictures;
@@ -29,6 +34,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+from typing import Any
 
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
@@ -342,7 +348,7 @@ def verify_lossy(
     from mutagen.mp4 import MP4
     from mutagen.oggopus import OggOpus
 
-    from .lossy_encoder import build_mp4_atoms, normalize_atoms, picture_block
+    from .lossy_encoder import picture_block
 
     try:
         audio = OggOpus(dest) if codec == "opus" else MP4(dest)
@@ -371,26 +377,100 @@ def verify_lossy(
             if got_pic != want_pic:
                 return False, Msg("verify.cover_differs" if got_pic else "verify.cover_missing")
             return True, None
-        atoms = normalize_atoms(audio.tags or {})
-        expected = normalize_atoms(build_mp4_atoms(tags))
-        if atoms != expected:
-            missing = sorted(k for k in expected if k not in atoms)
-            extra = sorted(k for k in atoms if k not in expected)
-            diff = sorted(k for k in expected if k in atoms and atoms[k] != expected[k])
-            bits = []
-            if missing:
-                bits.append(Msg("verify.missing", items=", ".join(missing[:6])))
-            if extra:
-                bits.append(Msg("verify.unexpected", items=", ".join(extra[:6])))
-            if diff:
-                bits.append(Msg("verify.values_differ", items=", ".join(diff[:6])))
-            return False, Msg("verify.mp4_tags", details=join(bits))
-        covr = (audio.tags or {}).get("covr") or []
-        if cover is None and covr:
-            return False, Msg("verify.cover_unexpected")
-        if cover is not None and (len(covr) != 1 or bytes(covr[0]) != cover.data):
-            return False, Msg("verify.cover_differs" if covr else "verify.cover_missing")
-        return True, None
+        return _verify_mp4_meta(audio, tags, cover)
+    except VerifyCancelled:
+        raise
+    except VerifyError as exc:
+        return False, error_msg(exc)
+    except Exception as exc:  # noqa: BLE001
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
+
+
+def _verify_mp4_meta(audio: Any, tags: T.Tags, cover: PreparedImage | None) -> tuple[bool, str | None]:
+    """MP4 atoms and ``covr`` re-read from the file equal what was meant to be written (AAC, ALAC)."""
+    from .lossy_encoder import build_mp4_atoms, normalize_atoms
+
+    atoms = normalize_atoms(audio.tags or {})
+    expected = normalize_atoms(build_mp4_atoms(tags))
+    if atoms != expected:
+        missing = sorted(k for k in expected if k not in atoms)
+        extra = sorted(k for k in atoms if k not in expected)
+        diff = sorted(k for k in expected if k in atoms and atoms[k] != expected[k])
+        bits = []
+        if missing:
+            bits.append(Msg("verify.missing", items=", ".join(missing[:6])))
+        if extra:
+            bits.append(Msg("verify.unexpected", items=", ".join(extra[:6])))
+        if diff:
+            bits.append(Msg("verify.values_differ", items=", ".join(diff[:6])))
+        return False, Msg("verify.mp4_tags", details=join(bits))
+    covr = (audio.tags or {}).get("covr") or []
+    if cover is None and covr:
+        return False, Msg("verify.cover_unexpected")
+    if cover is not None and (len(covr) != 1 or bytes(covr[0]) != cover.data):
+        return False, Msg("verify.cover_differs" if covr else "verify.cover_missing")
+    return True, None
+
+
+# ------------------------------------------------------------------ ALAC (DESIGN 17.8)
+
+_PCM_DECODE = ["-vn", "-sn", "-dn", "-map", "0:a:0", "-f", "s32le", "-acodec", "pcm_s32le", "-"]
+
+
+def _decoded_pcm_hash(
+    path: Path, registry: ProcessRegistry | None, cancel: threading.Event | None, lenient: bool = False
+) -> tuple[str, int]:
+    """sha256 and size of the PCM ffmpeg decodes from ``path`` as 32-bit samples: the same bytes for
+    FLAC and ALAC of the same audio, whatever the depth (samples are left-aligned). ``lenient`` (a
+    source known to be corrupt) accepts decoder complaints."""
+    rc, err, digest, n = _run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(path), *_PCM_DECODE],
+        registry, cancel, hash_stdout=True,
+    )
+    if (rc != 0 or err) and not lenient:
+        raise VerifyError(Msg("verify.decode_failed", name=path.name, error=err[-200:] or rc))
+    return digest, n
+
+
+def verify_alac(
+    src: Path,
+    dest: Path,
+    tags: T.Tags,
+    cover: PreparedImage | None,
+    decision: LiteDecision,
+    src_duration: float,
+    src_channels: int,
+    *,
+    forced: bool = False,
+    registry: ProcessRegistry | None = None,
+    cancel: threading.Event | None = None,
+) -> tuple[bool, str | None]:
+    """ALAC (DESIGN 17.8). Within the limits (the normal case) the decoded PCM of the output must
+    equal the decoded PCM of the source; a track that a limit reduced gets the format checks
+    (rate, depth, channels, duration) instead. Then the MP4 tags and the cover."""
+    from mutagen.mp4 import MP4
+
+    try:
+        audio = MP4(dest)
+        info = audio.info
+        if not str(info.codec or "").lower().startswith("alac"):
+            return False, Msg("verify.not_alac", codec=info.codec or "?")
+        if decision.convert:
+            got, _ = _decoded_pcm_hash(dest, registry, cancel)
+            if int(info.sample_rate) != decision.rate:
+                return False, Msg("verify.rate", got=info.sample_rate, want=decision.rate)
+            if int(info.bits_per_sample) != decision.depth:
+                return False, Msg("verify.depth", got=info.bits_per_sample, want=decision.depth)
+            if src_channels and int(info.channels) != src_channels:
+                return False, Msg("verify.channels", got=info.channels, want=src_channels)
+            if abs(float(info.length) - src_duration) > DURATION_TOLERANCE_S:
+                return False, Msg("verify.duration", got=f"{info.length:.2f}", src=f"{src_duration:.2f}")
+        else:
+            want, _ = _decoded_pcm_hash(src, registry, cancel, lenient=forced)
+            got, _ = _decoded_pcm_hash(dest, registry, cancel)
+            if got != want:
+                return False, Msg("verify.audio_differs")
+        return _verify_mp4_meta(audio, tags, cover)
     except VerifyCancelled:
         raise
     except VerifyError as exc:

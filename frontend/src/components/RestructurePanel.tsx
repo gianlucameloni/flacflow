@@ -20,7 +20,7 @@ import { labelMap, tMsg, useT } from "../i18n";
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // i18n-ignore (template syntax)
 const DEFAULT_TEMPLATE = "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}";
-const KIND_LABEL = labelMap<"image" | "extra" | "manifest" | "playlist">("restructureKind");
+const KIND_LABEL = labelMap<"image" | "extra" | "manifest" | "playlist" | "checksum">("restructureKind");
 
 function useDebounced<T>(value: T, ms = 250): T {
   const [v, setV] = useState(value);
