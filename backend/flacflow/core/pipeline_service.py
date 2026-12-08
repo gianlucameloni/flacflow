@@ -12,8 +12,10 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Track, Workspace
 from ..i18n import LocalizedError, LocalizedLookupError, Msg, join
 from . import overlay
+from .general import get_cover_min_side
 from .paths import folder_name, logical_rel, split_zip_rel
 from .providers import PipelineBook, detect, get_detect_params, load_book
+from .quality import quality_warnings
 from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
 
@@ -253,12 +255,13 @@ def album_extras(
     """Provider assignment, suggestion and check-warnings badge data for each album."""
     book = load_book(session)
     threshold, margin = get_detect_params(session)
+    min_side = get_cover_min_side(session)
     out: dict[int, dict[str, Any]] = {}
     for a in albums:
         ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
         det = detect(ctx, book, threshold, margin)
         sid, score = det.provider_id, det.score
-        checks = album_check_warnings(ctx, book, a.provider_id)
+        checks = [*album_check_warnings(ctx, book, a.provider_id), *quality_warnings(session, by_album.get(a.id, []), min_side)]  # type: ignore[arg-type]
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         out[a.id] = {  # type: ignore[index]
             "provider_id": a.provider_id,

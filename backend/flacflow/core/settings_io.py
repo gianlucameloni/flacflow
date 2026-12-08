@@ -137,6 +137,7 @@ def export_document(
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
+            "cover_min_side": general.get_cover_min_side(session),
             "archive_dir": general.get_archive_dir(session),
             "purchases_interval_min": purchases.get_interval(session),
             "history_retention_days": history.get_retention_days(session),
@@ -267,6 +268,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["cover_names"] = general.validate_cover_names(g["cover_names"])
                 if "dsd_rate" in g:
                     out["dsd_rate"] = general.validate_dsd_rate(g["dsd_rate"])
+                if "cover_min_side" in g:
+                    out["cover_min_side"] = general.validate_cover_min_side(g["cover_min_side"])
                 if "archive_dir" in g:
                     if not isinstance(g["archive_dir"], str):
                         raise LocalizedValueError(Msg("imp.archive_text"))
@@ -753,6 +756,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,
+            "cover_min_side": general.SETTING_COVER_MIN_SIDE,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "purchases_interval_min": purchases.SETTING_INTERVAL,
             "history_retention_days": history.SETTING_RETENTION,

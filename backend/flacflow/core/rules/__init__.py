@@ -8,11 +8,13 @@ from . import (
     check_consistency,
     check_numbering,
     check_required,
+    compilation,
     compute_totals,
     normalize_keys,
     normalize_unicode,
     pad_numbers,
     picture_policy,
+    sort_tags,
     split_feat,
     split_total,
     strip_patterns,
@@ -43,6 +45,8 @@ _MODULES = [
     check_required,
     check_numbering,
     split_feat,
+    compilation,
+    sort_tags,
 ]
 
 REGISTRY: dict[str, RuleType] = {m.RULE.type: m.RULE for m in _MODULES}

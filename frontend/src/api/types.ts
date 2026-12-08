@@ -71,6 +71,15 @@ export interface IntegrityState {
   summary: AlbumIntegrity;
 }
 
+/** DR, true peak and clipping of a whole track (DESIGN 17.6); absent in analyses made before 1.5 */
+export interface TrackLevels {
+  dr: number | null;
+  dr_channels: (number | null)[];
+  blocks: number;
+  peak_db: number | null;
+  true_peak_db: number | null;
+  clipped_runs: number;
+}
 export type Verdict = "hires_ok" | "cd_ok" | "inconclusive" | "upsampled" | "lossy_source" | "fake_24bit";
 export interface AnalysisData {
   sample_rate: number;
@@ -92,6 +101,8 @@ export interface AnalysisData {
     nonzero_samples: number;
     padded_fraction: number | null;
   };
+  /** missing in old analyses (version 1): shown as a dash until the next forced analysis */
+  levels?: TrackLevels;
   verdict: Verdict;
   confidence: "high" | "medium" | "low";
   findings: Verdict[];
@@ -116,6 +127,16 @@ export interface AlbumAnalysis {
   majority: Verdict | null;
   counts: Record<Verdict, number>;
   by_finding: Record<Verdict, number>;
+  levels: AlbumLevels;
+}
+export interface AlbumLevels {
+  /** rounded mean of the track DRs; null when no track has one */
+  dr: number | null;
+  dr_tracks: number;
+  worst_tp_db: number | null;
+  tp_over_tracks: number;
+  clip_tracks: number;
+  worst_clip_runs: number;
 }
 export interface AnalysisState {
   running: boolean;
@@ -210,7 +231,7 @@ export interface CheckWarning {
   severity: Severity;
   count: number;
   /** machine-readable extras: check_consistency offers a one-click fix */
-  data?: { fix?: { tag: string; values: string[] } };
+  data?: { fix?: { tag: string; values: string[] }; crop?: { hash: string; track_ids: number[] } };
 }
 
 export type Severity = "info" | "warning" | "error";
@@ -366,6 +387,8 @@ export interface ProviderDef {
 export interface ProvidersResponse {
   providers: ProviderDef[];
   common: RuleDef[];
+  /** rule types offered once to installations that predate them (DESIGN 17.5); empty = nothing to suggest */
+  rule_suggestion: string[];
 }
 
 // ---- pipeline preview
@@ -890,6 +913,9 @@ export interface GeneralSettings {
   auto_analyze: boolean;
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";
+  /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
+  cover_min_side: number;
+  default_cover_min_side: number;
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;
   default_purchases_interval_min: number;

@@ -28,11 +28,14 @@ from ..core.providers import (
     COMMON,
     EMPTY_AUTO,
     EMPTY_HINTS,
+    add_suggested_rules,
     combine,
     common_rules,
     detect,
+    dismiss_rule_suggestion,
     get_detect_params,
     load_book,
+    missing_suggested_rules,
     normalize_auto,
     normalize_hints,
     provider_evidence,
@@ -137,7 +140,20 @@ def list_providers(session: Session = Depends(get_session)) -> dict[str, Any]:
             provider_view(p, [r for r in rules if r.provider_id == p.id]) for p in providers
         ],
         "common": [rule_view(r) for r in rules if r.pipeline == COMMON],
+        # DESIGN 17.5: rule types offered once to installations that predate them
+        "rule_suggestion": missing_suggested_rules(session),
     }
+
+
+@router.post("/pipeline/suggestion/add")
+def add_rule_suggestion(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    """Add the suggested rules (sort_tags, compilation) to the Common pipeline."""
+    return [rule_view(r) for r in add_suggested_rules(session)]
+
+
+@router.post("/pipeline/suggestion/dismiss", status_code=204)
+def dismiss_suggestion(session: Session = Depends(get_session)) -> None:
+    dismiss_rule_suggestion(session)
 
 
 class ProviderIn(BaseModel):

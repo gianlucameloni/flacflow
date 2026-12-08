@@ -15,6 +15,7 @@ from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
 from .rules import AlbumContext, get_rule_type
 from .rules.pipeline import RuleSpec
+from .rules.sort_tags import DEFAULT_ARTICLES
 from .rules.tag_from_path import Params as FromPathParams
 from .rules.tag_from_path import match_track
 
@@ -40,6 +41,8 @@ REQUIRED_TAGS = [
     "TRACKNUMBER",
     "TRACKTOTAL",
 ]
+
+SORT_COMPILATION_TAGS = ["ALBUMARTISTSORT", "ARTISTSORT", "COMPILATION"]
 
 EMPTY_HINTS: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
 EMPTY_AUTO: dict[str, Any] = {"enabled": False, "allow_warnings": False, "export_profile_id": None, "cleanup": "keep"}
@@ -135,7 +138,11 @@ SEED_COMMON: list[dict[str, Any]] = [
     {"type": "normalize_keys", "params": {}},
     {"type": "split_total", "params": {"track": True, "disc": True}},
     {"type": "strip_patterns", "params": {"patterns": TITLE_SUFFIXES, "tags": ["TITLE"]}},
-    {"type": "tag_whitelist", "params": {"tags": REQUIRED_TAGS}},
+    # DESIGN 17.5: compilation runs before the whitelist (it reads COMPILATION), so the whitelist also
+    # keeps the tags these two rules deal with
+    {"type": "compilation", "params": {"value": "Various Artists"}},
+    {"type": "tag_whitelist", "params": {"tags": [*REQUIRED_TAGS, *SORT_COMPILATION_TAGS]}},
+    {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {"type": "compute_totals", "params": {}},
     {
         "type": "check_consistency",
@@ -165,7 +172,65 @@ def seed_providers(engine: Engine) -> bool:
         for rpos, r in enumerate(SEED_COMMON):
             s.add(Rule(provider_id=None, pipeline=COMMON, position=rpos, type=r["type"], params=r["params"]))
         s.commit()
+        dismiss_rule_suggestion(s)  # a new installation already has them: nothing to suggest
     return True
+
+
+# ------------------------------------------------------------------ suggestion of new rules (DESIGN 17.5)
+
+SETTING_SUGGEST_SORT_COMPILATION = "suggest_sort_compilation_dismissed"
+SUGGESTED_RULES = ("sort_tags", "compilation")  # the order they are inserted in
+
+
+def dismiss_rule_suggestion(session: Session) -> None:
+    from .export import profiles as prof
+
+    prof.set_setting(session, SETTING_SUGGEST_SORT_COMPILATION, True)
+
+
+def missing_suggested_rules(session: Session) -> list[str]:
+    """The suggested rule types the Common pipeline does not have; empty once dismissed."""
+    from .export import profiles as prof
+
+    if prof.get_setting(session, SETTING_SUGGEST_SORT_COMPILATION, False):
+        return []
+    have = {r.type for r in common_rules(session)}
+    return [t for t in SUGGESTED_RULES if t not in have]
+
+
+def add_suggested_rules(session: Session) -> list[Rule]:
+    """Insert the missing ``compilation`` and ``sort_tags`` right after the Common ``tag_whitelist``
+    (so the whitelist does not strip what they write); else before the first ``check_*``; else at
+    the end. Enabled, default parameters. Marks the suggestion as handled."""
+    missing = set(missing_suggested_rules(session))
+    rules = common_rules(session)
+    order = [r for r in rules]
+    pos = len(order)
+    wl = [i for i, r in enumerate(order) if r.type == "tag_whitelist"]
+    if wl:
+        pos = wl[-1] + 1
+    else:
+        chk = [i for i, r in enumerate(order) if r.type.startswith("check_")]
+        if chk:
+            pos = chk[0]
+    new: list[Rule] = []
+    for t in ("compilation", "sort_tags"):
+        if t not in missing:
+            continue
+        rt = get_rule_type(t)
+        assert rt is not None
+        r = Rule(provider_id=None, pipeline=COMMON, position=0, type=t, params=rt.params_model().model_dump())
+        new.append(r)
+    for i, r in enumerate(new):
+        order.insert(pos + i, r)
+    for i, r in enumerate(order):
+        r.position = i
+        session.add(r)
+    session.commit()
+    dismiss_rule_suggestion(session)
+    for r in new:
+        session.refresh(r)
+    return new
 
 
 # ------------------------------------------------------------------ loading

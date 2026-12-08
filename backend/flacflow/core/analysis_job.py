@@ -22,7 +22,7 @@ from ..db.models import Track, utcnow
 from ..i18n import Msg
 from ..settings import Settings
 from . import overlay, sources
-from .analysis import AnalysisError, album_summary, analyze_file
+from .analysis import ANALYSIS_VERSION, AnalysisError, album_summary, analyze_file
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
 from .paths import UnsafePathError
@@ -151,6 +151,8 @@ class AnalysisManager:
     def _cached_valid(self, t: Track) -> bool:
         if t.analysis_status not in FINAL:
             return False
+        if t.analysis_status == "done" and (t.analysis_data or {}).get("version", 1) < ANALYSIS_VERSION:
+            return False  # made before the levels pass (DESIGN 17.6): the next run computes it once
         st = self._stat(t.rel_path)
         return st is not None and st[1] == t.analysis_size and st[2] == t.analysis_mtime_ns
 

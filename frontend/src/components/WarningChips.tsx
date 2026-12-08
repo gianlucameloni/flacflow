@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { tMsg, translate, useT } from "../i18n";
-import { AlertTriangle, ChevronDown, ChevronRight, Equal, Info, XCircle } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Crop, Equal, Info, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
@@ -17,6 +17,8 @@ interface Item {
   tip?: string;
   /** check_consistency: one-click «Uniforma a X» */
   fix?: { tag: string; values: string[] };
+  /** cover_check: one-click «Ritaglia in quadrato» (DESIGN 17.7) */
+  crop?: { hash: string; track_ids: number[] };
 }
 
 /** «Uniforma a «X»»: overwrite the tag on every track of the album (one undoable changeset). */
@@ -30,6 +32,25 @@ export function useUniformFix(album: AlbumSummary) {
     },
     onError: (e: Error) => toast(e.message, "error"),
   });
+}
+
+/** «Ritaglia in quadrato»: the largest centred square of the album's front cover, as one undoable change. */
+export function CropButton({ crop }: { crop: { hash: string; track_ids: number[] } }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api.cropPictures({ track_ids: crop.track_ids, hash: crop.hash }),
+    onSuccess: () => {
+      void qc.invalidateQueries();
+      toastUndoable(qc, translate("crop.done"));
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+  return (
+    <Button size="sm" icon={Crop} disabled={m.isPending} onClick={() => m.mutate()} data-testid="crop-square" title={t("crop.squareHint")}>
+      {t("crop.square")}
+    </Button>
+  );
 }
 
 export const fixLabel = (fix: { values: string[] }) => translate("workspace.uniformTo", { values: fix.values.join(" / ") });
@@ -53,6 +74,7 @@ export function albumWarningItems(a: AlbumSummary): Item[] {
       text: `${tMsg(c.message)}${c.count > 1 ? ` (×${c.count})` : ""}`,
       tone: c.severity === "error" ? "error" : c.severity === "info" ? "info" : "warn",
       fix: c.data?.fix,
+      crop: c.data?.crop,
     });
   return items;
 }
@@ -89,6 +111,7 @@ export function WarningChips({ album }: { album: AlbumSummary }) {
                 {i.text}
               </Badge>
               {i.fix && <FixButton album={album} fix={i.fix} />}
+              {i.crop && <CropButton crop={i.crop} />}
             </span>
           );
         })}

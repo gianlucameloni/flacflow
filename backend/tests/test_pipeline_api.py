@@ -73,10 +73,10 @@ def test_seeds(client):
     assert by["OTOTOY"]["rules"][0]["params"]["mode"] == "only_if_empty"
     assert all(p["use_common"] for p in data["providers"])
     common = data["common"]
-    assert [r["type"] for r in common] == ["normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_consistency", "check_required"]
+    assert [r["type"] for r in common] == ["normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "compilation", "tag_whitelist", "sort_tags", "compute_totals", "check_consistency", "check_required"]
     assert " (Album Version (With Interlude))" in common[3]["params"]["patterns"]
     assert common[3]["params"]["tags"] == ["TITLE"]
-    assert "TRACKTOTAL" in common[4]["params"]["tags"]
+    assert "TRACKTOTAL" in common[5]["params"]["tags"] and "COMPILATION" in common[5]["params"]["tags"]
 
 
 def test_seed_only_when_empty(settings):
@@ -95,7 +95,7 @@ def test_seed_only_when_empty(settings):
 
 def test_rule_types_endpoint(client):
     types = client.get("/api/rule-types").json()
-    assert len(types) == 17 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
+    assert len(types) == 19 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
     assert all("fields" in t for t in types)
 
 
@@ -285,7 +285,7 @@ def test_use_common_toggle_and_no_provider(client, store):
     assert prev["albums"][0]["rule_types"][0] == "normalize_unicode"
     client.post("/api/albums/assign-provider", json={"provider_id": pb["HDtracks"]["id"], "album_ids": [hd["id"]]})
     on = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
-    assert on["rule_types"] == ["tag_from_path", "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "compute_totals", "check_consistency", "check_required"]
+    assert on["rule_types"] == ["tag_from_path", "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "compilation", "tag_whitelist", "sort_tags", "compute_totals", "check_consistency", "check_required"]
     client.patch(f"/api/providers/{pb['HDtracks']['id']}", json={"use_common": False})
     off = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()["albums"][0]
     assert off["rule_types"] == ["tag_from_path"]

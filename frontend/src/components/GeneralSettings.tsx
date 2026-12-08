@@ -25,6 +25,7 @@ export function GeneralSettingsPanel() {
   const [covers, setCovers] = useState("");
   const [auto, setAuto] = useState(false);
   const [dsdRate, setDsdRate] = useState<"auto" | "88.2" | "176.4">("auto");
+  const [coverMin, setCoverMin] = useState("500");
   const [archiveDir, setArchiveDir] = useState("");
   const [interval, setIntervalMin] = useState("5");
   const [threshold, setThreshold] = useState("0.7");
@@ -39,6 +40,7 @@ export function GeneralSettingsPanel() {
       setCovers(q.data.cover_names.join(", "));
       setAuto(q.data.auto_analyze);
       setDsdRate(q.data.dsd_rate);
+      setCoverMin(String(q.data.cover_min_side));
       setArchiveDir(q.data.archive_dir);
       setIntervalMin(String(q.data.purchases_interval_min));
       setThreshold(String(q.data.detect_threshold));
@@ -57,6 +59,8 @@ export function GeneralSettingsPanel() {
 
   const intervalNum = /^\d+$/.test(interval.trim()) ? Number(interval.trim()) : NaN;
   const intervalOk = Number.isInteger(intervalNum) && intervalNum >= 0 && intervalNum <= 1440;
+  const coverMinNum = /^\d+$/.test(coverMin.trim()) ? Number(coverMin.trim()) : NaN;
+  const coverMinOk = Number.isInteger(coverMinNum) && coverMinNum <= 10000;
   const frac = (v: string) => {
     const n = Number(v.replace(",", "."));
     return v.trim() !== "" && n > 0 && n <= 1 ? n : NaN;
@@ -66,7 +70,7 @@ export function GeneralSettingsPanel() {
   const detectOk = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
@@ -77,13 +81,13 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: t("settings.generalSettings"),
     dirty,
     saving: save.isPending,
-    valid: (test === null || test.ok) && intervalOk && detectOk,
+    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -91,6 +95,7 @@ export function GeneralSettingsPanel() {
       setCovers(d.cover_names.join(", "));
       setAuto(d.auto_analyze);
       setDsdRate(d.dsd_rate);
+      setCoverMin(String(d.cover_min_side));
       setArchiveDir(d.archive_dir);
       setIntervalMin(String(d.purchases_interval_min));
       setThreshold(String(d.detect_threshold));
@@ -165,6 +170,20 @@ export function GeneralSettingsPanel() {
             <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>{t("common.defaults")}</Button>
           </div>
         </Field>
+        <Field
+          label={t("settings.coverMinSide")}
+          hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })}
+          error={coverMinOk ? undefined : t("settings.coverMinSideInvalid")}
+        >
+          <input
+            className="input w-28 tabular-nums"
+            inputMode="numeric"
+            value={coverMin}
+            data-testid="cover-min-side"
+            aria-label={t("settings.coverMinSide")}
+            onChange={(e) => setCoverMin(e.target.value)}
+          />
+        </Field>
       </div>
       <div className="card space-y-2 p-4">
         <h2 className="text-lg font-semibold">{t("common.analysis")}</h2>
@@ -173,7 +192,7 @@ export function GeneralSettingsPanel() {
           {t("settings.analyseAutomaticallyAfter")}
         </label>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          {t("settings.spectralAnalysisCutoff")}
+          {t("settings.spectralAnalysisCutoff")} {t("settings.levelsHelp")}
         </p>
       </div>
       <div className="card space-y-3 p-4" data-testid="sources-settings">

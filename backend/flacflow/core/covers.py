@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlmodel import Session, col, select
 
 from ..db.models import Album, Changeset, Picture, Track, Workspace
@@ -292,3 +292,101 @@ def expand_to_albums(session: Session, ws: Workspace, track_ids: list[int]) -> l
         .order_by(col(Track.album_id), col(Track.position))
     ).all()
     return [i for i in rows if i is not None]
+
+
+# ------------------------------------------------------------------ crop to square (DESIGN 17.7)
+
+MIN_CROP = 16
+JPEG_QUALITY = 95
+
+
+@dataclass
+class CropBox:
+    x: int
+    y: int
+    size: int
+
+
+def crop_square(data: bytes, box: CropBox | None, resize: int | None = None) -> bytes:
+    """Crop a JPEG/PNG to a square and optionally scale that square down to ``resize`` px per side.
+
+    ``box`` None = the largest centred square. The result keeps the format of the input (JPEG at
+    quality 95, PNG lossless). The input is never modified: this returns new bytes."""
+    try:
+        with Image.open(io.BytesIO(data)) as im0:
+            fmt = im0.format or ""
+            im = ImageOps.exif_transpose(im0)
+            im.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise CoverError(Msg("cover.invalid")) from exc
+    if fmt not in _FORMATS:
+        raise CoverError(Msg("cover.format"))
+    w, h = im.size
+    if box is None:
+        side = min(w, h)
+        box = CropBox((w - side) // 2, (h - side) // 2, side)
+    if box.size < MIN_CROP or box.x < 0 or box.y < 0 or box.x + box.size > w or box.y + box.size > h:
+        raise CoverError(Msg("cover.crop_invalid"))
+    if resize is not None and not MIN_CROP <= resize <= box.size:
+        raise CoverError(Msg("cover.crop_invalid"))
+    out = im.crop((box.x, box.y, box.x + box.size, box.y + box.size))
+    if resize is not None and resize != box.size:
+        out = out.resize((resize, resize), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    if fmt == "JPEG":
+        out.convert("RGB").save(buf, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    else:
+        out.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+@overlay.locked
+def crop_pictures(
+    session: Session,
+    ws: Workspace,
+    pictures_dir: Path,
+    track_ids: list[int],
+    pic_hash: str | None,
+    box: CropBox | None,
+    resize: int | None = None,
+) -> tuple[Changeset | None, Picture | None]:
+    """Crop the cover of the tracks to a square, as ONE changeset (``pictures`` facet).
+
+    The picture to crop is ``pic_hash`` or, when None, each track's front cover. The cropped image
+    is a new blob (the original stays in the store and in the file); on each track every reference
+    to the original picture is replaced by one to the new picture, same type and description.
+    Returns the changeset and the new picture (the last one made; ``None`` when nothing changed)."""
+    tracks = overlay.load_tracks(session, ws, track_ids)
+    made: dict[str, Picture] = {}
+    changes: list[overlay.TrackChange] = []
+    last: Picture | None = None
+    for track in tracks:
+        target = pic_hash
+        if target is None:
+            for r in track.current_pictures:
+                if r.get("type", T.FRONT_COVER) == T.FRONT_COVER:
+                    target = r["hash"]
+                    break
+            else:
+                target = track.current_pictures[0]["hash"] if track.current_pictures else None
+        if target is None:
+            continue
+        cur = copy.deepcopy(track.current_pictures)
+        if not any(r["hash"] == target for r in cur):
+            continue
+        if target not in made:
+            src = session.get(Picture, target)
+            blob = pictures_dir / f"{src.hash}.{src.ext}" if src else None
+            if src is None or blob is None or not blob.is_file():
+                raise CoverError(Msg("cover.unknown_picture"))
+            made[target] = ingest_image(session, pictures_dir, crop_square(blob.read_bytes(), box, resize))
+        new_pic = made[target]
+        if new_pic.hash == target:
+            continue
+        last = new_pic
+        new = [{**r, "hash": new_pic.hash} if r["hash"] == target else r for r in cur]
+        changes.append(overlay.TrackChange(track.id, {"pictures": cur}, {"pictures": new}))  # type: ignore[arg-type]
+    if not changes:
+        raise CoverError(Msg("cover.no_front"))
+    cs = overlay.record_changeset(session, ws, Msg("label.pic_crop"), changes, kind="pictures")
+    return cs, last

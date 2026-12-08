@@ -141,6 +141,8 @@ export const api = {
   allTracks: () => request<AllTracks>("api/tracks"),
   ruleTypes: () => request<RuleTypeInfo[]>("api/rule-types"),
   providers: () => request<ProvidersResponse>("api/providers"),
+  addRuleSuggestion: () => request<RuleDef[]>("api/pipeline/suggestion/add", { method: "POST" }),
+  dismissRuleSuggestion: () => request<unknown>("api/pipeline/suggestion/dismiss", { method: "POST" }),
   createProvider: (name: string) =>
     request<ProviderDef>("api/providers", { method: "POST", ...json({ name }) }),
   patchProvider: (id: number, patch: { name?: string; use_common?: boolean; hints?: Hints; auto?: AutoOptions }) =>
@@ -212,6 +214,16 @@ export const api = {
     pic_type?: number;
     whole_album?: boolean;
   }) => request<HistoryResult>("api/tracks/pictures", { method: "POST", ...json(body) }),
+  /** crop a cover to a square into a new picture (DESIGN 17.7); no box = the largest centred square */
+  cropPictures: (body: {
+    track_ids: number[];
+    hash?: string;
+    x?: number;
+    y?: number;
+    size?: number;
+    resize?: number;
+    whole_album?: boolean;
+  }) => request<HistoryResult & { picture: UploadedPicture | null }>("api/tracks/pictures/crop", { method: "POST", ...json(body) }),
   mergeAlbums: (album_ids: number[], target_id: number) =>
     request<HistoryResult>("api/albums/merge", { method: "POST", ...json({ album_ids, target_id }) }),
   moveTracks: (track_ids: number[], target_album_id: number | null) =>
@@ -250,6 +262,7 @@ export const api = {
     cover_names?: string[];
     auto_analyze?: boolean;
     dsd_rate?: string;
+    cover_min_side?: number;
     archive_dir?: string;
     purchases_interval_min?: number;
     history_retention_days?: number;
