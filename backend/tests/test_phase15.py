@@ -612,7 +612,9 @@ def test_pruner_repeats_daily(client):
     history.prune_old = lambda *a, **k: calls.append(1) or orig(*a, **k)  # type: ignore[assignment]
     try:
         pr.start()
-        time.sleep(0.3)
+        end = time.monotonic() + 10  # wait for the passes instead of a fixed sleep (slow runners)
+        while len(calls) < 3 and time.monotonic() < end:
+            time.sleep(0.02)
         pr.stop()
     finally:
         history.prune_old = orig
