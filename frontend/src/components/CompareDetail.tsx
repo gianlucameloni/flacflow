@@ -4,15 +4,18 @@ import { api } from "../api/client";
 import type { CmpCoverSide, CmpFormatRow, CmpSpectrum, CmpTagRow, CompareItem } from "../api/types";
 import { Badge, type Tone } from "./ui/Badge";
 import { TabPanel, Tabs } from "./ui/Tabs";
-import { labelMap, translate, useT, type MessageKey, type MsgText, type TFn } from "../i18n";
+import { labelMap, msgText, translate, useT, type MessageKey, type MsgText, type TFn } from "../i18n";
 
 const TABS = ["format", "tags", "cover", "audio"] as const;
 type Tab = (typeof TABS)[number];
 
-const fmtVal = (v: unknown, unit = ""): string => {
+// values, labels and units of the format rows may be backend messages ({code, params, message})
+const fmtVal = (v: unknown, unit: MsgText = ""): string => {
   if (v === null || v === undefined) return "—";
   if (typeof v === "boolean") return v ? translate("common.yes") : translate("common.no");
-  return unit ? `${v} ${unit}` : String(v);
+  const text = typeof v === "object" ? msgText(v as MsgText) : String(v);
+  const u = msgText(unit);
+  return u ? `${text} ${u}` : text;
 };
 const num = (v: number | null | undefined, d = 2, unit = "") => (v === null || v === undefined ? "—" : `${v.toFixed(d)}${unit}`);
 const signed = (v: number | null | undefined, d = 2, unit = "") => (v === null || v === undefined ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${unit}`);
@@ -53,7 +56,7 @@ function FormatTab({ rows }: { rows: CmpFormatRow[] }) {
         {rows.map((r) => (
           <tr key={r.key} className={`border-t border-zinc-100 dark:border-zinc-800 ${r.status === "different" ? (r.severity === "critical" ? DIFF_CLS : INFO_CLS) : ""}`} data-diff={r.status === "different" ? r.severity : undefined}>
             <td className="px-2 py-1 text-zinc-600 dark:text-zinc-400">
-              {r.label}
+              {t.msg(r.label)}
               {r.status === "different" && r.severity === "critical" && <span className="ml-2 text-xs text-red-700 dark:text-red-400">{t("compare.affectsTheAudio")}</span>}
             </td>
             <td className="px-2 py-1 font-mono text-xs">{fmtVal(r.ref, r.unit)}</td>
