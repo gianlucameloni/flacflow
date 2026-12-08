@@ -221,7 +221,7 @@ example `...`), the track gets a blocking error in the preview instead of silent
   base folder (see "Export roots and base folders"), the template, the cover (*Same as source* or a maximum size in pixels), the JPEG quality and whether to write `cover.jpg`
   in the album folder, whether to verify each file after writing (*Verify each file after writing*, on by default),
   and whether to write one playlist per album (see "Third destination and playlists");
-  for FLAC also the extra files, the manifest (see "Extra files and provenance manifest") and *Fill in a missing MD5 (lossless re-encode)* (see "Missing STREAMINFO MD5");
+  for FLAC also the extra files, the manifest (see "Extra files and provenance manifest"), *Fill in a missing MD5 (lossless re-encode)* (see "Missing STREAMINFO MD5") and *Checksum files* (see "Checksum files");
   for MP3 also the encoder profile. Default: *Standard*
   (FLAC and MP3 with the original cover).
 - The MP3 encoder profile sets `lame` to VBR (`-V`, min/max bitrate), CBR or ABR, CRC, ID3v2.3 / 2.4,
@@ -264,10 +264,10 @@ MD5. The duplicate search of the destination check needs the source MD5: for an 
 
 ### Third destination and playlists
 
-The third destination, meant for the phone, is Opus or AAC. In the export profile it has its own block
+The third destination, meant for the phone, is Opus, AAC or ALAC (lossless). In the export profile it has its own block
 (*Opus/AAC*), off by default: existing profiles get it disabled through the migration. On the
 Export page it appears as a third checkbox next to FLAC and MP3, with the name of the chosen codec. In the code and the APIs
-the destination is called `opus` and covers both codecs, which you choose with the *Codec* setting.
+the destination is called `opus` and covers all three codecs, which you choose with the *Codec* setting.
 
 - Encoder settings: they live in the destination rather than in a shared encoder profile, because there is only one codec at a time
   and few options. Opus: libopus in VBR (`-vbr on`, `-compression_level 10`), 160 kbps by default, always at 48 kHz (even from 44.1 or
@@ -291,9 +291,22 @@ the destination is called `opus` and covers both codecs, which you choose with t
   identical to the expected ones.
 - Conflicts and history: same as the other destinations (in the history the file has destination `opus`; the Opus
   or AAC label comes from the extension). Extra files and the manifest are not written for this destination.
-- Comparison: the Compare screen accepts MP3, FLAC, Opus (`.opus`) and AAC (`.m4a`) references.
+- Comparison: the Compare screen accepts MP3, FLAC, Opus (`.opus`), AAC (`.m4a`) and ALAC (`.m4a` with the ALAC codec) references.
 - Requirements: ffmpeg with `libopus` (Opus) or with the `aac` encoder (AAC, always present). If it is missing, the preview reports an error.
   The container image (static ffmpeg) includes both.
+
+**ALAC.** Choosing *ALAC (.m4a, lossless)* as the codec writes Apple Lossless files, for Apple devices and players that do not read FLAC.
+The mode and bitrate fields disappear and the same two limits as *Reduced FLAC* appear, both off: by default the bit depth and the sample rate are those of the source.
+
+- Encoder: ffmpeg's `alac` into an `.m4a` file. 16-bit sources stay 16 bit, deeper ones are written as 24 bit; the number of channels is kept.
+  With *Maximum frequency* on, 88.2 and 176.4 kHz become 44.1 kHz and 96 and 192 kHz become 48 kHz; with *Maximum depth* on, deeper than 16 bit
+  becomes 16 bit with triangular dither (the same decision code as Reduced FLAC; the preview reports how many tracks are resampled or reduced).
+- Tags, cover and ReplayGain: as for AAC (MP4 atoms, `covr`, `----:com.apple.iTunes:replaygain_*`).
+- Verification: the written file must be ALAC and, when no limit applies, its decoded audio (32-bit samples) must be identical to the source's. When
+  a limit applies, frequency, depth, channels and duration (0.1 s) are checked, then tags and cover.
+- Comparison: an ALAC reference is compared with the exact decoded audio. If it is identical the verdict is *Equivalent* (or *Metadata differences* if only tags or cover differ);
+  if not, *Audio differences* with the usual fidelity metrics.
+- History and reports call the destination *ALAC* (read from the file's codec).
 
 Playlists (an option of each destination, off by default). It writes `<album name>.m3u8` in the album folder:
 UTF-8, `#EXTM3U`, for each track `#EXTINF:<seconds>,<artist> - <title>` and the relative path with a forward slash, in disc
@@ -421,6 +434,20 @@ On the Export page it appears as the fourth checkbox, and in badges and in the h
 - The destination check and *Folder check* recognize it (`flac -t` on its files), *Apply structure* offers its template, and
   the settings import carries it along with the profile. Duplicate detection by MD5 remains only for the FLAC destination.
 - Requirements: `ffmpeg` and `flac` in the PATH, as for the other destinations.
+
+### Checksum files
+
+The FLAC and Reduced FLAC destinations have the option *Checksum files*: *None* (default), *.ffp*, *.md5* or *both*. For each album folder written by the
+run, after its audio files have been verified, FlacFlow writes next to them:
+
+- `<album folder name>.ffp`: one line per FLAC, `filename.flac:<STREAMINFO MD5, 32 hex digits>`, the format archivists use. For a file with no MD5 in the header
+  (a forced track) the MD5 of its decoded audio is written instead.
+- `<album folder name>.md5`: one line per audio file, `<MD5 of the whole file>` + two spaces + the relative name (the `md5sum` format: `md5sum -c Album.md5` works).
+
+File names are relative to the folder of the checksum file, with forward slashes, discs included (`Disc 1/01. Title.flac`); a multi-disc album has one file in the album
+folder. Only the audio files are listed. The files are written atomically, are not written if a track of the folder failed, follow the usual conflict choice (skip or overwrite),
+appear in the export preview and in the history (as *checksum*), and are not listed in `flacflow.json`, like playlists. If two destinations share a folder, the second
+file is called `<name> (<destination>).ffp`. *Folder check* verifies them and *Apply structure* moves them with the album and rewrites the names inside.
 
 ### Post-export verification
 
@@ -592,7 +619,9 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
   in the matching ID3 frame (`TITLE` → `TIT2`, and so on, otherwise `TXXX`);
 - cover: embedded in the file, or an image file with one of the cover names (Settings › General) in the folder;
 - manifest: if an album folder contains a `flacflow.json`, the size and sha256 of each listed file must match; missing
-  files and differences are in the report.
+  files and differences are in the report;
+- checksum files: every `.ffp` (STREAMINFO MD5 of each FLAC) and `.md5` (MD5 of each whole file) found is verified line by line; mismatches, missing files and
+  unreadable files are listed per checksum file and count as problems.
 
 The report stays in memory (it is not saved) and downloads as JSON; the view shows the files with problems first. The job uses the same
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
@@ -615,7 +644,7 @@ use the history: it looks only at the files that are there.
    already in place, those with missing template variables, conflicts (with a file that exists and does not move, or between two files
    being moved, case-insensitively) and unreadable files.
 4. When an album's folder (or the folders of its discs) ends up in a single new folder, the related files follow it: images
-   `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json` and the `.m3u8` playlists. Playlists and the manifest are rewritten with
+   `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json`, the `.m3u8` playlists and the `.ffp` / `.md5` checksum files. Playlists, the manifest and the checksum files are rewritten with
    the new relative paths. If the album does not move as a whole (deselected files, conflicts) the related files stay where they are; a related
    file whose new place is already taken does not move and the report says so.
 5. *Apply* starts a background job (job bar, *Stop*). On the same filesystem it is a rename; across different filesystems
@@ -885,7 +914,7 @@ and cleanup notifications of the internal workspace are not sent: only one arriv
 ### Notifications
 
 Settings › Notifications. You can add several destinations, each with its own switch and the events it cares about:
-export finished (with counts and errors), export failed or interrupted, cleanup completed, new purchases found, integrity problems found, problems found by the folder check, media server scan failed, purchase processed automatically, purchase needing attention, backup failed.
+export finished (with counts and errors), export failed or interrupted, cleanup completed, new purchases found, integrity problems found, problems found by the folder check, media server scan failed, command after export failed, purchase processed automatically, purchase needing attention, backup failed.
 
 - ntfy: server URL, topic, optional token (`Authorization: Bearer`), priority 1-5.
 - Gotify: URL, application token, priority 0-10.
@@ -900,7 +929,7 @@ export finished (with counts and errors), export failed or interrupted, cleanup 
 
 ### Media servers
 
-Settings › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
+Settings › After export › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
 add several servers, each with its own switch. If you change the scheme, host or port of the URL, the stored secret is not
 reused: it must be entered again (with an import the server stays off until you do). FlacFlow does not follow redirects from
 servers: a redirect is an error, so the keys do not end up at another address.
@@ -928,20 +957,110 @@ servers: a redirect is an error, so the keys do not end up at another address.
   settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets, an
   existing server with the same name keeps its own, and a new server stays off until you enter them.
 
+### Command after export
+
+Settings › After export › *Command after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
+call a webhook, and so on. It is built so that the web interface can never run arbitrary commands:
+
+- **Where the scripts live.** In the `hooks` folder of the configuration volume (`/config/hooks` in the container). You put them there **on the host**
+  (for the Unraid stack, `/mnt/user/appdata/flacflow/hooks`) with `chmod +x`. FlacFlow creates the folder at startup if it is missing.
+  The interface cannot upload, create, edit or delete a script, and has no field for a command, a path or arguments.
+- **What counts as a script.** Only regular, executable files directly in that folder, with a name made of letters, digits, `.`, `-` and `_`. Symbolic links,
+  sub-folders and any other file are ignored and never listed. Only what is in the folder can run.
+- **What the interface does.** It lists those files and, for each, lets you switch it on, choose the destinations that trigger it (a script runs when the run wrote
+  files to one of them), the maximum time (default 300 seconds, up to 3600) and whether it also runs for *automatic mode* runs (default yes). These options are stored in the
+  database, travel in the settings file (script names and options only, no secrets) and, when importing, an entry whose script is not in this installation's folder is kept switched off with a warning.
+- **How it runs.** After a run that ended successfully (same moment as the media servers), in the background: the export never waits for it and never fails because of it. The script is started
+  **without a shell and without arguments**, with the destination's base folder as working directory (the first destination that triggered it), in its own process group, as the user FlacFlow runs as
+  (`PUID`/`PGID`). **FlacFlow never runs scripts as root**: if the process is root nothing starts and the report says so. Scripts run one after the other, in the order of the list.
+  On timeout the whole process group is killed, children included.
+- **Environment.** Only `PATH`, `HOME` and `LANG` of FlacFlow plus:
+
+  | Variable | Value |
+  |---|---|
+  | `FLACFLOW_EVENT` | `export_done` |
+  | `FLACFLOW_RUN_ID` | id of the run |
+  | `FLACFLOW_PROFILE` | name of the export profile |
+  | `FLACFLOW_DESTINATIONS` | destinations that wrote files, comma separated (`flac,mp3,opus,flac_lite`) |
+  | `FLACFLOW_AUTOMATIC` | `1` for an automatic mode run, otherwise `0` |
+  | `FLACFLOW_RESULT` | path of a JSON file describing what was written; it lives in a temporary folder under `/config/tmp` and is deleted when the script ends |
+
+- **The JSON file** (`schema` 1; paths are relative to the destination's `base_path` unless called `absolute`; only files written in this run):
+
+  ```json
+  {
+    "schema": 1,
+    "event": "export_done",
+    "run_id": 7,
+    "profile": "Standard",
+    "automatic": false,
+    "started_at": "2026-12-08T10:00:00",
+    "finished_at": "2026-12-08T10:02:31",
+    "destinations": [
+      {
+        "id": "flac",
+        "label": "FLAC",
+        "base_path": "/export/flac",
+        "albums": [
+          {
+            "album_id": 3,
+            "name": "Rina — Blue",
+            "folder": "Rina/Blue",
+            "folder_absolute": "/export/flac/Rina/Blue",
+            "files": [
+              { "kind": "track", "path": "Rina/Blue/01. One.flac", "absolute": "/export/flac/Rina/Blue/01. One.flac", "status": "verified" },
+              { "kind": "cover", "path": "Rina/Blue/cover.jpg", "absolute": "/export/flac/Rina/Blue/cover.jpg", "status": "verified" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+  `kind` is `track`, `cover`, `extra`, `manifest`, `playlist` or `checksum`; `status` is `verified` or `written` (verification off).
+- **Report.** The run report has a *Command after export* card with, for each script, the outcome (succeeded, failed, timed out, not run, script missing), the exit code, the duration and the
+  last 4 KB of its output (stdout and stderr together). A failure, a timeout or a refusal is a warning in the report and a notification with the event *Command after export: failed*
+  (to be enabled in the notifications); the export stays successful.
+
+Sample script `/config/hooks/beets-import.sh`: it imports every album folder written to the FLAC destination into Beets (without touching the files) and, if you like, copies the
+new folders to another machine. It only needs `python` (always in the image: it is the Python of FlacFlow itself) to read the JSON file:
+
+```sh
+#!/bin/sh
+# runs in the destination's base folder, with no arguments
+set -eu
+python - "$FLACFLOW_RESULT" <<'PY' | while IFS= read -r folder; do
+import json, sys
+doc = json.load(open(sys.argv[1]))
+for dest in doc["destinations"]:
+    if dest["id"] == "flac":
+        for album in dest["albums"]:
+            print(album["folder_absolute"])
+PY
+  beet import -q -A "$folder"            # or: rsync -a "$folder" backup:/music/
+done
+echo "run $FLACFLOW_RUN_ID ($FLACFLOW_PROFILE): done"
+```
+
+Notes: the container image includes neither `beet` nor `rsync` nor `ssh`, and a script can only use what exists in the image or is mounted into it (a static binary in the
+`hooks` folder works). The usual way is a small script that talks to another service over the network, for example Beets' web plugin or a webhook. Scripts and the folder are yours: FlacFlow only runs what you placed
+there, so keep the folder writable only by you. Do not set `PUID=0`: with root FlacFlow refuses to run scripts.
+
 ### Settings
 
 The long forms (export profiles, encoder profiles, sanitization, general, provider hints) are saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Fields that save by themselves (the provider's name and *Use Common pipeline (after this one)*) show a temporary *Saved*.
 
 - Provider: providers, pipelines and the Common pipeline.
 - Export: export profiles, encoder profiles, the filename sanitization table.
-- Media server: Navidrome, Jellyfin and Plex (see "Media servers").
+- After export: Media server (Navidrome, Jellyfin and Plex, see "Media servers") and Command after export (see "Command after export").
 - General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
   one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see "Other source formats"), interval of the new purchases check, history retention in days. Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
 - Import / export: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
-  providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers and general
+  providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers, command-after-export settings (script names and options) and general
   settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
   of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
   - *Merge*: entries with the same name are replaced, new ones are added, the rest stays; the

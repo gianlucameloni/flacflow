@@ -28,7 +28,7 @@ from .. import tags as T
 from .flac_writer import PictureSpec, rewrite_metadata, tmp_path_for, write_flac
 from .images import CoverOptions
 from .mp3_encoder import EncodeError, ProcessRegistry, has_soxr
-from .profiles import FlacLiteConfig
+from .profiles import FlacLiteConfig, OpusConfig
 
 RATE_CAP = 48000
 DEPTH_CAP = 16
@@ -63,7 +63,7 @@ def target_rate(sample_rate: int) -> int:
     return 44100 if sample_rate % 44100 == 0 else 48000
 
 
-def decide(cfg: FlacLiteConfig, sample_rate: int, bit_depth: int) -> LiteDecision:
+def decide(cfg: FlacLiteConfig | OpusConfig, sample_rate: int, bit_depth: int) -> LiteDecision:
     rate = target_rate(sample_rate) if cfg.limit_rate and sample_rate > 0 else sample_rate
     reduce = cfg.limit_depth and bit_depth > DEPTH_CAP
     resample = rate != sample_rate

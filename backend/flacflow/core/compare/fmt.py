@@ -119,6 +119,20 @@ def aac_summary(path: Path) -> dict[str, Any]:
     }
 
 
+def alac_summary(path: Path) -> dict[str, Any]:
+    f = MP4(path)
+    info = f.info
+    return {
+        "kind": "alac",
+        "codec": "ALAC",
+        "sample_rate": int(info.sample_rate),
+        "bits": int(info.bits_per_sample),
+        "channels": int(info.channels),
+        "duration": round(float(info.length), 3),
+        "bytes": path.stat().st_size,
+    }
+
+
 def flac_summary(path: Path) -> dict[str, Any]:
     f = FLAC(path)
     md5 = f.info.md5_signature
@@ -199,7 +213,14 @@ AAC_ROWS: list[tuple[str, str, str | None, str]] = [
     ("duration", "Durata", INFO, "s"),
     ("bytes", "Dimensione", INFO, "byte"),
 ]
-_SPECS = {"mp3": MP3_ROWS, "flac": FLAC_ROWS, "opus": OPUS_ROWS, "aac": AAC_ROWS}
+ALAC_ROWS: list[tuple[str, str, str | None, str]] = [
+    ("sample_rate", "Sample rate", CRITICAL, "Hz"),
+    ("bits", "Bit per campione", CRITICAL, ""),
+    ("channels", "Canali", CRITICAL, ""),
+    ("duration", "Durata", INFO, "s"),
+    ("bytes", "Dimensione", INFO, "byte"),
+]
+_SPECS = {"mp3": MP3_ROWS, "flac": FLAC_ROWS, "opus": OPUS_ROWS, "aac": AAC_ROWS, "alac": ALAC_ROWS}
 
 
 def bitrates_close(a: float, b: float) -> bool:

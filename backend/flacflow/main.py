@@ -23,6 +23,7 @@ from .api.compare_routes import router as compare_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.history_routes import router as history_router
+from .api.hook_routes import router as hook_router
 from .api.integrity_routes import router as integrity_router
 from .api.media_routes import router as media_router
 from .api.notify_routes import router as notify_router
@@ -42,6 +43,7 @@ from .core.export.profiles import seed_export
 from .core.export.runner import ExportManager
 from .core.folder_check import FolderCheckManager
 from .core.history import RetentionPruner
+from .core.hooks import HookRunner
 from .core.integrity import IntegrityManager
 from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
@@ -218,6 +220,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         exporter.on_done = lambda run_id, profile, folders: media_servers.trigger(
             Trigger(run_id, profile, folders)
         )
+        hook_runner = HookRunner(settings, engine, notifier, bus)  # DESIGN 17.10
+        hook_runner.purge_stale()
+        exporter.on_hooks = hook_runner.trigger
         auto = AutoManager(
             settings=settings, engine=engine, bus=bus, manager=manager, integrity=integrity, exporter=exporter,
         )
@@ -241,6 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.gate = gate
         app.state.notifier = notifier
         app.state.media_servers = media_servers
+        app.state.hooks = hook_runner
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
         auto.notify = notifier.notify
         auto.others_running = lambda: folder_check.is_running() or restructure.is_running()
@@ -291,6 +297,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(integrity_router)
     app.include_router(notify_router)
     app.include_router(media_router)
+    app.include_router(hook_router)
     app.include_router(analysis_router)
     app.include_router(settings_router)
     app.include_router(history_router)

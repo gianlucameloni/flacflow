@@ -42,7 +42,7 @@ function Report({ rep }: { rep: FolderCheckReport }) {
   const [filter, setFilter] = useState<"problems" | "all">("problems");
   const tot = rep.totals;
   const files = filter === "problems" ? rep.files.filter((f) => f.status !== "ok") : rep.files;
-  const problems = tot.errors + tot.manifest_problems;
+  const problems = tot.errors + tot.manifest_problems + (tot.checksum_problems ?? 0);
   return (
     <div className="space-y-3" data-testid="check-report">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -59,7 +59,8 @@ function Report({ rep }: { rep: FolderCheckReport }) {
       {rep.error && <Alert tone="error">{t.msg(rep.error)}</Alert>}
       <p className="text-sm" data-testid="check-totals">
         {t("tools.checkedSummary", { files: t("tools.filesCheckedN", { n: tot.files }), ok: tot.ok, warnings: t("count.warning", { n: tot.warnings }), errors: t("count.error", { n: tot.errors }) })}
-        {rep.manifests.length > 0 && `; ${t("tools.manifestDiffs", { n: tot.manifest_problems })}`}.
+        {rep.manifests.length > 0 && `; ${t("tools.manifestDiffs", { n: tot.manifest_problems })}`}
+        {(rep.checksums ?? []).length > 0 && `; ${t("tools.checksumDiffs", { n: tot.checksum_problems ?? 0 })}`}.
       </p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
         {t("tools.requiredTagsSource", { source: rep.required_tags_source === "common" ? t("tools.checkRequiredTags") : t("tools.theRuleS") })}{" "}
@@ -87,6 +88,36 @@ function Report({ rep }: { rep: FolderCheckReport }) {
             {x.missing.length > 0 && (
               <ul className="list-disc pl-5">
                 {x.missing.map((e) => (
+                  <li key={e} className="break-all">
+                    <span className="font-mono">{e}</span>{t("tools.fileMissing")}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      {(rep.checksums ?? []).map((c) => {
+        const bad = c.mismatched.length + c.missing.length + (c.error ? 1 : 0);
+        return (
+          <div key={`${c.folder}/${c.file}`} className="rounded border border-zinc-200 p-2 text-xs dark:border-zinc-800" data-testid="check-checksum">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="font-mono">{c.file}</strong> <span className="font-mono">{c.folder}</span>
+              <Badge tone={bad ? "error" : "ok"}>{bad ? t("count.difference", { n: bad }) : t("tools.filesMatch", { ok: c.ok, checked: c.checked })}</Badge>
+            </div>
+            {c.error && <div className="text-red-700 dark:text-red-400">{t.msg(c.error)}</div>}
+            {c.mismatched.length > 0 && (
+              <ul className="list-disc pl-5">
+                {c.mismatched.map((e) => (
+                  <li key={e.path} className="break-all">
+                    <span className="font-mono">{e.path}</span>: {t.msg(e.reason)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {c.missing.length > 0 && (
+              <ul className="list-disc pl-5">
+                {c.missing.map((e) => (
                   <li key={e} className="break-all">
                     <span className="font-mono">{e}</span>{t("tools.fileMissing")}
                   </li>

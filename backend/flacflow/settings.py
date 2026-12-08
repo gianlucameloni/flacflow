@@ -185,6 +185,10 @@ class Settings(BaseSettings):
     def ensure_dirs(self) -> None:
         for p in (self.config, self.pictures_dir, self.thumbs_dir, self.spectrograms_dir):
             p.mkdir(parents=True, exist_ok=True)
+        # DESIGN 17.10: scripts the administrator drops in ``hooks`` run after an export; ``tmp``
+        # holds the result file handed to them (removed when the script ends)
+        for name in ("hooks", "tmp"):
+            (self.config / name).mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache

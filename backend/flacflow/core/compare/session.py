@@ -33,6 +33,7 @@ from ..export.images import CoverOptions, prepare
 from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig
+from ..export.verify import VerifyCancelled, _decoded_pcm_hash
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -45,8 +46,8 @@ MAX_SESSION_UPLOAD_BYTES = 2 * 1024**3  # all uploaded references of the session
 MAX_REFS = 500  # references per session (uploads and export files)
 MAX_FOLDER_FILES = 1000
 EXTS = (".mp3", ".flac", ".opus", ".m4a")
-EXT_OF = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "m4a"}  # temp output extension per format
-PROFILE_KEY = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "opus"}  # destination block per format
+EXT_OF = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "m4a", "alac": "m4a"}  # temp output extension per format
+PROFILE_KEY = {"mp3": "mp3", "flac": "flac", "opus": "opus", "aac": "opus", "alac": "opus"}  # destination block per format
 
 
 class CompareError(LocalizedError):
@@ -58,7 +59,7 @@ class CompareBusy(CompareError):
 
 
 def detect_format(path: Path) -> str:
-    """"mp3" / "flac" / "opus" / "aac" (AAC in MP4) by content (mutagen), whatever the extension says."""
+    """"mp3" / "flac" / "opus" / "aac" (AAC in MP4) / "alac" (ALAC in MP4) by content (mutagen), whatever the extension says."""
     with open(path, "rb") as fh:
         head = fh.read(12)
     if head[:4] == b"fLaC":
@@ -69,6 +70,8 @@ def detect_format(path: Path) -> str:
         return "opus"
     if head[4:8] == b"ftyp":
         info = MP4(path).info
+        if (info.codec or "").lower().startswith("alac"):
+            return "alac"
         if not (info.codec or "").startswith("mp4a"):
             raise LocalizedValueError(Msg("cmp.mp4_codec", codec=info.codec or Msg("cmp.codec_unknown")))
         return "aac"
@@ -132,7 +135,7 @@ def _ref_info(path: Path, fmt_name: str) -> tuple[matching.Key, float, dict[str,
         tags = {k: t[v]["values"] for k, v in pick.items() if v in t}
         extra = {"artist": (t.get("TPE1") or {}).get("values", [""])[0]}
     else:  # flac / opus / aac: tags already normalized to Vorbis-style names
-        dur = float({"flac": FLAC, "opus": OggOpus, "aac": MP4}[fmt_name](path).info.length)
+        dur = float({"flac": FLAC, "opus": OggOpus, "aac": MP4, "alac": MP4}[fmt_name](path).info.length)
         tags = {k: v["values"] for k, v in t.items()}
         extra = {"artist": (t.get("ARTIST") or {}).get("values", [""])[0]}
     key = matching.key_from_tags(tags, dur)
@@ -413,7 +416,7 @@ class CompareManager:
                 # the third destination serves one codec at a time: a reference of the other codec
                 # is compared against that codec with the destination's cover / ReplayGain options
                 cfgs: dict[str, DestinationConfig] = {"flac": flac, "mp3": mp3}
-                for codec in ("opus", "aac"):
+                for codec in ("opus", "aac", "alac"):
                     raw = opus_raw if opus_raw.get("codec", "opus") == codec else {
                         **{k: v for k, v in opus_raw.items() if k not in ("mode", "bitrate", "aac_quality")},
                         "codec": codec}
@@ -486,7 +489,7 @@ class CompareManager:
                 t = tracks[ref.track_id]
                 try:
                     s.results[ref.id] = self._compare_one(s, ref, t, cfgs[ref.format], enc, pics, rgres)
-                except (Cancelled, InterruptedError):
+                except (Cancelled, InterruptedError, VerifyCancelled):
                     raise Cancelled from None
                 except Exception as exc:  # noqa: BLE001
                     msg = error_msg(exc) if isinstance(exc, audio_mod.AudioCompareError) else Msg("error.exception", type=type(exc).__name__, error=str(exc)[:400])
@@ -558,17 +561,18 @@ class CompareManager:
             else:
                 front = next((x for x in specs if x.pic_type == T.FRONT_COVER), specs[0] if specs else None)
                 prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
-                if ref.format in ("opus", "aac"):
+                if ref.format in ("opus", "aac", "alac"):
                     assert isinstance(dcfg, OpusConfig)
                     write_lossy(src, ours, tags, prepared, dcfg, t.sample_rate, t.channels,
-                                registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
+                                registry=self.registry, check_cancel=self._check_cancel,
+                                bit_depth=t.bit_depth)  # fmt: skip
                 else:
                     write_mp3(src, ours, tags, prepared, enc, t.sample_rate, t.channels,
                               registry=self.registry, check_cancel=self._check_cancel)  # fmt: skip
             s.progress["stage"] = Msg("cmp.stage_format")
             self._emit(s)
-            summary = {"mp3": fmt.mp3_summary, "flac": fmt.flac_summary,
-                       "opus": fmt.opus_summary, "aac": fmt.aac_summary}[ref.format]  # fmt: skip
+            summary = {"mp3": fmt.mp3_summary, "flac": fmt.flac_summary, "opus": fmt.opus_summary,
+                       "aac": fmt.aac_summary, "alac": fmt.alac_summary}[ref.format]  # fmt: skip
             f = fmt.compare_format(summary(ref.path), summary(ours))
             tg = tagscmp.compare_tags(tagscmp.read_tags(ref.path, ref.format), tagscmp.read_tags(ours, ref.format))
             cv = covercmp.compare_covers(covercmp.extract_cover(ref.path, ref.format), covercmp.extract_cover(ours, ref.format))
@@ -578,7 +582,14 @@ class CompareManager:
             if ref.format == "flac":
                 a, b = f["ref"].get("md5"), f["ours"].get("md5")
                 au["md5_equal"] = bool(a and b and a == b)
-            if ref.format != "flac" or not au.get("md5_equal"):
+            if ref.format == "alac":
+                # lossless reference: the exact test is the decoded PCM (any depth, 32-bit samples)
+                a, _ = _decoded_pcm_hash(ref.path, self.registry, self._cancel)
+                b, _ = _decoded_pcm_hash(ours, self.registry, self._cancel)
+                au["pcm_equal"] = a == b
+            if ref.format == "alac" and au.get("pcm_equal"):
+                pass  # identical PCM: no fidelity metrics needed
+            elif ref.format != "flac" or not au.get("md5_equal"):
                 au.update(audio_mod.analyse_pcm(
                     src, ref.path, ours, s.dir / "work" / ref.id, t.sample_rate, t.channels, self.registry, self._cancel,
                     # a FLAC reference with a different audio MD5 is judged on fidelity metrics

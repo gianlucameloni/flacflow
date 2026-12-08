@@ -5,6 +5,9 @@ the tags and the cover afterwards.
   48 kHz (the only rate the codec really runs at). Tags are Vorbis comments, exactly like FLAC;
   the cover goes into ``METADATA_BLOCK_PICTURE``. ReplayGain is written as ``R128_TRACK_GAIN`` /
   ``R128_ALBUM_GAIN`` (RFC 7845, Q7.8 dB relative to -23 LUFS); the Opus header gain stays 0.
+* ALAC (DESIGN 17.8): the ffmpeg ``alac`` encoder in the same ``.m4a`` container, lossless: bit depth
+  and rate are kept unless ``limit_rate`` / ``limit_depth`` apply the Reduced FLAC ceilings (same
+  decision code, ``flac_lite.decide``). Tags, cover and ReplayGain are written exactly as for AAC.
 * AAC: the native ffmpeg ``aac`` encoder in an ``.m4a`` (MP4) container, CBR at the requested rate
   or VBR (``-q:a``). Tags are MP4 atoms (``trkn``/``disk`` tuples, ``aART``, ``©day``...; whatever
   has no atom becomes ``----:com.apple.iTunes:<NAME>``); the cover is ``covr``. ReplayGain goes to
@@ -30,6 +33,8 @@ from mutagen.oggopus import OggOpus
 
 from ...i18n import LocalizedError, Msg
 from .. import tags as T
+from .flac_lite import DEPTH_CAP, LiteDecision
+from .flac_lite import decide as lite_decide
 from .flac_writer import Cancelled, tmp_path_for
 from .images import PreparedImage
 from .mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
@@ -58,9 +63,9 @@ def encoder_missing(codec: str) -> Msg | None:
     """A plan error when the local ffmpeg lacks the encoder of ``codec`` (None when it is there)."""
     if shutil.which("ffmpeg") is None:
         return Msg("encode.ffmpeg_missing_dot")
-    want = "libopus" if codec == "opus" else "aac"
+    want = {"opus": "libopus", "aac": "aac", "alac": "alac"}[codec]
     if want not in _encoder_names():
-        return Msg("encode.ffmpeg_no_encoder", encoder=want, dest="Opus" if codec == "opus" else "AAC")
+        return Msg("encode.ffmpeg_no_encoder", encoder=want, dest={"opus": "Opus", "aac": "AAC", "alac": "ALAC"}[codec])
     return None
 
 
@@ -69,7 +74,37 @@ def output_rate(cfg: OpusConfig, sample_rate: int) -> int:
     return OPUS_SAMPLE_RATE if cfg.codec == "opus" else target_sample_rate(sample_rate)
 
 
-def ffmpeg_args(src: Path, out: Path, cfg: OpusConfig, sample_rate: int, channels: int) -> list[str]:
+def alac_decision(cfg: OpusConfig, sample_rate: int, bit_depth: int) -> LiteDecision:
+    """ALAC: what happens to one track. Nothing (rate and depth kept, bit-identical PCM) unless a
+    limit applies; then the Reduced FLAC rule (``flac_lite.decide``)."""
+    return lite_decide(cfg, sample_rate, bit_depth)
+
+
+def alac_ffmpeg_args(src: Path, out: Path, d: LiteDecision, bit_depth: int) -> list[str]:
+    args = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src),
+        "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-fflags", "+bitexact", "-flags:a", "+bitexact",
+    ]
+    wide = d.depth > DEPTH_CAP  # 24 bit in a 32 bit container; 16 bit stays 16
+    if d.convert:
+        opts = []
+        if d.resample:
+            opts.append(f"osr={d.rate}")
+            if has_soxr():
+                opts.append("resampler=soxr")
+        opts += ["out_sample_fmt=s32p"] if wide else ["out_sample_fmt=s16p", "dither_method=triangular"]
+        args += ["-af", "aresample=" + ":".join(opts)]
+    args += ["-c:a", "alac", "-sample_fmt", "s32p" if wide else "s16p"]
+    if wide:
+        args += ["-bits_per_raw_sample", "24"]
+    return [*args, "-f", "ipod", str(out)]
+
+
+def ffmpeg_args(src: Path, out: Path, cfg: OpusConfig, sample_rate: int, channels: int,
+                bit_depth: int = 0) -> list[str]:
+    if cfg.codec == "alac":
+        return alac_ffmpeg_args(src, out, alac_decision(cfg, sample_rate, bit_depth), bit_depth)
     rate = output_rate(cfg, sample_rate)
     af = [f"osr={rate}"] if rate != sample_rate else []
     if af and has_soxr():
@@ -102,12 +137,13 @@ def encode(
     channels: int,
     registry: ProcessRegistry | None = None,
     check_cancel: Callable[[], None] | None = None,
+    bit_depth: int = 0,
 ) -> None:
     if shutil.which("ffmpeg") is None:
         raise EncodeError(Msg("encode.ffmpeg_missing"))
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
-            ffmpeg_args(src, out, cfg, sample_rate, channels),
+            ffmpeg_args(src, out, cfg, sample_rate, channels, bit_depth),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
         )
         if registry:
@@ -283,13 +319,14 @@ def write_lossy(
     register_tmp: Callable[[Path], None] | None = None,
     unregister_tmp: Callable[[Path], None] | None = None,
     check_cancel: Callable[[], None] | None = None,
+    bit_depth: int = 0,
 ) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = tmp_path_for(dest)
     if register_tmp:
         register_tmp(tmp)
     try:
-        encode(src, tmp, cfg, sample_rate, channels, registry, check_cancel)
+        encode(src, tmp, cfg, sample_rate, channels, registry, check_cancel, bit_depth)
         if cfg.codec == "opus":
             write_opus_tags(tmp, tags, cover)
         else:

@@ -11,8 +11,8 @@ template with the same engine and sanitization as the export. The *plan* (previe
   unreadable files.
 
 Related files follow an album when its old folder maps to exactly one new folder: images
-(``.jpg``/``.png``), extras (``.pdf .cue .log .txt``), ``flacflow.json`` and ``.m3u8`` playlists
-(rewritten with the new relative paths). The run is a background job: rename on the same
+(``.jpg``/``.png``), extras (``.pdf .cue .log .txt``), ``flacflow.json``, ``.m3u8`` playlists and
+``.ffp`` / ``.md5`` checksum files (rewritten with the new relative paths). The run is a background job: rename on the same
 filesystem, copy -> verify (size and sha256) -> delete across filesystems. A file is never
 overwritten, symlinks are skipped, every write goes through the Guard, and the folders left empty
 are removed up to (excluding) the chosen folder.
@@ -58,6 +58,7 @@ AUDIO_EXTS = {".flac": "flac", ".mp3": "mp3", ".opus": "opus", ".m4a": "aac"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 EXTRA_EXTS = {".pdf", ".cue", ".log", ".txt"}
 PLAYLIST_EXT = ".m3u8"
+CHECKSUM_EXTS = {".ffp": "ffp", ".md5": "md5"}  # DESIGN 17.9
 MAX_FILES = 100_000  # files of the chosen folder (everything counts: conflicts need the whole tree)
 MAX_LISTED = 2000  # entries of each excluded list shown in the preview (the totals count them all)
 MAX_REPORT_FILES = 20_000
@@ -481,6 +482,8 @@ def _classify(name: str) -> str | None:
     ext = os.path.splitext(low)[1]
     if ext == PLAYLIST_EXT:
         return "playlist"
+    if ext in CHECKSUM_EXTS:
+        return "checksum"
     if ext in IMAGE_EXTS:
         return "image"
     if ext in EXTRA_EXTS:
@@ -586,6 +589,33 @@ def rewrite_playlist(text: str, old_dir: str, new_dir: str, moved: dict[str, str
             changed += 1
         out.append(new + eol)
     return "".join(out), changed
+
+
+def rewrite_checksum(text: str, kind: str, old_dir: str, new_dir: str, moved: dict[str, str]) -> tuple[str, int]:
+    """``(new text, changed lines)`` of a ``.ffp`` (``name:md5``) or ``.md5`` (``md5  name``) file: the
+    names are relative to the file's folder, so they are made relative to the new folder and follow
+    the audio files that moved. Comments, blank and unparsable lines are kept as they are."""
+    bom = text.startswith("\ufeff")
+    body = text[1:] if bom else text
+    out: list[str] = []
+    changed = 0
+    for raw in body.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        eol = raw[len(line):]
+        if kind == "ffp":
+            m = re.match(r"^(.+?)(:[0-9a-fA-F]{32})$", line)
+            name, head, tail = (m.group(1), "", m.group(2)) if m else ("", "", "")
+        else:
+            m = re.match(r"^([0-9a-fA-F]{32}[ ][ *])(.+)$", line)
+            name, head, tail = (m.group(2), m.group(1), "") if m else ("", "", "")
+        if not m or name.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", name):
+            out.append(raw)
+            continue
+        new = _new_ref(old_dir, new_dir, name, moved)
+        if new != name:
+            changed += 1
+        out.append(f"{head}{new}{tail}{eol}")
+    return ("\ufeff" if bom else "") + "".join(out), changed
 
 
 def rewrite_manifest(data: bytes, old_dir: str, new_dir: str, moved: dict[str, str]) -> tuple[bytes, int]:
@@ -1025,7 +1055,7 @@ class RestructureManager:
             try:
                 if (why := dir_problem(src.parent) or dir_problem(target.parent)) is not None:
                     raise LocalizedOSError(why)
-                if m.kind in ("playlist", "manifest"):
+                if m.kind in ("playlist", "manifest", "checksum"):
                     self._move_rewritten(root, m, src, target, follows, counts)
                     entry(m.src, m.dst, "moved", m.kind, "rewrite")
                 else:
@@ -1065,6 +1095,7 @@ class RestructureManager:
                 "related_moved": counts["related_moved"],
                 "playlists_rewritten": counts["playlists_rewritten"],
                 "manifests_rewritten": counts["manifests_rewritten"],
+                "checksums_rewritten": counts["checksums_rewritten"],
                 "related_skipped": counts["related_skipped"], "related_failed": counts["related_failed"],
                 "removed_folders": len(removed),
             },
@@ -1089,6 +1120,11 @@ class RestructureManager:
             if m.kind == "playlist":
                 text, n = rewrite_playlist(raw.decode("utf-8"), old_dir, new_dir, moved)
                 data = text.encode("utf-8")
+            elif m.kind == "checksum":
+                text, n = rewrite_checksum(
+                    raw.decode("utf-8"), CHECKSUM_EXTS[os.path.splitext(m.src)[1].lower()], old_dir, new_dir, moved
+                )
+                data = text.encode("utf-8")
             else:
                 data, n = rewrite_manifest(raw, old_dir, new_dir, moved)
         except (UnicodeDecodeError, ValueError):
@@ -1099,5 +1135,6 @@ class RestructureManager:
             raise FileExistsError(str(target))
         write_new(target, data)
         os.unlink(src)
-        counts["playlists_rewritten" if m.kind == "playlist" else "manifests_rewritten"] += 1
+        counts[{"playlist": "playlists_rewritten", "checksum": "checksums_rewritten"}.get(
+            m.kind, "manifests_rewritten")] += 1
         counts["related_moved"] += 1

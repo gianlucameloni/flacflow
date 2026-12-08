@@ -125,7 +125,7 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
   for (const it of plan.items)
     for (const e of it.errors) add(it.album_id, e, it.track_id, it.destination, msgCode(e) === "plan.source_corrupt" && it.integrity === "corrupt");
   for (const c of plan.covers) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
-  for (const c of [...(plan.extras ?? []), ...(plan.manifests ?? [])]) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
+  for (const c of [...(plan.extras ?? []), ...(plan.manifests ?? []), ...(plan.checksums ?? [])]) for (const e of c.errors) add(c.album_id, e, null, c.destination, false);
   const out: ErrorGroup[] = [];
   for (const g of groups.values()) {
     const fn = (g as unknown as { phraseFn: (n: number) => string }).phraseFn;

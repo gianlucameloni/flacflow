@@ -556,18 +556,25 @@ export interface FlacConfig extends DestinationConfig {
   manifest: boolean;
   /** source without STREAMINFO MD5: re-encode losslessly so the file gets one */
   fill_md5: boolean;
+  /** checksum file per album folder (DESIGN 17.9) */
+  checksums: ChecksumMode;
 }
+export type ChecksumMode = "none" | "ffp" | "md5" | "both";
 export interface Mp3Config extends DestinationConfig {
   encoder_profile_id: number | null;
 }
-/** Third destination for phones: Opus or AAC (the encoder settings live here). */
+/** Third destination for phones: Opus, AAC or lossless ALAC (the encoder settings live here). */
 export interface OpusConfig extends DestinationConfig {
-  codec: "opus" | "aac";
-  /** Opus: VBR or CBR; AAC: CBR (default) or VBR */
+  codec: "opus" | "aac" | "alac";
+  /** Opus: VBR or CBR; AAC: CBR (default) or VBR; ignored for ALAC */
   mode: "vbr" | "cbr";
   bitrate: number;
   /** native ffmpeg aac -q:a, AAC VBR only */
   aac_quality: number;
+  /** ALAC only: cap the sample rate at 44.1 / 48 kHz (by family) */
+  limit_rate: boolean;
+  /** ALAC only: cap the bit depth at 16 bit (dither) */
+  limit_depth: boolean;
 }
 /** Fourth destination: FLAC with a sample rate and bit depth ceiling (DESIGN 14.8). */
 export interface FlacLiteConfig extends DestinationConfig {
@@ -579,6 +586,8 @@ export interface FlacLiteConfig extends DestinationConfig {
   compression: number;
   /** passthrough files without STREAMINFO MD5: as in the FLAC destination */
   fill_md5: boolean;
+  /** checksum file per album folder (DESIGN 17.9) */
+  checksums: ChecksumMode;
 }
 export const OPUS_DEFAULT_BITRATE = 160;
 export const AAC_DEFAULT_BITRATE = 256;
@@ -609,7 +618,7 @@ export const DESTINATIONS: Destination[] = ["flac", "mp3", "opus", "flac_lite"];
 export function destLabel(d: Destination, labels?: Partial<Record<Destination, MsgText>>, cfg?: { codec?: string }): string {
   if (d === "flac_lite") return translate("dest.flacLite");
   if (labels?.[d]) return msgText(labels[d]);
-  if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC";
+  if (d === "opus") return cfg?.codec === "aac" ? "AAC" : cfg?.codec === "alac" ? "ALAC" : cfg?.codec === "opus" ? "Opus" : "Opus/AAC/ALAC";
   return d.toUpperCase();
 }
 
@@ -684,6 +693,14 @@ export interface PlanPlaylist {
   errors: MsgText[];
   exists: boolean;
 }
+export interface PlanChecksum {
+  album_id: number;
+  destination: Destination;
+  path: string;
+  fmt: "ffp" | "md5";
+  errors: MsgText[];
+  exists: boolean;
+}
 export interface PlanSplit {
   album_id: number;
   album_name: string;
@@ -715,7 +732,8 @@ export interface ExportPlan {
   extras: PlanExtra[];
   manifests: PlanManifest[];
   playlists: PlanPlaylist[];
-  /** FLAC / MP3 / Opus / AAC per destination */
+  checksums: PlanChecksum[];
+  /** FLAC / MP3 / Opus / AAC / ALAC per destination */
   labels: Partial<Record<Destination, MsgText>>;
   /** what the destination check found for these albums (DESIGN 14.3); only warnings */
   destination_check: PlanDestCheck;
@@ -748,7 +766,7 @@ export interface RunItem {
   album_id: number | null;
   album_name: string;
   track_id: number | null;
-  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum";
   destination: Destination;
   src_rel: string;
   path: string;
@@ -829,8 +847,43 @@ export interface ExportRun {
   forced?: RunItem[];
   /** scans asked to the media servers after the run (DESIGN 14.9); null until they finish */
   media_servers?: MediaScanReport | null;
+  /** scripts run after the run (DESIGN 17.10); null when there were none or until they finish */
+  hooks?: HookReport | null;
   /** tracks whose missing STREAMINFO MD5 was computed by a lossless re-encode */
   md5_filled?: number;
+}
+export interface HookOutcome {
+  script: string;
+  status: "ok" | "failed" | "timeout" | "refused" | "missing" | "error";
+  exit_code: number | null;
+  duration: number;
+  output: string;
+  truncated: boolean;
+  message: MsgText | null;
+}
+export interface HookReport {
+  at: string;
+  hooks: HookOutcome[];
+}
+export interface HookSetting {
+  script: string;
+  enabled: boolean;
+  destinations: Destination[];
+  timeout: number;
+  automatic: boolean;
+  /** the script is still in the hooks folder */
+  available?: boolean;
+}
+export type HookSettingInput = Omit<HookSetting, "available">;
+export interface HooksView {
+  dir: string;
+  scripts: string[];
+  hooks: HookSetting[];
+  destinations: Destination[];
+  default_timeout: number;
+  max_timeout: number;
+  /** FlacFlow runs as root: hooks will not run */
+  refused: boolean;
 }
 export interface MediaScanReport {
   at: string;
@@ -958,6 +1011,7 @@ export interface ImportPreview {
     common?: { current: number; incoming: number; action: "kept" | "replaced" };
     encoder_profiles?: NameDiff;
     export_profiles?: NameDiff;
+    hooks?: NameDiff;
     sanitize_replacements?: { changed: string[] };
     general?: { changes: { key: string; old: unknown; new: unknown }[] };
   };
@@ -992,6 +1046,17 @@ export interface FolderCheckManifest {
     error: MsgText | null;
   };
 }
+export interface FolderCheckChecksum {
+  folder: string;
+  file: string;
+  kind: "ffp" | "md5";
+  checked: number;
+  ok: number;
+  mismatched: { path: string; reason: MsgText }[];
+  missing: string[];
+  ignored: number;
+  error: MsgText | null;
+}
 export interface FolderCheckReport {
   folder: string;
   started_at: string;
@@ -1000,16 +1065,17 @@ export interface FolderCheckReport {
   error: MsgText | null;
   required_tags: string[];
   required_tags_source: "common" | "default";
-  totals: { files: number; ok: number; warnings: number; errors: number; manifest_problems: number; of: number };
+  totals: { files: number; ok: number; warnings: number; errors: number; manifest_problems: number; checksum_problems: number; of: number };
   files: FolderCheckFile[];
   truncated: number;
   manifests: FolderCheckManifest[];
+  checksums: FolderCheckChecksum[];
 }
 export interface FolderCheckState {
   running: boolean;
   done: number;
   total: number;
-  counts: Partial<Record<"ok" | "warning" | "error" | "manifest_problems", number>>;
+  counts: Partial<Record<"ok" | "warning" | "error" | "manifest_problems" | "checksum_problems", number>>;
   folder: string;
   has_report: boolean;
 }
@@ -1021,7 +1087,7 @@ export interface RestructureFile {
 export interface RestructureRelated {
   from: string;
   to: string;
-  kind: "image" | "extra" | "manifest" | "playlist";
+  kind: "image" | "extra" | "manifest" | "playlist" | "checksum";
   skip: MsgText;
 }
 export interface RestructureAlbum {
@@ -1105,7 +1171,7 @@ export interface ArchiveMoveInfo {
 }
 export interface HistoryFileInfo {
   id: number;
-  kind: "track" | "cover" | "extra" | "manifest" | "playlist";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum";
   destination: Destination;
   /** FLAC / MP3 / Opus / AAC */
   label: MsgText;
@@ -1135,7 +1201,7 @@ export interface CompareRef {
   kind: "upload" | "export";
   name: string;
   display: string;
-  format: "mp3" | "flac" | "opus" | "aac";
+  format: "mp3" | "flac" | "opus" | "aac" | "alac";
   size: number;
   duration: number;
   info: { title: string; album: string; track: string; disc: string; artist: string };
@@ -1218,7 +1284,7 @@ export interface CompareItem {
   ref_id: string;
   name: string;
   display: string;
-  kind: "mp3" | "flac" | "opus" | "aac";
+  kind: "mp3" | "flac" | "opus" | "aac" | "alac";
   size: number;
   match: { track: CompareTrackLabel | null; confidence: number; reason: MsgText; manual: boolean };
   error?: MsgText;

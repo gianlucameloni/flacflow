@@ -437,6 +437,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "cleanup": run.cleanup,
         "replaygain": run.replaygain_report,
         "media_servers": run.media_report,
+        "hooks": run.hook_report,
         "md5_filled": run.md5_filled,
         **snap,
     }
@@ -462,11 +463,15 @@ def _sample_path(session: Session, run_id: int | None, destination: str) -> str 
     """A file path of the destination in the run: its extension tells Opus from AAC."""
     if destination != "opus" or run_id is None:
         return None
-    return session.exec(
-        select(ExportItem.path).where(
+    row = session.exec(
+        select(ExportItem.base_path, ExportItem.path).where(
             ExportItem.run_id == run_id, ExportItem.destination == "opus", ExportItem.kind == "track"
         ).limit(1)
     ).first()
+    if row is None:
+        return None
+    base, path = row
+    return str(Path(base) / path) if base else path  # absolute when known: ALAC is told from AAC by its codec
 
 
 def _item_view(i: ExportItem) -> dict[str, Any]:

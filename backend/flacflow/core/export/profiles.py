@@ -32,6 +32,9 @@ PLAYLIST_EXT = "m3u8"
 DESTINATIONS = ("flac", "mp3", "opus", "flac_lite")
 LITE_MAX_COMPRESSION = 8
 LITE_DEFAULT_COMPRESSION = 8
+CHECKSUM_MODES = ("none", "ffp", "md5", "both")  # DESIGN 17.9
+FFP_EXT = "ffp"
+MD5_EXT = "md5"
 OPUS_DEFAULT_BITRATE = 160
 AAC_DEFAULT_BITRATE = 256
 OPUS_SAMPLE_RATE = 48000  # Opus always runs at 48 kHz
@@ -122,6 +125,8 @@ class FlacConfig(DestinationConfig):
     # source with an all-zero STREAMINFO MD5 (typical of Qobuz): re-encode it losslessly so the
     # exported file gets a real MD5 (bit-identical PCM checked before publishing)
     fill_md5: bool = True
+    # checksum files per album folder (DESIGN 17.9): none | ffp (STREAMINFO MD5) | md5 | both
+    checksums: Literal["none", "ffp", "md5", "both"] = "none"
 
     @field_validator("extra_exts")
     @classmethod
@@ -153,19 +158,23 @@ class Mp3Config(DestinationConfig):
 
 
 class OpusConfig(DestinationConfig):
-    """Third destination for phones (DESIGN 13.11): Opus (libopus) or AAC (native ffmpeg ``aac``).
+    """Third destination for phones (DESIGN 13.11): Opus (libopus), AAC (native ffmpeg ``aac``) or
+    ALAC (lossless, DESIGN 17.8).
 
     The encoder settings live here, in the destination, and not in a shared encoder profile: this
     destination has one codec at a time and a handful of options, so profiles are not worth it.
     ``None`` for ``mode`` / ``bitrate`` means the codec default (Opus VBR 160 kbps, AAC CBR 256 kbps);
-    after validation both are always concrete.
+    after validation both are always concrete (ALAC ignores them). ALAC keeps the bit depth and the
+    sample rate unless ``limit_rate`` / ``limit_depth`` ask for the reduced FLAC ceilings.
     """
 
     enabled: bool = False
-    codec: Literal["opus", "aac"] = "opus"
+    codec: Literal["opus", "aac", "alac"] = "opus"
     mode: Literal["vbr", "cbr"] | None = None
     bitrate: int | None = None  # kbps (Opus: target of the VBR; AAC: CBR rate)
     aac_quality: float = Field(1.0, ge=0.1, le=2.0)  # native aac -q:a, used by AAC VBR only
+    limit_rate: bool = False  # ALAC only: cap the rate at 44.1 / 48 kHz (by family)
+    limit_depth: bool = False  # ALAC only: cap the depth at 16 bit (dither)
 
     @model_validator(mode="after")
     def _defaults(self) -> OpusConfig:
@@ -173,10 +182,15 @@ class OpusConfig(DestinationConfig):
             self.mode = "vbr" if self.codec == "opus" else "cbr"
         if self.bitrate is None:
             self.bitrate = OPUS_DEFAULT_BITRATE if self.codec == "opus" else AAC_DEFAULT_BITRATE
-        lo, hi = (6, 510) if self.codec == "opus" else (32, 512)
-        if not lo <= self.bitrate <= hi:
-            raise LocalizedValueError(Msg("profile.lossy_bitrate", codec=self.codec.upper(), lo=lo, hi=hi))
+        if self.codec != "alac":
+            lo, hi = (6, 510) if self.codec == "opus" else (32, 512)
+            if not lo <= self.bitrate <= hi:
+                raise LocalizedValueError(Msg("profile.lossy_bitrate", codec=self.codec.upper(), lo=lo, hi=hi))
         return self
+
+    @property
+    def lossless(self) -> bool:
+        return self.codec == "alac"
 
     @property
     def ext(self) -> str:
@@ -184,7 +198,7 @@ class OpusConfig(DestinationConfig):
 
     @property
     def label(self) -> str:
-        return "Opus" if self.codec == "opus" else "AAC"
+        return {"opus": "Opus", "aac": "AAC", "alac": "ALAC"}[self.codec]
 
 
 class FlacLiteConfig(DestinationConfig):
@@ -200,6 +214,17 @@ class FlacLiteConfig(DestinationConfig):
     limit_depth: bool = True  # cap the bit depth at 16 (dither)
     compression: int = Field(LITE_DEFAULT_COMPRESSION, ge=0, le=LITE_MAX_COMPRESSION)
     fill_md5: bool = True  # passthrough files with a zero MD5: as in the FLAC destination
+    checksums: Literal["none", "ffp", "md5", "both"] = "none"  # DESIGN 17.9
+
+
+def _is_alac(path: str) -> bool:
+    """Best effort: an existing M4A whose codec is ALAC (history and reports only know the path)."""
+    try:
+        from mutagen.mp4 import MP4
+
+        return str(MP4(path).info.codec).lower().startswith("alac")
+    except Exception:  # noqa: BLE001 - a missing or unreadable file is shown as AAC
+        return False
 
 
 def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str | None = None) -> Any:
@@ -216,10 +241,10 @@ def dest_label(destination: str, cfg: DestinationConfig | None = None, path: str
     if path:
         low = path.lower()
         if low.endswith((".m4a", ".mp4", ".aac")):
-            return "AAC"
+            return "ALAC" if _is_alac(path) else "AAC"
         if low.endswith((".opus", ".ogg")):
             return "Opus"
-    return "Opus/AAC"
+    return "Opus/AAC/ALAC"
 
 
 def load_configs(p: ExportProfile) -> dict[str, DestinationConfig]:

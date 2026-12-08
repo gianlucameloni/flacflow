@@ -23,6 +23,15 @@ if [ "$(stat -c '%u:%g' "$probe")" != "$PUID:$PGID" ] || [ "$(stat -c '%u:%g' "$
     chown -R "$PUID:$PGID" "$CFG" 2>/dev/null || echo "entrypoint: warning: could not chown $CFG" >&2
 fi
 
+# Command after export (DESIGN 17.10): the administrator drops scripts into /config/hooks on the
+# host; the app only lists and runs them (as PUID, never as root). ``tmp`` holds the result file
+# handed to them. Created here when missing, owned like the rest of /config.
+for d in hooks tmp; do
+    if [ ! -d "$CFG/$d" ]; then
+        mkdir -p "$CFG/$d" && chown "$PUID:$PGID" "$CFG/$d" 2>/dev/null || echo "entrypoint: warning: could not create $CFG/$d" >&2
+    fi
+done
+
 # Optional staging volume for extracted ZIPs (FLACFLOW_STAGING): make its root writable for the app
 if [ -n "${FLACFLOW_STAGING:-}" ]; then
     mkdir -p "$FLACFLOW_STAGING" 2>/dev/null || true
