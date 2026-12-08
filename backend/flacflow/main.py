@@ -148,6 +148,9 @@ def _static_dir(settings: Settings) -> Path | None:
     return None
 
 
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -276,6 +279,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(LangMiddleware)
     hosts = settings.allowed_host_list
     if hosts != ["*"]:  # added last = outermost: the Host check runs first
+        # loopback names are always accepted: the container healthcheck calls 127.0.0.1, and a DNS
+        # rebinding page sends its own host name, never a loopback one
+        hosts = [*hosts, *(h for h in LOOPBACK_HOSTS if h not in hosts)]
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     app.include_router(router)
