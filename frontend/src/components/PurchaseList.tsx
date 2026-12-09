@@ -30,9 +30,9 @@ function AutoLine({ auto }: { auto: NonNullable<PurchaseItem["auto"]> }) {
 
 /**
  * «Nuovi acquisti»: the purchases found in the source (DESIGN 13.6) with «Apri» on each. It is the first thing the
- * empty Workspace shows (the bell is only a counter linking there).
+ * empty Workspace shows, and the header bell opens it in a popover (with «Apri» disabled while a workspace is open).
  */
-export function PurchaseList({ onOpened }: { onOpened?: () => void }) {
+export function PurchaseList({ onOpened, workspaceOpen = false, className = "card" }: { onOpened?: () => void; workspaceOpen?: boolean; className?: string }) {
   const t = useT();
   const qc = useQueryClient();
   const q = usePurchases();
@@ -58,7 +58,7 @@ export function PurchaseList({ onOpened }: { onOpened?: () => void }) {
   });
   const count = data?.count ?? 0;
   return (
-    <section className="card" data-testid="purchases-panel" aria-label={t("common.newPurchases")}>
+    <section className={className} data-testid="purchases-panel" aria-label={t("common.newPurchases")}>
       <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
         <h2 className="text-sm font-semibold">{t("common.newPurchases")}</h2>
         {count > 0 && <Badge tone="accent">{count}</Badge>}
@@ -71,6 +71,11 @@ export function PurchaseList({ onOpened }: { onOpened?: () => void }) {
           </Button>
         </div>
       </div>
+      {workspaceOpen && count > 0 && (
+        <p className="border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-800/40 dark:text-zinc-400" data-testid="purchases-ws-open">
+          {t("purchases.closeWorkspaceFirst")}
+        </p>
+      )}
       {count === 0 ? (
         <p className="px-4 py-4 text-sm text-zinc-500 dark:text-zinc-400">
           {t("common.noNewPurchases")}.{data && data.interval_min === 0 && t("common.automaticCheckingIs")}
@@ -96,7 +101,7 @@ export function PurchaseList({ onOpened }: { onOpened?: () => void }) {
                   <Button size="sm" onClick={() => ignore.mutate([it.path])} disabled={ignore.isPending}>
                     {t("common.ignore")}
                   </Button>
-                  <Button size="sm" variant="primary" disabled={open.isPending} onClick={() => open.mutate(it.path)} data-testid="purchase-open">
+                  <Button size="sm" variant="primary" disabled={open.isPending || workspaceOpen} title={workspaceOpen ? t("purchases.closeWorkspaceFirst") : undefined} onClick={() => open.mutate(it.path)} data-testid="purchase-open">
                     {t("purchases.open")}
                   </Button>
                 </div>

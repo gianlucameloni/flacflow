@@ -1831,6 +1831,7 @@ export const en: Record<MessageKey, Message> = {
   // phase 22a
   "purchases.open": "Open",
   "purchases.browseSource": "Browse source",
+  "purchases.closeWorkspaceFirst": "Close the open workspace to open a purchase.",
   "purchases.openWorkspaceInfo": { one: "{n} new purchase is waiting: close the workspace to open it.", other: "{n} new purchases are waiting: close the workspace to open them." },
 
   // phase 22a
