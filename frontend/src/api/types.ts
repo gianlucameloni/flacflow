@@ -650,6 +650,8 @@ export interface ExportRoot {
   exists: boolean;
   writable: boolean;
   error: MsgText | null;
+  /** usable, but the root itself is read-only: only the volumes mounted inside it are writable */
+  warning?: MsgText | null;
 }
 /** GET /api/config: the roots carry an error when they are ignored (DESIGN 12.6, 14.13). */
 export interface AppConfig {

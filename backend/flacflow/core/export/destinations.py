@@ -274,9 +274,30 @@ class RootStatus:
     exists: bool
     writable: bool
     error: Msg | None
+    # usable but worth knowing: the root itself is read-only, the volumes mounted inside it are not
+    warning: Msg | None = None
 
     def view(self) -> dict[str, object]:
-        return {"path": self.path, "exists": self.exists, "writable": self.writable, "error": self.error}
+        return {"path": self.path, "exists": self.exists, "writable": self.writable, "error": self.error, "warning": self.warning}
+
+
+ROOT_ENV = {"export": "FLACFLOW_EXPORT_ROOTS", "archive": "FLACFLOW_ARCHIVE_ROOTS"}
+
+
+def writable_subfolders(root: Path, limit: int = 5) -> list[Path]:
+    """Writable direct subfolders of a read-only ``root``: typically volumes mounted inside a folder of
+    the image (``/export/flac`` and ``/export/mp3`` inside a root-owned ``/export``)."""
+    out: list[Path] = []
+    try:
+        children = sorted(root.iterdir())
+    except OSError:
+        return out
+    for c in children:
+        if c.is_dir() and not c.is_symlink() and os.access(c, os.W_OK | os.X_OK):
+            out.append(c)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def export_extras(settings: Settings, bases: Sequence[Path | str] = ()) -> list[tuple[str, Path]]:
@@ -327,9 +348,15 @@ def check_roots(settings: Settings, create: bool = False, kind: str = "export") 
             if problem:
                 error = Msg("root.problem", problem=problem)
         writable = exists and os.access(root, os.W_OK | os.X_OK)
+        warning: Msg | None = None
         if error is None and exists and not writable:
-            error = Msg("path.not_writable")
-        out.append(RootStatus(str(root), exists, writable, error))
+            subs = writable_subfolders(root)
+            if subs:
+                warning = Msg("root.only_subfolders_writable", path=str(root), subdirs=", ".join(str(s) for s in subs),
+                              env=ROOT_ENV.get(kind, "FLACFLOW_EXPORT_ROOTS"))  # fmt: skip
+            else:
+                error = Msg("path.not_writable")
+        out.append(RootStatus(str(root), exists, writable, error, warning))
     return out
 
 
@@ -385,11 +412,15 @@ def startup_check(settings: Settings) -> list[RootStatus]:
     for s in statuses:
         if s.error:
             log.error("Radice di export %s: %s", s.path, render(s.error, "it"))
+        elif s.warning:
+            log.warning("Radice di export %s: %s", s.path, render(s.warning, "it"))
         else:
             log.info("Radice di export %s: ok", s.path)
     for s in check_roots(settings, create=True, kind="archive"):
         if s.error:
             log.error("Radice d'archivio %s: %s", s.path, render(s.error, "it"))
+        elif s.warning:
+            log.warning("Radice d'archivio %s: %s", s.path, render(s.warning, "it"))
         else:
             log.info("Radice d'archivio %s: ok", s.path)
     for s in reference_status(settings):

@@ -78,7 +78,7 @@ def test_startup_creates_roots_and_config_lists_them(client1: TestClient, root: 
     assert root.is_dir()
     cfg = client1.get("/api/config").json()
     assert cfg["export_roots"] == [
-        {"path": str(root), "exists": True, "writable": True, "error": None}
+        {"path": str(root), "exists": True, "writable": True, "error": None, "warning": None}
     ]
     es = client1.get("/api/settings/export").json()
     assert es["roots"][0]["path"] == str(root) and es["default_bases"]["flac"] == str(root / "flac")
@@ -428,3 +428,32 @@ def test_folder_picker_endpoints(client1: TestClient, root: Path, tmp_path: Path
     (root / "esc").symlink_to(tmp_path)
     names = [e["name"] for e in client1.get("/api/export/folders", params={"path": str(root)}).json()["entries"]]
     assert "esc" not in names
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_read_only_root_with_mounted_subfolders_warns(tmp_path, settings):
+    """/export owned by root in the image, /export/flac and /export/mp3 mounted: a warning, not an error."""
+    base_problem = planner.base_problem
+
+    root = tmp_path / "export"
+    (root / "flac").mkdir(parents=True)
+    (root / "mp3").mkdir()
+    root.chmod(0o555)
+    try:
+        s = Settings(source=settings.source, config=settings.config, export_roots=str(root))
+        st = dst.check_roots(s)[0]
+        assert st.error is None and not st.writable
+        assert st.warning is not None and st.warning.code == "root.only_subfolders_writable"
+        assert str(root / "flac") in st.warning["params"]["subdirs"] and st.warning["params"]["env"] == "FLACFLOW_EXPORT_ROOTS"
+        # a base folder to create directly in the root names the parent that blocks it
+        prob = base_problem(root / "phone")
+        assert prob is not None and prob.code == "path.parent_not_writable" and prob["params"]["parent"] == str(root)
+        assert base_problem(root / "flac" / "x") is None
+        # nothing writable inside: still an error
+        (root / "flac").chmod(0o555)
+        (root / "mp3").chmod(0o555)
+        st = dst.check_roots(s)[0]
+        assert st.error is not None and st.error.code == "path.not_writable" and st.warning is None
+    finally:
+        for p in (root, root / "flac", root / "mp3"):
+            p.chmod(0o755)

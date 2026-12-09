@@ -316,7 +316,9 @@ def base_problem(root: Path) -> Msg | None:
     if not cur.is_dir():
         return Msg("path.not_dir")
     if not os.access(cur, os.W_OK | os.X_OK):
-        return Msg("path.not_writable")
+        # the folder must be created inside a read-only parent (e.g. /export/phone when only
+        # /export/flac and /export/mp3 are mounted): name the parent, it is the one to fix
+        return Msg("path.parent_not_writable", parent=str(cur)) if cur != root else Msg("path.not_writable")
     return None
 
 

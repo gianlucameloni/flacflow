@@ -274,8 +274,8 @@ export function GeneralSettingsPanel() {
         ) : (
           <>
             {d.archive_roots.map((r) => (
-              <Alert key={r.path} tone={r.error ? "error" : "info"}>
-                <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : t("settings.archiveRootAvailable")}
+              <Alert key={r.path} tone={r.error ? "error" : r.warning ? "warn" : "info"}>
+                <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : r.warning ? t.msg(r.warning) : t("settings.archiveRootAvailable")}
               </Alert>
             ))}
             {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: t.msg(d.archive_error) })}</Alert>}

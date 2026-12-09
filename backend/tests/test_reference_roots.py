@@ -86,7 +86,7 @@ def test_overlapping_roots_are_ignored_with_warning(tmp_path: Path, caplog):
 
 def test_config_endpoint_surfaces_reference_roots(client: TestClient, ref: Path):
     roots = client.get("/api/config").json()["reference_roots"]
-    assert roots == [{"path": str(ref), "exists": True, "writable": False, "error": None}]
+    assert roots == [{"path": str(ref), "exists": True, "writable": False, "error": None, "warning": None}]
 
 
 def test_no_reference_root_by_default(tmp_path: Path):
