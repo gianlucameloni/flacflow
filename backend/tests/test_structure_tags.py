@@ -237,14 +237,77 @@ def test_structure_only_without_derived_uses_the_profile_template(sclient, lib, 
     assert {p.name for p in sset.export_flac.rglob("*.flac")} == {"1-01.flac", "1-02.flac", "2-01.flac", "2-02.flac"}
 
 
-def test_a_folder_inside_the_base_only_moves_within_itself(sclient, lib, sset):
-    prof = exported(sclient, sset, dests=("flac",))
-    prof = set_profile(sclient, sset, flac={"template": "{artist}/Other/{multidisc?{disc}-}{track:02}"})
+def two_albums(sset: Settings, make_flac) -> None:
+    cover = jpeg_bytes()
+    for album, art in (("Night", "Yuki"), ("Day", "Yuki")):
+        for n in (1, 2):
+            make_flac(
+                sset.source / "Acquisti" / album / f"{n:02d}.flac",
+                [("ARTIST", art), ("ALBUM", album), ("TITLE", f"{album}{n}"), ("TRACKNUMBER", f"{n}/2")],
+                cover=cover,
+            )
+
+
+def export_both(client: TestClient, sset: Settings) -> dict:
+    prof = set_profile(client, sset)
+    open_ws(client)
+    pl = plan(client, ("flac", "mp3"), None, profile=prof)
+    assert pl["ok"], pl
+    assert run_export(client, pl)["totals"]["error"] == 0
+    return prof
+
+
+NEW_TPL = "{artist}/Album - {album}/{track:02} {title}"
+
+
+def test_album_subfolder_moves_outside_the_chosen_folder(sclient, sset, make_flac):
+    two_albums(sset, make_flac)
+    prof = export_both(sclient, sset)
+    old = {r: sset.export_mp3 / r for r in ("Yuki/Night", "Yuki/Day")}
+    (old["Yuki/Night"] / "cover.jpg").write_bytes(jpeg_bytes())
+    (old["Yuki/Night"] / "01. Night1.lrc").write_text("[00:01.00]x\n", encoding="utf-8")
+    (old["Yuki/Night"] / "Night.m3u8").write_text("01. Night1.mp3\n", encoding="utf-8")
+    prof = set_profile(sclient, sset, mp3={"template": NEW_TPL}, flac={"template": NEW_TPL})
+    day_before = {p.name for p in old["Yuki/Day"].iterdir()}
+    b = body(prof, sset, tags=False, structure=True)
+    b["flac_path"] = str(sset.export_flac / "Yuki" / "Night")
+    b["derived"][0]["path"] = str(old["Yuki/Night"])
+    pv = preview(sclient, b)
+    assert pv["totals"]["conflicts"] == 0 and pv["totals"]["movable"] == 4
+    rep = apply(sclient, b, pv)
+    assert rep["totals"]["moved"] == 4 and rep["totals"]["failed"] == 0
+    assert sorted(p.name for p in (sset.export_flac / "Yuki" / "Album - Night").glob("*.flac")) == ["01 Night1.flac", "02 Night2.flac"]
+    new_mp3 = sset.export_mp3 / "Yuki" / "Album - Night"
+    assert sorted(p.name for p in new_mp3.iterdir()) == [
+        "01 Night1.lrc", "01 Night1.mp3", "02 Night2.mp3", "Night.m3u8", "cover.jpg"]
+    assert (new_mp3 / "Night.m3u8").read_text(encoding="utf-8") == "01 Night1.mp3\n"
+    assert not old["Yuki/Night"].exists() and not (sset.export_flac / "Yuki" / "Night").exists()
+    assert {p.name for p in old["Yuki/Day"].iterdir()} == day_before  # the other album is untouched
+    assert (sset.export_flac / "Yuki" / "Day").is_dir()
+
+
+def test_a_target_taken_on_disk_outside_the_folder_is_a_conflict(sclient, sset, make_flac):
+    two_albums(sset, make_flac)
+    prof = export_both(sclient, sset)
+    prof = set_profile(sclient, sset, flac={"template": NEW_TPL})
+    taken = sset.export_flac / "yuki" / "ALBUM - NIGHT" / "01 NIGHT1.FLAC"  # other case spelling
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"x")
+    blocker = sset.export_flac / "Yuki" / "Album - Night" / "02 Night2.flac"
     b = body(prof, sset, derived=(), tags=False, structure=True)
     b["flac_path"] = str(sset.export_flac / "Yuki" / "Night")
     pv = preview(sclient, b)
-    assert pv["totals"]["movable"] == 0 and pv["totals"]["conflicts"] == 4
-    assert pv["conflicts"][0]["reason"]["code"] == "restructure.outside_folder"
+    assert pv["totals"]["conflicts"] == 1 and pv["totals"]["movable"] == 1  # only the taken name is refused
+    assert pv["conflicts"][0]["path"].endswith("Night1.flac") and pv["conflicts"][0]["reason"]["code"] == "restructure.conflict_file"
+    before = sorted(p.name for p in (sset.export_flac / "Yuki" / "Night").iterdir())
+    # a file where a folder must go
+    taken.unlink()
+    taken.parent.rmdir()
+    (sset.export_flac / "Yuki" / "Album - Night").write_bytes(b"f")
+    pv = preview(sclient, b)
+    assert pv["totals"]["conflicts"] == 2 and pv["conflicts"][0]["reason"]["code"] == "restructure.conflict_isfile"
+    assert not blocker.exists()
+    assert sorted(p.name for p in (sset.export_flac / "Yuki" / "Night").iterdir()) == before
 
 
 # ------------------------------------------------------------------ tag update

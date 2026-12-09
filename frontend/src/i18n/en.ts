@@ -2616,7 +2616,7 @@ export const en: Record<MessageKey, Message> = {
   "be.restructure.no_report": "No report: start Apply structure and tags",
   "be.restructure.none_selected": "No file selected",
   "be.restructure.nothing_to_do": "Choose at least one action: update the tags or apply the folder structure",
-  "be.restructure.outside_folder": "the new path is outside the chosen folder (“{folder}”): choose a higher folder to move it",
+  "be.restructure.outside_folder": "the new path would leave the destination folder (“{folder}”)",
   "be.restructure.outside_roots": "The folder is outside the export roots",
   "be.restructure.reason_ambiguous": "more than one possible match: left alone",
   "be.restructure.reason_none": "no FLAC with the same path or the same album, disc and track",
