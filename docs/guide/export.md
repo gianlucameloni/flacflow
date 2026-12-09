@@ -1,0 +1,264 @@
+# Export
+
+The Export page, export profiles, verification, ReplayGain, checksums, extra files and the export history.
+
+## Export page
+
+The Export page is divided into numbered steps.
+
+1. *Profile and albums*: one status pill per album and a summary (blocked / to decide).
+2. *Preview and start*. The preview computes itself, debounced, when the page opens and whenever the albums, destinations or profile change; *Recalculate* is a secondary link. *Start export* sits next to the summary and is enabled when nothing blocks. The plan is sorted by consequence:
+   - the blocked albums, counted as "1 blocked album" (one sentence per problem, the technical detail in a disclosure). Every blocked album has *Exclude album*, plus *Open album* and *Run pipeline…* for missing tags and *Force…* for a corrupt file. *Export without blocked albums* leaves them out of the selection;
+   - everything that needs a decision: split albums with *Set ALBUMARTIST on the whole album*, files already at the destination with *Skip existing files* preselected, other decisions;
+   - a collapsed *Notes* list.
+
+   The header says "No errors" and "N to decide", followed by the file detail. The live progress of the run is in step 2 (*Stop export…* asks for confirmation and leaves the files already written on disk). When the export finishes, the run card lists what happened after the files were written, one row each with the same layout (MD5 filled, ReplayGain, media servers, scripts). The title becomes "Completed with N warnings" when any of them failed.
+3. *Cleanup*: *Clean up workspace…* is the primary button of this step, and *New export* sits above the run. See [Cleanup](cleanup.md).
+
+The recorded runs are in the *History* view (see [Export history](#export-history)).
+
+## Export profiles and encoder profiles
+
+- The export profile stores, for each destination (FLAC, MP3 and, optionally, Opus or AAC and reduced FLAC): whether it is active by default, the
+  base folder (see [Export roots and base folders](#export-roots-and-base-folders)), the template, the cover (*Same as source* or a maximum size in pixels), the JPEG quality and whether to write `cover.jpg`
+  in the album folder, whether to verify each file after writing (*Verify each file after writing*, on by default),
+  and whether to write one playlist per album (see [Phone destination and playlists](destinations.md#phone-destination-and-playlists));
+  for FLAC also the extra files, the manifest (see [Extra files and provenance manifest](#extra-files-and-provenance-manifest)), *Fill in a missing MD5 (lossless re-encode)* (see [Missing STREAMINFO MD5](#missing-streaminfo-md5)) and *Checksum files* (see [Checksum files](#checksum-files));
+  for MP3 also the encoder profile. Default: *Standard*
+  (FLAC and MP3 with the original cover).
+- The MP3 encoder profile sets `lame` to VBR (`-V`, min/max bitrate), CBR or ABR, CRC, ID3v2.3 / 2.4,
+  optional ID3v1. Defaults: *V0 (default)* = `-V 0 -b 64 -B 320` and *CBR 320*.
+
+How the files are written: FLAC = copy with the Vorbis comments and images rewritten (the audio
+frames stay identical, STREAMINFO MD5 unchanged, except for sources without an MD5: see [Missing STREAMINFO MD5](#missing-streaminfo-md5)); MP3 = `ffmpeg | lame` (96/192 kHz → 48 kHz,
+88.2/176.4 kHz → 44.1 kHz, 24 → 16 bit with dither), ID3 tags with mutagen. Each file is written to a
+temporary file (`.fftmp-<uuid>.<ext>`, a short fixed name, so final names close to 255 bytes also work;
+old leftover `.<name>.flacflow-tmp-*` files are still cleaned up at startup) and renamed atomically: an interrupted export leaves no half-written files.
+Any ID3v2/ID3v1 tags present in the source FLACs are not copied into the exported FLACs.
+`cover.jpg` is always a real JPEG (a PNG found in the folder is converted).
+
+The *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
+`cover.jpg`* is on and the source cover is not already a JPEG (it is converted). With *Same as source* and no `cover.jpg`, covers
+are embedded byte for byte and the field is disabled. The Export settings show a help line under the cover row with this rule.
+
+## Export preview warnings and errors
+
+- Blocking errors: two tracks going to the same file (compared case-insensitively,
+  as on SMB), required tags or path segments that are empty, a source file that changed or disappeared after
+  loading, export roots that are not writable or that overlap the source.
+- Invalid tag names (non-ASCII characters or `=`) are blocking errors for that track; the
+  `tag_set` / `tag_from_path` rules skip them with an error warning.
+- Everything in the preview has one of three tiers, by consequence: blocks (red: corrupt files, missing `TRACKNUMBER`), needs a decision (amber, always open, with a one-click fix when there is one: split album, inconsistent values, required tag missing,
+  files already at the destination, cover only in the folder) and notes (neutral, collapsed, never counted: DR, true peak,
+  clipping, upsampling or lossy suspicion, small or non-square cover, missing MD5, likely duplicate, no provider). The mapping lives in
+  `backend/flacflow/core/tiers.py`; the API carries a `tier` field.
+- Files that already exist at the destination (the only source of conflicts: the history does not count; compared case-insensitively, also on
+  folders: the preview shows the real path on disk and new files go into the folders that already exist,
+  without creating twins that differ in case): you choose *Skip existing files* or *Overwrite* (with confirmation).
+- Album written to several folders (a decision, highlighted): this happens, for example, when a
+  track has an `ARTIST` with several values and `ALBUMARTIST` is missing, and `{albumartist|artist}` produces a
+  different folder. The warning lists the folders and the tracks responsible. The fix is to set
+  `ALBUMARTIST` on the album; when the first template segment uses only `albumartist`/`artist` there is the
+  *Set ALBUMARTIST on the whole album* button (uses the most frequent value; undoable with `⌘Z`).
+
+## Export roots and base folders
+
+- Allowed roots (`FLACFLOW_EXPORT_ROOTS`, comma-separated container paths): the
+  only folders FlacFlow may write to. If the variable is not set, the two legacy variables
+  `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` apply (defaults `/export/flac`, `/export/mp3`).
+  The roots are created (if missing) and checked at startup; the list with any problems is
+  in `/api/config` and in Settings › Export.
+- Base folder of each destination in the export profile: an absolute container path
+  inside a root (resolved paths, symlinks included). You choose it with *Browse…* (a browser limited
+  to the roots, with *New folder…*); the template preview shows the full path. The
+  folder is created at export if missing. Existing profiles receive the legacy roots as their base
+  (FLAC → `/export/flac`, MP3 → `/export/mp3`).
+- Overlap check: a base folder (and each root, at startup) cannot be
+  equal to, inside, or contain the source (`/source`), the configuration (`/config`) or the
+  workspace folder. The comparison uses normalized paths and also the identity on disk (device +
+  inode, walking up the folders): it catches the same disk mounted twice under different names
+  (`/mnt/user/Music` on `/export` and `/mnt/user/Music/Acquisti` on `/source`). For each folder it
+  is about to write to, the preview re-checks all ancestor folders. Limit: if the source is
+  mounted *under* the base folder more than two levels down and no output path crosses it,
+  it cannot be detected; in any case FlacFlow never writes inside the source.
+- Shared destinations: FLAC and MP3 can have the same base folder (or nested folders);
+  the templates stay separate. The same full path for the two destinations is a blocking
+  error (in practice it does not happen, since the extensions differ); if both want `cover.jpg`
+  in the same folder it is written only once (the second row is *shared*).
+- History and temporary file cleanup: the history stores the absolute path and the base folder of each
+  file, as information only. Changing the base folder or the template of a profile does not touch the files
+  already exported, which stay where they are. At startup, leftover temporary files from interrupted exports are cleaned up in
+  all roots (visit limited in depth, without entering the source).
+- Settings import: the base folders are exported in the file. When importing on another
+  installation, a base folder that is not valid there (outside the roots or overlapping) is
+  replaced by the destination's default, with a warning in the preview, so the files stay
+  portable.
+
+Examples:
+
+- *Same folder for FLAC and MP3*: root `/export`, base `/export/Musica` for both (different
+  templates if needed: `…/{title}` + extension).
+- *Separate folders*: two volumes `/export/flac` and `/export/mp3` (default), or one root and the bases
+  `/export/FLAC` and `/export/MP3`.
+- *Single volume*: `/mnt/user/Music/Esportati:/export` and `FLACFLOW_EXPORT_ROOTS=/export`.
+
+## Post-export verification
+
+With *Verify each file after writing* on (per destination), each written file is read back before it is considered done;
+the item goes from *written* to verified, or to verification failed (with the detail):
+
+- FLAC: `flac -t` on the exported file; STREAMINFO MD5 equal to the source's (if it is
+  all zeros and was filled in by the export, equal to the MD5 computed for it; if it is all zeros and was not filled in, the hash of the
+  decoded PCM of source and output is compared); Vorbis comments and images
+  read back identical to the expected ones (overlay tags, cover after resizing).
+- MP3: full decode with `ffmpeg -v error` without errors; decoded duration within
+  0.1 s + 2 MP3 frames (2 × 1152 samples) of the source (encoder delay/padding); ID3 tags read back:
+  version as per the profile, ID3v1 present only if requested, same frames and values as the mapping,
+  cover (APIC) present only if expected.
+- Reduced FLAC: see [Reduced FLAC](destinations.md#reduced-flac).
+- `cover.jpg`: read back and compared byte for byte.
+- For a *forced* track, the `flac -t` on the output is replaced by a comparison of the decoded audio
+  (skipping over errors) with the source.
+
+In the report: counts of *verified* / *verification failed*, a list of the failures with the reason, a list
+of the forced tracks; during the export the file in progress shows the phase *verification*. With *Verify each file after writing*
+off, the items stay *written*.
+
+## Missing STREAMINFO MD5
+
+FLAC files downloaded from some stores (Qobuz is the usual case) have an all-zero MD5 in STREAMINFO, so the audio cannot be
+compared with anything. The integrity check reports them as *Not verifiable*; this is a fact about the source and does not change.
+
+The FLAC destination option *Fill in a missing MD5 (lossless re-encode)* (`fill_md5`, on by default, also for existing profiles; the
+Reduced FLAC destination has the same option for the files it passes through) deals with it at export time:
+
+1. For a track whose source MD5 is all zero, `flac -8 --verify` re-encodes the audio losslessly (same bit depth, sample rate and
+   channels) into the usual temporary file; the new file gets a real MD5.
+2. Before the file is published, the decoded PCM of the source (signed little-endian samples, interleaved, `ceil(bits/8)` bytes per
+   sample: the way FLAC defines its MD5) is hashed and compared with the MD5 of the new file, and the new file's decoded PCM is hashed
+   again. They must be bit-identical. On a mismatch the item fails with an error message and nothing is published.
+3. Tags and pictures are then written as for any other file, and the rename is atomic.
+4. Post-export verification checks the MD5 normally: `flac -t` on the output plus equality with the computed MD5.
+
+Sources that already have an MD5 are never re-encoded: the frames are copied as before. A forced (corrupt) track is never re-encoded.
+With the option off, the file is copied as it is and keeps its zero MD5.
+
+In the export preview the missing MD5 is an information note, not a warning: *N tracks without STREAMINFO MD5: it will be computed in
+the FLAC export (lossless re-encode)*, or *…: cannot be verified* when the option is off. The run report says how many tracks got their
+MD5. The duplicate search of the destination check needs the source MD5: for an album without it the export preview shows a note *Duplicate search not possible: MD5 missing* (or *partial* when only some tracks lack it); there is no badge on the album list.
+
+## ReplayGain
+
+An option per destination in the export profile (*Settings › Export*): *Off* (default),
+*Track*, *Track + album*. Only tags are written; the audio is never modified (no
+`--scale`, no mp3gain).
+
+- Calculation: ReplayGain 2.0 (EBU R128, reference −18 LUFS) with `ffmpeg ebur128` on the FLAC source.
+  Track gain = −18 − integrated loudness, rounded to 2 decimals (`-3.21 dB`); peak = linear true
+  peak with 6 decimals (`0.987654`). The album gain comes from the integrated loudness of all the
+  tracks put in sequence (`concat`), not from the average of the gains; the album peak is the maximum
+  of the track peaks. If the tracks of an album have different sample rates or channels, before the concat
+  they are converted to the album's most frequent format (the highest one in a tie).
+- What counts as the album: the album as grouped in the workspace (overlay), with all its
+  tracks, including those not selected for export. So the album gain does not change if only
+  part of the album is exported.
+- Tags: FLAC `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK` and, in album mode,
+  `REPLAYGAIN_ALBUM_GAIN`, `REPLAYGAIN_ALBUM_PEAK`; MP3 the same names as `TXXX` frames (ID3v2.4 and
+  2.3). When the option is on, every ReplayGain tag in the overlay (in any case, plus
+  `REPLAYGAIN_REFERENCE_LOUDNESS`) is replaced by the computed ones; in *Track* mode the album
+  ones are removed too, to avoid leaving inconsistent values. With the option off, the overlay
+  tags stay as they are. The post-export verification expects these tags.
+- Silent tracks (loudness below the absolute threshold of −70 LUFS) or ones that cannot be measured: no
+  ReplayGain tag for that track and a warning in the report; the export does not fail.
+- Cache: measurements are saved in the database, per track (path, size, mtime) and per
+  album (the set of tracks with size/mtime and the concat format); if a file changes, it is
+  measured again. Each track and each album is measured only once even if both destinations need it.
+  The calculation happens at the start of the export (phase *ReplayGain*, with progress),
+  occupies the same `MAX_ENCODERS` slots as the encoders and stops with *Stop export…*.
+- Report: per album, minimum and maximum track gain, album gain and peak, warnings.
+
+## Checksum files
+
+The FLAC and Reduced FLAC destinations have the option *Checksum files*: *None* (default), *.ffp*, *.md5* or *both*. For each album folder written by the
+run, after its audio files have been verified, FlacFlow writes next to them:
+
+- `<album folder name>.ffp`: one line per FLAC, `filename.flac:<STREAMINFO MD5, 32 hex digits>`, the format archivists use. For a file with no MD5 in the header
+  (a forced track) the MD5 of its decoded audio is written instead.
+- `<album folder name>.md5`: one line per audio file, `<MD5 of the whole file>` + two spaces + the relative name (the `md5sum` format: `md5sum -c Album.md5` works).
+
+File names are relative to the folder of the checksum file, with forward slashes, discs included (`Disc 1/01. Title.flac`); a multi-disc album has one file in the album
+folder. Only the audio files are listed. The files are written atomically, are not written if a track of the folder failed, follow the usual conflict choice (skip or overwrite),
+appear in the export preview and in the history (as *checksum*), and are not listed in `flacflow.json`, like playlists. If two destinations share a folder, the second
+file is called `<name> (<destination>).ffp`. *Folder check* verifies them and *Apply structure* moves them with the album and rewrites the names inside.
+
+## Extra files and provenance manifest
+
+Two export profile options, for the FLAC destination only.
+
+- Extra files (off by default: no extension selected, you enable them per profile by choosing the extensions). Copies next to the album the files with the chosen extensions
+  (`pdf`, `cue`, `log`, `txt`, `jpg`, `png`; `jpg` also covers `.jpeg`). It looks for them in the album's source
+  folder and in the disc subfolders of its tracks (for a ZIP, in the extracted copies) and writes them
+  to the destination album folder (the same as `cover.jpg`), keeping the relative path
+  (`CD1/booklet.pdf` stays `CD1/booklet.pdf`). An album written to several folders gets the files in each
+  group, like `cover.jpg`. Hidden files and symbolic links are ignored (maximum 300 files per album).
+- Files are not renamed: only the name is sanitized with the same table as the templates (and normalized
+  to NFC). If two names produce the same file, or if the name coincides case-insensitively with a track, with
+  `cover.jpg`, with another extra or with a file of another album, the preview reports a blocking error.
+  A file that already exists follows the skip / overwrite choice as for tracks.
+- If `cover.jpg` is active and `jpg` is among the extensions, the image chosen as the folder's cover
+  (the first one matching the names in Settings › General) is not also copied as an extra, to avoid
+  two copies of the same cover. Other images (`back.jpg`, scans) are copied. With `cover.jpg` off, the image
+  is copied like any other file.
+- The copy goes through a temporary file with atomic rename; verification reads the file back and compares size and sha256
+  with the source. The history records the file as `extra`. If the source changes
+  after the preview, the export asks you to regenerate it.
+- A failed extra makes the album “not exported successfully”: the cleanup does not touch it.
+
+Provenance manifest (off by default). It writes `flacflow.json` in every destination album folder, UTF-8, indented and with
+a fixed key order:
+
+```json
+{
+  "format": "flacflow-manifest",
+  "version": 1,
+  "flacflow_version": "0.3.0",
+  "exported_at": "2026-12-06T21:00:00Z",
+  "provider": "OTOTOY",
+  "source": {"kind": "folder", "path": "Acquisti/OTOTOY/Night"},
+  "profile": "Standard",
+  "album": {"artist": "Yuki", "album": "Night", "date": "2020", "discs": 2, "tracks": 4},
+  "files": [
+    {"path": "Disc 1/01. Opening.flac", "kind": "track", "size": 123, "sha256": "…", "audio_md5": "…"},
+    {"path": "cover.jpg", "kind": "cover", "size": 45, "sha256": "…"}
+  ],
+  "rules_applied": [{"type": "pipeline", "label": "Pipeline OTOTOY"}]
+}
+```
+
+For an archive, `source` is `{"kind": "zip", "path": "<inner path>", "zip": "<ZIP path>"}`.
+The `path` of the files is relative to the album folder, sorted; `audio_md5` is the STREAMINFO MD5 of tracks only.
+`rules_applied` lists the pipelines and the bulk edits applied (and not undone) to the album's tracks, and is
+omitted if there are none. The manifest is written last, after all the album's files have been written and
+verified in that export, with a temporary file and atomic rename, then read back and recorded in the history as `manifest`.
+If even a single file of the album failed or was skipped (already present) the manifest is not written and the export
+shows it as skipped with the reason. A manifest that already exists follows the skip / overwrite choice.
+
+## Export history
+
+FlacFlow records every file it wrote and verified (destination, absolute path, size, mtime, sha256 computed on the final bytes,
+source track, album folder, workspace, profile) and the archive moves. Only *verified* files are recorded
+(or *written*, if verification is off in the profile); skipped files and files that failed verification do not enter the history.
+
+The history is informational only: no function reads it to decide anything (conflicts, cleanup, purchases, warnings).
+
+- Export › History (with a link from Settings): list of runs (date, workspace folder, profile,
+  files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
+  delete only the database entries (with confirmation): exported files are never touched.
+- Retention: in Export › History you set how many days to keep entries (default 90, `0` = no limit). Older
+  entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
+  file (`general.history_retention_days`).
+- If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.
+
+## See also
+
+[Destinations](destinations.md), [Export templates](templates.md), [Quality checks](quality.md), [Cleanup](cleanup.md).

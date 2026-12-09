@@ -1,0 +1,126 @@
+# Deploy
+
+Running FlacFlow on Unraid with Portainer: volumes, environment variables, images, the reverse proxy and data backup.
+
+## Volumes
+
+Container volumes:
+
+| Path in the container | Contents | Unraid example |
+|---|---|---|
+| `/source` | Purchased albums (read; modified only by the cleanup: delete or archive) | `/mnt/user/Music/Acquisti` |
+| `/export/flac` | FLAC destination (default root and base folder) | `/mnt/user/Music/FLAC` |
+| `/export/mp3` | MP3 destination (default root and base folder) | `/mnt/user/Music/MP3` |
+| `/config` | SQLite database, covers, thumbnails | `/mnt/user/appdata/flacflow` |
+| `/reference` (optional) | Reference folders, read-only, for *Compare* and *Folder check* | `/mnt/user/Music/Vecchio` (mounted with `:ro`) |
+
+Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`) with
+`FLACFLOW_EXPORT_ROOTS=/export`: the base folders are then chosen in the export profiles.
+
+Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
+example `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive` (in `compose.yaml` the
+two lines are already there, commented out); the archive folder is then chosen in Settings › General.
+
+For reference folders see [Tools](tools.md#reference-folders).
+
+## Environment variables
+
+Environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUID` / `PGID` | `99` / `100` | User and group the app runs as (Unraid: `nobody:users`); `/config` is assigned to them |
+| `UMASK` | `002` | Permissions of created files (`002` → files 664, folders 775) |
+| `MAX_ENCODERS` | `2` | Parallel external processes (MP3 encoders, integrity checks, verifications), shared |
+| `TZ` | — | Time zone, e.g. `Europe/Rome` |
+| `ROOT_PATH` | empty | Only if the app is served under a subpath by the proxy |
+| `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Allowed export roots (container paths, comma-separated); see [Export roots and base folders](export.md#export-roots-and-base-folders) |
+| `FLACFLOW_ARCHIVE_ROOTS` | empty | Allowed archive roots for *Archive originals*; see [Archiving originals](cleanup.md#archiving-originals) |
+| `FLACFLOW_REFERENCE_ROOTS` | empty | Read-only reference roots for *Compare* and *Folder check* (container paths, separated by colons or commas); see [Reference folders](tools.md#reference-folders). A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
+| `FLACFLOW_STAGING` | `/config/staging` | Area where ZIPs opened as a workspace are extracted; see [ZIP archives as source](workspace.md#zip-archives-as-source) |
+| `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Safety limits when opening a ZIP (bytes for `_MAX_BYTES` and `_FREE_MARGIN`) |
+| `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › General) |
+| `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check. `127.0.0.1`, `localhost` and `::1` are always accepted, so the container healthcheck works |
+
+## User and permissions
+
+The container starts as root only to apply `PUID`/`PGID`/`UMASK` and drops
+privileges right afterwards (`setpriv`): `/config` is reassigned to `PUID:PGID` (recursively, only if the ownership
+of the database or the folder differs); root's supplementary groups are discarded and, if
+`PUID` matches a known user in the image, that user's groups are initialized, otherwise only
+the `PGID` group remains. Base images are pinned by digest (`@sha256`, see `Containerfile`).
+
+## Running as a fixed user (`user:`)
+
+With `user: "99:100"` in the compose file the container starts unprivileged. The entrypoint skips the root part (`PUID` and `PGID` are ignored, `UMASK` is still applied) and runs the app directly. Compared with `PUID`/`PGID`:
+
+- The entrypoint no longer changes the ownership of `/config`, so `/mnt/user/appdata/flacflow` must already belong to 99:100. If Docker creates it, it is owned by root and the database cannot be written. Fix it with:
+
+  ```sh
+  mkdir -p /mnt/user/appdata/flacflow && chown -R 99:100 /mnt/user/appdata/flacflow
+  ```
+
+  An installation that already ran with `PUID`/`PGID` is already owned correctly.
+- The same applies to a separate `FLACFLOW_STAGING` volume and to `/config/hooks` and `/config/tmp`.
+- Supplementary groups are not initialised: only the primary group applies. Use `group_add:` in the compose file if the user needs more.
+
+`/source`, `/export`, `/archive` and `/reference` are never chowned in either mode. Command-after-export scripts run as that user in both modes, and running the container as root is refused for them.
+
+## Image and versions
+
+The official images are published to GHCR by GitHub Actions on every release:
+
+```
+ghcr.io/gianlucameloni/flacflow:<versione>     # e.g. 0.4.2, use this in deployments (exact version)
+ghcr.io/gianlucameloni/flacflow:0.4            # latest patch of the 0.4 series
+ghcr.io/gianlucameloni/flacflow:0              # latest 0.x
+ghcr.io/gianlucameloni/flacflow:latest
+```
+
+The images are multi-architecture (`linux/amd64` for Unraid, `linux/arm64`). In deployments, pin
+the exact version and update it after reading the release notes.
+The running version is shown next to the logo and at `/api/version`.
+
+The final image weighs about 360 MB: Python 3.12, `lame`, `flac`, static `ffmpeg`, no
+compiler and no `uv`.
+
+## Portainer stack
+
+1. In Portainer: *Stacks → Add stack*, paste the contents of `compose.yaml` and set the version to use in `image:`
+   (e.g. `ghcr.io/gianlucameloni/flacflow:0.4.2`).
+2. Adapt the four volumes to your paths and, if needed, `PUID` / `PGID` (Unraid: `99` / `100`).
+3. *Deploy the stack*; the interface is at `http://<unraid-ip>:8080`.
+
+The container has a healthcheck (`/api/health`) already defined in the compose file.
+
+## Reverse proxy (Caddy)
+
+**FlacFlow has no authentication**: anyone who can reach the port can read and delete the mounted
+files. Keep it on the LAN only (or behind a VPN) and, if you want a name and internal HTTPS, use a proxy:
+
+```caddyfile
+flacflow.example.lan {
+    reverse_proxy <ip-unraid>:8080
+}
+```
+
+Also set `FLACFLOW_ALLOWED_HOSTS` with the proxy name and the LAN IP (see the [environment variables](#environment-variables)): without it, a hostile
+web page could reach the app through DNS rebinding. Cover uploads over 25 MB
+are rejected early based on `Content-Length`.
+
+If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
+(progress) uses Server-Sent Events: Caddy's `reverse_proxy` handles them without special options.
+
+## Data backup
+
+- Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
+  providers, history, the current workspace with its edits), covers and thumbnails.
+- In addition, Settings › Backup and transfer › *Download settings (JSON)* produces a portable JSON file
+  with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
+  versioning it or restoring it on a new installation. The current workspace is not included.
+
+Restoring the configuration and the database from a backup is described in [Configuration backup](settings.md#configuration-backup).
+
+## See also
+
+[Development](development.md), [Settings](settings.md).

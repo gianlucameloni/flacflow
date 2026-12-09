@@ -1,0 +1,59 @@
+# Rules
+
+The rule types available in provider pipelines and in the Common pipeline, and how the initial pipelines are set up.
+
+## Rule types
+
+| Type | What it does |
+|---|---|
+| `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *Only if empty* or *Overwrite* |
+| `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *Full-width → ASCII*: converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
+| `normalize_keys` | Tag names in upper case (`Artist` → `ARTIST`), merging of duplicates |
+| `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (same for the disc); if the total exists and differs: warning |
+| `strip_patterns` | Removes suffixes/text (literal or regex) from the chosen tags, e.g. `(192kHz24bit)` |
+| `tag_whitelist` | Keeps only the listed tags (covers are not tags) |
+| `tag_blacklist` | Removes the listed tags |
+| `tag_replace` | Regex search and replace in values (specific tags or `*`) |
+| `tag_case` | Title Case / lower case / UPPER CASE / sentence case, with exceptions; CJK text is left untouched |
+| `tag_set` | Sets a tag to a value that can be a template, e.g. `{artist}`; *Only if empty* or *Overwrite* |
+| `compute_totals` | when missing: `TRACKTOTAL` per disc, `DISCTOTAL`, `DISCNUMBER` (single disc or disc folder) and `ALBUMARTIST` (the main artist all tracks share; `feat.` / `ft.` / `featuring` guests, bare or in `()` / `[]`, are ignored, `A & B` is not split; the `compilation` rule runs first and wins when artists differ) |
+| `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
+| `picture_policy` | Keep only the front cover / remove all / keep all |
+| `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the pipeline you want (with `tag_whitelist` in the Common pipeline, put it before or add `ARTISTS` to the kept tags) |
+| `sort_tags` | Fills `ARTISTSORT` and `ALBUMARTISTSORT` when missing, moving a leading article to the end (`The Beatles` → `Beatles, The`, `Il Volo` → `Volo, Il`, `L'Amour` → `Amour, L'`). The article list is a parameter (default: The, A, An, Il, Lo, La, Gli, Le, L'; `I` is left out because of names such as `I Am Kloot`, add it if you need it). Case-insensitive, the original spelling is kept; a word article needs a space after it. Multi-value tags are handled value by value, existing sort tags are never overwritten, and a sort tag is written only when an article was actually moved. Option *Also COMPOSERSORT* |
+| `compilation` | Album level. When the tracks have different `ARTIST` values (a `feat.` guest does not count) and no track has an `ALBUMARTIST` (and none says `COMPILATION=0`), sets `ALBUMARTIST` to a value of your choice (default `Various Artists`) and `COMPILATION=1` on every track. When some track already has `COMPILATION=1`, makes sure `ALBUMARTIST` is set (the value other tracks have, else the configured one) and adds `COMPILATION=1` where it is missing. Single-artist albums are left alone |
+| `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
+| `check_required` | Warnings only: tracks that lack the listed tags (a missing `TRACKNUMBER` blocks the export, the others are decisions) |
+| `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals |
+
+Each rule has its own form and a live test on an album in the workspace.
+
+## Pattern builder
+
+The pattern builder opens from the `tag_from_path` form with *Build from the file name*.
+In the dialog you pick an example from the open workspace (file name, folder or path, according to *Apply to*, apply to), select
+a part (by dragging, by double-clicking a block of digits or letters, or with the arrow keys
+and Shift+arrows) and assign it to Disc, Track, Title, Artist, Album, Year or another tag; the
+rest stays literal. The app generates the regex with named groups (`\d+` for disc and track, `\d{4}` for
+the year, `.+?` for text and `.+` for the last text group, with `^…$`) and shows the preview on all
+files of the album or workspace: the extracted values and the files that do not match, highlighted.
+*Generalise the separators* makes spaces, hyphens and `_` interchangeable. *Use this regex* fills in the
+rule field (it is then saved with *Save*).
+
+## Initial providers and Common pipeline
+
+Initial providers: OTOTOY, Bandcamp, HDtracks (`tag_from_path` regex on the file name), Qobuz (empty).
+The initial Common pipeline normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`,
+keeps only the essential tags, computes totals and checks album consistency and required tags.
+On existing installations a migration adds `normalize_unicode` (first) and
+`check_consistency` (before `check_required`) to the Common pipeline if they are missing.
+
+New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the Common
+pipeline, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
+changed: *Settings › Providers › Common pipeline* shows once a card, "New rules available: Compilation, Sort tags", with
+*Add to the Common pipeline* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
+remembered.
+
+## See also
+
+[Providers and provider detection](workspace.md#providers-and-the-common-pipeline), [Export templates](templates.md).

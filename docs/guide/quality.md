@@ -1,0 +1,112 @@
+# Quality checks
+
+Integrity, spectral analysis, dynamic range, cover checks and the destination check.
+
+## Source integrity check
+
+After every load, `flac -t` starts in the background on each FLAC (full decode and comparison
+with the STREAMINFO MD5; read-only, no file is modified). The result is cached per
+track, tied to the source's size and mtime: if the file changes it is checked again.
+
+| Status | Meaning |
+|---|---|
+| ok | decode succeeded and MD5 matches |
+| *Corrupt* | decode error or MD5 mismatch (the `flac` message is in the tooltip) |
+| *Not verifiable* | decode succeeded but the STREAMINFO MD5 is absent (all zeros); the FLAC export can fill it in, see [Missing STREAMINFO MD5](export.md#missing-streaminfo-md5) |
+| *Check failed* | the check did not start (e.g. `flac` missing, unreadable file) |
+| *Check in progress* / *Not verified yet* | check queued or running |
+
+The UI shows a badge in the album list (*N corrupt*, *not verifiable*, *checking n/m*, *intact*),
+the *Integrity* column in the grid (hidden by default: enable it from *Columns*; a corrupt track gets an icon in the *File* cell anyway), the
+*Problems only* filter in the *All tracks* view and the *Start integrity check* button (all albums, the
+checked albums, the track selection) with a progress indicator and *Stop*. The job uses at
+most `MAX_ENCODERS` processes, shared with the export and the post-export verification.
+
+In the export: a corrupt track is a blocking error, unless *Force* is switched on for that row in the
+preview (with confirmation: the copy will have the same defects). Forced tracks are
+recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only an information note in the
+preview (not a warning); if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
+
+## Spectral analysis and hi-res authenticity
+
+On request (the *Start analysis* button, on all albums, the checked albums or the selected tracks;
+or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › General*,
+off by default because it is heavier than the integrity check), FlacFlow reads, read-only, 5 windows of about 4 s spread over the track (the first and last
+5% are skipped; for short tracks the windows get shorter) and computes:
+
+- cutoff frequency: average power spectrum (Welch, Hann window, 8192 FFT) in 100 Hz
+  bands. The noise floor is the median of the highest 8% of the band; the cutoff is the end of the
+  contiguous region (at least 300 Hz) more than 10 dB above the floor (and at most 80 dB below the mid
+  frequencies, to ignore the weak images left by resamplers). If the floor cannot be told apart from the
+  mids (less than 30 dB difference) the content reaches Nyquist. The cutoff is sharp
+  (“brick-wall”) if two 300 Hz stretches around the cutoff differ by at least 20 dB;
+- effective bits (files above 16 bit): share of non-zero samples with the low bits at zero; if the 8
+  least significant bits are zero in 99.9% of the samples the file is a 16 bit padded to 24;
+- verdict with high/medium/low confidence and an explanation, one or more of: *Authentic Hi-Res*
+  (content above about 26 kHz in a file of 88.2 kHz or more), *Upsampled?* (sharp cutoff
+  between 15.5 and 27.5 kHz in a file of 88.2 kHz or more), *Possibly lossy* (sharp cutoff between
+  15.5 and 20 kHz), *Fake 24-bit?*, *Consistent CD quality* (content up to 20 kHz or more),
+  *Inconclusive*. A very weak signal (RMS below -50 dBFS) or one almost without mid frequencies
+  (a low sine wave, silence) always gives *Inconclusive*, so a file with no evidence is not flagged as suspect.
+
+The result (JSON) is cached per track, tied to the source's size and mtime. In the UI: a badge in the
+album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), an *Analysis* column
+(hidden by default) with icon and cutoff frequency, a *Suspects only* filter in *All tracks*, and
+a progress bar with *Stop*. The spectrogram (`ffmpeg showspectrumpic`, log scale,
+0 Hz to Nyquist, cached in `/config/cache/spectrograms`, capped at 500 MB: the least
+used files are deleted first) opens from a row's context menu
+(*Spectrogram…*) or from the side panel with a single track selected. It also shows reference lines
+at 16, 19.5, 20, 22.05 and 24 kHz, the detected cutoff and the verdict.
+
+### Dynamic range, true peak and clipping
+
+The analysis also reads each track in full once (about 2 seconds for a 5-minute 24/96 file) and stores, per track:
+
+- DR, by the DR Meter method: 3 second blocks, per channel the RMS of each block (with the meter's `sqrt(2)` factor,
+  so a full-scale sine reads 0 dBFS) and its peak; the loudest 20% of the blocks by RMS give `RMS_top`, and
+  `DR = 20 log10(second-highest block peak / RMS_top)`; the track DR is the rounded mean over the channels. A pure sine
+  therefore has DR 0, steady noise about 11, dynamic music 12 to 20, loud masters 5 to 8. The album DR is the rounded mean of the track DRs;
+- true peak in dBTP (ffmpeg `ebur128=peak=true`, 4x oversampling, one decimal, so a few tenths of a dB of tolerance as in
+  any BS.1770 meter); the album shows the worst one;
+- clipped runs: stretches of at least 3 consecutive samples at full scale for the file's bit depth.
+
+The *Analysis* column shows `DR n` next to the cutoff (a warning icon when the true peak is above 0 dBTP or there is clipping, details in the tooltip),
+the album card shows the album DR and the worst true peak. In the album warnings: "true peak above 0 dBTP" and "clipping" (more than 10 clipped runs in a track). They are information only.
+Results from earlier versions have no DR and show `DR —` until the next *Start analysis*, which recomputes those tracks once (up to date results are not redone).
+
+Limits: it is a heuristic and never blocks the export. A digital master filtered at 20 kHz can
+look lossy (low confidence between 19 and 20 kHz); a real hi-res file with very weak ultrasonics (more
+than 80 dB below the mids) can come out inconclusive; dithering with noise shaping or a file
+with only strong resampling images can pass for hi-res; a 24 bit file with its volume lowered
+after padding is not recognized as fake. Quiet material or material poor in high frequencies is
+inconclusive by construction.
+
+## Cover checks and cropping
+
+The album warnings flag a front cover (embedded; the front cover, else the first picture) that is smaller than a minimum side
+(default 500 px, *Settings › General › Minimum cover side*, 0 turns the check off) or not square (width/height outside 0.98-1.02).
+Next to the not-square warning there is a *Crop to square* button that crops the largest centred square in one click.
+In the side panel each cover has a *Crop* button: a dialog with a draggable square over the image (centred and as large as possible at the start;
+the arrow keys move it, Shift for bigger steps, `+` and `-` change the size, a slider does too) and an optional final size
+in pixels (reduces the cropped square, never enlarges). *Crop* creates a new picture in the overlay, replacing the old one on those tracks
+(or on the whole album with *Scope: whole album*), as one change you can undo; the original picture and the file are not touched.
+JPEG stays JPEG (quality 95) and PNG stays PNG.
+
+## Destination check
+
+When the workspace is loaded, a background job starts (job bar, with *Stop*) that looks at what is already where
+the export would write. It repeats when the profile, its template or the destinations chosen on the Export page change. With the
+default profile (the first one) it uses its active destinations. These are non-blocking warnings: they appear on the album (the
+*Destinations* column, the album card) and again in the export preview. Nothing is saved: the results live as long as the workspace.
+
+- "Already present in FLAC" (or MP3, Phone, Reduced FLAC): the album folder computed from the template already contains files. The badge lists
+  the folder and the first files. The real conflict (same file) is then decided in the preview: skip or overwrite, with confirmation.
+- *Likely duplicate* (FLAC destination only): in the first-level folder of the template (usually the artist) it looks for
+  FLACs with the same STREAMINFO audio MD5 as a track of the album, for example an album bought again under a different title. Only
+  the file header is read and the search is limited to 2000 FLACs per searched folder: if the limit is hit the badge says so
+  (“Partial search”). Files in the album's own folder are already covered by the "already present" warning. Tracks whose source has no MD5 cannot be
+  searched: the export preview lists a note *Duplicate search not possible: MD5 missing* (or the partial variant) for that album. There is no badge on the album list.
+
+## See also
+
+[Workspace](workspace.md#status-of-an-album), [Export](export.md#missing-streaminfo-md5), [Folder check](tools.md#folder-check).
