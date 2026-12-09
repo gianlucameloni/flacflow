@@ -17,6 +17,13 @@ Container volumes:
 Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`) with
 `FLACFLOW_EXPORT_ROOTS=/export`: the base folders are then chosen in the export profiles.
 
+Don't combine the two. With `FLACFLOW_EXPORT_ROOTS=/export` but only `/export/flac` and `/export/mp3`
+mounted, `/export` is a folder of the image owned by root, so nothing can be created directly in it.
+Settings › Export shows a warning that names the writable subfolders. FLAC and MP3 exports still work,
+but the default Phone and Reduced FLAC folders (`/export/phone`, `/export/flac_lite`) cannot be created.
+List the mounted volumes instead (for example `/export/flac,/export/mp3,/export/phone`, with a third
+volume for the phone), or mount a single volume on `/export`.
+
 Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
 example `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive` (in `compose.yaml` the
 two lines are already there, commented out); the archive folder is then chosen in Settings › General.

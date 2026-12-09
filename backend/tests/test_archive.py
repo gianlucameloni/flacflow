@@ -67,7 +67,7 @@ def test_no_archive_roots_by_default(client, settings):
 def test_startup_creates_archive_roots_and_config_lists_them(aclient, arch):
     assert arch.is_dir()
     roots = aclient.get("/api/config").json()["archive_roots"]
-    assert roots == [{"path": str(arch), "exists": True, "writable": True, "error": None}]
+    assert roots == [{"path": str(arch), "exists": True, "writable": True, "error": None, "warning": None}]
     g = aclient.get("/api/settings/general").json()
     # exactly one archive root: it is the default archive folder until the user chooses another or clears it
     assert g["archive_dir"] == str(arch) and g["archive_roots"] == roots

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Copy, Folder, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, Copy, Folder, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
@@ -466,6 +466,11 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
         {settings.roots.filter((r) => r.error).map((r) => (
           <p key={r.path} className="flex items-center gap-1 text-red-700 dark:text-red-400">
             <X size={12} aria-hidden /> {r.path}: {t.msg(r.error)}
+          </p>
+        ))}
+        {settings.roots.filter((r) => !r.error && r.warning).map((r) => (
+          <p key={r.path} className="flex items-start gap-1 text-amber-700 dark:text-amber-400" data-testid="export-root-warning">
+            <AlertTriangle size={12} aria-hidden className="mt-0.5 shrink-0" /> {r.path}: {t.msg(r.warning)}
           </p>
         ))}
       </div>
