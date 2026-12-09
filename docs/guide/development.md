@@ -67,6 +67,10 @@ podman build -f Containerfile -t flacflow:dev --build-arg FLACFLOW_VERSION=0.0.0
 # for another architecture (Mac ARM → Unraid x86): --platform linux/amd64
 ```
 
+## Design documents
+
+The working documents behind the code live in `docs/`: [DESIGN.md](../DESIGN.md) is the specification, [PLAN.md](../PLAN.md) lists the development phases, and [UX_REVIEW.md](../UX_REVIEW.md) and [UX_REVIEW_2.md](../UX_REVIEW_2.md) are the two UX reviews.
+
 ## See also
 
 [Deploy](deploy.md).

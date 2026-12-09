@@ -71,8 +71,6 @@ The interface is available in Italian and English, chosen under *Settings › Ge
 
 ## Documentation
 
-Guides:
-
 - [Getting started](docs/guide/getting-started.md): first run and the main path.
 - [Workspace](docs/guide/workspace.md): opening purchases, album status, tag grid, providers.
 - [Rules](docs/guide/rules.md): rule types and the Common pipeline.
@@ -86,8 +84,6 @@ Guides:
 - [Settings](docs/guide/settings.md): settings tabs, import and export, backup.
 - [Deploy](docs/guide/deploy.md): Unraid, Portainer, environment variables, Caddy, upgrades.
 - [Development](docs/guide/development.md): local setup, tests, container build.
-
-Project documents: [docs/DESIGN.md](docs/DESIGN.md) (specification), [docs/PLAN.md](docs/PLAN.md) (development phases), [docs/UX_REVIEW.md](docs/UX_REVIEW.md) and [docs/UX_REVIEW_2.md](docs/UX_REVIEW_2.md) (UX reviews).
 
 ## Versions and images
 
