@@ -24,6 +24,25 @@ cd backend && uv run pytest && uv run ruff check
 cd frontend && mise exec -- npm run build     # tsc -b && vite build
 ```
 
+## End-to-end tests (Playwright)
+
+`frontend/e2e/` holds a small Playwright suite that drives the real app in Chromium: the built frontend served by the
+real backend, with real ffmpeg, flac and lame. It needs `uv`, `ffmpeg`, `lame`, `flac` and Node 22 on the `PATH`.
+
+```sh
+cd frontend
+mise exec -- npm run e2e:install   # once: Chromium (+ system libraries)
+mise exec -- npm run build         # the suite serves frontend/dist
+mise exec -- npm run e2e
+```
+
+The global setup creates a temporary folder (`os.tmpdir()`), generates the sample library into it, builds a small
+MP3 reference set for Compare and starts the backend on a free port with that folder as its source, export roots and
+config; a local stub stands in for LRCLIB and the browser is not allowed to reach the internet (the cover search
+is mocked at the API level). Everything is removed at the end (set `FLACFLOW_E2E_KEEP=1` to keep the folder), and
+`dev/` is never touched. The tests run serially (one workspace, process-wide job slots). After a failure, the trace is
+in `frontend/test-results/` (`npx playwright show-trace <trace.zip>`). CI runs the suite in the `e2e` job.
+
 Environment variables (defaults point to `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
 `FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_REFERENCE_ROOTS`, `FLACFLOW_STAGING`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
 `FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),

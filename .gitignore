@@ -10,3 +10,7 @@ __pycache__/
 .DS_Store
 .env
 *.tsbuildinfo
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

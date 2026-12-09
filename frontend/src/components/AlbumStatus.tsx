@@ -142,6 +142,7 @@ function Details({ album, model, coverInfo, onSpectrogram }: { album: AlbumSumma
               <li key={n.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {n.text}
                 {n.fix && n.fix.kind === "crop" && <CropButton crop={n.fix} />}
+                {n.fix && n.fix.kind === "cover_search" && <CoverSearchButton albumId={album.id} />}
               </li>
             ))}
           </ul>

@@ -66,6 +66,65 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-24.04
+    # same Debian container as the backend job (the runner's Ubuntu apt mirrors are too slow)
+    container: python:3.12-trixie
+    timeout-minutes: 25
+    env:
+      UV_CACHE_DIR: /tmp/uv-cache
+      UV_PYTHON_PREFERENCE: only-system
+      PLAYWRIGHT_BROWSERS_PATH: /opt/playwright-browsers
+      NODE_VERSION: 22.14.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: System tools (ffmpeg, lame, flac), Node, uv
+        timeout-minutes: 10
+        run: |
+          apt-get update -o Acquire::Retries=3
+          apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg lame flac curl ca-certificates
+          curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" | tar -xz -C /opt
+          ln -s "/opt/node-v${NODE_VERSION}-linux-x64/bin/"* /usr/local/bin/
+          pip install --no-cache-dir uv
+      - name: Unprivileged user
+        # the app and the browser run as uid 1001, like the backend job
+        run: |
+          useradd -m -u 1001 ci
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+          mkdir -p "$UV_CACHE_DIR" "$PLAYWRIGHT_BROWSERS_PATH" && chown ci:ci "$UV_CACHE_DIR"
+      - name: Install dependencies
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
+            uv sync --frozen --project backend
+            cd frontend && npm ci
+          '
+      - name: Chromium and its system libraries
+        # apt needs root; the browser binaries are then readable by uid 1001
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
+      - name: Build and run the suite
+        working-directory: frontend
+        run: |
+          setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
+            npm run build
+            npm run e2e
+          '
+      - name: Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   container:
     name: Container build (amd64, no push)
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
