@@ -288,7 +288,8 @@ def _verify_id3(
     dest: Path, tags: T.Tags, cover: PreparedImage | None, version: str, v1: bool
 ) -> tuple[bool, str | None]:
     try:
-        got = ID3(dest)
+        # v2.3 read as written (TYER/TDAT, TORY): mutagen would otherwise translate them to v2.4
+        got = ID3(dest, translate=version != "2.3")
     except ID3NoHeaderError:
         return False, Msg("verify.id3_missing")
     want_ver = (2, 3, 0) if version == "2.3" else (2, 4, 0)
@@ -300,12 +301,6 @@ def _verify_id3(
     if has_v1 != v1:
         return False, Msg("verify.id3v1_unwanted" if has_v1 else "verify.id3v1_missing")
     expected = build_id3(tags, cover, version)
-    if version == "2.3":
-        # v2.3 stores the date as TYER/TDAT/TIME: only the day resolution round-trips
-        for tid in (expected, got):
-            fr = tid.get("TDRC")
-            if fr is not None and fr.text:
-                fr.text = [type(fr.text[0])(str(fr.text[0])[:10])]
     missing = [k for k in expected if k not in got]
     extra = [k for k in got if k not in expected]
     if missing or extra:
