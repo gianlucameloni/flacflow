@@ -48,7 +48,7 @@ The mode and bitrate fields disappear and the same two limits as *Reduced FLAC* 
 - Tags, cover and ReplayGain: as for AAC (MP4 atoms, `covr`, `----:com.apple.iTunes:replaygain_*`).
 - Verification: the written file must be ALAC and, when no limit applies, its decoded audio (32-bit samples) must be identical to the source's. When
   a limit applies, frequency, depth, channels and duration (0.1 s) are checked, then tags and cover.
-- Comparison: an ALAC reference is compared with the exact decoded audio. If it is identical the verdict is *Equivalent* (or *Metadata differences* if only tags or cover differ);
+- Comparison: an ALAC reference is compared with the exact decoded audio. If it is identical, *Audio* is *Same* (and *Metadata* tells whether tags or cover differ);
   if not, *Audio differences* with the usual fidelity metrics.
 - History and reports call the destination *ALAC* (read from the file's codec).
 

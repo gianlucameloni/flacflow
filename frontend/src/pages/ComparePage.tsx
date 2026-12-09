@@ -4,7 +4,7 @@ import { ArrowUp, ChevronDown, ChevronRight, Download, Folder, FolderOutput, Lib
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CompareRef, CompareWsTrack } from "../api/types";
-import { CompareDetail, VerdictBadge } from "../components/CompareDetail";
+import { AudioBadge, CompareDetail, MetadataBadge } from "../components/CompareDetail";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toast } from "../components/Toast";
 import { Alert } from "../components/ui/Alert";
@@ -307,15 +307,19 @@ function Results() {
     );
   const s = r.summary;
   const sgn = (v: number | null, u: string) => (v === null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} ${u}`);
+  const ac = s.audio_counts;
+  const mc = s.metadata_counts;
+  const tol = r.thresholds.snr_tolerance_db ?? 1;
+  const snrTone = (v: number | null | undefined) => (v == null ? undefined : v > tol ? "text-green-700 dark:text-green-400" : v < -tol ? "text-red-700 dark:text-red-400" : undefined);
   return (
     <div className="space-y-4" data-testid="cmp-results">
-      <div className={`grid gap-3 sm:grid-cols-2 ${s.counts.audio_better > 0 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Card label={t("compare.tracksCompared")} value={String(s.tracks)} sub={t("compare.profileNamed", { name: r.profile.name })} />
-        <Card label={t("compare.equivalent2")} value={`${s.counts.equivalent}`} sub={`${s.equivalent_pct}%`} tone={s.counts.equivalent > 0 ? "text-green-700 dark:text-green-400" : undefined} />
-        <Card label={t("compare.metadataDifferences2")} value={`${s.counts.metadata_differences}`} tone={s.counts.metadata_differences > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
-        <Card label={t("compare.audioDifferences")} value={`${s.counts.audio_differences + s.counts.error}`} tone={s.counts.audio_differences + s.counts.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
-        {s.counts.audio_better > 0 && <Card label={t("compare.betterAudio")} value={`${s.counts.audio_better}`} sub={t("compare.snrBeyondTolerance")} tone="text-green-700 dark:text-green-400" />}
-        <Card label={t("compare.fidelityAverageSnr")} value={sgn(s.mean_delta_snr_db, "dB")} sub={t("compare.meanSnrSub", { ref: s.mean_snr_ref_db ?? "—", ours: s.mean_snr_ours_db ?? "—", lufs: sgn(s.mean_delta_lufs, "LU") })} />
+        <Card label={t("compare.betterAudio")} value={`${ac.better}`} sub={t("compare.snrBeyondTolerance")} tone={ac.better > 0 ? "text-green-700 dark:text-green-400" : undefined} />
+        <Card label={t("compare.sameAudio")} value={`${ac.same}`} sub={t("compare.withinTolerance")} />
+        <Card label={t("compare.audioDifferences")} value={`${ac.different + ac.error}`} tone={ac.different + ac.error > 0 ? "text-red-700 dark:text-red-400" : undefined} />
+        <Card label={t("compare.metadataDifferences")} value={`${mc.different}`} sub={t("compare.metaSub")} tone={mc.different > 0 ? "text-amber-700 dark:text-amber-400" : undefined} />
+        <Card label={t("compare.fidelityAverageSnr")} value={sgn(s.mean_delta_snr_db, "dB")} tone={snrTone(s.mean_delta_snr_db)} sub={t("compare.meanSnrSub", { ref: s.mean_snr_ref_db ?? "—", ours: s.mean_snr_ours_db ?? "—", lufs: sgn(s.mean_delta_lufs, "LU") })} />
       </div>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
         {t("compare.thresholds", { snr: r.thresholds.snr_tolerance_db ?? "—", lufs: r.thresholds.lufs_tolerance ?? "—" })}
@@ -327,18 +331,18 @@ function Results() {
               <th className="px-2 py-1" />
               <th className="min-w-[11rem] px-2 py-1">{t("common.track")}</th>
               <th className="px-2 py-1">{t("common.format")}</th>
-              <th className="whitespace-nowrap px-2 py-1">{t("compare.verdict")}</th>
-              <th className="min-w-[16rem] px-2 py-1">{t("compare.mainCauses")}</th>
+              <th className="whitespace-nowrap px-2 py-1">{t("compare.audio")}</th>
+              <th className="whitespace-nowrap px-2 py-1">{t("compare.metadata")}</th>
+              <th className="min-w-[14rem] px-2 py-1">{t("compare.details")}</th>
               <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.snr")}</th>
               <th className="whitespace-nowrap px-2 py-1 text-right">{t("compare.lufs")}</th>
             </tr>
           </thead>
           <tbody>
             {r.items.map((it) => {
-              const causes = [...it.verdict.audio_causes, ...it.verdict.metadata_causes];
               return (
                 <Fragment key={it.ref_id}>
-                  <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict}>
+                  <tr className="cursor-pointer border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" onClick={() => setOpen(open === it.ref_id ? null : it.ref_id)} data-result={it.ref_id} data-verdict={it.verdict.verdict} data-audio={it.verdict.audio}>
                     <td className="px-2 py-1.5">{open === it.ref_id ? <ChevronDown size={14} aria-label={t("compare.collapse")} /> : <ChevronRight size={14} aria-label={t("compare.expand")} />}</td>
                     <td className="px-2 py-1.5">
                       <div className="font-medium">{it.match.track?.title || it.name}</div>
@@ -346,15 +350,18 @@ function Results() {
                     </td>
                     <td className="px-2 py-1.5">{it.kind.toUpperCase()}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
-                      <VerdictBadge kind={it.verdict.verdict} label={it.verdict.label} />
+                      <AudioBadge kind={it.verdict.audio} />
                     </td>
-                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ? t.msg(it.error) : causes.map((c) => t.msg(c)).join(" · ") || "—"}</td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${it.verdict.audio_causes.some((c) => c.code === "cmp.cause_snr_better") ? "text-green-700 dark:text-green-400" : ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5">
+                      <MetadataBadge kind={it.verdict.metadata} />
+                    </td>
+                    <td className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">{it.error ? t.msg(it.error) : [...it.verdict.audio_causes, ...it.verdict.metadata_causes].map((c) => t.msg(c)).join(" · ") || "—"}</td>
+                    <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums ${snrTone(it.audio?.delta_snr_db) ?? ""}`}>{it.audio?.delta_snr_db !== undefined ? sgn(it.audio.delta_snr_db, "dB") : "—"}</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-xs tabular-nums">{it.audio?.delta_lufs !== undefined ? sgn(it.audio.delta_lufs, "LU") : "—"}</td>
                   </tr>
                   {open === it.ref_id && (
                     <tr className="bg-zinc-50/60 dark:bg-zinc-900/60">
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         <CompareDetail item={it} />
                       </td>
                     </tr>
