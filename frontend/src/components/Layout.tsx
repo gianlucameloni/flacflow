@@ -42,6 +42,15 @@ export function Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   useUndoShortcuts(isHistoryRoute(path));
   const flow = useFlowStatus();
+  // one item for the whole work session: the workspace, an album and the export (DESIGN 18.4)
+  const workspaceActive = path === "/" || path.startsWith("/album/") || path === "/export";
+  const workspaceTitle = !flow.loaded
+    ? t("common.prepareTheTags")
+    : flow.toClean && flow.todo === 0
+      ? `${t("nav.cleanupPending")}. ${t("common.removeTheExported")}`
+      : flow.toClean
+        ? `${t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
+        : `${t("count.album", { n: flow.albums })}${flow.modified ? ` · ${t("common.modifiedN", { n: flow.modified })}` : ""}. ${t("common.prepareTheTags")}`;
   const [sheet, setSheet] = useState(false);
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: Infinity });
   // "?" opens the shortcut sheet (never while typing or with another dialog open)
@@ -86,33 +95,19 @@ export function Layout() {
           <nav aria-label={t("common.main")} className="flex shrink-0 gap-0.5 xl:gap-1">
             <Link
               to="/"
-              activeOptions={{ exact: false }}
-              className={NAV_LINK}
-              activeProps={{ className: NAV_ACTIVE }}
-              title={flow.loaded ? `${t("count.album", { n: flow.albums })}${flow.modified ? ` · ${t("common.modifiedN", { n: flow.modified })}` : ""}. ${t("common.prepareTheTags")}` : t("common.prepareTheTags")}
+              className={`${NAV_LINK} ${workspaceActive ? NAV_ACTIVE : ""}`}
+              aria-current={workspaceActive ? "page" : undefined}
+              title={workspaceTitle}
             >
               {t("nav.workspace")}
-              {flow.loaded && <NavBadge short={String(flow.albums)} testId="nav-badge-workspace" />}
-            </Link>
-            <Link
-              to="/export"
-              activeOptions={{ exact: false }}
-              className={NAV_LINK}
-              activeProps={{ className: NAV_ACTIVE }}
-              title={
-                flow.toClean
-                  ? `${t("nav.cleanupPending")}. ${t("common.removeTheExported")}`
-                  : flow.loaded
-                    ? `${flow.todo === 0 && flow.exported > 0 ? t("common.exportedN", { n: flow.exported }) : t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
-                    : t("common.writeTheAlbums")
-              }
-            >
-              {t("nav.export")}
-              {flow.toClean ? (
-                <NavBadge short="●" long={t("nav.cleanupPending")} tone="warn" testId="nav-badge-export" />
-              ) : (
-                flow.loaded && flow.todo > 0 && <NavBadge short={String(flow.todo)} long={t("common.toExportN", { n: flow.todo })} testId="nav-badge-export" />
-              )}
+              {flow.loaded &&
+                (flow.toClean && flow.todo === 0 ? (
+                  <NavBadge short="●" long={t("nav.cleanupPending")} tone="warn" testId="nav-badge-workspace" />
+                ) : flow.toClean ? (
+                  <NavBadge short={String(flow.todo)} long={t("common.toExportN", { n: flow.todo })} testId="nav-badge-workspace" />
+                ) : (
+                  <NavBadge short={String(flow.albums)} long={t("count.album", { n: flow.albums })} testId="nav-badge-workspace" />
+                ))}
             </Link>
             <ToolsMenu className={NAV_LINK} activeClassName={NAV_ACTIVE} />
             <Link to="/settings" activeOptions={{ exact: true }} className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>

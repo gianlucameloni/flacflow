@@ -20,7 +20,7 @@ FlacFlow is a self-hosted web application for tidying purchased FLAC albums (OTO
 - A preview of every change before anything is written, and verification of each file afterwards: [Export](docs/guide/export.md#post-export-verification).
 - Integrity check, spectral analysis, dynamic range and cover checks: [Quality checks](docs/guide/quality.md).
 - ZIP archives and ALAC, WAV, AIFF and DSD sources: [Workspace](docs/guide/workspace.md#opening-purchases).
-- Compare, Folder check, and Apply structure and tags (bring exported MP3, Phone and Reduced FLAC files up to date from the processed FLACs): [Tools](docs/guide/tools.md).
+- Compare, Folder check, Export history, and Apply structure and tags (bring exported MP3, Phone and Reduced FLAC files up to date from the processed FLACs): [Tools](docs/guide/tools.md).
 - Cleanup and archiving of the originals: [Cleanup](docs/guide/cleanup.md).
 - New purchase detection, automatic mode, notifications, media servers and a command after export: [Automation](docs/guide/automation.md).
 
@@ -54,8 +54,8 @@ First steps in the interface:
 
 1. In the Workspace, press *Open* on a purchase from *New purchases*, or pick a subfolder with *Browse source*.
 2. Press *Run pipeline…* to apply the provider rules, then fix what the grid flags.
-3. Press *Go to export*, check the preview and press *Start export*.
-4. Press *Clean up workspace…* and choose what happens to the originals.
+3. Press *Go to export* (or the *Export* step under the title), check the preview and press *Start export*.
+4. Press *Clean up workspace…* (the *Cleanup* step opens it once an export has finished) and choose what happens to the originals.
 
 The full walk-through is in [Getting started](docs/guide/getting-started.md).
 

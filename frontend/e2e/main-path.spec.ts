@@ -51,8 +51,9 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await cleanup.getByRole("button", { name: "Rimuovi dal workspace" }).click();
   await expect(cleanup).toBeHidden();
 
-  // workspace closed: back to the folder chooser, source untouched
-  await page.goto("/#/");
+  // workspace closed: lands on the Workspace page with the toast, source untouched
+  await expect(page.getByText("Workspace pulito. Apri il prossimo acquisto.")).toBeVisible();
+  await expect(page).toHaveURL(/#\/$/);
   await expect(page.getByRole("heading", { name: "Nuovi acquisti" })).toBeVisible();
   const ws = await (await page.request.get("/api/workspace")).json();
   expect(ws.status).toBe("empty");

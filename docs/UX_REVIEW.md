@@ -263,14 +263,16 @@ Conventions: sentence case for labels, curly quotes around quoted names, "Worksp
 
 ## 5. Navigation patterns (nav badges and Tools menu)
 
-- Main menu: Workspace · Export · Tools ▾ · Settings. There is no separate stepper in the header.
-- Nav badge: a small pill inside a nav item that carries live status. Workspace shows the album count while a workspace is
-  loaded; Export shows "N da esportare" (N to export, same rule as the old stepper) or an amber "Pulizia da fare" (Cleanup pending)
-  when a finished run awaits cleanup; nothing when idle. Below `lg` the pill shows only the number (or a dot), from `lg` up the
+- Main menu: Workspace · Tools ▾ · Settings (DESIGN 18.4). There is no Export item and no stepper in the header: Workspace is
+  active on `/`, `/album/*` and `/export`, and the steps (Albums and tags → Export → Cleanup) are in the pages (`FlowSteps`).
+- Nav badge: a small pill inside a nav item that carries live status, one only. Workspace shows the album count while a workspace
+  is loaded and nothing is exported; "N da esportare" (N to export) when a run finished and some albums are still to export; an
+  amber "Pulizia da fare" (Cleanup pending) when everything was exported and the cleanup is left; nothing without a workspace. Below `lg` the pill shows only the number (or a dot), from `lg` up the
   full label. The tooltip of the item keeps the detail. Badges are status, never actions.
 - Tools menu: a dropdown (the shared `Popover` with `role="menu"`, arrow keys, Escape, click outside) listing each tool with an icon,
   its name and a one-line description, then "Tutti gli strumenti" (All tools). The Tools item is highlighted on any `/tools/*` route.
   The tool list lives in `components/toolsList.ts` and feeds both the dropdown and the index page cards.
+- The export history is the fourth tool (Tools › Export history, `#/tools/history`).
 - Tool pages: breadcrumb "Strumenti › <tool>", a title equal to the menu name and a one-line subtitle.
 - Resizable grid columns: a 8 px handle on the right edge of every header (`role="separator"`, keyboard: arrows resize, Enter fits),
   widths saved in the grid layout (`widths`) and reset from the Columns menu.

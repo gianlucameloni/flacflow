@@ -13,6 +13,7 @@ import { UndoRedo } from "../components/UndoRedo";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
 import { EmptyState } from "../components/ui/EmptyState";
+import { FlowSteps } from "../components/FlowSteps";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
 import { albumTitle, formatDuration } from "../lib";
@@ -83,6 +84,7 @@ export function AlbumPage({ albumId, focusTag }: { albumId: number; focusTag?: s
         breadcrumb={[{ label: t("common.workspace"), to: "/" }]}
         subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}${album.unexported_changes > 0 ? ` · ${t("status.unexportedChanges", { n: album.unexported_changes })}` : ""}`}
       />
+      <FlowSteps />
       <div className="card flex flex-wrap items-start gap-4 p-4">
         <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
         <div className="min-w-0 flex-1">

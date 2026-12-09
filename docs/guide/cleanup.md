@@ -75,7 +75,7 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   run). Nothing reads it back: an archive opened later as a source is a source like any other.
   *Forget* and the history retention delete these entries too.
 - The cleanup report lists every move (from → to) and any failures with the reason, in the
-  run view and in Export › History (*Archived originals*).
+  run view and in Tools › Export history (*Archived originals*).
 
 ## See also
 
