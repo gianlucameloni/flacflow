@@ -19,6 +19,15 @@ from PIL import Image
 
 Tags = dict[str, list[str]]
 
+# overlay tags that no destination ever writes into a file (DESIGN 18.1: synced lyrics go to a .lrc)
+UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS"})
+
+
+def writable(tags: Tags) -> Tags:
+    """The tags a file gets: everything but the ``UNWRITTEN_KEYS``."""
+    return {k: v for k, v in tags.items() if k.upper() not in UNWRITTEN_KEYS}
+
+
 MIME_EXT = {
     "image/jpeg": "jpg",
     "image/jpg": "jpg",

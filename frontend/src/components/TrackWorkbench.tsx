@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Columns3, Eye, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Columns3, Eye, Mic2, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -28,6 +28,7 @@ import {
   withHidden,
 } from "./TrackGrid";
 import { useAnalysisRun } from "../hooks/useAnalysis";
+import { LyricsDialog } from "./LyricsDialog";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { labelMap, useT } from "../i18n";
 
@@ -100,6 +101,7 @@ export function TrackWorkbench({
   const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add" | "view" | "controls"; anchor: Anchor } | null>(null);
   const integrity = useIntegrityCheck();
   const analysis = useAnalysisRun();
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   // side panel: inline on wide screens (state remembered), overlay drawer below 1440 px
   const wide = useMediaQuery("(min-width: 1440px)");
   const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen", true);
@@ -423,6 +425,14 @@ export function TrackWorkbench({
           >
             <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
           </MenuItem>
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              setLyricsOpen(true);
+            }}
+          >
+            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
+          </MenuItem>
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
         </Popover>
       )}
@@ -468,6 +478,13 @@ export function TrackWorkbench({
         onClose={() => setMoveIds(null)}
       />
       <MergeDialog open={mergeIds !== null} initialIds={mergeIds ?? []} actions={actions} onClose={() => setMergeIds(null)} />
+      <LyricsDialog
+        open={lyricsOpen}
+        onClose={() => setLyricsOpen(false)}
+        albumIds={checkRequest([]).album_ids}
+        albumLabel={t("lyrics.scopeThisAlbum")}
+        trackIds={nSel > 0 ? idsForRun : undefined}
+      />
     </div>
   );
 }

@@ -131,6 +131,28 @@ The side panel closes with the button on the right of the toolbar (the state is 
 - Paste: each pasted cell is a single value (it is not split on `; `). One value across several selected rows fills them all; N values run from top to bottom
   over the selected rows (or from the active row if one is selected).
 
+## Lyrics
+
+*Fetch lyrics…* (in the *Controls* menu of the album list and of the track grid) looks up the lyrics of your tracks on
+[LRCLIB](https://lrclib.net), a free service that needs no account. It is an action you start: it is not a pipeline rule, because
+rules stay deterministic and never use the network. The computer running FlacFlow needs internet access; the only things sent are
+artist, title, album and duration of each track, and a `User-Agent` with the program name and version.
+
+- **Scope.** The whole workspace, the album you are in (or the selected albums in the album list), or the selected tracks. The narrowest one is preselected.
+- **Replace existing lyrics.** Off by default: a track that already has a non-empty `LYRICS` tag is skipped. When it is on, the lyrics found replace
+  `LYRICS` and `SYNCEDLYRICS` (an old synced text is removed if the new match has none).
+- **How a track is matched.** FlacFlow asks LRCLIB for the exact match (artist, title, album, duration). If there is none, it searches by title and artist and takes the
+  result whose duration is within 2 seconds of the track, preferring one with synced lyrics, then the same album.
+- **What is stored.** `LYRICS` holds the plain text (when LRCLIB only has synced lyrics, it is the synced text without the `[mm:ss.xx]` stamps) and `SYNCEDLYRICS` the
+  timestamped text, when there is one. Instrumental tracks get no tags. Both tags are long text: the side panel edits them in a text box, and the grid truncates them in the cell.
+- **Progress and result.** The requests are sent one at a time, to be polite to a free service; the job bar shows the progress and *Stop*. At the end a message
+  gives the summary (found, synced, instrumental, not found, errors, skipped). What was found is written as one change, "Lyrics from LRCLIB (N tracks)", so a single
+  *Undo* removes it all. If you stop the job, what it had found up to that point is still stored.
+- **Export.** `LYRICS` is written to the files as before. `SYNCEDLYRICS` is never written as a tag: with the *Write .lrc files* option of each destination
+  (on by default) it becomes a `<track file name>.lrc` next to the track, see [Export](export.md#lyrics-lrc-files).
+
+The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.md)).
+
 ## Listening in the browser
 
 A *Play* button in each row of the tag grid (next to the file or album name), in the side panel when one track is

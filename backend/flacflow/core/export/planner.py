@@ -31,8 +31,10 @@ from . import destinations as dst
 from . import extras as ex
 from . import flac_lite
 from . import lossy_encoder as lossy
+from .lrc import lrc_text
 from .profiles import (
     DESTINATIONS,
+    LRC_EXT,
     MANIFEST_NAME,
     PLAYLIST_EXT,
     FlacConfig,
@@ -172,6 +174,29 @@ class PlaylistItem:
 
 
 @dataclass
+class LrcItem:
+    """``<track file stem>.lrc`` next to a track that has synced lyrics (DESIGN 18.1). The text is
+    read from the track's ``SYNCEDLYRICS`` when the run starts (the plan digest covers the tags)."""
+
+    track_id: int
+    album_id: int
+    destination: str
+    path: str
+    errors: list[str] = field(default_factory=list)
+    exists: bool = False
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "track_id": self.track_id,
+            "album_id": self.album_id,
+            "destination": self.destination,
+            "path": self.path,
+            "errors": self.errors,
+            "exists": self.exists,
+        }
+
+
+@dataclass
 class ChecksumItem:
     """``<album folder>.ffp`` / ``.md5`` of one album folder of a destination (DESIGN 17.9)."""
 
@@ -235,6 +260,7 @@ class ExportPlan:
     manifests: list[ManifestItem] = field(default_factory=list)
     playlists: list[PlaylistItem] = field(default_factory=list)
     checksums: list[ChecksumItem] = field(default_factory=list)
+    lrcs: list[LrcItem] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
     notes: list[Any] = field(default_factory=list)  # informational lines: never stop automatic mode
 
@@ -243,7 +269,7 @@ class ExportPlan:
         and already-existing ones included)."""
         out = [str(self.bases[i.destination] / i.path) for i in self.items if i.path and i.destination in self.bases]
         out += [str(self.bases[c.destination] / c.path) for c in self.covers if c.path and c.destination in self.bases]
-        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums)
+        out += [str(self.bases[e.destination] / e.path) for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums, *self.lrcs)
                 if e.path and e.destination in self.bases]
         return out
 
@@ -253,7 +279,7 @@ class ExportPlan:
             len(self.errors)
             + sum(1 for i in self.items if i.errors)
             + sum(1 for c in self.covers if c.errors)
-            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums) if e.errors)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums, *self.lrcs) if e.errors)
         )
 
     @property
@@ -261,7 +287,7 @@ class ExportPlan:
         return (
             sum(1 for i in self.items if i.exists)
             + sum(1 for c in self.covers if c.exists and not c.shared)
-            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums) if e.exists)
+            + sum(1 for e in (*self.extras, *self.manifests, *self.playlists, *self.checksums, *self.lrcs) if e.exists)
         )
 
     def view(self) -> dict[str, Any]:
@@ -293,6 +319,7 @@ class ExportPlan:
             "manifests": [m.view() for m in self.manifests],
             "playlists": [m.view() for m in self.playlists],
             "checksums": [m.view() for m in self.checksums],
+            "lrcs": [m.view() for m in self.lrcs],
             "labels": self.labels,
             "ok": self.error_count == 0,
         }
@@ -637,6 +664,7 @@ def make_plan(
     manifest_items: list[ManifestItem] = []
     playlist_items: list[PlaylistItem] = []
     checksum_items: list[ChecksumItem] = []
+    lrc_items: list[LrcItem] = []
     album_names: dict[int, str] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
@@ -847,6 +875,30 @@ def make_plan(
                     pi.path, pi.exists = reserve(d, pi.path, pi.errors)
                 playlist_items.append(pi)
 
+        # lyrics: <track stem>.lrc beside every written track that has synced lyrics (DESIGN 18.1)
+        synced = {t.id: lrc_text(t.current_tags) for t in tracks}
+        for d in destinations:
+            if not getattr(cfgs[d], "lrc", False) or d not in bases:
+                continue
+            for it in items[first_item:]:
+                if it.destination != d or not it.path or not synced.get(it.track_id):
+                    continue
+                stem = posixpath.splitext(posixpath.basename(it.path))[0]
+                rel, err = ex.dest_name(f"{stem}.{LRC_EXT}", cfg)
+                li = LrcItem(
+                    it.track_id, album.id, d,  # type: ignore[arg-type]
+                    posixpath.join(posixpath.dirname(it.path), rel) if rel else "",
+                )
+                if err:
+                    li.errors.append(err)
+                else:
+                    try:
+                        resolve_inside(bases[d], li.path)
+                    except UnsafePathError as exc:
+                        li.errors.append(Msg("plan.unsafe_path", error=error_msg(exc)))
+                    li.path, li.exists = reserve(d, li.path, li.errors)
+                lrc_items.append(li)
+
         # checksum files: .ffp / .md5 per album folder of the FLAC destinations that ask (DESIGN 17.9)
         ck_first: dict[tuple[str, str, str], str] = {}
         for d in destinations:
@@ -910,8 +962,8 @@ def make_plan(
                 c.errors.append(Msg("plan.cover_clash_track"))
 
     # extras and manifests: collisions with tracks, covers and each other (case-insensitive)
-    aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem | ChecksumItem]] = {}
-    for a in (*extra_items, *manifest_items, *playlist_items, *checksum_items):
+    aux_seen: dict[str, list[ExtraItem | ManifestItem | PlaylistItem | ChecksumItem | LrcItem]] = {}
+    for a in (*extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items):
         if a.path and a.destination in bases:
             aux_seen.setdefault(full_key(a.destination, a.path), []).append(a)
     for k, group in aux_seen.items():
@@ -1001,6 +1053,7 @@ def make_plan(
             "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
             "playlists": [[m.album_id, m.destination, m.path, m.exists, m.errors] for m in playlist_items],
             "checksums": [[m.album_id, m.destination, m.path, m.fmt, m.exists, m.errors] for m in checksum_items],
+            "lrcs": [[m.track_id, m.destination, m.path, m.exists, m.errors] for m in lrc_items],
             "errors": plan_errors,
         }
     )
@@ -1021,6 +1074,7 @@ def make_plan(
         manifest_items,
         playlist_items,
         checksum_items,
+        lrc_items,
         labels,
         plan_notes,
     )

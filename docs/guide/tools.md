@@ -60,7 +60,7 @@ use the history: it looks only at the files that are there.
    already in place, those with missing template variables, conflicts (with a file that exists and does not move, or between two files
    being moved, case-insensitively) and unreadable files.
 4. When an album's folder (or the folders of its discs) ends up in a single new folder, the related files follow it: images
-   `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json`, the `.m3u8` playlists and the `.ffp` / `.md5` checksum files. Playlists, the manifest and the checksum files are rewritten with
+   `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json`, the `.m3u8` playlists and the `.ffp` / `.md5` checksum files. A `.lrc` lyrics file with the same name as an audio file moves with that file and takes its new name. Playlists, the manifest and the checksum files are rewritten with
    the new relative paths. If the album does not move as a whole (deselected files, conflicts) the related files stay where they are; a related
    file whose new place is already taken does not move and the report says so.
 5. *Apply* starts a background job (job bar, *Stop*). On the same filesystem it is a rename; across different filesystems

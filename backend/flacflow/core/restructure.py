@@ -262,7 +262,7 @@ def _album_label(a: AudioFile) -> str:
 class RelatedMove:
     src: str  # rel to the chosen folder
     dst: str
-    kind: str  # image | extra | manifest | playlist
+    kind: str  # image | extra | manifest | playlist | checksum
     album: str  # album key
     skip: str | None = None  # why it will not move (a conflict)
 
@@ -1030,6 +1030,23 @@ class RestructureManager:
                     "album": T.get_first(a.tags, "ALBUM") or "",
                     "artist": T.get_first(a.tags, "ALBUMARTIST") or T.get_first(a.tags, "ARTIST") or "",
                 })
+                # a same-stem .lrc (synced lyrics, DESIGN 18.1) follows its track and its new name
+                lrc_old, lrc_new = os.path.splitext(old)[0] + ".lrc", os.path.splitext(new)[0] + ".lrc"
+                if os.path.isfile(root / lrc_old):
+                    try:
+                        lrc_method = move_file(root / lrc_old, root / lrc_new, cancel)
+                        counts["related_moved"] += 1
+                        entry(lrc_old, lrc_new, "moved", "lrc", lrc_method)
+                        history_rows.append({"from": str(root / lrc_old), "to": str(root / lrc_new),
+                                             "kind": "lrc", "size": os.path.getsize(root / lrc_new)})
+                    except FileExistsError:
+                        counts["related_skipped"] += 1
+                        entry(lrc_old, lrc_new, "skipped", "lrc", err=Msg("restructure.exists_skip"))
+                    except Cancelled:
+                        pass
+                    except OSError as exc:
+                        counts["related_failed"] += 1
+                        entry(lrc_old, lrc_new, "failed", "lrc", err=os_msg(exc))
                 self._tick("moved")
             pending = deferred
             if not progress_made:

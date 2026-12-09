@@ -12,6 +12,9 @@ from .i18n import LocalizedValueError, Msg
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEV_DIR = REPO_ROOT / "dev"
 
+# lyrics service (DESIGN 18.1); tests point FLACFLOW_LRCLIB_URL at a local stub
+LRCLIB_URL = "https://lrclib.net"
+
 # Matches "CD1", "CD 2", "Disc 2", "Disk 02", "Disc 1 - Title", ... (case-insensitive).
 # The named group "disc" captures the disc number.
 DEFAULT_DISC_REGEX = r"^(?:cd|dis[ck])\s*[._-]?\s*(?P<disc>\d+)(?:\W.*)?$"
@@ -74,6 +77,9 @@ class Settings(BaseSettings):
     )
     static_dir: Path | None = Field(
         None, validation_alias=AliasChoices("FLACFLOW_STATIC", "static_dir")
+    )
+    lrclib_url: str = Field(
+        LRCLIB_URL, validation_alias=AliasChoices("FLACFLOW_LRCLIB_URL", "lrclib_url")
     )
     disc_regex: str = Field(
         DEFAULT_DISC_REGEX, validation_alias=AliasChoices("FLACFLOW_DISC_REGEX", "disc_regex")

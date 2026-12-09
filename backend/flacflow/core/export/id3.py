@@ -108,6 +108,7 @@ _CONSUMED = {
     "TOTALDISCS",
     "COMMENT",
     "LYRICS",
+    "SYNCEDLYRICS",  # never a tag: written as a .lrc file (DESIGN 18.1)
     "LABEL",
     "ORGANIZATION",
 }

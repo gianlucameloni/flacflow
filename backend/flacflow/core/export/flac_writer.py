@@ -96,7 +96,7 @@ def rewrite_metadata(
     if f.tags is None:
         f.add_tags()
     del f.tags[:]
-    for key, values in tags.items():
+    for key, values in T.writable(tags).items():
         for v in values:
             f.tags.append((key, v))
     for spec, prepared in prepare_pictures(pictures, cover):

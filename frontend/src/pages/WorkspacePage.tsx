@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight, AudioLines, ChevronDown, GitMerge, Play, ShieldCheck, X } from "lucide-react";
+import { Archive, ArrowRight, AudioLines, ChevronDown, GitMerge, Mic2, Play, ShieldCheck, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { MergeDialog } from "../components/AlbumDialogs";
+import { LyricsDialog } from "../components/LyricsDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { AlbumStatus } from "../components/AlbumStatus";
@@ -103,6 +104,7 @@ function AlbumList() {
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const integrity = useIntegrityCheck();
   const analysis = useAnalysisRun();
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   const assign = useMutation({
     mutationFn: api.assignProvider,
     onSuccess: () => void qc.invalidateQueries(),
@@ -185,6 +187,9 @@ function AlbumList() {
           <MenuItem onClick={() => (setMenu(null), analysis.mutate(scope))}>
             <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
           </MenuItem>
+          <MenuItem onClick={() => (setMenu(null), setLyricsOpen(true))}>
+            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
+          </MenuItem>
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyFlac")}</p>
         </Popover>
       )}
@@ -227,6 +232,7 @@ function AlbumList() {
           </tbody>
         </table>
       </div>
+      <LyricsDialog open={lyricsOpen} onClose={() => setLyricsOpen(false)} albumIds={[...picked]} />
       <PipelineDialog request={request} title={t("workspace.runPipelineOnAllAlbums")} onClose={() => setRequest(null)} />
       <MergeDialog open={merge} initialIds={[...picked]} actions={actions} onClose={() => setMerge(false)} onDone={() => setPicked(new Set())} />
     </div>

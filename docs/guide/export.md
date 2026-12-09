@@ -213,6 +213,15 @@ folder. Only the audio files are listed. The files are written atomically, are n
 appear in the export preview and in the history (as *checksum*), and are not listed in `flacflow.json`, like playlists. If two destinations share a folder, the second
 file is called `<name> (<destination>).ffp`. *Folder check* verifies them and *Apply structure* moves them with the album and rewrites the names inside.
 
+## Lyrics (.lrc files)
+
+If a track has the `SYNCEDLYRICS` tag (see [Lyrics](workspace.md#lyrics)), the export writes its text as `<track file name>.lrc` in the same folder as the track, for each destination
+that has *Write .lrc files (synced lyrics)* on. The option is on by default and does nothing for tracks without synced lyrics; Navidrome and Jellyfin show these files while the track plays.
+The content is UTF-8 with `\n` line endings and a final newline. Like the playlists, the file is written only after its track has been written and verified (or was already there),
+atomically, follows the usual conflict choice (skip or overwrite), appears in the export preview and in the history (as *lyrics*), and is re-read and compared when verification is on.
+`SYNCEDLYRICS` is never written as a tag in the audio files of any destination; `LYRICS` still goes to the `LYRICS` Vorbis comment, the ID3 `USLT` frame or the MP4 `©lyr` atom.
+*Apply structure* moves a `.lrc` that has the same name as a track along with it, renaming it with the track.
+
 ## Extra files and provenance manifest
 
 Two export profile options, for the FLAC destination only.

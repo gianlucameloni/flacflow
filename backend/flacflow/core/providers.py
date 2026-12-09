@@ -44,6 +44,9 @@ REQUIRED_TAGS = [
 
 SORT_COMPILATION_TAGS = ["ALBUMARTISTSORT", "ARTISTSORT", "COMPILATION"]
 
+# lyrics fetched from LRCLIB (DESIGN 18.1) must survive the seeded whitelist
+LYRICS_TAGS = ["LYRICS", "SYNCEDLYRICS"]
+
 EMPTY_HINTS: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
 EMPTY_AUTO: dict[str, Any] = {"enabled": False, "allow_warnings": False, "export_profile_id": None, "cleanup": "keep"}
 AUTO_CLEANUPS = ("keep", "archive")  # never "delete" (DESIGN 14.11)
@@ -141,7 +144,7 @@ SEED_COMMON: list[dict[str, Any]] = [
     # DESIGN 17.5: compilation runs before the whitelist (it reads COMPILATION), so the whitelist also
     # keeps the tags these two rules deal with
     {"type": "compilation", "params": {"value": "Various Artists"}},
-    {"type": "tag_whitelist", "params": {"tags": [*REQUIRED_TAGS, *SORT_COMPILATION_TAGS]}},
+    {"type": "tag_whitelist", "params": {"tags": [*REQUIRED_TAGS, *SORT_COMPILATION_TAGS, *LYRICS_TAGS]}},
     {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {"type": "compute_totals", "params": {}},
     {

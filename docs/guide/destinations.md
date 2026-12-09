@@ -64,6 +64,11 @@ gets one playlist per folder, with only the tracks of that folder. If two destin
 the first (in the order FLAC, MP3, Phone) is called `<album>.m3u8` and the others `<album> (MP3).m3u8`, `<album> (Opus).m3u8` or `<album> (AAC).m3u8`. In the history it is a file
 of type `playlist`.
 
+### Lyrics files
+
+Each destination (FLAC, MP3, Phone, Reduced FLAC) has the option *Write .lrc files (synced lyrics)*, on by default: next to each track with synced lyrics it writes
+`<track file name>.lrc`. See [Export](export.md#lyrics-lrc-files).
+
 ## Reduced FLAC
 
 The fourth destination, `flac_lite`, is off by default: a FLAC with a cap on frequency and depth, for devices that cannot

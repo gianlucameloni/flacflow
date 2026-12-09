@@ -115,7 +115,7 @@ def _md5(path: Path) -> int:
 
 
 def _tag_pairs(tags: T.Tags) -> list[tuple[str, str]]:
-    return sorted((k.upper(), v) for k, vs in tags.items() for v in vs)
+    return sorted((k.upper(), v) for k, vs in T.writable(tags).items() for v in vs)
 
 
 def verify_flac(

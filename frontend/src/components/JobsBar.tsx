@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { fmtSize } from "../lib";
 import { useAnalysisState } from "../hooks/useAnalysis";
 import { useIntegrityState } from "../hooks/useIntegrity";
+import { useLyricsState } from "../hooks/useLyrics";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -45,6 +46,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const qc = useQueryClient();
   const integrity = useIntegrityState();
   const analysis = useAnalysisState();
+  const lyrics = useLyricsState();
   const runs = useQuery({
     queryKey: ["export-runs"],
     queryFn: api.exportRuns,
@@ -85,6 +87,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const [confirmStop, setConfirmStop] = useState(false);
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
+  const stopLyrics = useMutation({ mutationFn: api.lyricsCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["lyrics"] }) });
   const stopCompare = useMutation({ mutationFn: api.compareCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["compare-session"] }) });
   const stopExport = useMutation({
     mutationFn: () => api.cancelExport(runningRun!.id),
@@ -139,6 +142,16 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     jobs.push({ key: "integrity", label: t("common.integrityCheck"), done: integrity.data.done, total: integrity.data.total, onStop: () => stopIntegrity.mutate(), stopping: stopIntegrity.isPending });
   if (analysis.data?.running)
     jobs.push({ key: "analysis", label: t("common.spectralAnalysis"), done: analysis.data.done, total: analysis.data.total, onStop: () => stopAnalysis.mutate(), stopping: stopAnalysis.isPending });
+  if (lyrics.data?.running)
+    jobs.push({
+      key: "lyrics",
+      label: t("lyrics.job"),
+      done: lyrics.data.done,
+      total: lyrics.data.total,
+      detail: `${lyrics.data.done}/${lyrics.data.total}${lyrics.data.current ? ` · ${lyrics.data.current}` : ""}`,
+      onStop: () => stopLyrics.mutate(),
+      stopping: stopLyrics.isPending,
+    });
   if (runningRun) {
     const tot = run.data?.totals ?? runningRun.totals;
     jobs.push({

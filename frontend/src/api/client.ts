@@ -45,6 +45,8 @@ import type {
   ExportPlan,
   IntegrityState,
   AnalysisState,
+  LyricsRequest,
+  LyricsState,
   ExportProfile,
   FolderListing,
   ExportProfileInput,
@@ -318,6 +320,9 @@ export const api = {
   analysisRun: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[]; force?: boolean }) =>
     request<{ queued: number; matched: number }>("api/analysis/run", { method: "POST", ...json(b) }),
   analysisCancel: () => request<unknown>("api/analysis/cancel", { method: "POST" }),
+  lyrics: () => request<LyricsState>("api/lyrics/status"),
+  lyricsFetch: (b: LyricsRequest) => request<{ started: boolean; total: number }>("api/lyrics/fetch", { method: "POST", ...json(b) }),
+  lyricsCancel: () => request<unknown>("api/lyrics/cancel", { method: "POST" }),
   compareBrowse: (path: string, scope: "export" | "reference" = "export") =>
     request<CompareBrowse>(`api/compare/browse?path=${encodeURIComponent(path)}&scope=${scope}`),
   appConfig: () => request<AppConfig>("api/config"),
