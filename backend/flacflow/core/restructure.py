@@ -34,7 +34,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -290,6 +290,7 @@ class Plan:
     unreadable: dict[str, str]
     case_warnings: list[str]
     truncated: bool = False
+    scope: str = ""  # profile mode: where the scanned folder sits inside ``root`` (the destination base); "" = it is the root
 
     @property
     def movable(self) -> list[str]:
@@ -435,6 +436,47 @@ def multidisc_of(
     return album_of, labels, multi, suggested
 
 
+def _disk_conflict(root: Path, new: str) -> Msg | None:
+    """Why the path ``new`` (relative to ``root``) cannot be taken, looking at the disk: a file or folder
+    already there, or a file in the way of a folder; case-insensitive like ``norm_key``."""
+    parts = new.split("/")
+    cur = root
+    for i, part in enumerate(parts):
+        try:
+            names = os.listdir(cur)
+        except OSError:
+            return None  # the folder does not exist (yet): nothing below it can be in the way
+        hit = next((n for n in names if norm_key(n) == norm_key(part)), None)
+        if hit is None:
+            return None
+        nxt = cur / hit
+        if i == len(parts) - 1:
+            return Msg("restructure.conflict_dir") if nxt.is_dir() and not nxt.is_symlink() else Msg("restructure.conflict_file")
+        if not nxt.is_dir():
+            return Msg("restructure.conflict_isfile", path="/".join(parts[: i + 1]))
+        cur = nxt
+    return None
+
+
+def _rebase(
+    inv: Inventory, audio: dict[str, AudioFile], ctx: dict[str, PlanCtx] | None, prefix: str, base: Path
+) -> tuple[Inventory, dict[str, AudioFile], dict[str, PlanCtx] | None]:
+    """The same scan in the coordinates of the destination base: every path gets the ``prefix`` of the
+    scanned folder, so the template (relative to the base) can send a file anywhere below it."""
+    def k(r: str) -> str:
+        return f"{prefix}/{r}"
+
+    parts = prefix.split("/")
+    dirs = {"/".join(parts[: i + 1]) for i in range(len(parts))} | {k(d) for d in inv.dirs}
+    new_inv = Inventory(
+        base, {k(r): v for r, v in inv.files.items()}, dirs, [k(r) for r in inv.symlinks], inv.truncated,
+        [k(r) for r in inv.blocked],
+    )
+    new_audio = {k(r): replace(a, rel=k(r)) for r, a in audio.items()}
+    new_ctx = {k(r): c for r, c in ctx.items()} if ctx is not None else None
+    return new_inv, new_audio, new_ctx
+
+
 def plan_from(
     root: Path, template: str, cfg: tpl.SanitizeConfig, inv: Inventory, audio: dict[str, AudioFile],
     disc_re: re.Pattern[str] | None = None, ctx: dict[str, PlanCtx] | None = None, prefix: str = "",
@@ -442,9 +484,18 @@ def plan_from(
     """Where every audio file of a scanned ``root`` goes. Pure read: nothing is touched.
 
     ``ctx`` (derived folders): only the files in it are planned, rendered with the context of their
-    FLAC. ``prefix``: the folder ``root`` sits at inside the destination base path: the template is
-    relative to the base, so a file whose new path leaves ``root`` is a conflict, never moved."""
+    FLAC. ``prefix``: the folder ``root`` sits at inside the destination base path. The template is
+    relative to the base, so the plan is made in base coordinates (the plan's ``root`` is the base, paths
+    carry the prefix): a file may move anywhere below the base, and a target outside the scanned folder is
+    checked against the disk."""
     token = _token(root, template, cfg.replacements, inv)
+    scope = prefix
+    if prefix:
+        base = root
+        for _ in prefix.split("/"):
+            base = base.parent
+        inv, audio, ctx = _rebase(inv, audio, ctx, prefix, base)
+        root = base
     files = [a for a in audio.values() if not a.skip]
     unreadable = {a.rel: a.error for a in files if a.error}
     if ctx is None:
@@ -475,11 +526,9 @@ def plan_from(
         if errors:
             missing[a.rel] = errors
             continue
-        if prefix:
-            if not new.startswith(prefix + "/"):
-                outside[a.rel] = (new, Msg("restructure.outside_folder", folder=prefix))
-                continue
-            new = new[len(prefix) + 1:]
+        if scope and (new.startswith(("/", "../")) or new == ".."):  # safety net: never leave the base
+            outside[a.rel] = (new, Msg("restructure.outside_folder", folder=str(root)))
+            continue
         if new == a.rel:
             in_place.append(a.rel)
         else:
@@ -509,6 +558,8 @@ def plan_from(
                 if pk in occupied:
                     reason = Msg("restructure.conflict_isfile", path="/".join(parts[:i]))
                     break
+        if reason is None and scope and not new.startswith(scope + "/"):
+            reason = _disk_conflict(root, new)  # outside the scanned folder: only the disk knows
         if reason:
             conflicts[old] = (new, reason)
     conflicts.update(outside)
@@ -529,7 +580,7 @@ def plan_from(
     ]
     return Plan(
         root, template, token, inv, audio, new_path, album_of, labels, sorted(in_place), missing,
-        conflicts, unreadable, sorted(case_warnings),
+        conflicts, unreadable, sorted(case_warnings), scope=scope,
     )
 
 
@@ -625,7 +676,9 @@ def compute_related(plan: Plan, selected: set[str]) -> tuple[list[RelatedMove], 
     taken = {norm_key(plan.new_path[r]) for r in moving}
     for m in out:
         k = norm_key(m.dst)
-        if k in occupied:
+        if k in occupied or (
+            plan.scope and not m.dst.startswith(plan.scope + "/") and _disk_conflict(plan.root, m.dst) is not None
+        ):
             m.skip = Msg("restructure.skip_exists")
         elif k in taken:
             m.skip = Msg("restructure.skip_same")
@@ -1065,14 +1118,18 @@ class Bundle:
         for n, p in self.plans.items():
             rel_by_root[n], _ = compute_related(p, set(p.new_path))
         flac_rels = sorted(r for r, a in self.audio[FLAC_ROOT].items() if not a.skip and not a.error)
+        def at(prefix: str, rel: str) -> str:  # a path in the coordinates of the plan (the destination base)
+            return f"{prefix}/{rel}" if prefix else rel
+
         for fr in flac_rels:
-            key = flac_plan.album_of.get(fr)
+            key = flac_plan.album_of.get(at(job.flac_prefix, fr))
             if key is None:
                 continue
             a = album(key)
-            if job.apply_structure and fr in flac_plan.new_path:
-                a["files"].append({"id": f"move:{FLAC_ROOT}:{fr}", "kind": "move", "root": FLAC_ROOT,
-                                   "from": fr, "to": flac_plan.new_path[fr]})
+            pfr = at(job.flac_prefix, fr)
+            if job.apply_structure and pfr in flac_plan.new_path:
+                a["files"].append({"id": f"move:{FLAC_ROOT}:{pfr}", "kind": "move", "root": FLAC_ROOT,
+                                   "from": pfr, "to": flac_plan.new_path[pfr]})
             for root in job.derived:
                 pr = self.pair_of.get((root.name, fr))
                 if pr is None:
@@ -1086,9 +1143,10 @@ class Bundle:
                         a["files"].append({"id": None, "kind": "uptodate", "root": root.name, "path": pr.derived,
                                            "paired": pr.by})
                 p = self.plans.get(root.name)
-                if p is not None and pr.derived in p.new_path:
-                    a["files"].append({"id": f"move:{root.name}:{pr.derived}", "kind": "move", "root": root.name,
-                                       "from": pr.derived, "to": p.new_path[pr.derived]})
+                pd = at(root.prefix, pr.derived)
+                if p is not None and pd in p.new_path:
+                    a["files"].append({"id": f"move:{root.name}:{pd}", "kind": "move", "root": root.name,
+                                       "from": pd, "to": p.new_path[pd]})
         for n, rels in rel_by_root.items():
             for r in rels:
                 if r.album in albums:
@@ -1571,7 +1629,7 @@ class RestructureManager:
                 st.write_tags(d.spec, src, target, cancel)
                 if (p := bundle.plans.get(u.dest)) is not None:  # the move below expects the new size and mtime
                     ns = os.lstat(target)
-                    p.inv.files[u.derived] = (ns.st_size, ns.st_mtime_ns)
+                    p.inv.files[f"{d.prefix}/{u.derived}" if d.prefix else u.derived] = (ns.st_size, ns.st_mtime_ns)
                 totals["tags_written"] += 1
             except Exception as exc:  # noqa: BLE001 - one file never stops the others; the original is untouched
                 status = "failed"

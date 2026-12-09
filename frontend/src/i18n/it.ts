@@ -2616,7 +2616,7 @@ export const it = {
   "be.restructure.no_report": "Nessun report: avvia Applica struttura e tag",
   "be.restructure.none_selected": "Nessun file selezionato",
   "be.restructure.nothing_to_do": "Scegli almeno un'azione: aggiornare i tag o applicare la struttura delle cartelle",
-  "be.restructure.outside_folder": "il nuovo percorso è fuori dalla cartella scelta (“{folder}”): scegli una cartella più in alto per spostarlo",
+  "be.restructure.outside_folder": "il nuovo percorso uscirebbe dalla cartella di destinazione (“{folder}”)",
   "be.restructure.outside_roots": "La cartella è fuori dalle radici di export",
   "be.restructure.reason_ambiguous": "più di una corrispondenza possibile: lasciato com'è",
   "be.restructure.reason_none": "nessun FLAC con lo stesso percorso o con lo stesso album, disco e traccia",

@@ -737,7 +737,7 @@ EN: dict[str, Any] = {
     "restructure.mp3_no_encoder": "The MP3 destination of the profile has no encoder profile: its ID3 options are unknown",
     "restructure.reason_none": "no FLAC with the same path or the same album, disc and track",
     "restructure.reason_ambiguous": "more than one possible match: left alone",
-    "restructure.outside_folder": "the new path is outside the chosen folder (“{folder}”): choose a higher folder to move it",
+    "restructure.outside_folder": "the new path would leave the destination folder (“{folder}”)",
     "structure.verify_failed": "the rewritten file failed the check: {reason}",
     "structure.cancelled": "cancelled before the file was replaced",
     # ---- restructure2
