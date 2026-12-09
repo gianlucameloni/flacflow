@@ -261,7 +261,7 @@ export interface CheckWarning {
   /** consequence of the finding (backend core/tiers.py): block | decision | note */
   tier: Tier;
   /** machine-readable extras: check_consistency offers a one-click fix */
-  data?: { fix?: { tag: string; values: string[] }; crop?: { hash: string; track_ids: number[] } };
+  data?: { fix?: { tag: string; values: string[] }; crop?: { hash: string; track_ids: number[] }; cover_search?: boolean };
 }
 
 export type Severity = "info" | "warning" | "error";
@@ -545,6 +545,30 @@ export interface UploadedPicture {
   width: number;
   height: number;
   size: number;
+}
+
+export interface CoverCandidate {
+  id: string;
+  provider: "itunes" | "deezer" | "caa";
+  title: string;
+  artist: string;
+  year: string | null;
+  tracks: number | null;
+  thumb_url: string;
+  full_url: string;
+  /** largest size the provider offers; `exact` = the real size, otherwise only an upper bound (null = unknown) */
+  width: number | null;
+  height: number | null;
+  exact: boolean;
+  tracks_mismatch: boolean;
+}
+
+export interface CoverSearchResult {
+  candidates: CoverCandidate[];
+  errors: { provider: CoverCandidate["provider"]; error: MsgText }[];
+  query: string;
+  current: UploadedPicture | null;
+  album_tracks: number;
 }
 
 export interface FolderImage {

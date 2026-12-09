@@ -7,6 +7,7 @@ import { VERDICT_LABEL, albumTitle } from "../lib";
 import { fmtNumber, tMsg, useT } from "../i18n";
 import { type AlbumStatusModel, type StatusFix, type StatusItem, albumStatus } from "./statusModel";
 import { Popover, anchorOf, type Anchor } from "./Popover";
+import { CoverSearchButton } from "./CoverSearchDialog";
 import { CropButton, FixButton } from "./FixButtons";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -41,6 +42,7 @@ function Fix({ album, fix, focus }: { album: AlbumSummary; fix: StatusFix; focus
   const t = useT();
   if (fix.kind === "uniform") return <FixButton album={album} fix={fix} />;
   if (fix.kind === "crop") return <CropButton crop={fix} />;
+  if (fix.kind === "cover_search") return <CoverSearchButton albumId={album.id} />;
   return (
     <Button size="sm" icon={Crosshair} title={t("status.goToFieldHint", { tag: fix.tag })} data-testid="focus-field" onClick={() => focus(fix.tag)}>
       {t("status.goToField")}
