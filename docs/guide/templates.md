@@ -58,7 +58,9 @@ They run before the path is sanitized, so the sanitization still applies to the 
 
 Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
 replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
-segments are dropped. A segment that starts with `.` (hidden folders/files) has its leading dots
+segments are dropped. In *Settings › Export › Name sanitisation* those nine characters are locked rows: you can change
+what each one becomes (for example `/` → `⧸`, or empty to remove it) but not delete the row, because they are never
+allowed in a file name. Rows you add for other characters can be removed; a character listed twice blocks the save. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
 example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export, *Apply structure*) show real tracks.
 

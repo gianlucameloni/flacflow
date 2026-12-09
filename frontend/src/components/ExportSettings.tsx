@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight, Copy, Folder, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, Copy, Folder, Lock, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
@@ -799,6 +799,17 @@ function EncoderProfiles() {
 
 // ------------------------------------------------------------------ sanitization + general
 
+/** Characters that are never allowed in a file name on Windows/SMB (and "/" would make a folder): the backend
+ * always replaces them (core/export/profiles.py validate_replacements), so their rows can be edited, not removed. */
+const MANDATORY_CHARS = ["/", "\\", ":", "*", "?", '"', "<", ">", "|"];
+
+/** The mandatory characters first (in a fixed order), then the user's own rows as they are. */
+function orderRows(table: Record<string, string>): [string, string][] {
+  const fixed = MANDATORY_CHARS.map((c): [string, string] => [c, table[c] ?? ""]);
+  const extra = Object.entries(table).filter(([k]) => !MANDATORY_CHARS.includes(k));
+  return [...fixed, ...extra];
+}
+
 function GeneralSettings() {
   const t = useT();
   const qc = useQueryClient();
@@ -806,9 +817,13 @@ function GeneralSettings() {
   const [rows, setRows] = useState<[string, string][]>([]);
   useEffect(() => {
     if (q.data) {
-      setRows(Object.entries(q.data.replacements));
+      setRows(orderRows(q.data.replacements));
     }
   }, [q.data]);
+  // a character listed twice: only one replacement could be saved, so the save waits until it is fixed
+  const seen = new Map<string, number>();
+  for (const [k] of rows) if (k !== "") seen.set(k, (seen.get(k) ?? 0) + 1);
+  const duplicates = new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
   const save = useMutation({
     mutationFn: () => api.putExportSettings({ replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
     onSuccess: () => {
@@ -821,11 +836,11 @@ function GeneralSettings() {
   useFormGuard({
     id: "sanitize",
     label: t("exportSettings.nameSanitisation"),
-    dirty: !!q.data && JSON.stringify(rows) !== JSON.stringify(Object.entries(q.data.replacements)),
+    dirty: !!q.data && JSON.stringify(rows) !== JSON.stringify(orderRows(q.data.replacements)),
     saving: save.isPending,
-    valid: true,
+    valid: duplicates.size === 0,
     save: () => save.mutateAsync(),
-    discard: () => q.data && setRows(Object.entries(q.data.replacements)),
+    discard: () => q.data && setRows(orderRows(q.data.replacements)),
   });
   if (!q.data)
     return (
@@ -850,26 +865,47 @@ function GeneralSettings() {
             </tr>
           </thead>
           <tbody>
-            {rows.map(([k, v], i) => (
-              <tr key={i}>
-                <td className="pr-3">
-                  <input className={`input w-16 text-center font-mono`} maxLength={1} value={k} aria-label={t("exportSettings.character")} onChange={(e) => setRow(i, [e.target.value, v])} />
-                </td>
-                <td className="pr-3">
-                  <input className={`input w-40 font-mono`} value={v} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
-                </td>
-                <td>
-                  <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
-                </td>
-              </tr>
-            ))}
+            {rows.map(([k, v], i) => {
+              const fixed = i < MANDATORY_CHARS.length;
+              const dup = duplicates.has(k);
+              return (
+                <tr key={i} data-testid={fixed ? "sanitize-row-fixed" : "sanitize-row"}>
+                  <td className="pr-3">
+                    {fixed ? (
+                      <span className="inline-flex w-16 items-center justify-center gap-1 font-mono" title={t("exportSettings.alwaysReplaced")}>
+                        {k}
+                        <Lock size={12} aria-label={t("exportSettings.alwaysReplaced")} className="text-zinc-400" />
+                      </span>
+                    ) : (
+                      <input className={`input w-16 text-center font-mono ${dup ? "border-red-500" : ""}`} maxLength={1} value={k} aria-label={t("exportSettings.character")} aria-invalid={dup || undefined} onChange={(e) => setRow(i, [e.target.value, v])} />
+                    )}
+                  </td>
+                  <td className="pr-3">
+                    <input className={`input w-40 font-mono`} value={v} aria-label={t("exportSettings.replacementOf", { k })} onChange={(e) => setRow(i, [k, e.target.value])} />
+                  </td>
+                  <td>
+                    {!fixed && (
+                      <Button size="sm" variant="ghost" iconOnly icon={X} className="btn-remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} label={t("exportSettings.removeReplacementOf", { k: k || t("exportSettings.characterWord") })} />
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+        <p className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <Lock size={12} aria-hidden /> {t("exportSettings.alwaysReplacedHint")}
+        </p>
+        {duplicates.size > 0 && (
+          <Alert tone="error" data-testid="sanitize-duplicates">
+            {t("exportSettings.duplicateChars", { list: [...duplicates].join(" ") })}
+          </Alert>
+        )}
         <div className="flex gap-2">
           <Button icon={Plus} onClick={() => setRows([...rows, ["", ""]])}>
             {t("exportSettings.character")}
           </Button>
-          <Button onClick={() => setRows(Object.entries(q.data.default_replacements))}>{t("common.defaults")}</Button>
+          <Button onClick={() => setRows(orderRows(q.data.default_replacements))}>{t("common.defaults")}</Button>
         </div>
       </div>
     </div>
