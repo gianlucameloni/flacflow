@@ -438,24 +438,27 @@ def multidisc_of(
 
 def _disk_conflict(root: Path, new: str) -> Msg | None:
     """Why the path ``new`` (relative to ``root``) cannot be taken, looking at the disk: a file or folder
-    already there, or a file in the way of a folder; case-insensitive like ``norm_key``."""
+    already there, or a file in the way of a folder; case-insensitive like ``norm_key``. On a
+    case-sensitive filesystem every spelling of a folder is followed (``Yuki`` and ``yuki`` both)."""
     parts = new.split("/")
-    cur = root
-    for i, part in enumerate(parts):
+
+    def walk(cur: Path, i: int) -> Msg | None:
         try:
             names = os.listdir(cur)
         except OSError:
             return None  # the folder does not exist (yet): nothing below it can be in the way
-        hit = next((n for n in names if norm_key(n) == norm_key(part)), None)
-        if hit is None:
-            return None
-        nxt = cur / hit
-        if i == len(parts) - 1:
-            return Msg("restructure.conflict_dir") if nxt.is_dir() and not nxt.is_symlink() else Msg("restructure.conflict_file")
-        if not nxt.is_dir():
-            return Msg("restructure.conflict_isfile", path="/".join(parts[: i + 1]))
-        cur = nxt
-    return None
+        for hit in sorted(n for n in names if norm_key(n) == norm_key(parts[i])):
+            nxt = cur / hit
+            if i == len(parts) - 1:
+                return Msg("restructure.conflict_dir") if nxt.is_dir() and not nxt.is_symlink() else Msg("restructure.conflict_file")
+            if not nxt.is_dir():
+                return Msg("restructure.conflict_isfile", path="/".join(parts[: i + 1]))
+            found = walk(nxt, i + 1)
+            if found is not None:
+                return found
+        return None
+
+    return walk(root, 0)
 
 
 def _rebase(
