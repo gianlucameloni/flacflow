@@ -7,7 +7,7 @@ test("lyrics: fetch from the (stubbed) LRCLIB, show them, export .lrc for the sy
   const [album] = await api.albums();
   await page.goto(`/#/album/${album!.id}`);
 
-  await page.getByTestId("controls-button").click();
+  await page.getByTestId("tools-button").click(); // Azioni
   await page.getByRole("menuitem", { name: "Cerca i testi…" }).click();
   const dialog = page.getByTestId("lyrics-dialog");
   await expect(dialog.getByRole("radio", { name: "Questo album" })).toBeChecked();

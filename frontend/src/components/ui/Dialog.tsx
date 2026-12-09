@@ -27,6 +27,19 @@ export interface DialogProps {
   className?: string;
 }
 
+// nested dialogs: the page stays locked until the last one closes
+let locks = 0;
+let saved = "";
+function lockPageScroll(): void {
+  if (locks++ === 0) {
+    saved = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+  }
+}
+function unlockPageScroll(): void {
+  if (--locks === 0) document.documentElement.style.overflow = saved;
+}
+
 /**
  * The one modal: native <dialog> (focus trap + inert background via showModal), header with title and
  * subtitle, scrollable body, footer aligned right. Content is mounted only while open.
@@ -48,6 +61,12 @@ export function Dialog({ open, onClose, title, subtitle, size = "md", footer, bu
     }
     if (!open && d.open) d.close();
   }, [open, destructive]);
+  // while a modal is open the page underneath must not scroll (the wheel would otherwise reach it)
+  useEffect(() => {
+    if (!open) return;
+    lockPageScroll();
+    return unlockPageScroll;
+  }, [open]);
   return (
     <dialog
       ref={ref}
@@ -60,7 +79,7 @@ export function Dialog({ open, onClose, title, subtitle, size = "md", footer, bu
         // fires for Esc and for our own d.close(); only the former is a user dismissal
         if (openRef.current) onClose();
       }}
-      className={`m-auto max-h-[88vh] w-full flex-col rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 open:flex dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 ${SIZE[size]} ${className}`}
+      className={`m-auto max-h-[88vh] w-full flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/40 open:flex dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 ${SIZE[size]} ${className}`}
     >
       {open && (
         <>
@@ -70,7 +89,9 @@ export function Dialog({ open, onClose, title, subtitle, size = "md", footer, bu
             </h2>
             {subtitle && <p className="text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
           </div>
-          <div className="min-h-[60px] flex-1 space-y-3 overflow-auto px-5 py-4">{children}</div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain px-5 py-4" data-dialog-body>
+            {children}
+          </div>
           {footer && (
             <div data-dialog-footer className="flex items-center justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-700">
               {footer}

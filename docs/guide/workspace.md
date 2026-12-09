@@ -115,7 +115,7 @@ The toolbar has three zones: filters and *View*, selection, then *Actions*, *Col
 
 - The selection column and the first identity column (Album / File) stay fixed when scrolling horizontally.
 - The grid always has the columns of the required tags. The empty cells are highlighted, and the disc columns are hidden while the album has a single disc.
-- The *Integrity* and *Analysis* columns are off by default. The *File* cell shows an icon for a track that is corrupt, whose check failed, or whose analysis is suspect. Turn the columns on from *Columns*.
+- The *Integrity* and *Spectral analysis* columns are off by default (the *Integrity problems only* and *Suspects only* filters of the *All tracks* view turn their column on while they are active). The *File* cell shows an icon for a track that is corrupt, whose check failed, or whose analysis is suspect. Turn the columns on from *Columns*.
 - Saved layouts keep what you customised (columns hidden or turned on, order, widths). Only the new defaults apply to everything else.
 
 ### Resizing columns
@@ -139,7 +139,7 @@ The side panel closes with the button on the right of the toolbar (the state is 
 
 ## Lyrics
 
-*Fetch lyrics…* (in the *Controls* menu of the album list and of the track grid) looks up the lyrics of your tracks on
+*Fetch lyrics…* (a button next to *Controls* in the album list, and an entry of the *Actions* menu of the track grid) looks up the lyrics of your tracks on
 [LRCLIB](https://lrclib.net), a free service that needs no account. It is an action you start: it is not a pipeline rule, because
 rules stay deterministic and never use the network. The computer running FlacFlow needs internet access; the only things sent are
 artist, title, album and duration of each track, and a `User-Agent` with the program name and version.

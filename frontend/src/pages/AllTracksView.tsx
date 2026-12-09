@@ -47,6 +47,13 @@ export function AllTracksView() {
   }, [all, filter, albumFilter, onlyProblems, onlySuspects]);
   const nSuspects = (all ?? []).filter((t) => isSuspectVerdict(t.analysis.data?.verdict)).length;
   const nProblems = (all ?? []).filter((t) => isIntegrityProblem(t.integrity.status)).length;
+  const countOf = (s: string) => (all ?? []).filter((t) => t.integrity.status === s).length;
+  const problemsTitle = [
+    t("workspace.problemsBreakdown", { corrupt: countOf("corrupt"), error: countOf("error") }),
+    countOf("unverifiable") > 0 ? t("workspace.unverifiableNote", { n: countOf("unverifiable") }) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   if (q.isLoading)
     return (
@@ -82,7 +89,7 @@ export function AllTracksView() {
           </option>
         ))}
       </select>
-      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title={t("workspace.corruptTracksNot")}>
+      <label className="flex items-center gap-1.5 whitespace-nowrap text-sm" title={problemsTitle}>
         <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} data-testid="only-problems" />
         {t("workspace.onlyProblems", { n: nProblems })}
       </label>
@@ -98,6 +105,7 @@ export function AllTracksView() {
       <TrackWorkbench
         tracks={filtered}
         allTracks={all ?? []}
+        forceColumns={[...(onlyProblems ? ["_integrity"] : []), ...(onlySuspects ? ["_analysis"] : [])]}
         mode="all"
         groupByAlbum={group}
         showAlbumHeaders={headers}

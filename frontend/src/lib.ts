@@ -22,8 +22,10 @@ export function albumTitle(a: AlbumSummary): string {
 
 export const INTEGRITY_LABEL = labelMap("integrity");
 
+/** A real integrity problem: the decode failed or the check could not run. A missing STREAMINFO MD5
+ * ("unverifiable") is not one: with *Fill in a missing MD5* (on by default) the export adds it. */
 export function isIntegrityProblem(status: string): boolean {
-  return status === "corrupt" || status === "unverifiable" || status === "error";
+  return status === "corrupt" || status === "error";
 }
 
 export const VERDICT_LABEL = labelMap("verdict");
