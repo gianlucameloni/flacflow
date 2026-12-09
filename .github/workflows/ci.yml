@@ -145,7 +145,7 @@ jobs:
   release:
     name: Release (semantic-release)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, container]
+    needs: [backend, frontend, container, e2e]
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
     permissions:
       contents: write        # tags + GitHub Releases
