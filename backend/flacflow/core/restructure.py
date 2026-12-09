@@ -51,6 +51,8 @@ from .compare.tagscmp import read_tags
 from .events import EventBus
 from .export import destinations as dst
 from .export import planner
+from .export.id3 import MB_TXXX
+from .export.id3 import SIMPLE_FRAMES as ID3_SIMPLE
 from .export.profiles import MANIFEST_NAME
 from .scan import disc_number
 
@@ -65,11 +67,12 @@ MAX_REPORT_FILES = 20_000
 CHUNK = 1 << 20
 
 # ID3 frame -> normalized (Vorbis style) tag name, as the rest of the app calls them
+# the inverse of the export mapping (export/id3.py), so a template reads what FlacFlow wrote
 ID3_TO_TAG = {
-    "TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUMARTIST", "TCON": "GENRE",
-    "TCOM": "COMPOSER", "TDRC": "DATE", "TRCK": "TRACKNUMBER", "TPOS": "DISCNUMBER",
-    "TSRC": "ISRC", "TCOP": "COPYRIGHT", "TPUB": "LABEL", "TPE3": "CONDUCTOR",
+    **{frame.__name__: key for key, frame in ID3_SIMPLE.items()},
+    "TDRC": "DATE", "TRCK": "TRACKNUMBER", "TPOS": "DISCNUMBER", "TPUB": "LABEL", "TDOR": "ORIGINALDATE",
 }
+TXXX_TO_TAG = {desc.upper(): key for key, desc in MB_TXXX.items()}
 
 
 class RestructureError(LocalizedError):
@@ -186,6 +189,7 @@ def _id3_to_tags(frames: dict[str, Any]) -> T.Tags:
         vals = [str(v) for v in entry["values"] if str(v).strip()]
         if fid == "TXXX":
             name = key[5:].strip().upper()
+            name = TXXX_TO_TAG.get(name, name)
         elif fid == "COMM":
             name = "COMMENT" if key.split(":")[1:2] == [""] else ""
         elif fid == "TYER":

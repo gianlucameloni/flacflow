@@ -189,9 +189,26 @@ _MP4_TEXT = {
     "TITLE": "\xa9nam", "ARTIST": "\xa9ART", "ALBUM": "\xa9alb", "ALBUMARTIST": "aART",
     "GENRE": "\xa9gen", "COMPOSER": "\xa9wrt", "COPYRIGHT": "cprt", "COMMENT": "\xa9cmt",
     "LYRICS": "\xa9lyr", "DATE": "\xa9day",
+    # sort and grouping atoms, as iTunes and Picard write them
+    "ARTISTSORT": "soar", "ALBUMARTISTSORT": "soaa", "ALBUMSORT": "soal", "TITLESORT": "sonm",
+    "COMPOSERSORT": "soco", "GROUPING": "\xa9grp",
+}
+# MusicBrainz identifiers: Picard's freeform names in the iTunes namespace
+_MP4_FREEFORM_NAMES = {
+    "MUSICBRAINZ_TRACKID": "MusicBrainz Track Id",
+    "MUSICBRAINZ_ALBUMID": "MusicBrainz Album Id",
+    "MUSICBRAINZ_ARTISTID": "MusicBrainz Artist Id",
+    "MUSICBRAINZ_ALBUMARTISTID": "MusicBrainz Album Artist Id",
+    "MUSICBRAINZ_RELEASEGROUPID": "MusicBrainz Release Group Id",
+    "MUSICBRAINZ_RELEASETRACKID": "MusicBrainz Release Track Id",
+    "MUSICBRAINZ_WORKID": "MusicBrainz Work Id",
+    "RELEASETYPE": "MusicBrainz Album Type",
+    "RELEASESTATUS": "MusicBrainz Album Status",
+    "RELEASECOUNTRY": "MusicBrainz Album Release Country",
 }
 _MP4_CONSUMED = {
     *_MP4_TEXT, "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS",
+    "BPM", "COMPILATION",
 }
 _RG_LOWER = {"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN",
              "REPLAYGAIN_ALBUM_PEAK", "REPLAYGAIN_REFERENCE_LOUDNESS"}
@@ -228,6 +245,18 @@ def build_mp4_atoms(tags: T.Tags) -> dict[str, list[Any]]:
             out[atom] = [p]
         elif isinstance(p, str):  # not a number: keep the text
             extra[num] = [p]
+    bpm = (T.get_first(tags, "BPM") or "").strip()
+    if bpm:
+        if re.fullmatch(r"\d{1,5}", bpm) and int(bpm) < 65536:  # tmpo is a 16-bit integer
+            out["tmpo"] = [int(bpm)]
+        else:
+            extra["BPM"] = [bpm]
+    comp = (T.get_first(tags, "COMPILATION") or "").strip()
+    if comp:
+        if comp in ("0", "1"):
+            out["cpil"] = [comp == "1"]
+        else:
+            extra["COMPILATION"] = [comp]
     for key, vals in tags.items():
         if key.upper() in _MP4_CONSUMED:
             continue
@@ -235,7 +264,7 @@ def build_mp4_atoms(tags: T.Tags) -> dict[str, list[Any]]:
         if vals:
             extra[key] = vals
     for key, vals in extra.items():
-        name = key.lower() if key.upper() in _RG_LOWER else key
+        name = key.lower() if key.upper() in _RG_LOWER else _MP4_FREEFORM_NAMES.get(key.upper(), key)
         out[f"----:{ITUNES}:{name}"] = [MP4FreeForm(v.encode("utf-8")) for v in vals]
     return out
 
@@ -247,6 +276,8 @@ def normalize_atoms(atoms: Any) -> dict[str, list[Any]]:
     for k, vals in atoms.items():
         if k == "covr":
             continue
+        if not isinstance(vals, list):  # cpil is a bare bool when read back
+            vals = [vals]
         key = k if not k.startswith("----:") else k.casefold()
         out[key] = [bytes(v).decode("utf-8", "replace") if isinstance(v, MP4FreeForm | bytes) else v
                     for v in vals]
@@ -262,6 +293,7 @@ def atoms_to_tags(atoms: Any) -> T.Tags:
     ``covr`` is left out (the cover has its own section)."""
     text_by_atom = {atom: key for key, atom in _MP4_TEXT.items()}
     rg_upper = {k.lower(): k for k in _RG_LOWER}
+    mb_keys = {v.casefold(): k for k, v in _MP4_FREEFORM_NAMES.items()}
     out: T.Tags = {}
 
     def add(key: str, vals: list[str]) -> None:
@@ -270,8 +302,14 @@ def atoms_to_tags(atoms: Any) -> T.Tags:
     for atom, vals in atoms.items():
         if atom == "covr":
             continue
+        if not isinstance(vals, list):  # mutagen gives cpil as a bare bool
+            vals = [vals]
         if atom in text_by_atom:
             add(text_by_atom[atom], [str(v) for v in vals])
+        elif atom == "tmpo":
+            add("BPM", [str(v) for v in vals])
+        elif atom == "cpil":
+            add("COMPILATION", ["1" if v else "0" for v in vals])
         elif atom in ("trkn", "disk"):
             key = "TRACKNUMBER" if atom == "trkn" else "DISCNUMBER"
             for v in vals:
@@ -281,7 +319,7 @@ def atoms_to_tags(atoms: Any) -> T.Tags:
             _, mean, name = atom.split(":", 2) if atom.count(":") >= 2 else ("", "", atom[5:])
             texts = [bytes(v).decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in vals]
             if mean == ITUNES:
-                add(rg_upper.get(name.lower(), name), texts)
+                add(rg_upper.get(name.lower()) or mb_keys.get(name.casefold(), name), texts)
             else:
                 add(atom, texts)
         else:

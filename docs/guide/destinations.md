@@ -22,8 +22,10 @@ the destination is called `opus` and covers all three codecs, which you choose w
 - Cover: the front cover (as source or resized, as for MP3) is embedded in
   `METADATA_BLOCK_PICTURE` for Opus and in the `covr` atom for AAC. `cover.jpg` can be written here too.
 - Tags: Opus uses Vorbis comments like FLAC. AAC uses MP4 atoms: `©nam`, `©ART`, `©alb`, `aART`, `©gen`, `©wrt`,
-  `cprt`, `©cmt`, `©lyr`, `©day`, the `trkn` and `disk` pairs (number and total), and for every other tag
-  (ISRC, LABEL, multiple values…) an atom `----:com.apple.iTunes:<NAME>`.
+  `cprt`, `©cmt`, `©lyr`, `©day`, the sort atoms `soar`, `soaa`, `soal`, `sonm`, `soco`, `©grp` for `GROUPING`,
+  `tmpo` for a numeric `BPM`, `cpil` for `COMPILATION` (`0`/`1`), the `trkn` and `disk` pairs (number and total),
+  and for every other tag (ISRC, LABEL, multiple values…) an atom `----:com.apple.iTunes:<NAME>`; the MusicBrainz
+  identifiers use Picard's names (`MusicBrainz Track Id`, `MusicBrainz Album Id`, …).
 - ReplayGain (same option as the other destinations): for Opus, `R128_TRACK_GAIN` is written and, in album
   mode, `R128_ALBUM_GAIN`, as integers in Q7.8 dB relative to −23 LUFS (RFC 7845), that is the track's ReplayGain 2.0
   gain minus 5 dB. No `REPLAYGAIN_*` tags are written, nor the peak (Opus has none), and the Opus header

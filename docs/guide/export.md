@@ -37,6 +37,28 @@ old leftover `.<name>.flacflow-tmp-*` files are still cleaned up at startup) and
 Any ID3v2/ID3v1 tags present in the source FLACs are not copied into the exported FLACs.
 `cover.jpg` is always a real JPEG (a PNG found in the folder is converted).
 
+### MP3 tags (ID3)
+
+Each tag goes into its standard frame when ID3 has one, with the names MusicBrainz Picard uses:
+
+| Tags | ID3 frame |
+|---|---|
+| `TITLE`, `ARTIST`, `ALBUM`, `ALBUMARTIST`, `GENRE`, `COMPOSER` | `TIT2`, `TPE1`, `TALB`, `TPE2`, `TCON`, `TCOM` |
+| `TRACKNUMBER` + `TRACKTOTAL`, `DISCNUMBER` + `DISCTOTAL` | `TRCK`, `TPOS` (`1/13`) |
+| `DATE` | ID3v2.4: `TDRC` with the full date. ID3v2.3: `TYER` (year) and `TDAT` (day and month), because v2.3 has no `TDRC` |
+| `ORIGINALDATE` (or `ORIGINALYEAR`) | v2.4: `TDOR`; v2.3: `TORY` (year) |
+| `ARTISTSORT`, `ALBUMARTISTSORT`, `ALBUMSORT`, `TITLESORT`, `COMPOSERSORT` | `TSOP`, `TSO2`, `TSOA`, `TSOT`, `TSOC` (also in v2.3, as iTunes and Picard do) |
+| `COMPILATION` | `TCMP` |
+| `BPM`, `SUBTITLE`, `GROUPING`, `CONDUCTOR`, `REMIXER`, `LYRICIST`, `MEDIA`, `LANGUAGE`, `ENCODEDBY` | `TBPM`, `TIT3`, `TIT1`, `TPE3`, `TPE4`, `TEXT`, `TMED`, `TLAN`, `TENC` |
+| `ISRC`, `COPYRIGHT`, `LABEL`, `COMMENT`, `LYRICS` | `TSRC`, `TCOP`, `TPUB`, `COMM`, `USLT` |
+| `MUSICBRAINZ_TRACKID` | `UFID` (owner `http://musicbrainz.org`) |
+| `MUSICBRAINZ_ALBUMID`, `…_ARTISTID`, `…_ALBUMARTISTID`, `…_RELEASEGROUPID`, `…_RELEASETRACKID`, `…_WORKID`, `RELEASETYPE`, `RELEASESTATUS`, `RELEASECOUNTRY` | `TXXX` with Picard's description (`MusicBrainz Album Id`, …) |
+| anything else | `TXXX` with the tag name as description |
+
+Nothing is written twice: a tag with its own frame never gets a `TXXX` copy as well. Which tags reach the
+export depends on the rules; with the seeded Common pipeline, the `tag_whitelist` keeps the required tags
+plus `ARTISTSORT`, `ALBUMARTISTSORT` and `COMPILATION`.
+
 The *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
 `cover.jpg`* is on and the source cover is not already a JPEG (it is converted). With *Same as source* and no `cover.jpg`, covers
 are embedded byte for byte and the field is disabled. The Export settings show a help line under the cover row with this rule.

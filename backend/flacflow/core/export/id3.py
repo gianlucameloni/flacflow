@@ -10,18 +10,38 @@ from mutagen.id3 import (
     COMM,
     ID3,
     TALB,
+    TBPM,
+    TCMP,
     TCOM,
     TCON,
     TCOP,
+    TDAT,
+    TDOR,
     TDRC,
+    TENC,
+    TEXT,
+    TIT1,
     TIT2,
+    TIT3,
+    TLAN,
+    TMED,
+    TORY,
     TPE1,
     TPE2,
+    TPE3,
+    TPE4,
     TPOS,
     TPUB,
     TRCK,
+    TSO2,
+    TSOA,
+    TSOC,
+    TSOP,
+    TSOT,
     TSRC,
     TXXX,
+    TYER,
+    UFID,
     USLT,
 )
 
@@ -31,7 +51,7 @@ from .images import PreparedImage
 _TIMESTAMP = re.compile(r"^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2})?)?)?)?)?$")
 
 # keys consumed by dedicated frames (case-insensitive)
-_SIMPLE = {
+SIMPLE_FRAMES = {
     "TITLE": TIT2,
     "ARTIST": TPE1,
     "ALBUM": TALB,
@@ -40,9 +60,45 @@ _SIMPLE = {
     "COMPOSER": TCOM,
     "ISRC": TSRC,
     "COPYRIGHT": TCOP,
+    # dedicated frames that players without a TXXX fallback (Apple Music, foobar2000, Windows) read;
+    # names as MusicBrainz Picard maps them. TSOP/TSOA/TSOT are v2.4 frames that iTunes and Picard
+    # also write in v2.3, so they are kept in both versions.
+    "ARTISTSORT": TSOP,
+    "ALBUMARTISTSORT": TSO2,
+    "ALBUMSORT": TSOA,
+    "TITLESORT": TSOT,
+    "COMPOSERSORT": TSOC,
+    "BPM": TBPM,
+    "SUBTITLE": TIT3,
+    "GROUPING": TIT1,
+    "CONDUCTOR": TPE3,
+    "REMIXER": TPE4,
+    "LYRICIST": TEXT,
+    "MEDIA": TMED,
+    "LANGUAGE": TLAN,
+    "ENCODEDBY": TENC,
+    "COMPILATION": TCMP,
 }
+# MusicBrainz identifiers: Picard's TXXX descriptions (what Navidrome, Jellyfin and beets look for)
+MB_TXXX = {
+    "MUSICBRAINZ_ALBUMID": "MusicBrainz Album Id",
+    "MUSICBRAINZ_ARTISTID": "MusicBrainz Artist Id",
+    "MUSICBRAINZ_ALBUMARTISTID": "MusicBrainz Album Artist Id",
+    "MUSICBRAINZ_RELEASEGROUPID": "MusicBrainz Release Group Id",
+    "MUSICBRAINZ_RELEASETRACKID": "MusicBrainz Release Track Id",
+    "MUSICBRAINZ_WORKID": "MusicBrainz Work Id",
+    "RELEASETYPE": "MusicBrainz Album Type",
+    "RELEASESTATUS": "MusicBrainz Album Status",
+    "RELEASECOUNTRY": "MusicBrainz Album Release Country",
+}
+MB_TRACKID = "MUSICBRAINZ_TRACKID"  # the recording id: an UFID frame, as Picard writes it
+MB_OWNER = "http://musicbrainz.org"
 _CONSUMED = {
-    *_SIMPLE,
+    *SIMPLE_FRAMES,
+    *MB_TXXX,
+    MB_TRACKID,
+    "ORIGINALDATE",
+    "ORIGINALYEAR",
     "DATE",
     "TRACKNUMBER",
     "TRACKTOTAL",
@@ -84,7 +140,7 @@ def build_id3(
         return ["/".join(values)] if v23 and len(values) > 1 else values
 
     id3 = ID3()
-    for key, frame in _SIMPLE.items():
+    for key, frame in SIMPLE_FRAMES.items():
         vals = T.get_values(tags, key)
         if any(vals):
             id3.add(frame(encoding=enc, text=text(vals)))
@@ -93,12 +149,35 @@ def build_id3(
     if date and date.strip():
         d = date.strip()
         if _TIMESTAMP.match(d):
-            id3.add(TDRC(encoding=enc, text=[d]))
+            if v23:
+                # v2.3 has no TDRC: the year in TYER, day and month in TDAT (DDMM)
+                id3.add(TYER(encoding=enc, text=[d[:4]]))
+                if len(d) >= 10:
+                    id3.add(TDAT(encoding=enc, text=[d[8:10] + d[5:7]]))
+            else:
+                id3.add(TDRC(encoding=enc, text=[d]))
         else:
             m = re.search(r"\d{4}", d)
             if m:
-                id3.add(TDRC(encoding=enc, text=[m.group(0)]))
+                id3.add((TYER if v23 else TDRC)(encoding=enc, text=[m.group(0)]))
             id3.add(TXXX(encoding=enc, desc="DATE", text=[d]))
+
+    orig = (T.get_first(tags, "ORIGINALDATE") or "").strip() or (T.get_first(tags, "ORIGINALYEAR") or "").strip()
+    if orig:
+        if _TIMESTAMP.match(orig):
+            id3.add(TORY(encoding=enc, text=[orig[:4]]) if v23 else TDOR(encoding=enc, text=[orig]))
+        for key in ("ORIGINALDATE", "ORIGINALYEAR"):  # anything that is not a date stays readable
+            v = (T.get_first(tags, key) or "").strip()
+            if v and not _TIMESTAMP.match(v):
+                id3.add(TXXX(encoding=enc, desc=T.find_key(tags, key) or key, text=[v]))
+
+    for key, desc in MB_TXXX.items():
+        vals = [v for v in T.get_values(tags, key) if v]
+        if vals:
+            id3.add(TXXX(encoding=enc, desc=desc, text=text(vals)))
+    mbid = (T.get_first(tags, MB_TRACKID) or "").strip()
+    if mbid:
+        id3.add(UFID(owner=MB_OWNER, data=mbid.encode("ascii", "replace")))
 
     trck = _number_pair(tags, "TRACKNUMBER", ("TRACKTOTAL", "TOTALTRACKS"))
     if trck:
