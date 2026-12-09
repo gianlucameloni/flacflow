@@ -1,0 +1,70 @@
+# Export templates
+
+The template syntax used for export paths, the functions available and how each path segment is sanitized.
+
+The template describes the path of each file (without the extension, which is added).
+
+| Element | Example | Meaning |
+|---|---|---|
+| Variable | `{album}` | Tag value (case-insensitive) or derived variable |
+| Number format | `{track:02}` | Zero-padding |
+| Fallback | `{albumartist\|artist}` | First non-empty value |
+| Conditional | `{multidisc?Disc {disc}/}` | Text included only if the condition is true / non-empty; may contain variables |
+| Negation | `{!multidisc?…}` | The opposite |
+| Literals | `[`, `]`, `(`, `-` | Plain text; `{{` and `}}` for literal braces |
+
+Derived variables: `year` (first 4 digits of `DATE`), `disc`, `disctotal`, `track`, `tracktotal`,
+`multidisc` (true if the album has more than one disc), `compilation` (true when the tags have `COMPILATION=1`, also `true`
+or `yes`; use `{compilation?Compilations/}` to put compilations in their own folder), `ext`, `provider`, `samplerate`, `bitdepth`.
+
+Default template and result:
+
+```
+{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}
+→ Ryuichi Sakamoto/[1983] Coda/01. Coda.flac
+→ Pink Floyd/[1979] The Wall/Disc 2/01. Hey You.mp3
+```
+
+- `{year?[{year}] }` adds `[1983] ` only if the year is present.
+- `{multidisc?Disc {disc}/}` creates the `Disc N` subfolder only for albums with more than one disc.
+
+## Functions
+
+A variable can be followed by functions after a pipe, chained left to right (`{artist|initial|upper}`).
+They run before the path is sanitized, so the sanitization still applies to the final value of each segment.
+
+| Function | Example | Result |
+|---|---|---|
+| `upper`, `lower`, `title` | `{artist\|upper}` | `THE BEATLES`; `title` gives Title Case |
+| `left:N`, `right:N` | `{artist\|left:1}`, `{album\|right:4}` | First or last N characters (N from 1 to 255) |
+| `replace:old:new` | `{title\|replace: (Remastered):}` | Replaces every occurrence of `old` (not empty); `new` may be empty |
+| `regex:pattern:replacement` | `{title\|regex:\s*\(.*\)$:}` | Python regular expression; `\1` in the replacement is group 1 |
+| `pad:N` | `{track\|pad:3}` | Zero-pads a number to N digits (up to 20); other text is unchanged |
+| `initial` | `{artist\|initial}` | First letter for A-Z folders, skipping a leading article (`The`, `A`, `An`, `Il`, `Lo`, `La`, `I`, `Gli`, `Le`, `L'`, `Un`, `Una`, `Uno`); digits give `0-9`; accents are dropped on Latin letters; other alphabets are kept as is |
+| `first` | `{genre\|first}` | First value of a multi-value tag (use it first in the chain) |
+| `default:Text` | `{artist\|default:Unknown}` | `Text` when the value is empty |
+
+- Fallbacks and functions mix: in `{albumartist|artist|initial}` the fallback chooses the value (`albumartist`, otherwise
+  `artist`) and `initial` transforms it. A variable after a function is used when the value so far is empty.
+- A pipe segment that is a function name (after the first segment) is a function; anything else is a fallback variable.
+  To read a tag that is named like a function (a tag called `FIRST`, say) write `{tag:first}`.
+- Arguments are separated by `:`. To use `:`, `|`, `}`, `{`, `?` or `\` inside an argument put a backslash before it
+  (`{title|replace:a\:b:c}`); a backslash before any other character is kept as it is (`\d` in a regular expression).
+- Multi-value tags are joined with `, ` before a function runs (except `first`).
+- Mistakes (wrong number of arguments, a number that is not valid, a regular expression that does not compile) are
+  shown as errors with their position in the live preview, in Settings › Export and in *Apply structure*; the list of functions is under the template field.
+
+## Path sanitization
+
+Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
+replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
+segments are dropped. A segment that starts with `.` (hidden folders/files) has its leading dots
+replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
+example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export, *Apply structure*) show real tracks.
+
+Export paths are always normalized to NFC (even if the tags are NFD), and name collisions
+are checked on case-insensitive NFC keys.
+
+## See also
+
+[Export](export.md), [Apply structure](tools.md#apply-structure), [Settings](settings.md).

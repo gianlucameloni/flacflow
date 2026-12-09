@@ -5,7 +5,7 @@
 # Pin an exact version and update it deliberately after reading the release notes.
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.12.1   # pin an exact release
+    image: ghcr.io/gianlucameloni/flacflow:0.18.0   # pin an exact release
     # build:                       # alternative: let compose build it (stack from a Git repository)
     #   context: .
     #   dockerfile: Containerfile

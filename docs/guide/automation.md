@@ -1,0 +1,189 @@
+# Automation
+
+New purchase detection, automatic mode, notifications, media servers and the command after export.
+
+## New purchases
+
+A periodic check looks at the first two levels of `/source` (only the file listing and dates: no extraction and no
+writing) and reports folders and ZIPs with FLACs still to process that are not the open workspace. It does not look at the history:
+whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. With
+*Remove from workspace* the files stay in `/source` and so show up again.
+
+- The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
+  them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
+  automatic one is off). With a workspace open the Workspace says how many are waiting.
+- Interval in Settings › General (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
+  remembered only in memory: after a container restart the list is rebuilt from `/source` and a single summary notification
+  is sent, “N purchases to process” (if there is at least one purchase and the *New purchases found* notification is on for a destination),
+  instead of one per folder. *Ignore* lasts until the next restart.
+- A top-level container (`Acquisti`, `Bandcamp`) with no FLACs of its own is not a purchase: its folders and its
+  ZIPs are. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
+  without FLACs is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.
+
+## Automatic mode
+
+An option per provider (Settings › Providers › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
+an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode).
+If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
+exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
+recognized as automatic.
+
+When a new purchase arrives (after startup: those already in `/source` at restart do not start on their own) and a provider has the mode
+on, a job processes it in an internal workspace, which your workspace does not see and cannot touch:
+
+1. opening and loading, integrity check, provider detection. If the purchase is not recognized with certainty as a provider
+   with the mode on, the job leaves it to you without saying anything;
+2. provider and Common rules, then validation (the pipeline's checks) and export preview with the path check;
+3. if there are no errors (and no warnings, unless the provider allows them; information notes such as missing MD5s never stop the job), export with the provider's profile, file verification, the chosen cleanup;
+4. notification *Automatic mode: purchase processed* and the internal workspace is discarded.
+
+It never overwrites: an occupied path, a corrupt file, an error, a warning that is not allowed, a failed export or a failed cleanup
+stops the job. In that case the source is not touched (nothing was written before the export), the
+notification *Needs attention* arrives with the reason, and the purchase stays in the bell with that reason (in memory, until restart).
+The outcome also shows in the bell (queued, processing, processed, needs attention) and in the history (informational only).
+While the job is working, the job bar shows *Automatic mode* with the phase.
+
+The app has a single workspace at a time, so the job uses that same space, marked as internal: if a workspace of yours is open the jobs stay
+queued until you close it, and while a job is working you cannot open a workspace (a message explains why), nor start *Folder check* or
+*Apply structure*. Starting any of these jobs and the automatic job taking the slot all go through a single lock, so they cannot overtake each other. A job starts only if no export, folder check or apply structure is running. The export
+and cleanup notifications of the internal workspace are not sent: only one arrives. Media servers are notified as for any export.
+
+## Notifications
+
+Settings › Notifications. You can add several destinations, each with its own switch and the events it cares about:
+export finished (with counts and errors), export failed or interrupted, cleanup completed, new purchases found, integrity problems found, problems found by the folder check, media server scan failed, command after export failed, purchase processed automatically, purchase needing attention, backup failed.
+
+- ntfy: server URL, topic, optional token (`Authorization: Bearer`), priority 1-5.
+- Gotify: URL, application token, priority 0-10.
+- Generic webhook: URL, POST method, JSON body with the placeholders `{event}`, `{title}`, `{message}`, `{app}`, `{version}` (inserted already
+  escaped so they sit inside the quotes of a JSON string) and optional headers.
+- Only `http://` and `https://` addresses are allowed. Sending happens in a separate thread with a 5 second timeout and a single retry
+  (not for 4xx errors): it never slows down or blocks an export. The outcome of the last send is shown on each destination and errors
+  go to the log. *Send test notification* sends a message immediately.
+- Tokens and header values are stored in the database, are never returned by the API (you can only replace or remove them) and are not
+  in the settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets,
+  an existing notification with the same name keeps its own.
+
+## Media servers
+
+Settings › After export › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
+add several servers, each with its own switch. If you change the scheme, host or port of the URL, the stored secret is not
+reused: it must be entered again (with an import the server stays off until you do). FlacFlow does not follow redirects from
+servers: a redirect is an error, so the keys do not end up at another address.
+
+- Navidrome: Subsonic API `startScan` with username and password (token and salt authentication, the password never travels in
+  clear text). Navidrome has no partial scans: a full library scan starts.
+- Jellyfin: API key (`X-Emby-Token` header). Partial scan with `POST /Library/Media/Updated` and the paths of the albums
+  written, or the full library with `POST /Library/Refresh`.
+- Plex: token (`X-Plex-Token`) and one or more section ids. Partial scan with `/library/sections/{id}/refresh?path=…` for each folder
+  and section, or the whole section without `path`.
+- For each server: the destinations that trigger the scan (for example only FLAC), path mapping and maximum time per request
+  (default 10 seconds, a single retry on network errors and 5xx). The mapping replaces the prefix in the container with the one
+  the server sees (`/export/flac` with `/music/flac`; the longest prefix wins, even with a Windows path as the target).
+  Without mappings, paths go to the server as they are. A folder that the mappings do not cover, or more than 50 folders, triggers a full refresh.
+- The folders sent are those of the albums written in the export (the common folder of the tracks, discs included) for the
+  chosen destinations. If the export wrote nothing for those destinations (everything skipped), nothing starts. A scan starts
+  even if some files in the export failed, as long as the export has finished and something was written.
+- *Test* checks the address and credentials without starting a scan (`ping` for Navidrome, `/System/Info` for Jellyfin, the list of
+  sections for Plex, which reports nonexistent ids).
+- Requests go out in a separate thread after the export ends, one thread per server: a slow or offline server neither delays nor blocks
+  the export, which counts as finished at once. The outcome appears as a row of the export report (updated as soon as it finishes) and on the
+  server (last request).
+- An error is never an export error: it is a warning in the report and a notification with the event *Media server: scan failed* (to be enabled in the notifications).
+- Passwords, keys and tokens are stored in the database, are never returned by the API (you can only replace or remove them) and are not in the
+  settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets, an
+  existing server with the same name keeps its own, and a new server stays off until you enter them.
+
+## Command after export
+
+Settings › After export › *Command after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
+call a webhook, and so on. The web interface can never run arbitrary commands:
+
+- Where the scripts live: in the `hooks` folder of the configuration volume (`/config/hooks` in the container). You put them there **on the host**
+  (for the Unraid stack, `/mnt/user/appdata/flacflow/hooks`) with `chmod +x`. FlacFlow creates the folder at startup if it is missing.
+  The interface cannot upload, create, edit or delete a script, and has no field for a command, a path or arguments.
+- What counts as a script: only regular, executable files directly in that folder, with a name made of letters, digits, `.`, `-` and `_`. Symbolic links,
+  sub-folders and any other file are ignored and never listed. Only what is in the folder can run.
+- What the interface does: it lists those files and, for each, lets you switch it on, choose the destinations that trigger it (a script runs when the run wrote
+  files to one of them), the maximum time (default 300 seconds, up to 3600) and whether it also runs for *automatic mode* runs (default yes). These options are stored in the
+  database, travel in the settings file (script names and options only, no secrets) and, when importing, an entry whose script is not in this installation's folder is kept switched off with a warning.
+- How it runs: after a run that ended successfully (same moment as the media servers), in the background: the export never waits for it and never fails because of it. The script is started
+  **without a shell and without arguments**, with the destination's base folder as working directory (the first destination that triggered it), in its own process group, as the user FlacFlow runs as
+  (`PUID`/`PGID`). **FlacFlow never runs scripts as root**: if the process is root nothing starts and the report says so. Scripts run one after the other, in the order of the list.
+  On timeout the whole process group is killed, children included.
+- Environment: only `PATH`, `HOME` and `LANG` of FlacFlow plus:
+
+  | Variable | Value |
+  |---|---|
+  | `FLACFLOW_EVENT` | `export_done` |
+  | `FLACFLOW_RUN_ID` | id of the run |
+  | `FLACFLOW_PROFILE` | name of the export profile |
+  | `FLACFLOW_DESTINATIONS` | destinations that wrote files, comma separated (`flac,mp3,opus,flac_lite`) |
+  | `FLACFLOW_AUTOMATIC` | `1` for an automatic mode run, otherwise `0` |
+  | `FLACFLOW_RESULT` | path of a JSON file describing what was written; it lives in a temporary folder under `/config/tmp` and is deleted when the script ends |
+
+- The JSON file (`schema` 1; paths are relative to the destination's `base_path` unless called `absolute`; only files written in this run):
+
+  ```json
+  {
+    "schema": 1,
+    "event": "export_done",
+    "run_id": 7,
+    "profile": "Standard",
+    "automatic": false,
+    "started_at": "2026-12-08T10:00:00",
+    "finished_at": "2026-12-08T10:02:31",
+    "destinations": [
+      {
+        "id": "flac",
+        "label": "FLAC",
+        "base_path": "/export/flac",
+        "albums": [
+          {
+            "album_id": 3,
+            "name": "Rina — Blue",
+            "folder": "Rina/Blue",
+            "folder_absolute": "/export/flac/Rina/Blue",
+            "files": [
+              { "kind": "track", "path": "Rina/Blue/01. One.flac", "absolute": "/export/flac/Rina/Blue/01. One.flac", "status": "verified" },
+              { "kind": "cover", "path": "Rina/Blue/cover.jpg", "absolute": "/export/flac/Rina/Blue/cover.jpg", "status": "verified" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
+  `kind` is `track`, `cover`, `extra`, `manifest`, `playlist` or `checksum`; `status` is `verified` or `written` (verification off).
+- Report: the run report has a row for each script (under "After the export") with the outcome (succeeded, failed, timed out, not run, script missing), the exit code, the duration and the
+  last 4 KB of its output (stdout and stderr together). A failure, a timeout or a refusal is a warning in the report and a notification with the event *Command after export: failed*
+  (to be enabled in the notifications); the export stays successful.
+
+Sample script `/config/hooks/beets-import.sh`: it imports every album folder written to the FLAC destination into Beets (without touching the files) and, if you like, copies the
+new folders to another machine. It uses `python` (always in the image: the Python of FlacFlow itself) to read the JSON file:
+
+```sh
+#!/bin/sh
+# runs in the destination's base folder, with no arguments
+set -eu
+python - "$FLACFLOW_RESULT" <<'PY' | while IFS= read -r folder; do
+import json, sys
+doc = json.load(open(sys.argv[1]))
+for dest in doc["destinations"]:
+    if dest["id"] == "flac":
+        for album in dest["albums"]:
+            print(album["folder_absolute"])
+PY
+  beet import -q -A "$folder"            # or: rsync -a "$folder" backup:/music/
+done
+echo "run $FLACFLOW_RUN_ID ($FLACFLOW_PROFILE): done"
+```
+
+Notes: the container image includes neither `beet` nor `rsync` nor `ssh`, and a script can only use what exists in the image or is mounted into it (a static binary in the
+`hooks` folder works). A small script that talks to another service over the network works well, for example Beets' web plugin or a webhook. Scripts and the folder are yours: FlacFlow only runs what you placed
+there, so keep the folder writable only by you. Do not set `PUID=0`: with root FlacFlow refuses to run scripts.
+
+## See also
+
+[Settings](settings.md), [Export](export.md).

@@ -1,0 +1,40 @@
+# Getting started
+
+This guide takes a first purchase from the source folder to the export and the cleanup. The guides quote the English interface labels.
+
+## Before the first run
+
+FlacFlow needs the volumes described in [Deploy](deploy.md#volumes): `/source` for the purchases, the export folders and `/config` for its state. The interface is at `http://<unraid-ip>:8080`.
+
+The default export profile is *Standard* (FLAC and MP3 with the original cover). Profiles and encoder profiles are edited under *Settings › Export* (see [Export profiles](export.md#export-profiles-and-encoder-profiles)). The initial providers and the Common pipeline are described in [Rules](rules.md#initial-providers-and-common-pipeline).
+
+## How it works
+
+- Source files are never modified. Edited tags and covers live in an *overlay* in the database;
+  new files are written only at export. The only code that touches the source folder is the final
+  cleanup (move / delete), always after confirmation.
+- Rules and exports always show a preview of what will change before applying it.
+- Nothing is overwritten without confirmation: path conflicts and files that already exist must be confirmed.
+- Changes in the workspace can be undone: *Undo* (`⌘Z`) and *Redo* (`⇧⌘Z`, or `Ctrl`), active only in the
+  Workspace and on the album pages (each undo shows a toast and invalidates the export preview in progress).
+  The `?` key (or the *Keyboard shortcuts* button) opens the list of all shortcuts.
+
+## Navigation and jobs
+
+The main menu is Workspace · Export · Tools ▾ · Settings. *Workspace* shows the number of albums. *Export* shows how many albums are left to export (for example "6 to export") or "Cleanup pending" once a finished run waits for cleanup. The tooltip of each item has the detail. On every page, a status bar below the header lists the running jobs (integrity, analysis, destination check, export, folder check, apply structure, comparison) with *Stop*.
+
+The *Tools* menu is described in [Tools](tools.md).
+
+## The main path
+
+1. Open a purchase. The empty Workspace lists the *New purchases* found in the source, each with an *Open* button (the bell in the header is only a counter that links there), above a *Browse source* disclosure for picking any subfolder (e.g. `Acquisti/2026-12 OTOTOY`): every `.flac` inside it is read and grouped into albums. ZIP files and other source formats are covered in [Workspace](workspace.md#opening-purchases). There is one workspace at a time, and it is a work session. If the container restarts while it is open, your work is still there as you left it. When you close it (or after the cleanup that follows an export), edits, history, analyses and comparisons are discarded, and reloading the same folder starts again from the original files.
+2. Run the pipeline. Each album shows one *Status* pill (see [Status of an album](workspace.md#status-of-an-album)) and its provider. An album without a provider shows the suggested one as "OTOTOY (suggested)": that is the provider the pipeline uses. The primary button of the Workspace follows the workflow: *Run pipeline…* while some album has not been processed, then *Go to export (N ready)* (or *Export N ready* with a one-line alert naming the blocked albums). In the *Run pipeline…* dialog every album has a provider select (change it per album); *Apply* writes the tags and assigns that provider to the album. *Assign provider…* sets one provider on the selected albums. The selection zone (count, *Deselect*, *Merge*, *Assign provider…*) appears only while something is selected. *Close workspace* is a neutral ghost button; *Undo* / *Redo* are icon-only while there is nothing to undo or redo. A per-track diff appears (tags added / changed / removed, and the findings that need a decision).
+3. Edit tags in the tag grid, per album or over *All tracks*: see [Tag grid](workspace.md#tag-grid).
+4. Export on the Export page, with a preview of every file before anything is written: see [Export](export.md#export-page).
+5. Clean up the workspace: *Remove from workspace*, *Archive originals* or *Delete sources and remove*: see [Cleanup](cleanup.md). After the cleanup you land on the Workspace, whose empty state lists the next purchases.
+
+FlacFlow does not remember what has already been exported: whatever remains in the source still has to be processed, and what is already at the destination shows up in the destination check (see [Destination check](quality.md#destination-check)).
+
+## See also
+
+[Workspace](workspace.md), [Export](export.md), [Cleanup](cleanup.md), [Automation](automation.md).

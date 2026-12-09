@@ -1,0 +1,179 @@
+# Workspace
+
+How purchases are opened, how albums are listed and edited, and how providers are assigned.
+
+## Opening purchases
+
+The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a format other than FLAC, are staged first.
+
+### ZIP archives as source
+
+Purchases often arrive as `.zip` (Bandcamp, Qobuz…). The `/source` browser shows `.zip` files
+next to the folders, with an icon, the number of FLACs inside and the decompressed size
+(read only from the ZIP's central directory: nothing is extracted to browse).
+*Open as workspace* on a ZIP:
+
+1. Checks the ZIP: valid file, no encrypted members (rejected with a message), protection against
+   *zip-slip* (absolute names, `..`, drive letters, backslashes → ZIP rejected), symbolic links
+   ignored with a warning, limits on the number of entries (`FLACFLOW_ZIP_MAX_ENTRIES`, 20000), total
+   decompressed size (`FLACFLOW_ZIP_MAX_BYTES`, 50 GB) and suspicious compression ratio
+   (`FLACFLOW_ZIP_MAX_RATIO`, 200), free space in the staging area (extracted size +
+   `FLACFLOW_ZIP_FREE_MARGIN`, 512 MiB).
+2. Extracts in the background, with progress (in the Workspace and in the job bar) and cancellable (closing
+   the workspace removes the partial folder), only FLACs, images (jpg/jpeg/png) and useful
+   files as extra files (pdf, cue, log, txt); the rest is skipped. Reading from the ZIP checks the CRC of
+   each member.
+3. It then works on the extracted copies (tags, integrity, analysis, ReplayGain, comparison, export). The ZIP
+   is never modified; if it changes after opening (size or date) the export reports it as
+   “source changed”.
+
+The staging area is `FLACFLOW_STAGING` (default `/config/staging`). For very large hi-res ZIPs, mount a dedicated volume (e.g. an SSD cache: `/mnt/cache/flacflow-staging:/staging` with
+`FLACFLOW_STAGING=/staging`). It cannot overlap `/source`. Each subfolder is
+`<workspace id>-<random>` with a marker file: at startup only folders of that form
+that no workspace references are deleted.
+
+In the history and in the headers the source is
+`path/of/the/zip.zip!inner/path.flac` (the `!` is never resolved as a real path under
+`/source`).
+
+The extracted copies are always deleted: when the workspace is closed and, in the three modes,
+as soon as no track is left in the workspace (if *Remove from workspace* leaves albums that have not been
+exported yet, the staging folder stays as long as they are needed). *Archive originals* and *Delete sources and remove* act on the ZIP,
+which is indivisible: they are possible only if all the albums inside are exported and verified (and the
+ZIP is still the one that was opened); otherwise only *Remove from workspace* remains, with the explanation in the dialog.
+*Delete* asks you to type the number of files (1 ZIP + the files inside it, shown in the summary).
+*Archive originals* moves the ZIP to `<archive folder>/<name>.zip`, regardless of the subfolder of
+`/source` it came from (the workspace root is the folder that contains the ZIP, as for
+folders); if the name exists “(2)” is appended. The move is in the report and, as information, in the history.
+
+A ZIP workspace survives a restart as long as its staging folder exists; if it is missing
+it becomes an error *Staging missing: reopen the ZIP*. There is no automatic re-extraction: it could be
+tens of GB. An extraction interrupted by a restart ends with the interrupted-load error and
+the partial folder is removed.
+
+### Other source formats
+
+Besides FLAC, a workspace folder accepts ALAC (`.m4a` with the ALAC codec), WAV, AIFF (`.aiff`, `.aif`) and DSD
+(`.dsf`, `.dff`), also mixed in one album. An `.m4a` that holds AAC is refused with a message (the file is not
+loaded, the rest of the album is). The browser, the new purchases check and the album detection treat these files like FLACs.
+
+When the workspace is opened, each non-FLAC file is converted into a FLAC in the staging area (the same place
+used for ZIP archives, with the same cleanup). It is a background job with progress in the job bar, you can stop it
+(closing the workspace removes the partial copies), and the workspace becomes usable when it ends. A folder with only FLAC
+files starts as before, with no conversion. Before converting, FlacFlow estimates the space from the durations and
+stops with an error if the staging area does not have enough free space. The originals are never modified.
+
+- PCM (ALAC, WAV, AIFF): `ffmpeg` decodes and `flac -8` encodes, keeping bit depth and sample rate. The MD5 of the new FLAC must
+  equal the MD5 of the decoded source PCM (same rule as [Missing STREAMINFO MD5](export.md#missing-streaminfo-md5)); on a mismatch the track is reported
+  as an error and not loaded. 32-bit integer and float sources are reduced to 24 bit, and the album shows a note about it.
+- DSD: converted to 24-bit PCM with `ffmpeg`, at 88.2 kHz for DSD64 and 176.4 kHz for DSD128 and above (change it in
+  Settings › General, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
+  comparison; FlacFlow checks that the decode succeeds and that the duration matches within 0.1 s. The album gets a
+  *Converted from DSD* badge.
+- Tags: MP4 atoms for ALAC, ID3 for WAV, AIFF and DSF, RIFF INFO as a fallback for WAV. Embedded covers are carried over as FLAC pictures.
+  Everything is stored in the converted FLAC, so rules, the grid and export see an ordinary FLAC.
+- Names: a converted track keeps the path of the original (`Album/01.wav`) as its identity in the grid, in the history and in the
+  cleanup. The album list shows the source format (FLAC, ALAC, WAV, AIFF, DSD64, DSD128…) as badges.
+- Integrity: both the converted FLAC (`flac -t`) and the original (`ffmpeg -v error -i file -f null -`) must decode completely.
+- Cleanup: *Remove from workspace*, *Archive originals* and *Delete sources and remove* act on the original files and
+  folders, and the converted copies in staging are always deleted. A folder that still holds an audio file that was not exported
+  (any of these formats) is not removed as a whole.
+- Export and manifest: export, analysis and Compare work on the converted files. With the manifest option, `flacflow.json`
+  adds `source.format` (the original formats of the album) and `source.conversion` (`pcm→flac`, `dsd→pcm`), and for DSD
+  `source.dsd_rate_hz`.
+
+## Status of an album
+
+One `AlbumStatus` summarises an album in three densities (album page card, the *Status* column of the Workspace list with a
+popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
+(amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
+album's tags (what it would fix is not counted yet). Only items of the *block* and *decision* tiers are action items (at most three,
+then "+N", each with its one-click fix: *Unify to “X”*, *Crop to a square*, or *Go to the field*, which selects every track
+of the album and focuses that field of the side panel); notes never count. A required tag that is missing is one
+kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others), whether it
+comes from the album summary or from the pipeline check. *Details* (closed, remembered) lists, as plain
+rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
+check, path and the notes. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
+place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
+provider evidence ("why suggested") is the tooltip of the provider select.
+
+## Tag grid
+
+The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing, multiple selection with a side panel (`‹different values›`), column menus, tools (renumber, tags from filename, upper/lower case, totals), covers, album merge and track moves. Edited cells are highlighted and the tooltip shows the original value.
+
+### Toolbar
+
+The toolbar has three zones: filters and *View*, selection, then *Actions*, *Columns*, *Checks* (integrity verification, analysis) and the primary *Run pipeline…*.
+
+### Columns
+
+- The selection column and the first identity column (Album / File) stay fixed when scrolling horizontally.
+- The grid always has the columns of the required tags. The empty cells are highlighted, and the disc columns are hidden while the album has a single disc.
+- The *Integrity* and *Analysis* columns are off by default. The *File* cell shows an icon for a track that is corrupt, whose check failed, or whose analysis is suspect. Turn the columns on from *Columns*.
+- Saved layouts keep what you customised (columns hidden or turned on, order, widths). Only the new defaults apply to everything else.
+
+### Resizing columns
+
+Every column header has a drag handle on its right edge: drag to resize, double-click to fit the widest visible value, or focus it and use the arrow keys (Enter fits the content). New columns start as wide as their header needs. The widths are remembered separately for *By album* and *All tracks*. *Columns › Reset widths* restores the defaults.
+
+### Side panel
+
+The side panel closes with the button on the right of the toolbar (the state is remembered). Below 1440 px it opens as an overlaid drawer, by default as soon as you select something; the *Side panel* option of the *View* menu overrides it. The side panel always lists the required tags, an empty one as a highlighted field.
+
+### Multi-value tags, merges and paste
+
+- Multi-value tags are displayed and typed as `a; b` (separator `; `). A value that contains
+  `; ` (or leading/trailing spaces) cannot pass through this text form: the cell then opens a
+  list editor (one field per value); the same editor is in the context menu and in the side panel.
+  Empty values are never saved: an empty commit removes the tag.
+- Albums emptied by a merge / move are hidden, not deleted (undo brings them
+  back).
+- Paste: each pasted cell is a single value (it is not split on `; `). One value across several selected rows fills them all; N values run from top to bottom
+  over the selected rows (or from the active row if one is selected).
+
+## Listening in the browser
+
+A *Play* button in each row of the tag grid (next to the file or album name), in the side panel when one track is
+selected and in the spectrogram dialog plays the track in the browser (FLAC is served as is, with HTTP range requests, so seeking
+is immediate; a converted WAV, AIFF, ALAC or DSD source plays its staged FLAC). A slim player bar appears at the bottom of
+the page with play/pause, the position (a slider with the time), the title and album, previous / next track within the
+album and *Close*. There is a single player: starting another track replaces the current one, a track that ends moves to the next
+one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. It stops when the workspace is
+closed or changed. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
+In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
+Nothing is written anywhere: the player only reads the same files the app already reads.
+
+## Providers and the Common pipeline
+
+A provider stands for a store and has a pipeline: an ordered list of rules (possibly empty).
+The *Common* pipeline runs *after* the provider's one (if *Use Common pipeline (after this one)* is on)
+and for albums with no provider. *Run pipeline…* runs each album with its effective provider: the assigned one, else the
+suggested one, else (or when you pick *none* in the dialog) only the Common pipeline. Rules work only on the overlay tags: the output file names are decided
+by the export templates.
+
+## Provider detection
+
+Each provider has editable hints (Settings › Providers › *Provider recognition*):
+
+- typical tags: the tag name (empty = any tag) and a regex on the value, for example `COMMENT` ~ `bandcamp\.com`;
+- regexes on the file names (without extension), on the album path and on the ZIP name.
+
+Each hint contributes a score from 0 to 1, and hints combine as independent probabilities
+(`1 - product of (1 - contribution)`). A tag present in all files is worth 0.8 (proportional to the share of files that have it),
+file names are worth 0.5 (the provider's *Tags from path* rules, tags from path, count too), and the folder path and the ZIP name 0.4 each.
+File names alone never suffice for automatic assignment, because patterns like `01 - Title` are shared by several stores.
+
+When a workspace loads, each album gets its provider automatically if the score reaches the threshold (default 0.7)
+and beats the runner-up by at least the margin (default 0.2). Two equal providers are never assigned. Threshold and margin
+are changed in Settings › General › *Provider recognition*. If the values are not met, the provider stays a suggestion
+to confirm. The reason is shown on the album (for example “tag COMMENT: bandcamp.com”), for both assigned and suggested providers.
+On the provider page, *Test on the current workspace* shows, for each open album, the score and whether with those hints
+(even unsaved ones) the provider would be assigned, only suggested, or beaten by another.
+
+The initial hints are editable: Bandcamp has `COMMENT` ~ `bandcamp\.com` and the ZIP name `Artist - Album.zip`; OTOTOY has the file names
+`1_01_...` and any tag containing “ototoy”; HDtracks and Qobuz only have any tag containing the store name.
+On existing installations, migration 0020 converts the old hints and fills in those of the default providers that were left empty.
+
+## See also
+
+[Rules](rules.md), [Quality checks](quality.md), [Export](export.md).
