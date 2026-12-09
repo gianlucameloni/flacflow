@@ -18,7 +18,7 @@ track, tied to the source's size and mtime: if the file changes it is checked ag
 
 The UI shows a badge in the album list (*N corrupt*, *not verifiable*, *checking n/m*, *intact*),
 the *Integrity* column in the grid (hidden by default: enable it from *Columns*; a corrupt track gets an icon in the *File* cell anyway), the
-*Problems only* filter in the *All tracks* view and the *Start integrity check* button (all albums, the
+*Integrity problems only* filter in the *All tracks* view (it counts corrupt tracks and failed checks, not the tracks without an MD5, which the export fixes with *Fill in a missing MD5*; turning it on shows the *Integrity* column with the reason for each track) and the *Start integrity check* button (all albums, the
 checked albums, the track selection) with a progress indicator and *Stop*. The job uses at
 most `MAX_ENCODERS` processes, shared with the export and the post-export verification.
 
@@ -29,7 +29,7 @@ preview (not a warning); if the check has not finished, the preview warns “No 
 
 ## Spectral analysis and hi-res authenticity
 
-On request (the *Start analysis* button, on all albums, the checked albums or the selected tracks;
+On request (the *Start spectral analysis* button, on all albums, the checked albums or the selected tracks;
 or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › General*,
 off by default because it is heavier than the integrity check), FlacFlow reads, read-only, 5 windows of about 4 s spread over the track (the first and last
 5% are skipped; for short tracks the windows get shorter) and computes:
@@ -50,7 +50,7 @@ off by default because it is heavier than the integrity check), FlacFlow reads, 
   (a low sine wave, silence) always gives *Inconclusive*, so a file with no evidence is not flagged as suspect.
 
 The result (JSON) is cached per track, tied to the source's size and mtime. In the UI: a badge in the
-album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), an *Analysis* column
+album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), a *Spectral analysis* column
 (hidden by default) with icon and cutoff frequency, a *Suspects only* filter in *All tracks*, and
 a progress bar with *Stop*. The spectrogram (`ffmpeg showspectrumpic`, log scale,
 0 Hz to Nyquist, cached in `/config/cache/spectrograms`, capped at 500 MB: the least
@@ -70,9 +70,9 @@ The analysis also reads each track in full once (about 2 seconds for a 5-minute 
   any BS.1770 meter); the album shows the worst one;
 - clipped runs: stretches of at least 3 consecutive samples at full scale for the file's bit depth.
 
-The *Analysis* column shows `DR n` next to the cutoff (a warning icon when the true peak is above 0 dBTP or there is clipping, details in the tooltip),
+The *Spectral analysis* column shows `DR n` next to the cutoff (a warning icon when the true peak is above 0 dBTP or there is clipping, details in the tooltip),
 the album card shows the album DR and the worst true peak. In the album warnings: "true peak above 0 dBTP" and "clipping" (more than 10 clipped runs in a track). They are information only.
-Results from earlier versions have no DR and show `DR —` until the next *Start analysis*, which recomputes those tracks once (up to date results are not redone).
+Results from earlier versions have no DR and show `DR —` until the next *Start spectral analysis*, which recomputes those tracks once (up to date results are not redone).
 
 Limits: it is a heuristic and never blocks the export. A digital master filtered at 20 kHz can
 look lossy (low confidence between 19 and 20 kHz); a real hi-res file with very weak ultrasonics (more

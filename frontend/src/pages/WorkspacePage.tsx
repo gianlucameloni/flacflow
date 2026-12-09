@@ -155,6 +155,9 @@ function AlbumList() {
           <Button icon={ShieldCheck} aria-haspopup="menu" data-testid="controls-button" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
             {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
           </Button>
+          <Button icon={Mic2} data-testid="lyrics-button" onClick={() => setLyricsOpen(true)}>
+            {t("lyrics.menu")}
+          </Button>
           <Button variant={stage === "pipeline" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={() => setRequest({ album_ids: pipelineIds })}>
             {picked.size > 0 ? t("workspace.runPipelineSelected", { n: picked.size }) : pending.length > 0 ? t("workspace.runPipelinePending", { n: pending.length }) : t("workspace.runPipelineOn")}
           </Button>
@@ -187,9 +190,6 @@ function AlbumList() {
           </MenuItem>
           <MenuItem onClick={() => (setMenu(null), analysis.mutate(scope))}>
             <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
-          </MenuItem>
-          <MenuItem onClick={() => (setMenu(null), setLyricsOpen(true))}>
-            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
           </MenuItem>
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyFlac")}</p>
         </Popover>

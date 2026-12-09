@@ -70,6 +70,7 @@ export function TrackWorkbench({
   pipelineTitle,
   checkRequest,
   focusRequest,
+  forceColumns,
 }: {
   tracks: TrackRow[];
   /** unfiltered data (selection pruning, known tag keys) */
@@ -92,10 +93,19 @@ export function TrackWorkbench({
   checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
   /** a status item asked to edit one tag of the selection: open the panel and focus that field */
   focusRequest?: { tag: string; id: number } | null;
+  /** columns the page wants visible right now (e.g. Integrity while filtering on its problems); not saved */
+  forceColumns?: string[];
 }) {
   const t = useT();
   const actions = useTrackActions();
-  const [layout, setLayout] = usePersistentState<GridLayout>(`flacflow.grid.layout.${mode}`, EMPTY_LAYOUT);
+  const [savedLayout, setLayout] = usePersistentState<GridLayout>(`flacflow.grid.layout.${mode}`, EMPTY_LAYOUT);
+  const layout = useMemo<GridLayout>(
+    () =>
+      forceColumns && forceColumns.length > 0
+        ? { ...savedLayout, hidden: savedLayout.hidden.filter((h) => !forceColumns.includes(h)), shown: [...new Set([...(savedLayout.shown ?? []), ...forceColumns])] }
+        : savedLayout,
+    [savedLayout, forceColumns],
+  );
   const orderRef = useRef<number[]>([]);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add" | "view" | "controls"; anchor: Anchor } | null>(null);
@@ -347,6 +357,15 @@ export function TrackWorkbench({
           >
             {t("workspace.mergeAlbums2")}
           </MenuItem>
+          <MenuSep />
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              setLyricsOpen(true);
+            }}
+          >
+            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
+          </MenuItem>
         </Popover>
       )}
 
@@ -424,14 +443,6 @@ export function TrackWorkbench({
             }}
           >
             <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              setLyricsOpen(true);
-            }}
-          >
-            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
           </MenuItem>
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
         </Popover>
