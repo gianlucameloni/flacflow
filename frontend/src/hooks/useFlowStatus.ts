@@ -3,6 +3,8 @@ import { api } from "../api/client";
 
 export interface FlowStatus {
   loaded: boolean;
+  /** the album and run lists have arrived (the counts below are final) */
+  ready: boolean;
   albums: number;
   modified: number;
   /** albums still to export (the latest, not yet cleaned run counts its clean albums as done) */
@@ -10,9 +12,11 @@ export interface FlowStatus {
   exported: number;
   /** a finished run waits for cleanup */
   toClean: boolean;
+  /** albums of the latest finished run changed again after it: the export has to be redone */
+  stale: boolean;
 }
 
-/** Live counts of the workspace → export → cleanup flow, shown as badges in the navigation. */
+/** Live counts of the workspace → export → cleanup flow, shown as the badge of the navigation and by the in-page steps. */
 export function useFlowStatus(): FlowStatus {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const loaded = ws.data?.status === "loaded";
@@ -25,12 +29,15 @@ export function useFlowStatus(): FlowStatus {
     toClean ? latest.albums.filter((a) => a.written + a.verified + a.skipped > 0 && a.error === 0 && a.verify_failed === 0).map((a) => a.album_id) : [],
   );
   const todo = list.filter((a) => !exportedIds.has(a.id) || a.unexported_changes > 0).length;
+  const stale = list.some((a) => exportedIds.has(a.id) && a.unexported_changes > 0);
   return {
     loaded,
+    ready: !loaded || (albums.data !== undefined && runs.data !== undefined),
     albums: list.length,
     modified: list.filter((a) => a.modified_tracks > 0).length,
     todo,
     exported: list.length - todo,
     toClean,
+    stale,
   };
 }

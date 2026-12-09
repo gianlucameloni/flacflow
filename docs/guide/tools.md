@@ -1,8 +1,8 @@
 # Tools
 
-Compare, Folder check and Apply structure and tags, and the reference folders they can read.
+Compare, Folder check, Apply structure and tags and Export history, and the reference folders they can read.
 
-The *Tools* menu opens a dropdown with *Compare*, *Folder check* and *Apply structure and tags*, each with a one-line description, and *All tools* (an index page with the same three as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check` and `#/tools/apply-structure` (the old `#/compare` and `#/export?view=verify` addresses redirect there).
+The *Tools* menu opens a dropdown with *Compare*, *Folder check*, *Apply structure and tags* and *Export history*, each with a one-line description, and *All tools* (an index page with the same four as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check`, `#/tools/apply-structure` and `#/tools/history` (the old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect there).
 
 ## Compare
 
@@ -106,3 +106,7 @@ roots is ignored, with a warning in the log.
 ## See also
 
 [Export](export.md), [Deploy](deploy.md#environment-variables).
+
+## Export history
+
+Tools › *Export history* lists the runs FlacFlow recorded (date, workspace folder, profile, files written and removed per destination), expandable down to single files, and the originals moved by *Archive originals*. It is for reference only. *Forget this run* and *Clear history* delete only the database entries. Details and retention are in [Export](export.md#export-history).

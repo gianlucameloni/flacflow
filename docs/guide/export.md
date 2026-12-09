@@ -4,18 +4,18 @@ The Export page, export profiles, verification, ReplayGain, checksums, extra fil
 
 ## Export page
 
-The Export page is divided into numbered steps.
+The Export page is reached from the *Export* step (or *Go to export*) and shows the in-page steps under its title; its own sections are not numbered, so they do not clash with those steps. Without a workspace the page redirects to the Workspace. When you come back after editing tags and the report of the last run would be showing, the page opens on a new export instead, with a *Show the last report* link.
 
-1. *Profile and albums*: one status pill per album and a summary (blocked / to decide).
-2. *Preview and start*. The preview computes itself, debounced, when the page opens and whenever the albums, destinations or profile change; *Recalculate* is a secondary link. *Start export* sits next to the summary and is enabled when nothing blocks. The plan is sorted by consequence:
+- *Profile and albums*: one status pill per album and a summary (blocked / to decide).
+- *Preview and start*. The preview computes itself, debounced, when the page opens and whenever the albums, destinations or profile change; *Recalculate* is a secondary link. *Start export* sits next to the summary and is enabled when nothing blocks. The plan is sorted by consequence:
    - the blocked albums, counted as "1 blocked album" (one sentence per problem, the technical detail in a disclosure). Every blocked album has *Exclude album*, plus *Open album* and *Run pipeline…* for missing tags and *Force…* for a corrupt file. *Export without blocked albums* leaves them out of the selection;
    - everything that needs a decision: split albums with *Set ALBUMARTIST on the whole album*, files already at the destination with *Skip existing files* preselected, other decisions;
    - a collapsed *Notes* list.
 
-   The header says "No errors" and "N to decide", followed by the file detail. The live progress of the run is in step 2 (*Stop export…* asks for confirmation and leaves the files already written on disk). When the export finishes, the run card lists what happened after the files were written, one row each with the same layout (MD5 filled, ReplayGain, media servers, scripts). The title becomes "Completed with N warnings" when any of them failed.
-3. *Cleanup*: *Clean up workspace…* is the primary button of this step, and *New export* sits above the run. See [Cleanup](cleanup.md).
+   The header says "No errors" and "N to decide", followed by the file detail. The live progress of the run is in that section (*Stop export…* asks for confirmation and leaves the files already written on disk). When the export finishes, the run card lists what happened after the files were written, one row each with the same layout (MD5 filled, ReplayGain, media servers, scripts). The title becomes "Completed with N warnings" when any of them failed.
+- *Cleanup* (also reached from the *Cleanup* step, `#/export?step=cleanup`, which scrolls to it): *Clean up workspace…* is the primary button of this step, and *New export* sits above the run. See [Cleanup](cleanup.md).
 
-The recorded runs are in the *History* view (see [Export history](#export-history)).
+The recorded runs are in Tools › *Export history* (see [Export history](#export-history)).
 
 ## Export profiles and encoder profiles
 
@@ -282,10 +282,10 @@ source track, album folder, workspace, profile) and the archive moves. Only *ver
 
 The history is informational only: no function reads it to decide anything (conflicts, cleanup, purchases, warnings).
 
-- Export › History (with a link from Settings): list of runs (date, workspace folder, profile,
+- Tools › *Export history* (`#/tools/history`, with a link from Settings; the old `#/export?view=history` redirects there): list of runs (date, workspace folder, profile,
   files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
   delete only the database entries (with confirmation): exported files are never touched.
-- Retention: in Export › History you set how many days to keep entries (default 90, `0` = no limit). Older
+- Retention: in Settings › General you set how many days to keep entries (default 90, `0` = no limit). Older
   entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
   file (`general.history_retention_days`).
 - If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.

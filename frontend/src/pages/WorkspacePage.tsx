@@ -23,6 +23,7 @@ import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
+import { FlowSteps } from "../components/FlowSteps";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
@@ -340,6 +341,7 @@ export function WorkspacePage() {
           </>
         }
       />
+      <FlowSteps />
       {waiting > 0 && (
         <Alert tone="info" data-testid="purchases-waiting">
           {t("purchases.openWorkspaceInfo", { n: waiting })}

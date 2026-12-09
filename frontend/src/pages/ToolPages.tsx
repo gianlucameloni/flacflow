@@ -1,3 +1,4 @@
+import { HistoryPanel } from "../components/HistoryPanel";
 import { FolderCheckPanel } from "../components/FolderCheckPanel";
 import { RestructurePanel } from "../components/RestructurePanel";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -27,6 +28,20 @@ export function ApplyStructurePage() {
         breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("common.applyStructure") }]}
       />
       <RestructurePanel />
+    </div>
+  );
+}
+
+export function HistoryPage() {
+  const t = useT();
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={t("tools.exportHistory")}
+        subtitle={t("tools.subtitleHistory")}
+        breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("tools.exportHistory") }]}
+      />
+      <HistoryPanel />
     </div>
   );
 }

@@ -252,7 +252,7 @@ function SettingsContent() {
         title={t("settings.settings")}
         subtitle={t("settings.providersAndPipelines")}
         actions={
-          <Link to="/export" search={{ view: "history" }} className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
+          <Link to="/tools/history" className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
             {t("settings.exportHistory")} <ArrowRight size={14} aria-hidden />
           </Link>
         }

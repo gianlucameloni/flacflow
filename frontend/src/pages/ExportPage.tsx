@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Info, Play, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -10,7 +10,7 @@ import { albumStatus } from "../components/statusModel";
 import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
-import { HistoryPanel } from "../components/HistoryPanel";
+import { FlowSteps } from "../components/FlowSteps";
 import { stopExportMessage, fmtEta } from "../components/JobsBar";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { toast } from "../components/Toast";
@@ -21,10 +21,11 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Field } from "../components/ui/Field";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
+import { Segmented } from "../components/ui/Tabs";
 import { Section } from "../components/ui/Section";
 import { Spinner } from "../components/ui/Spinner";
-import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { HISTORY_EVENT, toastUndoable } from "../hooks/useHistory";
+import { useFlowStatus } from "../hooks/useFlowStatus";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
@@ -661,7 +662,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
-function Setup({ onStarted }: { onStarted: (id: number) => void }) {
+function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const search = useSearch({ strict: false }) as { exclude?: string };
@@ -815,7 +816,15 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
   return (
     <DestLabelCtx.Provider value={plan?.labels ?? { opus: destLabel("opus", undefined, profile.opus) }}>
     <div className="space-y-4">
-      <Section step={1} title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
+      {onShowReport && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400" data-testid="export-changed-note">
+          {t("export.changedSinceReport")}{" "}
+          <button type="button" className="link" onClick={onShowReport} data-testid="show-last-report">
+            {t("export.showLastReport")}
+          </button>
+        </p>
+      )}
+      <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
           <Field label={t("common.exportProfile")}>
             <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
@@ -862,7 +871,6 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
       </Section>
 
       <Section
-        step={2}
         title={t("export.previewAndStart")}
         subtitle={t("export.computeWhatWould")}
         testId="export-step-2"
@@ -1032,7 +1040,7 @@ function Setup({ onStarted }: { onStarted: (id: number) => void }) {
         )}
       </Section>
 
-      <Section step={3} title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-3">
+      <Section title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-3">
         <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
       </Section>
 
@@ -1135,7 +1143,7 @@ function AutoModeSuggestion({ run }: { run: ExportRun }) {
   );
 }
 
-function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
+function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () => void; scrollToCleanup: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -1154,6 +1162,11 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const [albumsOpen, setAlbumsOpen] = useState<boolean | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const r = run.data;
+  // ?step=cleanup: bring the cleanup section into view once the report is on screen
+  const hasReport = !!r;
+  useEffect(() => {
+    if (scrollToCleanup && hasReport) document.querySelector('[data-testid="export-step-3"]')?.scrollIntoView({ block: "center" });
+  }, [scrollToCleanup, hasReport]);
   if (!r)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -1212,7 +1225,6 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       )}
 
       <Section
-        step={2}
         testId="export-step-2"
         title={
           <span className="flex items-center gap-2">
@@ -1308,7 +1320,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         </div>
       )}
 
-      <Section step={3} title={t("common.cleanup")} subtitle={t("export.removeTheExported")} testId="export-step-3" className={running ? "opacity-70" : ""}>
+      <Section title={t("common.cleanup")} subtitle={t("export.removeTheExported")} testId="export-step-3" className={running ? "opacity-70" : ""}>
         {cleaned ? (
           <CleanupReportView report={cleaned} />
         ) : running ? (
@@ -1344,14 +1356,15 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
         onDone={(rep) => {
           setCleanupOpen(false);
           setReport(rep);
-          toast(rep.workspace_closed ? t("export.cleanupDoneWorkspace") : t("export.cleanupDone"));
-          if (!rep.workspace_closed) void qc.invalidateQueries({ queryKey: ["export-run", runId] });
-          // the workspace is gone: back to the Workspace, whose empty state lists the next purchases
+          toast(rep.workspace_closed ? t("export.cleanupDoneOpenNext") : t("export.cleanupDone"));
           if (rep.workspace_closed) {
             // the archived / deleted source is no longer a purchase: look again so the list is right
             void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
-            void navigate({ to: "/" });
+          } else {
+            void qc.invalidateQueries({ queryKey: ["export-run", runId] });
           }
+          // back to the Workspace: its empty state lists the next purchases; after a partial cleanup it shows the albums left
+          void navigate({ to: "/" });
         }}
       />
     </div>
@@ -1362,62 +1375,46 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
 function ExportFlow() {
   const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const flow = useFlowStatus();
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
+  const search = useSearch({ strict: false }) as { step?: string };
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
-  if (ws.isLoading)
+  const [reportShown, setReportShown] = useState(false);
+  if (ws.isLoading || !flow.ready)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
         <Spinner /> {t("common.loading")}
       </p>
     );
-  if (ws.data?.status !== "loaded") {
-    return (
-      <EmptyState title={t("common.noWorkspaceLoaded")} action={<Link to="/" className="btn btn-primary">{t("common.openAFolder")}</Link>}>
-        {t("export.openAFolder")}
-      </EmptyState>
-    );
-  }
+  // nothing to export without a workspace: the Workspace page offers the purchases and the folder browser
+  if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
   const latest = runs.data?.[0];
-  const shown = runId ?? (latest && latest.id !== dismissed ? latest.id : null);
+  const cleanupStep = search.step === "cleanup";
+  // tags changed after the last finished run: a new export is what is wanted, the old report stays one click away
+  const staleReport = !!latest && latest.status !== "running" && flow.stale && !cleanupStep && !reportShown;
+  const shown = runId ?? (latest && latest.id !== dismissed && !staleReport ? latest.id : null);
   return shown !== null ? (
     <RunView
       runId={shown}
+      scrollToCleanup={cleanupStep && shown === latest?.id}
       onNew={() => {
         setDismissed(shown);
         setRunId(null);
       }}
     />
   ) : (
-    <Setup onStarted={setRunId} />
+    <Setup onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 
 export function ExportPage() {
   const t = useT();
-  const search = useSearch({ strict: false }) as { view?: string };
-  const navigate = useNavigate();
-  const view: "export" | "history" = search.view === "history" ? "history" : "export";
-  const setView = (v: "export" | "history") => void navigate({ to: "/export", search: v === "export" ? {} : { view: v } });
   return (
     <div className="space-y-4">
       <PageHeader title={t("common.export")} subtitle={t("export.writeTheWorkspace")} />
-      <Segmented
-        label={t("export.exportView")}
-        idPrefix="export-view"
-        value={view}
-        onChange={setView}
-        items={[
-          { value: "export", label: t("common.export") },
-          { value: "history", label: t("export.history") },
-        ]}
-      />
-      <TabPanel idPrefix="export-view" value="export" active={view === "export"}>
-        <ExportFlow />
-      </TabPanel>
-      <TabPanel idPrefix="export-view" value="history" active={view === "history"}>
-        <HistoryPanel />
-      </TabPanel>
+      <FlowSteps />
+      <ExportFlow />
     </div>
   );
 }
