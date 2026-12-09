@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUp, ChevronDown, ChevronRight, Download, Folder, Music, Square, Trash2, Upload } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Download, Folder, FolderOutput, Library, type LucideIcon, Music, Square, Trash2, Upload } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CompareRef, CompareWsTrack } from "../api/types";
@@ -14,7 +14,6 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { Section } from "../components/ui/Section";
 import { Progress } from "../components/ui/Progress";
 import { Spinner } from "../components/ui/Spinner";
-import { Segmented } from "../components/ui/Tabs";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtNumber, translate, useT } from "../i18n";
 
@@ -89,6 +88,41 @@ function ExportBrowser({ onAdd, busy, scope = "export" }: { onAdd: (paths: strin
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+type RefSource = "reference" | "export" | "upload";
+
+/** Step 1 chooser: where the files to compare come from. One card per source, one panel below. */
+function SourceCards({ value, onChange, items }: { value: RefSource; onChange: (v: RefSource) => void; items: { value: RefSource; icon: LucideIcon; title: string; hint: string; disabled?: boolean }[] }) {
+  const t = useT();
+  return (
+    <div role="radiogroup" aria-label={t("compare.whereAreThe")} className="grid gap-2 sm:grid-cols-3" data-testid="cmp-source">
+      {items.map((it) => {
+        const active = it.value === value;
+        const Icon = it.icon;
+        return (
+          <button
+            key={it.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={it.disabled}
+            onClick={() => onChange(it.value)}
+            data-testid={`cmp-source-${it.value}`}
+            className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              active ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500 dark:bg-indigo-950/30" : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/60"
+            }`}
+          >
+            <Icon size={20} aria-hidden className={`mt-0.5 shrink-0 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-500"}`} />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">{it.title}</span>
+              <span className="block break-words text-xs text-zinc-500 dark:text-zinc-400">{it.hint}</span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -344,9 +378,11 @@ export function ComparePage() {
   const s = st.data;
   const wsOpen = s?.workspace_open ?? false;
   const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
-  const hasReference = (cfg.data?.reference_roots ?? []).some((r) => !r.error);
-  const [storedOrigin, setOrigin] = usePersistentState<"export" | "reference">("flacflow.compareOrigin", "export");
-  const origin = storedOrigin === "reference" ? "reference" : "export";
+  const refRoots = (cfg.data?.reference_roots ?? []).filter((r) => !r.error);
+  const hasReference = refRoots.length > 0;
+  const [storedSource, setSource] = usePersistentState<RefSource | "">("flacflow.compareSource", "");
+  // reference folders are the default when mounted; a stale "reference" choice falls back to the export folders
+  const source: RefSource = storedSource === "upload" || storedSource === "export" ? storedSource : hasReference ? "reference" : "export";
   const tracks = useQuery({ queryKey: ["compare-tracks"], queryFn: api.compareTracks, enabled: wsOpen });
   const [profile, setProfile] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -435,24 +471,28 @@ export function ComparePage() {
         </div>
       ) : (
         <>
-          <Step n={1} title={t("compare.references")}>
-            <div className="grid gap-4 md:grid-cols-2">
-              <DropZone onFiles={(f) => void upload(f)} busy={busy || running} />
-              <div className="space-y-2">
-                {hasReference && (
-                  <Segmented
-                    size="sm"
-                    label={t("compare.sourceOfThe")}
-                    value={origin}
-                    onChange={setOrigin}
-                    items={[
-                      { value: "export", label: t("compare.exportFolders") },
-                      { value: "reference", label: t("compare.references") },
-                    ]}
-                  />
-                )}
-                <ExportBrowser key={origin} scope={hasReference ? origin : "export"} onAdd={(paths) => void addPaths(paths)} busy={busy || running} />
-              </div>
+          <Step n={1} title={t("compare.filesToCompare")}>
+            <div className="space-y-3">
+              <SourceCards
+                value={source}
+                onChange={setSource}
+                items={[
+                  {
+                    value: "reference",
+                    icon: Library,
+                    title: t("compare.referenceFolders"),
+                    hint: hasReference ? refRoots.map((r) => r.path).join(", ") : t("compare.referenceNotMounted"),
+                    disabled: !hasReference,
+                  },
+                  { value: "export", icon: FolderOutput, title: t("compare.exportFolders"), hint: t("compare.exportFoldersHint") },
+                  { value: "upload", icon: Upload, title: t("compare.uploadFiles"), hint: t("compare.uploadFilesHint") },
+                ]}
+              />
+              {source === "upload" ? (
+                <DropZone onFiles={(f) => void upload(f)} busy={busy || running} />
+              ) : (
+                <ExportBrowser key={source} scope={source} onAdd={(paths) => void addPaths(paths)} busy={busy || running} />
+              )}
             </div>
           </Step>
           <Step n={2} title={t("compare.matchingWithThe")}>
