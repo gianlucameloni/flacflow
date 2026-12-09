@@ -1,7 +1,7 @@
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, Check, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import type { CmpCoverSide, CmpFormatRow, CmpSpectrum, CmpTagRow, CompareItem } from "../api/types";
+import type { CmpCoverSide, CmpFormatRow, CmpSpectrum, CmpTagRow, CompareAudioAxis, CompareItem } from "../api/types";
 import { Badge, type Tone } from "./ui/Badge";
 import { TabPanel, Tabs } from "./ui/Tabs";
 import { labelMap, msgText, translate, useT, type MessageKey, type MsgText, type TFn } from "../i18n";
@@ -24,19 +24,28 @@ const yn = (t: TFn, v: unknown) => (v ? t("common.yes") : t("common.no"));
 const DIFF_CLS = "bg-red-50 dark:bg-red-950/30";
 const INFO_CLS = "bg-amber-50 dark:bg-amber-950/20";
 
-export function VerdictBadge({ kind, label }: { kind: string; label?: MsgText }) {
+/** Audio axis of the verdict: better / same (within the tolerances) / different. */
+export function AudioBadge({ kind }: { kind: CompareAudioAxis }) {
   const t = useT();
-  const good = kind === "equivalent" || kind === "audio_better";
-  const tone: Tone = good ? "ok" : kind === "metadata_differences" ? "warn" : "error";
-  const Icon = good ? Check : kind === "metadata_differences" ? AlertTriangle : X;
-  const text =
-    { equivalent: t("compare.equivalent"), metadata_differences: t("compare.metadataDifferences"), audio_differences: t("compare.audioDifferences"), audio_better: t("compare.audioBetterThan"), error: t("common.error") }[kind] ||
-    t.msg(label) ||
-    kind;
+  const tone: Tone = kind === "better" || kind === "same" ? "ok" : "error";
+  const Icon = kind === "better" ? ArrowUp : kind === "same" ? Check : X;
+  const text = { better: t("compare.axisBetter"), same: t("compare.axisSame"), different: t("compare.axisDifferent"), error: t("common.error") }[kind];
   return (
-    <Badge tone={tone} data-verdict={kind}>
-      <Icon size={12} aria-hidden />
+    <Badge tone={kind === "same" ? "neutral" : tone} data-audio={kind}>
+      <Icon size={12} aria-hidden className={kind === "same" ? "text-green-600 dark:text-green-400" : undefined} />
       {text}
+    </Badge>
+  );
+}
+
+/** Metadata axis: tags, cover and ID3 version equal or not. */
+export function MetadataBadge({ kind }: { kind: "same" | "different" | null }) {
+  const t = useT();
+  if (kind === null) return <span className="text-zinc-400">—</span>;
+  return (
+    <Badge tone={kind === "same" ? "neutral" : "warn"} data-metadata={kind}>
+      {kind === "same" ? <Check size={12} aria-hidden className="text-green-600 dark:text-green-400" /> : <AlertTriangle size={12} aria-hidden />}
+      {kind === "same" ? t("compare.axisSame") : t("compare.axisDifferent")}
     </Badge>
   );
 }

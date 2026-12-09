@@ -159,6 +159,7 @@ def test_e2e_opus_and_aac_references(wsc: TestClient, lib: Path, settings: Setti
     assert it["Beta"]["kind"] == "aac" and it["Beta"]["verdict"]["verdict"] == "equivalent", it["Beta"]["verdict"]
     g = it["Gamma"]["verdict"]
     assert g["verdict"] == "metadata_differences" and "tag diversi" in txt(g["metadata_causes"])
+    assert g["audio"] == "same" and g["metadata"] == "different"
     assert "copertina diversa" in txt(g["metadata_causes"])
     assert rep["thresholds"]["snr_tolerance_opus_db"] == 2.0
     rid = it["Gamma"]["ref_id"]
@@ -224,3 +225,12 @@ def test_better_fidelity_is_an_improvement_not_a_difference():
     both = verdict.decide("mp3", ok_fmt, ok_tags, cover, audio(33.0, 0.5))  # louder as well: still a difference
     assert both["verdict"] == "audio_differences"
     assert verdict.album_summary([{"verdict": better}])["counts"]["audio_better"] == 1
+    # the two axes stay separate: better audio with different tags is still "better" on the audio axis
+    meta_tags = {**ok_tags, "counts": {"different": 1}}
+    better_meta = verdict.decide("mp3", ok_fmt, meta_tags, {"status": "different"}, audio(33.0))
+    assert (better["audio"], better["metadata"]) == ("better", "same")
+    assert (worse["audio"], both["audio"]) == ("different", "different")
+    assert better_meta["audio"] == "better" and better_meta["metadata"] == "different"
+    summ = verdict.album_summary([{"verdict": better}, {"verdict": better_meta}, {"verdict": worse}, {"verdict": {"verdict": "error"}}])
+    assert summ["audio_counts"] == {"better": 2, "same": 0, "different": 1, "error": 1}
+    assert summ["metadata_counts"] == {"same": 2, "different": 1}

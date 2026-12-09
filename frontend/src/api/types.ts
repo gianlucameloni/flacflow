@@ -1242,6 +1242,7 @@ export interface CompareRef {
   verdict: CompareVerdictKind | null;
 }
 export type CompareVerdictKind = "equivalent" | "metadata_differences" | "audio_differences" | "audio_better" | "error";
+export type CompareAudioAxis = "better" | "same" | "different" | "error";
 export interface CompareState {
   exists: boolean;
   status: "idle" | "running" | "done" | "cancelled" | "error";
@@ -1315,7 +1316,8 @@ export interface CompareItem {
   size: number;
   match: { track: CompareTrackLabel | null; confidence: number; reason: MsgText; manual: boolean };
   error?: MsgText;
-  verdict: { verdict: CompareVerdictKind; label: MsgText; audio_causes: Msg[]; metadata_causes: Msg[] };
+  /** audio and metadata are the two axes of the combined verdict, shown separately */
+  verdict: { verdict: CompareVerdictKind; label: MsgText; audio: CompareAudioAxis; metadata: "same" | "different" | null; audio_causes: Msg[]; metadata_causes: Msg[] };
   [k: string]: any;
 }
 export interface CompareReport {
@@ -1326,6 +1328,8 @@ export interface CompareReport {
   summary: {
     tracks: number;
     counts: Record<CompareVerdictKind, number>;
+    audio_counts: Record<CompareAudioAxis, number>;
+    metadata_counts: Record<"same" | "different", number>;
     equivalent_pct: number;
     mean_delta_snr_db: number | null;
     worst_delta_snr_db: number | null;

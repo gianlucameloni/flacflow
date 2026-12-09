@@ -652,10 +652,12 @@ class CompareManager:
             res = s.results.get(r.id)
             if res is None:
                 continue
+            v = dict(res["verdict"])
+            v["audio"], v["metadata"] = verdict.axes(v)
             items.append({
                 "ref_id": r.id, "name": r.name, "display": r.display, "kind": r.format, "size": r.size,
                 "match": {"track": labels.get(r.track_id), "confidence": r.confidence, "reason": r.reason, "manual": r.manual},
-                **res,
+                **res, "verdict": v,
             })  # fmt: skip
         return {
             "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
