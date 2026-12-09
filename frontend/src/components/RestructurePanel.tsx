@@ -550,7 +550,7 @@ export function RestructurePanel() {
             </Field>
             <Field label={t("tools.processedFlacFolder")}>
               <div className="flex flex-wrap items-center gap-2">
-                <Button icon={FolderOpen} onClick={() => setPicker("flac")} disabled={running}>
+                <Button icon={FolderOpen} onClick={() => setPicker("flac")} disabled={running} data-testid="restructure-flac-choose">
                   {t("tools.chooseFolder")}
                 </Button>
                 <span className="min-w-0 break-all font-mono text-xs" data-testid="restructure-flac-path">
