@@ -101,6 +101,12 @@ provider evidence ("why suggested") is the tooltip of the provider select.
 
 The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing, multiple selection with a side panel (`‹different values›`), column menus, tools (renumber, tags from filename, upper/lower case, totals), covers, album merge and track moves. Edited cells are highlighted and the tooltip shows the original value.
 
+### Covers
+
+The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *Find a better cover…*. The last one searches iTunes, Deezer and the Cover Art Archive
+(the server makes the requests, sending `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`) and applies the cover you pick to the whole album
+as one change you can undo. See [Quality](quality.md#find-a-better-cover).
+
 ### Toolbar
 
 The toolbar has three zones: filters and *View*, selection, then *Actions*, *Columns*, *Checks* (integrity verification, analysis) and the primary *Run pipeline…*.

@@ -55,6 +55,7 @@ import type {
   RunItem,
   EditItem,
   FolderImage,
+  CoverSearchResult,
   HistoryResult,
   PictureAction,
   UploadedPicture,
@@ -210,6 +211,10 @@ export const api = {
   },
   importPicture: (path: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
+  coverSearch: (albumId: number, q: string) =>
+    request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}`),
+  coverSearchApply: (albumId: number, body: { full_url: string; provider: string }) =>
+    request<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
   albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),
   editPictures: (body: {
     track_ids: number[];

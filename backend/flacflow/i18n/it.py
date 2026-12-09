@@ -934,4 +934,14 @@ IT: dict[str, Any] = {
     "cover.no_front": "nessuna copertina da ritagliare",
     "label.pic_crop": "Ritaglia copertina",
     "general.cover_min_side_invalid": "il lato minimo della copertina deve essere un intero tra 0 e 10000 (0 = nessun controllo)",
+    # ---- 18.2 ricerca copertine online
+    "cs.cover_online": "Copertina da {provider}",
+    "cover_search.host_not_allowed": "host dell'immagine non consentito",
+    "cover_search.unknown_provider": "fonte di copertine sconosciuta",
+    "cover_search.download_failed": "impossibile scaricare l'immagine",
+    "cover_search.too_many_redirects": "troppi reindirizzamenti",
+    "cover_search.http": "errore HTTP {code}",
+    "cover_search.timeout": "nessuna risposta in tempo",
+    "cover_search.conn_failed": "connessione non riuscita ({reason})",
+    "cover_search.bad_response": "risposta inattesa",
 }

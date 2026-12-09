@@ -934,4 +934,14 @@ EN: dict[str, Any] = {
     "cover.no_front": "no cover to crop",
     "label.pic_crop": "Crop cover",
     "general.cover_min_side_invalid": "the minimum cover side must be a whole number from 0 to 10000 (0 = no check)",
+    # ---- 18.2 online cover search
+    "cs.cover_online": "Cover from {provider}",
+    "cover_search.host_not_allowed": "image host not allowed",
+    "cover_search.unknown_provider": "unknown cover provider",
+    "cover_search.download_failed": "could not download the image",
+    "cover_search.too_many_redirects": "too many redirects",
+    "cover_search.http": "HTTP error {code}",
+    "cover_search.timeout": "no answer in time",
+    "cover_search.conn_failed": "connection failed ({reason})",
+    "cover_search.bad_response": "unexpected response",
 }

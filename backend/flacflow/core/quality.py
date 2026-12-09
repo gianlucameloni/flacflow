@@ -49,7 +49,9 @@ def cover_warnings(session: Session, tracks: list[Track], min_side: int) -> list
             continue
         w, hgt = pic.width, pic.height
         if min_side and min(w, hgt) < min_side:
-            out.append(_warning("cover_check", Msg("cover.warn_small", w=w, h=hgt, min=min_side)))
+            out.append(
+                _warning("cover_check", Msg("cover.warn_small", w=w, h=hgt, min=min_side), {"cover_search": True})
+            )
         if not SQUARE_MIN <= w / hgt <= SQUARE_MAX:
             out.append(
                 _warning(

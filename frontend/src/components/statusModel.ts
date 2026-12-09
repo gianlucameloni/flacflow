@@ -13,6 +13,7 @@ import { WARNING_LABELS } from "../lib";
 export type StatusFix =
   | { kind: "uniform"; tag: string; values: string[] }
   | { kind: "crop"; hash: string; track_ids: number[] }
+  | { kind: "cover_search" }
   | { kind: "focus"; tag: string };
 
 export interface StatusItem {
@@ -76,6 +77,7 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
     let fix: StatusFix | undefined;
     if (c.data?.fix) fix = { kind: "uniform", ...c.data.fix };
     else if (c.data?.crop) fix = { kind: "crop", ...c.data.crop };
+    else if (c.data?.cover_search) fix = { kind: "cover_search" };
     else if (tag) fix = { kind: "focus", tag };
     push({ key: `c:${n}`, tier: c.tier, text: `${tMsg(c.message)}${c.count > 1 ? ` (×${c.count})` : ""}`, fix });
   }

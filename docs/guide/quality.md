@@ -92,6 +92,18 @@ in pixels (reduces the cropped square, never enlarges). *Crop* creates a new pic
 (or on the whole album with *Scope: whole album*), as one change you can undo; the original picture and the file are not touched.
 JPEG stays JPEG (quality 95) and PNG stays PNG.
 
+### Find a better cover
+
+The *Find a better cover…* button (in the side panel's cover area, and next to the small-cover warning) opens a search dialog.
+It shows the current cover with its size and, below, candidates found online, each with its source, size ("up to 3000×3000" when only the maximum is known
+before downloading), title, artist and year; a chip warns when the track count differs from the album's, and those come last.
+The search is prefilled with the album artist and album and you can change it. Pick a cover and press *Use this cover*: it becomes the front cover of every track of the album
+as one change you can undo (*Undo* or the toast link); the source files are not touched. Nothing is chosen or saved automatically.
+
+The requests are made by the FlacFlow server (not by the browser, except the thumbnails) to iTunes, Deezer and MusicBrainz / Cover Art Archive,
+with the header `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`; no account or key is needed.
+If a source does not answer, the others are still shown with a note. The chosen image is downloaded by the server only from those sources' own image hosts, up to 25 MB, JPEG or PNG.
+
 ## Destination check
 
 When the workspace is loaded, a background job starts (job bar, with *Stop*) that looks at what is already where

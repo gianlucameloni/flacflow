@@ -439,7 +439,7 @@ def test_cover_warnings_small_and_not_square(client, settings, make_flac):
     assert warnings_of(client, "Ok") == [] and warnings_of(client, "Nearly") == []
     small = warnings_of(client, "Small")
     assert len(small) == 1 and "400×400" in small[0]["message"] and "500" in small[0]["message"]
-    assert small[0]["severity"] == "warning" and "data" not in small[0]
+    assert small[0]["severity"] == "warning" and small[0]["data"] == {"cover_search": True}
     wide = warnings_of(client, "Wide")
     assert len(wide) == 1 and "non quadrata" in wide[0]["message"]
     assert wide[0]["data"]["crop"]["hash"] and len(wide[0]["data"]["crop"]["track_ids"]) == 2

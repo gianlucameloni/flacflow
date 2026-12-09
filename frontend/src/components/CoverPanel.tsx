@@ -9,6 +9,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { CoverSearchButton } from "./CoverSearchDialog";
 import { CropDialog } from "./CropDialog";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
@@ -138,6 +139,7 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
         <Button size="sm" icon={Folder} onClick={() => setFolder(true)}>
           {t("workspace.chooseFromFolder")}
         </Button>
+        {firstAlbum !== undefined && <CoverSearchButton albumId={firstAlbum} />}
         <Button size="sm" variant="danger-ghost" icon={Trash2} disabled={groups.size === 0} onClick={() => void removeCovers("remove_all")}>
           {t("workspace.removeAll")}
         </Button>
