@@ -205,6 +205,13 @@ function DestinationEditor<T extends DestinationConfig>({
             <input type="checkbox" data-testid={`playlist-toggle-${ext}`} checked={value.playlist ?? false} onChange={(e) => set({ playlist: e.target.checked })} />
             {t.rich("exportSettings.writePlaylist", { ext: <code>.m3u8</code> })}
           </label>
+          <label className="flex items-start gap-2 text-sm" title={t("exportSettings.lrcHint")}>
+            <input type="checkbox" className="mt-1" data-testid={`lrc-toggle-${ext}`} checked={value.lrc ?? true} onChange={(e) => set({ lrc: e.target.checked })} />
+            <span>
+              {t("exportSettings.writeLrc")}
+              <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.lrcHint")}</span>
+            </span>
+          </label>
           {advanced}
         </div>
       </details>
@@ -601,10 +608,10 @@ function ExportProfiles() {
       const base = current;
       return api.createExportProfile({
         name,
-        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, extra_files: true, extra_exts: [], manifest: false, fill_md5: true, checksums: "none" } as FlacConfig),
-        mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
-        opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1, limit_rate: false, limit_depth: false } as OpusConfig),
-        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, limit_rate: true, limit_depth: true, compression: 8, fill_md5: true, checksums: "none" } as FlacLiteConfig),
+        flac: base?.flac ?? ({ enabled: true, base_path: settings.data?.default_bases.flac ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, lrc: true, extra_files: true, extra_exts: [], manifest: false, fill_md5: true, checksums: "none" } as FlacConfig),
+        mp3: base?.mp3 ?? ({ enabled: true, base_path: settings.data?.default_bases.mp3 ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "max", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, verify: true, playlist: false, lrc: true, encoder_profile_id: encoders.data?.[0]?.id ?? null } as Mp3Config),
+        opus: base?.opus ?? ({ enabled: false, base_path: settings.data?.default_bases.opus ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, lrc: true, codec: "opus", mode: "vbr", bitrate: OPUS_DEFAULT_BITRATE, aac_quality: 1, limit_rate: false, limit_depth: false } as OpusConfig),
+        flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, lrc: true, limit_rate: true, limit_depth: true, compression: 8, fill_md5: true, checksums: "none" } as FlacLiteConfig),
       });
     },
     onSuccess: (p) => {

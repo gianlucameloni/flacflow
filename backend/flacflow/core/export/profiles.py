@@ -26,6 +26,7 @@ EXTRA_EXTENSIONS = ("pdf", "cue", "log", "txt", "jpg", "png")
 DEFAULT_EXTRA_EXTENSIONS: list[str] = []  # extras are opt-in per profile (DESIGN 13.7)
 MANIFEST_NAME = "flacflow.json"
 PLAYLIST_EXT = "m3u8"
+LRC_EXT = "lrc"
 
 # destination ids (DESIGN 13.11, 14.8): the third one, ``opus``, covers Opus or AAC by its ``codec``;
 # the fourth, ``flac_lite``, is a FLAC capped in sample rate and bit depth
@@ -87,6 +88,7 @@ class DestinationConfig(BaseModel):
     replaygain: Literal["off", "track", "album"] = "off"  # DESIGN 12.3 ("album" = track + album)
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
+    lrc: bool = True  # <track>.lrc next to every track with SYNCEDLYRICS (DESIGN 18.1)
 
     @field_validator("base_path")
     @classmethod

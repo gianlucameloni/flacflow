@@ -97,6 +97,10 @@ export function parseValues(text: string): string[] {
     .filter((v) => v !== "");
 }
 
+/** Tags whose value is free multi-line text (lyrics, comments): one value, edited in a textarea, never split on "; ". */
+export const MULTILINE_TAGS = ["LYRICS", "SYNCEDLYRICS", "COMMENT"];
+export const isMultilineTag = (key: string) => MULTILINE_TAGS.includes(key.toUpperCase());
+
 /** True when the values cannot round-trip through the "; " text form (use the list editor). */
 export function needsListEditor(values: string[] | undefined): boolean {
   return (values ?? []).some((v) => /;\s/.test(v) || v !== v.trim() || v === "");

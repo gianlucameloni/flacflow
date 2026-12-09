@@ -145,6 +145,30 @@ export interface AnalysisState {
   summary: AlbumAnalysis;
 }
 
+export interface LyricsSummary {
+  found: number;
+  synced: number;
+  instrumental: number;
+  not_found: number;
+  errors: number;
+  skipped_existing: number;
+}
+export interface LyricsState {
+  running: boolean;
+  done: number;
+  total: number;
+  current: string;
+  summary: LyricsSummary;
+  /** the finished job (null until one ran) */
+  last: { summary: LyricsSummary; cancelled: boolean; error: MsgText | null; changeset: number | null } | null;
+}
+export interface LyricsRequest {
+  scope: "all" | "albums" | "tracks";
+  album_ids?: number[];
+  track_ids?: number[];
+  overwrite?: boolean;
+}
+
 export interface AlbumSummary {
   id: number;
   folder_rel: string;
@@ -564,6 +588,8 @@ export interface DestinationConfig {
   verify: boolean;
   /** write <album>.m3u8 in each album folder */
   playlist: boolean;
+  /** write <track>.lrc next to every track that has synced lyrics (default on) */
+  lrc?: boolean;
 }
 export const EXTRA_EXTENSIONS = ["pdf", "cue", "log", "txt", "jpg", "png"] as const;
 export type ExtraExtension = (typeof EXTRA_EXTENSIONS)[number];
@@ -718,6 +744,14 @@ export interface PlanPlaylist {
   errors: MsgText[];
   exists: boolean;
 }
+export interface PlanLrc {
+  track_id: number;
+  album_id: number;
+  destination: Destination;
+  path: string;
+  errors: MsgText[];
+  exists: boolean;
+}
 export interface PlanChecksum {
   album_id: number;
   destination: Destination;
@@ -762,6 +796,7 @@ export interface ExportPlan {
   manifests: PlanManifest[];
   playlists: PlanPlaylist[];
   checksums: PlanChecksum[];
+  lrcs?: PlanLrc[];
   /** FLAC / MP3 / Opus / AAC / ALAC per destination */
   labels: Partial<Record<Destination, MsgText>>;
   /** what the destination check found for these albums (DESIGN 14.3); only warnings */
@@ -795,7 +830,7 @@ export interface RunItem {
   album_id: number | null;
   album_name: string;
   track_id: number | null;
-  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum" | "lrc";
   destination: Destination;
   src_rel: string;
   path: string;
@@ -1200,7 +1235,7 @@ export interface ArchiveMoveInfo {
 }
 export interface HistoryFileInfo {
   id: number;
-  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum";
+  kind: "track" | "cover" | "extra" | "manifest" | "playlist" | "checksum" | "lrc";
   destination: Destination;
   /** FLAC / MP3 / Opus / AAC */
   label: MsgText;

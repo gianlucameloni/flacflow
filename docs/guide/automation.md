@@ -155,7 +155,7 @@ call a webhook, and so on. The web interface can never run arbitrary commands:
   }
   ```
 
-  `kind` is `track`, `cover`, `extra`, `manifest`, `playlist` or `checksum`; `status` is `verified` or `written` (verification off).
+  `kind` is `track`, `cover`, `extra`, `manifest`, `playlist`, `checksum` or `lrc`; `status` is `verified` or `written` (verification off).
 - Report: the run report has a row for each script (under "After the export") with the outcome (succeeded, failed, timed out, not run, script missing), the exit code, the duration and the
   last 4 KB of its output (stdout and stderr together). A failure, a timeout or a refusal is a warning in the report and a notification with the event *Command after export: failed*
   (to be enabled in the notifications); the export stays successful.

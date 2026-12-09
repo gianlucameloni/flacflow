@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { useLang } from "../i18n";
-import type { AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import { toast } from "../components/Toast";
+import { translate, useLang } from "../i18n";
+import type { LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -100,6 +101,25 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["analysis"] });
+    });
+    // lyrics from LRCLIB: progress in the jobs bar, the summary as a toast, new tags in the grid
+    es.addEventListener("lyrics.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as LyricsState;
+      qc.setQueryData<LyricsState>(["lyrics"], (prev) => (prev ? { ...prev, ...d } : d));
+    });
+    es.addEventListener("lyrics.finished", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as LyricsState;
+      qc.setQueryData<LyricsState>(["lyrics"], d);
+      const s = d.last?.summary;
+      if (s) {
+        const text = translate("lyrics.done", { found: s.found, synced: s.synced, instrumental: s.instrumental, notFound: s.not_found, errors: s.errors, skipped: s.skipped_existing });
+        toast(d.last?.cancelled ? `${translate("lyrics.stopped")} ${text}` : text, s.errors > 0 || d.last?.error ? "warn" : "info");
+      }
+      void qc.invalidateQueries({ queryKey: ["workspace"] });
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      void qc.invalidateQueries({ queryKey: ["album-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
+      void qc.invalidateQueries({ queryKey: ["history"] });
     });
     // verifica cartella: live progress in the jobs bar
     es.addEventListener("foldercheck.started", () => void qc.invalidateQueries({ queryKey: ["folder-check"] }));

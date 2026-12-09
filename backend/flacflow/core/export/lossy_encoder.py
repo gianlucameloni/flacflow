@@ -175,7 +175,7 @@ def picture_block(cover: PreparedImage) -> str:
 def write_opus_tags(path: Path, tags: T.Tags, cover: PreparedImage | None) -> None:
     f = OggOpus(path)
     f.tags.clear()
-    for key, values in tags.items():
+    for key, values in T.writable(tags).items():
         for v in values:
             f.tags.append((key, v))
     if cover is not None:
@@ -208,7 +208,7 @@ _MP4_FREEFORM_NAMES = {
 }
 _MP4_CONSUMED = {
     *_MP4_TEXT, "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS",
-    "BPM", "COMPILATION",
+    "BPM", "COMPILATION", "SYNCEDLYRICS",
 }
 _RG_LOWER = {"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN",
              "REPLAYGAIN_ALBUM_PEAK", "REPLAYGAIN_REFERENCE_LOUDNESS"}

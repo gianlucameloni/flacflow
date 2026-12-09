@@ -25,6 +25,7 @@ from .api.export_routes import router as export_router
 from .api.history_routes import router as history_router
 from .api.hook_routes import router as hook_router
 from .api.integrity_routes import router as integrity_router
+from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
 from .api.notify_routes import router as notify_router
 from .api.pipeline_routes import router as pipeline_router
@@ -45,6 +46,7 @@ from .core.folder_check import FolderCheckManager
 from .core.history import RetentionPruner
 from .core.hooks import HookRunner
 from .core.integrity import IntegrityManager
+from .core.lyrics_job import LyricsJob
 from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
 from .core.pipeline_service import auto_assign_providers
@@ -174,6 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity = IntegrityManager(settings=settings, engine=engine, bus=bus, gate=gate)
         analysis = AnalysisManager(settings=settings, engine=engine, bus=bus, gate=gate)
 
+        lyrics = LyricsJob(settings=settings, engine=engine, bus=bus)
         dest_check = DestinationCheckManager(settings=settings, engine=engine, bus=bus)
 
         def after_load() -> None:
@@ -198,6 +201,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # the workspace is a session (DESIGN 14.1): its background work and comparisons go too
             integrity.cancel()
             analysis.cancel()
+            lyrics.cancel(wait=True, discard=True)
             dest_check.reset()
             compare.discard()
 
@@ -240,6 +244,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.exporter = exporter
         app.state.integrity = integrity
         app.state.analysis = analysis
+        app.state.lyrics = lyrics
         app.state.folder_check = folder_check
         app.state.restructure = restructure
         app.state.dest_check = dest_check
@@ -267,6 +272,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         auto.stop()
         integrity.cancel()
         analysis.cancel()
+        lyrics.cancel(wait=True, discard=True)
         folder_check.cancel(wait=True)
         restructure.cancel(wait=True)
         dest_check.shutdown()
@@ -299,6 +305,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(media_router)
     app.include_router(hook_router)
     app.include_router(analysis_router)
+    app.include_router(lyrics_router)
     app.include_router(settings_router)
     app.include_router(history_router)
     app.include_router(compare_router)

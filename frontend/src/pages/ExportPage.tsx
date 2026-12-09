@@ -226,13 +226,15 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
   const manifests = plan.manifests ?? [];
   const playlists = plan.playlists ?? [];
   const checksums = plan.checksums ?? [];
-  if (extras.length === 0 && manifests.length === 0 && playlists.length === 0 && checksums.length === 0) return null;
-  const ids = [...new Set([...extras, ...manifests, ...playlists, ...checksums].map((x) => x.album_id))];
+  const lrcs = plan.lrcs ?? [];
+  if (extras.length === 0 && manifests.length === 0 && playlists.length === 0 && checksums.length === 0 && lrcs.length === 0) return null;
+  const ids = [...new Set([...extras, ...manifests, ...playlists, ...checksums, ...lrcs].map((x) => x.album_id))];
   const parts = [
     extras.length > 0 && t("export.extraFilesN", { n: extras.length }),
     manifests.length > 0 && `${t("export.manifestsN", { n: manifests.length })} (flacflow.json)`,
     playlists.length > 0 && t("export.playlistsN", { n: playlists.length }),
     checksums.length > 0 && t("export.checksumsN", { n: checksums.length }),
+    lrcs.length > 0 && t("export.lrcsN", { n: lrcs.length }),
   ].filter(Boolean);
   return (
     <div className="space-y-1 text-sm" data-testid="plan-extras">
@@ -243,19 +245,20 @@ function ExtrasSummary({ plan }: { plan: ExportPlan }) {
           const mf = manifests.filter((x) => x.album_id === id);
           const pl = playlists.filter((x) => x.album_id === id);
           const ck = checksums.filter((x) => x.album_id === id);
+          const lr = lrcs.filter((x) => x.album_id === id);
           return (
             <li key={id} data-testid="plan-extras-album">
               <details>
                 <summary className="cursor-pointer">
                   <span className="font-medium">{plan.albums[String(id)] ?? t("common.album")}</span>{" "}
                   <span className="text-zinc-500 dark:text-zinc-400">
-                    {[ex.length > 0 && t("export.extraFilesN", { n: ex.length }), mf.length > 0 && "manifest", pl.length > 0 && t("export.playlistsN", { n: pl.length }), ck.length > 0 && t("export.checksumsN", { n: ck.length })]
+                    {[ex.length > 0 && t("export.extraFilesN", { n: ex.length }), mf.length > 0 && "manifest", pl.length > 0 && t("export.playlistsN", { n: pl.length }), ck.length > 0 && t("export.checksumsN", { n: ck.length }), lr.length > 0 && t("export.lrcsN", { n: lr.length })]
                       .filter(Boolean)
                       .join(" + ")}
                   </span>
                 </summary>
                 <ul className="ml-5 list-disc font-mono text-xs">
-                  {[...ex, ...mf, ...pl, ...ck].map((x, i) => (
+                  {[...ex, ...mf, ...pl, ...ck, ...lr].map((x, i) => (
                     <li key={`${x.path}-${i}`} className={x.errors.length ? "text-red-700 dark:text-red-400" : ""}>
                       <span className="mr-1 font-sans text-zinc-500 dark:text-zinc-400">{label(x.destination)}</span>
                       {x.path || t("export.noPath")}
@@ -369,7 +372,7 @@ function PlanTable({
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
-    const aux = <K extends "cover" | "extra" | "manifest" | "playlist" | "checksum">(
+    const aux = <K extends "cover" | "extra" | "manifest" | "playlist" | "checksum" | "lrc">(
       kind: K,
       list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean }[],
       label: string,
@@ -393,7 +396,8 @@ function PlanTable({
     const manifests = aux("manifest", plan.manifests ?? [], t("tools.manifest"));
     const playlists = aux("playlist", plan.playlists ?? [], t("tools.playlist"));
     const checksums = aux("checksum", plan.checksums ?? [], t("tools.checksum"));
-    return [...items, ...covers, ...extras, ...manifests, ...playlists, ...checksums].filter(
+    const lrcs = aux("lrc", plan.lrcs ?? [], t("tools.lrc"));
+    return [...items, ...covers, ...extras, ...manifests, ...playlists, ...checksums, ...lrcs].filter(
       (r) =>
         (dest === "all" || r.destination === dest) &&
         (filter === "all" || (filter === "errors" ? r.errors.length > 0 : r.exists)) &&
@@ -412,7 +416,7 @@ function PlanTable({
           value={filter}
           onChange={setFilter}
           items={[
-            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) + (plan.checksums?.length ?? 0) }) },
+            { value: "all", label: t("export.filterAll", { n: plan.item_count + (plan.extras?.length ?? 0) + (plan.manifests?.length ?? 0) + (plan.playlists?.length ?? 0) + (plan.checksums?.length ?? 0) + (plan.lrcs?.length ?? 0) }) },
             { value: "errors", label: t("export.filterErrors", { n: plan.error_count }) },
             { value: "existing", label: t("export.filterExisting", { n: plan.existing_count }) },
           ]}
@@ -1180,8 +1184,9 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
     ["extra", "export.extraFilesN"],
     ["manifest", "export.manifestsN"],
     ["checksum", "export.checksumsN"],
+    ["lrc", "export.lrcsN"],
   ];
-  if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0 || (kinds.checksum?.total ?? 0) > 0)
+  if ((kinds.extra?.total ?? 0) > 0 || (kinds.manifest?.total ?? 0) > 0 || (kinds.checksum?.total ?? 0) > 0 || (kinds.lrc?.total ?? 0) > 0)
     counters.push({
       key: "kinds",
       node: (

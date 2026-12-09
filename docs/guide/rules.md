@@ -54,6 +54,9 @@ changed: *Settings › Providers › Common pipeline* shows once a card, "New ru
 *Add to the Common pipeline* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
 remembered.
 
+The seeded whitelist also keeps `LYRICS` and `SYNCEDLYRICS`, the tags filled by *Fetch lyrics…* (see [Lyrics](workspace.md#lyrics)). A migration adds them to the
+`tag_whitelist` rules that already exist, if they are not in the list; if you build your own whitelist, add them or the next pipeline run removes the lyrics.
+
 ## See also
 
 [Providers and provider detection](workspace.md#providers-and-the-common-pipeline), [Export templates](templates.md).

@@ -60,6 +60,7 @@ from .flac_writer import (
 )
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
 from .lossy_encoder import alac_decision, write_lossy
+from .lrc import lrc_bytes
 from .mp3_encoder import ProcessRegistry, write_mp3
 from .planner import ExportPlan
 from .profiles import (
@@ -207,6 +208,24 @@ class PlaylistJob:
 
 
 @dataclass
+class LrcJob:
+    """``<track stem>.lrc`` beside one track, written once that track is in place (DESIGN 18.1)."""
+
+    item_id: int
+    album_id: int
+    destination: str
+    dest: Path
+    path: str
+    track_id: int
+    data: bytes  # the synced lyrics, taken from the overlay when the run starts
+    member: TrackJob | None = None
+    album: AlbumRef = field(default_factory=AlbumRef)
+    fp: tuple[int, int, str] | None = None
+    status: str = ""
+    message: str | None = None
+
+
+@dataclass
 class ChecksumJob:
     """``<album folder>.ffp`` / ``.md5``, written once the album folder's tracks are in place and
     verified (DESIGN 17.9)."""
@@ -225,7 +244,7 @@ class ChecksumJob:
     message: str | None = None
 
 
-Job = TrackJob | CoverJob | ExtraJob | ManifestJob | PlaylistJob | ChecksumJob
+Job = TrackJob | CoverJob | ExtraJob | ManifestJob | PlaylistJob | ChecksumJob | LrcJob
 
 
 @dataclass
@@ -678,6 +697,36 @@ class ExportManager:
                 )
             )
             rows[row.id] = (pi.album_id, name, pi.destination, "playlist", "pending")  # type: ignore[index]
+        track_jobs = {(j.track_id, j.destination): j for j in jobs if isinstance(j, TrackJob)}
+        for li in plan.lrcs:
+            name = plan.albums.get(li.album_id, "")
+            row = ExportItem(
+                run_id=run.id,  # type: ignore[arg-type]
+                album_id=li.album_id,
+                album_name=name,
+                track_id=None,
+                kind="lrc",
+                destination=li.destination,
+                path=li.path,
+                base_path=str(plan.bases[li.destination]),
+                verify_enabled=cfgs[li.destination].verify,
+            )
+            session.add(row)
+            session.flush()
+            jobs.append(
+                LrcJob(
+                    row.id,  # type: ignore[arg-type]
+                    li.album_id,
+                    li.destination,
+                    resolve_inside(plan.bases[li.destination], li.path),
+                    li.path,
+                    li.track_id,
+                    lrc_bytes(tracks[li.track_id].current_tags),
+                    track_jobs.get((li.track_id, li.destination)),
+                    album_refs[li.album_id],
+                )
+            )
+            rows[row.id] = (li.album_id, name, li.destination, "lrc", "pending")  # type: ignore[index]
         for ci in plan.checksums:
             name = plan.albums.get(ci.album_id, "")
             row = ExportItem(
@@ -876,12 +925,12 @@ class ExportManager:
                 self._replaygain_stage(run_id, jobs, cfg)
             # tracks first (album order), cover.jpg and extra files after them (no ordering among
             # them), the manifests last: each one describes the files its album really got
-            rest = [j for j in jobs if not isinstance(j, ManifestJob | PlaylistJob | ChecksumJob)]
+            rest = [j for j in jobs if not isinstance(j, ManifestJob | PlaylistJob | ChecksumJob | LrcJob)]
             ordered = sorted(rest, key=lambda j: isinstance(j, CoverJob | ExtraJob))
             with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
                 list(pool.map(lambda j: self._do(run_id, j, cfg), ordered))
             for j in jobs:
-                if isinstance(j, ManifestJob | PlaylistJob):
+                if isinstance(j, ManifestJob | PlaylistJob | LrcJob):
                     self._do(run_id, j, cfg)
             for j in jobs:  # the checksum files last: they describe the files as they are now
                 if isinstance(j, ChecksumJob):
@@ -1045,6 +1094,11 @@ class ExportManager:
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
+            elif isinstance(job, LrcJob):
+                status, message = self._export_lrc(job, cfg)
+                wrote = status in ("written", "verified", "verify_failed")
+                if status in ("written", "verified"):
+                    fp = hist.fingerprint(job.dest)
             elif isinstance(job, PlaylistJob):
                 status, message = self._export_playlist(job, cfg)
                 wrote = status in ("written", "verified", "verify_failed")
@@ -1086,6 +1140,7 @@ class ExportManager:
             "track" if is_track else "cover" if isinstance(job, CoverJob)
             else "extra" if isinstance(job, ExtraJob)
             else "playlist" if isinstance(job, PlaylistJob)
+            else "lrc" if isinstance(job, LrcJob)
             else "checksum" if isinstance(job, ChecksumJob) else "manifest"
         )
         with contextlib.suppress(Exception):  # the history must never break an export
@@ -1309,6 +1364,37 @@ class ExportManager:
             except OSError:
                 same = False
             return ("verified", None) if same else ("verify_failed", Msg("export.playlist_reread_differs"))
+        return "written", None
+
+    def _export_lrc(self, job: LrcJob, cfg: RunConfig) -> tuple[str, str | None]:
+        """Write the ``.lrc`` only when its track is in place and verified (or was already there)."""
+        self._check_cancel()
+        dcfg = cfg.cfgs[job.destination]
+        m = job.member
+        if m is None:
+            return "skipped", Msg("export.lrc_not_written")
+        there = m.status == "skipped" and code_of(m.message) == "export.already_present"
+        if not (there or _counts_as_exported(m.status, cfg.cfgs[m.destination].verify)):
+            return "skipped", Msg("export.lrc_not_written")
+        data = job.data
+        job.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_path_for(job.dest)
+        self._reg(tmp)
+        try:
+            tmp.write_bytes(data)
+            self._check_cancel()
+            os.replace(tmp, job.dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            self._unreg(tmp)
+        if dcfg.verify:
+            try:
+                same = hashlib.sha256(job.dest.read_bytes()).digest() == hashlib.sha256(data).digest()
+            except OSError:
+                same = False
+            return ("verified", None) if same else ("verify_failed", Msg("export.lrc_reread_differs"))
         return "written", None
 
     def _export_checksum(self, job: ChecksumJob, cfg: RunConfig) -> tuple[str, str | None]:

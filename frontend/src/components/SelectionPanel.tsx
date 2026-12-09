@@ -9,6 +9,7 @@ import {
   REQUIRED_TAGS,
   FIXED_TAGS,
   findKey,
+  isMultilineTag,
   isRequiredTag,
   formatBytes,
   formatValues,
@@ -88,7 +89,7 @@ function FieldRow({
   focusId?: number;
 }) {
   const t = useT();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   useEffect(() => {
     if (focusId === undefined) return;
     inputRef.current?.focus();
@@ -96,12 +97,13 @@ function FieldRow({
   }, [focusId]);
   const empty = field.counts.size === 1 && field.counts.has("");
   const mixed = field.counts.size > 1;
-  const current = mixed ? "" : [...field.counts.keys()][0] ?? "";
+  const multiline = isMultilineTag(field.key);
+  const current = mixed ? "" : multiline ? (field.uniform ?? []).join("\n") : [...field.counts.keys()][0] ?? "";
   const [text, setText] = useState(current);
   const [touched, setTouched] = useState(false);
   const [menu, setMenu] = useState<Anchor | null>(null);
   const [list, setList] = useState<Anchor | null>(null);
-  const complex = field.uniform !== null && needsListEditor(field.uniform);
+  const complex = multiline ? field.uniform !== null && field.uniform.length > 1 : field.uniform !== null && needsListEditor(field.uniform);
   const ids = selected.map((t) => t.id);
   const qc = useQueryClient();
 
@@ -122,7 +124,7 @@ function FieldRow({
     if (!touched || complex) return;
     setTouched(false);
     if (!mixed && text === current) return;
-    setAll(parseValues(text));
+    setAll(multiline ? (text.trim() ? [text.trim()] : []) : parseValues(text));
   };
 
   return (
@@ -130,7 +132,7 @@ function FieldRow({
       <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
         <span className="font-mono">{field.key}</span>
         <span className="flex gap-0.5">
-          {field.uniform !== null && (
+          {field.uniform !== null && !multiline && (
             <Button
               variant="ghost"
               size="sm"
@@ -156,6 +158,33 @@ function FieldRow({
         </span>
       </div>
       <div className="flex gap-1">
+        {multiline ? (
+          <textarea
+            ref={inputRef}
+            rows={4}
+            spellCheck={false}
+            className="input min-w-0 flex-1 resize-y font-mono text-xs"
+            value={text}
+            readOnly={complex}
+            title={complex ? t("workspace.valueContainingUse") : undefined}
+            placeholder={mixed ? t("workspace.differentValues") : ""}
+            aria-label={field.key}
+            data-testid={`textarea-${field.key.toUpperCase()}`}
+            onChange={(e) => {
+              setText(e.target.value);
+              setTouched(true);
+            }}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.target as HTMLTextAreaElement).blur();
+              if (e.key === "Escape") {
+                setText(current);
+                setTouched(false);
+                (e.target as HTMLTextAreaElement).blur();
+              }
+            }}
+          />
+        ) : (
         <input
           ref={inputRef}
           className={`input min-w-0 flex-1 ${empty && isRequiredTag(field.key) ? "!border-amber-400 !bg-amber-50 dark:!border-amber-700 dark:!bg-amber-950/30" : ""}`}
@@ -178,7 +207,8 @@ function FieldRow({
             }
           }}
         />
-        {mixed && (
+        )}
+        {mixed && !multiline && (
           <Button
             size="sm"
             iconOnly
