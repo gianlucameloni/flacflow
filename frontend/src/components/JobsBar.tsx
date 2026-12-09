@@ -187,7 +187,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   if (restructure.data?.running)
     jobs.push({
       key: "restructure",
-      label: restructure.data.phase === "scan" ? t("common.folderAnalysis") : t("common.applyStructure"),
+      label: ["scan", "pair", "plan"].includes(restructure.data.phase) ? t("common.folderAnalysis") : t("common.applyStructure"),
       done: restructure.data.done,
       total: restructure.data.total,
       detail: restructure.data.phase === "scan" ? t("common.filesRead", { count: `${restructure.data.done}${restructure.data.total ? `/${restructure.data.total}` : ""}` }) : undefined,

@@ -24,6 +24,7 @@ import type {
   FolderCheckReport,
   RestructurePreview,
   RestructureReport,
+  RestructureRequest,
   RestructureState,
   FolderCheckState,
   HistoryRunInfo,
@@ -394,10 +395,9 @@ export const api = {
   restructureTemplateCheck: (template: string) =>
     request<{ ok: boolean; error: { message: MsgText; position: number } | null }>("api/restructure/template-check", { method: "POST", ...json({ template }) }),
   /** starts the scan job; the plan is fetched with restructurePlan() when it is done */
-  restructurePreview: (path: string, template: string) =>
-    request<{ started: boolean }>("api/restructure/preview", { method: "POST", ...json({ path, template }) }),
+  restructurePreview: (b: RestructureRequest) => request<{ started: boolean }>("api/restructure/preview", { method: "POST", ...json(b) }),
   restructurePlan: () => request<RestructurePreview>("api/restructure/preview"),
-  restructureStart: (b: { path: string; template: string; token: string; files: string[] }) =>
+  restructureStart: (b: RestructureRequest & { token: string; files?: string[]; items?: string[] }) =>
     request<{ started: boolean; total: number }>("api/restructure", { method: "POST", ...json(b) }),
   restructureCancel: () => request<{ cancelling: boolean }>("api/restructure/cancel", { method: "POST" }),
   restructureReport: () => request<RestructureReport>("api/restructure/report"),

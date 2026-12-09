@@ -1,8 +1,8 @@
 # Tools
 
-Compare, Folder check and Apply structure, and the reference folders they can read.
+Compare, Folder check and Apply structure and tags, and the reference folders they can read.
 
-The *Tools* menu opens a dropdown with *Compare*, *Folder check* and *Apply structure*, each with a one-line description, and *All tools* (an index page with the same three as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check` and `#/tools/apply-structure` (the old `#/compare` and `#/export?view=verify` addresses redirect there).
+The *Tools* menu opens a dropdown with *Compare*, *Folder check* and *Apply structure and tags*, each with a one-line description, and *All tools* (an index page with the same three as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check` and `#/tools/apply-structure` (the old `#/compare` and `#/export?view=verify` addresses redirect there).
 
 ## Compare
 
@@ -42,34 +42,58 @@ The report stays in memory (it is not saved) and downloads as JSON; the view sho
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
 If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
 
-## Apply structure
+## Apply structure and tags
 
-Tools › *Apply structure* reorganizes a folder that was already exported (or created by hand) with a template, without going through the workspace. It does not
-use the history: it looks only at the files that are there.
+Tools › *Apply structure and tags* brings files that were already exported up to date, without going through the workspace and without the originals. The processed FLACs (the output of the FLAC destination) are the single source of truth for tags and paths. It does not use the history: it looks only at the files that are there. Nothing is remembered between runs.
 
-1. You choose a folder inside the export roots (reference roots are read-only and are rejected, like the source,
-   the configuration folder, the staging area and the archive roots; a folder that *contains* one of them is rejected too, for example
-   `/source` mounted inside the chosen folder, and protected folders under the chosen folder are neither read nor touched) and a template: that of a destination of a profile, or one
-   written there (with the same live validation as the export settings); it starts as the FLAC template of the first profile. The path is relative to the chosen folder.
-   The page says that the preview comes from the files in the chosen folder, not from the open workspace.
-2. *Analyse folder* starts a background job (job bar, with the files read, *Stop*) that reads the tags of every `.flac`, `.mp3`, `.opus` and `.m4a` file (subfolders included; symbolic links are skipped)
-   and computes the new path with the same template engine and the same sanitization as the export. Each file keeps its
-   extension. `multidisc` and the disc number come from the tags (`DISCNUMBER`, `DISCTOTAL`) or, failing that, from the distinct discs
-   found for the same album and the same album artist in the analyzed set (also from a folder name such as `CD2`).
-3. The preview shows old → new grouped by album, with a checkbox per file and per album. Left out, in separate lists: files
-   already in place, those with missing template variables, conflicts (with a file that exists and does not move, or between two files
-   being moved, case-insensitively) and unreadable files.
-4. When an album's folder (or the folders of its discs) ends up in a single new folder, the related files follow it: images
-   `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json`, the `.m3u8` playlists and the `.ffp` / `.md5` checksum files. A `.lrc` lyrics file with the same name as an audio file moves with that file and takes its new name. Playlists, the manifest and the checksum files are rewritten with
-   the new relative paths. If the album does not move as a whole (deselected files, conflicts) the related files stay where they are; a related
-   file whose new place is already taken does not move and the report says so.
-5. *Apply* starts a background job (job bar, *Stop*). On the same filesystem it is a rename; across different filesystems
-   the file is copied, verified (size and sha256) and only then is the original deleted. Nothing is ever overwritten: if the destination
-   exists the file does not move. At the end, folders left empty are deleted up to the chosen folder, which is excluded.
+Typical use: the tag mapping of FlacFlow improved, or you changed a template, and the MP3, Phone and Reduced FLAC folders you already have should follow.
 
-If the folder changes between the preview and the start (files added, removed or modified) the start answers with an error and the preview must be regenerated. The start does not re-read tags: it uses the plan from the analysis job and only re-checks the list of files.
-The final report is on the page and downloads as JSON; the run also appears in the history, as information only. Analysis and moving do not start during
-an export or a folder check (and vice versa).
+### What you choose
+
+1. *Folders*: an export profile (it gives the templates of every destination and the writing options: ID3 version and ID3v1, cover mode, size and JPEG quality, ReplayGain mode), the *Processed FLAC folder* (an album, an artist or the whole FLAC base) and the *Derived folders*: one row for each destination the profile has enabled among MP3, Phone and Reduced FLAC, with a checkbox and a folder picker. Each row starts as the base path of that destination plus the same relative path the FLAC folder has inside the FLAC base, when that folder exists; you can change or clear it. All folders must be inside the export roots (reference roots, the source, the configuration folder, the staging area and the archive roots are refused) and must not overlap.
+2. *What to do*: *Update the tags of the derived files* (needs at least one derived folder) and *Apply the folder structure* (FLAC and derived). At least one must be on.
+3. *Analyse the folders* starts a background job (job bar, *Stop*; phases: reading the files, pairing, comparing tags). The *Preview* shows one plan for all folders, grouped by album, with counters on top.
+4. *Apply* starts a second job and ends with a report on the page (also downloadable as JSON). The run also appears in the history, as information only. It does not start during an export, a folder check or the automatic mode (and vice versa); if any of the folders changed since the preview the start is refused and the preview must be regenerated.
+
+### Pairing
+
+Every derived file is paired with the FLAC it comes from:
+
+1. By path: the destination's template is rendered with the FLAC's tags and the derived file's extension (same multi-disc rule and sanitization as the export); if the result equals the path of the derived file relative to the destination's base path, they are paired (`paired by path`). If the derived folder is outside that base path, the folder itself is the base.
+2. By tags: the same album artist (or artist), album, disc number and track number (`paired by album, disc and track`), for example after a template change moved the paths. More than one FLAC with the same key is ambiguous.
+3. Otherwise the file is unmatched.
+
+A FLAC claimed by two derived files leaves both unmatched (ambiguous). Unmatched derived files and FLACs without a derived counterpart are listed in the preview and never touched. For each destination only the files it produces are considered (`.mp3`; `.opus` or `.m4a` according to the Phone codec of the profile; `.flac`).
+
+### Tags
+
+For each pair the tool builds what the export would write for that destination and compares it with the file:
+
+- Tags: the Vorbis comments of the FLAC (the overlay the FLAC export wrote), without the tags no file ever gets (`SYNCEDLYRICS`). ReplayGain is not measured: the ReplayGain tags of the FLAC are copied as they are, according to the destination's mode (*off*: none, *track*: track gain and peak, *album*: also the album values; the reference loudness is never written). For Opus the `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` are computed from those values like the export does. A FLAC without ReplayGain tags gives no ReplayGain tags (a loudness scan is the export's job).
+- Cover: the front picture of the FLAC (the first picture if none is marked front), prepared with the cover options of the profile for that destination (resize to the maximum side, JPEG quality).
+- The container is built by the same code as the export: ID3 frames with the profile's version (2.3 gives `TYER`/`TDAT`, 2.4 `TDRC`) and ID3v1, MP4 atoms, Opus Vorbis comments, FLAC metadata.
+
+A file whose frames, atoms or comments and cover already equal the wanted ones is *up to date* and is not written (its modification time does not change). Otherwise the preview lists the differences (added, removed, changed, up to 20 per file, and whether the cover changes). Everything the file has that the export would not write (for example a leftover `TXXX:ARTISTSORT` next to the new `TSOP`) is removed.
+
+Writing: the file is copied next to itself to a temporary `.fftmp-…` file, the tags are written on the copy, the copy is verified with the same check the export runs for that kind (a full decode and the duration against the FLAC for MP3, Opus and AAC, the decoded audio for ALAC and Reduced FLAC, then the tags and the cover read back) and only then it is renamed over the original. The audio is never re-encoded. On any failure the original is untouched and the report says why; the other files go on. The FLACs are never rewritten.
+
+### Structure
+
+With *Apply the folder structure*, the FLAC folder gets the new paths from the profile's FLAC template and the FLAC tags, and each derived folder the paths of its destination's template rendered with the tags of the paired FLAC (never with the derived file's own tags, which may be outdated). Only paired derived files move. The templates are relative to the base path of the destination: if you choose a folder inside it (an album, for example), a file whose new path would leave that folder is listed under conflicts and not moved; choose a higher folder to move it. `multidisc` and the disc number come from the FLAC tags (`DISCNUMBER`, `DISCTOTAL`) or, failing that, from the distinct discs found for the same album and the same album artist (also from a folder name such as `CD2`).
+
+When an album's folder (or the folders of its discs) ends up in a single new folder, the related files follow it: images `.jpg` and `.png`, extras `.pdf`, `.cue`, `.log` and `.txt`, `flacflow.json`, the `.m3u8` playlists and the `.ffp` / `.md5` checksum files. Playlists, the manifest and the checksum files are rewritten with the new relative paths. A `.lrc` lyrics file with the same name as an audio file moves with that file and takes its new name. If the album does not move as a whole (deselected files, conflicts) the related files stay where they are; a related file whose new place is already taken does not move and the report says so. Conflicts (with a file that exists and does not move, or between two files being moved, case-insensitively), files with missing template variables, files already in place and unreadable files are listed apart, per folder.
+
+On the same filesystem a move is a rename; across filesystems the file is copied, verified (size and sha256) and only then is the original deleted. Nothing is ever overwritten, symbolic links are skipped, and folders left empty are deleted up to the chosen folder, which is excluded.
+
+### The preview and the report
+
+The preview lists, for each album, every file with its tag differences, its move (old path to new path) or *up to date*. By default only the differences are shown; *Show everything* adds the files that are already up to date. Each item and each album has a checkbox: what you untick is left alone. Below: derived files without a FLAC (with the reason), FLACs without a derived file, files already in place, missing variables, conflicts and unreadable files.
+
+At run time the tag updates go first, then the moves: the FLAC folder, then each derived folder. The report counts the tags written, moves, files skipped and failed, each with its reason.
+
+### Advanced: a custom template on a single folder
+
+Under *Advanced*, *Custom template on a single folder* switches the page to the older single-folder mode: you choose one folder, any audio kind (`.flac`, `.mp3`, `.opus`, `.m4a`), and a template (that of a destination of a profile, or one written there with live validation; it starts as the FLAC template of the first profile). The tags come from the files themselves. No pairing and no tag writing: only the move, with the same related files, conflicts and report as above, and the path is relative to the chosen folder.
 
 ## Reference folders
 
