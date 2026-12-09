@@ -31,7 +31,7 @@ A minimal `compose.yaml` (the complete one, with the optional volumes and variab
 ```yaml
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.24.1
+    image: ghcr.io/gianlucameloni/flacflow:0.25.0
     container_name: flacflow
     restart: unless-stopped
     ports:
@@ -87,4 +87,4 @@ The interface is available in Italian and English, chosen under *Settings › Ge
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.24.1`) and update it after reading the release notes. The tags `0.24`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
+Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.25.0`) and update it after reading the release notes. The tags `0.25`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
