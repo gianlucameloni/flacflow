@@ -20,7 +20,7 @@ FlacFlow is a self-hosted web application for tidying purchased FLAC albums (OTO
 - A preview of every change before anything is written, and verification of each file afterwards: [Export](docs/guide/export.md#post-export-verification).
 - Integrity check, spectral analysis, dynamic range and cover checks: [Quality checks](docs/guide/quality.md).
 - ZIP archives and ALAC, WAV, AIFF and DSD sources: [Workspace](docs/guide/workspace.md#opening-purchases).
-- Compare, Folder check and Apply structure: [Tools](docs/guide/tools.md).
+- Compare, Folder check, and Apply structure and tags (bring exported MP3, Phone and Reduced FLAC files up to date from the processed FLACs): [Tools](docs/guide/tools.md).
 - Cleanup and archiving of the originals: [Cleanup](docs/guide/cleanup.md).
 - New purchase detection, automatic mode, notifications, media servers and a command after export: [Automation](docs/guide/automation.md).
 
@@ -79,7 +79,7 @@ The interface is available in Italian and English, chosen under *Settings › Ge
 - [Destinations](docs/guide/destinations.md): Phone (Opus, AAC, ALAC), playlists, Reduced FLAC.
 - [Cleanup](docs/guide/cleanup.md): cleanup modes and archiving originals.
 - [Quality checks](docs/guide/quality.md): integrity, spectral analysis, DR, covers, destination check.
-- [Tools](docs/guide/tools.md): Compare, Folder check, Apply structure, reference folders.
+- [Tools](docs/guide/tools.md): Compare, Folder check, Apply structure and tags, reference folders.
 - [Automation](docs/guide/automation.md): new purchases, automatic mode, notifications, media servers, hooks.
 - [Settings](docs/guide/settings.md): settings tabs, import and export, backup.
 - [Deploy](docs/guide/deploy.md): Unraid, Portainer, environment variables, Caddy, upgrades.

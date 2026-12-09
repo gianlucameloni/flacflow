@@ -1167,16 +1167,35 @@ export interface FolderCheckState {
   folder: string;
   has_report: boolean;
 }
+export type RestructureRoot = "flac" | "mp3" | "opus" | "flac_lite";
+export interface TagChange {
+  op: "add" | "remove" | "change";
+  key: string;
+  from: string | null;
+  to: string | null;
+}
+/** One line of an album of the preview. Single-folder mode (custom template) only has plain moves (no kind). */
 export interface RestructureFile {
-  id: string;
-  from: string;
-  to: string;
+  /** null: nothing to do for this entry (an up to date file), it cannot be selected */
+  id: string | null;
+  kind?: "move" | "tags" | "uptodate";
+  root?: RestructureRoot;
+  from?: string;
+  to?: string;
+  /** tags / uptodate: the file of the derived folder */
+  path?: string;
+  paired?: "path" | "tags";
+  changes?: TagChange[];
+  more?: number;
+  total?: number;
+  cover_changed?: boolean;
 }
 export interface RestructureRelated {
   from: string;
   to: string;
   kind: "image" | "extra" | "manifest" | "playlist" | "checksum";
   skip: MsgText;
+  root?: RestructureRoot;
 }
 export interface RestructureAlbum {
   key: string;
@@ -1186,13 +1205,20 @@ export interface RestructureAlbum {
 }
 export interface RestructurePreview {
   token: string;
+  mode?: "profile";
   root: string;
   template: string;
+  profile?: string;
+  update_tags?: boolean;
+  apply_structure?: boolean;
   albums: RestructureAlbum[];
-  in_place: string[];
-  missing: { path: string; reasons: MsgText[] }[];
-  conflicts: { path: string; to: string; reason: MsgText }[];
-  unreadable: { path: string; error: MsgText }[];
+  /** single-folder mode: paths; profile mode: with the root they belong to */
+  in_place: (string | { root: RestructureRoot; path: string })[];
+  missing: { root?: RestructureRoot; path: string; reasons: MsgText[] }[];
+  conflicts: { root?: RestructureRoot; path: string; to: string; reason: MsgText }[];
+  unreadable: { root?: RestructureRoot; path: string; error: MsgText }[];
+  unmatched?: { root: RestructureRoot; path: string; reason: MsgText }[];
+  flacs_without?: { root: RestructureRoot; path: string }[];
   warnings: MsgText[];
   totals: {
     audio: number;
@@ -1205,8 +1231,17 @@ export interface RestructurePreview {
     related: number;
     related_skipped: number;
     symlinks_skipped: number;
+    pairs?: number;
+    tags?: number;
+    tags_uptodate?: number;
+    unmatched?: number;
+    flacs_without?: number;
   };
 }
+/** Body of the preview and run requests: the unified tool, or one folder with a typed template. */
+export type RestructureRequest =
+  | { path: string; template: string }
+  | { profile_id: number; flac_path: string; derived: { destination: Exclude<RestructureRoot, "flac">; path: string }[]; update_tags: boolean; apply_structure: boolean };
 export interface RestructureState {
   running: boolean;
   done: number;
@@ -1214,8 +1249,8 @@ export interface RestructureState {
   counts: Record<string, number>;
   folder: string;
   has_report: boolean;
-  /** "scan" = the preview job (total 0 while the folder is being listed), "move" = the run */
-  phase: "scan" | "move";
+  /** scan / pair / plan = the preview job (total 0 while the folder is being listed), tags / move = the run */
+  phase: "scan" | "pair" | "plan" | "tags" | "move";
   has_preview: boolean;
   preview_error: MsgText | null;
   preview_cancelled: boolean;
@@ -1223,13 +1258,15 @@ export interface RestructureState {
 export interface RestructureReport {
   folder: string;
   template: string;
+  mode?: "profile";
+  profile?: string;
   started_at: string;
   finished_at: string;
   cancelled: boolean;
   error: MsgText | null;
   totals: Record<string, number>;
   excluded: Record<string, number>;
-  files: { from: string; to: string; kind: string; status: "moved" | "failed" | "skipped" | "cancelled"; method: string | null; error: MsgText }[];
+  files: { from: string; to: string; kind: string; root?: RestructureRoot; status: "moved" | "written" | "failed" | "skipped" | "cancelled"; method: string | null; error: MsgText }[];
   removed_folders: string[];
 }
 export interface HistoryRunInfo {
