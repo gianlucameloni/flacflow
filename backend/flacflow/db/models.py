@@ -344,6 +344,20 @@ class ArchiveMove(SQLModel, table=True):
     files: int = 0
 
 
+class FindingDismissal(SQLModel, table=True):
+    """A finding the user chose to keep as is (DESIGN 18.9). Stateless like the rest of the workspace: it is
+    removed with the workspace (close) and by a cleanup; ``workspace_id`` and ``album_id`` are plain ints on
+    purpose (no foreign keys: the rows go away with the workspace, not through the album)."""
+
+    __table_args__ = (Index("ix_findingdismissal_album_key", "album_id", "key", unique=True),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    workspace_id: int = Field(index=True)
+    album_id: int
+    key: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class ReplayGainCache(SQLModel, table=True):
     """Loudness measurements (DESIGN 12.3). The key embeds the source identity (path, size, mtime;
     for albums the sorted set of those plus the concat format), so a changed file simply misses."""

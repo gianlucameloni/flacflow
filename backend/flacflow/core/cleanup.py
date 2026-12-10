@@ -1336,7 +1336,7 @@ def _forget(session: Session, ws: Workspace, track_ids: list[int]) -> None:
         if a.id not in used:
             session.delete(a)
     session.flush()
-    discard_session_cache(session)  # DESIGN 14.1: the session's caches go after the cleanup
+    discard_session_cache(session, keep_album_ids=used)  # DESIGN 14.1: the session's caches go after the cleanup
     ws.undo_cursor = 0
     ws.track_count = len(session.exec(select(Track).where(Track.workspace_id == ws.id)).all())
     ws.album_count = len(used)

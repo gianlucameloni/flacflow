@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
@@ -9,6 +9,7 @@ import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
+import { ReviewPanel, isReviewKind } from "../components/ReviewPanel";
 import { UndoRedo } from "../components/UndoRedo";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
@@ -19,8 +20,9 @@ import { Spinner } from "../components/ui/Spinner";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
 
-export function AlbumPage({ albumId, focusTag }: { albumId: number; focusTag?: string }) {
+export function AlbumPage({ albumId, focusTag, review }: { albumId: number; focusTag?: string; review?: string }) {
   const t = useT();
+  const navigate = useNavigate();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const wsLoaded = ws.data?.status === "loaded";
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: wsLoaded });
@@ -76,8 +78,12 @@ export function AlbumPage({ albumId, focusTag }: { albumId: number; focusTag?: s
   const album = q.data!.album;
   const first = tracks?.[0];
 
+  const reviewKind = isReviewKind(review) ? review : null;
+  const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
+
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${reviewKind ? "sm:mr-[26.5rem]" : ""}`}>
+      {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} />}
       <PageHeader
         actions={<UndoRedo />}
         title={albumTitle(album)}

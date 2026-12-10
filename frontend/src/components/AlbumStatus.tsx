@@ -1,14 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, AudioLines, Check, ChevronDown, ChevronRight, Crosshair, Play, XCircle } from "lucide-react";
+import { AlertTriangle, AudioLines, Check, ChevronDown, ChevronRight, Play, XCircle } from "lucide-react";
 import { useState } from "react";
 import type { AlbumSummary } from "../api/types";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { VERDICT_LABEL, albumTitle } from "../lib";
 import { fmtNumber, tMsg, useT } from "../i18n";
-import { type AlbumStatusModel, type StatusFix, type StatusItem, albumStatus } from "./statusModel";
+import { type AlbumStatusModel, type StatusItem, albumStatus } from "./statusModel";
 import { Popover, anchorOf, type Anchor } from "./Popover";
-import { CoverSearchButton } from "./CoverSearchDialog";
-import { CropButton, DiscTotalButton, FixButton } from "./FixButtons";
+import { FindingAction, useKeepAsIs } from "./FindingAction";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
 
@@ -38,27 +37,39 @@ export function useFocusTag(album: AlbumSummary, onFocusTag?: (tag: string) => v
   };
 }
 
-function Fix({ album, fix, focus }: { album: AlbumSummary; fix: StatusFix; focus: (tag: string) => void }) {
+function ItemLine({ album, item, focus }: { album: AlbumSummary; item: StatusItem; focus: (tag: string) => void }) {
   const t = useT();
-  if (fix.kind === "uniform") return <FixButton album={album} fix={fix} />;
-  if (fix.kind === "disc_total") return <DiscTotalButton album={album} total={fix.total} />;
-  if (fix.kind === "crop") return <CropButton crop={fix} />;
-  if (fix.kind === "cover_search") return <CoverSearchButton albumId={album.id} />;
+  const keep = useKeepAsIs(album);
+  const Icon = item.tier === "block" ? XCircle : item.tier === "decision" ? AlertTriangle : null;
   return (
-    <Button size="sm" icon={Crosshair} title={t("status.goToFieldHint", { tag: fix.tag })} data-testid="focus-field" onClick={() => focus(fix.tag)}>
-      {t("status.goToField")}
-    </Button>
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
+      {Icon ? <Icon size={14} aria-hidden className={`shrink-0 ${ITEM_TONE[item.tier]}`} /> : <span aria-hidden className="w-3.5 shrink-0 text-center text-zinc-400">·</span>}
+      <span className="min-w-0">{item.text}</span>
+      {item.action && <FindingAction album={album} action={item.action} focus={focus} />}
+      {item.dismissible && (
+        <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
+          {t("findings.keepAsIs")}
+        </Button>
+      )}
+    </li>
   );
 }
 
-function ItemLine({ album, item, focus }: { album: AlbumSummary; item: StatusItem; focus: (tag: string) => void }) {
-  const Icon = item.tier === "block" ? XCircle : item.tier === "decision" ? AlertTriangle : null;
+/** «Kept as is (n)»: the findings the user chose to leave, each with «Restore». */
+function KeptList({ album, items }: { album: AlbumSummary; items: StatusItem[] }) {
+  const t = useT();
+  const keep = useKeepAsIs(album);
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="status-item" data-tier={item.tier}>
-      {Icon ? <Icon size={14} aria-hidden className={`shrink-0 ${ITEM_TONE[item.tier]}`} /> : <span aria-hidden className="w-3.5 shrink-0 text-center text-zinc-400">·</span>}
-      <span className="min-w-0">{item.text}</span>
-      {item.fix && <Fix album={album} fix={item.fix} focus={focus} />}
-    </li>
+    <ul className="space-y-0.5" data-testid="status-kept">
+      {items.map((it) => (
+        <li key={it.key} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="status-kept-item" data-key={it.key}>
+          <span className="text-zinc-600 dark:text-zinc-400">{it.text}</span>
+          <Button size="sm" variant="ghost" disabled={keep.isPending} data-testid="finding-restore" onClick={() => keep.mutate({ key: it.key, restore: true })}>
+            {t("findings.restore")}
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -74,7 +85,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** «Dettagli»: plain rows, closed by default, remembered. Every fact once, positive states included. */
-function Details({ album, model, coverInfo, onSpectrogram }: { album: AlbumSummary; model: AlbumStatusModel; coverInfo?: string; onSpectrogram?: () => void }) {
+function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: AlbumSummary; model: AlbumStatusModel; coverInfo?: string; onSpectrogram?: () => void; focus: (tag: string) => void }) {
   const t = useT();
   const i = album.integrity;
   const busy = i.pending + i.running;
@@ -99,7 +110,7 @@ function Details({ album, model, coverInfo, onSpectrogram }: { album: AlbumSumma
   const sourceFormats = album.source_formats.filter((f) => f !== "FLAC");
   const dc = album.dest_check;
   // one fact, one place: what a row above already says is not repeated in the notes
-  const rest = model.notes.filter((n) => !["w:no_cover", "present", "suspect", "int-md5", "no-provider"].includes(n.key));
+  const rest = model.notes.filter((n) => !["no_cover", "present", "suspect", "int-md5", "no-provider"].includes(n.key));
   return (
     <dl className="space-y-1.5 border-t border-zinc-200 pt-3 dark:border-zinc-700" data-testid="album-details">
       <Row label={t("workspace.integrity")}>{integrity}</Row>
@@ -140,13 +151,14 @@ function Details({ album, model, coverInfo, onSpectrogram }: { album: AlbumSumma
         <Row label={t("status.notes", { n: rest.length })}>
           <ul className="space-y-0.5" data-testid="status-notes">
             {rest.map((n) => (
-              <li key={n.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {n.text}
-                {n.fix && n.fix.kind === "crop" && <CropButton crop={n.fix} />}
-                {n.fix && n.fix.kind === "cover_search" && <CoverSearchButton albumId={album.id} />}
-              </li>
+              <ItemLine key={n.key} album={album} item={n} focus={focus} />
             ))}
           </ul>
+        </Row>
+      )}
+      {model.kept.length > 0 && (
+        <Row label={t("findings.kept", { n: model.kept.length })}>
+          <KeptList album={album} items={model.kept} />
         </Row>
       )}
     </dl>
@@ -208,11 +220,19 @@ export function AlbumStatus({
             {model.notes.length > 0 && (
               <details className="text-sm">
                 <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("status.notes", { n: model.notes.length })}</summary>
-                <ul className="mt-1 space-y-0.5 text-zinc-600 dark:text-zinc-400">
+                <ul className="mt-1 space-y-1 text-zinc-600 dark:text-zinc-400">
                   {model.notes.map((n) => (
-                    <li key={n.key}>{n.text}</li>
+                    <ItemLine key={n.key} album={album} item={n} focus={focus} />
                   ))}
                 </ul>
+              </details>
+            )}
+            {model.kept.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("findings.kept", { n: model.kept.length })}</summary>
+                <div className="mt-1">
+                  <KeptList album={album} items={model.kept} />
+                </div>
               </details>
             )}
             <div className="border-t border-zinc-200 pt-2 text-sm dark:border-zinc-700">
@@ -251,7 +271,7 @@ export function AlbumStatus({
       <button className="inline-flex items-center gap-1 text-sm font-medium text-zinc-600 dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="details-toggle">
         <Chevron size={14} aria-hidden /> {t("status.details")}
       </button>
-      {open && <Details album={album} model={model} coverInfo={coverInfo} onSpectrogram={onSpectrogram} />}
+      {open && <Details album={album} model={model} coverInfo={coverInfo} onSpectrogram={onSpectrogram} focus={focus} />}
     </div>
   );
 }

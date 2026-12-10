@@ -87,13 +87,37 @@ stops with an error if the staging area does not have enough free space. The ori
 One `AlbumStatus` summarises an album in three densities (album page card, the *Status* column of the Workspace list with a
 popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
 (amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
-album's tags (what it would fix is not counted yet). Only items of the *block* and *decision* tiers are action items (at most three,
-then "+N", each with its one-click fix: *Unify to “X”*, *Set DISCTOTAL to n*, *Crop to a square*, or *Go to the field*, which selects every track
-of the album and focuses that field of the side panel); notes never count. In the album list and on the Export page the pill is a button: it opens these items with their fixes, plus *Open the album*. A required tag that is missing is one
-kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others), whether it
-comes from the album summary or from the pipeline check. A disc total above the discs present (`DISCTOTAL=2` on a one-disc album) is a decision shown even before the pipeline runs (see [Quality checks](quality.md#disc-total-larger-than-the-discs-present)). *Details* (closed, remembered) lists, as plain
+album's tags (what it would fix is not counted yet). Everything the album tells you is a finding with a tier; only *block* and
+*decision* findings are action items (at most three on the album page, then "+N"); notes never count. In the album list and on
+the Export page the pill is a button: it opens the same items, plus *Open the album*.
+
+Each finding can have one action:
+
+- a one-click fix that changes the tags in one undoable change: *Unify to “X”* (when another value is nearly as frequent, it is offered as an extra button),
+  *Set DISCTOTAL to n*, *Crop to a square*;
+- *Go to the field*, which selects every track of the album and focuses that field of the side panel;
+- a review that opens the review panel, such as *Find a better cover…*.
+
+A required tag that is missing is one kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others),
+whether it comes from the album summary or from the pipeline check. A disc total above the discs present (`DISCTOTAL=2` on a one-disc album) is a decision
+shown even before the pipeline runs (see [Quality checks](quality.md#disc-total-larger-than-the-discs-present)).
+
+### Keep as is
+
+Decisions and notes have a *Keep as is* button: you have seen the finding and want it left alone. It stops counting (the pill, the
+*N to decide* of the Export page) and blocks nothing; no file or tag changes. Blocks, such as a corrupt file or a missing track number, cannot be kept.
+Kept findings are listed under *Details › Kept as is (n)*, each with *Restore*. Nothing is remembered once the workspace is closed or
+cleaned up: the next time you open the folder, everything is shown again.
+
+### Review panel
+
+A finding whose action is a review opens a panel on the right of the album page, next to the track grid (which stays visible and usable);
+*Close* (or Esc) hides it. From the Workspace list or the Export page the action takes you to the album page with the panel open
+(`#/album/<id>?review=cover`). Today the only review is the cover search.
+
+*Details* (closed, remembered) lists, as plain
 rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
-check, path and the notes. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
+check, path, the notes (with their actions and *Keep as is*) and what you kept. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
 place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
 provider evidence ("why suggested") is the tooltip of the provider select.
 

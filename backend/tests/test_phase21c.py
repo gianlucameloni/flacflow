@@ -344,10 +344,10 @@ def test_analysis_job_stores_levels_and_album_warnings(client, levels_lib):
     albums = {a["name"]: a for a in client.get("/api/albums").json()}
     assert albums["Hot"]["analysis"]["levels"]["dr_tracks"] == 1
     assert albums["Quiet"]["analysis"]["levels"]["worst_tp_db"] == quiet["true_peak_db"]
-    msgs = [(w["rule"], w["message"]) for w in albums["Hot"]["check_warnings"]]
-    assert any(r == "analysis_levels" and "clipping" in m for r, m in msgs), msgs
-    assert not [w for w in albums["Quiet"]["check_warnings"] if w["rule"] == "analysis_levels"]
-    assert all(w["severity"] == "warning" for w in albums["Hot"]["check_warnings"] if w["rule"] == "analysis_levels")
+    msgs = [(f["key"], f["message"]) for f in albums["Hot"]["findings"]]
+    assert any(k == "clipping" and "clipping" in m for k, m in msgs), msgs
+    assert not [f for f in albums["Quiet"]["findings"] if f["key"] in ("true_peak", "clipping")]
+    assert all(f["tier"] == "note" and f["scope"] == "tracks" and f["track_ids"] for f in albums["Hot"]["findings"] if f["key"] == "clipping")
 
 
 def test_true_peak_warning_above_zero_dbtp(client, settings):
@@ -365,7 +365,7 @@ def test_true_peak_warning_above_zero_dbtp(client, settings):
     wait_analysis(client)
     a = next(a for a in client.get("/api/albums").json() if a["name"] == "Peak")
     assert a["analysis"]["levels"]["worst_tp_db"] > 0
-    assert any("dBTP" in w["message"] for w in a["check_warnings"] if w["rule"] == "analysis_levels")
+    assert any("dBTP" in f["message"] for f in a["findings"] if f["key"] == "true_peak")
 
 
 def test_old_analysis_entries_show_no_levels(client, levels_lib):
@@ -384,7 +384,7 @@ def test_old_analysis_entries_show_no_levels(client, levels_lib):
         s.commit()
     albums = client.get("/api/albums").json()
     assert all(a["analysis"]["levels"]["dr"] is None and a["analysis"]["levels"]["worst_tp_db"] is None for a in albums)
-    assert not [w for a in albums for w in a["check_warnings"] if w["rule"] == "analysis_levels"]
+    assert not [f for a in albums for f in a["findings"] if f["key"] in ("true_peak", "clipping")]
     tid = client.get("/api/tracks").json()["tracks"][0]["id"]
     mgr = client.app.state.analysis
     # an entry of an older version is not a valid cache: the next plain run recomputes it, once
@@ -425,9 +425,9 @@ def cover_album(settings, make_flac, name, size, n=2, fmt="JPEG"):
         f.save()
 
 
-def warnings_of(client, name, rule="cover_check"):
+def warnings_of(client, name, rule=("cover_small", "cover_not_square")):
     a = next(a for a in client.get("/api/albums").json() if a["name"] == name)
-    return [w for w in a["check_warnings"] if w["rule"] == rule]
+    return [f for f in a["findings"] if f["key"] in rule]
 
 
 def test_cover_warnings_small_and_not_square(client, settings, make_flac):
@@ -439,11 +439,13 @@ def test_cover_warnings_small_and_not_square(client, settings, make_flac):
     assert warnings_of(client, "Ok") == [] and warnings_of(client, "Nearly") == []
     small = warnings_of(client, "Small")
     assert len(small) == 1 and "400×400" in small[0]["message"] and "500" in small[0]["message"]
-    assert small[0]["severity"] == "warning" and small[0]["data"] == {"cover_search": True}
+    assert small[0]["tier"] == "note" and small[0]["action"]["type"] == "review" and small[0]["action"]["review_kind"] == "cover"
     wide = warnings_of(client, "Wide")
     assert len(wide) == 1 and "non quadrata" in wide[0]["message"]
-    assert wide[0]["data"]["crop"]["hash"] and len(wide[0]["data"]["crop"]["track_ids"]) == 2
-    assert next(a for a in client.get("/api/albums").json() if a["name"] == "Wide")["check_count"] >= 1
+    act = wide[0]["action"]
+    assert act["type"] == "apply" and act["endpoint"] == "/api/tracks/pictures/crop"
+    assert act["params"]["hash"] and len(act["params"]["track_ids"]) == 2 == len(wide[0]["track_ids"])
+    assert wide[0]["scope"] == "tracks"
 
 
 def test_cover_min_side_setting(client, settings, make_flac):
@@ -464,9 +466,9 @@ def test_cover_min_side_setting(client, settings, make_flac):
 def test_cover_warnings_only_for_embedded_front_covers(client, library):
     open_ws(client)
     albums = {a["name"]: a for a in client.get("/api/albums").json()}
-    assert not [w for w in albums["Blue"]["check_warnings"] if w["rule"] == "cover_check"]  # cover.jpg only
+    assert not [f for f in albums["Blue"]["findings"] if f["key"] in ("cover_small", "cover_not_square")]  # cover.jpg only
     # the 64x64 embedded covers of "Night" are square but small
-    assert [w["message"] for w in albums["Night"]["check_warnings"] if w["rule"] == "cover_check"] == [
+    assert [f["message"] for f in albums["Night"]["findings"] if f["key"] in ("cover_small", "cover_not_square")] == [
         "Copertina piccola: 64×64 px (minimo 500 px)"
     ]
 

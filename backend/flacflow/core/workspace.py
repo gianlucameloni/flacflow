@@ -21,6 +21,7 @@ from ..db.models import (
     Changeset,
     ExportItem,
     ExportRun,
+    FindingDismissal,
     Picture,
     ReplayGainCache,
     Track,
@@ -240,7 +241,7 @@ class WorkspaceManager:
             # the workspace is a session (DESIGN 14.1): overlay, changesets, analysis and integrity
             # (columns of the tracks), the ReplayGain cache all go with it
             for model in (
-                ExportItem, ExportRun, Change, Changeset, Track, Album, Picture, ReplayGainCache,
+                ExportItem, ExportRun, Change, Changeset, FindingDismissal, Track, Album, Picture, ReplayGainCache,
                 Workspace,
             ):
                 for row in s.exec(select(model)).all():
@@ -572,11 +573,16 @@ class WorkspaceManager:
             s.commit()
 
 
-def discard_session_cache(session: Session) -> None:
-    """Drop what only makes sense for the workspace being worked on (the ReplayGain cache); used
-    after a cleanup that follows an export (DESIGN 14.1). The caller commits."""
+def discard_session_cache(session: Session, keep_album_ids: set[int] | None = None) -> None:
+    """Drop what only makes sense for the workspace being worked on (the ReplayGain cache, and the findings kept as is of the
+    albums that are gone); used after a cleanup that follows an export (DESIGN 14.1). A partial cleanup keeps the workspace:
+    the albums still in it (``keep_album_ids``) keep their "Keep as is" choices. The caller commits."""
     for row in session.exec(select(ReplayGainCache)).all():
         session.delete(row)
+    keep = keep_album_ids or set()
+    for row in session.exec(select(FindingDismissal)).all():  # a dismissal never outlives its album
+        if row.album_id not in keep:
+            session.delete(row)
 
 
 def _clone(obj: Any) -> Any:

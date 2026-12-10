@@ -13,7 +13,7 @@ test("disc total: DISCTOTAL=2 on a one-disc album shows the decision and Set DIS
   const item = page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" });
   await expect(item).toHaveCount(1);
   await expect(item).toHaveAttribute("data-tier", "decision");
-  const fix = item.getByTestId("disc-total-fix");
+  const fix = item.getByTestId("finding-action");
   await expect(fix).toHaveText("Imposta DISCTOTAL a 1");
 
   await fix.click();
@@ -38,8 +38,9 @@ test("export page: the album's status pill opens its items with the one-click fi
   const popover = page.getByRole("dialog").or(page.locator("[role=menu], [data-popover]")).filter({ hasText: "DISCTOTAL dice 2 dischi" }).first();
   await expect(popover).toBeVisible();
   await expect(page.getByTestId("status-open-album")).toHaveAttribute("href", new RegExp(`/album/${album!.id}$`));
-  await page.getByTestId("disc-total-fix").click();
-  await expect(page.getByTestId("disc-total-fix")).toHaveCount(0);
+  const popFix = page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice" }).getByTestId("finding-action");
+  await popFix.click();
+  await expect(popFix).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(row.getByTestId("status-pill")).not.toHaveText(/da decidere/);
 });

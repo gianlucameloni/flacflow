@@ -94,8 +94,8 @@ JPEG stays JPEG (quality 95) and PNG stays PNG.
 
 ### Find a better cover
 
-The *Find a better cover…* button (in the side panel's cover area, and next to the small-cover warning) opens a search dialog.
-It shows the current cover with its size and, below, candidates found online, each with its source, size ("up to 3000×3000" when only the maximum is known
+The *Find a better cover…* button (in the side panel's cover area, and next to the small-cover warning) opens the cover review panel
+on the right of the album page (the track grid stays visible). It shows the current cover with its size and, below, candidates found online, each with its source, size ("up to 3000×3000" when only the maximum is known
 before downloading), title, artist and year; a chip warns when the track count differs from the album's, and those come last.
 The search is prefilled with the album artist and album and you can change it. Pick a cover and press *Use this cover*: it becomes the front cover of every track of the album
 as one change you can undo (*Undo* or the toast link); the source files are not touched. Nothing is chosen or saved automatically.
