@@ -14,6 +14,8 @@ export interface ReviewBodyProps {
   albumId: number;
   /** closes the panel (after the review is done or cancelled) */
   onClose: () => void;
+  /** a release picked before the panel opened (`?release=`): the international titles lookup starts from it */
+  release?: string;
 }
 
 export const REVIEWS = {
@@ -29,7 +31,7 @@ export type ReviewKind = keyof typeof REVIEWS;
 
 export const isReviewKind = (k: unknown): k is ReviewKind => typeof k === "string" && k in REVIEWS;
 
-export function ReviewPanel({ albumId, kind, onClose }: { albumId: number; kind: ReviewKind; onClose: () => void }) {
+export function ReviewPanel({ albumId, kind, onClose, release }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string }) {
   const t = useT();
   const ref = useRef<HTMLElement>(null);
   const { title, Body, wide } = REVIEWS[kind];
@@ -54,7 +56,7 @@ export function ReviewPanel({ albumId, kind, onClose }: { albumId: number; kind:
         <Button iconOnly icon={X} variant="ghost" size="sm" label={t("review.close")} onClick={onClose} data-testid="review-close" />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <Body albumId={albumId} onClose={onClose} />
+        <Body albumId={albumId} onClose={onClose} release={release} />
       </div>
     </aside>
   );

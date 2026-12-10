@@ -10,6 +10,7 @@ import { Popover, anchorOf, type Anchor } from "./Popover";
 import { FindingAction, useKeepAsIs } from "./FindingAction";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { SuggestionBadges, SuggestionsList } from "./Suggestions";
 
 export type Density = "card" | "cell" | "row";
 
@@ -188,6 +189,7 @@ export function AlbumStatus({
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [open, setOpen] = usePersistentState("flacflow.albumDetails", false);
   const [all, setAll] = useState(false);
+  const popoverNotes = [...model.suggestions, ...model.notes]; // the popover is a compact list: suggestions stay with the notes there
   const actions = [...model.block, ...model.decision]; // while pending only the pipeline-independent decisions are left (statusModel)
 
   if (density === "row") {
@@ -202,10 +204,11 @@ export function AlbumStatus({
   if (density === "cell") {
     const name = albumTitle(album);
     return (
-      <>
+      <span className="inline-flex items-center gap-1">
         <button className="rounded-full" aria-haspopup="dialog" aria-label={t("status.showItems", { name })} onClick={(e) => setAnchor(anchorOf(e.currentTarget))} data-testid="album-status">
           <StatusPill model={model} size="sm" />
         </button>
+        <SuggestionBadges album={album} items={model.suggestions} />
         {anchor && (
           <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 space-y-2 p-3" label={name}>
             {model.level === "pending" && <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("status.pipelinePendingHint")}</p>}
@@ -217,11 +220,11 @@ export function AlbumStatus({
               </ul>
             )}
             {actions.length === 0 && model.level === "ready" && <p className="text-sm">{t("status.ready")}</p>}
-            {model.notes.length > 0 && (
+            {popoverNotes.length > 0 && (
               <details className="text-sm">
-                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("status.notes", { n: model.notes.length })}</summary>
+                <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("status.notes", { n: popoverNotes.length })}</summary>
                 <ul className="mt-1 space-y-1 text-zinc-600 dark:text-zinc-400">
-                  {model.notes.map((n) => (
+                  {popoverNotes.map((n) => (
                     <ItemLine key={n.key} album={album} item={n} focus={focus} />
                   ))}
                 </ul>
@@ -242,7 +245,7 @@ export function AlbumStatus({
             </div>
           </Popover>
         )}
-      </>
+      </span>
     );
   }
 
@@ -268,6 +271,7 @@ export function AlbumStatus({
           )}
         </ul>
       )}
+      {model.suggestions.length > 0 && <SuggestionsList album={album} items={model.suggestions} />}
       <button className="inline-flex items-center gap-1 text-sm font-medium text-zinc-600 dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="details-toggle">
         <Chevron size={14} aria-hidden /> {t("status.details")}
       </button>

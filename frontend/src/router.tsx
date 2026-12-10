@@ -40,15 +40,16 @@ const albumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/album/$albumId",
   // ?focus=ALBUMARTIST: select the album's tracks and put the cursor in that field (a missing tag in the status)
-  // ?review=cover: the album page opens that review panel (DESIGN 18.9)
-  validateSearch: (s: Record<string, unknown>): { focus?: string; review?: string } => ({
+  // ?review=cover: the album page opens that review panel (DESIGN 18.9); ?release= starts the international titles lookup from that release
+  validateSearch: (s: Record<string, unknown>): { focus?: string; review?: string; release?: string } => ({
     ...(typeof s.focus === "string" && s.focus ? { focus: s.focus } : {}),
     ...(typeof s.review === "string" && s.review ? { review: s.review } : {}),
+    ...(typeof s.release === "string" && s.release ? { release: s.release } : {}),
   }),
   component: function AlbumRoute() {
     const { albumId } = albumRoute.useParams();
-    const { focus, review } = albumRoute.useSearch();
-    return lazyPage(<AlbumPage albumId={Number(albumId)} focusTag={focus} review={review} />);
+    const { focus, review, release } = albumRoute.useSearch();
+    return lazyPage(<AlbumPage albumId={Number(albumId)} focusTag={focus} review={review} release={release} />);
   },
 });
 const exportRoute = createRoute({

@@ -29,10 +29,10 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     });
 
     await page.goto(`/#/album/${album!.id}`);
-    await page.getByTestId("details-toggle").click();
-    const warning = page.getByTestId("status-notes").locator("li").filter({ hasText: /Copertina piccola/ });
+    // a note with a review action is a suggestion: its own row on the album page, not under Details
+    const warning = page.getByTestId("status-suggestions").getByTestId("suggestion-item").filter({ hasText: /Copertina piccola/ });
     await expect(warning).toBeVisible();
-    await warning.getByTestId("finding-action").click();
+    await warning.getByTestId("suggestion-review").click();
 
     // a drawer on the album page, not a modal: the track grid stays visible next to it
     const panel = page.getByTestId("review-panel");

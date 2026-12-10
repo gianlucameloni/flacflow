@@ -68,7 +68,10 @@ async function mockLookup(page: Page, body: unknown, seen: { gets: string[]; pos
     const url = new URL(req.url());
     if (req.method() === "GET" && url.pathname.endsWith("/intl-titles")) {
       seen.gets.push(url.search);
-      return route.fulfill({ json: body });
+      // like the server: a release asked for becomes the chosen one
+      const asked = url.searchParams.get("release");
+      const b = body as { chosen: string | null; release_candidates: { id: string }[] };
+      return route.fulfill({ json: asked && b.release_candidates.some((r) => r.id === asked) ? { ...b, chosen: asked } : body });
     }
     if (req.method() === "POST") seen.posts.push(req.postDataJSON());
     return route.fallback();
@@ -77,12 +80,20 @@ async function mockLookup(page: Page, body: unknown, seen: { gets: string[]; pos
   await page.route("**/api/albums/*/intl-titles/**", handler);
 }
 
-async function openReviewFromNote(page: Page, albumId: number) {
-  await page.goto(`/#/album/${albumId}`);
-  if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
-  const note = page.getByTestId("status-item").filter({ hasText: "Titoli nella scrittura originale" });
-  await expect(note).toHaveCount(1);
-  await note.getByTestId("finding-action").filter({ hasText: "Cerca i titoli internazionali…" }).click();
+/** The Suggestions row of the album page: the intl_titles suggestion with its inline lookup. */
+function suggestion(page: Page) {
+  return page.getByTestId("status-suggestions").getByTestId("suggestion-item").filter({ hasText: "Titoli nella scrittura originale" });
+}
+
+/** Look up inline, then Review…; with `direct` (no match: the inline box has no Review…) the panel is opened by URL. */
+async function openReviewFromNote(page: Page, albumId: number, direct = false) {
+  await page.goto(direct ? `/#/album/${albumId}?review=intl_titles` : `/#/album/${albumId}`);
+  if (!direct) {
+    const row = suggestion(page);
+    await expect(row).toHaveCount(1);
+    await row.getByTestId("suggestion-lookup").click();
+    await row.getByTestId("suggestion-review-open").click();
+  }
   await expect(page).toHaveURL(/review=intl_titles/);
   const panel = page.getByTestId("review-panel");
   await expect(panel).toHaveAttribute("data-kind", "intl_titles");
@@ -207,7 +218,7 @@ test("no match: the message, manual entry and Keep original titles (the note goe
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids, { empty: true }), seen);
-  const panel = await openReviewFromNote(page, album.id);
+  const panel = await openReviewFromNote(page, album.id, true);
   await expect(panel.getByTestId("intl-no-match")).toContainText("Nessun titolo internazionale trovato (iTunes, MusicBrainz)");
 
   // manual entry is still possible
@@ -223,8 +234,8 @@ test("no match: the message, manual entry and Keep original titles (the note goe
   await expect(page).not.toHaveURL(/review=/);
   const albums = await api.json<{ id: number; findings: { key: string; dismissed: boolean }[] }[]>("get", "/api/albums");
   expect(albums.find((a) => a.id === album.id)!.findings.find((f) => f.key === "intl_titles")!.dismissed).toBe(true);
+  await expect(suggestion(page)).toHaveCount(0);
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
-  await expect(page.getByTestId("status-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(0);
   await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(1);
 });
 
@@ -235,4 +246,95 @@ test("the Export page says when a destination does not add the international tit
   await api.json("put", `/api/export-profiles/${profile!.id}`, { ...profile, mp3: { ...profile!.mp3, enabled: true, intl_titles: "off" } });
   await page.goto("/#/export");
   await expect(page.getByTestId("intl-off-hint")).toContainText("I titoli internazionali non vengono aggiunti per MP3");
+});
+
+test("Suggestions row: not under Details, not counted, inline lookup, source change, apply recommended, Review…", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, canned(ids), seen);
+  await page.goto(`/#/album/${album.id}`);
+
+  // its own row; a note: not in the pill, not in "to decide", not duplicated in Details > Notes
+  const row = suggestion(page);
+  await expect(page.getByTestId("status-suggestions")).toContainText("Suggerimenti");
+  await expect(row).toHaveCount(1);
+  await expect(page.getByTestId("status-pill")).not.toHaveText(/da decidere/);
+  if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("album-details").getByText("Titoli nella scrittura originale")).toHaveCount(0);
+  await expect(row.getByTestId("suggestion-lookup")).toHaveText("Cerca");
+  expect(seen.gets).toHaveLength(0); // the network only on click
+
+  await row.getByTestId("suggestion-lookup").click();
+  const box = row.getByTestId("suggestion-intl");
+  await expect(box.getByTestId("intl-release")).toContainText("Your Name.");
+  await expect(box.getByTestId("intl-release")).toContainText("iTunes");
+  await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(2);
+  expect(seen.gets).toHaveLength(1);
+  await expect(box.getByTestId("suggestion-summary")).toHaveText("2 campi con un valore consigliato");
+  await expect(box.getByTestId("suggestion-preview")).toHaveText("君の名は。 → 君の名は。 (Your Name.)");
+  const groups = await box.getByTestId("suggestion-source").locator("optgroup").evaluateAll((els) => els.map((e) => e.getAttribute("label")));
+  expect(groups).toEqual(["iTunes", "Discogs", "MusicBrainz"]);
+  await expect(box.getByTestId("suggestion-source").locator("optgroup[label=Discogs] option")).toHaveText("non configurato");
+
+  // changing the source asks again with release=
+  await box.getByTestId("suggestion-source").selectOption("musicbrainz:22");
+  await expect.poll(() => seen.gets.length).toBe(2);
+  expect(decodeURIComponent(seen.gets[1]!)).toContain("release=musicbrainz:22");
+
+  // Apply recommended: only the recommended rows (not the transliteration, not the low-confidence one)
+  await box.getByTestId("suggestion-apply").click();
+  await expect.poll(() => seen.posts.length).toBe(1);
+  expect(seen.posts[0]).toEqual({
+    edits: [
+      { tag: "ALBUM", track_ids: ids, value: "Your Name.", source: "itunes" },
+      { tag: "TITLE", track_ids: [ids[0]], value: "Evoking Memories", source: "itunes" },
+    ],
+  });
+  await expect(page.getByText(`Titoli internazionali salvati (${ids.length + 1} tag)`)).toBeVisible();
+
+  // Review… opens the panel with the selected release
+  await row.getByTestId("suggestion-review-open").click();
+  await expect(page).toHaveURL(/review=intl_titles/);
+  await expect(page).toHaveURL(/release=musicbrainz/);
+  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+  await expect(page.getByTestId("intl-release-select")).toHaveValue("musicbrainz:22");
+});
+
+test("Suggestions row: no match and Keep original titles; a Keep as is moves it to Kept as is", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, canned(ids, { empty: true }), seen);
+  await page.goto(`/#/album/${album.id}`);
+  const row = suggestion(page);
+  await row.getByTestId("suggestion-lookup").click();
+  await expect(row.getByTestId("suggestion-no-match")).toContainText("Nessun titolo internazionale trovato (iTunes, MusicBrainz)");
+  // nothing found: the panel is still one click away for manual entry
+  await row.getByTestId("suggestion-review-manual").click();
+  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("review-panel")).toHaveCount(0);
+  if ((await row.getByTestId("suggestion-keep-original").count()) === 0) await row.getByTestId("suggestion-lookup").click();
+  await row.getByTestId("suggestion-keep-original").click();
+  await expect(row).toHaveCount(0);
+  if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(1);
+});
+
+test("the album list shows the international titles badge: it opens the album page with the panel, and goes away when kept", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, canned(ids), seen);
+  await page.goto("/");
+  const row = page.locator(`tr[data-album-id="${album.id}"]`);
+  const badge = row.getByTestId("suggestion-badge");
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toHaveAttribute("aria-label", "Titoli internazionali disponibili");
+  expect(seen.gets).toHaveLength(0);
+  await badge.click();
+  await expect(page).toHaveURL(new RegExp(`/album/${album.id}\\?review=intl_titles`));
+  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+
+  await api.json("post", `/api/albums/${album.id}/findings/intl_titles/dismiss`);
+  await page.goto("/");
+  await expect(page.locator(`tr[data-album-id="${album.id}"]`).getByTestId("suggestion-badge")).toHaveCount(0);
 });
