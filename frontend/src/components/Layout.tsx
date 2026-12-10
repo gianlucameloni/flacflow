@@ -81,7 +81,11 @@ export function Layout() {
       <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 xl:gap-6">
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
-            <span className="inline-block h-6 w-6 rounded-md bg-indigo-600" aria-hidden />
+            {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
+            <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden data-testid="app-logo">
+              <rect width="32" height="32" rx="7" className="fill-indigo-600" />
+              <path d="M7 20c3-8 6 4 9-4s6 4 9-4" stroke="white" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+            </svg>
             FlacFlow
             {version.data && (
               <span
