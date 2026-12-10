@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree, jpeg_bytes
+from conftest import cleanup_post, hash_tree, jpeg_bytes
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from PIL import Image
@@ -66,8 +66,7 @@ def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, se
     # explicit opt-in lifts the restriction
     pv2 = preview(client, run, include_unverified="true")
     assert len(pv2["album_ids"]) == 1
-    r = client.post(
-        f"/api/export/runs/{run['id']}/cleanup",
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
         json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"]},
     )
     assert r.status_code == 200 and r.json()["deleted"]
@@ -370,8 +369,7 @@ def test_mp3_only_run_delete_needs_explicit_flag(client, library, settings):
     r = do_cleanup(client, run, "delete", pv["file_count"])
     assert r.status_code == 400 and "FLAC" in r.json()["detail"]
     assert hash_tree(settings.source) == before
-    r = client.post(
-        f"/api/export/runs/{run['id']}/cleanup",
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
         json={"mode": "delete", "confirm_count": pv["file_count"], "allow_delete_without_flac": True},
     )
     assert r.status_code == 200

@@ -22,7 +22,7 @@ import type {
   ArchivePreview,
   ConflictPolicy,
   CleanupPreview,
-  CleanupReport,
+  CleanupJobState,
   HistoryFileInfo,
   DestCheckState,
   FolderCheckReport,
@@ -424,5 +424,6 @@ export const api = {
       allow_delete_without_flac?: boolean;
       archive?: { groups: ArchiveGroupChoice[]; policy: ConflictPolicy; confirm_overwrite: boolean; token: string };
     } = {},
-  ) => request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
+  ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
+  cleanupJob: () => request<CleanupJobState>("api/export/cleanup-job"),
 };

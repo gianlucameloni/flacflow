@@ -45,14 +45,17 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   for (const f of mp3s) expect(fs.statSync(path.join(state.exportMp3, f)).size).toBeGreaterThan(1000);
 
   // clean up the workspace, keeping the source files
-  await page.getByRole("button", { name: "Pulisci workspace…" }).click();
-  const cleanup = page.getByRole("dialog");
+  await page.getByTestId("cleanup-open").click();
+  await expect(page).toHaveURL(/#\/cleanup$/);
+  const cleanup = page.getByTestId("cleanup-page");
   await cleanup.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
-  await cleanup.getByRole("button", { name: "Rimuovi dal workspace" }).click();
-  await expect(cleanup).toBeHidden();
+  await cleanup.getByTestId("cleanup-run").click();
+  // a background job: the report appears on the page, then "Continua" lands on the Workspace page
+  await expect(page.getByTestId("cleanup-report")).toBeVisible({ timeout: 60_000 });
 
-  // workspace closed: lands on the Workspace page with the toast, source untouched
+  // workspace closed: the toast, then the Workspace page; source untouched
   await expect(page.getByText("Workspace pulito. Apri il prossimo acquisto.")).toBeVisible();
+  await page.getByTestId("cleanup-continue").click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(page.getByRole("heading", { name: "Nuovi acquisti" })).toBeVisible();
   const ws = await (await page.request.get("/api/workspace")).json();

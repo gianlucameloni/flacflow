@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-from conftest import wait_loaded
+from conftest import cleanup_post, wait_loaded
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_export import plan, run_export, std_profile
@@ -330,7 +330,7 @@ def test_cleanup_and_failure_events(client, library, settings, rx, monkeypatch):
     wait_loaded(client)
     pl = plan(client, ("flac",), None)
     run = run_export(client, pl)
-    r = client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"})
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"})
     assert r.status_code == 200, r.text
     wait_notified(client)
     assert [x["headers"]["title"] for x in rx.requests] == ["Pulizia completata"]
@@ -518,7 +518,7 @@ def test_history_is_not_consulted_and_cleanup_takes_the_purchase_away(client, wa
     wait_loaded(client)
     run = run_export(client, plan(client, ("flac",), None, profile=std_profile(client)), conflict="skip")
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
-    r = client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": pv["file_count"]})
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": pv["file_count"]})
     assert r.status_code == 200, r.text
     client.post("/api/purchases/check")
     assert [n for n in names(client) if n.startswith("Acquisti")] == [] and "Fresh" in names(client)

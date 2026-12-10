@@ -16,7 +16,7 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
   const originals = new Map(files.map((f) => [f, fs.readFileSync(path.join(album, f))]));
 
   // the rule's destination already holds an unrelated file and one of the album's files (other bytes)
-  const destination = path.join(state.archive, "E2E rule");
+  const destination = path.join(state.archive, "E2EProvider");
   const target = path.join(destination, "Aria Nova - Spectrum");
   fs.mkdirSync(target, { recursive: true });
   fs.writeFileSync(path.join(target, "keep.txt"), "mine");
@@ -27,8 +27,21 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
     await page.goto("/#/settings?tab=general");
     await page.getByTestId("archive-rule-add").click();
     const rule = page.getByTestId("archive-rule");
+    await expect(rule.getByTestId("archive-rule-keep")).toHaveValue("rule_folder"); // new rules keep the path from the rule folder
     await rule.getByTestId("archive-rule-source").fill("E2EProvider");
     await rule.getByTestId("archive-rule-destination").fill(destination);
+    // the options say what they give, the example line follows the choice, and a repeated folder is flagged
+    const example = rule.getByTestId("archive-rule-example");
+    await expect(example).toContainText(`${destination}/Artista/Album`);
+    await expect(rule.getByTestId("archive-rule-duplicate")).toHaveCount(0);
+    await rule.getByTestId("archive-rule-keep").selectOption("source_root");
+    await expect(example).toContainText(`${destination}/E2EProvider/Artista/Album`);
+    await expect(rule.getByTestId("archive-rule-duplicate")).toBeVisible();
+    await rule.getByTestId("archive-rule-use-rule-folder").click();
+    await expect(rule.getByTestId("archive-rule-keep")).toHaveValue("rule_folder");
+    await expect(rule.getByTestId("archive-rule-duplicate")).toHaveCount(0);
+    await rule.getByTestId("archive-rule-keep").selectOption("album");
+    await expect(example).toContainText(`${destination}/Album`);
     await rule.getByTestId("archive-rule-keep").selectOption("rule_folder");
     await page.getByTestId("unsaved-save").click();
     await expect
@@ -42,19 +55,36 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
     await page.getByTestId("start-export").click();
     await expect(page.getByTestId("run-view")).toHaveAttribute("data-status", "done", { timeout: 60_000 });
 
-    // the cleanup preview: one group, the rule's, with the conflict listed
+    // the cleanup page: one group, the rule's, with an albums table and the conflict listed
     await page.getByTestId("cleanup-open").click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("radio", { name: /Archivia originali/ }).check();
-    const group = dialog.getByTestId("archive-group");
+    await expect(page).toHaveURL(/#\/cleanup$/);
+    const cleanup = page.getByTestId("cleanup-page");
+    await cleanup.getByRole("radio", { name: /Archivia originali/ }).check();
+    const group = cleanup.getByTestId("archive-group");
     await expect(group).toHaveCount(1);
     await expect(group).toContainText("E2EProvider");
     await expect(group.getByTestId("archive-group-destination")).toHaveText(destination);
     await expect(group.getByTestId("archive-example")).toContainText(target);
-    await expect(dialog.getByTestId("archive-conflicts")).toContainText(conflict);
-    await dialog.getByTestId("archive-policy-skip").check();
-    await dialog.getByRole("button", { name: "Archivia originali", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    // the table: one row per album, with where it comes from and its full destination
+    await expect(group.getByTestId("archive-group-table")).toBeVisible();
+    await expect(group.getByTestId("archive-album-row")).toHaveCount(1);
+    await expect(group.getByTestId("archive-row-from")).toHaveText("E2EProvider/Aria Nova - Spectrum");
+    await expect(group.getByTestId("archive-row-to")).toHaveText(target);
+    // the whole path from the source root would repeat the destination's last folder: a hint with a one-click fix
+    await expect(group.getByTestId("archive-duplicate-segment")).toHaveCount(0);
+    await group.getByTestId("archive-keep-from").selectOption("source_root");
+    await expect(group.getByTestId("archive-duplicate-segment")).toBeVisible();
+    await expect(group.getByTestId("archive-row-to")).toHaveText(path.join(destination, "E2EProvider", "Aria Nova - Spectrum"));
+    await group.getByTestId("archive-use-rule-folder").click();
+    await expect(group.getByTestId("archive-keep-from")).toHaveValue("rule_folder");
+    await expect(group.getByTestId("archive-duplicate-segment")).toHaveCount(0);
+    await expect(group.getByTestId("archive-row-to")).toHaveText(target);
+    await expect(cleanup.getByTestId("archive-conflicts")).toContainText(conflict);
+    await cleanup.getByTestId("archive-policy-skip").check();
+    await cleanup.getByTestId("cleanup-run").click();
+    // a background job: progress while it runs, then the report
+    await expect(page.getByTestId("cleanup-progress").or(page.getByTestId("cleanup-report")).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("cleanup-report")).toBeVisible({ timeout: 60_000 });
 
     // on disk: merged into the existing folder, existing files untouched, the conflicting file left in the source
     await expect.poll(() => listFiles(target).length).toBe(files.length - 1 + 2); // + keep.txt, and the conflicting file is there

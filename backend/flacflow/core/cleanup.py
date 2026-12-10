@@ -33,6 +33,7 @@ import os
 import posixpath
 import secrets
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -435,6 +436,7 @@ class _Target:
     is_zip: bool
     albums: list[str]
     inside: bool  # inside the workspace folder (and not the folder itself)
+    files: int = 0  # exported tracks it carries
     rel_dest: PurePosixPath | None = None
     to: Path | None = None
 
@@ -566,7 +568,7 @@ def build_archive_plan(
             names.get(tracks[tid].album_id, "") for tid in plan.target_tracks.get(key, []) if tid in tracks
         } - {""})
         groups[gid].targets.append(
-            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside)
+            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside, len(plan.target_tracks.get(key, [])))
         )
     unknown = set(overrides) - set(groups)
     if unknown:  # (also a group with nothing to move any more: the albums changed since the preview)
@@ -616,10 +618,26 @@ def build_archive_plan(
     return ArchivePlan(ordered, digest.hexdigest())
 
 
+def _dup_segment(g: _Group) -> dict[str, str] | None:
+    """The destination's last folder equals (casefold) the first folder kept below it: ``/archive/Qobuz`` with the
+    whole path from the source root gives ``/archive/Qobuz/Qobuz/...`` (DESIGN 18.7)."""
+    if g.destination is None or g.do_not_move or g.error is not None:
+        return None
+    last = g.destination.name
+    for t in g.targets:
+        if t.rel_dest is not None and t.rel_dest.parts and last and t.rel_dest.parts[0].casefold() == last.casefold():
+            return {"kind": "duplicate_segment", "destination_segment": last, "kept_segment": t.rel_dest.parts[0]}
+    return None
+
+
 def _group_view(g: _Group) -> dict[str, Any]:
+    def n_conflicts(t: _Target) -> int:
+        return sum(1 for c in g.conflicts if c["from"] == t.key or c["from"].startswith(t.key + "/"))
+
     moves = [
         {"from": t.key, "to": str(t.to) if t.to is not None else None,
-         "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file"}
+         "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file",
+         "albums": t.albums, "files": t.files, "conflicts": n_conflicts(t)}
         for t in g.targets if t.inside
     ]
     example = next((m for m in moves if m["to"]), None)
@@ -636,7 +654,32 @@ def _group_view(g: _Group) -> dict[str, Any]:
         "moves": moves,
         "example": example,
         "conflict_count": len(g.conflicts),
+        "file_count": sum(m["files"] for m in moves),
+        "warning": _dup_segment(g),
     }
+
+
+def album_rows(session: Session, ws: Workspace, run: ExportRun, plan: CleanupPlan) -> list[dict[str, Any]]:
+    """The albums a cleanup can take (everything ``keep`` forgets): name, source folder (relative to the source
+    root) and number of files, for the albums table of the cleanup page."""
+    ids = set(plan.keep_album_ids) | set(plan.album_ids)
+    if not ids:
+        return []
+    albums = session.exec(select(Album).where(col(Album.id).in_(ids))).all()
+    names = {
+        r.album_id: r.album_name
+        for r in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
+        if r.album_id is not None
+    }
+    counts: dict[int, int] = {}
+    for t in session.exec(select(Track).where(Track.workspace_id == ws.id, col(Track.album_id).in_(ids))).all():
+        counts[t.album_id] = counts.get(t.album_id, 0) + 1  # type: ignore[index]
+    return sorted(
+        ({"album_id": a.id, "name": names.get(a.id, ""),  # type: ignore[arg-type]
+          "folder": a.folder_rel, "files": counts.get(a.id, 0)}  # type: ignore[arg-type]
+         for a in albums),
+        key=lambda r: (r["folder"], r["album_id"]),
+    )
 
 
 def archive_preview(
@@ -964,6 +1007,21 @@ def _merge_dir(src: Path, dest: Path, stop: Path, policy: str, src_rel: str, don
     return done
 
 
+Progress = Callable[..., None]
+
+
+def _target_albums(session: Session, plan: CleanupPlan) -> dict[str, list[int]]:
+    """Plan target (relative path) -> ids of the albums whose tracks it carries."""
+    album_of = {
+        t.id: t.album_id
+        for t in session.exec(select(Track).where(col(Track.id).in_(plan.track_ids or [-1]))).all()
+    }
+    return {
+        k: sorted({album_of[i] for i in ids if i in album_of})
+        for k, ids in plan.target_tracks.items()
+    }
+
+
 def _archive_targets(
     session: Session,
     settings: Settings,
@@ -973,6 +1031,8 @@ def _archive_targets(
     root: Path,
     report: dict[str, Any],
     choice: ArchiveChoice | None = None,
+    progress: Progress | None = None,
+    check_only: bool = False,
 ) -> set[int]:
     """Archive every plan target according to its group; returns the ids of the handled tracks."""
     choice = choice or ArchiveChoice()
@@ -988,6 +1048,8 @@ def _archive_targets(
             if isinstance(g.error, dict) and g.error.get("code") in ("cleanup.no_archive_dir", "cleanup.group_no_destination"):
                 raise CleanupError(g.error)
             raise CleanupError(Msg("cleanup.group_invalid", group=g.rule["source"] if g.rule else Msg("cleanup.group_default"), error=g.error))
+    if check_only:  # everything that can be refused has been checked: nothing is touched
+        return set()
     guard = dst.archive_guard(settings, session, root)
     for g in ap.groups:
         if g.moves:
@@ -1011,92 +1073,141 @@ def _archive_targets(
         for t in session.exec(select(Track).where(col(Track.id).in_(plan.track_ids or [-1]))).all()
     }
     handled: set[int] = set()
+    say = progress or (lambda **_: None)
+    t_albums = _target_albums(session, plan)
+    total_albums = len(plan.album_ids)
+    seen_albums: set[int] = set()
+    files_done = 0
+    say(phase="moving", albums_total=total_albums, albums_done=0, files_total=plan.file_count, files_done=0)
     for g in ap.groups:
         for t in g.targets:
-            path, key = t.path, t.key
-            rel = to_rel(settings.source, path)
-
-            def fail(reason: Any, rel: str = rel) -> None:
-                report["failed"].append({"from": rel, "reason": reason})
-                report["errors"].append(Msg("cleanup.error_line", path=rel, reason=reason))
-
-            if not t.inside:
-                fail(Msg("cleanup.outside_ws"))
-                continue
-            if path.is_symlink():
-                fail(Msg("cleanup.is_symlink"))
-                continue
-            if not path.exists():
-                fail(Msg("cleanup.absent"))
-                handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
-                continue
-            if g.do_not_move:  # only removed from the workspace: the source files are not touched
-                report["not_moved"].append(rel)
-                handled.update(plan.target_tracks.get(key, []))
-                continue
-            assert g.destination is not None and t.to is not None
-            # identity re-check right before writing (the mounts may have changed since validation)
-            problem = guard.dir_problem(t.to.parent)
-            if problem:
-                fail(problem)
-                continue
+            ids = t_albums.get(t.key, [])
+            nfail = len(report["failed"])
+            moved_files = 0
+            skipped_any = g.do_not_move
+            cross = False
+            if g.destination is not None and not g.do_not_move:
+                with contextlib.suppress(OSError):
+                    cross = os.stat(t.path).st_dev != os.stat(g.destination).st_dev
+            say(phase="copying" if cross else "moving", current=", ".join(t.albums) or t.key,
+                album_status={i: "running" for i in ids})
             try:
-                done = _archive_one(path, t.to, g.destination, choice.policy, rel)
-            except PartialMove as exc:
-                fail(Msg("cleanup.partial", dest=str(t.to), error=error_msg(exc)))
-                continue
-            except (OSError, CleanupError, shutil.Error) as exc:
-                fail(Msg("cleanup.not_moved", error=getattr(exc, "strerror", None) or error_msg(exc)))
-                continue
-            for s_from, s_to, reason in done.skipped:
-                report["skipped_count"] += 1
-                if len(report["skipped"]) < LIST_CAP:
-                    report["skipped"].append({"from": s_from, "to": s_to, "reason": reason})
-            for o_from, o_to in done.overwritten:
-                report["overwritten_count"] += 1
-                if len(report["overwritten"]) < LIST_CAP:
-                    report["overwritten"].append({"from": o_from, "to": o_to})
-            report["renamed_count"] += done.renamed
-            if done.error is not None:
-                fail(done.error)
-            if done.files and done.dest is not None:
-                session.add(
-                    ArchiveMove(
-                        export_run_id=run.id,
-                        history_run_id=run.hist_run_id,
-                        workspace_rel=ws.root_rel,
-                        src_rel=rel,
-                        is_dir=done.dest.is_dir(),
-                        archived_path=str(done.dest),
-                        archive_dir=str(g.destination),
-                        archive_rel=posixpath.relpath(str(done.dest), str(g.destination)),
-                        files=done.files,
+                path, key = t.path, t.key
+                rel = to_rel(settings.source, path)
+
+                def fail(reason: Any, rel: str = rel) -> None:
+                    report["failed"].append({"from": rel, "reason": reason})
+                    report["errors"].append(Msg("cleanup.error_line", path=rel, reason=reason))
+
+                if not t.inside:
+                    fail(Msg("cleanup.outside_ws"))
+                    continue
+                if path.is_symlink():
+                    fail(Msg("cleanup.is_symlink"))
+                    continue
+                if not path.exists():
+                    fail(Msg("cleanup.absent"))
+                    handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
+                    continue
+                if g.do_not_move:  # only removed from the workspace: the source files are not touched
+                    report["not_moved"].append(rel)
+                    handled.update(plan.target_tracks.get(key, []))
+                    continue
+                assert g.destination is not None and t.to is not None
+                # identity re-check right before writing (the mounts may have changed since validation)
+                problem = guard.dir_problem(t.to.parent)
+                if problem:
+                    fail(problem)
+                    continue
+                try:
+                    done = _archive_one(path, t.to, g.destination, choice.policy, rel)
+                except PartialMove as exc:
+                    fail(Msg("cleanup.partial", dest=str(t.to), error=error_msg(exc)))
+                    continue
+                except (OSError, CleanupError, shutil.Error) as exc:
+                    fail(Msg("cleanup.not_moved", error=getattr(exc, "strerror", None) or error_msg(exc)))
+                    continue
+                for s_from, s_to, reason in done.skipped:
+                    report["skipped_count"] += 1
+                    if len(report["skipped"]) < LIST_CAP:
+                        report["skipped"].append({"from": s_from, "to": s_to, "reason": reason})
+                for o_from, o_to in done.overwritten:
+                    report["overwritten_count"] += 1
+                    if len(report["overwritten"]) < LIST_CAP:
+                        report["overwritten"].append({"from": o_from, "to": o_to})
+                report["renamed_count"] += done.renamed
+                moved_files = done.files
+                skipped_any = skipped_any or bool(done.skipped)
+                if done.error is not None:
+                    fail(done.error)
+                if done.files and done.dest is not None:
+                    session.add(
+                        ArchiveMove(
+                            export_run_id=run.id,
+                            history_run_id=run.hist_run_id,
+                            workspace_rel=ws.root_rel,
+                            src_rel=rel,
+                            is_dir=done.dest.is_dir(),
+                            archived_path=str(done.dest),
+                            archive_dir=str(g.destination),
+                            archive_rel=posixpath.relpath(str(done.dest), str(g.destination)),
+                            files=done.files,
+                        )
                     )
-                )
-                session.commit()  # the move happened: record it even if a later one fails
-                report["moved"].append(
-                    {"from": rel, "to": str(done.dest),
-                     "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file",
-                     "files": done.files, "renamed": done.dest.name != path.name, "renamed_files": done.renamed,
-                     "overwritten": len(done.overwritten), "skipped": len(done.skipped)}
-                )
-            if done.whole:
-                handled.update(plan.target_tracks.get(key, []))
-            else:  # a merge that left files behind: only the tracks whose file is gone are forgotten
-                handled.update(
-                    tid for tid in plan.target_tracks.get(key, [])
-                    if tracks.get(tid) is None or tracks[tid] in done.moved or not tracks[tid].exists()  # type: ignore[union-attr]
-                )
-            _prune_empty(path.parent, root, settings.source)
+                    session.commit()  # the move happened: record it even if a later one fails
+                    report["moved"].append(
+                        {"from": rel, "to": str(done.dest),
+                         "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file",
+                         "files": done.files, "renamed": done.dest.name != path.name, "renamed_files": done.renamed,
+                         "overwritten": len(done.overwritten), "skipped": len(done.skipped)}
+                    )
+                if done.whole:
+                    handled.update(plan.target_tracks.get(key, []))
+                else:  # a merge that left files behind: only the tracks whose file is gone are forgotten
+                    handled.update(
+                        tid for tid in plan.target_tracks.get(key, [])
+                        if tracks.get(tid) is None or tracks[tid] in done.moved or not tracks[tid].exists()  # type: ignore[union-attr]
+                    )
+                _prune_empty(path.parent, root, settings.source)
+            finally:
+                seen_albums.update(ids)
+                files_done += moved_files
+                failed_now = len(report["failed"]) > nfail
+                say(albums_done=min(len(seen_albums), total_albums), files_done=files_done,
+                    album_status={i: "failed" if failed_now else "skipped" if skipped_any else "done" for i in ids})
     # the workspace root goes only when it IS an archived album's folder (the purchase itself):
     # a container such as "Acquisti" is the inbox and stays, even when emptied. Never the source
     # root, nor anything above the workspace root.
+    say(phase="pruning", current="")
     if report["moved"] and not sources.is_zip(ws) and root != settings.source.resolve():
         folders = session.exec(select(Album.folder_rel).where(col(Album.id).in_(plan.album_ids or [-1]))).all()
         if any(resolve_inside(settings.source, f) == root for f in folders):
             with contextlib.suppress(OSError):
                 root.rmdir()  # only succeeds when empty
     return handled
+
+
+def _delete_target(
+    path: Path, key: str, root: Path, settings: Settings, plan: CleanupPlan, report: dict[str, Any], handled: set[int]
+) -> None:
+    if not is_inside(root, path) or path == root:
+        report["errors"].append(Msg("cleanup.ignored_outside", name=path.name))
+        return
+    if not (path.exists() or path.is_symlink()):
+        report["errors"].append(Msg("cleanup.ignored_absent", name=path.name))
+        handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
+        return
+    rel = to_rel(settings.source, path)
+    try:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        report["deleted"].append(rel)
+        handled.update(plan.target_tracks.get(key, []))
+        _prune_empty(path.parent, root, settings.source)
+    except (OSError, CleanupError, shutil.Error) as exc:
+        report["errors"].append(Msg("cleanup.error_line", path=rel, reason=error_msg(exc)))
 
 
 @overlay.locked
@@ -1110,8 +1221,15 @@ def execute_cleanup(
     include_unverified: bool = False,
     allow_delete_without_flac: bool = False,
     archive: ArchiveChoice | None = None,
+    progress: Progress | None = None,
+    check_only: bool = False,
 ) -> dict[str, Any]:
-    """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report."""
+    """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report.
+
+    ``check_only`` runs every check that can refuse the cleanup (mode, eligibility, confirmations, the archive
+    plan's token/policy/groups) and returns before touching anything. ``progress(**fields)`` is told where the
+    work is: ``phase``, ``current``, ``albums_done/total``, ``files_done/total``, ``album_status``."""
+    say = progress or (lambda **_: None)
     if mode not in MODES:
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
     plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=mode == "archive")
@@ -1125,6 +1243,9 @@ def execute_cleanup(
     if mode == "keep":
         if not plan.keep_track_ids:
             raise CleanupError(Msg("cleanup.nothing_to_keep"))
+        if check_only:
+            return report
+        say(phase="moving", albums_total=len(plan.keep_album_ids), albums_done=0, files_total=len(plan.keep_track_ids), files_done=0)
         _forget(session, ws, plan.keep_track_ids)
         report["albums"] = len(plan.keep_album_ids)
         report["tracks"] = len(plan.keep_track_ids)
@@ -1142,29 +1263,32 @@ def execute_cleanup(
     report["albums"] = len(plan.album_ids)
     handled: set[int] = set()
     if mode == "archive":
-        handled = _archive_targets(session, settings, ws, run, plan, root, report, archive)
+        handled = _archive_targets(session, settings, ws, run, plan, root, report, archive, progress, check_only)
+        if check_only:
+            return report
     else:
+        if check_only:
+            return report
         targets = [(resolve_inside(settings.source, r), r) for r in (*plan.whole_folders, *plan.files)]
+        t_albums = _target_albums(session, plan)
+        seen: set[int] = set()
+        files_done = 0
+        say(phase="deleting", albums_total=len(plan.album_ids), albums_done=0, files_total=plan.file_count, files_done=0)
         for path, key in targets:
-            if not is_inside(root, path) or path == root:
-                report["errors"].append(Msg("cleanup.ignored_outside", name=path.name))
-                continue
-            if not (path.exists() or path.is_symlink()):
-                report["errors"].append(Msg("cleanup.ignored_absent", name=path.name))
-                handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
-                continue
-            rel = to_rel(settings.source, path)
+            ids = t_albums.get(key, [])
+            say(current=path.name, album_status={i: "running" for i in ids})
+            nerr = len(report["errors"])
+            n_files = _all_files(path) if path.is_dir() else 1
             try:
-                if path.is_dir():
-                    shutil.rmtree(path)
-                else:
-                    path.unlink()
-                report["deleted"].append(rel)
-                handled.update(plan.target_tracks.get(key, []))
-                _prune_empty(path.parent, root, settings.source)
-            except (OSError, CleanupError, shutil.Error) as exc:
-                report["errors"].append(Msg("cleanup.error_line", path=rel, reason=error_msg(exc)))
+                _delete_target(path, key, root, settings, plan, report, handled)
+            finally:
+                seen.update(ids)
+                ok = len(report["errors"]) == nerr
+                files_done += n_files if ok else 0
+                say(albums_done=min(len(seen), len(plan.album_ids)), files_done=files_done,
+                    album_status={i: "done" if ok else "failed" for i in ids})
     report["tracks"] = len(handled)
+    say(phase="pruning", current="")
     _forget(session, ws, sorted(handled))
     _drop_staging_if_empty(session, ws, report)
     run.cleanup = dict(report)

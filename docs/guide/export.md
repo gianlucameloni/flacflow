@@ -13,7 +13,7 @@ The Export page is reached from the *Export* step (or *Go to export*) and shows 
    - a collapsed *Notes* list.
 
    The header says "No errors" and "N to decide", followed by the file detail. The live progress of the run is in that section (*Stop export…* asks for confirmation and leaves the files already written on disk). When the export finishes, the run card lists what happened after the files were written, one row each with the same layout (MD5 filled, ReplayGain, media servers, scripts). The title becomes "Completed with N warnings" when any of them failed.
-- *Cleanup* (also reached from the *Cleanup* step, `#/export?step=cleanup`, which scrolls to it): *Clean up workspace…* is the primary button of this step, and *New export* sits above the run. See [Cleanup](cleanup.md).
+- Under the run report, *Continue to cleanup* (the primary button) goes to the Cleanup page, step 3, which has its own page (`#/cleanup`; the old `#/export?step=cleanup` redirects there); *New export* sits above the run. When the run has been cleaned up, its report is shown here. See [Cleanup](cleanup.md).
 
 The recorded runs are in Tools › *Export history* (see [Export history](#export-history)).
 

@@ -36,6 +36,7 @@ from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
 from .core.automatic import AutoManager
 from .core.backup import BackupManager
+from .core.cleanup_job import CleanupManager
 from .core.compare.session import MAX_UPLOAD_BYTES, CompareManager
 from .core.covers import MAX_IMAGE_BYTES
 from .core.dest_check import DestinationCheckManager
@@ -220,6 +221,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         folder_check.on_event = notifier.notify
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
+        cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
         exporter.on_event = user_notify
         media_servers = MediaServerHub(engine, notifier, bus)  # DESIGN 14.9
         exporter.on_done = lambda run_id, profile, folders: media_servers.trigger(
@@ -248,6 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lyrics = lyrics
         app.state.folder_check = folder_check
         app.state.restructure = restructure
+        app.state.cleanup = cleanup_job
         app.state.dest_check = dest_check
         app.state.gate = gate
         app.state.notifier = notifier
@@ -255,7 +258,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.hooks = hook_runner
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
         auto.notify = notifier.notify
-        auto.others_running = lambda: folder_check.is_running() or restructure.is_running()
+        auto.others_running = lambda: folder_check.is_running() or restructure.is_running() or cleanup_job.is_running()
         purchases.on_new = auto.submit
         purchases.auto_state = auto.outcome
         app.state.purchases = purchases
@@ -276,6 +279,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lyrics.cancel(wait=True, discard=True)
         folder_check.cancel(wait=True)
         restructure.cancel(wait=True)
+        cleanup_job.join()  # (never cut a move in half)
         dest_check.shutdown()
         pruner.stop()
         compare.shutdown()

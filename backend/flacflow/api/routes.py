@@ -217,6 +217,8 @@ def open_workspace(
         with JOB_SLOT:  # the automatic job claims the workspace slot under the same lock
             if request.app.state.automatic.is_active():
                 raise WorkspaceBusy(Msg("workspace.busy_automatic"))
+            if request.app.state.cleanup.is_running():
+                raise WorkspaceBusy(Msg("workspace.busy_cleanup"))
             ws = manager.open(body.path)
     except WorkspaceBusy as exc:
         raise HTTPException(409, detail(exc)) from exc
@@ -241,6 +243,8 @@ def close_workspace(
     with JOB_SLOT:  # a job (automatic, export...) cannot start between the checks and the close
         if request.app.state.exporter.is_running():
             raise fail(409, "workspace.close_export_running")
+        if request.app.state.cleanup.is_running():
+            raise fail(409, "workspace.close_cleanup_running")
         if request.app.state.automatic.is_active() or (
             manager.current(session) is None and manager.automatic_active()
         ):

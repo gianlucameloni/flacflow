@@ -84,6 +84,11 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
   });
   const stopDestCheck = useMutation({ mutationFn: api.destCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["dest-check"] }) });
+  const cleanupJob = useQuery({
+    queryKey: ["cleanup-job"],
+    queryFn: api.cleanupJob,
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
   const [confirmStop, setConfirmStop] = useState(false);
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
@@ -170,6 +175,20 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       ),
     });
   }
+  // the cleanup moves or deletes real files: no stop (a folder would be left half moved)
+  if (cleanupJob.data?.running)
+    jobs.push({
+      key: "cleanup",
+      label: t("cleanup.job", { mode: t.dyn("cleanupMode", cleanupJob.data.mode ?? "") }),
+      done: cleanupJob.data.albums_done,
+      total: cleanupJob.data.albums_total,
+      detail: `${t.dyn("cleanup.phase", cleanupJob.data.phase)}${cleanupJob.data.current ? ` · ${cleanupJob.data.current}` : ""}`,
+      link: (
+        <Link to="/cleanup" className="link text-xs">
+          {t("common.open")}
+        </Link>
+      ),
+    });
   if (folderCheck.data?.running)
     jobs.push({
       key: "folder-check",

@@ -14,6 +14,7 @@ import { WorkspacePage } from "./pages/WorkspacePage";
 // route-level code splitting: the album page (tag grid) and settings load on demand
 const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
 const ExportPage = lazy(() => import("./pages/ExportPage").then((m) => ({ default: m.ExportPage })));
+const CleanupPage = lazy(() => import("./pages/CleanupPage").then((m) => ({ default: m.CleanupPage })));
 const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const FolderCheckPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.FolderCheckPage })));
 const HistoryPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.HistoryPage })));
@@ -51,7 +52,7 @@ const exportRoute = createRoute({
   path: "/export",
   // the old ?view=history moved to Tools › Export history, the old ?view=verify to Tools › Folder check
   // ?exclude=1,2: album ids left out of the selection (the blocked ones, from «Esporta N pronti»)
-  // ?step=cleanup: the report of the last run, scrolled to the cleanup section (step 3 of the in-page steps)
+  // ?step=cleanup (the old place of the cleanup) goes to the Cleanup page
   validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify"; exclude?: string; step?: "cleanup" } => ({
     ...(s.view === "history" || s.view === "verify" ? { view: s.view } : {}),
     ...(typeof s.exclude === "string" && s.exclude ? { exclude: s.exclude } : {}),
@@ -59,9 +60,15 @@ const exportRoute = createRoute({
   }),
   beforeLoad: ({ search }) => {
     if (search.view === "verify") throw redirect({ to: "/tools/folder-check", replace: true });
+    if (search.step === "cleanup") throw redirect({ to: "/cleanup", replace: true });
     if (search.view === "history") throw redirect({ to: "/tools/history", replace: true });
   },
   component: () => lazyPage(<ExportPage />),
+});
+const cleanupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cleanup",
+  component: () => lazyPage(<CleanupPage />),
 });
 // old #/compare: keeps any search params
 const oldCompareRoute = createRoute({
@@ -105,7 +112,7 @@ const settingsRoute = createRoute({
   component: () => lazyPage(<SettingsPage />),
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, oldCompareRoute, toolsRoute, compareRoute, folderCheckRoute, historyRoute, applyStructureRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, toolsRoute, compareRoute, folderCheckRoute, historyRoute, applyStructureRoute, settingsRoute]);
 
 // Hash history keeps every URL relative to the page, so the app works behind any reverse-proxy path.
 export const router = createRouter({ routeTree, history: createHashHistory() });

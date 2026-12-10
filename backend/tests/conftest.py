@@ -200,3 +200,26 @@ def txt(obj):  # noqa: ANN001, ANN201
     if isinstance(obj, (list, tuple)):
         return [txt(v) for v in obj]
     return obj
+
+
+class _JobDone:
+    """What the synchronous cleanup endpoint used to answer: the report, once the background job is over."""
+
+    def __init__(self, client, run_id, response):  # noqa: ANN001
+        self._r = client.get(f"/api/export/runs/{run_id}/cleanup/status")
+        self.status_code = 200 if self._r.json()["error"] is None else 500
+        self.text = self._r.text
+
+    def json(self, *a, raw=False, **kw):  # noqa: ANN001, ANN002, ANN003, ANN201
+        st = self._r.json(raw=raw)
+        return st["report"] if st["error"] is None else st["error"]
+
+
+def cleanup_post(client, url, **kw):  # noqa: ANN001, ANN003, ANN201
+    """POST a cleanup; a started job (202) is waited for and answered like the old synchronous endpoint."""
+    r = client.post(url, **kw)
+    if r.status_code != 202:
+        return r  # refused before the job started
+    client.app.state.cleanup.join(60)
+    assert not client.app.state.cleanup.is_running()
+    return _JobDone(client, url.split("/")[-2], r)

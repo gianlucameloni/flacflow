@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import txt, wait_loaded
+from conftest import cleanup_post, txt, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -380,7 +380,7 @@ def test_verify_failure_flac_tags(client, library, monkeypatch):
     assert run["errors"][0]["status"] == "verify_failed" and "Tag" in run["errors"][0]["message"]
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
     assert pv["album_ids"] == [] and "verifica fallita" in pv["blocked"][0]["reason"]
-    r = client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"})
+    r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "keep"})
     assert r.status_code == 400  # nothing eligible, not even "keep"
     assert client.get("/api/albums").json()  # workspace untouched
 

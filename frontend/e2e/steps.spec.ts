@@ -23,6 +23,11 @@ test("steps: one Workspace nav item, in-page steps, export history under Tools",
   await expect(step("cleanup").getByRole("link")).toHaveCount(0);
   await expect(step("cleanup").locator("[aria-disabled=true]")).toHaveAttribute("title", "Disponibile dopo un export riuscito");
 
+  // nothing to clean yet: the Cleanup page says so and points to Export
+  await page.goto("/#/cleanup");
+  await expect(page.getByTestId("cleanup-unavailable")).toBeVisible();
+  await expect(page.getByTestId("cleanup-unavailable").getByRole("link")).toHaveAttribute("href", /#\/export$/);
+
   // the Export page: Workspace item still active, step 2 current, sections without numbers
   await page.goto("/#/export");
   await expect(workspaceLink).toHaveAttribute("aria-current", "page");
@@ -47,12 +52,17 @@ test("steps: one Workspace nav item, in-page steps, export history under Tools",
   await page.getByTestId("show-last-report").click();
   await expect(page.getByTestId("run-view")).toBeVisible();
 
-  // the cleanup step opens the report scrolled to the cleanup section
+  // the Export report offers "Continue to cleanup"; step 3 is the Cleanup page, with the Workspace item active
+  await expect(page.getByTestId("cleanup-open")).toHaveAttribute("href", /#\/cleanup$/);
   await step("cleanup").getByRole("link").click();
-  await expect(page).toHaveURL(/step=cleanup/);
-  await expect(page.getByTestId("run-view")).toBeVisible();
+  await expect(page).toHaveURL(/#\/cleanup$/);
+  await expect(page.getByTestId("cleanup-page")).toBeVisible();
   await expect(step("cleanup").getByRole("link")).toHaveAttribute("aria-current", "step");
-  await expect(page.getByTestId("cleanup-open")).toBeInViewport();
+  await expect(workspaceLink).toHaveAttribute("aria-current", "page");
+  // the old place of the cleanup redirects here
+  await page.goto("/#/export?step=cleanup");
+  await expect(page).toHaveURL(/#\/cleanup$/);
+  await expect(page.getByTestId("cleanup-page")).toBeVisible();
 
   // the history moved to Tools: the old link lands there and lists the run
   await page.goto("/#/export?view=history");

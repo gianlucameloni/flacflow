@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree, txt
+from conftest import cleanup_post, hash_tree, txt
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_archive import archive, set_archive
@@ -65,7 +65,7 @@ def preview(client: TestClient, run: dict, groups: list[dict] | None = None) -> 
 
 def run_archive(client: TestClient, run: dict, pv: dict, groups: list[dict] | None = None, **choice):
     body = {"mode": "archive", "archive": {"groups": groups or [], "token": pv["token"], **choice}}
-    return client.post(f"/api/export/runs/{run['id']}/cleanup", json=body)
+    return cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json=body)
 
 
 # ------------------------------------------------------------------ matching and anchors (pure)
@@ -456,7 +456,7 @@ def test_a_choice_without_a_token_is_not_accepted(aclient, library, arch):
     set_archive(aclient, str(arch))
     open_ws(aclient)
     run = export(aclient, ["Night"])
-    r = aclient.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "archive", "archive": {"policy": "skip"}})
+    r = cleanup_post(aclient, f"/api/export/runs/{run['id']}/cleanup", json={"mode": "archive", "archive": {"policy": "skip"}})
     assert r.status_code == 422
 
 
@@ -505,3 +505,112 @@ def test_automatic_mode_uses_rules_and_keeps_both(aclient, asettings, make_flac,
     assert len(flacs(clash_dir)) == 3  # two albums' tracks + the pre-existing one renamed aside
     assert not src.exists()
     assert not (arch / "Acquisti").exists()  # the rule's anchor, not the default one, decided the path
+
+
+def test_preview_lists_per_album_destinations_files_and_conflicts(aclient, library, arch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = preview(aclient, run)
+    (move,) = pv["groups"][0]["moves"]
+    assert move["from"] == NIGHT and move["to"] == str(arch / NIGHT)
+    assert move["files"] > 0 and move["conflicts"] == 0 and move["albums"]
+    assert pv["groups"][0]["file_count"] == move["files"] and pv["groups"][0]["warning"] is None
+    rows = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()["albums"]
+    assert [r["folder"] for r in rows] == [NIGHT] and rows[0]["files"] == move["files"] and rows[0]["name"]
+
+
+def test_duplicate_segment_warning_only_when_the_destination_repeats_the_kept_path(aclient, library, arch):
+    set_archive(aclient, "")
+    put_rules(aclient, [rule("Acquisti", arch / "Acquisti", "source_root")])
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    g = preview(aclient, run)["groups"][0]
+    assert g["warning"] == {"kind": "duplicate_segment", "destination_segment": "Acquisti", "kept_segment": "Acquisti"}
+    assert g["moves"][0]["to"] == str(arch / "Acquisti/Acquisti/OTOTOY/Night")
+    # the rule folder is the fix: nothing repeats
+    fixed = preview(aclient, run, [{"id": g["id"], "keep_from": "rule_folder"}])["groups"][0]
+    assert fixed["warning"] is None and fixed["moves"][0]["to"] == str(arch / "Acquisti/OTOTOY/Night")
+    # a different last segment is no duplicate
+    other = preview(aclient, run, [{"id": g["id"], "destination": str(arch / "Else")}])["groups"][0]
+    assert other["warning"] is None
+
+
+# ------------------------------------------------------------------ the cleanup as a background job
+
+
+def _start(client: TestClient, run: dict, pv: dict, **extra):
+    body = {"mode": "archive", "archive": {"groups": [], "token": pv["token"]}, **extra}
+    return client.post(f"/api/export/runs/{run['id']}/cleanup", json=body)
+
+
+def test_cleanup_job_reports_progress_and_the_same_report(aclient, library, arch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = preview(aclient, run)
+    seen: list[dict] = []
+    aclient.app.state.bus.listen("cleanup.progress", seen.append)
+    r = _start(aclient, run, pv)
+    assert r.status_code == 202 and r.json()["run_id"] == run["id"]
+    aclient.app.state.cleanup.join(60)
+    st = aclient.get(f"/api/export/runs/{run['id']}/cleanup/status").json()
+    assert not st["running"] and st["phase"] == "done" and st["error"] is None
+    rep = st["report"]
+    assert rep["mode"] == "archive" and rep["errors"] == [] and rep["workspace_closed"] is False
+    assert [m["from"] for m in rep["moved"]] == [NIGHT] and (arch / NIGHT / FIRST).is_file()
+    phases = {e["phase"] for e in seen}
+    assert {"preparing", "moving", "pruning", "done"} <= phases
+    last = seen[-1]
+    assert last["albums_total"] == 1 and last["albums_done"] == 1 and last["files_done"] > 0
+    assert set(last["album_status"].values()) == {"done"}
+    # another run's status is idle: a reload recovers the report only for its own run
+    other = aclient.get(f"/api/export/runs/{run['id'] + 1}/cleanup/status").json()
+    assert other["phase"] == "idle" and other["report"] is None
+
+
+def test_cleanup_job_refusals_are_synchronous(aclient, library, arch, settings):
+    set_archive(aclient, str(arch))
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = preview(aclient, run)
+    bad = aclient.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "delete", "confirm_count": 1})
+    assert bad.status_code == 400
+    stale = aclient.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": "archive", "archive": {"groups": [], "token": "nope"}})
+    assert stale.status_code == 400
+    st = aclient.get(f"/api/export/runs/{run['id']}/cleanup/status").json()
+    assert st["phase"] == "idle" and not aclient.app.state.cleanup.is_running()
+    assert (settings.source / NIGHT / FIRST).is_file()  # nothing was touched
+    assert _start(aclient, run, pv).status_code == 202
+    aclient.app.state.cleanup.join(60)
+
+
+def test_cleanup_job_excludes_other_jobs_while_it_runs(aclient, library, arch, monkeypatch):
+    import threading
+
+    from flacflow.core import cleanup_job
+
+    set_archive(aclient, str(arch))
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = preview(aclient, run)
+    gate, entered = threading.Event(), threading.Event()
+    real = cleanup_job.execute_cleanup
+
+    def slow(*a, **kw):
+        entered.set()
+        assert gate.wait(30)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(cleanup_job, "execute_cleanup", slow)
+    assert _start(aclient, run, pv).status_code == 202
+    assert entered.wait(30)
+    try:
+        assert aclient.get(f"/api/export/runs/{run['id']}/cleanup/status").json()["running"] is True
+        assert _start(aclient, run, pv).status_code == 409  # a second cleanup
+        assert aclient.delete("/api/workspace?discard=true").status_code == 409  # not closable
+        assert aclient.post("/api/export/runs", json={"token": "x"}).status_code in (409, 422)  # not exportable
+    finally:
+        gate.set()
+        aclient.app.state.cleanup.join(60)
+    assert aclient.get(f"/api/export/runs/{run['id']}/cleanup/status").json()["phase"] == "done"

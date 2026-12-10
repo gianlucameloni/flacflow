@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from conftest import hash_tree, wait_loaded
+from conftest import cleanup_post, hash_tree, wait_loaded
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_export import paths as _paths  # noqa: F401
@@ -29,7 +29,7 @@ def export(client: TestClient, names: list[str] | None = None) -> dict:
 
 
 def do_cleanup(client, run, mode, confirm=None):
-    return client.post(f"/api/export/runs/{run['id']}/cleanup", json={"mode": mode, "confirm_count": confirm})
+    return cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup", json={"mode": mode, "confirm_count": confirm})
 
 
 def tree(root: Path) -> set[str]:
