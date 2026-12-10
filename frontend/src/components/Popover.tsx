@@ -102,16 +102,19 @@ export function MenuItem({
   danger,
   disabled,
   hint,
+  "data-testid": testId,
 }: {
   children: ReactNode;
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;
   hint?: string;
+  "data-testid"?: string;
 }) {
   return (
     <button
       role="menuitem"
+      data-testid={testId}
       tabIndex={-1}
       disabled={disabled}
       onClick={onClick}

@@ -11,6 +11,12 @@ interface Trk {
 
 const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, message: where });
 
+/** The disambiguation fields of a release the API sends (all unknown by default). */
+const relBase = {
+  country: null, formats: [], label: null, catno: null, barcode: null, store: null, discogs_id: null,
+  provides: null as unknown, date_checked: true,
+};
+
 /** The "Night Signals" sample album with a Japanese album name and three Japanese titles (RADWIMPS-like case). */
 async function japaneseAlbum(api: Api) {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
@@ -39,7 +45,7 @@ function canned(ids: number[], opts: { empty?: boolean } = {}) {
     value, source, kind, confidence, detail: msg(source), ...(note ? { note } : {}),
   });
   const release = (source: string, id: string, confidence: string) => ({
-    source, id: `${source}:${id}`, title: "Your Name.", artist: "RADWIMPS", date: "2016-08-24", tracks: ids.length, confidence, detail: msg(source),
+    ...relBase, source, id: `${source}:${id}`, title: "Your Name.", artist: "RADWIMPS", date: "2016-08-24", tracks: ids.length, confidence, detail: msg(source),
   });
   const fields = opts.empty
     ? [field("ALBUM", ids, "君の名は。", [], null), field("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [], null)]
@@ -62,7 +68,7 @@ function canned(ids: number[], opts: { empty?: boolean } = {}) {
   };
 }
 
-async function mockLookup(page: Page, body: unknown, seen: { gets: string[]; posts: unknown[] }) {
+async function mockLookup(page: Page, body: unknown | ((release: string | null) => unknown), seen: { gets: string[]; posts: unknown[] }) {
   const handler = async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -70,8 +76,8 @@ async function mockLookup(page: Page, body: unknown, seen: { gets: string[]; pos
       seen.gets.push(url.search);
       // like the server: a release asked for becomes the chosen one
       const asked = url.searchParams.get("release");
-      const b = body as { chosen: string | null; release_candidates: { id: string }[] };
-      return route.fulfill({ json: asked && b.release_candidates.some((r) => r.id === asked) ? { ...b, chosen: asked } : body });
+      const b = (typeof body === "function" ? (body as (r: string | null) => unknown)(asked) : body) as { chosen: string | null; release_candidates: { id: string }[] };
+      return route.fulfill({ json: asked && b.release_candidates.some((r) => r.id === asked) ? { ...b, chosen: asked } : b });
     }
     if (req.method() === "POST") seen.posts.push(req.postDataJSON());
     return route.fallback();
@@ -337,4 +343,247 @@ test("the album list shows the international titles badge: it opens the album pa
   await api.json("post", `/api/albums/${album.id}/findings/intl_titles/dismiss`);
   await page.goto("/");
   await expect(page.locator(`tr[data-album-id="${album.id}"]`).getByTestId("suggestion-badge")).toHaveCount(0);
+});
+
+// ---- review fixes: edition details, the picked release drives the suggestions, toe, Keep original titles is reversible
+
+const provides = (album: boolean, artist: boolean, tracks: number | null, total: number) => ({ album, artist, tracks, tracks_total: total });
+
+/** Three editions that look alike by title/artist/year/tracks only: the facts tell them apart. */
+function editions(ids: number[], opts: { discogsTracks?: number } = {}) {
+  const r = (source: string, id: string, extra: Record<string, unknown>) => ({
+    ...relBase, source, id: `${source}:${id}`, title: "Your Name.", artist: "RADWIMPS", date: "2016-08-24", tracks: ids.length,
+    confidence: "full", detail: msg(source), ...extra,
+  });
+  return [
+    r("itunes", "11", { store: "US", formats: [{ name: "digital", qty: 1 }], provides: provides(true, false, 3, ids.length) }),
+    r("discogs", "21", {
+      country: "Japan", formats: [{ name: "cd", qty: 1 }], label: "Toy's Factory", catno: "TFCC-86001", discogs_id: "21",
+      provides: provides(true, true, opts.discogsTracks ?? 3, ids.length),
+    }),
+    r("discogs", "22", {
+      country: "Japan", formats: [{ name: "vinyl", qty: 2 }], label: "Toy's Factory", catno: "TFJC-1", discogs_id: "22",
+      provides: provides(true, true, opts.discogsTracks ?? 3, ids.length),
+    }),
+    r("musicbrainz", "m1", { country: "JP", formats: [{ name: "cd", qty: 1 }], barcode: "4988000000", provides: provides(false, false, null, ids.length) }),
+  ];
+}
+
+const cand = (value: string, source: string, kind: string, extra: Record<string, unknown> = {}) => ({
+  value, source, kind, confidence: "full", detail: msg(source), ...extra,
+});
+const fld = (tag: string, track_ids: number[], current: string, candidates: unknown[], recommended: number | null) => ({
+  tag, intl_tag: `${tag}_INTL`, track_ids, current, existing: null, candidates, recommended,
+});
+
+test("editions that look alike show what tells them apart, and what each one provides", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const rels = editions(ids);
+  await mockLookup(page, { release_candidates: rels, chosen: "itunes:11", fields: [fld("ALBUM", ids, "君の名は。", [cand("Your Name.", "itunes", "official")], 0)], errors: [], sources: { discogs: "ok" } }, seen);
+  const panel = await openReviewFromNote(page, album.id);
+  const labels = await panel.getByTestId("intl-release-select").locator("option").allTextContents();
+  expect(labels).toHaveLength(4);
+  expect(new Set(labels).size).toBe(4);
+  expect(labels[0]).toContain("negozio US");
+  expect(labels[0]).toContain("Digitale");
+  expect(labels[1]).toContain("Discogs · Your Name. — RADWIMPS (2016)");
+  expect(labels[1]).toContain("Giappone".length ? "Japan" : "");
+  expect(labels[1]).toContain("CD · Toy's Factory TFCC-86001 · Discogs n. 21");
+  expect(labels[1]).toContain("album ✓ · artista ✓ · brani 3/6");
+  expect(labels[2]).toContain("2×Vinile");
+  expect(labels[3]).toContain("codice a barre 4988000000");
+  expect(labels[3]).toContain("brani ?"); // MusicBrainz: tracklist not read until picked
+  // the matched-release header shows the same facts
+  await expect(panel.getByTestId("intl-release")).toContainText("negozio US");
+  await expect(panel.getByTestId("intl-provides")).toHaveText("album ✓ · artista ✗ · brani 3/6");
+});
+
+test("picking a Discogs release puts its values first, preselected, and keeps the others as other names", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const rels = editions(ids);
+  const body = (release: string | null) => {
+    const picked = release === "discogs:21";
+    const itunes = cand("Evoking Memories", "itunes", "official");
+    const discogs = cand("Memories Awakened", "discogs", "translation", { chosen: true });
+    return {
+      release_candidates: rels, chosen: picked ? "discogs:21" : "itunes:11", errors: [], sources: { discogs: "ok" },
+      fields: [
+        picked
+          ? fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [discogs, itunes], 0)
+          : fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [itunes, { ...discogs, chosen: undefined }], 0),
+      ],
+    };
+  };
+  await mockLookup(page, body, seen);
+  const panel = await openReviewFromNote(page, album.id);
+  const row = panel.getByTestId("intl-row").first();
+  await expect(row.getByTestId("intl-result")).toHaveValue("Evoking Memories");
+  const before = seen.gets.length; // the inline lookup and the panel each asked once
+  await panel.getByTestId("intl-release-select").selectOption("discogs:21");
+  await expect.poll(() => seen.gets.length).toBe(before + 1);
+  expect(decodeURIComponent(seen.gets[before]!)).toContain("release=discogs:21");
+  await expect(row.getByTestId("intl-result")).toHaveValue("Memories Awakened");
+  await expect(row.getByTestId("intl-recommended").getByTestId("intl-chip")).toHaveText("Discogs · edizione occidentale");
+  await expect(row.getByTestId("intl-check")).toBeChecked();
+  // the iTunes name stays available in «Altri nomi»
+  const others = row.getByTestId("intl-others");
+  await expect(others.locator("option")).toHaveCount(2);
+  await expect(others.locator("option").nth(1)).toContainText("Evoking Memories");
+  await expect(panel.getByTestId("intl-apply")).toHaveText("Applica selezionati (1)");
+});
+
+test("a release without Latin track titles says so once instead of a column of empty suggestions", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const rels = editions(ids, { discogsTracks: 0 });
+  await mockLookup(
+    page,
+    {
+      release_candidates: rels, chosen: "discogs:21", errors: [], sources: { discogs: "ok" },
+      fields: [
+        fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [cand("Evoking Memories", "itunes", "official")], null),
+        fld("TITLE", [ids[1]!], "夢灯籠", [], null),
+      ],
+    },
+    seen,
+  );
+  const panel = await openReviewFromNote(page, album.id);
+  await expect(panel.getByTestId("intl-no-latin-tracks")).toHaveText(
+    "Questa uscita non ha titoli dei brani in caratteri latini (fonte: Discogs). Scegli un'altra uscita o inseriscili a mano.",
+  );
+  await expect(panel.getByTestId("intl-provides")).toHaveText("album ✓ · artista ✓ · brani 0/6");
+  await expect(panel.getByTestId("intl-row").first()).toBeHidden(); // folded: not a column of empty suggestions
+  await panel.getByTestId("intl-track-details").locator("summary").click();
+  await expect(panel.getByTestId("intl-row").first()).toBeVisible(); // but still there to type into
+  await panel.getByTestId("intl-row").first().getByTestId("intl-result").fill("Memory Waterfall");
+  await expect(panel.getByTestId("intl-apply")).toHaveText("Applica selezionati (1)");
+});
+
+test("an album without DATE: the matched release says the date was not checked", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const rels = editions(ids).map((r) => ({ ...r, date_checked: false }));
+  await mockLookup(page, { release_candidates: rels, chosen: "itunes:11", fields: [fld("ALBUM", ids, "君の名は。", [cand("Your Name.", "itunes", "official")], 0)], errors: [], sources: { discogs: "ok" } }, seen);
+  await page.goto(`/#/album/${album.id}`);
+  const row = suggestion(page);
+  await row.getByTestId("suggestion-lookup").click();
+  const box = row.getByTestId("suggestion-intl");
+  await expect(box.getByTestId("intl-date-unchecked")).toHaveText("data di uscita: non verificata (nessun tag DATE)");
+  await expect(box.getByTestId("intl-release").locator('[data-ok="0"]')).toHaveCount(0);
+  await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(1); // the track count
+});
+
+/** toe «For Long Tomorrow»: the album is already Latin, only the tracks are Japanese. */
+async function latinAlbumJapaneseTracks(api: Api) {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album!.id}/tracks`);
+  const titles = ["回想増えた", "昨夜", "去る"];
+  await api.json("post", "/api/tracks/edit", {
+    items: tracks.slice(0, 3).map((t, i) => ({ track_id: t.id, ops: [{ op: "set", key: "TITLE", values: [titles[i]!] }] })),
+  });
+  return { album: album!, ids: tracks.slice(0, 3).map((t) => t.id), all: tracks.map((t) => t.id) };
+}
+
+test("toe: Latin album, Japanese tracks, official iTunes titles: every track row is preselected and the other names stay available", async ({ page, api }) => {
+  const { album, ids, all } = await latinAlbumJapaneseTracks(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const mk = (n: number, id: string) => ({ ...relBase, source: "itunes", id: `itunes:${id}`, title: "For Long Tomorrow", artist: "toe", date: "2013-10-16", tracks: n, confidence: "full", detail: msg("iTunes"), provides: provides(false, false, 3, n) });
+  await mockLookup(
+    page,
+    {
+      release_candidates: [mk(all.length, "9")], chosen: "itunes:9", errors: [], sources: { discogs: "not_configured" },
+      fields: [
+        fld("ALBUM", all, "Night Signals", [], null),
+        fld("TITLE", [ids[0]!], "回想増えた", [cand("New Reminiscences", "itunes", "official"), cand("Reminiscence Grew", "musicbrainz", "alias")], 0),
+        fld("TITLE", [ids[1]!], "昨夜", [cand("Last Night", "itunes", "official")], 0),
+        fld("TITLE", [ids[2]!], "去る", [cand("Leave", "itunes", "official")], 0),
+      ],
+    },
+    seen,
+  );
+  const panel = await openReviewFromNote(page, album.id);
+  const rows = panel.getByTestId("intl-row");
+  await expect(rows).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expect(rows.nth(i).getByTestId("intl-recommended")).toBeVisible();
+    await expect(rows.nth(i).getByTestId("intl-check")).toBeChecked();
+  }
+  await expect(panel.getByTestId("intl-apply")).toHaveText("Applica selezionati (3)");
+  // more than one candidate: «Altri nomi» is there next to the recommended value; with one it is not
+  await expect(rows.nth(0).getByTestId("intl-others")).toContainText("Altri nomi (1)");
+  await expect(rows.nth(1).getByTestId("intl-others")).toHaveCount(0);
+  await panel.getByTestId("intl-apply").click();
+  await expect.poll(() => seen.posts.length).toBe(1);
+  expect((seen.posts[0] as { edits: unknown[] }).edits).toHaveLength(3);
+});
+
+test("Keep original titles is reversible: Kept as is › Restore brings the suggestion back; Actions › International titles… works even when kept", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, canned(ids), seen);
+  const panel = await openReviewFromNote(page, album.id);
+  await expect(panel.getByTestId("intl-keep-original")).toHaveAttribute("title", /Dettagli › Lasciate così/);
+  await panel.getByTestId("intl-keep-original").click();
+  await expect(panel).toBeHidden();
+  await expect(suggestion(page)).toHaveCount(0);
+  if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
+  const kept = page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" });
+  await expect(kept).toHaveCount(1);
+
+  // still reachable: Actions › International titles…, the finding stays kept
+  await page.getByTestId("tools-button").click();
+  await page.getByTestId("intl-titles-menu").click();
+  await expect(page).toHaveURL(/review=intl_titles/);
+  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+  await expect(page.getByTestId("intl-row").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("review-panel")).toHaveCount(0);
+  await expect(suggestion(page)).toHaveCount(0);
+
+  // the album list: select the album, Actions › International titles…
+  await page.goto("/");
+  await page.locator(`tr[data-album-id="${album.id}"]`).getByRole("checkbox").check();
+  await page.getByTestId("tools-button").click();
+  await page.getByTestId("intl-titles-menu").click();
+  await expect(page).toHaveURL(new RegExp(`/album/${album.id}\\?review=intl_titles`));
+  await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
+
+  // Restore
+  await page.goto(`/#/album/${album.id}`);
+  if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
+  await page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" }).getByTestId("finding-restore").click();
+  await expect(suggestion(page)).toHaveCount(1);
+  await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(0);
+});
+
+test("Actions has no International titles… entry for an album without CJK text", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  await page.goto(`/#/album/${album!.id}`);
+  await page.getByTestId("tools-button").click();
+  await expect(page.getByRole("menuitem", { name: "Cerca i testi…" })).toBeVisible();
+  await expect(page.getByTestId("intl-titles-menu")).toHaveCount(0);
+});
+
+test("a stored value is kept over an automatic recommendation, but not over the release the user picked", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const rels = editions(ids);
+  const body = (release: string | null) => {
+    const picked = release === "discogs:21";
+    const f = fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [cand("Memories Awakened", picked ? "discogs" : "itunes", picked ? "translation" : "official", picked ? { chosen: true } : {})], 0);
+    return { release_candidates: rels, chosen: picked ? "discogs:21" : "itunes:11", errors: [], sources: { discogs: "ok" }, fields: [{ ...f, existing: "Old Name" }] };
+  };
+  await mockLookup(page, body, seen);
+  const panel = await openReviewFromNote(page, album.id);
+  const row = panel.getByTestId("intl-row").first();
+  await expect(row.getByTestId("intl-result")).toHaveValue("Old Name");
+  await expect(row.getByTestId("intl-check")).not.toBeChecked();
+  await panel.getByTestId("intl-release-select").selectOption("discogs:21");
+  await expect(row.getByTestId("intl-result")).toHaveValue("Memories Awakened");
+  await expect(row.getByTestId("intl-check")).toBeChecked();
+  await expect(panel.getByTestId("intl-apply")).toHaveText("Applica selezionati (1)");
 });

@@ -12,7 +12,7 @@ import type { ReviewBodyProps } from "./ReviewPanel";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
-import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, ReleaseSummary, rowKey, toEdit, type RowState } from "./intlShared";
+import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, ReleaseSummary, releaseLabel, rowKey, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
 
 function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
@@ -113,6 +113,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   albumFields.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
   const titleFields = (fields ?? []).filter((f) => f.tag === "TITLE");
   const busy = q.isFetching;
+  // the chosen release has no Latin track titles at all (and nothing else recommends any): say so once instead of a column of empty suggestions
+  const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((f) => f.recommended === null);
 
   const fieldRow = (f: IntlField, label: string) => {
     const s = stateOf(f);
@@ -194,6 +196,19 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     </thead>
   );
 
+  const trackTable = (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm" data-testid="intl-track-rows">
+        {head}
+        <tbody>
+          {titleFields.map((f) => (
+            fieldRow(f, trackNumber(trackById.get(f.track_ids[0] as number), multiDisc))
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
     <div className="flex min-h-full flex-col" data-testid="intl-review">
       <div className="flex-1 space-y-4">
@@ -222,7 +237,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                 >
                   {data.release_candidates.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {`${SOURCE_NAME[r.source]} · ${r.title} — ${r.artist}${r.date ? ` (${r.date.slice(0, 4)})` : ""}${r.tracks !== null ? ` · ${t("count.track", { n: r.tracks })}` : ""}${r.confidence === "low" ? ` · ${t("intlReview.low")}` : ""}`}
+                      {releaseLabel(r, true)}
                     </option>
                   ))}
                 </select>
@@ -296,16 +311,19 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                       </Button>
                     </span>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm" data-testid="intl-track-rows">
-                      {head}
-                      <tbody>
-                        {titleFields.map((f) => (
-                          fieldRow(f, trackNumber(trackById.get(f.track_ids[0] as number), multiDisc))
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  {noLatinTracks && chosen && (
+                    <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="intl-no-latin-tracks">
+                      {t("intlReview.noLatinTracks", { source: SOURCE_NAME[chosen.source] })}
+                    </p>
+                  )}
+                  {noLatinTracks ? (
+                    <details data-testid="intl-track-details">
+                      <summary className="cursor-pointer text-xs text-zinc-600 dark:text-zinc-400">{t("intlReview.enterByHand", { n: titleFields.length })}</summary>
+                      {trackTable}
+                    </details>
+                  ) : (
+                    trackTable
+                  )}
                 </section>
               )}
             </div>

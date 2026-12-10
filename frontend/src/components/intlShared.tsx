@@ -41,10 +41,14 @@ export interface RowState {
 
 export const rowKey = (f: IntlField) => `${f.tag}|${f.current}|${f.track_ids.join(",")}`;
 
-/** What a row starts as: the existing international value (unchecked), else the recommendation (checked), else nothing. */
+/**
+ * What a row starts as: the recommendation (checked), else the existing international value (unchecked), else nothing.
+ * A stored value is only kept over the recommendation when the recommendation is an automatic one: the release the
+ * user picked is confirmed, so its value is preselected even where another one is stored.
+ */
 export function initial(f: IntlField): RowState {
-  if (f.existing) return { checked: false, value: f.existing };
   const rec = f.recommended !== null ? f.candidates[f.recommended] : undefined;
+  if (f.existing && !(rec?.chosen && rec.value.trim() !== f.existing)) return { checked: false, value: f.existing };
   return rec ? { checked: true, value: rec.value } : { checked: false, value: "" };
 }
 
@@ -61,7 +65,7 @@ export function toEdit(f: IntlField, value: string): IntlEdit {
   return e;
 }
 
-/** What the review panel preselects: the recommended (full confidence) values of the listed fields, never an existing one. */
+/** What the review panel preselects: the recommended (full confidence) values of the listed fields, never one already stored. */
 export function recommendedRows(fields: IntlField[] | undefined): { field: IntlField; candidate: IntlCandidate; edit: IntlEdit }[] {
   const out: { field: IntlField; candidate: IntlCandidate; edit: IntlEdit }[] = [];
   for (const f of listedFields(fields) ?? []) {
@@ -73,7 +77,48 @@ export function recommendedRows(fields: IntlField[] | undefined): { field: IntlF
   return out;
 }
 
-/** The matched release: source, title, artist · year · tracks and the two confidence checks (date, track count). */
+const FORMAT_KEYS = ["cd", "vinyl", "digital", "cassette", "sacd", "dvd", "bluray"] as const;
+
+/** The facts that tell two editions apart: store, country, media, label + catalogue number, barcode / Discogs id. */
+export function releaseFacts(r: IntlRelease): string[] {
+  const formats = r.formats.map((f) => {
+    const name = (FORMAT_KEYS as readonly string[]).includes(f.name) ? translate(`intlReview.format.${f.name}` as "intlReview.format.cd") : f.name;
+    return f.qty > 1 ? `${f.qty}×${name}` : name;
+  });
+  return [
+    r.store ? translate("intlReview.store", { store: r.store }) : "",
+    r.country ?? "",
+    formats.join(" + "),
+    [r.label, r.catno].filter(Boolean).join(" "),
+    r.discogs_id ? translate("intlReview.discogsId", { id: r.discogs_id }) : "",
+    r.barcode ? translate("intlReview.barcode", { code: r.barcode }) : "",
+  ].filter(Boolean);
+}
+
+/** «album ✓ · artist ✗ · tracks 0/8»: what the release gives for this album (tracks ? while the tracklist is unread). */
+export function providesText(r: IntlRelease): string {
+  const p = r.provides;
+  if (!p) return "";
+  const mark = (ok: boolean) => (ok ? "✓" : "✗");
+  const params = { album: mark(p.album), artist: mark(p.artist), n: p.tracks ?? 0, total: p.tracks_total };
+  return translate(p.tracks === null ? "intlReview.providesUnknown" : "intlReview.provides", params);
+}
+
+/** The label of a release in a select: «Discogs · title — artist (year) · 13 tracks · facts · provides · low confidence». */
+export function releaseLabel(r: IntlRelease, withSource: boolean): string {
+  const head = `${withSource ? `${SOURCE_NAME[r.source]} · ` : ""}${r.title} — ${r.artist}${r.date ? ` (${r.date.slice(0, 4)})` : ""}`;
+  return [
+    head,
+    r.tracks !== null ? translate("count.track", { n: r.tracks }) : "",
+    ...releaseFacts(r),
+    providesText(r),
+    r.confidence === "low" ? translate("intlReview.low") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The matched release: source, title, artist · year · tracks · facts, what it provides and the two confidence checks. */
 export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | undefined; trackCount: number }) {
   const t = useT();
   if (!chosen) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("intlReview.noRelease")}</p>;
@@ -91,10 +136,21 @@ export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | u
         <span className="font-medium">{chosen.title}</span>
       </div>
       <div className="text-xs text-zinc-600 dark:text-zinc-300">
-        {[chosen.artist, chosen.date.slice(0, 4), chosen.tracks !== null ? t("count.track", { n: chosen.tracks }) : ""].filter(Boolean).join(" · ")}
+        {[chosen.artist, chosen.date.slice(0, 4), chosen.tracks !== null ? t("count.track", { n: chosen.tracks }) : "", ...releaseFacts(chosen)].filter(Boolean).join(" · ")}
       </div>
+      {chosen.provides && (
+        <div className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-provides">
+          {providesText(chosen)}
+        </div>
+      )}
       <div className="flex gap-3 text-xs" data-testid="intl-confidence">
-        {mark(dateOk, t("intlReview.dateMatches"))}
+        {chosen.date_checked ? (
+          mark(dateOk, t("intlReview.dateMatches"))
+        ) : (
+          <span className="text-zinc-500 dark:text-zinc-400" data-ok="n/a" data-testid="intl-date-unchecked">
+            {t("intlReview.dateNotChecked")}
+          </span>
+        )}
         {mark(tracksOk, t("intlReview.tracksMatch"))}
       </div>
     </div>

@@ -650,8 +650,12 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     assert body["sources"] == {"discogs": "not_configured"} and body["errors"] == []
     assert body["chosen"] == "itunes:77"
     rel = body["release_candidates"][0]
-    assert set(rel) == {"source", "id", "title", "artist", "date", "tracks", "confidence", "detail"}
-    assert rel["confidence"] == "full"
+    assert set(rel) == {
+        "source", "id", "title", "artist", "date", "tracks", "confidence", "detail", "country", "formats", "label",
+        "catno", "barcode", "store", "discogs_id", "provides", "date_checked",
+    }
+    assert rel["confidence"] == "full" and rel["store"] == "US" and rel["formats"] == [{"name": "digital", "qty": 1}]
+    assert rel["date_checked"] is True
     rows = body["fields"]
     assert [f["tag"] for f in rows] == ["ARTIST", "ALBUM", "TITLE", "TITLE", "TITLE", "TITLE"]  # ALBUMARTIST: none tagged
     title = next(f for f in rows if f["current"] == "三")
@@ -973,3 +977,258 @@ def test_finding_is_wired_and_goes_away_when_every_field_has_an_intl_value(clien
     assert f is not None and f["dismissed"] is True
     a = next(a for a in client.get("/api/albums").json(raw=True) if a["id"] == aid)
     assert a["tiers"]["note"] == sum(1 for x in a["findings"] if x["tier"] == "note" and not x["dismissed"])
+
+
+# ------------------------------------------------------------------ review fixes: titles, editions, no date
+
+
+def _rel(i: int, country: str, fmt: str, label: str, catno: str, titles: list[str], year: int = 2016) -> dict[str, Any]:
+    return {
+        "id": i, "title": "しあわせになるから、なろうよ", "year": year, "country": country,
+        "artists": [{"name": "JYOCHO (2)", "anv": "JYOCHO"}],
+        "formats": [{"name": fmt, "qty": "1"}], "labels": [{"name": label, "catno": catno}],
+        "identifiers": [{"type": "Barcode", "value": f"49000{i}"}],
+        "tracklist": [{"position": str(n), "title": t, "type_": "track", "duration": ""} for n, t in enumerate(titles, 1)],
+    }
+
+
+JY_TRACKS = ["春の歌", "夜の窓", "終わりの朝"]
+
+
+def jyocho(editions: dict[int, dict[str, Any]]):
+    def route(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "api.discogs.com":
+            return None
+        if u.path == "/database/search":
+            return {"results": [{"id": min(editions), "type": "release", "master_id": 70, "year": 2016, "country": "Japan"}]}
+        if u.path == "/masters/70/versions":
+            return {"versions": [{"id": i, "country": r["country"]} for i, r in editions.items()]}
+        if u.path.startswith("/releases/"):
+            return editions.get(int(u.path.rsplit("/", 1)[1]))
+        return None
+
+    return route
+
+
+def jyocho_album(date: str = "") -> tuple[it.AlbumIn, dict[int, T.Tags]]:
+    tracks = [it.TrackIn(i, 1, i, None, t) for i, t in enumerate(JY_TRACKS, 1)]
+    tags = {t.id: {"ARTIST": ["JYOCHO"], "ALBUMARTIST": ["JYOCHO"], "ALBUM": ["しあわせになるから、なろうよ"], "TITLE": [t.title]}
+            for t in tracks}
+    return it.AlbumIn("JYOCHO", "JYOCHO", "しあわせになるから、なろうよ", date, tracks), tags
+
+
+def test_releases_carry_what_tells_two_editions_apart_and_are_sorted(monkeypatch):
+    combined = ["春の歌 (Spring Song)", "夜の窓 (Window at Night)", "終わりの朝 (Morning of the End)"]
+    eds = {
+        7001: _rel(7001, "Japan", "CD", "Toy's Factory", "TFCC-86001", JY_TRACKS),
+        7002: _rel(7002, "US", "File", "Bandcamp", "", combined),
+        7003: _rel(7003, "Europe", "Vinyl", "Pressing", "PR-1", combined),
+    }
+    use(monkeypatch, empty_mb, jyocho(eds))
+    album, tags = jyocho_album("2016")
+    res = go(album, tags, token="T")
+    d = [r for r in res["release_candidates"] if r["source"] == "discogs"]
+    # Western editions first; the first full one stops the list
+    assert d[0]["country"] in ("US", "Europe") and d[0]["id"] in ("discogs:7002", "discogs:7003")
+    first = d[0]
+    assert first["discogs_id"] in ("7002", "7003") and first["barcode"].startswith("49000")
+    assert first["formats"] in ([{"name": "digital", "qty": 1}], [{"name": "vinyl", "qty": 1}])
+    assert first["label"] in ("Bandcamp", "Pressing") and first["date_checked"] is True
+
+
+def test_musicbrainz_release_has_country_format_label_barcode_and_duplicates_collapse(monkeypatch):
+    mb_release = {
+        "id": "aaaa", "title": "Night", "date": "2020-05-01", "track-count": 4, "country": "JP", "barcode": "4988000000",
+        "artist-credit": [{"name": "Yuki"}], "media": [{"format": "CD", "disc-count": 1}, {"format": "Digital Media", "disc-count": 1}],
+        "label-info": [{"catalog-number": "ABC-1", "label": {"name": "Some Label"}}],
+    }
+
+    def mb(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "musicbrainz.org":
+            return None
+        if u.path.endswith("/release"):
+            return {"releases": [mb_release, dict(mb_release)]}  # the same id twice
+        return {"artists": []}
+
+    use(monkeypatch, mb)
+    tr = [it.TrackIn(i, 1, i, None, f"曲{i}") for i in range(1, 5)]
+    al = it.AlbumIn("Yuki", "Yuki", "Night", "2020-05-01", tr)
+    res = go(al, {t.id: {"TITLE": [t.title], "ALBUM": ["Night"], "ARTIST": ["Yuki"]} for t in tr})
+    mb_rel = [r for r in res["release_candidates"] if r["source"] == "musicbrainz"]
+    assert len(mb_rel) == 1  # same source and id: once
+    r = mb_rel[0]
+    assert (r["country"], r["label"], r["catno"], r["barcode"]) == ("JP", "Some Label", "ABC-1", "4988000000")
+    assert r["formats"] == [{"name": "cd", "qty": 1}, {"name": "digital", "qty": 1}]
+    assert r["store"] is None and r["discogs_id"] is None
+
+
+def test_itunes_release_names_its_store(monkeypatch):
+    use(monkeypatch, itunes, musicbrainz)
+    album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
+    res = go(album, tags)
+    first, second = res["release_candidates"][:2]
+    assert (first["store"], second["store"]) == ("US", "JP")
+    assert first["formats"] == [{"name": "digital", "qty": 1}]
+
+
+def test_chosen_release_drives_the_recommendations_and_reports_what_it_provides(monkeypatch):
+    combined = ["春の歌 (Spring Song)", "夜の窓 (Window at Night)", "終わりの朝 (Morning of the End)"]
+    eds = {
+        7001: _rel(7001, "Japan", "CD", "Toy's Factory", "TFCC-86001", JY_TRACKS),
+        7002: _rel(7002, "US", "File", "Bandcamp", "", combined),
+    }
+    use(monkeypatch, empty_mb, jyocho(eds), tiny_itunes_jy())
+    album, tags = jyocho_album("2016")
+    auto = go(album, tags, token="T")
+    by_id = {r["id"]: r for r in auto["release_candidates"]}
+    assert by_id["discogs:7002"]["provides"] == {"album": False, "artist": False, "tracks": 3, "tracks_total": 3}
+    assert by_id["itunes:88"]["provides"]["tracks"] == 3 and by_id["itunes:88"]["provides"]["album"] is True
+    # automatic: iTunes first
+    assert field(auto, "ALBUM", album.album)["candidates"][0]["source"] == "itunes"
+    picked = go(album, tags, token="T", release="discogs:7002")
+    assert picked["chosen"] == "discogs:7002"
+    t1 = field(picked, "TITLE", "春の歌")
+    got = values(t1)
+    assert got[0] == ("Spring Song", "discogs", "translation", "full") and t1["candidates"][0]["chosen"] is True
+    assert t1["recommended"] == 0
+    assert any(s == "itunes" for _, s, _, _ in got)  # the other sources stay as other names
+    # the album: the Discogs release has no Latin album title, iTunes does -> available, but not recommended
+    alb = field(picked, "ALBUM", album.album)
+    assert alb["recommended"] is None and any(s == "itunes" for _, s, _, _ in values(alb))
+
+
+def tiny_itunes_jy():
+    def route(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "itunes.apple.com":
+            return None
+        q = _q(url)
+        if u.path == "/search":
+            return {"results": [{"wrapperType": "artist", "artistId": 6, "artistName": "JYOCHO"}]}
+        if q["entity"] == "album":
+            return {"results": [{"wrapperType": "artist", "artistId": 6}, {
+                "wrapperType": "collection", "collectionId": 88, "artistName": "JYOCHO", "collectionName": "Happy Becoming",
+                "releaseDate": "2016-05-01T07:00:00Z", "trackCount": 3}]}
+        return {"results": [{"wrapperType": "collection", "collectionId": 88}] + [
+            {"wrapperType": "track", "discNumber": 1, "trackNumber": n, "trackName": f"Song {n}", "trackTimeMillis": 1000,
+             "artistName": "JYOCHO"} for n in (1, 2, 3)]}
+
+    return route
+
+
+def test_chosen_release_without_latin_track_titles_recommends_nothing_for_tracks(monkeypatch):
+    eds = {7001: _rel(7001, "Japan", "CD", "Toy's Factory", "TFCC-86001", JY_TRACKS)}
+    use(monkeypatch, empty_mb, jyocho(eds), tiny_itunes_jy())
+    album, tags = jyocho_album("2016")
+    res = go(album, tags, token="T", release="discogs:7001")
+    rel = next(r for r in res["release_candidates"] if r["id"] == "discogs:7001")
+    assert rel["provides"] == {"album": False, "artist": False, "tracks": 0, "tracks_total": 3}
+    titles = [f for f in res["fields"] if f["tag"] == "TITLE"]
+    assert titles and all(f["recommended"] is None for f in titles)  # iTunes titles are offered, not recommended
+    assert all(any(c["source"] == "itunes" for c in f["candidates"]) for f in titles)
+
+
+@pytest.mark.parametrize("value", [
+    "回想増えた (New Reminiscences)", "回想増えた [New Reminiscences]", "回想増えた = New Reminiscences",
+    "回想増えた / New Reminiscences", "回想 増えた　(New Reminiscences)",
+])
+def test_combined_titles_are_split(value):
+    got = it.split_combined(value, "回想増えた")
+    assert got is not None and got[1] == "New Reminiscences" and got[0].replace("　", "").replace(" ", "") == "回想増えた"
+
+
+def test_combined_titles_same_script_cjk_and_false_positives():
+    # the original is the local value in another script (Cyrillic), or CJK that differs in spacing / punctuation
+    assert it.split_combined("Привет (Hello)", "Привет") == ("Привет", "Hello")
+    assert it.split_combined("君の名は (Your Name.)", "君の名は。") == ("君の名は", "Your Name.")
+    assert it.split_combined("全然違う (Something)", "君の名は。") == ("全然違う", "Something")  # CJK original
+    # no false positives: version markers, Latin locals, Latin originals that differ, nothing in brackets
+    assert it.split_combined("Song (Remix)", "Song") is None
+    assert it.split_combined("夢 (Remix)", "夢") is None and it.split_combined("夢 (Instrumental)", "夢") is None
+    assert it.split_combined("夢 (Live Ver.)", "夢") is None
+    assert it.split_combined("Song (Reprise)", "夢") is None
+    assert it.split_combined("Other Song (Name)", "夢") is None
+    assert it.split_combined("夢", "夢") is None and it.split_combined("夢 (夢)", "夢") is None
+    assert it.split_combined("Foo (Bar)", "Foo") is None  # a Latin local title has nothing to translate
+
+
+def test_combined_titles_in_a_discogs_tracklist_become_translations(monkeypatch):
+    eds = {7001: _rel(7001, "Japan", "CD", "L", "C", ["春の歌 (Spring Song)", "夜の窓 / Window at Night", "終わりの朝 (Remix)"])}
+    use(monkeypatch, empty_mb, jyocho(eds))
+    album, tags = jyocho_album("2016")
+    res = go(album, tags, token="T")
+    assert values(field(res, "TITLE", "春の歌")) == [("Spring Song", "discogs", "translation", "full")]
+    assert values(field(res, "TITLE", "夜の窓"))[0][0] == "Window at Night"
+    assert field(res, "TITLE", "終わりの朝")["candidates"] == []
+
+
+def test_combined_album_and_artist_titles(monkeypatch):
+    ed = _rel(7001, "Japan", "CD", "L", "C", JY_TRACKS)
+    ed.update(title="しあわせになるから、なろうよ (Let's Be Happy)", artists=[{"name": "ジョチョ (2)", "anv": "ジョチョ [JYOCHO]"}])
+    use(monkeypatch, empty_mb, jyocho({7001: ed}))
+    album, tags = jyocho_album("2016")
+    res = go(album, tags, token="T")
+    assert values(field(res, "ALBUM", album.album)) == [("Let's Be Happy", "discogs", "translation", "full")]
+
+
+def test_album_without_date_is_full_when_tracks_and_title_or_artist_match():
+    tr = [it.TrackIn(i, 1, i, None, "t") for i in range(1, 4)]
+    nodate = it.AlbumIn("toe", "toe", "For Long Tomorrow", "", tr)
+    assert not it.has_date(nodate) and it.has_date(it.AlbumIn("a", "a", "b", "2013", tr))
+    assert it.confidence(nodate, "2013-10-16", 3, title="For Long Tomorrow") == "full"
+    assert it.confidence(nodate, "2013-10-16", 3, artist="TOE") == "full"
+    assert it.confidence(nodate, "2013-10-16", 3, title="Other", artist="Other") == "low"  # tracks only
+    assert it.confidence(nodate, "2013-10-16", 4, title="For Long Tomorrow") is None
+    # CJK local text: a Latin title never equals it, the source's best hit does
+    cjk = it.AlbumIn("ジョチョ", "ジョチョ", "しあわせ", "", tr)
+    assert it.confidence(cjk, None, 3, title="Happy", artist="JYOCHO") == "low"
+    assert it.confidence(cjk, None, 3, title="Happy", artist="JYOCHO", best_hit=True) == "full"
+    # with a DATE nothing changes
+    dated = it.AlbumIn("toe", "toe", "For Long Tomorrow", "2013-10-16", tr)
+    assert it.confidence(dated, "2013-10-16", 3) == "full" and it.confidence(dated, "2014-01-01", 3, title="For Long Tomorrow") == "low"
+
+
+def test_no_date_discogs_release_is_full_and_says_the_date_was_not_checked(monkeypatch):
+    combined = ["春の歌 (Spring Song)", "夜の窓 (Window at Night)", "終わりの朝 (Morning of the End)"]
+    use(monkeypatch, empty_mb, jyocho({7002: _rel(7002, "US", "File", "Bandcamp", "", combined)}))
+    album, tags = jyocho_album("")
+    res = go(album, tags, token="T")
+    rel = next(r for r in res["release_candidates"] if r["source"] == "discogs")
+    assert rel["confidence"] == "full" and rel["date_checked"] is False
+    t1 = field(res, "TITLE", "春の歌")
+    assert t1["recommended"] == 0 and t1["candidates"][0]["value"] == "Spring Song"
+
+
+def test_toe_latin_album_with_japanese_tracks_recommends_every_track(monkeypatch):
+    """The owner's «For Long Tomorrow»: the album is already Latin, only the tracks are Japanese. iTunes is an
+    official, full-confidence match: every track row has a recommended value (and no stored one, so the review
+    preselects them)."""
+    titles_jp = ["回想増えた", "昨夜", "去る"]
+    titles_en = ["New Reminiscences", "Last Night", "Leave"]
+
+    def route(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "itunes.apple.com":
+            return None
+        q = _q(url)
+        if u.path == "/search":
+            return {"results": [{"wrapperType": "artist", "artistId": 5, "artistName": "toe"}]}
+        if q["entity"] == "album":
+            return {"results": [{"wrapperType": "artist", "artistId": 5}, {
+                "wrapperType": "collection", "collectionId": 9, "artistName": "toe", "collectionName": "For Long Tomorrow",
+                "releaseDate": "2013-10-16T07:00:00Z", "trackCount": 3}]}
+        return {"results": [{"wrapperType": "collection", "collectionId": 9}] + [
+            {"wrapperType": "track", "discNumber": 1, "trackNumber": n, "trackName": t, "trackTimeMillis": 300000,
+             "artistName": "toe"} for n, t in enumerate(titles_en, 1)]}
+
+    use(monkeypatch, route, empty_mb)
+    tr = [it.TrackIn(i, 1, i, 300.0, t) for i, t in enumerate(titles_jp, 1)]
+    album = it.AlbumIn("toe", "toe", "For Long Tomorrow", "2013-10-16", tr)
+    tags = {t.id: {"ARTIST": ["toe"], "ALBUMARTIST": ["toe"], "ALBUM": ["For Long Tomorrow"], "TITLE": [t.title]} for t in tr}
+    res = go(album, tags)
+    rows = [f for f in res["fields"] if f["tag"] == "TITLE"]
+    assert [f["recommended"] for f in rows] == [0, 0, 0] and all(f["existing"] is None for f in rows)
+    assert all(f["candidates"][0]["confidence"] == "full" for f in rows)
+    assert field(res, "ALBUM", "For Long Tomorrow")["candidates"] == []  # Latin and identical: nothing to offer

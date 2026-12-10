@@ -9,7 +9,9 @@ per minute, honest ``User-Agent`` without personal data.
 The result is a list of *candidates* per field (ARTIST, ALBUMARTIST, ALBUM, TITLE); the first full-confidence one
 in the order iTunes official, Discogs translation, MusicBrainz alias, MusicBrainz transliteration is the
 recommendation. A candidate is *full* only when the release it comes from matches the album on its release date
-and its track count; one criterion alone is *low* and is never recommended.
+and its track count (an album without DATE: its track count and its title or artist); one criterion alone is
+*low* and is never recommended. When the user picks a release, its candidates come first and are the
+recommended ones whatever the automatic confidence (the user chose that edition).
 """
 
 from __future__ import annotations
@@ -18,10 +20,11 @@ import json
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -31,7 +34,7 @@ from ..i18n import Msg
 from . import cover_search as cs_
 from . import tags as T
 from .intl_compose import same
-from .scripts import is_latin_script
+from .scripts import has_cjk, is_latin_script
 
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
 ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
@@ -172,7 +175,13 @@ class RemoteTrack:
 
 @dataclass
 class Release:
-    """A release found at one source (internal; ``view()`` is what the API shows)."""
+    """A release found at one source (internal; ``view()`` is what the API shows).
+
+    ``info`` holds what tells two editions of the same title apart: ``country``, ``formats`` (``[(name, qty)]``),
+    ``label``, ``catno``, ``barcode``, ``store`` (iTunes) and ``discogs_id``. ``provides`` says what the release
+    gives for this album (``album``, ``artist``, ``tracks`` with a Latin title, ``tracks_total``); ``tracks`` is
+    ``None`` while the source's tracklist has not been read.
+    """
 
     source: str
     id: str
@@ -183,22 +192,32 @@ class Release:
     confidence: str  # "full" | "low"
     detail: Msg
     raw: dict[str, Any] = field(default_factory=dict)
+    info: dict[str, Any] = field(default_factory=dict)
+    provides: dict[str, Any] | None = None
+    date_checked: bool = True
 
     @property
     def ref(self) -> str:
         return f"{self.source}:{self.id}"
 
     def view(self) -> dict[str, Any]:
+        i = self.info
         return {
             "source": self.source, "id": self.ref, "title": self.title, "artist": self.artist,
             "date": self.date, "tracks": self.tracks, "confidence": self.confidence, "detail": self.detail,
+            "country": i.get("country") or None,
+            "formats": [{"name": n, "qty": q} for n, q in i.get("formats", [])],
+            "label": i.get("label") or None, "catno": i.get("catno") or None,
+            "barcode": i.get("barcode") or None, "store": i.get("store") or None,
+            "discogs_id": i.get("discogs_id") or None,
+            "provides": self.provides, "date_checked": self.date_checked,
         }
 
 
 @dataclass
 class Cand:
     """One proposed international value. ``scope``: ALBUM (all rows), ARTIST (rows whose value is one of
-    ``names``) or TITLE (one track)."""
+    ``names``) or TITLE (one track). ``confirmed``: it comes from the release the user picked."""
 
     scope: str
     value: str
@@ -209,6 +228,7 @@ class Cand:
     note: Msg | None = None
     track_id: int | None = None
     names: tuple[str, ...] = ()
+    confirmed: bool = False
 
     def view(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -217,6 +237,8 @@ class Cand:
         }
         if self.note is not None:
             out["note"] = self.note
+        if self.confirmed:
+            out["chosen"] = True
         return out
 
 
@@ -246,9 +268,80 @@ def date_matches(album_date: str, other: Any) -> bool:
     return a[0] == b[0]
 
 
-def confidence(album: AlbumIn, rel_date: Any, rel_tracks: int | None) -> str | None:
-    """``full``: date and track count agree; ``low``: only one of them; ``None``: neither."""
-    ok = int(date_matches(album.date, rel_date)) + int(bool(rel_tracks) and rel_tracks == len(album.tracks))
+def has_date(album: AlbumIn) -> bool:
+    return _parse_date(album.date) is not None
+
+
+def _loose(text: str) -> str:
+    """Casefold + NFC without spaces and punctuation: "君の名は。" and "君の名は" are the same title."""
+    t = unicodedata.normalize("NFC", text).casefold()
+    return "".join(c for c in t if unicodedata.category(c)[0] not in "PZC")
+
+
+_BRACKETED = re.compile(r"^(?P<o>.+?)\s*[(\[（［]\s*(?P<l>[^()\[\]（）［］]+?)\s*[)\]）］]\s*$")
+_SEPARATED = re.compile(r"^(?P<o>.+?)\s+(?:=|/)\s+(?P<l>.+)$")
+# a version marker is another recording or edition, not the title in another language: "Song (Remix)"
+_VERSION_WORD = re.compile(
+    r"\b(?:remix|mix|live|ver|version|edit|instrumental|inst|karaoke|acoustic|demo|remaster(?:ed)?|reprise|cover"
+    r"|off\s+vocal|tv\s+size|size|bonus|session|take|reissue|deluxe)\b",
+    re.IGNORECASE,
+)
+
+
+def split_combined(value: str, local: str) -> tuple[str, str] | None:
+    """``<original> (<latin>)`` (also ``[..]``, `` = ``, `` / ``): ``(original, latin)`` when the original is the local
+    value (spacing and punctuation aside) or CJK text and the rest is Latin script, never a version marker.
+    A local value already in Latin script has nothing to translate: ``None``."""
+    if not local.strip() or is_latin_script(local):
+        return None
+    v = _clean(value)
+    for rx in (_BRACKETED, _SEPARATED):
+        m = rx.match(v)
+        if not m:
+            continue
+        o, latin = m.group("o").strip(), m.group("l").strip()
+        if not latin or has_cjk(latin) or not is_latin_script(latin) or _VERSION_WORD.search(latin):
+            continue
+        if _loose(o) == _loose(local) or has_cjk(o):
+            return o, latin
+    return None
+
+
+def _val(value: str, locals_: list[str] | tuple[str, ...], kind: str) -> tuple[str, str]:
+    """The value to propose for a local value: the Latin part of a combined title (kind ``translation``) or as is."""
+    for local in locals_:
+        sp = split_combined(value, local)
+        if sp:
+            return sp[1], "translation"
+    return value, kind
+
+
+def identity_matches(album: AlbumIn, title: str, artist: str, best_hit: bool) -> bool:
+    """The release is the same work: its title or its artist is the local one, or (CJK local text, which a
+    Latin title can never equal) it is the source's best hit for the artist + title search."""
+    if title and _loose(title) == _loose(album.album):
+        return True
+    if title and (sp := split_combined(title, album.album)) is not None and _loose(sp[0]) == _loose(album.album):
+        return True
+    if artist and any(_loose(artist) == _loose(n) for n in album.artist_names()):
+        return True
+    return best_hit and any(has_cjk(x) for x in (album.album, *album.artist_names()))
+
+
+def confidence(
+    album: AlbumIn, rel_date: Any, rel_tracks: int | None, title: str = "", artist: str = "", best_hit: bool = False
+) -> str | None:
+    """``full``: date and track count agree; ``low``: only one of them; ``None``: neither.
+
+    An album without a DATE has nothing to check the date against: it is "not checked", not "not matching". Then
+    ``full`` needs the track count AND the same title or artist (see ``identity_matches``); the track count alone is ``low``.
+    """
+    tracks_ok = bool(rel_tracks) and rel_tracks == len(album.tracks)
+    if not has_date(album):
+        if not tracks_ok:
+            return None
+        return "full" if identity_matches(album, title, artist, best_hit) else "low"
+    ok = int(date_matches(album.date, rel_date)) + int(tracks_ok)
     return "full" if ok == 2 else "low" if ok == 1 else None
 
 
@@ -296,6 +389,32 @@ def _detail(where: str, rel_date: Any, tracks: int | None) -> Msg:
     return Msg("intl.detail_bare", where=where)
 
 
+_FORMATS = (("sacd", "sacd"), ("blu", "bluray"), ("dvd", "dvd"), ("vinyl", "vinyl"), ("cassette", "cassette"),
+            ("digital", "digital"), ("file", "digital"), ("cd", "cd"))
+
+
+def _format_name(raw: Any) -> str:
+    """The canonical key of a medium (``cd``, ``vinyl``, ``digital``, ``cassette``...) or the source's own word."""
+    text = _clean(raw)
+    low = text.lower()
+    return next((key for part, key in _FORMATS if part in low), text)
+
+
+def _formats(items: list[tuple[Any, Any]]) -> list[tuple[str, int]]:
+    """``[(name, qty)]`` of a release's media, one entry per kind of medium."""
+    count: Counter[str] = Counter()
+    for raw, qty in items:
+        name = _format_name(raw)
+        if name:
+            count[name] += int(qty) if str(qty or "").isdigit() and int(qty) > 0 else 1
+    return list(count.items())
+
+
+def _release_order(r: Release) -> tuple[bool, bool, bool, str]:
+    """Within a source: full confidence first, then Western editions, then the earliest date (no date last)."""
+    return (r.confidence != "full", not r.info.get("western"), not r.date, r.date)
+
+
 # ------------------------------------------------------------------ iTunes
 
 
@@ -328,20 +447,25 @@ def _itunes_catalogue(artist_id: str, ua: str) -> dict[str, dict[str, Any]]:
 
 def _itunes_releases(album: AlbumIn, names: list[str], ua: str) -> list[Release]:
     out: list[Release] = []
+    seen: set[str] = set()
     for aid in _itunes_artists(album, names, ua):
         for cid, r in _itunes_catalogue(aid, ua).items():
+            if cid in seen:
+                continue
             tracks = r.get("trackCount") if isinstance(r.get("trackCount"), int) else None
-            conf = confidence(album, r.get("releaseDate"), tracks)
+            title, artist = _clean(r.get("collectionName")), _clean(r.get("artistName"))
+            conf = confidence(album, r.get("releaseDate"), tracks, title, artist)
             if conf is None:
                 continue
+            seen.add(cid)
             out.append(Release(
-                "itunes", cid, _clean(r.get("collectionName")), _clean(r.get("artistName")),
-                str(r.get("releaseDate") or "")[:10], tracks, conf,
+                "itunes", cid, title, artist, str(r.get("releaseDate") or "")[:10], tracks, conf,
                 _detail(f"iTunes {r['_store']}", r.get("releaseDate"), tracks), {"store": r["_store"]},
+                {"store": r["_store"], "formats": [("digital", 1)]},
             ))
         if any(x.confidence == "full" for x in out):
             break
-    out.sort(key=lambda x: x.confidence != "full")
+    out.sort(key=_release_order)
     return out[:MAX_RELEASES]
 
 
@@ -363,12 +487,19 @@ def _itunes_tracks(rel: Release, ua: str) -> list[RemoteTrack]:
 
 
 def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
-    cands = [Cand("ALBUM", rel.title, "itunes", "official", rel.confidence, rel.detail)]
+    return _itunes_cands_from(album, rel, _itunes_tracks(rel, ua))
+
+
+def _itunes_cands_from(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> list[Cand]:
+    title, kind = _val(rel.title, [album.album], "official")
+    cands = [Cand("ALBUM", title, "itunes", kind, rel.confidence, rel.detail)]
     if rel.artist:
-        cands.append(Cand("ARTIST", rel.artist, "itunes", "official", rel.confidence, rel.detail,
-                          names=tuple(album.artist_names())))
-    for tid, r in match_tracks(album.tracks, _itunes_tracks(rel, ua)).items():
-        cands.append(Cand("TITLE", r.title, "itunes", "official", rel.confidence, rel.detail, track_id=tid))
+        name, kind = _val(rel.artist, album.artist_names(), "official")
+        cands.append(Cand("ARTIST", name, "itunes", kind, rel.confidence, rel.detail, names=tuple(album.artist_names())))
+    local = {t.id: t for t in album.tracks}
+    for tid, r in match_tracks(album.tracks, remote).items():
+        value, kind = _val(r.title, [local[tid].title], "official")
+        cands.append(Cand("TITLE", value, "itunes", kind, rel.confidence, rel.detail, track_id=tid))
     return cands
 
 
@@ -448,36 +579,51 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
             continue
         tracks = len(_discogs_tracks(rec))
         year = rec.get("year") or hit.get("year")
-        # the edition's own year is the Western one: the date criterion is the year of the release the search found
-        ok = int(tracks == len(album.tracks)) + int(date_matches(album.date, hit.get("year") or year))
-        if not ok:
-            continue
-        conf = "full" if ok == 2 else "low"
         artists = [a for a in rec.get("artists", []) if isinstance(a, dict)]
-        name = _clean((artists[0].get("anv") or artists[0].get("name")) if len(artists) == 1 else "")
+        name = _DISCOGS_SUFFIX.sub("", _clean((artists[0].get("anv") or artists[0].get("name")) if len(artists) == 1 else ""))
+        title = _clean(rec.get("title"))
+        # the edition's own year is the Western one: the date criterion is the year of the release the search found
+        conf = confidence(album, hit.get("year") or year, tracks, title, name, best_hit=True)
+        if conf is None:
+            continue
+        country = _clean(v.get("country") or rec.get("country"))
+        labels = [x for x in rec.get("labels", []) if isinstance(x, dict)]
+        barcode = next(
+            (_clean(x.get("value")) for x in rec.get("identifiers", [])
+             if isinstance(x, dict) and str(x.get("type", "")).lower() == "barcode" and x.get("value")), "",
+        )
         out.append(Release(
-            "discogs", str(v["id"]), _clean(rec.get("title")), _DISCOGS_SUFFIX.sub("", name), str(year or ""),
-            tracks, conf, _detail(f"Discogs {v.get('country') or rec.get('country') or ''}".strip(), year, tracks),
-            {"rec": rec},
+            "discogs", str(v["id"]), title, name, str(year or ""), tracks, conf,
+            _detail(f"Discogs {country}".strip(), year, tracks), {"rec": rec},
+            {
+                "country": country, "western": _western(country), "discogs_id": str(v["id"]), "barcode": barcode,
+                "formats": _formats([(f.get("name"), f.get("qty")) for f in rec.get("formats", []) if isinstance(f, dict)]),
+                "label": _clean(labels[0].get("name")) if labels else "",
+                "catno": _clean(labels[0].get("catno")) if labels else "",
+            },
         ))
         if conf == "full":
             break
-    out.sort(key=lambda x: x.confidence != "full")
+    out.sort(key=_release_order)
     return out
 
 
 def _discogs_cands(album: AlbumIn, rel: Release) -> list[Cand]:
-    cands = [Cand("ALBUM", rel.title, "discogs", "translation", rel.confidence, rel.detail)]
+    title, kind = _val(rel.title, [album.album], "translation")
+    cands = [Cand("ALBUM", title, "discogs", kind, rel.confidence, rel.detail)]
     if rel.artist:
-        cands.append(Cand("ARTIST", rel.artist, "discogs", "translation", rel.confidence, rel.detail,
-                          names=tuple(album.artist_names())))
+        name, kind = _val(rel.artist, album.artist_names(), "translation")
+        cands.append(Cand("ARTIST", name, "discogs", kind, rel.confidence, rel.detail, names=tuple(album.artist_names())))
     local = {t.id: t for t in album.tracks}
     for tid, r in match_tracks(album.tracks, _discogs_tracks(rel.raw["rec"])).items():
-        title, conf, note = r.title, rel.confidence, None
-        if _QUALIFIER.search(title) and not _QUALIFIER.search(local[tid].title):
+        value, conf, note = r.title, rel.confidence, None
+        combined = split_combined(value, local[tid].title)
+        if combined:  # "回想増えた (New Reminiscences)": the Latin part is the translation
+            value = combined[1]
+        elif _QUALIFIER.search(value) and not _QUALIFIER.search(local[tid].title):
             # "(English Version)", "(Instrumental)"...: another recording, not the same title in another language
-            title, conf, note = _QUALIFIER.sub("", title).strip(), "low", Msg("intl.note_version")
-        cands.append(Cand("TITLE", title, "discogs", "translation", conf, rel.detail, note, tid))
+            value, conf, note = _QUALIFIER.sub("", value).strip(), "low", Msg("intl.note_version")
+        cands.append(Cand("TITLE", value, "discogs", "translation", conf, rel.detail, note, tid))
     return cands
 
 
@@ -525,20 +671,26 @@ def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     term = " AND ".join(parts)
     data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
     out: list[Release] = []
-    for r in data.get("releases", []):
-        if not isinstance(r, dict) or not r.get("id"):
-            continue
+    for n, r in enumerate(x for x in data.get("releases", []) if isinstance(x, dict) and x.get("id")):
         tracks = r.get("track-count") if isinstance(r.get("track-count"), int) else None
-        conf = confidence(album, r.get("date"), tracks)
+        credit = (r.get("artist-credit") or [{}])[0]
+        artist = _clean(credit.get("name") or (credit.get("artist") or {}).get("name") or "")
+        title = _clean(r.get("title"))
+        conf = confidence(album, r.get("date"), tracks, title, artist, best_hit=n == 0)  # the search's first hit
         if conf is None:
             continue
-        credit = (r.get("artist-credit") or [{}])[0]
-        artist = credit.get("name") or (credit.get("artist") or {}).get("name") or ""
+        info_label = next((x for x in r.get("label-info") or [] if isinstance(x, dict)), {})
         out.append(Release(
-            "musicbrainz", str(r["id"]), _clean(r.get("title")), _clean(artist), str(r.get("date") or ""),
-            tracks, conf, _detail("MusicBrainz", r.get("date"), tracks),
+            "musicbrainz", str(r["id"]), title, artist, str(r.get("date") or ""),
+            tracks, conf, _detail("MusicBrainz", r.get("date"), tracks), {},
+            {
+                "country": _clean(r.get("country")), "barcode": _clean(r.get("barcode")),
+                "formats": _formats([(m.get("format"), m.get("disc-count")) for m in r.get("media") or [] if isinstance(m, dict) and m.get("format")]),
+                "label": _clean((info_label.get("label") or {}).get("name")),
+                "catno": _clean(info_label.get("catalog-number")),
+            },
         ))
-    out.sort(key=lambda x: x.confidence != "full")
+    out.sort(key=_release_order)
     return out[:MAX_RELEASES]
 
 
@@ -583,23 +735,27 @@ def usable(value: str, original: str) -> bool:
     return bool(value.strip()) and not same(value, original) and is_latin_script(value)
 
 
-def recommend(cands: list[Cand]) -> int | None:
+def recommend(cands: list[Cand], explicit: bool = False) -> int | None:
     """Index of the first full-confidence candidate (the list is in recommendation order); a transliteration
-    is never preferred to a translation, official name or alias, even a weaker one."""
+    is never preferred to a translation, official name or alias, even a weaker one.
+
+    ``explicit``: the user picked a release; only its (confirmed) candidates are recommended, the others of
+    the list stay available as other names."""
     for i, c in enumerate(cands):
-        if c.confidence != "full":
+        if c.confidence != "full" or (explicit and not c.confirmed):
             continue
-        if c.kind == "transliteration" and any(x.kind != "transliteration" for x in cands):
+        if not explicit and c.kind == "transliteration" and any(x.kind != "transliteration" for x in cands):
             return None
         return i
     return None
 
 
 def order(cands: list[Cand]) -> list[Cand]:
-    """Recommendation order; identical values of the same source and kind are listed once."""
+    """Recommendation order (the picked release's candidates first); identical values of the same source and
+    kind are listed once."""
     out: list[Cand] = []
     seen: set[tuple[str, str, str]] = set()
-    for c in sorted(cands, key=_rank):
+    for c in sorted(cands, key=lambda c: (not c.confirmed, _rank(c))):
         key = (c.source, c.kind, c.value.casefold())
         if key not in seen:
             seen.add(key)
@@ -639,18 +795,37 @@ def _applies(c: Cand, row: dict[str, Any]) -> bool:
     return row["tag"] == "TITLE" and c.track_id in row["track_ids"]
 
 
-def build_fields(rows: list[dict[str, Any]], cands: list[Cand]) -> list[dict[str, Any]]:
+def build_fields(rows: list[dict[str, Any]], cands: list[Cand], explicit: bool = False) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
         mine = order([c for c in cands if _applies(c, row) and usable(c.value, row["current"])])
         out.append({
             **row, "intl_tag": row["tag"] + T.INTL_SUFFIX,
-            "candidates": [c.view() for c in mine], "recommended": recommend(mine),
+            "candidates": [c.view() for c in mine], "recommended": recommend(mine, explicit),
         })
     return out
 
 
 # ------------------------------------------------------------------ orchestration
+
+
+def provides_of(album: AlbumIn, rel: Release, cands: list[Cand] | None) -> dict[str, Any]:
+    """What the release gives for this album: a usable (Latin, different) album title, artist and track titles.
+    ``tracks`` is ``None`` while the source's tracklist is unknown (only the picked release of iTunes and
+    MusicBrainz is read; a Discogs release carries its tracklist)."""
+    names = album.artist_names()
+    meta: list[Cand] = [
+        Cand("ALBUM", _val(rel.title, [album.album], "x")[0], rel.source, "x", rel.confidence, rel.detail),
+        *([Cand("ARTIST", _val(rel.artist, names, "x")[0], rel.source, "x", rel.confidence, rel.detail)] if rel.artist else []),
+    ]
+    mine = [*meta, *(cands or [])]
+    local = {t.id: t.title for t in album.tracks}
+    has_album = any(c.scope == "ALBUM" and usable(c.value, album.album) for c in mine)
+    has_artist = any(c.scope == "ARTIST" and any(usable(c.value, n) for n in names) for c in mine)
+    tracks: int | None = None
+    if cands is not None:
+        tracks = len({c.track_id for c in cands if c.scope == "TITLE" and c.track_id in local and usable(c.value, local[c.track_id])})
+    return {"album": has_album, "artist": has_artist, "tracks": tracks, "tracks_total": len(album.tracks)}
 
 
 def search(
@@ -664,7 +839,8 @@ def search(
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``).
 
     ``query`` replaces the artist name used for the searches (and is the free text of the Discogs search);
-    ``release`` (``<source>:<id>``) switches the release used for its source.
+    ``release`` (``<source>:<id>``) switches the release used for its source: its candidates come first, are
+    treated as confirmed by the user and are the only ones recommended.
     """
     ua = cs_.user_agent(version)
     names = [query.strip()] if query and query.strip() else album.artist_names()
@@ -682,11 +858,27 @@ def search(
             return None
 
     def pick(source: str, found: list[Release]) -> Release | None:
+        unique: dict[str, Release] = {}
+        for r in found:  # the same release twice (same source, same id) is listed once
+            unique.setdefault(r.ref, r)
+        found = list(unique.values())
         releases.extend(found)
         want = next((r for r in found if r.ref == release), None)
         chosen = want or (found[0] if found else None)
         chosen_by_source[source] = chosen
         return chosen
+
+    def add(rel: Release, new: list[Cand] | None) -> None:
+        """``new`` is ``None`` when the source failed: nothing is known about what the release provides."""
+        if new is None:
+            return
+        if rel.ref == release:  # the user picked this edition: its names are confirmed
+            for c in new:
+                c.confirmed = True
+                if c.confidence == "low" and c.note is None:
+                    c.confidence = "full"
+        rel.provides = provides_of(album, rel, new)
+        cands.extend(new)
 
     # MusicBrainz artist names first: their English aliases also feed the iTunes artist search
     mb_artist = attempt("musicbrainz", lambda: _mb_artist_cands(album, names, ua)) or []
@@ -695,17 +887,25 @@ def search(
 
     found = attempt("itunes", lambda: _itunes_releases(album, [*names, *aliases], ua)) or []
     if (rel := pick("itunes", found)) is not None:
-        cands.extend(attempt("itunes", lambda: _itunes_cands(album, rel, ua)) or [])
+        add(rel, attempt("itunes", lambda: _itunes_cands(album, rel, ua)))
 
     sources = {"discogs": "ok" if token else "not_configured"}
     if token:
         found = attempt("discogs", lambda: _discogs_releases(album, query, token, ua)) or []
+        for r in found:  # the tracklist of every Discogs edition is already in hand
+            r.provides = provides_of(album, r, _discogs_cands(album, r))
         if (rel := pick("discogs", found)) is not None:
-            cands.extend(attempt("discogs", lambda: _discogs_cands(album, rel)) or [])
+            add(rel, attempt("discogs", lambda: _discogs_cands(album, rel)))
 
     found = attempt("musicbrainz", lambda: _mb_releases(album, query, ua)) or []
     if (rel := pick("musicbrainz", found)) is not None:
-        cands.extend(attempt("musicbrainz", lambda: _mb_release_cands(album, rel, ua)) or [])
+        add(rel, attempt("musicbrainz", lambda: _mb_release_cands(album, rel, ua)))
+
+    checked = has_date(album)
+    for r in releases:
+        r.date_checked = checked
+        if r.provides is None:  # an unpicked iTunes / MusicBrainz release: only its own title and artist are known
+            r.provides = provides_of(album, r, None)
 
     # the release shown as "the" match: the requested one, else the first full-confidence in source order
     ordered = [r for s in SOURCES for r in releases if r.source == s]
@@ -715,7 +915,7 @@ def search(
     return {
         "release_candidates": [r.view() for r in ordered],
         "chosen": main.ref if main else None,
-        "fields": build_fields(rows_of(album, tags_by_track), cands),
+        "fields": build_fields(rows_of(album, tags_by_track), cands, explicit=any(r.ref == release for r in releases)),
         "errors": errors,
         "sources": sources,
     }
