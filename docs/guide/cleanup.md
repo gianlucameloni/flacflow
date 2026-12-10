@@ -86,10 +86,13 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   verifies (size and sha256 of the audio files) and only then deletes the source: if anything fails the
   copy is undone and the source stays where it was. A ZIP source is archived as a single file, at the same
   path (the ZIP's own path from the starting point).
-- Empty folders: folders left empty in the source are removed walking up to the workspace folder, which is excluded.
-  A top-level folder of the source (such as `Qobuz/`), the source root and the parent of a ZIP always stay, even when empty.
-  The exception is a workspace folder that is itself the folder of an archived album (the purchase): if it ends up empty it is removed.
-  A container like `Acquisti` stays.
+- Empty folders: after the moves (or the deletion), the folders left empty in the source are removed walking up
+  to the top-level folder of the source, which is excluded. The workspace folder goes too when it ends up empty, and so
+  do the folders above it: opening `HDtracks/Funeral For a Friend` (or the album folder below it) and archiving it leaves
+  `HDtracks/` and nothing else. A top-level folder of the source (`Qobuz/`, `HDtracks/`, `Acquisti/`), the source root
+  and the parent of a ZIP always stay, even when empty. Only empty folders are removed: anything still inside keeps the
+  folder. When the workspace folder is itself an album folder whose tracks were all exported, it is archived (or
+  deleted) as a whole, cover and extra files included, like any other album folder.
 - History: every move is recorded as information (original path → archive path, date,
   run). Nothing reads it back: an archive opened later as a source is a source like any other.
   *Forget* and the history retention delete these entries too.

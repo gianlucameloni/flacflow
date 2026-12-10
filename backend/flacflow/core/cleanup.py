@@ -298,7 +298,7 @@ def plan_cleanup(
     folders: set[Path] = set()
     for a in albums:
         f = resolve_inside(settings.source, a.folder_rel)
-        if f != root and is_inside(root, f) and f.is_dir():
+        if (f != root or _root_movable(settings, root)) and is_inside(root, f) and f.is_dir():
             folders.add(f)
     whole: list[Path] = []
     for f in sorted(folders, key=lambda p: len(p.parts)):
@@ -407,6 +407,27 @@ def _prune_empty(start: Path, root: Path, source: Path | None = None) -> None:
         except OSError:
             return
         cur = cur.parent
+
+
+def _root_movable(settings: Settings, root: Path) -> bool:
+    """The workspace root can be archived / deleted as an album folder: never the source root nor one of its
+    top-level folders (``Qobuz/``, ``Acquisti/``), which are the inbox's own structure."""
+    src = settings.source.resolve()
+    return root != src and root.parent != src
+
+
+def _prune_workspace_root(session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, root: Path) -> None:
+    """After a cleanup the workspace root goes when it is empty (or already moved away as an album folder), and so
+    do the folders above it that were left empty (``HDtracks/Artist`` after ``HDtracks/Artist/Album``), up to the
+    source's top-level folder (``HDtracks/``), which stays like the source root. Only empty folders are removed."""
+    if sources.is_zip(ws) or not _root_movable(settings, root):
+        return
+    if root.exists():
+        try:
+            root.rmdir()  # only succeeds when empty
+        except OSError:
+            return
+    _prune_empty(root.parent, settings.source.resolve(), settings.source)
 
 
 # ------------------------------------------------------------------ archive (DESIGN 12.7)
@@ -553,7 +574,7 @@ def build_archive_plan(
     groups: dict[str, _Group] = {}
     for key in (*plan.whole_folders, *plan.files):
         path = resolve_inside(settings.source, key)
-        inside = is_inside(root, path) and path != root
+        inside = is_inside(root, path) and (path != root or _root_movable(settings, root))
         is_dir = path.is_dir() and not path.is_symlink()
         album_rel = _album_folder(ws, key, path, zip_ws, folder_of)
         rule = archive_rules.match(rules, album_rel)
@@ -1179,18 +1200,15 @@ def _archive_targets(
     # a container such as "Acquisti" is the inbox and stays, even when emptied. Never the source
     # root, nor anything above the workspace root.
     say(phase="pruning", current="")
-    if report["moved"] and not sources.is_zip(ws) and root != settings.source.resolve():
-        folders = session.exec(select(Album.folder_rel).where(col(Album.id).in_(plan.album_ids or [-1]))).all()
-        if any(resolve_inside(settings.source, f) == root for f in folders):
-            with contextlib.suppress(OSError):
-                root.rmdir()  # only succeeds when empty
+    if report["moved"]:
+        _prune_workspace_root(session, settings, ws, plan, root)
     return handled
 
 
 def _delete_target(
     path: Path, key: str, root: Path, settings: Settings, plan: CleanupPlan, report: dict[str, Any], handled: set[int]
 ) -> None:
-    if not is_inside(root, path) or path == root:
+    if not is_inside(root, path) or (path == root and not _root_movable(settings, root)):
         report["errors"].append(Msg("cleanup.ignored_outside", name=path.name))
         return
     if not (path.exists() or path.is_symlink()):
@@ -1289,6 +1307,8 @@ def execute_cleanup(
                     album_status={i: "done" if ok else "failed" for i in ids})
     report["tracks"] = len(handled)
     say(phase="pruning", current="")
+    if mode == "delete" and handled:
+        _prune_workspace_root(session, settings, ws, plan, root)
     _forget(session, ws, sorted(handled))
     _drop_staging_if_empty(session, ws, report)
     run.cleanup = dict(report)
