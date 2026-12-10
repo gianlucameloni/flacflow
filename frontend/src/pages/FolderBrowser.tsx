@@ -7,7 +7,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { PurchaseList, usePurchases } from "../components/PurchaseList";
+import { PurchaseList } from "../components/PurchaseList";
 import { fmtSize } from "../lib";
 import { useT } from "../i18n";
 
@@ -25,11 +25,9 @@ export function FolderBrowser() {
   const audioCount = (n: number, capped: boolean) => (capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n }));
   const crumbs = path ? path.split("/") : [];
   const data = browse.data;
-  // new purchases first (UX review 2, E); the source browser is a disclosure, open when there is nothing new
-  const purchases = usePurchases();
-  const nothingNew = (purchases.data?.count ?? 0) === 0;
+  // new purchases first (UX review 2, E); the source browser below is a disclosure, open from the start
   const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
-  const browseShown = browseOpen ?? nothingNew;
+  const browseShown = browseOpen ?? true; // open from the start, also next to new purchases
 
   return (
     <div className="space-y-4">

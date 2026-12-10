@@ -25,7 +25,6 @@ import { isBlocked } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
-import { usePurchases } from "../components/PurchaseList";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
 
@@ -227,7 +226,6 @@ export function WorkspacePage() {
     },
   });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
-  const waiting = usePurchases().data?.count ?? 0;
 
   if (ws.isLoading)
     return (
@@ -304,11 +302,6 @@ export function WorkspacePage() {
         }
       />
       <FlowSteps />
-      {waiting > 0 && (
-        <Alert tone="info" data-testid="purchases-waiting">
-          {t("purchases.openWorkspaceInfo", { n: waiting })}
-        </Alert>
-      )}
       {w.warnings && w.warnings.length > 0 && (
         <Alert tone="warn" title={`${w.source_kind === "zip" ? t("count.warning", { n: w.warnings.length }) : t("workspace.unreadableFilesN", { n: w.warnings.length })}:`}>
           <ul className="mt-1 list-disc pl-5">

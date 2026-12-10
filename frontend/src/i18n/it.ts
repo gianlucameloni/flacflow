@@ -1881,7 +1881,6 @@ export const it = {
   "purchases.open": "Apri",
   "purchases.browseSource": "Sfoglia la sorgente",
   "purchases.closeWorkspaceFirst": "Chiudi il workspace aperto per aprire un acquisto.",
-  "purchases.openWorkspaceInfo": { one: "{n} nuovo acquisto in attesa: chiudi il workspace per aprirlo.", other: "{n} nuovi acquisti in attesa: chiudi il workspace per aprirli." },
 
   // phase 22a
   "export.couldBeAutomatic": "Questo acquisto poteva andare in automatico: attiva la modalità automatica per {name}",
