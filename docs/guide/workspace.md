@@ -107,9 +107,16 @@ The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *F
 (the server makes the requests, sending `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`) and applies the cover you pick to the whole album
 as one change you can undo. See [Quality](quality.md#find-a-better-cover).
 
-### Toolbar
+### Action bar
 
-The toolbar has three zones: filters and *View*, selection, then *Actions*, *Columns*, *Checks* (integrity verification, analysis) and the primary *Run pipeline…*.
+The album list, the *All tracks* view and the album page share one action bar, in the same place: the selection count with *Deselect*, then *Actions*, *Checks*, and on the right *Run pipeline…* and *Go to export*. Everything in it works on the selection (picked albums in the album list, selected tracks in the grid) and, when nothing is selected, on the whole page: the whole workspace, or the album on the album page.
+
+- *Actions*: renumber, tags from file name, change case, compute totals, *Move tracks…* (needs a selection), *Merge albums…* and *Fetch lyrics…*. In the album list, the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
+- *Checks*: integrity verification and spectral analysis.
+- *Run pipeline…* covers the selection, else every album. A *N pending* badge tells how many albums have never run the pipeline. The button is the primary one while some album is still pending; after that *Go to export* is.
+- *Go to export* has the same label in every view: *Go to export (N ready)*, or *Export N ready* when some albums are blocked (they are left out).
+
+The grid views add a second row with the filters, *View*, *Columns* and the side-panel button.
 
 ### Columns
 
@@ -139,7 +146,7 @@ The side panel closes with the button on the right of the toolbar (the state is 
 
 ## Lyrics
 
-*Fetch lyrics…* (a button next to *Controls* in the album list, and an entry of the *Actions* menu of the track grid) looks up the lyrics of your tracks on
+*Fetch lyrics…* (an entry of the *Actions* menu, in every Workspace view) looks up the lyrics of your tracks on
 [LRCLIB](https://lrclib.net), a free service that needs no account. It is an action you start: it is not a pipeline rule, because
 rules stay deterministic and never use the network. The computer running FlacFlow needs internet access; the only things sent are
 artist, title, album and duration of each track, and a `User-Agent` with the program name and version.

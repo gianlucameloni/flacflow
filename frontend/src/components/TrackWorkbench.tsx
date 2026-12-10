@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Columns3, Eye, Mic2, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Eye, PanelRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -6,9 +6,10 @@ import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { MergeDialog, MoveDialog } from "./AlbumDialogs";
+import { MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
+import { WorkspaceActionBar } from "./WorkspaceActionBar";
 import { albumQueue, toPlayItem, usePlayer } from "./Player";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { SelectionPanel } from "./SelectionPanel";
@@ -27,9 +28,6 @@ import {
   tagColId,
   withHidden,
 } from "./TrackGrid";
-import { useAnalysisRun } from "../hooks/useAnalysis";
-import { LyricsDialog } from "./LyricsDialog";
-import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { labelMap, useT } from "../i18n";
 
 function columnLabel(id: string, key?: string): string {
@@ -108,10 +106,7 @@ export function TrackWorkbench({
   );
   const orderRef = useRef<number[]>([]);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
-  const [menu, setMenu] = useState<{ kind: "tools" | "columns" | "add" | "view" | "controls"; anchor: Anchor } | null>(null);
-  const integrity = useIntegrityCheck();
-  const analysis = useAnalysisRun();
-  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [menu, setMenu] = useState<{ kind: "columns" | "add" | "view"; anchor: Anchor } | null>(null);
   // side panel: inline on wide screens (state remembered), overlay drawer below 1440 px
   const wide = useMediaQuery("(min-width: 1440px)");
   const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen", true);
@@ -123,7 +118,6 @@ export function TrackWorkbench({
   const setOpen = (v: boolean) => (wide ? setPanelOpen(v) : setDrawerOpen(v));
   const [moveIds, setMoveIds] = useState<number[] | null>(null);
   const [spectroId, setSpectroId] = useState<number | null>(null);
-  const [mergeIds, setMergeIds] = useState<number[] | null>(null);
   const [newCol, setNewCol] = useState("");
 
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
@@ -217,14 +211,30 @@ export function TrackWorkbench({
   };
   const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
-  const menuAt = (kind: "tools" | "columns" | "add" | "view" | "controls") => (e: { currentTarget: Element }) =>
+  const menuAt = (kind: "columns" | "view") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
 
   return (
     <div className="space-y-3">
-      {/* three fixed zones: filters | selection | actions */}
+      <WorkspaceActionBar
+        selectionLabel={t("count.selectedF", { n: nSel })}
+        nSelected={nSel}
+        onClear={() => onSelectionChange(new Set())}
+        allTracks={allTracks}
+        selectedTrackIds={selectedOrdered}
+        visibleTrackIds={visibleOrdered}
+        selectedAlbumIds={albumIdsOfSelection}
+        actionsHeading={nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onAllVisible")}
+        controlsHeading={nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : mode === "album" ? t("workspace.onThisAlbum") : t("workspace.onTheWhole")}
+        checkRequest={() => checkRequest(idsForRun)}
+        lyrics={{ albumIds: checkRequest([]).album_ids, albumLabel: t("lyrics.scopeThisAlbum"), trackIds: nSel > 0 ? idsForRun : undefined }}
+        onRunPipeline={() => onRunPipeline(idsForRun)}
+        pipelineTitle={pipelineTitle?.(nSel) ?? ""}
+      />
+
+      {/* view-specific controls: filters, view, columns, side panel */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="grid-toolbar">
-        <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 min-[1700px]:flex-1 min-[1700px]:basis-0" data-zone="filters">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-zone="filters">
           {filters}
           <Button icon={Eye} data-testid="view-button" aria-haspopup="menu" onClick={menuAt("view")}>
             {t("workspace.view")} <ChevronDown size={14} aria-hidden />
@@ -235,33 +245,9 @@ export function TrackWorkbench({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-sm" data-zone="selection">
-          <span className="min-w-[6.5rem] text-right tabular-nums" data-testid="selection-count">
-            {t("count.selectedF", { n: nSel })}
-          </span>
-          {/* constant on purpose: a toolbar that re-wraps on selection would shift the grid under the cursor */}
-          <Button size="sm" icon={X} disabled={nSel === 0} onClick={() => onSelectionChange(new Set())}>
-            {t("workspace.deselect")}
-          </Button>
-        </div>
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
-          <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" onClick={menuAt("tools")}>
-            {t("workspace.actions")} <ChevronDown size={14} aria-hidden />
-          </Button>
+        <div className="ml-auto flex shrink-0 items-center gap-2" data-zone="columns">
           <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
             {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          <Button icon={ShieldCheck} data-testid="controls-button" aria-haspopup="menu" onClick={menuAt("controls")}>
-            {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          <Button
-            variant="primary"
-            icon={Play}
-            data-testid="run-pipeline"
-            onClick={() => onRunPipeline(idsForRun)}
-            title={pipelineTitle?.(nSel)}
-          >
-            {t("common.runPipeline2")}
           </Button>
           <Button
             variant={open ? "secondary" : "ghost"}
@@ -316,58 +302,6 @@ export function TrackWorkbench({
       )}
 
       <SpectrogramDialog track={allTracks.find((t) => t.id === spectroId) ?? null} onClose={() => setSpectroId(null)} onPlay={onPlay} />
-
-      {menu?.kind === "tools" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.actions")}>
-          <MenuHeading>{nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onAllVisible")}</MenuHeading>
-          {(
-            [
-              ["renumber", t("workspace.renumberTracks")],
-              ["from_filename", t("workspace.tagsFromFile")],
-              ["case", t("workspace.changeCase")],
-              ["totals", t("workspace.computeTotals")],
-            ] as const
-          ).map(([action, text]) => (
-            <MenuItem
-              key={action}
-              onClick={() => {
-                setMenu(null);
-                openBulk({ action });
-              }}
-            >
-              {text}
-            </MenuItem>
-          ))}
-          <MenuSep />
-          <MenuHeading>{t("common.album")}</MenuHeading>
-          <MenuItem
-            disabled={nSel === 0}
-            onClick={() => {
-              setMenu(null);
-              setMoveIds(selectedOrdered());
-            }}
-          >
-            {t("workspace.moveTracks")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              setMergeIds(albumIdsOfSelection());
-            }}
-          >
-            {t("workspace.mergeAlbums2")}
-          </MenuItem>
-          <MenuSep />
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              setLyricsOpen(true);
-            }}
-          >
-            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
-          </MenuItem>
-        </Popover>
-      )}
 
       {menu?.kind === "columns" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.columns")}>
@@ -425,29 +359,6 @@ export function TrackWorkbench({
         </Popover>
       )}
 
-      {menu?.kind === "controls" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.controls")}>
-          <MenuHeading>{nSel > 0 ? t("workspace.onTracksSelectedN", { n: nSel }) : t("workspace.onTheWhole")}</MenuHeading>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              integrity.mutate(checkRequest(idsForRun));
-            }}
-          >
-            <ShieldCheck size={14} aria-hidden /> {t("common.startIntegrityCheck")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              analysis.mutate(checkRequest(idsForRun));
-            }}
-          >
-            <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
-          </MenuItem>
-          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
-        </Popover>
-      )}
-
       {menu?.kind === "add" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 p-3" label={t("workspace.addColumn2")}>
           <div className="space-y-2">
@@ -487,14 +398,6 @@ export function TrackWorkbench({
         trackIds={moveIds ?? []}
         actions={actions}
         onClose={() => setMoveIds(null)}
-      />
-      <MergeDialog open={mergeIds !== null} initialIds={mergeIds ?? []} actions={actions} onClose={() => setMergeIds(null)} />
-      <LyricsDialog
-        open={lyricsOpen}
-        onClose={() => setLyricsOpen(false)}
-        albumIds={checkRequest([]).album_ids}
-        albumLabel={t("lyrics.scopeThisAlbum")}
-        trackIds={nSel > 0 ? idsForRun : undefined}
       />
     </div>
   );

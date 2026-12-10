@@ -1,23 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight, AudioLines, ChevronDown, GitMerge, Mic2, Play, ShieldCheck, X } from "lucide-react";
+import { Archive, ChevronDown, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
-import { MergeDialog } from "../components/AlbumDialogs";
-import { LyricsDialog } from "../components/LyricsDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { AlbumStatus } from "../components/AlbumStatus";
-import { isBlocked } from "../components/statusModel";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
-import { useAnalysisRun } from "../hooks/useAnalysis";
-import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
+import { WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { useTrackActions } from "../hooks/useTrackActions";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
@@ -26,6 +21,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { FlowSteps } from "../components/FlowSteps";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
+import { isBlocked } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { FolderBrowser } from "./FolderBrowser";
@@ -98,14 +94,9 @@ function AlbumList() {
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
-  const actions = useTrackActions();
+  const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [merge, setMerge] = useState(false);
-  const [menu, setMenu] = useState<Anchor | null>(null);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
-  const integrity = useIntegrityCheck();
-  const analysis = useAnalysisRun();
-  const [lyricsOpen, setLyricsOpen] = useState(false);
   const assign = useMutation({
     mutationFn: api.assignProvider,
     onSuccess: () => void qc.invalidateQueries(),
@@ -119,53 +110,38 @@ function AlbumList() {
   if (albums.error) return <Alert tone="error">{albums.error.message}</Alert>;
   const list = albums.data ?? [];
   if (list.length === 0) return <EmptyState title={t("workspace.noFlacFiles")} />;
+  // scope everywhere = the picked albums, else every album (DESIGN 18.5)
   const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
-  // the primary button follows the workflow (UX review 2, A): pipeline while some album has not been
-  // processed, then the export; buttons keep their place, only the style changes
-  const pending = list.filter((a) => a.pipeline_pending);
+  const tracks = allTracks.data?.tracks ?? [];
   const blocked = list.filter(isBlocked);
-  const ready = list.length - blocked.length;
-  const stage: "pipeline" | "export" = pending.length > 0 ? "pipeline" : "export";
-  const pipelineIds = picked.size > 0 ? [...picked] : (pending.length > 0 ? pending : list).map((a) => a.id);
-  const exportLabel = blocked.length > 0 && stage === "export" ? t("workspace.exportReadyN", { n: ready }) : stage === "export" ? t("workspace.goToExportReady", { n: ready }) : t("workspace.goToExport");
+  const stage: "pipeline" | "export" = list.some((a) => a.pipeline_pending) ? "pipeline" : "export";
   const allPicked = picked.size === list.length;
   return (
     <div className="space-y-3">
-      {/* two zones: selection | actions (flow: pipeline, then export); buttons never move, only the primary changes */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="albums-toolbar">
-        {picked.size > 0 ? (
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm" data-zone="selection">
-          <span className="min-w-[6.5rem] tabular-nums" data-testid="selection-count">
-            {t("count.selectedM", { n: picked.size })}
-          </span>
-          <Button size="sm" icon={X} onClick={() => setPicked(new Set())}>
-            {t("workspace.deselect")}
-          </Button>
-          <Button size="sm" icon={GitMerge} disabled={picked.size < 2} onClick={() => setMerge(true)} data-testid="merge-albums">
-            {t("workspace.merge")}
-          </Button>
-          <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
-            {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
-          </Button>
-        </div>
-        ) : (
-          <div className="flex-1" />
-        )}
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="actions">
-          <Button icon={ShieldCheck} aria-haspopup="menu" data-testid="controls-button" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
-            {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          <Button icon={Mic2} data-testid="lyrics-button" onClick={() => setLyricsOpen(true)}>
-            {t("lyrics.menu")}
-          </Button>
-          <Button variant={stage === "pipeline" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={() => setRequest({ album_ids: pipelineIds })}>
-            {picked.size > 0 ? t("workspace.runPipelineSelected", { n: picked.size }) : pending.length > 0 ? t("workspace.runPipelinePending", { n: pending.length }) : t("workspace.runPipelineOn")}
-          </Button>
-          <Link to="/export" search={blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}} className={`btn ${stage === "export" ? "btn-primary" : ""}`} data-testid="go-export" title={t("workspace.nextStepWrite")}>
-            {exportLabel} <ArrowRight size={16} aria-hidden />
-          </Link>
-        </div>
-      </div>
+      <WorkspaceActionBar
+        selectionLabel={t("count.selectedM", { n: picked.size })}
+        nSelected={picked.size}
+        onClear={() => setPicked(new Set())}
+        selectionExtra={
+          picked.size > 0 ? (
+            <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
+              {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
+            </Button>
+          ) : null
+        }
+        allTracks={tracks}
+        tracksReady={allTracks.isSuccess}
+        selectedTrackIds={() => tracks.filter((x) => picked.has(x.album_id)).map((x) => x.id)}
+        visibleTrackIds={() => tracks.map((x) => x.id)}
+        selectedAlbumIds={() => [...picked]}
+        onMergeDone={() => setPicked(new Set())}
+        actionsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllTracks")}
+        controlsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}
+        checkRequest={() => scope}
+        lyrics={{ albumIds: [...picked] }}
+        onRunPipeline={() => setRequest({ album_ids: picked.size > 0 ? [...picked] : list.map((a) => a.id) })}
+        pipelineTitle={t("workspace.runPipelineOnAlbumsN", { n: picked.size })}
+      />
       {blocked.length > 0 && stage === "export" && (
         <Alert tone="warn" data-testid="blocked-alert">
           {t("workspace.blockedAlbumsN", { n: blocked.length, names: blocked.map(albumTitle).join(", ") })}
@@ -180,18 +156,6 @@ function AlbumList() {
             </MenuItem>
           ))}
           <MenuItem onClick={() => (setAssignMenu(null), assign.mutate({ album_ids: [...picked], provider_id: null }))}>{t("common.none")}</MenuItem>
-        </Popover>
-      )}
-      {menu && (
-        <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.controls")}>
-          <MenuHeading>{picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}</MenuHeading>
-          <MenuItem onClick={() => (setMenu(null), integrity.mutate(scope))}>
-            <ShieldCheck size={14} aria-hidden /> {t("common.startIntegrityCheck")}
-          </MenuItem>
-          <MenuItem onClick={() => (setMenu(null), analysis.mutate(scope))}>
-            <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
-          </MenuItem>
-          <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyFlac")}</p>
         </Popover>
       )}
       <div className="card relative">
@@ -233,9 +197,7 @@ function AlbumList() {
           </tbody>
         </table>
       </div>
-      <LyricsDialog open={lyricsOpen} onClose={() => setLyricsOpen(false)} albumIds={[...picked]} />
       <PipelineDialog request={request} title={t("workspace.runPipelineOnAllAlbums")} onClose={() => setRequest(null)} />
-      <MergeDialog open={merge} initialIds={[...picked]} actions={actions} onClose={() => setMerge(false)} onDone={() => setPicked(new Set())} />
     </div>
   );
 }
