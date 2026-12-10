@@ -1007,6 +1007,16 @@ export interface ArchiveMovePreview {
   /** null: this group is not moved */
   to: string | null;
   kind: "folder" | "file" | "zip";
+  /** names ("Artist — Title") of the albums it holds, its audio files and the files that exist already at the destination */
+  albums?: string[];
+  files?: number;
+  conflicts?: number;
+}
+/** The destination repeats the first folder kept below it (".../Qobuz" + "Qobuz/Artist/Album"). */
+export interface ArchiveWarning {
+  kind: "duplicate_segment";
+  destination_segment: string;
+  kept_segment: string;
 }
 /** The albums that one archive rule (or the default) applies to, with what this run will do with them. */
 export interface ArchiveGroup {
@@ -1023,6 +1033,8 @@ export interface ArchiveGroup {
   moves: ArchiveMovePreview[];
   example: ArchiveMovePreview | null;
   conflict_count: number;
+  file_count?: number;
+  warning?: ArchiveWarning | null;
 }
 export interface ArchiveConflict {
   group: string;
@@ -1068,8 +1080,34 @@ export interface ZipCleanup {
   /** why archive/delete are not possible (null = possible) */
   reason: MsgText | null;
 }
+export type CleanupAlbumStatus = "running" | "done" | "skipped" | "failed";
+/** The cleanup job (a background job: progress while it runs, the report when it is over). */
+export interface CleanupJobState {
+  running: boolean;
+  run_id: number | null;
+  mode: "keep" | "archive" | "delete" | null;
+  /** idle | preparing | moving | copying | deleting | pruning | done | error */
+  phase: string;
+  current: string;
+  albums_total: number;
+  albums_done: number;
+  files_total: number;
+  files_done: number;
+  /** album id -> status; an album that is not listed is waiting */
+  album_status: Record<string, CleanupAlbumStatus>;
+  report?: CleanupReport | null;
+  error?: MsgText | null;
+}
+/** An album a cleanup can take: where it lies in the source (relative to the source root) and how many files it has. */
+export interface CleanupAlbum {
+  album_id: number;
+  name: string;
+  folder: string;
+  files: number;
+}
 export interface CleanupPreview {
   zip: ZipCleanup | null;
+  albums: CleanupAlbum[];
   archive: ArchivePreview;
   album_ids: number[];
   /** exported albums with already-present (unverifiable) files: keep only, unless opted in */

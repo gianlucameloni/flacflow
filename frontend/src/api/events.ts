@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "../components/Toast";
 import { translate, useLang } from "../i18n";
-import type { LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import type { CleanupJobState, LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -131,6 +131,12 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["folder-check"] });
       void qc.invalidateQueries({ queryKey: ["folder-check-report"] });
     });
+    // cleanup (a background job): live progress on the cleanup page and in the jobs bar; the report comes with the final state
+    es.addEventListener("cleanup.progress", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as Partial<CleanupJobState>;
+      qc.setQueryData<CleanupJobState>(["cleanup-job"], (prev) => (prev ? { ...prev, ...d } : prev));
+    });
+    es.addEventListener("cleanup.finished", () => void qc.invalidateQueries({ queryKey: ["cleanup-job"] }));
     // applica struttura: live progress in the jobs bar
     es.addEventListener("restructure.started", () => void qc.invalidateQueries({ queryKey: ["restructure"] }));
     es.addEventListener("restructure.progress", (e) => {

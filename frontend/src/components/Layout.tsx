@@ -43,7 +43,7 @@ export function Layout() {
   useUndoShortcuts(isHistoryRoute(path));
   const flow = useFlowStatus();
   // one item for the whole work session: the workspace, an album and the export (DESIGN 18.4)
-  const workspaceActive = path === "/" || path.startsWith("/album/") || path === "/export";
+  const workspaceActive = path === "/" || path.startsWith("/album/") || path === "/export" || path === "/cleanup";
   const workspaceTitle = !flow.loaded
     ? t("common.prepareTheTags")
     : flow.toClean && flow.todo === 0

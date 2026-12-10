@@ -12,6 +12,7 @@ from sqlmodel import Session, col, func, select
 
 from ..core import cleanup as cleanup_mod
 from ..core import dest_check, sources, tiers
+from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
 from ..core.export import destinations as dst
 from ..core.export import planner
@@ -516,6 +517,8 @@ def start_run(
         moving = getattr(request.app.state, "restructure", None)
         if moving is not None and moving.is_running():
             raise fail(409, "export.restructure_running")
+        if request.app.state.cleanup.is_running():
+            raise fail(409, "export.cleanup_running")
         plan, profile = _plan(session, ws, settings, body)
         if plan.token != body.token:
             raise fail(409, "export.plan_changed")
@@ -646,8 +649,10 @@ def cleanup_preview(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     run = _run(session, run_id)
+    plan = cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified)
     return {
-        **cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified).view(),
+        **plan.view(),
+        "albums": cleanup_mod.album_rows(session, ws, run, plan),
         "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
     }
 
@@ -670,7 +675,7 @@ def archive_preview(
         raise HTTPException(400, detail(exc)) from exc
 
 
-@router.post("/export/runs/{run_id}/cleanup")
+@router.post("/export/runs/{run_id}/cleanup", status_code=202)
 def cleanup_run(
     run_id: int,
     request: Request,
@@ -682,43 +687,70 @@ def cleanup_run(
     manager: WorkspaceManager = Depends(get_manager),
     bus: EventBus = Depends(get_bus),
 ) -> dict[str, Any]:
-    if exporter.is_running():
-        raise fail(409, "export.running_short")
-    run = _run(session, run_id)
-    if run.status == "running":
-        raise fail(409, "export.running_short")
-    choice = None
-    if body.archive is not None:
-        choice = cleanup_mod.ArchiveChoice(
-            _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite, body.archive.token
-        )
-    try:
-        report = cleanup_mod.execute_cleanup(
-            session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified,
-            body.allow_delete_without_flac, choice,
-        )
-    except cleanup_mod.ConfirmationError as exc:
-        raise HTTPException(400, detail(exc)) from exc
-    except cleanup_mod.CleanupError as exc:
-        raise HTTPException(400, detail(exc)) from exc
-    notifier = getattr(request.app.state, "notifier", None)
-    if notifier is not None:
-        notifier.notify("cleanup_done", {
-            "mode": body.mode, "albums": report.get("albums", 0), "tracks": report.get("tracks", 0),
-            "errors": len(report.get("errors") or []),
-        })
-    remaining = ws.track_count
-    if remaining == 0:
-        manager.close()
-        report["workspace_closed"] = True
-    else:
-        report["workspace_closed"] = False
-        # DESIGN 14.1: after the cleanup the session's comparisons and checks are discarded
-        request.app.state.compare.discard()
-        request.app.state.dest_check.reset()
-        request.app.state.dest_check.start_default()  # for the albums that are left
-        bus.publish("workspace.changed", {"status": "loaded"})
-    return report
+    """Start the cleanup as a background job (DESIGN 18.7). Everything that can refuse it (mode, eligibility,
+    confirmations, the archive plan's token) is checked here, before the job starts; progress comes through the
+    ``cleanup.progress`` events and ``GET .../cleanup/status``, which also holds the final report."""
+    app = request.app
+    job: CleanupManager = app.state.cleanup
+    with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+        if job.is_running():
+            raise fail(409, "cleanup.job_running")
+        if exporter.is_running():
+            raise fail(409, "export.running_short")
+        run = _run(session, run_id)
+        if run.status == "running":
+            raise fail(409, "export.running_short")
+        choice = None
+        if body.archive is not None:
+            choice = cleanup_mod.ArchiveChoice(
+                _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite, body.archive.token
+            )
+        try:
+            cleanup_mod.execute_cleanup(
+                session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified,
+                body.allow_delete_without_flac, choice, check_only=True,
+            )
+        except cleanup_mod.CleanupError as exc:  # (ConfirmationError is one)
+            raise HTTPException(400, detail(exc)) from exc
+
+        def finish(s: Session, ws_: Workspace, report: dict[str, Any]) -> None:
+            notifier = getattr(app.state, "notifier", None)
+            if notifier is not None:
+                notifier.notify("cleanup_done", {
+                    "mode": body.mode, "albums": report.get("albums", 0), "tracks": report.get("tracks", 0),
+                    "errors": len(report.get("errors") or []),
+                })
+            remaining = ws_.track_count
+            if remaining == 0:
+                manager.close()
+                report["workspace_closed"] = True
+            else:
+                report["workspace_closed"] = False
+                # DESIGN 14.1: after the cleanup the session's comparisons and checks are discarded
+                app.state.compare.discard()
+                app.state.dest_check.reset()
+                app.state.dest_check.start_default()  # for the albums that are left
+                bus.publish("workspace.changed", {"status": "loaded"})
+
+        job.start(ws.id, run.id, body.mode, body.confirm_count, body.include_unverified,  # type: ignore[arg-type]
+                  body.allow_delete_without_flac, choice, finish)
+    return job.state()
+
+
+@router.get("/export/cleanup-job")
+def cleanup_job_state(request: Request) -> dict[str, Any]:
+    """The state of the (last) cleanup job whatever its run: what the jobs bar and a reloaded page read."""
+    return request.app.state.cleanup.state()  # type: ignore[no-any-return]
+
+
+@router.get("/export/runs/{run_id}/cleanup/status")
+def cleanup_status(run_id: int, request: Request) -> dict[str, Any]:
+    """The cleanup job of this run: progress while it runs, the report (or the error) after it. Idle shape when
+    no cleanup ran for this run since the server started."""
+    st = request.app.state.cleanup.state()
+    if st["run_id"] != run_id:
+        return {**st, "running": False, "run_id": None, "phase": "idle", "report": None, "error": None, "album_status": {}}
+    return st
 
 
 # ------------------------------------------------------------------ plan fixes

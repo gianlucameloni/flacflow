@@ -2,13 +2,28 @@
 
 The cleanup modes after an export and the archiving of original purchases.
 
+## The Cleanup page
+
+Cleanup is step 3 and has its own page (`#/cleanup`), reached from the *Cleanup* step or from *Continue to cleanup* in the export report. It is available once an export of the workspace has finished successfully; with a workspace but nothing to clean it explains why and links to Export, with no workspace it goes back to the Workspace. The old address `#/export?step=cleanup` redirects here. From top to bottom:
+
+1. *What happens to the sources*: the three modes as cards.
+2. *Albums*: a table with one row per album (name, source folder relative to the source root, number of files, status). With more than 10 albums a filter box appears. Albums that cannot be taken by cleanup are listed in a collapsed *Not eligible* section, each with the reason.
+3. *Archive* (only for *Archive originals*): one card per group of albums (an archive rule, or the default). The header of a card shows the group name, the number of albums and files, the destination (with *Browse…*), *Keep the path from* and *Do not move*. Below it, a table with one row per album: *Album*, *From* (the path in the source), *To* (the full destination path), *Files* and *Conflicts* (in red when not zero). With several groups, or more than 10 albums, the groups start collapsed. A conflict list (expandable) and the policy for existing files follow.
+4. A footer that stays on screen: a summary ("N albums, M files → K destinations; X conflicts, policy …"), the button for the chosen mode and *Back to export*.
+
+Deleting asks for a final confirmation in a small dialog (type the number of files; one more tick when the export had no FLAC destination). *Overwrite* as the policy for existing files asks for a separate confirmation.
+
+### Progress
+
+The cleanup runs as a background job: pressing the button checks everything that can refuse it (confirmations, the preview token, the eligibility) and, if all is well, starts it at once. In place of the footer you see a progress bar (albums), the phase (preparing, moving, copying and verifying across disks, deleting, removing empty folders), the album being processed and the file counts; each row of the albums table gets a status (waiting, in progress, done, not moved, failed). The jobs bar shows it on every page, and reloading the page during or after the run brings the progress or the report back. It cannot be stopped: a stop would leave a folder half moved. While it runs the workspace cannot be closed and no export, folder check or *Apply structure* can start. When it ends the page shows the report and *Continue* lands on the Workspace.
+
 ## Choosing a mode
 
-In the cleanup you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the cleanup step offers to enable it ("This purchase could have run automatically"). After the cleanup you land on the Workspace, whose empty state lists the next purchases.
+On the page you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
 
 ## Workspace cleanup
 
-After the export, *Clean up workspace…* acts only on albums that were exported successfully and verified.
+After the export, the cleanup acts only on albums that were exported successfully and verified.
 There are three modes:
 
 | Mode | Effect |
@@ -25,7 +40,7 @@ Safety rules:
 
 - Albums with forced tracks (a corrupt source exported on request) can be left or archived
   (moving destroys nothing), but not deleted: *Delete sources and remove* does not apply to them,
-  and the dialog explains why.
+  and the page explains why.
 - A file counts as exported only if it was written and verified by that export (*written* is enough
   only if verification was off for that destination in that run; *verification failed* never
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
@@ -58,7 +73,7 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   configuration, workspace and export base folders, and cannot contain them: the check compares paths
   and also device/inode (the same folder mounted twice under different names). With exactly one archive root and nothing ever chosen, that root is the archive folder; *Clear* (an
   explicit empty value) turns archiving off. Empty = archiving not
-  configured (in *Clean up workspace…* the option is disabled with a link to the settings, unless archive rules exist).
+  configured (on the Cleanup page the option is disabled with a link to the settings, unless archive rules exist).
   The settings file includes it; imported on an installation where it cannot be used, it becomes empty,
   with a warning (like the base folders). It is the **default** destination: the one used by every album that no archive rule matches.
 - What *Archive originals* does: for eligible albums (the same rules as *Delete*: exported and
@@ -97,16 +112,19 @@ Rules are in Settings › General › *Archive of originals* › *Archive rules*
 |---|---|
 | Source folder | A folder of the source, relative to the source root (picked with the source folder browser), e.g. `Qobuz` |
 | Archive folder | A folder inside the archive roots (picked with the archive browser); the same checks as the archive folder apply |
-| Keep the path from | `source_root`, `rule_folder` or `album` (below) |
+| Keep the path from | Which part of the original path is recreated in the destination (below) |
 
-*Keep the path from* decides how much of the album folder's path is kept below the destination. For
-`Qobuz/Artist/Album` with a rule on `Qobuz`:
+*Keep the path from* decides how much of the album folder's path is kept below the destination. The options are written as the result they give, with the real source and destination of the rule: for a rule on `Qobuz` with destination `/archive/Qobuz` and an album `Qobuz/Artist/Album`:
 
-| Starting point | Result under the rule's folder |
-|---|---|
-| The source root (default) | `Qobuz/Artist/Album` |
-| The rule's folder | `Artist/Album` |
-| The album folder only | `Album` |
+| Option | Result | Example |
+|---|---|---|
+| *Whole path from the source root* | the destination, then the whole path | `/archive/Qobuz/Qobuz/Artist/Album` |
+| *Path inside the rule folder* (the default for new rules) | the destination, then what is below the rule's folder | `/archive/Qobuz/Artist/Album` |
+| *Album folder only* | the destination, then the album's own folder | `/archive/Qobuz/Album` |
+
+Under the choice a line explains it and an example updates as you change the source, the destination or the option (in Settings with the placeholder `Artist/Album`, on the Cleanup page with a real album of the run).
+
+A destination that ends with the same folder name as the first folder kept (`/archive/Qobuz` with the whole path from the source root gives `/archive/Qobuz/Qobuz/...`) is flagged: the rule editor and the Cleanup page show an amber note, and on the page *Use the rule folder* fixes it for this run with one click. Rules that already exist are never changed automatically.
 
 Matching: the path of the album folder relative to the source root is compared with the rules' source folders, by path segments and
 case-sensitive like the filesystem (`Qobuz` does not match `QobuzX`). The longest matching source folder wins; an album that matches no rule goes to the archive folder, keeping the path from the source root.
@@ -116,9 +134,9 @@ Rules are configuration: they are part of the settings file (and of the automati
 
 ### Choices for each run
 
-*Clean up workspace…* › *Archive originals* shows a preview before anything is moved:
+On the Cleanup page, *Archive originals* shows a preview before anything is moved:
 
-- The albums are grouped by the rule that matches them (or the default). For each group: the albums, the destination (preselected from the rule, editable for this run with the archive folder browser), the starting point of the path and an example of the resulting path.
+- The albums are grouped by the rule that matches them (or the default). For each group: the albums table (where each album comes from and its full destination), the destination (preselected from the rule, editable for this run with the archive folder browser) and the starting point of the path, with its example.
 - *Do not move* (per group): those albums are only removed from the workspace and their source files are not touched.
 - Files that already exist at their destination path are listed as conflicts, with one policy for the whole run (see below).
 

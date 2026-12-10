@@ -51,6 +51,8 @@ def folder_check_start(
             raise fail(409, "check.export_running")
         if request.app.state.restructure.is_running():
             raise fail(409, "check.restructure_running")
+        if request.app.state.cleanup.is_running():
+            raise fail(409, "check.cleanup_running")
         if request.app.state.automatic.is_active():
             raise fail(409, "check.automatic_running")
         try:

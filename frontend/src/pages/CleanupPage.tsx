@@ -1,0 +1,790 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Folder, Info, MinusCircle, XCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api/client";
+import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
+import { AutoModeSuggestion } from "../components/AutoModeSuggestion";
+import { CleanupReportView } from "../components/CleanupReportView";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ExportFolderPicker } from "../components/ExportFolderPicker";
+import { FlowSteps } from "../components/FlowSteps";
+import { KeepFromSelect } from "../components/KeepFromSelect";
+import { toast } from "../components/Toast";
+import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
+import { Dialog } from "../components/ui/Dialog";
+import { EmptyState } from "../components/ui/EmptyState";
+import { PageHeader } from "../components/ui/PageHeader";
+import { Progress } from "../components/ui/Progress";
+import { Section } from "../components/ui/Section";
+import { Spinner } from "../components/ui/Spinner";
+import { useFlowStatus } from "../hooks/useFlowStatus";
+import { usePersistentState } from "../hooks/usePersistentState";
+import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
+import { fmtSize } from "../lib";
+import { labelMap, useT } from "../i18n";
+
+type Mode = "keep" | "archive" | "delete";
+const LABEL = labelMap<Mode>("cleanupMode");
+/** more albums than this: the tables get a filter and the archive groups start collapsed */
+const MANY = 10;
+type GroupChange = Omit<ArchiveGroupChoice, "id">;
+
+/** Settings remembers its last tab: land on «Generali», where the archive folder is chosen. */
+function openGeneralSettings() {
+  try {
+    localStorage.setItem("flacflow.settingsTab", JSON.stringify("general"));
+  } catch {
+    /* ignore */
+  }
+}
+
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Step 3 of the flow: what happens to the sources of the exported albums (DESIGN 18.7). */
+export function CleanupPage() {
+  const t = useT();
+  return (
+    <div className="space-y-4">
+      <PageHeader title={t("common.cleanup")} subtitle={t("export.afterTheExport")} />
+      <FlowSteps />
+      <CleanupFlow />
+    </div>
+  );
+}
+
+function Loading() {
+  const t = useT();
+  return (
+    <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+      <Spinner /> {t("common.loading")}
+    </p>
+  );
+}
+
+function CleanupFlow() {
+  const t = useT();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const flow = useFlowStatus();
+  const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
+  const job = useQuery({
+    queryKey: ["cleanup-job"],
+    queryFn: api.cleanupJob,
+    refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
+  });
+  const [, setLastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
+  const [dismissed, setDismissed] = useState(false);
+  // a job seen running here: its end is handled once (toast, caches, purchases) and its report stays on screen
+  const watching = useRef(false);
+  const [watched, setWatched] = useState(false);
+  const j = job.data;
+  const latest = runs.data?.[0];
+  useEffect(() => {
+    if (!j) return;
+    if (j.running) {
+      watching.current = true;
+      setWatched(true);
+      return;
+    }
+    if (!watching.current || (j.phase !== "done" && j.phase !== "error")) return;
+    watching.current = false;
+    if (j.phase === "error" || !j.report) {
+      toast(j.error ? t.msg(j.error) : t("cleanup.failedTitle"), "error");
+      return;
+    }
+    const r = j.report;
+    if (j.mode && j.mode !== "delete") setLastMode(j.mode); // never preselect the destructive choice
+    // the run (and its cleanup preview) may be gone with the workspace: do not ask for them again
+    if (r.workspace_closed) markWorkspaceClosed(qc);
+    void qc.invalidateQueries({ predicate: (q) => !(r.workspace_closed && [...WORKSPACE_KEYS, "export-run"].includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" && q.queryKey[0] !== "cleanup-job" });
+    toast(r.workspace_closed ? t("export.cleanupDoneOpenNext") : t("export.cleanupDone"));
+    if (r.workspace_closed) {
+      // the archived / deleted source is no longer a purchase: look again so the list is right
+      void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
+    }
+  }, [j, qc, t, setLastMode]);
+
+  if (job.isLoading || ws.isLoading || !flow.ready) return <Loading />;
+  const mine = !!j && j.run_id !== null && (j.running || (watched || j.run_id === latest?.id) && (j.phase === "done" || j.phase === "error"));
+  if (mine && j && j.phase === "done" && j.report) return <CleanupDone job={j} onContinue={() => void navigate({ to: "/" })} />;
+  if (mine && j && j.phase === "error" && !dismissed)
+    return (
+      <div className="space-y-3" data-testid="cleanup-failed-job">
+        <Alert tone="error" title={t("cleanup.failedTitle")}>{j.error ? t.msg(j.error) : ""}</Alert>
+        <Button onClick={() => setDismissed(true)}>{t("cleanup.tryAgain")}</Button>
+      </div>
+    );
+  // nothing to clean without a workspace: the Workspace page offers the purchases and the folder browser
+  if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
+  if (!flow.toClean || !latest)
+    return (
+      <div data-testid="cleanup-unavailable">
+        <EmptyState title={t("cleanup.unavailableTitle")} action={<Link to="/export" className="btn btn-primary">{t("cleanup.goToExport")}</Link>}>
+          {t("cleanup.unavailableText")}
+        </EmptyState>
+      </div>
+    );
+  return <CleanupForm runId={latest.id} job={mine && j && j.running ? j : null} onStarted={(s) => { watching.current = true; setWatched(true); setDismissed(false); qc.setQueryData(["cleanup-job"], s); }} />;
+}
+
+function CleanupDone({ job, onContinue }: { job: CleanupJobState; onContinue: () => void }) {
+  const t = useT();
+  return (
+    <div className="space-y-3" data-testid="cleanup-report">
+      <Section title={t("cleanup.reportTitle")} subtitle={LABEL[job.mode ?? "keep"]} testId="cleanup-step-report">
+        <CleanupReportView report={job.report!} />
+      </Section>
+      <div className="flex justify-end">
+        <Button variant="primary" onClick={onContinue} data-testid="cleanup-continue">
+          {t("cleanup.continue")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function StatusIcon({ status }: { status: CleanupAlbumStatus | "waiting" }) {
+  const t = useT();
+  const label = t.dyn("cleanup.status", status);
+  const icon =
+    status === "running" ? (
+      <Spinner size={13} />
+    ) : status === "done" ? (
+      <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
+    ) : status === "skipped" ? (
+      <MinusCircle size={14} aria-hidden className="text-zinc-500" />
+    ) : status === "failed" ? (
+      <XCircle size={14} aria-hidden className="text-red-700 dark:text-red-400" />
+    ) : (
+      <Clock size={14} aria-hidden className="text-zinc-400" />
+    );
+  return (
+    <span className="inline-flex items-center gap-1" data-testid="album-status" data-status={status}>
+      {icon} <span>{label}</span>
+    </span>
+  );
+}
+
+function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJobState | null; onStarted: (s: CleanupJobState) => void }) {
+  const t = useT();
+  const running = job !== null;
+  const [mode, setMode] = useState<Mode>("keep");
+  // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies
+  const [lastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
+  const [confirm, setConfirm] = useState("");
+  const [includeUnverified, setIncludeUnverified] = useState(false);
+  const [allowNoFlac, setAllowNoFlac] = useState(false);
+  const [defaulted, setDefaulted] = useState(false);
+  // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
+  const [changes, setChanges] = useState<Record<string, GroupChange>>({});
+  const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
+  const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
+  const [ask, setAsk] = useState<"delete" | "overwrite" | null>(null);
+  const [filter, setFilter] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // the plan must not be recomputed while the job changes the files under it
+  const frozen = { staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, enabled: !running } as const;
+  const preview = useQuery({
+    queryKey: ["cleanup-preview", runId, includeUnverified],
+    queryFn: () => api.cleanupPreview(runId, includeUnverified),
+    placeholderData: keepPreviousData,
+    ...frozen,
+    enabled: true,
+  });
+  const run = useQuery({ queryKey: ["export-run", runId], queryFn: () => api.exportRun(runId), staleTime: 30_000 });
+  const p = preview.data;
+  // the last mode is preselected when it still applies; the first time, archive when an archive folder exists (DESIGN 12.7)
+  useEffect(() => {
+    if (p && !defaulted) {
+      setDefaulted(true);
+      const ok = (m: Mode) => (m === "archive" ? p.archive.allowed : true);
+      setMode(lastMode !== null && ok(lastMode) ? lastMode : p.archive.allowed ? "archive" : "keep");
+    }
+  }, [p, defaulted, lastMode]);
+  const choiceList = useMemo<ArchiveGroupChoice[]>(
+    () => Object.entries(changes).filter(([, c]) => Object.keys(c).length > 0).map(([id, c]) => ({ id, ...c })),
+    [changes],
+  );
+  // the plan for this run: groups by rule, destinations, conflicts and the token the run must present
+  const archiveQ = useQuery({
+    queryKey: ["cleanup-preview", "archive", runId, includeUnverified, JSON.stringify(choiceList)],
+    queryFn: () => api.archivePreview(runId, includeUnverified, choiceList),
+    placeholderData: keepPreviousData,
+    ...frozen,
+    enabled: !running && mode === "archive" && !!p?.archive.allowed,
+  });
+  const ap = archiveQ.data;
+  const archiveReady = !!ap && !archiveQ.isFetching && !archiveQ.isPlaceholderData && ap.groups.every((g) => g.do_not_move || !g.error);
+  const change = (g: ArchiveGroup, c: GroupChange) => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], ...c } }));
+  const start = useMutation({
+    mutationFn: (overwriteOk: boolean) =>
+      api.cleanup(runId, mode, {
+        confirm_count: mode === "delete" ? Number(confirm) : undefined,
+        include_unverified: includeUnverified,
+        allow_delete_without_flac: allowNoFlac,
+        archive:
+          mode === "archive" && ap
+            ? { groups: choiceList, policy, confirm_overwrite: policy === "overwrite" && overwriteOk, token: ap.token }
+            : undefined,
+      }),
+    onSuccess: (s) => {
+      setAsk(null);
+      onStarted(s);
+    },
+    onError: (e) => {
+      setAsk(null);
+      toast(errMsg(e), "error");
+      if (mode === "archive") void archiveQ.refetch(); // a stale preview is replaced by the current one
+    },
+  });
+  const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
+  const deleteConfirmed = p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac);
+  const nothing =
+    !p ||
+    (mode === "keep"
+      ? p.keep_album_count === 0
+      : mode === "archive"
+        ? !p.archive.allowed || !archiveReady
+        : p.album_ids.length === 0);
+  const busy = start.isPending || running;
+  const onRun = () => {
+    if (mode === "delete") setAsk("delete");
+    else if (mode === "archive" && ap && ap.conflict_count > 0 && policy === "overwrite") setAsk("overwrite");
+    else start.mutate(false);
+  };
+
+  const opt = (v: Mode, title: string, desc: React.ReactNode, disabled = false) => (
+    <label
+      className={`flex gap-3 rounded-md border p-3 text-sm ${disabled || busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
+        mode === v
+          ? v === "delete"
+            ? "border-red-500 bg-red-50 dark:border-red-700 dark:bg-red-950/40"
+            : "border-indigo-500 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/40"
+          : "border-zinc-200 dark:border-zinc-700"
+      }`}
+    >
+      <input type="radio" name="cleanup-mode" checked={mode === v} disabled={disabled || busy} onChange={() => setMode(v)} />
+      <span>
+        <span className="block font-medium">{title}</span>
+        <span className="text-zinc-500 dark:text-zinc-400">{desc}</span>
+      </span>
+    </label>
+  );
+
+  if (!p) return <Loading />;
+
+  // the albums the chosen mode takes, from the preview
+  const modeIds = new Set(mode === "keep" ? p.albums.map((a) => a.album_id) : mode === "archive" ? p.archive.album_ids : p.album_ids);
+  const rows = p.albums.filter((a) => modeIds.has(a.album_id));
+  const blockedIds = new Map(p.blocked.map((b) => [b.album_id, b]));
+  const unverifiedIds = new Set(p.unverified.map((u) => u.album_id));
+  const q = filter.trim().toLowerCase();
+  const match = (...s: string[]) => !q || s.some((x) => x.toLowerCase().includes(q));
+  const shown = rows.filter((a) => match(a.name, a.folder));
+  const statusOf = (id: number): CleanupAlbumStatus | "waiting" => (job ? (job.album_status[String(id)] ?? "waiting") : "waiting");
+  const afterRun = (id: number): CleanupAlbumStatus | null => (job ? (job.album_status[String(id)] ?? null) : null);
+  const groups = ap?.groups ?? [];
+  const movesCount = groups.reduce((n, g) => n + g.moves.length, 0);
+  const many = rows.length > MANY || movesCount > MANY;
+  const groupOpen = (g: ArchiveGroup) => openGroups[g.id] ?? (groups.length === 1 && !many);
+  const destinations = groups.filter((g) => !g.do_not_move && !g.error && g.moves.length > 0).length;
+  const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? p.archive.file_count : p.file_count;
+  const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? p.archive.album_ids.length : p.album_ids.length;
+  const notEligible = [
+    ...p.blocked.map((b) => ({ id: b.album_id, name: b.name, reason: b.reason })),
+    ...(includeUnverified ? [] : p.unverified.map((u) => ({ id: u.album_id, name: u.name, reason: u.reason }))),
+    ...(mode === "delete" ? p.forced_albums.map((f) => ({ id: f.album_id, name: f.name, reason: f.reason })) : []),
+  ];
+  const filterBox = (n: number) =>
+    n > MANY && (
+      <input
+        className="input w-full max-w-xs"
+        placeholder={t("cleanup.filter")}
+        aria-label={t("cleanup.filter")}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        data-testid="cleanup-filter"
+      />
+    );
+  const th = "px-2 py-1 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400";
+
+  return (
+    <div className="space-y-4" data-testid="cleanup-page">
+      {p.zip && (
+        <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-zip">
+          <div className="font-medium">
+            <Archive size={13} aria-hidden className="mr-1 inline" />{" "}
+            {t.rich("export.sourceIsZip", { path: <span className="break-all font-mono">{p.zip.rel}</span>, size: fmtSize(p.zip.size) })}
+          </div>
+          <p className="mt-1">
+            {t.rich("export.zipExplain", {
+              archive: LABEL.archive,
+              delete: LABEL.delete,
+              zip: <strong>{t("common.zip")}</strong>,
+              files: t("export.filesInsideN", { n: p.zip.inner_files }),
+              albums: p.zip.albums,
+            })}
+          </p>
+          {p.zip.reason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(p.zip.reason)}</p>}
+        </div>
+      )}
+      {p.unverified.length > 0 && (
+        <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
+          <ul className="space-y-0.5">
+            {p.unverified.map((u) => (
+              <li key={u.album_id} className="flex items-start gap-1">
+                <Info size={13} aria-hidden className="mt-0.5 shrink-0" /> {t("export.skippedAtDestination", { name: u.name })}
+              </li>
+            ))}
+          </ul>
+          <label className="mt-1 flex items-center gap-2">
+            <input type="checkbox" checked={includeUnverified} disabled={busy} onChange={(e) => setIncludeUnverified(e.target.checked)} />
+            {t("export.includeTheseAlbums")}
+          </label>
+        </div>
+      )}
+      {p.errors.map((e, i) => (
+        <p key={i} className="text-sm text-red-700 dark:text-red-400">
+          {t.msg(e)}
+        </p>
+      ))}
+      {run.data && run.data.status === "done" && run.data.totals.error === 0 && run.data.totals.verify_failed === 0 && (run.data.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={run.data as ExportRun} />}
+
+      <Section title={t("cleanup.sources")} subtitle={mode === "keep" ? t("export.keepAlbumsMessage", { n: p.keep_album_count }) : undefined} testId="cleanup-step-mode">
+        <div className="grid gap-2 md:grid-cols-3" role="radiogroup">
+          {opt("keep", LABEL.keep, t("export.theAlbumsAre"))}
+          {opt(
+            "archive",
+            LABEL.archive,
+            p.archive.configured ? (
+              <>
+                {t(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders")}
+                {p.archive.error && <span className="block text-red-700 dark:text-red-400">{t.msg(p.archive.error)}</span>}
+                {!p.archive.allowed && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
+              </>
+            ) : (
+              <>
+                {t("export.notAvailableReason", { reason: p.archive.roots_configured ? t("export.noArchiveFolder") : t("export.noArchiveRoot") })}{" "}
+                <Link to="/settings" className="link" onClick={openGeneralSettings} data-testid="cleanup-archive-settings">
+                  {t("export.settingsGeneral")}
+                </Link>
+              </>
+            ),
+            !p.archive.allowed,
+          )}
+          {opt(
+            "delete",
+            LABEL.delete,
+            p.delete_allowed ? (p.zip ? t("export.permanentlyDeletesThe") : t("export.permanentlyDeletesTheSourceFiles")) : t("export.notAvailableNoAlbumCan"),
+            !p.delete_allowed,
+          )}
+        </div>
+        {p.forced_albums.length > 0 && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-forced">
+            <div className="font-medium">{t("export.albumsWithForced")}</div>
+            <ul className="list-disc pl-4">
+              {p.forced_albums.map((f) => (
+                <li key={f.album_id}>{f.name}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Section>
+
+      <Section
+        title={t("cleanup.albums")}
+        subtitle={
+          mode === "archive"
+            ? t("export.archiveAlbumsMessage", { albums: t("count.album", { n: p.archive.album_ids.length }), tracks: t("count.track", { n: p.archive.track_count }) })
+            : mode === "delete"
+              ? t("export.deleteAlbumsMessage", { albums: t("count.album", { n: p.album_ids.length }), tracks: t("count.track", { n: p.track_count }) })
+              : undefined
+        }
+        actions={filterBox(rows.length)}
+        testId="cleanup-step-albums"
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="cleanup-albums">
+            <thead>
+              <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                <th className={th}>{t("cleanup.colAlbum")}</th>
+                <th className={th}>{t("cleanup.colFolder")}</th>
+                <th className={`${th} text-right`}>{t("cleanup.colFiles")}</th>
+                <th className={th}>{t("cleanup.colStatus")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((a) => (
+                <tr key={a.album_id} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="cleanup-album-row">
+                  <td className="px-2 py-1">{a.name || "—"}</td>
+                  <td className="max-w-xs px-2 py-1">
+                    <span className="block truncate font-mono text-xs" title={a.folder}>{a.folder || "."}</span>
+                  </td>
+                  <td className="px-2 py-1 text-right tabular-nums">{a.files}</td>
+                  <td className="px-2 py-1 text-xs">
+                    {job ? (
+                      <StatusIcon status={statusOf(a.album_id)} />
+                    ) : blockedIds.has(a.album_id) ? (
+                      <span className="text-amber-700 dark:text-amber-400">{t("cleanup.statusChanged")}</span>
+                    ) : unverifiedIds.has(a.album_id) ? (
+                      <span>{t("cleanup.statusUnverified")}</span>
+                    ) : (
+                      <span className="text-green-700 dark:text-green-400">{t("cleanup.statusReady")}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-2 py-3 text-center text-xs text-zinc-500 dark:text-zinc-400">{t("cleanup.noMatch")}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {notEligible.length > 0 && (
+          <details className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
+            <summary className="cursor-pointer font-medium">{t("cleanup.notEligible", { n: notEligible.length })}</summary>
+            <ul className="mt-1 list-disc pl-4">
+              {notEligible.map((b) => (
+                <li key={`${b.id}-${b.name}`}>
+                  {b.name}: {t.msg(b.reason)}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </Section>
+
+      {mode === "archive" && p.archive.allowed && (
+        <Section title={t("cleanup.archiveSection")} testId="cleanup-detail">
+          {!ap && (
+            <p className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400"><Spinner /> {t("archive.updating")}</p>
+          )}
+          {archiveQ.error && <p className="text-sm text-red-700 dark:text-red-400">{archiveQ.error.message}</p>}
+          {filterBox(movesCount)}
+          <ul className="space-y-2" data-testid="archive-groups">
+            {groups.map((g) => (
+              <ArchiveGroupCard
+                key={g.id}
+                g={g}
+                open={groupOpen(g)}
+                busy={busy}
+                filter={q}
+                onToggle={() => setOpenGroups((cur) => ({ ...cur, [g.id]: !groupOpen(g) }))}
+                onChange={(c) => change(g, c)}
+                onPick={() => setPickingGroup(g)}
+                onReset={() => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], destination: null } }))}
+                afterRun={job ? afterRun : null}
+              />
+            ))}
+          </ul>
+          {ap && ap.conflict_count > 0 && (
+            <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-conflicts">
+              <div className="font-medium">{t("archive.conflictsTitle", { n: ap.conflict_count })}</div>
+              <details>
+                <summary className="cursor-pointer">{t("cleanup.showConflicts")}</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {ap.conflicts.map((c) => (
+                    <li key={c.to} className="min-w-0">
+                      <span className="break-all font-mono" title={c.from}>{c.from}</span>
+                      <span aria-hidden className="mx-1">→</span>
+                      <span className="break-all font-mono">{c.to}</span>
+                      {c.kind === "type" && <span className="ml-1">({t("archive.conflictType")})</span>}
+                    </li>
+                  ))}
+                </ul>
+                {ap.conflict_count > ap.conflicts.length && <div>{t("archive.moreConflicts", { n: ap.conflict_count - ap.conflicts.length })}</div>}
+              </details>
+              <p>{t("archive.conflictsHelp")}</p>
+              <div className="space-y-1" role="radiogroup">
+                {(["keep_both", "skip", "overwrite"] as const).map((v) => (
+                  <label key={v} className="flex items-start gap-2">
+                    <input type="radio" name="archive-policy" className="mt-0.5" checked={policy === v} disabled={busy} onChange={() => setPolicy(v)} data-testid={`archive-policy-${v}`} />
+                    <span>{v === "keep_both" ? t("archive.policyKeepBoth") : v === "skip" ? t("archive.policySkip") : t("archive.policyOverwrite")}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+            {p.archive.left.length > 0 && (
+              <div className="text-amber-700 dark:text-amber-400">
+                {t.rich("export.leftUnexported", { n: p.archive.left.length, list: <span className="font-mono">{p.archive.left.join(", ")}</span> })}
+              </div>
+            )}
+            {p.archive.extra_files.length > 0 && (
+              <div data-testid="cleanup-extra">
+                {t.rich("export.extraArchived", { list: <span className="font-mono">{p.archive.extra_files.join(", ")}</span> })}
+                {p.archive.extra_files_more > 0 && ` +${p.archive.extra_files_more}`}
+              </div>
+            )}
+            <div>{t.rich("export.filesInvolvedArchive", { n: <strong>{p.archive.file_count}</strong> })}</div>
+          </div>
+        </Section>
+      )}
+
+      {mode === "delete" && (
+        <Section title={t("cleanup.deleteSection")} testId="cleanup-detail">
+          <div className="rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+            {p.whole_folders.length > 0 && (
+              <div>{t.rich("export.wholeFolders", { n: p.whole_folders.length, list: <span className="font-mono">{p.whole_folders.join(", ")}</span> })}</div>
+            )}
+            {p.files.length > 0 && <div>{t("export.singleFiles", { n: p.files.length })}</div>}
+            {p.left.length > 0 && (
+              <div className="text-amber-700 dark:text-amber-400">
+                {t.rich("export.leftUnexported", { n: p.left.length, list: <span className="font-mono">{p.left.join(", ")}</span> })}
+              </div>
+            )}
+            {p.extra_files.length > 0 && (
+              <div data-testid="cleanup-extra">
+                {t.rich("export.extraDeleted", { list: <span className="font-mono">{p.extra_files.join(", ")}</span> })}
+                {p.extra_files_more > 0 && ` +${p.extra_files_more}`}
+              </div>
+            )}
+            <div>
+              {t("export.filesInvolved")} <strong>{p.file_count}</strong>
+            </div>
+          </div>
+        </Section>
+      )}
+
+      <div className="card sticky bottom-2 z-10 space-y-2 p-3" data-testid="cleanup-footer">
+        {job ? (
+          <CleanupProgress job={job} />
+        ) : (
+          <>
+            <p className="text-sm" data-testid="cleanup-summary">
+              <Summary mode={mode} albums={albumsN} files={files} destinations={destinations} conflicts={ap?.conflict_count ?? 0} policy={policy} />
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Link to="/export" className="btn" data-testid="cleanup-back">
+                <ArrowLeft size={14} aria-hidden /> {t("cleanup.backToExport")}
+              </Link>
+              <Button variant={mode === "delete" ? "danger" : "primary"} disabled={nothing || busy} onClick={onRun} data-testid="cleanup-run">
+                {LABEL[mode]}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+
+      <Dialog
+        open={ask === "delete"}
+        onClose={() => setAsk(null)}
+        title={t("cleanup.confirmDeleteTitle")}
+        size="sm"
+        busy={start.isPending}
+        destructive
+        testId="cleanup-delete-confirm"
+        footer={
+          <>
+            <Button onClick={() => setAsk(null)} disabled={start.isPending}>{t("common.cancel")}</Button>
+            <Button variant="danger" disabled={!deleteConfirmed || start.isPending} onClick={() => start.mutate(false)} data-testid="cleanup-delete-go">
+              {LABEL.delete}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p>{t("export.deleteAlbumsMessage", { albums: t("count.album", { n: p.album_ids.length }), tracks: t("count.track", { n: p.track_count }) })}</p>
+          <label className="block">
+            {t.rich("export.confirmTypeNumber", { n: <strong>{p.file_count}</strong> })}
+            <input
+              className="input mt-1 block w-32 !border-red-300 dark:!border-red-800"
+              inputMode="numeric"
+              value={confirm}
+              aria-label={t("export.numberOfFiles")}
+              data-testid="cleanup-confirm-count"
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </label>
+          {!p.has_flac && (
+            <label className="flex items-start gap-2" data-testid="cleanup-noflac">
+              <input type="checkbox" checked={allowNoFlac} onChange={(e) => setAllowNoFlac(e.target.checked)} className="mt-1" />
+              <span className="font-medium text-red-700 dark:text-red-400">{t("export.thisExportContains")}</span>
+            </label>
+          )}
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={ask === "overwrite"}
+        title={t("cleanup.confirmOverwriteTitle")}
+        message={t("archive.confirmOverwrite")}
+        confirmLabel={LABEL.archive}
+        danger
+        busy={start.isPending}
+        onConfirm={() => start.mutate(true)}
+        onCancel={() => setAsk(null)}
+      />
+      <ExportFolderPicker
+        open={pickingGroup !== null}
+        kind="archive"
+        initial={pickingGroup?.destination ?? ""}
+        title={t("archive.destination")}
+        onCancel={() => setPickingGroup(null)}
+        onPick={(path) => {
+          if (pickingGroup) change(pickingGroup, { destination: path });
+          setPickingGroup(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function Summary({ mode, albums, files, destinations, conflicts, policy }: { mode: Mode; albums: number; files: number; destinations: number; conflicts: number; policy: ConflictPolicy }) {
+  const t = useT();
+  const base = t("cleanup.summaryBase", { albums: t("count.album", { n: albums }), files: t("count.file", { n: files }) });
+  if (mode !== "archive") return <>{base}</>;
+  return (
+    <>
+      {base} → {t("cleanup.summaryDest", { n: destinations })}
+      {conflicts > 0 && `; ${t("cleanup.summaryConflicts", { n: conflicts })}, ${t("cleanup.summaryPolicy", { policy: t.dyn("cleanup.policy", policy) })}`}
+    </>
+  );
+}
+
+/** Progress of the cleanup job, in place of the run button: albums bar, current album, files, phase. */
+function CleanupProgress({ job }: { job: CleanupJobState }) {
+  const t = useT();
+  return (
+    <div className="space-y-1" data-testid="cleanup-progress" data-phase={job.phase}>
+      <Progress done={job.albums_done} total={Math.max(job.albums_total, 1)} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <span className="inline-flex items-center gap-1 font-medium"><Spinner size={12} /> {t.dyn("cleanup.phase", job.phase)}</span>
+        <span>{t("cleanup.albumsOf", { done: job.albums_done, total: job.albums_total })}</span>
+        <span>{t("cleanup.filesOf", { done: job.files_done, total: job.files_total })}</span>
+        {job.current && <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-400" data-testid="cleanup-current">{job.current}</span>}
+      </div>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("cleanup.runningHint")}</p>
+    </div>
+  );
+}
+
+/** One group of the archive preview: the albums an archive rule (or the default) applies to, where they go in this run
+ * (editable), how much of their path is kept, and a table with each album's source and destination. */
+function ArchiveGroupCard({
+  g,
+  open,
+  busy,
+  filter,
+  afterRun,
+  onToggle,
+  onChange,
+  onPick,
+  onReset,
+}: {
+  g: ArchiveGroup;
+  open: boolean;
+  busy: boolean;
+  filter: string;
+  afterRun: ((id: number) => CleanupAlbumStatus | null) | null;
+  onToggle: () => void;
+  onChange: (c: GroupChange) => void;
+  onPick: () => void;
+  onReset: () => void;
+}) {
+  const t = useT();
+  const edited = g.destination !== g.default_destination;
+  const sample = g.moves.find((m) => m.kind === "folder")?.from;
+  const moves = g.moves.filter((m) => !filter || [...(m.albums ?? []), m.from, m.to ?? ""].some((x) => x.toLowerCase().includes(filter)));
+  const w = g.warning;
+  const th = "px-2 py-1 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400";
+  void afterRun;
+  return (
+    <li className="space-y-2 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="archive-group" data-group-id={g.id}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="flex items-center gap-1 text-sm font-medium" aria-expanded={open} aria-label={t("cleanup.toggleGroup")} onClick={onToggle} data-testid="archive-group-toggle">
+          {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+          {g.rule ? t("archive.ruleGroup", { source: g.rule.source }) : t("archive.defaultGroup")}
+        </button>
+        <span className="text-zinc-500 dark:text-zinc-400" data-testid="archive-group-counts">
+          {t("count.album", { n: g.moves.length })} · {t("count.file", { n: g.file_count ?? 0 })}
+        </span>
+        <label className="ml-auto flex items-center gap-2">
+          <input type="checkbox" checked={g.do_not_move} disabled={busy} onChange={(e) => onChange({ do_not_move: e.target.checked })} data-testid="archive-do-not-move" />
+          <span>{t("archive.doNotMove")}</span>
+        </label>
+      </div>
+      {g.do_not_move ? (
+        <p className="text-zinc-500 dark:text-zinc-400">{t("archive.doNotMoveNote")}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{t("archive.destination")}</span>
+            <span className="min-w-0 flex-1 break-all font-mono" data-testid="archive-group-destination">{g.destination || "—"}</span>
+            <Button size="sm" icon={Folder} onClick={onPick} disabled={busy} data-testid="archive-group-pick">
+              {t("common.browse")}
+            </Button>
+            {edited && g.rule && (
+              <Button size="sm" onClick={onReset} disabled={busy}>
+                {t("archive.resetDestination")}
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-start gap-2">
+            <span className="pt-1 font-medium">{t("archive.keepFrom")}</span>
+            <KeepFromSelect
+              value={g.keep_from}
+              onChange={(v: ArchiveKeepFrom) => onChange({ keep_from: v })}
+              ruleSource={g.rule?.source ?? ""}
+              destination={g.destination}
+              sample={sample}
+              testId="archive-keep-from"
+              exampleTestId="archive-example"
+              label={t("archive.keepFrom")}
+            />
+          </div>
+          {w && !g.error && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-duplicate-segment">
+              <AlertTriangle size={14} aria-hidden className="shrink-0 text-amber-700 dark:text-amber-400" />
+              <span className="min-w-0 flex-1">{t("archive.duplicateSegment", { segment: w.destination_segment })}</span>
+              {g.rule && g.keep_from !== "rule_folder" && (
+                <Button size="sm" disabled={busy} onClick={() => onChange({ keep_from: "rule_folder" })} data-testid="archive-use-rule-folder">
+                  {t("archive.useRuleFolder")}
+                </Button>
+              )}
+            </div>
+          )}
+          {g.error && <p className="text-red-700 dark:text-red-400" data-testid="archive-group-error">{t("archive.groupError", { error: t.msg(g.error) })}</p>}
+        </>
+      )}
+      {open && !g.do_not_move && !g.error && (
+        <div className="overflow-x-auto">
+          <table className="w-full" data-testid="archive-group-table">
+            <thead>
+              <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                <th className={th}>{t("cleanup.colAlbum")}</th>
+                <th className={th}>{t("cleanup.colFrom")}</th>
+                <th className={th}>{t("cleanup.colTo")}</th>
+                <th className={`${th} text-right`}>{t("cleanup.colFiles")}</th>
+                <th className={`${th} text-right`}>{t("cleanup.colConflicts")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {moves.map((m) => (
+                <tr key={m.from} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="archive-album-row">
+                  <td className="px-2 py-1">{(m.albums ?? []).join(", ") || "—"}</td>
+                  <td className="max-w-[16rem] px-2 py-1"><span className="block truncate font-mono" title={m.from} data-testid="archive-row-from">{m.from}</span></td>
+                  <td className="px-2 py-1"><span className="break-all font-mono text-indigo-700 dark:text-indigo-300" data-testid="archive-row-to">{m.to ?? "—"}</span></td>
+                  <td className="px-2 py-1 text-right tabular-nums">{m.files ?? 0}</td>
+                  <td className={`px-2 py-1 text-right tabular-nums ${(m.conflicts ?? 0) > 0 ? "font-medium text-red-700 dark:text-red-400" : ""}`}>{m.conflicts ?? 0}</td>
+                </tr>
+              ))}
+              {moves.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-2 py-3 text-center text-zinc-500 dark:text-zinc-400">{t("cleanup.noMatch")}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export type { CleanupPreview };

@@ -1,19 +1,18 @@
 import { Folder, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { ArchiveKeepFrom, ArchiveRule } from "../api/types";
+import type { ArchiveRule } from "../api/types";
+import { repeatsSegment } from "../archivePaths";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { SourceFolderPicker } from "./SourceFolderPicker";
-import { labelMap, useT } from "../i18n";
-
-const KEEP_FROM = labelMap<ArchiveKeepFrom>("archiveKeep");
-const KEEP_FROM_ORDER: ArchiveKeepFrom[] = ["source_root", "rule_folder", "album"];
+import { KeepFromSelect } from "./KeepFromSelect";
+import { useT } from "../i18n";
 
 /** The rules as edited (no server-side error field). */
 export type RuleDraft = Pick<ArchiveRule, "source" | "destination" | "keep_from">;
 
-export const emptyRule = (destination = ""): RuleDraft => ({ source: "", destination, keep_from: "source_root" });
+export const emptyRule = (destination = ""): RuleDraft => ({ source: "", destination, keep_from: "rule_folder" });
 
 /** List editor for the archive rules (DESIGN 18.6): source folder (picked in the source), archive folder
  * (picked inside the archive roots) and how much of the path is kept. */
@@ -84,20 +83,24 @@ export function ArchiveRulesEditor({
                 </Field>
               </div>
               <Field label={t("settings.archiveRuleKeep")}>
-                <select
-                  className="select w-auto"
+                <KeepFromSelect
                   value={r.keep_from}
-                  aria-label={t("settings.archiveRuleKeep")}
-                  data-testid="archive-rule-keep"
-                  onChange={(e) => set(i, { keep_from: e.target.value as ArchiveKeepFrom })}
-                >
-                  {KEEP_FROM_ORDER.map((k) => (
-                    <option key={k} value={k}>
-                      {KEEP_FROM[k]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => set(i, { keep_from: v })}
+                  ruleSource={r.source}
+                  destination={r.destination || defaultDestination}
+                  testId="archive-rule-keep"
+                  exampleTestId="archive-rule-example"
+                  label={t("settings.archiveRuleKeep")}
+                />
               </Field>
+              {r.keep_from === "source_root" && repeatsSegment(r.destination, r.source) && (
+                <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="archive-rule-duplicate">
+                  {t("archive.duplicateSegment", { segment: repeatsSegment(r.destination, r.source)! })}{" "}
+                  <button className="link" onClick={() => set(i, { keep_from: "rule_folder" })} data-testid="archive-rule-use-rule-folder">
+                    {t("archive.useRuleFolder")}
+                  </button>
+                </p>
+              )}
               {saved?.error != null && <p className="text-xs text-red-700 dark:text-red-400">{t.msg(saved.error)}</p>}
             </li>
           );

@@ -116,6 +116,8 @@ def preview(
         with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
             if request.app.state.automatic.is_active():
                 raise fail(409, "restructure.automatic_running")
+            if request.app.state.cleanup.is_running():
+                raise fail(409, "restructure.cleanup_running")
             disc_re = re.compile(general.get_disc_regex(session, settings), re.IGNORECASE)
             if body.is_profile:
                 job, guard, cfg = _prepare_job(body, session, settings, manager)
@@ -158,6 +160,8 @@ def start(
                 raise fail(409, "restructure.busy")
             if request.app.state.automatic.is_active():
                 raise fail(409, "restructure.automatic_running")
+            if request.app.state.cleanup.is_running():
+                raise fail(409, "restructure.cleanup_running")
             if request.app.state.exporter.is_running():
                 raise fail(409, "restructure.export_running")
             if request.app.state.folder_check.is_running():

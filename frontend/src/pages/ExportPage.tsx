@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, FolderSync, Info, Play, Square, X } from "lucide-react";
+import { Link, Navigate, useSearch } from "@tanstack/react-router";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import type { AlbumSummary, AutoOptions, ExportRun, Tier, CleanupReport, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
+import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { albumStatus } from "../components/statusModel";
-import { CleanupDialog } from "../components/CleanupDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { FlowSteps } from "../components/FlowSteps";
@@ -1040,10 +1039,6 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
         )}
       </Section>
 
-      <Section title={t("common.cleanup")} subtitle={t("export.afterTheExportYouCan")} className="opacity-70" testId="export-step-3">
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.availableOnceThe")}</p>
-      </Section>
-
       <PipelineDialog
         request={pipeAlbum !== null ? { album_ids: [pipeAlbum] } : null}
         title={t("workspace.runPipelineTitle", { name: list.find((a) => a.id === pipeAlbum)?.name ?? t("export.albumWord") })}
@@ -1101,59 +1096,13 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   );
 }
 
-/**
- * After a clean run for a recognised provider, the cleanup step offers the automatic mode of that provider (only when
- * it is not enabled already): the next purchase of it could go from the source to the destinations with no one here.
- */
-function AutoModeSuggestion({ run }: { run: ExportRun }) {
+function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const t = useT();
-  const qc = useQueryClient();
-  const wsLoaded = useWorkspaceLoaded();
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
-  const providers = useQuery({ queryKey: ["providers"], queryFn: api.providers });
-  const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
-  const enable = useMutation({
-    mutationFn: (p: { id: number; auto: AutoOptions }) => api.patchProvider(p.id, { auto: p.auto }),
-    onSuccess: (_d, p) => {
-      void qc.invalidateQueries({ queryKey: ["providers"] });
-      toast(t("export.autoEnabled", { name: providers.data?.providers.find((x) => x.id === p.id)?.name ?? "" }));
-    },
-    onError: (e) => toast(errMsg(e), "error"),
-  });
-  const ids = new Set(run.albums.map((a) => a.album_id));
-  const used = (albums.data ?? []).filter((a) => ids.has(a.id));
-  const profile = profiles.data?.find((p) => p.name === run.profile_name);
-  if (used.length === 0 || used.some((a) => a.provider_id === null) || !profile) return null;
-  const todo = [...new Set(used.map((a) => a.provider_id as number))]
-    .map((id) => providers.data?.providers.find((p) => p.id === id))
-    .filter((p): p is NonNullable<typeof p> => !!p && !p.auto.enabled);
-  if (todo.length === 0) return null;
-  return (
-    <div className="space-y-1" data-testid="auto-suggestion">
-      {todo.map((p) => (
-        <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-md border border-sky-300 bg-sky-50 p-2 text-sm dark:border-sky-800 dark:bg-sky-950/30">
-          <Info size={14} aria-hidden className="shrink-0" />
-          <span className="min-w-0 flex-1">{t("export.couldBeAutomatic", { name: p.name })}</span>
-          <Button size="sm" disabled={enable.isPending} data-testid="enable-auto" onClick={() => enable.mutate({ id: p.id, auto: { ...p.auto, enabled: true, export_profile_id: profile.id } })}>
-            {t("export.enableAuto")}
-          </Button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () => void; scrollToCleanup: boolean }) {
-  const t = useT();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
   const run = useQuery({
     queryKey: ["export-run", runId],
     queryFn: () => api.exportRun(runId),
     refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : false),
   });
-  const [cleanupOpen, setCleanupOpen] = useState(false);
-  const [report, setReport] = useState<CleanupReport | null>(null);
   const cancel = useMutation({
     mutationFn: () => api.cancelExport(runId),
     onSettled: () => setConfirmStop(false),
@@ -1162,11 +1111,6 @@ function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () =
   const [albumsOpen, setAlbumsOpen] = useState<boolean | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const r = run.data;
-  // ?step=cleanup: bring the cleanup section into view once the report is on screen
-  const hasReport = !!r;
-  useEffect(() => {
-    if (scrollToCleanup && hasReport) document.querySelector('[data-testid="export-step-3"]')?.scrollIntoView({ block: "center" });
-  }, [scrollToCleanup, hasReport]);
   if (!r)
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -1175,7 +1119,7 @@ function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () =
     );
   const tot = r.totals;
   const running = r.status === "running";
-  const cleaned = r.cleanup ?? report;
+  const cleaned = r.cleanup;
   const problems = tot.error > 0 || tot.verify_failed > 0;
   const success = r.status === "done" && !problems;
   const outcomeWarnings = r.status === "done" && !problems ? runOutcomeWarnings(r) : 0;
@@ -1328,10 +1272,9 @@ function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () =
         ) : exportedSomething ? (
           <div className="space-y-2">
             <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.useCleanUp")}</p>
-            <Button variant="primary" icon={FolderSync} onClick={() => setCleanupOpen(true)} data-testid="cleanup-open">
-              {t("export.cleanUpWorkspace2")}
-            </Button>
-            {success && (r.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={r} />}
+            <Link to="/cleanup" className="btn btn-primary" data-testid="cleanup-open">
+              {t("export.continueToCleanup")} <ArrowRight size={14} aria-hidden />
+            </Link>
           </div>
         ) : (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.noExportedFiles")}</p>
@@ -1349,24 +1292,6 @@ function RunView({ runId, onNew, scrollToCleanup }: { runId: number; onNew: () =
         onConfirm={() => cancel.mutate()}
         onCancel={() => setConfirmStop(false)}
       />
-      <CleanupDialog
-        runId={runId}
-        open={cleanupOpen}
-        onClose={() => setCleanupOpen(false)}
-        onDone={(rep) => {
-          setCleanupOpen(false);
-          setReport(rep);
-          toast(rep.workspace_closed ? t("export.cleanupDoneOpenNext") : t("export.cleanupDone"));
-          if (rep.workspace_closed) {
-            // the archived / deleted source is no longer a purchase: look again so the list is right
-            void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
-          } else {
-            void qc.invalidateQueries({ queryKey: ["export-run", runId] });
-          }
-          // back to the Workspace: its empty state lists the next purchases; after a partial cleanup it shows the albums left
-          void navigate({ to: "/" });
-        }}
-      />
     </div>
     </DestLabelCtx.Provider>
   );
@@ -1377,7 +1302,6 @@ function ExportFlow() {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const flow = useFlowStatus();
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
-  const search = useSearch({ strict: false }) as { step?: string };
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
@@ -1390,14 +1314,12 @@ function ExportFlow() {
   // nothing to export without a workspace: the Workspace page offers the purchases and the folder browser
   if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
   const latest = runs.data?.[0];
-  const cleanupStep = search.step === "cleanup";
   // tags changed after the last finished run: a new export is what is wanted, the old report stays one click away
-  const staleReport = !!latest && latest.status !== "running" && flow.stale && !cleanupStep && !reportShown;
+  const staleReport = !!latest && latest.status !== "running" && flow.stale && !reportShown;
   const shown = runId ?? (latest && latest.id !== dismissed && !staleReport ? latest.id : null);
   return shown !== null ? (
     <RunView
       runId={shown}
-      scrollToCleanup={cleanupStep && shown === latest?.id}
       onNew={() => {
         setDismissed(shown);
         setRunId(null);
