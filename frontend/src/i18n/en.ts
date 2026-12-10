@@ -1824,6 +1824,7 @@ export const en: Record<MessageKey, Message> = {
   "status.blocked": "Blocked: {reason}",
   "status.corruptTracks": { one: "{n} corrupt track", other: "{n} corrupt tracks" },
   "status.pipelinePending": "Pipeline not run",
+  "status.openAlbum": "Open the album",
   "status.pipelinePendingHint": "The pipeline would still change the tags of this album.",
   "status.moreItems": "+{n} more",
   "status.details": "Details",
