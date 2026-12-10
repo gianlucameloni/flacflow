@@ -47,6 +47,7 @@ Environment variables:
 | `FLACFLOW_STAGING` | `/config/staging` | Area where ZIPs opened as a workspace are extracted; see [ZIP archives as source](workspace.md#zip-archives-as-source) |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Safety limits when opening a ZIP (bytes for `_MAX_BYTES` and `_FREE_MARGIN`) |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › General) |
+| `FLACFLOW_DISCOGS_TOKEN` | empty | Optional Discogs personal access token for the [international titles](workspace.md#international-titles) lookup. Wins over the token saved in Settings › General; without any token Discogs is not asked |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check. `127.0.0.1`, `localhost` and `::1` are always accepted, so the container healthcheck works |
 
 ## User and permissions

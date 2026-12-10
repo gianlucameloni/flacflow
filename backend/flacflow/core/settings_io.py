@@ -21,7 +21,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedValueError, Msg, error_msg, join
 from ..settings import Settings
-from . import archive_rules, backup, general, history, hooks, purchases
+from . import archive_rules, backup, general, history, hooks, intl_compose, purchases
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
@@ -137,6 +137,7 @@ def export_document(
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
+            "intl_format": general.get_intl_format(session),
             "cover_min_side": general.get_cover_min_side(session),
             "archive_dir": general.get_archive_dir(session),
             "archive_rules": archive_rules.get_rules(session),
@@ -271,6 +272,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["cover_names"] = general.validate_cover_names(g["cover_names"])
                 if "dsd_rate" in g:
                     out["dsd_rate"] = general.validate_dsd_rate(g["dsd_rate"])
+                if "intl_format" in g:
+                    out["intl_format"] = intl_compose.validate_format(g["intl_format"])
                 if "cover_min_side" in g:
                     out["cover_min_side"] = general.validate_cover_min_side(g["cover_min_side"])
                 if "archive_dir" in g:
@@ -806,6 +809,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,
+            "intl_format": intl_compose.SETTING_FORMAT,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "archive_rules": archive_rules.SETTING_ARCHIVE_RULES,

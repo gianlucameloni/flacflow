@@ -23,6 +23,8 @@ One save model: every form (providers' name, clues and automatic mode, pipeline 
   one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)), interval of the new purchases check, how long to keep the export history (days; Tools › Export history keeps *Clear history*) the archive folder and the archive rules (where the originals of each provider go; see [Archive rules](cleanup.md#archive-rules)). Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
+- International titles (in General): the format of the exported names (`{original} ({international})` by default; it must contain both placeholders) and the optional Discogs token (write-only, never in the settings file;
+  the `FLACFLOW_DISCOGS_TOKEN` variable wins and is shown as *from environment*). Each destination in Export has the *Append international titles* option. See [International titles](workspace.md#international-titles).
 - After export: Media server (Navidrome, Jellyfin and Plex, see [Media servers](automation.md#media-servers)) and Command after export (see [Command after export](automation.md#command-after-export)).
 - Notifications: ntfy, Gotify and webhook destinations (see [Notifications](automation.md#notifications)).
 - Backup and transfer: two sections. *Backup*: scheduled and manual configuration backup (see [Configuration backup](#configuration-backup)). *Import / export*: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with

@@ -222,6 +222,20 @@ atomically, follows the usual conflict choice (skip or overwrite), appears in th
 `SYNCEDLYRICS` is never written as a tag in the audio files of any destination; `LYRICS` still goes to the `LYRICS` Vorbis comment, the ID3 `USLT` frame or the MP4 `©lyr` atom.
 *Apply structure* moves a `.lrc` that has the same name as a track along with it, renaming it with the track.
 
+## International titles
+
+If tracks have international titles (`ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL`, see [International titles](workspace.md#international-titles)), each destination has the option
+*Append international titles: Original (International)* (`intl_titles`: `compose` or `off`, **on by default** for FLAC, MP3, Phone and Reduced FLAC). It does nothing for tracks that have none.
+
+- **Tags.** For each of artist, album artist, album and title that has an international value different from the original (ignoring case and Unicode form), the tag is written as
+  `intl_format`, by default `{original} ({international})`, for example `宇宙コンビニ (Uchu Conbini)`; the other fields keep the original. The format is in *Settings › General › International titles*
+  and must contain both `{original}` and `{international}`. A multi-value artist is composed value by value.
+- **Paths.** `{title}`, `{album}`, `{artist}` and `{albumartist}` in the path template follow the destination's option, so folders and files get the composed names. The variables
+  `{title_intl}`, `{album_intl}`, `{artist_intl}`, `{albumartist_intl}` (empty when absent) and `{title_orig}`, `{album_orig}`, `{artist_orig}`, `{albumartist_orig}` (always the original) do not depend on it,
+  see [Templates](templates.md).
+- **The `*_INTL` tags are never written** in any file (FLAC, MP3, Opus, AAC, ALAC); verification and the preview use the composed values. Turning the option or the format changes the plan,
+  so a plan made before has to be made again.
+
 ## Extra files and provenance manifest
 
 Two export profile options, for the FLAC destination only.

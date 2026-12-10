@@ -61,6 +61,9 @@ remembered.
 The seeded whitelist also keeps `LYRICS` and `SYNCEDLYRICS`, the tags filled by *Fetch lyrics…* (see [Lyrics](workspace.md#lyrics)). A migration adds them to the
 `tag_whitelist` rules that already exist, if they are not in the list; if you build your own whitelist, add them or the next pipeline run removes the lyrics.
 
+The same goes for the [international titles](workspace.md#international-titles) tags `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL` and `TITLE_INTL`: the seed and a migration list them, and
+no rule changes them (`tag_whitelist` keeps them even when your own list omits them; *Find and replace* on all tags and *Normalize Unicode* on all tags skip them).
+
 ## See also
 
 [Providers and provider detection](workspace.md#providers-and-the-common-pipeline), [Export templates](templates.md).

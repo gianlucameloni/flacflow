@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
 
 
@@ -15,7 +16,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
     keep = {k.casefold() for k in params.tags}
     tracks = clone_tracks(ctx)
     for t in tracks:
-        t.tags = {k: v for k, v in t.tags.items() if k.casefold() in keep}
+        t.tags = {k: v for k, v in t.tags.items() if k.casefold() in keep or T.is_intl_key(k)}  # *_INTL: never removed
     return RuleResult(tracks)
 
 

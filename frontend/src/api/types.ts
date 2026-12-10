@@ -627,6 +627,8 @@ export interface DestinationConfig {
   playlist: boolean;
   /** write <track>.lrc next to every track that has synced lyrics (default on) */
   lrc?: boolean;
+  /** "compose" writes the international titles as "Original (International)" in tags and paths (default) */
+  intl_titles?: "off" | "compose";
 }
 export const EXTRA_EXTENSIONS = ["pdf", "cue", "log", "txt", "jpg", "png"] as const;
 export type ExtraExtension = (typeof EXTRA_EXTENSIONS)[number];
@@ -1173,6 +1175,11 @@ export interface GeneralSettings {
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
   cover_min_side: number;
   default_cover_min_side: number;
+  /** international titles format (DESIGN 18.10), with {original} and {international} */
+  intl_format: string;
+  default_intl_format: string;
+  /** Discogs token: never the value, only where it comes from */
+  discogs_token: "env" | "setting" | "none";
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;
   default_purchases_interval_min: number;

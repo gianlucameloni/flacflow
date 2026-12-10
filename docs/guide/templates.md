@@ -17,6 +17,10 @@ Derived variables: `year` (first 4 digits of `DATE`), `disc`, `disctotal`, `trac
 `multidisc` (true if the album has more than one disc), `compilation` (true when the tags have `COMPILATION=1`, also `true`
 or `yes`; use `{compilation?Compilations/}` to put compilations in their own folder), `ext`, `provider`, `samplerate`, `bitdepth`.
 
+International titles (see [International titles on export](export.md#international-titles)): `title_intl`, `album_intl`, `artist_intl`, `albumartist_intl` (the value of the matching
+`*_INTL` tag, empty when the track has none) and `title_orig`, `album_orig`, `artist_orig`, `albumartist_orig` (the original, whatever the destination option). `{title}`, `{album}`, `{artist}` and `{albumartist}`
+follow the destination's *Append international titles* option. A path that should always have the international name when there is one: `{album_intl|album_orig}`.
+
 Default template and result:
 
 ```

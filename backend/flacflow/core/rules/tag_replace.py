@@ -31,7 +31,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
     rx = re.compile(params.find, re.IGNORECASE if params.ignore_case else 0)
     for t in tracks:
         keys = (
-            list(t.tags)
+            [k for k in t.tags if not T.is_intl_key(k)]  # the *_INTL tags are left alone
             if any(x.strip() == "*" for x in params.tags)
             else [k for x in params.tags if (k := T.find_key(t.tags, x)) is not None]
         )

@@ -39,6 +39,7 @@ from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
+from ..intl_compose import compose_tags
 from ..paths import UnsafePathError, resolve_inside, split_zip_rel
 from ..procgate import ProcessGate
 from ..providers import load_book
@@ -69,6 +70,7 @@ from .profiles import (
     FlacConfig,
     FlacLiteConfig,
     OpusConfig,
+    get_intl_format,
     load_configs,
 )
 from .verify import (
@@ -452,6 +454,7 @@ class ExportManager:
         encoder: EncoderProfile | None,
     ) -> ExportRun:
         cfgs = load_configs(profile)
+        intl_format = get_intl_format(session)
         if encoder is not None:  # plain copy: the ORM instance expires with the session
             encoder = EncoderProfile(
                 name=encoder.name, mode=encoder.mode, vbr_quality=encoder.vbr_quality,
@@ -530,7 +533,7 @@ class ExportManager:
                     src_path,
                     resolve_inside(root, it.path),
                     it.path,
-                    {k: list(v) for k, v in t.current_tags.items()},
+                    compose_tags(t.current_tags, cfgs[it.destination].intl_titles, intl_format),
                     refs(t),
                     t.sample_rate,
                     t.channels,
