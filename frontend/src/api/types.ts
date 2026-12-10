@@ -584,6 +584,8 @@ export interface IntlCandidate {
   confidence: "full" | "low";
   detail: MsgText;
   note?: MsgText;
+  /** it comes from the release the user picked */
+  chosen?: boolean;
 }
 export interface IntlField {
   tag: "ARTIST" | "ALBUMARTIST" | "ALBUM" | "TITLE";
@@ -605,6 +607,19 @@ export interface IntlRelease {
   tracks: number | null;
   confidence: "full" | "low";
   detail: MsgText;
+  /** what tells two editions of the same title apart (null when the source does not say) */
+  country: string | null;
+  formats: { name: string; qty: number }[];
+  label: string | null;
+  catno: string | null;
+  barcode: string | null;
+  /** iTunes: the store (US / JP) */
+  store: string | null;
+  discogs_id: string | null;
+  /** what this release gives for the album: tracks is null while its tracklist has not been read */
+  provides: { album: boolean; artist: boolean; tracks: number | null; tracks_total: number } | null;
+  /** false when the album has no DATE tag: the release date is not checked */
+  date_checked: boolean;
 }
 export interface IntlTitles {
   release_candidates: IntlRelease[];

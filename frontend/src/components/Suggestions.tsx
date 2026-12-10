@@ -8,7 +8,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { useKeepAsIs, useReview } from "./FindingAction";
-import { SOURCE_NAME, ReleaseSummary, listedFields, recommendedRows } from "./intlShared";
+import { SOURCE_NAME, ReleaseSummary, listedFields, recommendedRows, releaseLabel } from "./intlShared";
 import type { StatusItem } from "./statusModel";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
@@ -132,7 +132,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
                   <optgroup key={src} label={SOURCE_NAME[src]}>
                     {list.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {`${r.title} — ${r.artist}${r.date ? ` (${r.date.slice(0, 4)})` : ""}${r.tracks !== null ? ` · ${t("count.track", { n: r.tracks })}` : ""}${r.confidence === "low" ? ` · ${t("intlReview.low")}` : ""}`}
+                        {releaseLabel(r, false)}
                       </option>
                     ))}
                   </optgroup>

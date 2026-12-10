@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowRight, AudioLines, ChevronDown, Mic2, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowRight, AudioLines, ChevronDown, Languages, Mic2, Play, ShieldCheck, Wrench, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
-import { unionKeys } from "../grid/tags";
+import { hasCjk, INTL_BASES } from "../grid/intl";
+import { lookup, unionKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { useTrackActions } from "../hooks/useTrackActions";
@@ -85,6 +86,15 @@ export function WorkspaceActionBar({
   const [mergeIds, setMergeIds] = useState<number[] | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
+  const navigate = useNavigate();
+  // «International titles…»: the one album of the scope (the selection, else the page) with CJK text, dismissed suggestion or not
+  const intlAlbumId = (): number | null => {
+    const picked = selectedAlbumIds();
+    const ids = picked.length > 0 ? picked : [...new Set(allTracks.map((x) => x.album_id))];
+    const only = ids.length === 1 ? ids[0] : undefined;
+    const cjk = only !== undefined && allTracks.some((x) => x.album_id === only && INTL_BASES.some((b) => (lookup(x.tags, b) ?? []).some(hasCjk)));
+    return cjk ? (only as number) : null;
+  };
 
   // the primary button follows the workflow: pipeline while some album never ran it, then the export
   const list = albums.data ?? [];
@@ -185,6 +195,20 @@ export function WorkspaceActionBar({
           >
             {t("workspace.mergeAlbums2")}
           </MenuItem>
+          {(() => {
+            const id = intlAlbumId();
+            return id === null ? null : (
+              <MenuItem
+                data-testid="intl-titles-menu"
+                onClick={() => {
+                  setMenu(null);
+                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "intl_titles" } });
+                }}
+              >
+                <Languages size={14} aria-hidden /> {t("intlReview.menu")}
+              </MenuItem>
+            );
+          })()}
           <MenuSep />
           <MenuItem
             onClick={() => {
