@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Crosshair, ImageUp, PanelRightOpen, Wrench } from "lucide-react";
+import { Crosshair, ImageUp, Languages, PanelRightOpen, Wrench } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { AlbumSummary, ApplyAlternative, FindingAction as Action } from "../api/types";
@@ -58,7 +58,7 @@ export function FindingAction({ album, action, focus }: { album: AlbumSummary; a
   if (action.type === "apply") return <ApplyButtons action={action} testId={testId} />;
   if (action.type === "review")
     return (
-      <Button size="sm" icon={action.review_kind === "cover" ? ImageUp : PanelRightOpen} title={action.hint ? tMsg(action.hint) : undefined} data-testid={testId} data-action-type="review" onClick={() => review(action.review_kind)}>
+      <Button size="sm" icon={action.review_kind === "cover" ? ImageUp : action.review_kind === "intl_titles" ? Languages : PanelRightOpen} title={action.hint ? tMsg(action.hint) : undefined} data-testid={testId} data-action-type="review" onClick={() => review(action.review_kind)}>
         {tMsg(action.label)}
       </Button>
     );

@@ -944,3 +944,32 @@ def test_intl_tags_are_not_in_opus_or_mp4_files(client, library, settings):
             atoms = MP4(f).tags
             assert atoms["\xa9nam"] == ["一 (One)"]
             assert not any("INTL" in str(k).upper() for k in atoms)
+
+
+def test_finding_is_wired_and_goes_away_when_every_field_has_an_intl_value(client, library):
+    open_ws(client)
+    aid = album_id(client, "Night")
+
+    def finding() -> dict[str, Any] | None:
+        a = next(a for a in client.get("/api/albums").json(raw=True) if a["id"] == aid)
+        return next((f for f in a["findings"] if f["key"] == "intl_titles"), None)
+
+    assert finding() is None  # Latin tags: nothing to look up
+    ids = japanese(client, aid)
+    f = finding()
+    assert f is not None and f["tier"] == "note" and f["dismissible"] and not f["dismissed"]
+    assert f["action"]["type"] == "review" and f["action"]["review_kind"] == "intl_titles"
+    assert f["action"]["label"]["code"] == "intl.review_label"
+    every = sorted(ids.values())
+    edits = [{"tag": t, "track_ids": every, "value": v} for t, v in (("ARTIST", "Yuki"), ("ALBUM", "Night"))]
+    edits += [{"tag": "TITLE", "track_ids": [i], "value": f"T{n}"} for n, i in enumerate(every)]
+    assert client.post(f"/api/albums/{aid}/intl-titles/apply", json={"edits": edits}).status_code == 200
+    assert finding() is None  # every CJK field has its international value
+    assert client.post("/api/workspace/undo").status_code == 200
+    assert finding() is not None
+    # Keep original titles = dismiss: still listed, not counted
+    assert client.post(f"/api/albums/{aid}/findings/intl_titles/dismiss").status_code == 200
+    f = finding()
+    assert f is not None and f["dismissed"] is True
+    a = next(a for a in client.get("/api/albums").json(raw=True) if a["id"] == aid)
+    assert a["tiers"]["note"] == sum(1 for x in a["findings"] if x["tier"] == "note" and not x["dismissed"])

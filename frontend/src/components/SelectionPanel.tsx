@@ -1,6 +1,7 @@
-import { AudioLines, ChevronDown, List, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { AudioLines, ChevronDown, Languages, List, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { toastUndoable } from "../hooks/useHistory";
@@ -18,6 +19,9 @@ import {
   needsListEditor,
   parseValues,
 } from "../grid/tags";
+import { type IntlBase, INTL_BASES, intlValues, needsIntl } from "../grid/intl";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { useReview } from "./FindingAction";
 import { formatDuration } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
@@ -81,7 +85,10 @@ function FieldRow({
   selected,
   actions,
   focusId,
+  intl,
 }: {
+  /** the international title of this field (DESIGN 18.10): a chip when it can be looked up, the stored value otherwise */
+  intl?: { albumId: number; chip: boolean; values: string[] };
   field: Field;
   selected: TrackRow[];
   actions: TrackActions;
@@ -106,6 +113,7 @@ function FieldRow({
   const complex = multiline ? field.uniform !== null && field.uniform.length > 1 : field.uniform !== null && needsListEditor(field.uniform);
   const ids = selected.map((t) => t.id);
   const qc = useQueryClient();
+  const review = useReview(intl?.albumId ?? selected[0]?.album_id ?? 0);
 
   const setAll = (values: string[]) =>
     void actions
@@ -157,6 +165,11 @@ function FieldRow({
           />
         </span>
       </div>
+      {intl?.chip && (
+        <button type="button" className="badge badge-info cursor-pointer gap-1 hover:underline" data-testid="intl-chip-side" onClick={() => review("intl_titles")}>
+          <Languages size={12} aria-hidden /> {t("intlReview.chipAvailable")}
+        </button>
+      )}
       <div className="flex gap-1">
         {multiline ? (
           <textarea
@@ -219,6 +232,14 @@ function FieldRow({
           />
         )}
       </div>
+      {intl && intl.values.length > 0 && (
+        <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-stored">
+          <span className="min-w-0 truncate">{t("intlReview.sideValue", { value: intl.values.join(" / ") })}</span>
+          <button type="button" className="link shrink-0" data-testid="intl-edit" onClick={() => review("intl_titles")}>
+            {t("intlReview.sideEdit")}
+          </button>
+        </div>
+      )}
       {menu && (
         <Popover anchor={menu} onClose={() => setMenu(null)} className="min-w-48 max-w-80 py-1" label={t("workspace.valuesOf", { name: field.key })}>
           {[...field.counts].map(([v, n]) => (
@@ -325,6 +346,8 @@ export function SelectionPanel({
   const fields = useMemo(() => buildFields(selected), [selected]);
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
+  const wsLoaded = useWorkspaceLoaded();
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
 
   if (selected.length === 0) {
     return (
@@ -333,6 +356,14 @@ export function SelectionPanel({
       </div>
     );
   }
+  // international titles (DESIGN 18.10): the first selected album with the open note decides where the chip leads
+  const intlAlbum = (albums.data ?? []).find((a) => selected.some((s) => s.album_id === a.id) && a.findings.some((f) => f.key === "intl_titles" && !f.dismissed));
+  const intlFor = (key: string) => {
+    const base = INTL_BASES.find((b) => b === key.toUpperCase()) as IntlBase | undefined;
+    if (!base) return undefined;
+    const mine = intlAlbum ? selected.filter((s) => s.album_id === intlAlbum.id) : [];
+    return { albumId: intlAlbum?.id ?? (selected[0] as TrackRow).album_id, chip: !!intlAlbum && needsIntl(mine, base), values: intlValues(selected, base) };
+  };
   const ids = selected.map((t) => t.id);
   const sig = fields.map((f) => `${f.key}=${[...f.counts].map(([v, n]) => `${v}\u0001${n}`).join("\u0002")}`).join("\u0003");
   const options = [...new Set([...COMMON_KEYS, ...knownKeys])];
@@ -368,7 +399,7 @@ export function SelectionPanel({
       </div>
       <div className="space-y-3" key={sig}>
         {fields.map((f) => (
-          <FieldRow key={f.key} field={f} selected={selected} actions={actions} focusId={focusRequest && focusRequest.tag.toUpperCase() === f.key.toUpperCase() ? focusRequest.id : undefined} />
+          <FieldRow key={f.key} field={f} selected={selected} actions={actions} intl={intlFor(f.key)} focusId={focusRequest && focusRequest.tag.toUpperCase() === f.key.toUpperCase() ? focusRequest.id : undefined} />
         ))}
       </div>
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">

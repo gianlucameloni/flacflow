@@ -1008,7 +1008,7 @@ IT: dict[str, Any] = {
     "finding.act.focus": "Vai al campo",
     "finding.act.focus_hint": "Seleziona tutte le tracce dell'album e porta il cursore sul campo {tag}",
     "intl.finding": "Titoli nella scrittura originale",
-    "intl.review_label": "Cerca i titoli internazionali",
+    "intl.review_label": "Cerca i titoli internazionali…",
     "intl.format_invalid": "formato non valido: deve contenere {original} e {international}",
     "intl.token_invalid": "token non valido: niente spazi o a capo",
     "intl.export_running": "Export in corso: attendi la fine prima di salvare i titoli internazionali",

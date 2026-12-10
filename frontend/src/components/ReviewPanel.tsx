@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { type ComponentType, useEffect, useRef } from "react";
 import { useT } from "../i18n";
 import { CoverReview } from "./CoverReview";
+import { IntlTitlesReview } from "./IntlTitlesReview";
 import { Button } from "./ui/Button";
 
 /**
@@ -16,8 +17,13 @@ export interface ReviewBodyProps {
 }
 
 export const REVIEWS = {
-  cover: { title: "coverSearch.title", Body: CoverReview },
-} as const satisfies Record<string, { title: "coverSearch.title"; Body: ComponentType<ReviewBodyProps> }>;
+  cover: { title: "coverSearch.title", Body: CoverReview, wide: false },
+  intl_titles: { title: "intlReview.title", Body: IntlTitlesReview, wide: true },
+} as const satisfies Record<string, { title: "coverSearch.title" | "intlReview.title"; Body: ComponentType<ReviewBodyProps>; /** a table: the drawer is wider */ wide: boolean }>;
+
+/** drawer width of a review with a table, and the page margin that leaves it room (AlbumPage) */
+export const WIDE = "max-w-[40rem]";
+export const reviewMargin = (kind: ReviewKind): string => (REVIEWS[kind].wide ? "sm:mr-[40.5rem]" : "sm:mr-[26.5rem]");
 
 export type ReviewKind = keyof typeof REVIEWS;
 
@@ -26,7 +32,7 @@ export const isReviewKind = (k: unknown): k is ReviewKind => typeof k === "strin
 export function ReviewPanel({ albumId, kind, onClose }: { albumId: number; kind: ReviewKind; onClose: () => void }) {
   const t = useT();
   const ref = useRef<HTMLElement>(null);
-  const { title, Body } = REVIEWS[kind];
+  const { title, Body, wide } = REVIEWS[kind];
   useEffect(() => {
     ref.current?.focus();
   }, [kind]);
@@ -41,7 +47,7 @@ export function ReviewPanel({ albumId, kind, onClose }: { albumId: number; kind:
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
-      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-[26rem] flex-col border-l border-zinc-200 bg-white shadow-xl outline-none dark:border-zinc-700 dark:bg-zinc-900"
+      className={`fixed inset-y-0 right-0 z-30 flex w-full ${wide ? WIDE : "max-w-[26rem]"} flex-col border-l border-zinc-200 bg-white shadow-xl outline-none dark:border-zinc-700 dark:bg-zinc-900`}
     >
       <header className="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
         <h2 className="text-base font-semibold">{t(title)}</h2>

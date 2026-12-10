@@ -1008,7 +1008,7 @@ EN: dict[str, Any] = {
     "finding.act.focus": "Go to the field",
     "finding.act.focus_hint": "Select all the album's tracks and put the cursor in the {tag} field",
     "intl.finding": "Titles in original script",
-    "intl.review_label": "Find international titles",
+    "intl.review_label": "Look up international titles…",
     "intl.format_invalid": "invalid format: it must contain {original} and {international}",
     "intl.token_invalid": "invalid token: no spaces or line breaks",
     "intl.export_running": "Export running: wait for it to finish before saving international titles",

@@ -9,7 +9,7 @@ import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { Cover } from "../components/Cover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
-import { ReviewPanel, isReviewKind } from "../components/ReviewPanel";
+import { ReviewPanel, isReviewKind, reviewMargin } from "../components/ReviewPanel";
 import { UndoRedo } from "../components/UndoRedo";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
@@ -82,7 +82,7 @@ export function AlbumPage({ albumId, focusTag, review }: { albumId: number; focu
   const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
 
   return (
-    <div className={`space-y-4 ${reviewKind ? "sm:mr-[26.5rem]" : ""}`}>
+    <div className={`space-y-4 ${reviewKind ? reviewMargin(reviewKind) : ""}`}>
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} />}
       <PageHeader
         actions={<UndoRedo />}
