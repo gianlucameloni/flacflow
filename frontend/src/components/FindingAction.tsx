@@ -11,7 +11,8 @@ import { Button } from "./ui/Button";
 /** Opens a review panel of the album page (DESIGN 18.9): from the album page itself or from any list. */
 export function useReview(albumId: number) {
   const navigate = useNavigate();
-  return (kind: string) => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: { review: kind } });
+  return (kind: string, release?: string) =>
+    void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: { review: kind, ...(release ? { release } : {}) } });
 }
 
 /** An `apply` action: one POST to the action's endpoint, one undoable changeset. */

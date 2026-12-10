@@ -24,6 +24,8 @@ export interface AlbumStatusModel {
   block: StatusItem[];
   decision: StatusItem[];
   notes: StatusItem[];
+  /** notes with a `review` action (international titles, a better cover): shown as «Suggestions», never counted */
+  suggestions: StatusItem[];
   /** findings kept as is: listed in the details, counted nowhere */
   kept: StatusItem[];
   /** what the pill shows */
@@ -49,8 +51,10 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   const block: StatusItem[] = [];
   const decision: StatusItem[] = [];
   const notes: StatusItem[] = [];
+  const suggestions: StatusItem[] = [];
   const kept: StatusItem[] = [];
-  const push = (it: StatusItem) => (it.dismissed ? kept : it.tier === "block" ? block : it.tier === "decision" ? decision : notes).push(it);
+  const push = (it: StatusItem) =>
+    (it.dismissed ? kept : it.tier === "block" ? block : it.tier === "decision" ? decision : it.action?.type === "review" ? suggestions : notes).push(it);
 
   const i = a.integrity;
   if (i.corrupt > 0) push(local("corrupt", "block", t("status.corruptTracks", { n: i.corrupt })));
@@ -95,7 +99,7 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
     level = "decision";
     pill = t("status.decide", { n: decision.length });
   }
-  return { block, decision, notes, kept, level, pill };
+  return { block, decision, notes, suggestions, kept, level, pill };
 }
 
 /** An album that can go to the export (no blocking finding). */

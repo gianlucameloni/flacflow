@@ -1,60 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, Languages, Search, X } from "lucide-react";
+import { Languages, Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { IntlCandidate, IntlEdit, IntlField, IntlRelease, TrackRow } from "../api/types";
-import { composeIntl, hasCjk } from "../grid/intl";
+import type { IntlField, IntlRelease, TrackRow } from "../api/types";
+import { composeIntl } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
-import { tMsg, translate, useT } from "../i18n";
+import { tMsg, useT } from "../i18n";
+import type { ReviewBodyProps } from "./ReviewPanel";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
-import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, ReleaseSummary, rowKey, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
-
-const SOURCE_NAME = { itunes: "iTunes", discogs: "Discogs", musicbrainz: "MusicBrainz" } as const;
-
-/** «iTunes · official title»: the source and the kind of a candidate are always visible. */
-const CHIPS = {
-  itunes_official: "intlReview.chip.itunes_official",
-  discogs_translation: "intlReview.chip.discogs_translation",
-  musicbrainz_alias: "intlReview.chip.musicbrainz_alias",
-  musicbrainz_transliteration: "intlReview.chip.musicbrainz_transliteration",
-} as const;
-
-function chipText(c: IntlCandidate): string {
-  const key = CHIPS[`${c.source}_${c.kind}` as keyof typeof CHIPS];
-  return key ? translate(key) : translate("intlReview.chip.other", { source: SOURCE_NAME[c.source] ?? c.source, kind: c.kind });
-}
-
-function SourceChip({ c }: { c: IntlCandidate }) {
-  // a transliteration is a weaker kind of answer: dashed, neutral chip instead of the blue one
-  return c.kind === "transliteration" ? (
-    <Badge className="border border-dashed border-zinc-400 italic" data-testid="intl-chip" data-kind={c.kind} data-source={c.source}>
-      {chipText(c)}
-    </Badge>
-  ) : (
-    <Badge tone="info" data-testid="intl-chip" data-kind={c.kind} data-source={c.source}>
-      {chipText(c)}
-    </Badge>
-  );
-}
-
-interface RowState {
-  checked: boolean;
-  value: string;
-}
-
-const rowKey = (f: IntlField) => `${f.tag}|${f.current}|${f.track_ids.join(",")}`;
-
-/** What a row starts as: the existing international value (unchecked), else the recommendation (checked), else nothing. */
-function initial(f: IntlField): RowState {
-  if (f.existing) return { checked: false, value: f.existing };
-  const rec = f.recommended !== null ? f.candidates[f.recommended] : undefined;
-  return rec ? { checked: true, value: rec.value } : { checked: false, value: "" };
-}
 
 function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
   if (!t) return "";
@@ -69,10 +28,10 @@ function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
  * (iTunes, MusicBrainz, Discogs with a token) and choose which ones to store as the `*_INTL` tags, as one undoable change.
  * Nothing is written until «Apply selected». The panel stays open afterwards and shows the stored values.
  */
-export function IntlTitlesReview({ albumId, onClose }: { albumId: number; onClose: () => void }) {
+export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: ReviewBodyProps) {
   const t = useT();
   const qc = useQueryClient();
-  const [release, setRelease] = useState("");
+  const [release, setRelease] = useState(initialRelease ?? "");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -93,7 +52,7 @@ export function IntlTitlesReview({ albumId, onClose }: { albumId: number; onClos
   const data = q.data;
   // a value already in Latin script has nothing to translate: not listed (unless it has a stored international value)
   const allFields = data?.fields;
-  const fields = useMemo(() => allFields?.filter((f) => hasCjk(f.current) || !!f.existing), [allFields]);
+  const fields = useMemo(() => listedFields(allFields), [allFields]);
   const hidden = (allFields?.length ?? 0) - (fields?.length ?? 0);
   const format = general.data?.intl_format ?? "{original} ({international})";
   const trackById = useMemo(() => new Map((tracks.data?.tracks ?? []).map((x) => [x.id, x] as const)), [tracks.data]);
@@ -117,14 +76,7 @@ export function IntlTitlesReview({ albumId, onClose }: { albumId: number; onClos
 
   const apply = useMutation({
     mutationFn: () => {
-      const edits: IntlEdit[] = selected.map((f) => {
-        const value = stateOf(f).value.trim();
-        const cand = f.candidates.find((c) => c.value === value);
-        const e: IntlEdit = { tag: f.tag, track_ids: f.track_ids, value };
-        if (f.tag === "ARTIST" || f.tag === "ALBUMARTIST") e.original = f.current;
-        if (cand) e.source = cand.source;
-        return e;
-      });
+      const edits = selected.map((f) => toEdit(f, stateOf(f).value));
       return api.intlApply(albumId, edits);
     },
     onSuccess: (r) => {
@@ -161,32 +113,6 @@ export function IntlTitlesReview({ albumId, onClose }: { albumId: number; onClos
   albumFields.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
   const titleFields = (fields ?? []).filter((f) => f.tag === "TITLE");
   const busy = q.isFetching;
-
-  const releaseHeader = () => {
-    if (!chosen) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("intlReview.noRelease")}</p>;
-    const tracksOk = chosen.tracks !== null && chosen.tracks === trackCount;
-    const dateOk = chosen.confidence === "full" || !tracksOk;
-    const mark = (ok: boolean, label: string) => (
-      <span className={ok ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"} data-ok={ok ? "1" : "0"}>
-        {ok ? <Check size={12} className="inline" aria-hidden /> : <X size={12} className="inline" aria-hidden />} {label}
-      </span>
-    );
-    return (
-      <div className="space-y-1" data-testid="intl-release">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="info">{SOURCE_NAME[chosen.source]}</Badge>
-          <span className="font-medium">{chosen.title}</span>
-        </div>
-        <div className="text-xs text-zinc-600 dark:text-zinc-300">
-          {[chosen.artist, chosen.date.slice(0, 4), chosen.tracks !== null ? t("count.track", { n: chosen.tracks }) : ""].filter(Boolean).join(" · ")}
-        </div>
-        <div className="flex gap-3 text-xs" data-testid="intl-confidence">
-          {mark(dateOk, t("intlReview.dateMatches"))}
-          {mark(tracksOk, t("intlReview.tracksMatch"))}
-        </div>
-      </div>
-    );
-  };
 
   const fieldRow = (f: IntlField, label: string) => {
     const s = stateOf(f);
@@ -284,7 +210,7 @@ export function IntlTitlesReview({ albumId, onClose }: { albumId: number; onClos
           <>
             <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("intlReview.matchedRelease")}</h3>
-              {releaseHeader()}
+              <ReleaseSummary chosen={chosen} trackCount={trackCount} />
               {data.release_candidates.length > 1 && (
                 <select
                   className="select text-xs"

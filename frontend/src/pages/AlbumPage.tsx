@@ -20,7 +20,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
 
-export function AlbumPage({ albumId, focusTag, review }: { albumId: number; focusTag?: string; review?: string }) {
+export function AlbumPage({ albumId, focusTag, review, release }: { albumId: number; focusTag?: string; review?: string; release?: string }) {
   const t = useT();
   const navigate = useNavigate();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
@@ -83,7 +83,7 @@ export function AlbumPage({ albumId, focusTag, review }: { albumId: number; focu
 
   return (
     <div className={`space-y-4 ${reviewKind ? reviewMargin(reviewKind) : ""}`}>
-      {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} />}
+      {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} />}
       <PageHeader
         actions={<UndoRedo />}
         title={albumTitle(album)}

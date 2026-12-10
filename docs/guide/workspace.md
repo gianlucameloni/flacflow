@@ -194,7 +194,7 @@ The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.
 
 Names in the original script (Japanese, Korean, Chinese) are hard to read in a player or a folder listing that does not show them. A note on the album, *Titles in original script*,
 appears when the artist, album artist, album or a title of an album has Han, Hiragana, Katakana or Hangul characters and no international value yet. It is only a note: nothing is
-changed unless you open the review (the *Look up international titles…* button) and choose.
+changed unless you look it up (the *Look up* button of the *Suggestions* row) and choose.
 
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
@@ -213,9 +213,17 @@ changed unless you open the review (the *Look up international titles…* button
 - **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › General › International titles*. The field is write-only (it
   only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
 
+### Suggestions
+
+Notes that offer something you can act on (international titles, a better cover) are not buried in *Details*: on the album page they have their own block, *Suggestions*, right below the items to decide. They are still notes: they do not count in the status pill or in *N to decide*, and *Keep as is* moves them to *Details › Kept as is*.
+
+- **Look up (international titles).** Nothing is asked until you press *Look up*. The row then expands in place: the matched release (source, title, year, tracks, and whether date and track count agree), a *Source* menu with the releases found by iTunes, Discogs and MusicBrainz (Discogs says *not configured* without a token; changing the source asks again), how many fields have a recommended value (and how many of those are transliterations) and a preview of the album name. *Apply recommended (n)* stores exactly what the review panel would preselect, as one undoable change; *Review…* opens the panel on the same release; *Keep original titles* dismisses the suggestion. If nothing is found the row says so (*No international titles found*) and offers *Keep original titles*.
+- **Better cover.** A single *Review…* button opens the cover search panel.
+- **In the album lists.** In *Workspace › By album* and on the Export page a small icon next to the status pill (the *文A* icon for international titles, an image for the cover) says a suggestion is open. Hover for its name; a click opens the album page with the review panel. It disappears when the suggestion is dismissed.
+
 ### The review panel for international titles
 
-The note *Titles in original script* has the action *Look up international titles…*; it opens the review panel (`#/album/<id>?review=intl_titles`), which is wider than the cover panel. The lookup runs when the panel opens
+The suggestion *Titles in original script* has the inline *Look up* and the *Review…* button; it opens the review panel (`#/album/<id>?review=intl_titles`), which is wider than the cover panel. The lookup runs when the panel opens
 and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
 
 - **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
