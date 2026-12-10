@@ -12,6 +12,7 @@ import { WARNING_LABELS } from "../lib";
 
 export type StatusFix =
   | { kind: "uniform"; tag: string; values: string[] }
+  | { kind: "disc_total"; total: number }
   | { kind: "crop"; hash: string; track_ids: number[] }
   | { kind: "cover_search" }
   | { kind: "focus"; tag: string };
@@ -64,6 +65,15 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   for (const w of a.warning_items) {
     const tag = w.code === "tag_missing" ? (w.tag ?? "") : "";
     if (tag && missing.has(tag.toUpperCase())) continue;
+    if (w.code === "disc_total" && w.message) {
+      push({
+        key: "disc-total",
+        tier: w.tier,
+        text: tMsg(w.message),
+        fix: w.data?.disc_total_fix ? { kind: "disc_total", ...w.data.disc_total_fix } : undefined,
+      });
+      continue;
+    }
     push({
       key: `w:${w.code}${tag ? `:${tag}` : ""}`,
       tier: w.tier,
@@ -94,7 +104,8 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   // is a real block; the rest is counted after the pipeline
   if (a.pipeline_pending) {
     block.splice(0, block.length, ...block.filter((b) => b.key === "corrupt"));
-    decision.length = 0;
+    // the disc total reads the tags, not the pipeline: it stays
+    decision.splice(0, decision.length, ...decision.filter((d) => d.key === "disc-total"));
   }
   let level: AlbumStatusModel["level"] = "ready";
   let pill = t("status.ready");

@@ -178,6 +178,8 @@ export const api = {
   }) => request<AlbumDiff>("api/pipeline/test", { method: "POST", ...json(body) }),
   uniformTag: (albumId: number, tag: string, values: string[]) =>
     request<unknown>(`api/albums/${albumId}/uniform-tag`, { method: "POST", ...json({ tag, values }) }),
+  setDiscTotal: (albumId: number, total: number) =>
+    request<unknown>(`api/albums/${albumId}/set-disc-total`, { method: "POST", ...json({ total }) }),
   testRegex: (body: { pattern: string; source: string; album_id?: number; limit?: number }) =>
     request<RegexTest>("api/pipeline/test-regex", { method: "POST", ...json(body) }),
   previewPipeline: (body: PipelineRequest) =>

@@ -144,6 +144,7 @@ SEED_COMMON: list[dict[str, Any]] = [
     # DESIGN 17.5: compilation runs before the whitelist (it reads COMPILATION), so the whitelist also
     # keeps the tags these two rules deal with
     {"type": "compilation", "params": {"value": "Various Artists"}},
+    {"type": "normalize_date", "params": {"tags": ["DATE", "ORIGINALDATE"], "placeholder_year_only": True}},
     {"type": "tag_whitelist", "params": {"tags": [*REQUIRED_TAGS, *SORT_COMPILATION_TAGS, *LYRICS_TAGS]}},
     {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {"type": "compute_totals", "params": {}},

@@ -8,6 +8,7 @@ The rule types available in provider pipelines and in the Common pipeline, and h
 |---|---|
 | `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *Only if empty* or *Overwrite* |
 | `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *Full-width → ASCII*: converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
+| `normalize_date` | Writes the date tags as `YYYY-MM-DD` (tags: default `DATE`, `ORIGINALDATE`). ISO timestamps lose the time and the zone (`2014-03-07T12:34:56.000Z` → `2014-03-07`); `YYYY/MM/DD`, `YYYY.MM.DD` and `YYYYMMDD` are converted when they are a real date. Option *Midnight of January 1st = year only* (on by default): a timestamp at `00:00` on January 1st, which is how stores write a release whose day is unknown, becomes just `YYYY`; a plain `YYYY-01-01` without a time is never reduced. `YYYY`, `YYYY-MM`, `YYYY-MM-DD` and anything the rule does not recognise are left as they are, without a warning. Multi-value tags are handled value by value |
 | `normalize_keys` | Tag names in upper case (`Artist` → `ARTIST`), merging of duplicates |
 | `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (same for the disc); if the total exists and differs: warning |
 | `strip_patterns` | Removes suffixes/text (literal or regex) from the chosen tags, e.g. `(192kHz24bit)` |
@@ -24,7 +25,7 @@ The rule types available in provider pipelines and in the Common pipeline, and h
 | `compilation` | Album level. When the tracks have different `ARTIST` values (a `feat.` guest does not count) and no track has an `ALBUMARTIST` (and none says `COMPILATION=0`), sets `ALBUMARTIST` to a value of your choice (default `Various Artists`) and `COMPILATION=1` on every track. When some track already has `COMPILATION=1`, makes sure `ALBUMARTIST` is set (the value other tracks have, else the configured one) and adds `COMPILATION=1` where it is missing. Single-artist albums are left alone |
 | `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
 | `check_required` | Warnings only: tracks that lack the listed tags (a missing `TRACKNUMBER` blocks the export, the others are decisions) |
-| `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals |
+| `check_numbering` | Warnings only: missing or duplicate tracks per disc, inconsistent totals. A `DISCTOTAL` above the number of discs is not reported by this rule: it is an always-on album check, see [Disc total larger than the discs present](quality.md#disc-total-larger-than-the-discs-present) |
 
 Each rule has its own form and a live test on an album in the workspace.
 
@@ -43,10 +44,13 @@ rule field (it is then saved with *Save*).
 ## Initial providers and Common pipeline
 
 Initial providers: OTOTOY, Bandcamp, HDtracks (`tag_from_path` regex on the file name), Qobuz (empty).
-The initial Common pipeline normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`,
+The initial Common pipeline normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`, writes dates as `YYYY-MM-DD` (`normalize_date`),
 keeps only the essential tags, computes totals and checks album consistency and required tags.
 On existing installations a migration adds `normalize_unicode` (first) and
 `check_consistency` (before `check_required`) to the Common pipeline if they are missing.
+
+`normalize_date` sits right before `tag_whitelist` in the seeded Common pipeline. On existing installations a migration inserts it there (at the end when there is no
+`tag_whitelist`), enabled and with its default parameters, if the Common pipeline has no `normalize_date` yet; the downgrade removes it.
 
 New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the Common
 pipeline, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not

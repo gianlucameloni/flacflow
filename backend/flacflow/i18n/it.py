@@ -613,6 +613,7 @@ IT: dict[str, Any] = {
     "album.no_tracks_found": "Album senza tracce",
     "album.not_found": "Album non trovato",
     "label.unify_tag": "Uniforma {tag} a «{values}»",
+    "label.set_disc_total": "Imposta DISCTOTAL a {total}",
     "pipeline.hints_error": "Indizi: {error}",
     # ---- planner
     "plan.invalid_segment": "Segmento di percorso non valido: «{segment}»",
@@ -800,6 +801,8 @@ IT: dict[str, Any] = {
     "rule.tracktotal_differs": "{prefix}TRACKTOTAL ({total}) diverso dal numero di tracce ({count})",
     "rule.disctotal_inconsistent": "DISCTOTAL non coerente tra le tracce",
     "rule.disctotal_differs": "DISCTOTAL ({total}) diverso dal numero di dischi ({count})",
+    "rule.disctotal_too_big": "DISCTOTAL dice {total} dischi, ma nel workspace c'è solo il disco {discs}: le cartelle avranno «Disc N/». Correggi se l'album ha un solo disco.",
+    "rule.disctotal_too_big_many": "DISCTOTAL dice {total} dischi, ma nel workspace ci sono solo i dischi {discs}: le cartelle avranno «Disc N/». Correggi se l'album ha un solo disco.",
     "rule.cons_form": "{tag}: valori che differiscono solo per maiuscole, spazi o forma Unicode: {shown}",
     "rule.cons_form_top": "{tag}: valori che differiscono solo per maiuscole, spazi o forma Unicode: {shown}; il più frequente è «{value}» ({count}/{total})",
     "rule.cons_variants": {"one": "{tag}: valori diversi tra le tracce ({n} variante)", "other": "{tag}: valori diversi tra le tracce ({n} varianti)"},

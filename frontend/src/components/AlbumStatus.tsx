@@ -8,7 +8,7 @@ import { fmtNumber, tMsg, useT } from "../i18n";
 import { type AlbumStatusModel, type StatusFix, type StatusItem, albumStatus } from "./statusModel";
 import { Popover, anchorOf, type Anchor } from "./Popover";
 import { CoverSearchButton } from "./CoverSearchDialog";
-import { CropButton, FixButton } from "./FixButtons";
+import { CropButton, DiscTotalButton, FixButton } from "./FixButtons";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
 
@@ -41,6 +41,7 @@ export function useFocusTag(album: AlbumSummary, onFocusTag?: (tag: string) => v
 function Fix({ album, fix, focus }: { album: AlbumSummary; fix: StatusFix; focus: (tag: string) => void }) {
   const t = useT();
   if (fix.kind === "uniform") return <FixButton album={album} fix={fix} />;
+  if (fix.kind === "disc_total") return <DiscTotalButton album={album} total={fix.total} />;
   if (fix.kind === "crop") return <CropButton crop={fix} />;
   if (fix.kind === "cover_search") return <CoverSearchButton albumId={album.id} />;
   return (
@@ -175,7 +176,7 @@ export function AlbumStatus({
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [open, setOpen] = usePersistentState("flacflow.albumDetails", false);
   const [all, setAll] = useState(false);
-  const actions = model.level === "pending" ? model.block : [...model.block, ...model.decision];
+  const actions = [...model.block, ...model.decision]; // while pending only the pipeline-independent decisions are left (statusModel)
 
   if (density === "row") {
     const tip = [model.pill, ...actions.map((a) => a.text)].join("\n");

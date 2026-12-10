@@ -71,6 +71,46 @@ def album_missing_tags(tracks: list[Track]) -> list[str]:
     return out
 
 
+def declared_disc_total(tags: T.Tags) -> int | None:
+    """The largest disc total a track declares: DISCTOTAL, TOTALDISCS or the ``total`` of ``DISCNUMBER=n/total``."""
+    found = [n for key in ("DISCTOTAL", "TOTALDISCS") if (n := T.leading_int(T.get_first(tags, key))) is not None]
+    if m := re.match(r"\s*\d+\s*/\s*(\d+)", T.get_first(tags, "DISCNUMBER") or ""):
+        found.append(int(m.group(1)))
+    return max(found) if found else None
+
+
+def disc_total_edits(tags: T.Tags, total: int) -> dict[str, list[str]]:
+    """The tags the one-click «Set DISCTOTAL to n» fix writes on one track: DISCTOTAL always, TOTALDISCS when
+    present, and the total of an ``n/total`` DISCNUMBER."""
+    out = {"DISCTOTAL": [str(total)]}
+    if T.find_key(tags, "TOTALDISCS") is not None:
+        out["TOTALDISCS"] = [str(total)]
+    if m := re.match(r"(\s*\d+\s*)/\s*\d+", T.get_first(tags, "DISCNUMBER") or ""):
+        out["DISCNUMBER"] = [f"{m.group(1).strip()}/{total}"]
+    return out
+
+
+def disc_total_item(tracks: list[Track]) -> dict[str, Any] | None:
+    """The decision «the disc total says more discs than are present» (DESIGN 18.8), or None. Independent of the
+    pipeline: it reads the current tags, so it shows before and after the pipeline ran."""
+    declared = max((declared_disc_total(t.current_tags) or 0 for t in tracks), default=0)
+    discs = sorted({effective_disc(t) or 1 for t in tracks})
+    if declared <= len(discs):
+        return None
+    msg = Msg(
+        "rule.disctotal_too_big" if len(discs) == 1 else "rule.disctotal_too_big_many",
+        n=len(discs),
+        total=declared,
+        discs=", ".join(str(d) for d in discs),
+    )
+    return {
+        "code": "disc_total",
+        "tier": tiers.DECISION,
+        "message": msg,
+        "data": {"disc_total_fix": {"total": len(discs)}},
+    }
+
+
 def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     w: list[str] = []
     if not has_cover:
@@ -133,7 +173,10 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
             or t.current_pictures != t.original_pictures
         ),
         "warnings": album_warnings(tracks, cover is not None),
-        "warning_items": album_warning_items(album_warnings(tracks, cover is not None), cover, album_missing_tags(tracks)),
+        "warning_items": [
+            *album_warning_items(album_warnings(tracks, cover is not None), cover, album_missing_tags(tracks)),
+            *([d] if (d := disc_total_item(tracks)) else []),
+        ],
         "integrity": album_integrity(tracks),
         "analysis": album_analysis(tracks),
     }
