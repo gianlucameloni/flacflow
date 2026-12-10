@@ -307,3 +307,204 @@ def test_unknown_album_is_404(client, library, net):
     assert client.get("/api/albums/9999/cover-search").status_code == 404
     r = client.post("/api/albums/9999/cover-search/apply", json={"full_url": IT_FULL, "provider": "itunes"})
     assert r.status_code == 404
+
+
+# ------------------------------------------------------------------ relevance (unrelated artists are flagged, not dropped)
+
+
+def test_unrelated_artists_are_flagged_and_last(client, library, net):
+    net.routes[cs.ITUNES_URL] = j(
+        {
+            "results": [
+                {"collectionId": i, "collectionName": name, "artistName": art, "artworkUrl100": IT_ART.replace("abc", f"a{i}")}
+                for i, (name, art) in enumerate(
+                    [
+                        ("WHEN WE ALL FALL ASLEEP, WHERE DO WE GO?", "Billie Eilish"),
+                        ("Night", "The Yuki!"),
+                        ("Night (Live)", "Yuki & Friends"),
+                        ("Spider-Man", "Various Artists"),
+                        ("Night", "Various Artists"),
+                    ]
+                )
+            ]
+        }
+    )
+    open_ws(client)
+    body = search(client, album(client)["id"]).json(raw=True)
+    flags = {x["title"] + "|" + x["artist"]: x["unrelated"] for x in body["candidates"]}
+    assert flags == {
+        "WHEN WE ALL FALL ASLEEP, WHERE DO WE GO?|Billie Eilish": True,
+        "Night|The Yuki!": False,
+        "Night (Live)|Yuki & Friends": False,
+        "Spider-Man|Various Artists": True,
+        "Night|Various Artists": False,  # compilation, same title
+    }
+    assert [x["unrelated"] for x in body["candidates"]] == [False, False, False, True, True]
+
+
+def test_free_text_query_drives_relevance(client, library, net):
+    itunes_ok(net, name="Other", artist="Motion City Soundtrack")
+    open_ws(client)
+    body = search(client, album(client)["id"], "motion city soundtrack i am the movie").json(raw=True)
+    assert body["candidates"][0]["unrelated"] is False
+    body = search(client, album(client)["id"], "billie eilish").json(raw=True)
+    assert body["candidates"][0]["unrelated"] is True
+
+
+# ------------------------------------------------------------------ probe
+
+
+def img_bytes(fmt: str, size=(600, 400), **kw) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, (30, 90, 160)).save(buf, fmt, **kw)
+    return buf.getvalue()
+
+
+class FakeRange:
+    """``_http_range`` stand-in: honours Range (206 + total) or ignores it (200, body cut at the limit)."""
+
+    def __init__(self) -> None:
+        self.routes: dict[str, tuple] = {}
+        self.calls: list[tuple[str, int]] = []
+
+    def __call__(self, url, ua, limit):
+        self.calls.append((url, limit))
+        for prefix, (status, loc, body, honour) in self.routes.items():
+            if url.startswith(prefix):
+                if isinstance(body, BaseException):
+                    raise body
+                return status, loc, body[:limit], (len(body) if honour is not False else None)
+        raise urllib.error.URLError("no route: " + url)
+
+
+@pytest.fixture
+def rng(monkeypatch):
+    cs._probe_cache.clear()
+    r = FakeRange()
+    monkeypatch.setattr(cs, "_http_range", r)
+    return r
+
+
+def probe_api(client, *items):
+    r = client.post("/api/cover-search/probe", json={"items": [{"provider": p, "full_url": u} for p, u in items]})
+    assert r.status_code == 200, r.text
+    return r.json(raw=True)["results"]
+
+
+def test_probe_partial_jpeg_and_png(client, rng):
+    jpg = img_bytes("JPEG", (1425, 1425))
+    png = img_bytes("PNG", (900, 900))
+    rng.routes[IT_FULL] = (206, None, jpg[:2000], True)
+    rng.routes[DZ_XL] = (200, None, png[:100], False)
+    rng.routes[CAA_IMG] = (200, None, png, True)
+    # a cut file: the header is enough
+    res = probe_api(client, ("itunes", IT_FULL), ("deezer", DZ_XL), ("caa", CAA_IMG))
+    assert res[0]["width"] == 1425 and res[0]["height"] == 1425 and res[0]["format"] == "jpeg"
+    assert res[0]["bytes"] == 2000  # total as reported (Content-Range) for the canned body
+    assert res[1]["format"] == "png" and (res[1]["width"], res[1]["height"]) == (900, 900) and res[1]["bytes"] is None
+    assert res[2]["bytes"] == len(png) and res[2]["full_url"] == CAA_IMG
+
+
+def test_probe_asks_for_the_start_only_and_retries_larger(client, rng, monkeypatch):
+    # the header does not fit in the first 64 KiB (huge EXIF): the first parse fails, one retry with 256 KiB succeeds
+    full = img_bytes("JPEG", (800, 800))
+
+    pad = b"\xff\xe1" + (65000).to_bytes(2, "big") + b"\0" * 64998  # a 65 KB APP1 segment before the SOF
+    big = full[:2] + pad + pad + full[2:]  # > 128 KiB of metadata
+    rng.routes[IT_FULL] = (200, None, big, True)
+    res = probe_api(client, ("itunes", IT_FULL))[0]
+    assert (res["width"], res["height"]) == (800, 800)
+    assert [lim for _, lim in rng.calls] == [cs.PROBE_FIRST, cs.PROBE_RETRY]
+    # a normal small file needs one request only
+    rng.calls.clear()
+    rng.routes[DZ_XL] = (200, None, img_bytes("JPEG", (50, 50)), True)
+    probe_api(client, ("deezer", DZ_XL))
+    assert rng.calls == [(DZ_XL, cs.PROBE_FIRST)]
+
+
+def test_probe_disallowed_hosts_make_no_request(client, rng):
+    bad = [
+        ("itunes", "http://is1-ssl.mzstatic.com/x.jpg"),
+        ("itunes", "https://127.0.0.1/x.jpg"),
+        ("deezer", IT_FULL),
+        ("itunes", "https://is1-ssl.mzstatic.com.evil.example/x.jpg"),
+        ("itunes", "https://user@is1-ssl.mzstatic.com/x.jpg"),
+        ("nope", IT_FULL),
+    ]
+    res = probe_api(client, *bad)
+    assert all("error" in r and "width" not in r for r in res)
+    assert res[0]["error"]["code"] == "cover_search.host_not_allowed"
+    assert res[-1]["error"]["code"] == "cover_search.unknown_provider"
+    assert rng.calls == []
+
+
+def test_probe_redirects_are_checked(client, rng):
+    rng.routes[IT_FULL] = (302, "http://127.0.0.1:8080/secret.jpg", b"", True)
+    res = probe_api(client, ("itunes", IT_FULL))[0]
+    assert res["error"]["code"] == "cover_search.host_not_allowed"
+    assert [u for u, _ in rng.calls] == [IT_FULL]
+    # allowed hop (coverartarchive -> archive.org) is followed
+    rng.calls.clear()
+    rng.routes[CAA_IMG] = (307, "https://ia800000.us.archive.org/1/x.jpg", b"", True)
+    rng.routes["https://ia800000.us.archive.org/"] = (200, None, img_bytes("JPEG", (700, 700)), True)
+    res = probe_api(client, ("caa", CAA_IMG))[0]
+    assert res["width"] == 700
+    # endless redirects
+    rng.routes[DZ_XL] = (302, DZ_XL, b"", True)
+    assert probe_api(client, ("deezer", DZ_XL))[0]["error"]["code"] == "cover_search.too_many_redirects"
+
+
+def test_probe_cache_hit_and_errors_not_cached(client, rng):
+    rng.routes[IT_FULL] = (200, None, img_bytes("PNG", (320, 320)), True)
+    assert probe_api(client, ("itunes", IT_FULL))[0]["width"] == 320
+    assert probe_api(client, ("itunes", IT_FULL))[0]["width"] == 320
+    assert len(rng.calls) == 1
+    rng.routes[DZ_XL] = (200, None, b"<html>no</html>", True)
+    r = probe_api(client, ("deezer", DZ_XL))[0]
+    assert r["error"]["code"] == "cover_search.probe_failed"
+    probe_api(client, ("deezer", DZ_XL))
+    assert len([c for c in rng.calls if c[0] == DZ_XL]) == 2  # asked again: errors are not cached
+    rng.routes[CAA_IMG] = (200, None, urllib.error.URLError("down"), True)
+    assert probe_api(client, ("caa", CAA_IMG))[0]["error"]["code"] == "cover_search.conn_failed"
+
+
+def test_probe_request_limits(client, rng):
+    r = client.post("/api/cover-search/probe", json={"items": [{"provider": "itunes", "full_url": IT_FULL}] * 31})
+    assert r.status_code == 422
+    assert probe_api(client) == []
+
+
+def test_http_range_sends_range_and_reads_total(monkeypatch):
+    seen = {}
+
+    class Resp:
+        def __init__(self, status, headers, body):
+            self.status, self.headers, self._b = status, headers, body
+
+        def read(self, n):
+            seen["read"] = n
+            return self._b[:n]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def __init__(self, resp):
+            self.resp = resp
+
+        def open(self, req, timeout):
+            seen["range"] = req.get_header("Range")
+            return self.resp
+
+    for resp, total in (
+        (Resp(206, {"Content-Range": "bytes 0-65535/123456"}, b"x" * 70000), 123456),
+        (Resp(200, {"Content-Length": "999"}, b"x" * 70000), 999),
+        (Resp(206, {}, b"x"), None),
+    ):
+        monkeypatch.setattr(cs.urllib.request, "build_opener", lambda *_a, _r=resp: Opener(_r))
+        status, loc, body, tot = cs._http_range("https://x", "ua", 65536)
+        assert seen["range"] == "bytes=0-65535" and seen["read"] == 65536 and len(body) <= 65536
+        assert tot == total

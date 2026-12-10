@@ -97,12 +97,17 @@ JPEG stays JPEG (quality 95) and PNG stays PNG.
 The *Find a better cover…* button (in the side panel's cover area, and next to the small-cover warning) opens the cover review panel
 on the right of the album page (the track grid stays visible). It shows the current cover with its size and, below, candidates found online, each with its source, size ("up to 3000×3000" when only the maximum is known
 before downloading), title, artist and year; a chip warns when the track count differs from the album's, and those come last.
+Real sizes are measured: the server reads only the first bytes of each candidate image from its provider (never more than 64 KiB, 256 KiB at most
+for an image with a large header) and the card shows e.g. "1425×1425 · 1.2 MB" instead of "up to 3000×3000" (*measuring…* while it works; if a
+measurement fails the card keeps the provider's own label). A *not square* mark appears when width and height differ, and the largest measured image is marked *Largest*;
+the cards are never reordered after measuring. Results of an unrelated artist (e.g. another album that merely matched the words) are not hidden but
+collected under a collapsed *Other results (n)*, and identical results from the same source are shown once with "×n".
 The search is prefilled with the album artist and album and you can change it. Pick a cover and press *Use this cover*: it becomes the front cover of every track of the album
 as one change you can undo (*Undo* or the toast link); the source files are not touched. Nothing is chosen or saved automatically.
 
 The requests are made by the FlacFlow server (not by the browser, except the thumbnails) to iTunes, Deezer and MusicBrainz / Cover Art Archive,
 with the header `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`; no account or key is needed.
-If a source does not answer, the others are still shown with a note. The chosen image is downloaded by the server only from those sources' own image hosts, up to 25 MB, JPEG or PNG.
+If a source does not answer, the others are still shown with a note. The measurement and the chosen image's download both go through the server, only to those sources' own image hosts, up to 25 MB, JPEG or PNG.
 
 ## Disc total larger than the discs present
 

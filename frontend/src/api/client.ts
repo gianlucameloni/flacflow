@@ -62,6 +62,7 @@ import type {
   RunItem,
   EditItem,
   FolderImage,
+  CoverProbe,
   CoverSearchResult,
   HistoryResult,
   PictureAction,
@@ -229,6 +230,8 @@ export const api = {
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
   coverSearch: (albumId: number, q: string) =>
     request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}`),
+  coverProbe: (items: { provider: string; full_url: string }[]) =>
+    request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
     request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
   intlApply: (albumId: number, edits: IntlEdit[]) =>

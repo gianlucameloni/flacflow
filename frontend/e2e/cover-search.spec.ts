@@ -4,8 +4,8 @@ import { expect, test } from "./fixtures";
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 const CANDIDATES = [
-  { id: "itunes:1", provider: "itunes", title: "Night Signals", artist: "Yuki Tanaka", year: "2026", tracks: 6, thumb_url: "https://covers.invalid/itunes/thumb.png", full_url: "https://covers.invalid/itunes/full.jpg", width: 1400, height: 1400, exact: false, tracks_mismatch: false },
-  { id: "caa:2", provider: "caa", title: "Night Signals (Deluxe)", artist: "Yuki Tanaka", year: "2026", tracks: 12, thumb_url: "https://covers.invalid/caa/thumb.png", full_url: "https://covers.invalid/caa/full.jpg", width: 1200, height: 1200, exact: true, tracks_mismatch: true },
+  { id: "itunes:1", provider: "itunes", title: "Night Signals", artist: "Yuki Tanaka", year: "2026", tracks: 6, thumb_url: "https://covers.invalid/itunes/thumb.png", full_url: "https://covers.invalid/itunes/full.jpg", width: 1400, height: 1400, exact: false, tracks_mismatch: false, unrelated: false },
+  { id: "caa:2", provider: "caa", title: "Night Signals (Deluxe)", artist: "Yuki Tanaka", year: "2026", tracks: 12, thumb_url: "https://covers.invalid/caa/thumb.png", full_url: "https://covers.invalid/caa/full.jpg", width: 1200, height: 1200, exact: true, tracks_mismatch: true, unrelated: false },
 ];
 
 test("cover search (mocked API): a small cover offers 'Find a better cover', the candidate is applied", async ({ page, api }) => {
@@ -23,6 +23,10 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
       searchQuery = new URL(route.request().url()).searchParams.get("q");
       return route.fulfill({ json: { candidates: CANDIDATES, errors: [], query: "Yuki Tanaka Night Signals", current: null, album_tracks: 6 } });
     });
+    // the probe fails: the cards keep the provider's own size label
+    await page.route("**/api/cover-search/probe", (route) =>
+      route.fulfill({ json: { results: CANDIDATES.map((c) => ({ full_url: c.full_url, error: { code: "cover_search.probe_failed", params: {} } })) } }),
+    );
     await page.route("**/api/albums/*/cover-search/apply", (route) => {
       applyBody = route.request().postDataJSON();
       return route.fulfill({ json: { changeset: null, workspace: {}, picture: { hash: "0".repeat(64), mime: "image/jpeg", width: 1400, height: 1400, size: 1000 } } });
@@ -59,4 +63,96 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     await expect(page.getByText("Copertina da iTunes applicata")).toBeVisible();
     await expect(panel).toBeHidden();
   }
+});
+
+test("cover search probe: measuring, real sizes, largest, not square, duplicates and other results", async ({ page, api }) => {
+  await api.json("put", "/api/settings/general", { cover_min_side: 1000 });
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+
+  const cand = (id: string, provider: string, title: string, artist: string, extra: Record<string, unknown> = {}) => ({
+    id, provider, title, artist, year: "2008", tracks: 6, thumb_url: `https://covers.invalid/${id}/thumb.png`, full_url: `https://covers.invalid/${id}/full.jpg`,
+    width: null, height: null, exact: false, tracks_mismatch: false, unrelated: false, ...extra,
+  });
+  const list = [
+    cand("itunes:1", "itunes", "I Am The Movie", "Motion City Soundtrack", { width: 3000, height: 3000 }),
+    cand("deezer:3", "deezer", "I Am The Movie", "Motion City Soundtrack", { width: 1000, height: 1000, exact: true }),
+    cand("caa:2", "caa", "I Am The Movie", "Motion City Soundtrack"),
+    // same release group: another release with the same front image (same real size, same thumbnail)
+    cand("caa:4", "caa", "I Am The Movie", "Motion City Soundtrack", { thumb_url: "https://covers.invalid/caa:2/thumb.png", full_url: "https://covers.invalid/caa:4/full.jpg" }),
+    cand("itunes:9", "itunes", "WHEN WE ALL FALL ASLEEP", "Billie Eilish", { width: 3000, height: 3000, unrelated: true }),
+  ];
+  const real: Record<string, unknown> = {
+    "itunes:1": { width: 1425, height: 1425, bytes: 1_200_000, format: "jpeg" },
+    "deezer:3": { width: 1000, height: 1000, bytes: 300_000, format: "jpeg" },
+    "caa:2": { width: 1200, height: 1000, bytes: 400_000, format: "jpeg" },
+    "caa:4": { width: 1200, height: 1000, bytes: 400_000, format: "jpeg" },
+    "itunes:9": { width: 3000, height: 3000, bytes: 5_000_000, format: "jpeg" },
+  };
+  let probeBody: { items: { provider: string; full_url: string }[] } | null = null;
+  let probeCalls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/covers.invalid/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
+  await page.route("**/api/albums/*/cover-search*", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { candidates: list, errors: [], query: "Motion City Soundtrack I Am The Movie", current: { hash: "0".repeat(64), mime: "image/jpeg", width: 600, height: 600, size: 90_000 }, album_tracks: 6 } });
+  });
+  await page.route("**/api/cover-search/probe", async (route) => {
+    probeCalls += 1;
+    probeBody = route.request().postDataJSON();
+    await gate;
+    return route.fulfill({ json: { results: probeBody!.items.map((i) => ({ full_url: i.full_url, ...(real[i.full_url.split("/")[3]!] as object) })) } });
+  });
+
+  await page.goto(`/#/album/${album!.id}`);
+  const warning = page.getByTestId("status-suggestions").getByTestId("suggestion-item").filter({ hasText: /Copertina piccola/ });
+  await warning.getByTestId("suggestion-review").click();
+  const dialog = page.getByTestId("cover-search-dialog");
+  const main = dialog.locator('[data-testid="cover-candidate"][data-section="main"]');
+  const others = dialog.locator('[data-testid="cover-candidate"][data-section="others"]');
+
+  // while the probe is pending every card says "measuring…" (before: the provider's own label where it has one)
+  await expect(main).toHaveCount(4);
+  await expect(main.getByTestId("cover-size").filter({ hasText: "misurazione…" })).toHaveCount(4);
+  await expect(dialog.getByTestId("cover-largest")).toHaveCount(0);
+  release();
+
+  // one request, all candidates
+  await expect(main.nth(0).getByTestId("cover-size")).toContainText("1425×1425 · 1,2 MB");
+  expect(probeCalls).toBe(1);
+  expect(probeBody!.items).toHaveLength(5);
+  expect(probeBody!.items[0]).toEqual({ provider: "itunes", full_url: "https://covers.invalid/itunes:1/full.jpg" });
+
+  // duplicates collapse to one card with "×2"; the order is unchanged
+  await expect(main).toHaveCount(3);
+  await expect(main.nth(1)).toContainText("Deezer");
+  await expect(main.nth(1).getByTestId("cover-size")).toContainText("1000×1000 · 300 kB");
+  await expect(main.nth(2)).toContainText("Cover Art Archive");
+  await expect(main.nth(2).getByTestId("cover-size")).toContainText("1200×1000 · 400 kB");
+  await expect(main.nth(2).getByTestId("cover-copies")).toHaveText("×2");
+  await expect(main.nth(0).getByTestId("cover-copies")).toHaveCount(0);
+
+  // not square, only on the non-square one
+  await expect(main.nth(2)).toContainText("non quadrata");
+  await expect(main.nth(0)).not.toContainText("non quadrata");
+
+  // "largest" on the biggest real image among the main results (the unrelated 3000x3000 does not count)
+  await expect(dialog.getByTestId("cover-largest")).toHaveCount(1);
+  await expect(main.nth(0).getByTestId("cover-largest")).toBeVisible();
+
+  // the year is on its own line, never truncated with the artist
+  await expect(main.nth(2)).toContainText("2008");
+
+  // unrelated results: collapsed section, same kind of card
+  const section = dialog.getByTestId("cover-others");
+  await expect(section).toContainText("Altri risultati (1)");
+  await expect(others).toHaveCount(1);
+  await expect(others.first()).toBeHidden();
+  await section.locator("summary").click();
+  await expect(others.first()).toBeVisible();
+  await expect(others.first().getByTestId("cover-size")).toContainText("3000×3000 · 5,0 MB");
+
+  // the current cover is shown the same way, with the mark when not square
+  await expect(dialog.getByTestId("cover-search-current")).toContainText("600×600 · 90 kB");
 });
