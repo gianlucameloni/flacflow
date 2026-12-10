@@ -597,6 +597,34 @@ def cancel_run(
 # ------------------------------------------------------------------ cleanup
 
 
+class ArchiveGroupIn(BaseModel):
+    """One group of the archive preview as the user left it for this run."""
+
+    id: str
+    destination: str | None = None  # None = the rule's (or the default) destination
+    keep_from: str | None = None
+    do_not_move: bool = False
+
+
+class ArchiveChoiceIn(BaseModel):
+    groups: list[ArchiveGroupIn] = []
+    policy: str = "keep_both"
+    confirm_overwrite: bool = False
+    token: str  # of the preview the choices were made on: a run on changed files is refused
+
+
+class ArchivePreviewIn(BaseModel):
+    include_unverified: bool = False
+    groups: list[ArchiveGroupIn] = []
+
+
+def _overrides(groups: list[ArchiveGroupIn]) -> dict[str, dict[str, Any]]:
+    return {
+        g.id: {"destination": g.destination, "keep_from": g.keep_from, "do_not_move": g.do_not_move}
+        for g in groups
+    }
+
+
 class CleanupRequest(BaseModel):
     mode: Literal["keep", "archive", "delete"]
     confirm_count: int | None = None
@@ -604,6 +632,9 @@ class CleanupRequest(BaseModel):
     include_unverified: bool = False
     # delete although the run wrote no FLAC destination (the FLAC sources would be the only copy)
     allow_delete_without_flac: bool = False
+    # archive mode: the choices made in the preview; without them the rules' defaults apply and a name
+    # that exists is kept as "(2)" (what the automatic mode does)
+    archive: ArchiveChoiceIn | None = None
 
 
 @router.get("/export/runs/{run_id}/cleanup")
@@ -619,6 +650,24 @@ def cleanup_preview(
         **cleanup_mod.plan_cleanup(session, settings, ws, run, include_unverified).view(),
         "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
     }
+
+
+@router.post("/export/runs/{run_id}/cleanup/archive-preview")
+def archive_preview(
+    run_id: int,
+    body: ArchivePreviewIn,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    """The archive preview with the destinations / anchors the user changed for this run."""
+    run = _run(session, run_id)
+    try:
+        return cleanup_mod.archive_preview(
+            session, settings, ws, run, body.include_unverified, _overrides(body.groups)
+        )
+    except cleanup_mod.CleanupError as exc:
+        raise HTTPException(400, detail(exc)) from exc
 
 
 @router.post("/export/runs/{run_id}/cleanup")
@@ -638,9 +687,15 @@ def cleanup_run(
     run = _run(session, run_id)
     if run.status == "running":
         raise fail(409, "export.running_short")
+    choice = None
+    if body.archive is not None:
+        choice = cleanup_mod.ArchiveChoice(
+            _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite, body.archive.token
+        )
     try:
         report = cleanup_mod.execute_cleanup(
-            session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified, body.allow_delete_without_flac,
+            session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified,
+            body.allow_delete_without_flac, choice,
         )
     except cleanup_mod.ConfirmationError as exc:
         raise HTTPException(400, detail(exc)) from exc

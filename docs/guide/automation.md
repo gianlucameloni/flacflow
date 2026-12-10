@@ -23,7 +23,7 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 ## Automatic mode
 
 An option per provider (Settings › Providers › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
-an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode).
+an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode). *Archive originals* in automatic mode follows the [archive rules](cleanup.md#archive-rules) of Settings › General (or the archive folder when no rule matches), with the path kept from the source root by default, and always keeps both files when a name is taken: it never overwrites unattended.
 If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
 exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
 recognized as automatic.

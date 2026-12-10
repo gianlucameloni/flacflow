@@ -21,7 +21,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedValueError, Msg, error_msg, join
 from ..settings import Settings
-from . import backup, general, history, hooks, purchases
+from . import archive_rules, backup, general, history, hooks, purchases
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
@@ -139,6 +139,7 @@ def export_document(
             "dsd_rate": general.get_dsd_rate(session),
             "cover_min_side": general.get_cover_min_side(session),
             "archive_dir": general.get_archive_dir(session),
+            "archive_rules": archive_rules.get_rules(session),
             "purchases_interval_min": purchases.get_interval(session),
             "history_retention_days": history.get_retention_days(session),
             **backup.get_config(session),
@@ -276,6 +277,11 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     if not isinstance(g["archive_dir"], str):
                         raise LocalizedValueError(Msg("imp.archive_text"))
                     out["archive_dir"] = g["archive_dir"].strip()  # checked in validate_against
+                if "archive_rules" in g:
+                    try:
+                        out["archive_rules"] = archive_rules.validate_shape(g["archive_rules"])  # destinations: validate_against
+                    except LocalizedValueError as exc:
+                        raise LocalizedValueError(Msg("imp.archive_rules_invalid", error=exc.msg)) from exc
                 if "purchases_interval_min" in g:
                     out["purchases_interval_min"] = purchases.validate_interval(
                         g["purchases_interval_min"]
@@ -526,6 +532,11 @@ def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings
             p.warnings.append(Msg("imp.warn_archive", path=raw, error=err))
         else:
             p.general["archive_dir"] = str(resolved)
+    if settings is not None and p.general and p.general.get("archive_rules"):
+        incoming = [x[d]["base_path"] for x in (p.exports or []) for d in prof.DESTINATIONS]
+        kept, warns = archive_rules.split_valid(session, settings, p.general["archive_rules"], incoming or None)
+        p.general["archive_rules"] = kept
+        p.warnings.extend(warns)
     if mode == "replace":
         if p.encoders is not None and not p.encoders:
             e.append(Msg("imp.need_encoder"))
@@ -797,6 +808,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "dsd_rate": general.SETTING_DSD_RATE,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
+            "archive_rules": archive_rules.SETTING_ARCHIVE_RULES,
             "purchases_interval_min": purchases.SETTING_INTERVAL,
             "history_retention_days": history.SETTING_RETENTION,
             "detect_threshold": providers_mod.SETTING_THRESHOLD,

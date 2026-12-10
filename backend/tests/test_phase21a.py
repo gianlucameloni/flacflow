@@ -299,7 +299,7 @@ def test_cleanup_archive_moves_the_original_folder(client, settings, tmp_path):
     r = do_cleanup(client, run, "archive")
     assert r.status_code == 200, r.text
     assert not d.exists(), r.json()
-    moved = arch / "done" / "W"
+    moved = arch / "done" / "Acquisti" / "W"  # the path from the source root is kept (DESIGN 18.6)
     assert sorted(p.name for p in moved.iterdir()) == ["01.wav", "02.wav", "cover.jpg"]
     assert not any(p.suffix == ".flac" for p in moved.rglob("*"))  # no staging copy travels along
     assert len(staging_files(settings)) == 2

@@ -8,6 +8,7 @@ export interface E2EState {
   exportFlac: string;
   exportMp3: string;
   exportPhone: string;
+  archive: string;
   reference: string;
   lrclibUrl: string;
   /** requests the LRCLIB stub received, newest last (the tests may inspect and clear it) */

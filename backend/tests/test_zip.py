@@ -417,16 +417,17 @@ def test_cleanup_archive_zip(aclient, bandcamp, asettings, tmp_path):
     run = export(aclient)
     pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
     mv = pv["archive"]["moves"]
-    assert mv == [{"from": ZIP_REL, "to": str(arch / "Originali" / "Artist - Night.zip"), "kind": "zip"}]
+    # the ZIP's path is kept from the source root by default (DESIGN 18.6)
+    assert mv == [{"from": ZIP_REL, "to": str(arch / "Originali" / ZIP_REL), "kind": "zip"}]
     r = archive(aclient, run)
     assert r.status_code == 200, r.text
     rep = r.json()
     assert rep["errors"] == [] and rep["moved"][0]["from"] == ZIP_REL
-    assert (arch / "Originali" / "Artist - Night.zip").read_bytes() == original
+    assert (arch / "Originali" / ZIP_REL).read_bytes() == original
     assert not bandcamp.exists() and staging_dirs(asettings) == []
     with Session(aclient.app.state.engine) as s:
         m = s.exec(select(ArchiveMove)).one()
-        assert (m.src_rel, m.archive_rel, m.is_dir) == (ZIP_REL, "Artist - Night.zip", False)
+        assert (m.src_rel, m.archive_rel, m.is_dir) == (ZIP_REL, ZIP_REL, False)
         assert m.workspace_rel == ZIP_REL and m.history_run_id is not None
     h = aclient.get("/api/export-history").json()
     assert h["archive"][0]["from"] == ZIP_REL
@@ -435,12 +436,14 @@ def test_cleanup_archive_zip(aclient, bandcamp, asettings, tmp_path):
 def test_archive_name_collision_gets_suffix(aclient, bandcamp, tmp_path):
     arch = tmp_path / "archive"
     set_archive(aclient, str(arch))
-    arch.mkdir(exist_ok=True)
-    (arch / "Artist - Night.zip").write_bytes(b"other")
+    existing = arch / ZIP_REL
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_bytes(b"other")
     open_zip(aclient)
     run = export(aclient)
     assert archive(aclient, run).status_code == 200
-    assert (arch / "Artist - Night (2).zip").is_file() and (arch / "Artist - Night.zip").read_bytes() == b"other"
+    renamed = existing.with_name(existing.stem + " (2).zip")
+    assert renamed.is_file() and existing.read_bytes() == b"other"
 
 
 def two_album_zip(mkzip):

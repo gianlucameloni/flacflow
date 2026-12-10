@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import general, history, providers, purchases, settings_io, sources
+from ..core import archive_rules, general, history, providers, purchases, settings_io, sources
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..i18n import Msg, detail, error_msg, fail  # noqa: F401
@@ -29,6 +29,7 @@ class GeneralIn(BaseModel):
     dsd_rate: str | None = None
     cover_min_side: int | None = None
     archive_dir: str | None = None
+    archive_rules: list[dict[str, Any]] | None = None
     purchases_interval_min: int | None = None
     history_retention_days: int | None = None
     detect_threshold: float | None = None
@@ -64,6 +65,12 @@ def put_general(
         if err:
             raise HTTPException(400, detail(err))
         new_archive = str(resolved) if resolved is not None else ""
+    new_rules: list[dict[str, str]] | None = None
+    if body.archive_rules is not None:
+        try:
+            new_rules = archive_rules.validate_rules(session, settings, body.archive_rules, ws_dir)
+        except ValueError as exc:
+            raise HTTPException(400, detail(exc)) from exc
     new_interval: int | None = None
     new_retention: int | None = None
     try:
@@ -97,6 +104,8 @@ def put_general(
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:
         prof.set_setting(session, general.SETTING_ARCHIVE_DIR, new_archive)
+    if new_rules is not None:
+        prof.set_setting(session, archive_rules.SETTING_ARCHIVE_RULES, new_rules)
     if new_retention is not None:
         prof.set_setting(session, history.SETTING_RETENTION, new_retention)
         history.prune_old(session.get_bind())  # type: ignore[arg-type]

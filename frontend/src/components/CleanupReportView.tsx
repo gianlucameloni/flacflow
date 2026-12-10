@@ -9,6 +9,11 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
   const moved = report.moved ?? [];
   const failed = report.failed ?? [];
   const otherErrors = failed.length > 0 ? [] : report.errors;
+  const skipped = report.skipped_count ?? 0;
+  const overwritten = report.overwritten_count ?? 0;
+  const renamed = report.renamed_count ?? 0;
+  const notMoved = report.not_moved ?? [];
+  const dirs = report.archive_dirs && report.archive_dirs.length > 0 ? report.archive_dirs : report.archive_dir ? [report.archive_dir] : [];
   const what =
     report.mode === "keep"
       ? t("export.sourceFilesLeft")
@@ -27,7 +32,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
       {moved.length > 0 && (
         <div data-testid="cleanup-moved">
           <div className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            {t.rich("export.movedToDir", { dir: report.archive_dir ? <span className="font-mono">{report.archive_dir}</span> : t("export.archiveWord") })}
+            {t.rich("export.movedToDir", { dir: dirs.length > 0 ? <span className="font-mono">{dirs.join(", ")}</span> : t("export.archiveWord") })}
           </div>
           <ul className="mt-1 space-y-1 text-xs">
             {moved.map((m) => (
@@ -42,6 +47,27 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {(skipped > 0 || overwritten > 0 || renamed > 0) && (
+        <div className="space-y-1 text-xs" data-testid="cleanup-conflicts">
+          {skipped > 0 && <div>{t("archive.skippedN", { n: skipped })}</div>}
+          {overwritten > 0 && <div>{t("archive.overwrittenN", { n: overwritten })}</div>}
+          {renamed > 0 && <div>{t("archive.renamedN", { n: renamed })}</div>}
+          {(report.skipped ?? []).length > 0 && (
+            <ul className="list-disc pl-4" data-testid="cleanup-skipped">
+              {(report.skipped ?? []).map((x) => (
+                <li key={x.to}>
+                  <span className="break-all font-mono">{x.from}</span>: {t.msg(x.reason)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {notMoved.length > 0 && (
+        <div className="text-xs" data-testid="cleanup-not-moved">
+          {t.rich("archive.notMovedList", { list: <span className="break-all font-mono">{notMoved.join(", ")}</span> })}
         </div>
       )}
       {failed.length > 0 && (
