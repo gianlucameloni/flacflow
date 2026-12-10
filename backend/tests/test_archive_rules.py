@@ -614,3 +614,38 @@ def test_cleanup_job_excludes_other_jobs_while_it_runs(aclient, library, arch, m
         gate.set()
         aclient.app.state.cleanup.join(60)
     assert aclient.get(f"/api/export/runs/{run['id']}/cleanup/status").json()["phase"] == "done"
+
+
+# ------------------------------------------------------------------ empty folders above an album workspace
+
+
+@pytest.mark.parametrize("mode", ["archive", "delete"])
+def test_album_workspace_removes_the_parents_it_left_empty_up_to_the_top_level_folder(aclient, library, settings, arch, mode):
+    """`HDtracks/Artist/Album` opened as the workspace: after the cleanup `HDtracks/Artist` (now empty) goes too,
+    the top-level `HDtracks/` (here `Acquisti/`) stays, like the source root."""
+    set_archive(aclient, str(arch / "default"))
+    open_ws(aclient, "Acquisti/Nested/Rina/Blue")
+    run = export(aclient)
+    if mode == "archive":
+        rep = run_archive(aclient, run, preview(aclient, run)).json()
+    else:
+        pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
+        rep = cleanup_post(aclient, f"/api/export/runs/{run['id']}/cleanup",
+                           json={"mode": "delete", "confirm_count": pv["file_count"]}).json()
+    assert rep["errors"] == [], rep
+    src = settings.source
+    assert not (src / "Acquisti/Nested/Rina/Blue").exists()
+    assert not (src / "Acquisti/Nested/Rina").exists() and not (src / "Acquisti/Nested").exists()
+    assert (src / "Acquisti").is_dir() and (src / "Acquisti/OTOTOY").is_dir()  # the top level and its other content stay
+    if mode == "archive":  # the whole album folder went, extras included (it was the workspace folder)
+        assert {p.name for p in (arch / "default/Acquisti/Nested/Rina/Blue").iterdir()} >= {"01 a.flac", "cover.jpg", "notes.pdf"}
+
+
+def test_a_parent_that_still_holds_something_is_kept(aclient, library, settings, arch):
+    set_archive(aclient, str(arch / "default"))
+    (settings.source / "Acquisti/Nested/Rina/keep.txt").write_text("x")
+    open_ws(aclient, "Acquisti/Nested/Rina/Blue")
+    run = export(aclient)
+    assert run_archive(aclient, run, preview(aclient, run)).json()["errors"] == []
+    assert not (settings.source / "Acquisti/Nested/Rina/Blue").exists()
+    assert (settings.source / "Acquisti/Nested/Rina/keep.txt").is_file()
