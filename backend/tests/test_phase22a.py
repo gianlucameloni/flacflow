@@ -45,9 +45,9 @@ def test_plan_tier_counts_join_existing_files_into_one_decision():
 def test_album_summary_has_tiers(client, store):  # noqa: F811
     open_ws(client)
     a = albums_by_name(client)["Night Signals"]
-    assert {w["code"]: w["tier"] for w in a["warning_items"]}.get("cover_folder_only") in (None, "decision")
-    assert all(w["tier"] in ("block", "decision", "note") for w in a["warning_items"])
-    assert all(c["tier"] in ("block", "decision", "note") for c in a["check_warnings"])
+    assert {f["key"]: f["tier"] for f in a["findings"]}.get("cover_folder_only") in (None, "decision")
+    assert a["findings"] and all(f["tier"] in ("block", "decision", "note") for f in a["findings"])
+    assert a["tiers"] == tiers.count_tiers([f for f in a["findings"] if not f["dismissed"]])
 
 
 def test_pipeline_preview_uses_the_suggested_provider_and_apply_assigns_it(client, store):  # noqa: F811

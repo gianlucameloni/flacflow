@@ -91,8 +91,9 @@ def disc_total_edits(tags: T.Tags, total: int) -> dict[str, list[str]]:
 
 
 def disc_total_item(tracks: list[Track]) -> dict[str, Any] | None:
-    """The decision «the disc total says more discs than are present» (DESIGN 18.8), or None. Independent of the
-    pipeline: it reads the current tags, so it shows before and after the pipeline ran."""
+    """The decision «the disc total says more discs than are present» (DESIGN 18.8) as ``{message, total}``
+    (``total`` = the discs present, what the fix writes), or None. Independent of the pipeline: it reads the
+    current tags, so it shows before and after the pipeline ran."""
     declared = max((declared_disc_total(t.current_tags) or 0 for t in tracks), default=0)
     discs = sorted({effective_disc(t) or 1 for t in tracks})
     if declared <= len(discs):
@@ -103,12 +104,7 @@ def disc_total_item(tracks: list[Track]) -> dict[str, Any] | None:
         total=declared,
         discs=", ".join(str(d) for d in discs),
     )
-    return {
-        "code": "disc_total",
-        "tier": tiers.DECISION,
-        "message": msg,
-        "data": {"disc_total_fix": {"total": len(discs)}},
-    }
+    return {"message": msg, "total": len(discs)}
 
 
 def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
@@ -140,6 +136,13 @@ def album_warning_items(codes: list[str], cover: str | None, missing: list[str] 
     return items
 
 
+def album_cover(album: Album, tracks: list[Track]) -> str | None:
+    """Where the album's cover is: ``embedded`` in a track, ``file`` in the folder, or None."""
+    if any(t.current_pictures for t in tracks):
+        return "embedded"
+    return "file" if album.cover_file else None
+
+
 def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
     cur = [t.current_tags for t in tracks]
     name = _most_common([T.get_first(c, "ALBUM") or "" for c in cur])
@@ -149,8 +152,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
     year_raw = _most_common([T.get_first(c, "DATE") or T.get_first(c, "YEAR") or "" for c in cur])
     m = re.match(r"\s*(\d{4})", year_raw or "")
     discs = {effective_disc(t) or 1 for t in tracks}
-    has_embedded = any(t.current_pictures for t in tracks)
-    cover = "embedded" if has_embedded else ("file" if album.cover_file else None)
+    cover = album_cover(album, tracks)
     return {
         "id": album.id,
         "folder_rel": album.folder_rel,
@@ -173,10 +175,6 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
             or t.current_pictures != t.original_pictures
         ),
         "warnings": album_warnings(tracks, cover is not None),
-        "warning_items": [
-            *album_warning_items(album_warnings(tracks, cover is not None), cover, album_missing_tags(tracks)),
-            *([d] if (d := disc_total_item(tracks)) else []),
-        ],
         "integrity": album_integrity(tracks),
         "analysis": album_analysis(tracks),
     }

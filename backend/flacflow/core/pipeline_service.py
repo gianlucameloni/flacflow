@@ -12,13 +12,16 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Track, Workspace
 from ..i18n import LocalizedError, LocalizedLookupError, Msg, join
 from . import overlay
+from .findings import album_findings, dismissed_keys
+from .findings import count_tiers as count_open_tiers
 from .general import get_cover_min_side
 from .paths import folder_name, logical_rel, split_zip_rel
 from .providers import PipelineBook, detect, get_detect_params, load_book
 from .quality import quality_warnings
 from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
-from .tiers import check_tier, count_tiers
+from .summary import album_cover
+from .tiers import check_tier
 
 
 class StalePreviewError(LocalizedError):
@@ -306,16 +309,21 @@ def dry_run_rules(
 def album_extras(
     session: Session, albums: list[Album], by_album: dict[int, list[Track]]
 ) -> dict[int, dict[str, Any]]:
-    """Provider assignment, suggestion and check-warnings badge data for each album."""
+    """Provider assignment, suggestion and the findings (DESIGN 18.9) of each album."""
     book = load_book(session)
     threshold, margin = get_detect_params(session)
     min_side = get_cover_min_side(session)
     out: dict[int, dict[str, Any]] = {}
+    dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
         ctx = album_context(a, by_album.get(a.id, []), book)  # type: ignore[arg-type]
         det = detect(ctx, book, threshold, margin)
         sid, score = det.provider_id, det.score
-        checks = [*album_check_warnings(ctx, book, a.provider_id), *quality_warnings(session, by_album.get(a.id, []), min_side)]  # type: ignore[arg-type]
+        tracks = by_album.get(a.id, [])  # type: ignore[arg-type]
+        findings = album_findings(
+            a, tracks, album_cover(a, tracks), album_check_warnings(ctx, book, a.provider_id),
+            quality_warnings(session, tracks, min_side), dismissed.get(a.id, set()),  # type: ignore[arg-type]
+        )
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         eff = a.provider_id if a.provider_id is not None else sid
         ctx.provider_name = book.providers[eff].name if eff in book.providers else None
@@ -332,9 +340,8 @@ def album_extras(
             "suggestion_reason": det.reason or None,
             # DESIGN 14.10: why the provider was assigned by itself (None = chosen by the user)
             "provider_reason": a.provider_reason if a.provider_id is not None else None,
-            "check_warnings": checks,
-            "check_count": sum(c["count"] for c in checks if c["severity"] != "info"),
-            "tiers": count_tiers(checks),
+            "findings": findings,
+            "tiers": count_open_tiers(findings),
         }
     return out
 

@@ -331,18 +331,21 @@ def test_album_check_warnings_badge(client, store):
     open_ws(client)
     albums = albums_by_name(client)
     night = albums["Night Signals"]
-    msgs = {(c["rule"], c["message"]) for c in night["check_warnings"]}
-    assert ("check_required", "Tag mancante: TRACKNUMBER") in msgs
-    assert night["check_count"] > 0
-    assert albums["Marlowe - Live"]["check_count"] > 0  # missing DATE, DISCNUMBER, ...
+    found = {f["key"]: f for f in night["findings"]}
+    assert found["tag_missing:TRACKNUMBER"]["message"] == "Tag mancante: TRACKNUMBER"
+    assert found["tag_missing:TRACKNUMBER"]["tier"] == "block" and not found["tag_missing:TRACKNUMBER"]["dismissible"]
+    assert found["tag_missing:TRACKNUMBER"]["action"]["type"] == "focus"
+    assert len([f for f in night["findings"] if f["key"] == "tag_missing:TRACKNUMBER"]) == 1  # summary + pipeline: one
+    assert albums["Marlowe - Live"]["findings"]  # missing DATE, DISCNUMBER, ...
+    assert len({f["key"] for f in night["findings"]}) == len(night["findings"])
     detail = client.get(f"/api/albums/{night['id']}").json()
-    assert detail["check_warnings"] == night["check_warnings"]
+    assert detail["findings"] == night["findings"]
     # after the pipeline the numbering is complete -> badge shrinks
     client.post("/api/albums/assign-provider", json={"use_suggestions": True})
     prev = client.post("/api/pipeline/preview", json={"album_ids": [night["id"]]}).json()
     client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
     after = albums_by_name(client)["Night Signals"]
-    assert ("check_required", "Tag mancante: TRACKNUMBER") not in {(c["rule"], c["message"]) for c in after["check_warnings"]}
+    assert "tag_missing:TRACKNUMBER" not in {f["key"] for f in after["findings"]}
 
 
 # ---------------------------------------------------------------- providers / rules CRUD
@@ -479,16 +482,20 @@ def test_consistency_warning_and_uniform_fix_is_one_undoable_changeset(client, s
     )
     assert r.status_code == 200, r.text
     alb = albums_by_name(client)["Aria Nova - Spectrum"]
-    cons = [w for w in alb["check_warnings"] if w["rule"] == "check_consistency"]
-    assert len(cons) == 1 and cons[0]["severity"] == "warning"
-    assert cons[0]["data"]["fix"] == {"tag": "ALBUM", "values": ["Spectrum"]}
+    cons = [f for f in alb["findings"] if f["key"] == "consistency:ALBUM"]
+    assert len(cons) == 1 and cons[0]["tier"] == "decision" and cons[0]["dismissible"]
+    act = cons[0]["action"]
+    assert (act["type"], act["endpoint"], act["params"]) == (
+        "apply", f"/api/albums/{hd['id']}/uniform-tag", {"tag": "ALBUM", "values": ["Spectrum"]}
+    )
+    assert act["label"] == "Uniforma a «Spectrum»" and "alternatives" not in act
     assert "solo per maiuscole" in cons[0]["message"]
     seq_before = client.get("/api/workspace").json()["undo_label"]
     r = client.post(f"/api/albums/{hd['id']}/uniform-tag", json={"tag": "ALBUM", "values": ["Spectrum"]})
     assert r.status_code == 200, r.text
     assert r.json()["changeset"]["label"].startswith("Uniforma ALBUM")
     assert all(t["tags"]["ALBUM"] == ["Spectrum"] for t in tracks_of(client, hd["id"]))
-    assert not [w for w in albums_by_name(client)["Aria Nova - Spectrum"]["check_warnings"] if w["rule"] == "check_consistency"]
+    assert not [f for f in albums_by_name(client)["Aria Nova - Spectrum"]["findings"] if f["key"] == "consistency:ALBUM"]
     assert client.post("/api/workspace/undo").status_code == 200  # ONE undo restores only the fix
     assert tracks_of(client, hd["id"])[0]["tags"]["ALBUM"] == ["spectrum "]
     assert client.get("/api/workspace").json()["undo_label"] == seq_before

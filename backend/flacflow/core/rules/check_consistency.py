@@ -62,14 +62,22 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         present = Counter({v: n for v, n in groups.items() if v})
         suggestion: tuple[str, ...] | None = None
         if present:
-            top = max(n for n in present.values())
-            suggestion = next(v for v in per_track if v and present[v] == top)  # first on ties
+            top_n = max(n for n in present.values())
+            suggestion = next(v for v in per_track if v and present[v] == top_n)  # first on ties
         only_form = len({_canon(v) for v in groups if v}) == 1 and all(groups)
         data = None
         top = {}
         if suggestion is not None:
             top = {"value": _show(suggestion), "count": present[suggestion], "total": len(ctx.tracks)}
             data = {"fix": {"tag": up, "values": list(suggestion)}}
+            # values nearly as frequent as the top one (ties included) are offered too (DESIGN 18.9)
+            near = [
+                {"values": list(v), "count": n}
+                for v, n in present.most_common()
+                if v != suggestion and n >= max(1, -(-3 * top_n // 4))
+            ][:3]
+            if near:
+                data["alternatives"] = near
         suffix = "_top" if suggestion is not None else ""
         if only_form:
             shown = " / ".join(f"«{_show(v)}»" for v in groups)

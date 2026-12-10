@@ -10,30 +10,16 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
-
-/** «Find a better cover…»: opens the search dialog for an album (DESIGN 18.2). */
-export function CoverSearchButton({ albumId }: { albumId: number }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="sm" icon={ImageUp} onClick={() => setOpen(true)} title={t("coverSearch.buttonHint")} data-testid="cover-search-open">
-        {t("coverSearch.button")}
-      </Button>
-      {open && <CoverSearchDialog albumId={albumId} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
 
 const providerName = (p: CoverCandidate["provider"]) => translate(`coverSearch.provider.${p}`);
 
 /**
- * Search cover candidates online (iTunes, Deezer, Cover Art Archive) and pick one: it becomes the front cover of the
- * whole album through the overlay, as one undoable change. Thumbnails load straight from the providers' CDNs.
+ * Body of the `cover` review (DESIGN 18.2, 18.9): search cover candidates online (iTunes, Deezer, Cover Art Archive)
+ * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
+ * Thumbnails load straight from the providers' CDNs.
  */
-export function CoverSearchDialog({ albumId, onClose }: { albumId: number; onClose: () => void }) {
+export function CoverReview({ albumId, onClose }: { albumId: number; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const [submitted, setSubmitted] = useState("");
@@ -71,25 +57,8 @@ export function CoverSearchDialog({ albumId, onClose }: { albumId: number; onClo
     c.width && c.height ? (c.exact ? `${c.width}×${c.height}` : t("coverSearch.upTo", { w: c.width, h: c.height })) : "";
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      busy={apply.isPending}
-      title={t("coverSearch.title")}
-      size="lg"
-      testId="cover-search-dialog"
-      footer={
-        <>
-          <Button onClick={onClose} disabled={apply.isPending}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
-            {t("coverSearch.apply")}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
+    <div className="flex min-h-full flex-col" data-testid="cover-search-dialog">
+      <div className="flex-1 space-y-3">
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("coverSearch.help")}</p>
         <form className="flex gap-2" onSubmit={submit}>
           <input
@@ -127,7 +96,7 @@ export function CoverSearchDialog({ albumId, onClose }: { albumId: number; onClo
         )}
         {data && !busy && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}
         {data && !busy && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3">
             {data.candidates.map((c) => (
               <button
                 key={c.id}
@@ -156,6 +125,14 @@ export function CoverSearchDialog({ albumId, onClose }: { albumId: number; onClo
           </div>
         )}
       </div>
-    </Dialog>
+      <div className="sticky bottom-0 -mx-4 mt-3 flex justify-end gap-2 border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+        <Button onClick={onClose} disabled={apply.isPending}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
+          {t("coverSearch.apply")}
+        </Button>
+      </div>
+    </div>
   );
 }

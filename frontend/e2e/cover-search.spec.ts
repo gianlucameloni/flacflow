@@ -32,8 +32,13 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     await page.getByTestId("details-toggle").click();
     const warning = page.getByTestId("status-notes").locator("li").filter({ hasText: /Copertina piccola/ });
     await expect(warning).toBeVisible();
-    await warning.getByRole("button", { name: "Trova una copertina migliore…" }).click();
+    await warning.getByTestId("finding-action").click();
 
+    // a drawer on the album page, not a modal: the track grid stays visible next to it
+    const panel = page.getByTestId("review-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute("data-kind", "cover");
+    await expect(page.getByTestId("track-grid")).toBeVisible();
     const dialog = page.getByTestId("cover-search-dialog");
     const cards = dialog.getByTestId("cover-candidate");
     await expect(cards).toHaveCount(2);
@@ -52,6 +57,6 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
 
     expect(applyBody).toEqual({ full_url: "https://covers.invalid/itunes/full.jpg", provider: "itunes" });
     await expect(page.getByText("Copertina da iTunes applicata")).toBeVisible();
-    await expect(dialog).toBeHidden();
+    await expect(panel).toBeHidden();
   }
 });

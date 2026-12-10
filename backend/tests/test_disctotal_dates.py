@@ -54,7 +54,7 @@ def numbering(*tracks: TrackState):
 def test_hdtracks_case_is_a_decision_with_a_fix():
     tracks = [trk({"TRACKNUMBER": [str(n)], "DISCTOTAL": ["2"], "TOTALDISCS": ["2"]}) for n in range(1, 12)]
     w = item(*tracks)
-    assert w is not None and w["data"] == {"disc_total_fix": {"total": 1}} and w["tier"] == "decision"
+    assert w is not None and w["total"] == 1
     assert w["message"]["code"] == "rule.disctotal_too_big"
     assert w["message"]["params"] == {"n": 1, "total": 2, "discs": "1"}
     assert render(w["message"], "it") == (
@@ -132,7 +132,7 @@ def preview(client, album_id):
 
 
 def disc_item(a):
-    return [w for w in a["warning_items"] if w["code"] == "disc_total"]
+    return [f for f in a["findings"] if f["key"] == "disc_total"]
 
 
 def test_one_click_fix_is_one_undoable_changeset(client, hdtracks):
@@ -140,9 +140,11 @@ def test_one_click_fix_is_one_undoable_changeset(client, hdtracks):
     a = album(client)
     found = disc_item(a)
     assert len(found) == 1 and found[0]["tier"] == "decision"
-    assert found[0]["data"] == {"disc_total_fix": {"total": 1}}
+    act = found[0]["action"]
+    assert (act["type"], act["endpoint"], act["params"]) == ("apply", f"/api/albums/{a['id']}/set-disc-total", {"total": 1})
+    assert act["label"] == "Imposta DISCTOTAL a 1"
     assert "DISCTOTAL dice 2 dischi" in found[0]["message"] and "solo il disco 1" in found[0]["message"]
-    assert not [w for w in a["check_warnings"] if "DISCTOTAL dice" in str(w["message"])]  # never shown twice
+    assert [f for f in a["findings"] if "DISCTOTAL dice" in str(f["message"])] == found  # never shown twice
     assert all("/Disc" in p for p in preview(client, a["id"]))
 
     r = client.post(f"/api/albums/{a['id']}/set-disc-total", json={"total": 1})

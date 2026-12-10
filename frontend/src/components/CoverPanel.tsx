@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Crop, Folder, Star, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Check, Crop, Folder, ImageUp, Star, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { PictureInfo, TrackRow } from "../api/types";
@@ -9,7 +9,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
-import { CoverSearchButton } from "./CoverSearchDialog";
+import { useReview } from "./FindingAction";
 import { CropDialog } from "./CropDialog";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
@@ -21,6 +21,17 @@ interface Group {
 }
 
 /** Cover panel of the selection: thumbnails + metadata, upload / folder image / remove / album-wide. */
+/** «Find a better cover…»: opens the cover review panel of the album (DESIGN 18.2, 18.9). */
+function CoverSearchButton({ albumId }: { albumId: number }) {
+  const t = useT();
+  const review = useReview(albumId);
+  return (
+    <Button size="sm" icon={ImageUp} onClick={() => review("cover")} title={t("coverSearch.buttonHint")} data-testid="cover-search-open">
+      {t("coverSearch.button")}
+    </Button>
+  );
+}
+
 export function CoverPanel({ selected, actions }: { selected: TrackRow[]; actions: TrackActions }) {
   const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);

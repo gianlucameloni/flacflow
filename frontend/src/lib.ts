@@ -4,8 +4,6 @@ import { labelMap, tNow, translate } from "./i18n";
 
 export { fmtDateTime, fmtDay, fmtNumber, fmtSize, formatKhz } from "./i18n";
 
-export const WARNING_LABELS = labelMap("warning");
-
 export function formatDuration(sec: number): string {
   const s = Math.round(sec);
   const h = Math.floor(s / 3600);

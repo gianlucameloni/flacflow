@@ -188,17 +188,6 @@ export interface AlbumSummary {
   /** visible notes on the conversion (32-bit reduced to 24, DSD rate) */
   notes: MsgText[];
   modified_tracks: number;
-  warnings: string[];
-  /** the same warnings with their tier (and the derived «cover only in the folder») */
-  warning_items: {
-    code: string;
-    tier: Tier;
-    /** tag_missing: the missing tag */
-    tag?: string;
-    /** disc_total: the text and the one-click fix */
-    message?: MsgText;
-    data?: { disc_total_fix?: { total: number } };
-  }[];
   /** the pipeline would still change tags of this album */
   pipeline_pending: boolean;
   provider_id: number | null;
@@ -210,8 +199,10 @@ export interface AlbumSummary {
   suggestion_reason: MsgText | null;
   /** why the provider was assigned by itself (null = chosen by the user) */
   provider_reason: MsgText | null;
-  check_warnings: CheckWarning[];
-  check_count: number;
+  /** everything the album tells the user (DESIGN 18.9), dismissed ones included */
+  findings: Finding[];
+  /** open findings (not kept as is) per tier */
+  tiers: Record<Tier, number>;
   integrity: AlbumIntegrity;
   analysis: AlbumAnalysis;
   /** tracks with edits that no successful export of this workspace carries (DESIGN 14.1) */
@@ -261,15 +252,29 @@ export interface PlanDestCheck {
   warnings: MsgText[];
 }
 
-export interface CheckWarning {
-  rule: string;
-  message: MsgText;
-  severity: Severity;
-  count: number;
+/** One way to deal with a finding (backend core/findings.py): one POST, a review panel, or a field to go to. */
+export interface ApplyAlternative {
+  label: MsgText;
+  params: Record<string, unknown>;
+  done?: MsgText;
+}
+export type FindingAction =
+  | { type: "apply"; label: MsgText; hint?: MsgText; done?: MsgText; endpoint: string; params: Record<string, unknown>; alternatives?: ApplyAlternative[] }
+  | { type: "review"; label: MsgText; hint?: MsgText; review_kind: string }
+  | { type: "focus"; label: MsgText; hint?: MsgText; tag: string };
+
+export interface Finding {
+  /** stable for the same fact: «Keep as is» is stored under it */
+  key: string;
   /** consequence of the finding (backend core/tiers.py): block | decision | note */
   tier: Tier;
-  /** machine-readable extras: check_consistency offers a one-click fix */
-  data?: { fix?: { tag: string; values: string[] }; crop?: { hash: string; track_ids: number[] }; cover_search?: boolean };
+  message: MsgText;
+  scope: "album" | "tracks";
+  track_ids?: number[];
+  count: number;
+  action?: FindingAction;
+  dismissible: boolean;
+  dismissed: boolean;
 }
 
 export type Severity = "info" | "warning" | "error";
