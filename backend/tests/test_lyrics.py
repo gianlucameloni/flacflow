@@ -294,8 +294,9 @@ def test_migration_0024_adds_and_removes_lyrics_tags(tmp_path):
     run_migrations(engine)
     with Session(engine) as s:
         got = [r.params for r in s.exec(select(Rule)).all()]
-    assert got[0]["tags"] == ["TITLE", "lyrics", "SYNCEDLYRICS"]  # case-insensitive: not added twice
-    assert got[1]["tags"] == ["TITLE", "LYRICS", "SYNCEDLYRICS"]
+    intl = ["ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"]  # (0027 runs too: run_migrations = head)
+    assert got[0]["tags"] == ["TITLE", "lyrics", "SYNCEDLYRICS", *intl]  # case-insensitive: not added twice
+    assert got[1]["tags"] == ["TITLE", "LYRICS", "SYNCEDLYRICS", *intl]
     assert got[2] == {"other": 1}
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn

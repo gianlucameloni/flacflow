@@ -109,6 +109,7 @@ _CONSUMED = {
     "COMMENT",
     "LYRICS",
     "SYNCEDLYRICS",  # never a tag: written as a .lrc file (DESIGN 18.1)
+    *T.INTL_KEYS,  # never a tag: composed into the base tags (DESIGN 18.10)
     "LABEL",
     "ORGANIZATION",
 }

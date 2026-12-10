@@ -12,7 +12,16 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from ..core import archive_rules, general, history, providers, purchases, settings_io, sources
+from ..core import (
+    archive_rules,
+    general,
+    history,
+    intl_compose,
+    providers,
+    purchases,
+    settings_io,
+    sources,
+)
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
 from ..i18n import Msg, detail, error_msg, fail  # noqa: F401
@@ -34,6 +43,8 @@ class GeneralIn(BaseModel):
     history_retention_days: int | None = None
     detect_threshold: float | None = None
     detect_margin: float | None = None
+    intl_format: str | None = None
+    discogs_token: str | None = None  # write-only; "" clears it
 
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
@@ -85,6 +96,8 @@ def put_general(
         new_regex = None if body.disc_regex is None else general.validate_disc_regex(body.disc_regex)
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
+        new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
+        new_token = None if body.discogs_token is None else general.validate_discogs_token(body.discogs_token)
         new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
         raise HTTPException(400, detail(exc)) from exc
@@ -100,6 +113,10 @@ def put_general(
         prof.set_setting(session, general.SETTING_DSD_RATE, new_dsd)
     if new_cover_min is not None:
         prof.set_setting(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
+    if new_intl is not None:
+        prof.set_setting(session, intl_compose.SETTING_FORMAT, new_intl)
+    if new_token is not None:
+        prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
     if body.auto_analyze is not None:
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:

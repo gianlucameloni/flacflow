@@ -190,6 +190,29 @@ artist, title, album and duration of each track, and a `User-Agent` with the pro
 
 The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.md)).
 
+## International titles
+
+Names in the original script (Japanese, Korean, Chinese) are hard to read in a player or a folder listing that does not show them. A note on the album, *Titles in original script*,
+appears when the artist, album artist, album or a title of an album has Han, Hiragana, Katakana or Hangul characters and no international value yet. It is only a note: nothing is
+changed unless you open the review (the *Find international titles* button) and choose.
+
+- **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
+  `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
+  "International titles from … (N tags)", so one *Undo* takes it all back. The pipeline rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
+  whitelists you already have). They are never written as tags in exported files: see [International titles on export](export.md#international-titles).
+- **Where the names come from.** Only when you open the review, FlacFlow asks, one source after the other: **iTunes** (the artist's catalogue in the US and Japanese stores, no key),
+  **Discogs** (only if you give it a token, see below) and **MusicBrainz** (artist aliases in English, the artist's sort name, release group and recording aliases in English). An album is
+  taken for the same release when the release date and the number of tracks both agree (*full* confidence); with only one of the two the match is *low* and is shown but never preselected.
+  Tracks are matched by disc and track number, then by duration within 2 seconds. A name is offered only if it differs from the original and is written in the Latin script.
+  A Discogs title like "(English Version)" or "(Instrumental)" is another recording: it is shown without the qualifier, as low confidence, with a note.
+- **Which one is preselected.** For each field, the first full-confidence name in this order: iTunes official name, Discogs, MusicBrainz English alias, MusicBrainz transliteration. A transliteration
+  is never preselected when there is a translation. With nothing certain, nothing is preselected and you choose or type the value.
+- **Privacy.** The requests go to iTunes (`itunes.apple.com`), MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
+  number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the pipeline or by anything but opening the review; a result already asked for
+  is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
+- **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › General › International titles*. The field is write-only (it
+  only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
+
 ## Listening in the browser
 
 A *Play* button in each row of the tag grid (next to the file or album name), in the side panel when one track is

@@ -11,6 +11,9 @@ from sqlmodel import Session, select
 from ...db.models import AppSetting, EncoderProfile, ExportProfile
 from ...i18n import LocalizedValueError, Msg
 from ...settings import Settings
+from ..intl_compose import DEFAULT_FORMAT as DEFAULT_INTL_FORMAT
+from ..intl_compose import SETTING_FORMAT as SETTING_INTL_FORMAT
+from ..intl_compose import validate_format as validate_intl_format
 from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
 
 COVER_PRESETS = (500, 600, 800, 1000, 1200, 1400, 1600, 3000)
@@ -89,6 +92,9 @@ class DestinationConfig(BaseModel):
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
     lrc: bool = True  # <track>.lrc next to every track with SYNCEDLYRICS (DESIGN 18.1)
+    # international titles (DESIGN 18.10): "compose" writes ``intl_format`` for every field with a *_INTL value
+    # (and uses it in the template variables); it does nothing when no *_INTL tag exists
+    intl_titles: Literal["off", "compose"] = "compose"
 
     @field_validator("base_path")
     @classmethod
@@ -384,6 +390,14 @@ def set_setting(session: Session, key: str, value: Any) -> None:
     row.value = value
     session.add(row)
     session.commit()
+
+
+def get_intl_format(session: Session) -> str:
+    """The international-titles format (DESIGN 18.10); the default when nothing valid is stored."""
+    try:
+        return validate_intl_format(get_setting(session, SETTING_INTL_FORMAT))
+    except LocalizedValueError:
+        return DEFAULT_INTL_FORMAT
 
 
 def get_replacements(session: Session) -> dict[str, str]:

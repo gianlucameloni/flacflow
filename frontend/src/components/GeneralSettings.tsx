@@ -16,6 +16,8 @@ import { setLangChoice, useLangChoice, useT, type LangChoice, type MsgText } fro
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraft["keep_from"] }[]): RuleDraft[] =>
   rs.map((r) => ({ source: r.source, destination: r.destination, keep_from: r.keep_from }));
+// i18n-ignore (the literal placeholders shown in the messages)
+const FMT_VARS = { original: "{original}", international: "{international}" };
 // i18n-ignore (sample folder names)
 const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
 
@@ -35,6 +37,8 @@ export function GeneralSettingsPanel() {
   const [interval, setIntervalMin] = useState("5");
   const [threshold, setThreshold] = useState("0.7");
   const [margin, setMargin] = useState("0.2");
+  const [intlFormat, setIntlFormat] = useState("");
+  const [discogs, setDiscogs] = useState("");
   const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: MsgText; results: { name: string; disc: number | null }[] } | null>(null);
@@ -52,6 +56,8 @@ export function GeneralSettingsPanel() {
       setIntervalMin(String(q.data.purchases_interval_min));
       setThreshold(String(q.data.detect_threshold));
       setMargin(String(q.data.detect_margin));
+      setIntlFormat(q.data.intl_format);
+      setDiscogs("");
     }
   }, [q.data]);
 
@@ -77,11 +83,12 @@ export function GeneralSettingsPanel() {
   const detectOk = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
   const retentionNum = /^\d+$/.test(retention.trim()) ? Number(retention.trim()) : NaN;
   const retentionOk = Number.isInteger(retentionNum) && retentionNum >= 0;
+  const intlFormatOk = intlFormat.includes("{original}") && intlFormat.includes("{international}");
   const rulesOk = rules.every((r) => r.source.trim() !== "" && r.destination.trim() !== "");
   const rulesDirty = !!q.data && JSON.stringify(rules) !== JSON.stringify(draftsOf(q.data.archive_rules));
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined, history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined, history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined, intl_format: intlFormatOk ? intlFormat : undefined, discogs_token: discogs.trim() !== "" ? discogs.trim() : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
@@ -91,14 +98,19 @@ export function GeneralSettingsPanel() {
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  const clearToken = useMutation({
+    mutationFn: () => api.putGeneralSettings({ discogs_token: "" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["general-settings"] }),
+    onError: (e) => toast(errMsg(e), "error"),
+  });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || rulesDirty || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || (intlFormatOk && intlFormat !== d.intl_format) || discogs.trim() !== "" || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || rulesDirty || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: t("settings.generalSettings"),
     dirty,
     saving: save.isPending,
-    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk && retentionOk && rulesOk,
+    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk && retentionOk && rulesOk && intlFormatOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -113,6 +125,8 @@ export function GeneralSettingsPanel() {
       setIntervalMin(String(d.purchases_interval_min));
       setThreshold(String(d.detect_threshold));
       setMargin(String(d.detect_margin));
+      setIntlFormat(d.intl_format);
+      setDiscogs("");
     },
   });
   if (!d)
@@ -269,6 +283,45 @@ export function GeneralSettingsPanel() {
             <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label={t("settings.recognitionMargin")} data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
           </Field>
         </div>
+      </div>
+      <div className="card space-y-3 p-4" data-testid="intl-settings">
+        <h2 className="text-lg font-semibold">{t("settings.intlTitles")}</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("settings.intlTitlesHelp")}</p>
+        <Field label={t("settings.intlFormat")} hint={t("settings.intlFormatHint", { ...FMT_VARS, fmt: d.default_intl_format })} error={intlFormatOk ? undefined : t("settings.intlFormatInvalid", FMT_VARS)}>
+          <div className="flex items-center gap-2">
+            <input className="input font-mono" value={intlFormat} spellCheck={false} data-testid="intl-format" aria-label={t("settings.intlFormat")} onChange={(e) => setIntlFormat(e.target.value)} />
+            <Button onClick={() => setIntlFormat(d.default_intl_format)} disabled={intlFormat === d.default_intl_format}>
+              {t("common.defaults")}
+            </Button>
+          </div>
+        </Field>
+        <Field
+          label={t("settings.discogsToken")}
+          hint={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}
+        >
+          <div className="flex items-center gap-2">
+            <input
+              className="input w-80 font-mono"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={discogs}
+              disabled={d.discogs_token === "env"}
+              data-testid="discogs-token"
+              aria-label={t("settings.discogsToken")}
+              placeholder={d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
+              onChange={(e) => setDiscogs(e.target.value)}
+            />
+            <span className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="discogs-token-state">
+              {d.discogs_token === "env" ? t("settings.tokenFromEnv") : d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
+            </span>
+            {d.discogs_token === "setting" && (
+              <Button onClick={() => clearToken.mutate()} data-testid="discogs-token-clear">
+                {t("common.remove")}
+              </Button>
+            )}
+          </div>
+        </Field>
       </div>
       <div className="card space-y-3 p-4" data-testid="archive-settings">
         <h2 className="text-lg font-semibold">{t("settings.archiveOfOriginals")}</h2>

@@ -22,6 +22,7 @@ from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
+from ..intl_compose import compose_tags
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
@@ -41,6 +42,7 @@ from .profiles import (
     Mp3Config,
     OpusConfig,
     dest_label,
+    get_intl_format,
     load_configs,
     sanitize_config,
 )
@@ -417,10 +419,14 @@ class _DirCache:
 
 
 def _track_context(
-    t: Track, album: Album, multidisc: bool, provider: str, ext: str
+    t: Track, album: Album, multidisc: bool, provider: str, ext: str, intl_mode: str = "off", intl_format: str = ""
 ) -> tpl.TemplateContext:
+    """The template variables of a track; ``{title}`` etc. follow the destination's ``intl_titles`` option
+    (DESIGN 18.10), ``{title_orig}`` etc. are always the originals."""
+    tags = compose_tags(t.current_tags, intl_mode, intl_format) if intl_mode == "compose" else t.current_tags
     return tpl.TemplateContext(
-        tags=t.current_tags,
+        orig_tags=t.current_tags,
+        tags=tags,
         multidisc=multidisc,
         ext=ext,
         provider=provider,
@@ -599,6 +605,7 @@ def make_plan(
         "opus": cfgs["opus"].ext if isinstance(cfgs["opus"], OpusConfig) else "opus",
     }
     cfg = sanitize_config(session)
+    intl_format = get_intl_format(session)
     plan_errors: list[str] = []
     plan_warnings: list[str] = []
     ws_dir = sources.guard_dir(settings, ws) or settings.source
@@ -725,7 +732,10 @@ def make_plan(
             )
             for d in destinations:
                 ext = exts[d]
-                ctx = _track_context(t, album, multidisc, prov.name if prov else "", ext)
+                ctx = _track_context(
+                    t, album, multidisc, prov.name if prov else "", ext,
+                    getattr(cfgs[d], "intl_titles", "off"), intl_format,
+                )
                 path, errors, warnings = render_output(cfgs[d].template, ctx, cfg, ext)
                 errors = [*src_errors, *errors]
                 warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
@@ -1042,6 +1052,7 @@ def make_plan(
             else [enc.id, enc.mode, enc.vbr_quality, enc.min_bitrate, enc.max_bitrate,
                   enc.bitrate, enc.crc, enc.id3_version, enc.id3v1],
             "repl": cfg.replacements,
+            "intl_format": intl_format,
             "dest": destinations,
             "bases": {d: str(b) for d, b in bases.items()},
             "albums": [a.id for a in albums],

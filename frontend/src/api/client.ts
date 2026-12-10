@@ -292,6 +292,8 @@ export const api = {
     history_retention_days?: number;
     detect_threshold?: number;
     detect_margin?: number;
+    intl_format?: string;
+    discogs_token?: string;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
   backup: () => request<BackupView>("api/backup"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from sqlmodel import Session
 
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
+from . import intl_compose
 from .export import destinations as dst
 from .export import profiles as prof
 from .scan import COVER_NAMES, disc_number
@@ -20,6 +22,8 @@ SETTING_ARCHIVE_DIR = "archive_dir"
 SETTING_DSD_RATE = "dsd_rate"  # auto | 88.2 | 176.4 (DESIGN 17.2)
 SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
+SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
+ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -85,6 +89,27 @@ def get_cover_min_side(session: Session) -> int:
     return val if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 10000 else DEFAULT_COVER_MIN_SIDE
 
 
+def get_intl_format(session: Session) -> str:
+    return prof.get_intl_format(session)
+
+
+def validate_discogs_token(v: Any) -> str:
+    if not isinstance(v, str) or len(v) > 200 or any(c.isspace() or ord(c) < 0x20 for c in v.strip()):
+        raise LocalizedValueError(Msg("intl.token_invalid"))
+    return v.strip()
+
+
+def discogs_token(session: Session | None) -> tuple[str, str]:
+    """``(token, origin)``: origin is ``env``, ``setting`` or ``none``. The environment value wins."""
+    env = os.environ.get(ENV_DISCOGS_TOKEN, "").strip()
+    if env:
+        return env, "env"
+    val = prof.get_setting(session, SETTING_DISCOGS_TOKEN) if session is not None else None
+    if isinstance(val, str) and val.strip():
+        return val.strip(), "setting"
+    return "", "none"
+
+
 def get_archive_dir(session: Session, settings: Settings | None = None) -> str:
     """The archive folder. Never chosen (no value stored) and exactly one archive root configured: that root is
     the default, so the archive works without visiting Settings. An explicit empty value (Clear) stays empty."""
@@ -126,6 +151,9 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
         "dsd_rate": get_dsd_rate(session),
+        "intl_format": get_intl_format(session),
+        "default_intl_format": intl_compose.DEFAULT_FORMAT,
+        "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "cover_min_side": get_cover_min_side(session),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),

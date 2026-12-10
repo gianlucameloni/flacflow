@@ -58,7 +58,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         out: T.Tags = {}
         for key, values in t.tags.items():
             new_key = unicodedata.normalize("NFC", key) if params.keys else key
-            if not targets or key.casefold() in targets or new_key.casefold() in targets:
+            if (not targets and not T.is_intl_key(key)) or key.casefold() in targets or new_key.casefold() in targets:
                 values = [normalize_value(v, params) for v in values]
             bucket = out.setdefault(new_key, [])
             bucket.extend(values)

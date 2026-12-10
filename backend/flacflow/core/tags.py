@@ -19,8 +19,20 @@ from PIL import Image
 
 Tags = dict[str, list[str]]
 
-# overlay tags that no destination ever writes into a file (DESIGN 18.1: synced lyrics go to a .lrc)
-UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS"})
+# International titles (DESIGN 18.10): the originals stay in the base tags, the international value of each
+# lives in a sibling ``<BASE>_INTL`` overlay tag. Pipeline rules never touch these (``is_intl_key``).
+INTL_BASES = ("ARTIST", "ALBUMARTIST", "ALBUM", "TITLE")
+INTL_SUFFIX = "_INTL"
+INTL_KEYS = tuple(f"{b}{INTL_SUFFIX}" for b in INTL_BASES)
+
+
+def is_intl_key(key: str) -> bool:
+    return key.upper() in INTL_KEYS
+
+
+# overlay tags that no destination ever writes into a file (DESIGN 18.1: synced lyrics go to a .lrc;
+# DESIGN 18.10: the international titles are composed into the base tags at export, never written as tags)
+UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS", *INTL_KEYS})
 
 
 def writable(tags: Tags) -> Tags:

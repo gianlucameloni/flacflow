@@ -472,6 +472,8 @@ class TemplateContext:
     samplerate: int | None = None
     bitdepth: int | None = None
     suggested_disc: int | None = None
+    # the tags before the international titles were composed in (DESIGN 18.10); None = ``tags`` is the original
+    orig_tags: T.Tags | None = None
     _derived: dict[str, str] | None = field(default=None, repr=False, compare=False)
 
     def derived(self) -> dict[str, str]:
@@ -509,6 +511,10 @@ class TemplateContext:
                 "samplerate": s(self.samplerate),
                 "bitdepth": s(self.bitdepth),
             }
+            orig = self.orig_tags if self.orig_tags is not None else tags
+            for base in ("title", "album", "artist", "albumartist"):
+                self._derived[f"{base}_intl"] = ", ".join(v for v in T.get_values(tags, f"{base}_intl") if v)
+                self._derived[f"{base}_orig"] = ", ".join(v for v in T.get_values(orig, base) if v)
         return self._derived
 
     def get_values(self, name: str) -> list[str] | None:
@@ -540,6 +546,14 @@ DERIVED_VARS = (
     "provider",
     "samplerate",
     "bitdepth",
+    "title_intl",
+    "album_intl",
+    "artist_intl",
+    "albumartist_intl",
+    "title_orig",
+    "album_orig",
+    "artist_orig",
+    "albumartist_orig",
 )
 
 

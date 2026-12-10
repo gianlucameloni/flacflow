@@ -32,8 +32,9 @@ from ..export.flac_writer import Cancelled, PictureSpec, write_flac
 from ..export.images import CoverOptions, prepare
 from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
-from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig
+from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig, get_intl_format
 from ..export.verify import VerifyCancelled, _decoded_pcm_hash
+from ..intl_compose import compose_tags
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -459,6 +460,7 @@ class CompareManager:
             with Session(self.engine) as db:
                 tracks = {t.id: t for t in db.exec(select(Track).where(Track.workspace_id == ws_id)).all()}
                 pics = {p.hash: p for p in db.exec(select(Picture)).all()}
+                intl_format = get_intl_format(db)
                 albums = {a.id: a for a in db.exec(select(Album).where(Album.workspace_id == ws_id)).all()}
                 by_album: dict[int, list[Track]] = {}
                 for t in tracks.values():
@@ -488,7 +490,7 @@ class CompareManager:
                     continue
                 t = tracks[ref.track_id]
                 try:
-                    s.results[ref.id] = self._compare_one(s, ref, t, cfgs[ref.format], enc, pics, rgres)
+                    s.results[ref.id] = self._compare_one(s, ref, t, cfgs[ref.format], enc, pics, rgres, intl_format)
                 except (Cancelled, InterruptedError, VerifyCancelled):
                     raise Cancelled from None
                 except Exception as exc:  # noqa: BLE001
@@ -533,9 +535,9 @@ class CompareManager:
         calc = rgm.ReplayGainCalculator(self.engine, self.gate, self.registry, self._cancel, None, max(1, self.settings.max_encoders))
         return {r.album_id: r for r in calc.run(reqs)}
 
-    def _compare_one(self, s, ref: Ref, t: Track, dcfg: DestinationConfig, enc, pics, rgres) -> dict[str, Any]:  # noqa: ANN001
+    def _compare_one(self, s, ref: Ref, t: Track, dcfg: DestinationConfig, enc, pics, rgres, intl_format: str) -> dict[str, Any]:  # noqa: ANN001
         src = sources.resolve_source(self.settings, t.rel_path)
-        tags = {k: list(v) for k, v in t.current_tags.items()}
+        tags = compose_tags(t.current_tags, dcfg.intl_titles, intl_format)  # DESIGN 18.10
         if dcfg.replaygain != "off":
             res = rgres.get(t.album_id)
             if res is None:
