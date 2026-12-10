@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, AudioLines, Check, ChevronDown, ChevronRight, Crosshair, Play, XCircle } from "lucide-react";
 import { useState } from "react";
 import type { AlbumSummary } from "../api/types";
@@ -215,6 +215,11 @@ export function AlbumStatus({
                 </ul>
               </details>
             )}
+            <div className="border-t border-zinc-200 pt-2 text-sm dark:border-zinc-700">
+              <Link to="/album/$albumId" params={{ albumId: String(album.id) }} className="link" data-testid="status-open-album" onClick={() => setAnchor(null)}>
+                {t("status.openAlbum")} →
+              </Link>
+            </div>
           </Popover>
         )}
       </>

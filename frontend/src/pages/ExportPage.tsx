@@ -623,8 +623,14 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
         </span>
         <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
-        <span data-testid="export-album-badges">
-          <AlbumStatus album={a} density="row" />
+        {/* the pill opens the album's items with their one-click fixes; a click on it must not toggle the row */}
+        <span
+          data-testid="export-album-badges"
+          onClick={(e) => {
+            if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
+          }}
+        >
+          <AlbumStatus album={a} density="cell" />
         </span>
       </label>
     </li>

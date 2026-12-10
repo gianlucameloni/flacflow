@@ -1824,6 +1824,7 @@ export const it = {
   "status.blocked": "Bloccato: {reason}",
   "status.corruptTracks": { one: "{n} traccia corrotta", other: "{n} tracce corrotte" },
   "status.pipelinePending": "Pipeline da eseguire",
+  "status.openAlbum": "Apri l'album",
   "status.pipelinePendingHint": "La pipeline modificherebbe ancora i tag di questo album.",
   "status.moreItems": "+{n} altri",
   "status.details": "Dettagli",
