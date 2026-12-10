@@ -35,10 +35,18 @@ export function KeepFromSelect({
   const album = sample || [ruleSource, t("archive.samplePath")].filter(Boolean).join("/");
   const dest = destination.trim() || t("archive.noDestinationYet");
   const to = (k: ArchiveKeepFrom) => joinPath(dest, keptPath(album, ruleSource, k));
+  // options that give the same path are one choice (no rule folder in the default group: it is the source root);
+  // when the current value is one of them, that one is kept so the saved choice does not change
+  const byPath = new Map<string, ArchiveKeepFrom>();
+  for (const k of KEEP_FROM_ORDER) {
+    const p = to(k);
+    if (!byPath.has(p) || k === value) byPath.set(p, k);
+  }
+  const options = KEEP_FROM_ORDER.filter((k) => [...byPath.values()].includes(k));
   return (
     <div className="space-y-1">
       <select id={id} className="select w-auto max-w-full" value={value} aria-label={label} data-testid={testId} onChange={(e) => onChange(e.target.value as ArchiveKeepFrom)}>
-        {KEEP_FROM_ORDER.map((k) => (
+        {options.map((k) => (
           <option key={k} value={k}>
             {t(KEY[k], { path: to(k) })}
           </option>
