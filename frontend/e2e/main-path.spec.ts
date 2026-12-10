@@ -49,6 +49,12 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await expect(page).toHaveURL(/#\/cleanup$/);
   const cleanup = page.getByTestId("cleanup-page");
   await cleanup.getByRole("radio", { name: /Rimuovi dal workspace/ }).check();
+  // the job's final state arrives late on purpose: the "workspace closed" event comes first, and the page must
+  // still wait for the report instead of leaving (race seen on CI)
+  await page.route("**/api/export/cleanup-job", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
   await cleanup.getByTestId("cleanup-run").click();
   // a background job: the report appears on the page, then "Continua" lands on the Workspace page
   await expect(page.getByTestId("cleanup-report")).toBeVisible({ timeout: 60_000 });

@@ -106,6 +106,11 @@ function CleanupFlow() {
       void api.checkPurchases().then((v) => qc.setQueryData(["purchases"], v)).catch(() => undefined);
     }
   }, [j, qc, t, setLastMode]);
+  // the workspace went away while this page follows a job still marked running: read the job's final state now
+  const wsGone = ws.data !== undefined && ws.data.status !== "loaded";
+  useEffect(() => {
+    if (wsGone && watched && j?.running) void qc.invalidateQueries({ queryKey: ["cleanup-job"] });
+  }, [wsGone, watched, j?.running, qc]);
 
   if (job.isLoading || ws.isLoading || !flow.ready) return <Loading />;
   const mine = !!j && j.run_id !== null && (j.running || (watched || j.run_id === latest?.id) && (j.phase === "done" || j.phase === "error"));
@@ -117,6 +122,9 @@ function CleanupFlow() {
         <Button onClick={() => setDismissed(true)}>{t("cleanup.tryAgain")}</Button>
       </div>
     );
+  // a cleanup followed on this page closes the workspace as it ends: the workspace event can arrive before the job's
+  // final state, so wait for the job's report here instead of leaving (the report must stay on screen)
+  if (ws.data?.status !== "loaded" && watched && !(j && !j.running && (j.phase === "done" || j.phase === "error"))) return <Loading />;
   // nothing to clean without a workspace: the Workspace page offers the purchases and the folder browser
   if (ws.data?.status !== "loaded") return <Navigate to="/" replace />;
   if (!flow.toClean || !latest)
