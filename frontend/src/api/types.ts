@@ -576,6 +576,51 @@ export interface CoverCandidate {
   tracks_mismatch: boolean;
 }
 
+/** International titles lookup (backend api/intl_routes.py, DESIGN 18.10). */
+export interface IntlCandidate {
+  value: string;
+  source: "itunes" | "discogs" | "musicbrainz";
+  kind: "official" | "translation" | "alias" | "transliteration";
+  confidence: "full" | "low";
+  detail: MsgText;
+  note?: MsgText;
+}
+export interface IntlField {
+  tag: "ARTIST" | "ALBUMARTIST" | "ALBUM" | "TITLE";
+  intl_tag: string;
+  track_ids: number[];
+  current: string;
+  /** the international value already stored (`*_INTL`) */
+  existing: string | null;
+  candidates: IntlCandidate[];
+  /** index into `candidates` of the full-confidence suggestion */
+  recommended: number | null;
+}
+export interface IntlRelease {
+  source: "itunes" | "discogs" | "musicbrainz";
+  id: string;
+  title: string;
+  artist: string;
+  date: string;
+  tracks: number | null;
+  confidence: "full" | "low";
+  detail: MsgText;
+}
+export interface IntlTitles {
+  release_candidates: IntlRelease[];
+  chosen: string | null;
+  fields: IntlField[];
+  errors: { source: string; error: MsgText }[];
+  sources: { discogs: "ok" | "not_configured" };
+}
+export interface IntlEdit {
+  tag: string;
+  track_ids: number[];
+  value: string;
+  original?: string;
+  source?: string;
+}
+
 export interface CoverSearchResult {
   candidates: CoverCandidate[];
   errors: { provider: CoverCandidate["provider"]; error: MsgText }[];

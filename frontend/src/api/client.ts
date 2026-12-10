@@ -34,6 +34,8 @@ import type {
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
+  IntlEdit,
+  IntlTitles,
   MediaServer,
   MediaServerInput,
   HookSettingInput,
@@ -227,6 +229,10 @@ export const api = {
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
   coverSearch: (albumId: number, q: string) =>
     request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}`),
+  intlTitles: (albumId: number, q: string, release: string) =>
+    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
+  intlApply: (albumId: number, edits: IntlEdit[]) =>
+    request<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   coverSearchApply: (albumId: number, body: { full_url: string; provider: string }) =>
     request<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
   albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),

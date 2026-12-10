@@ -3,6 +3,7 @@ import { Link, Navigate, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
+import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
@@ -674,6 +675,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
+  const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
@@ -706,6 +708,8 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   const sel = selected ?? new Set(allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
+  // international titles (DESIGN 18.10): stored in the workspace but a selected destination does not add them
+  const intlOff = hasAnyIntl(allTracks.data?.tracks ?? []) ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];
   // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
   // destinations change (the server starts a job only when something really changed)
   const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";
@@ -854,6 +858,11 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
             {t("export.editProfiles")}
           </Link>
         </div>
+        {intlOff.length > 0 && (
+          <p className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-off-hint">
+            {t("export.intlOffHint", { dest: intlOff.map((d) => destLabel(d, undefined, profile.opus)).join(", ") })}
+          </p>
+        )}
         <div className="space-y-2">
           <div className="flex items-center gap-3 text-sm">
             <span className="font-medium">

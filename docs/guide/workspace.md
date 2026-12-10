@@ -113,7 +113,7 @@ cleaned up: the next time you open the folder, everything is shown again.
 
 A finding whose action is a review opens a panel on the right of the album page, next to the track grid (which stays visible and usable);
 *Close* (or Esc) hides it. From the Workspace list or the Export page the action takes you to the album page with the panel open
-(`#/album/<id>?review=cover`). Today the only review is the cover search.
+(`#/album/<id>?review=cover`). The reviews are the cover search and the [international titles](#international-titles).
 
 *Details* (closed, remembered) lists, as plain
 rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
@@ -194,7 +194,7 @@ The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.
 
 Names in the original script (Japanese, Korean, Chinese) are hard to read in a player or a folder listing that does not show them. A note on the album, *Titles in original script*,
 appears when the artist, album artist, album or a title of an album has Han, Hiragana, Katakana or Hangul characters and no international value yet. It is only a note: nothing is
-changed unless you open the review (the *Find international titles* button) and choose.
+changed unless you open the review (the *Look up international titles…* button) and choose.
 
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
@@ -212,6 +212,29 @@ changed unless you open the review (the *Find international titles* button) and 
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
 - **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › General › International titles*. The field is write-only (it
   only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
+
+### The review panel for international titles
+
+The note *Titles in original script* has the action *Look up international titles…*; it opens the review panel (`#/album/<id>?review=intl_titles`), which is wider than the cover panel. The lookup runs when the panel opens
+and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
+
+- **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
+  must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
+  artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › General)* with a link.
+- **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
+  comes from, always: *iTunes · official title*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
+  choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of
+  *Settings › General › International titles*, for example `君の名は。 (Your Name.)`. Fields already in Latin script are not listed (a note says how many).
+- **What is preselected.** Only rows with a certain suggestion (full confidence, see above). A row with candidates of low confidence only is shown unticked with a note; a row that already has a stored international value
+  shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.
+- **Apply selected (n).** Saves the ticked rows as one undoable change (a toast with *Undo*). The panel stays open and shows the stored values. The button is disabled while an export runs, and the server refuses the change
+  then too. Esc or *Close* closes the panel.
+- **Keep original titles.** Dismisses the note like *Keep as is* (it moves to *Details › Kept as is*, nothing is written). When nothing was found the panel says *No international titles found (iTunes, MusicBrainz)*, offers the same
+  button, and you can still type the names by hand.
+
+In the side panel, a small chip *International title available* appears next to TITLE, ALBUM, ARTIST and ALBUMARTIST when the album has the open note and that field has text in the original script and no international value;
+it opens the review. A field that has an international value shows it below the field (*International: Your Name.*) with an *Edit* link to the review. The four `*_INTL` tags are normal columns of the grid as soon as a track has one,
+and can be edited like any tag. On the Export page, when the workspace has international values and a selected destination has *International titles* off (MP3, for example), a line says so and points to *Edit profiles*.
 
 ## Listening in the browser
 

@@ -29,7 +29,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, FindingDismissal, Track
 from ..i18n import Msg
-from . import tiers
+from . import scripts, tiers
 from .summary import (
     album_missing_tags,
     album_warning_items,
@@ -183,12 +183,13 @@ def album_findings(
     quality: list[dict[str, Any]],
     dismissed: set[str],
 ) -> list[dict[str, Any]]:
-    """Every finding of one album, in display order: summary, pipeline checks, quality. The same missing tag
+    """Every finding of one album, in display order: summary, pipeline checks, quality, international titles. The same missing tag
     reported by the summary and by ``check_required`` is one finding (the pipeline's)."""
     from_checks = check_findings(album, checks)
     taken = {f["key"] for f in from_checks}
     items = [f for f in summary_findings(album, tracks, cover) if f["key"] not in taken]
-    return finalize([*items, *from_checks, *quality], dismissed)
+    intl = scripts.intl_finding(tracks)
+    return finalize([*items, *from_checks, *quality, *([intl] if intl else [])], dismissed)
 
 
 def finalize(items: list[dict[str, Any]], dismissed: set[str]) -> list[dict[str, Any]]:
