@@ -10,12 +10,12 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await page.getByTestId("purchase-item").filter({ hasText: "HDtracks" }).getByTestId("purchase-open").click();
   await expect(page.getByTestId("ws-source")).toHaveText("Acquisti/HDtracks");
   const row = page.locator("tr[data-album-id]").filter({ hasText: "Spectrum" });
-  await expect(row.getByTestId("status-pill")).toHaveText("Pipeline da eseguire");
+  await expect(row.getByTestId("status-pill")).toHaveText("Regole da applicare");
 
   // run the pipeline and apply it
   await page.getByTestId("run-pipeline").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Esegui pipeline su tutti gli album" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Applica regole a tutti gli album" })).toBeVisible();
   await expect(dialog.getByText("Prism (192kHz24bit)").first()).toBeVisible();
   await dialog.getByRole("button", { name: "Applica" }).click();
   await expect(dialog).toBeHidden();

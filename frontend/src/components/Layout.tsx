@@ -9,7 +9,7 @@ import { JobsBar } from "./JobsBar";
 import { PlayerBar, PlayerProvider } from "./Player";
 import { useFlowStatus } from "../hooks/useFlowStatus";
 import { PurchasesBell } from "./PurchasesBell";
-import { ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
+import { SHORTCUTS_EVENT, ShortcutButton, ShortcutSheet } from "./ShortcutSheet";
 import { Toaster } from "./Toast";
 import { ToolsMenu } from "./ToolsMenu";
 import { useT } from "../i18n";
@@ -61,8 +61,13 @@ export function Layout() {
       e.preventDefault();
       setSheet(true);
     };
+    const onEvent = () => setSheet(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(SHORTCUTS_EVENT, onEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(SHORTCUTS_EVENT, onEvent);
+    };
   }, []);
   return (
     <PlayerProvider>

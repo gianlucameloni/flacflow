@@ -11,7 +11,7 @@ test("English UI: switch language in Settings > General and back", async ({ page
   await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Close workspace" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Go to export/ })).toBeVisible();
-  await expect(page.getByTestId("run-pipeline")).toContainText("Run pipeline");
+  await expect(page.getByTestId("run-pipeline")).toContainText("Apply rules");
   await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 

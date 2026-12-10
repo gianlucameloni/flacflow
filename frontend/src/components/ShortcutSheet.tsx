@@ -3,6 +3,9 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { hasKey, useT, type MessageKey } from "../i18n";
 
+/** Dispatched on window to open the sheet from a menu (Layout listens). */
+export const SHORTCUTS_EVENT = "flacflow:shortcuts";
+
 interface Group {
   title: MessageKey;
   /** [key combination (symbols stay as they are, words come from the catalog), description] */
@@ -18,6 +21,8 @@ export const SHORTCUT_GROUPS: Group[] = [
       ["⇧⌘Z", "shortcuts.redo"],
       ["Esc", "shortcuts.escape"],
       ["shortcuts.keySpace", "shortcuts.playPause"],
+      ["/", "shortcuts.filter"],
+      ["E", "shortcuts.editPanel"],
     ],
   },
   {

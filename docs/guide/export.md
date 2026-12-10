@@ -8,7 +8,7 @@ The Export page is reached from the *Export* step (or *Go to export*) and shows 
 
 - *Profile and albums*: one status pill per album and a summary (blocked / to decide).
 - *Preview and start*. The preview computes itself, debounced, when the page opens and whenever the albums, destinations or profile change; *Recalculate* is a secondary link. *Start export* sits next to the summary and is enabled when nothing blocks. The plan is sorted by consequence:
-   - the blocked albums, counted as "1 blocked album" (one sentence per problem, the technical detail in a disclosure). Every blocked album has *Exclude album*, plus *Open album* and *Run pipeline…* for missing tags and *Force…* for a corrupt file. *Export without blocked albums* leaves them out of the selection;
+   - the blocked albums, counted as "1 blocked album" (one sentence per problem, the technical detail in a disclosure). Every blocked album has *Exclude album*, plus *Open album* and *Apply rules…* for missing tags and *Force…* for a corrupt file. *Export without blocked albums* leaves them out of the selection;
    - everything that needs a decision: split albums with *Set ALBUMARTIST on the whole album*, files already at the destination with *Skip existing files* preselected, other decisions;
    - a collapsed *Notes* list.
 
@@ -56,7 +56,7 @@ Each tag goes into its standard frame when ID3 has one, with the names MusicBrai
 | anything else | `TXXX` with the tag name as description |
 
 Nothing is written twice: a tag with its own frame never gets a `TXXX` copy as well. Which tags reach the
-export depends on the rules; with the seeded Common pipeline, the `tag_whitelist` keeps the required tags
+export depends on the rules; with the seeded common rules, the `tag_whitelist` keeps the required tags
 plus `ARTISTSORT`, `ALBUMARTISTSORT` and `COMPILATION`.
 
 The *JPEG quality* field only matters when a cover is re-encoded: when the cover is resized (*Maximum size*), and when *Also write
@@ -276,13 +276,13 @@ a fixed key order:
     {"path": "Disc 1/01. Opening.flac", "kind": "track", "size": 123, "sha256": "…", "audio_md5": "…"},
     {"path": "cover.jpg", "kind": "cover", "size": 45, "sha256": "…"}
   ],
-  "rules_applied": [{"type": "pipeline", "label": "Pipeline OTOTOY"}]
+  "rules_applied": [{"type": "pipeline", "label": "Rules OTOTOY"}]
 }
 ```
 
 For an archive, `source` is `{"kind": "zip", "path": "<inner path>", "zip": "<ZIP path>"}`.
 The `path` of the files is relative to the album folder, sorted; `audio_md5` is the STREAMINFO MD5 of tracks only.
-`rules_applied` lists the pipelines and the bulk edits applied (and not undone) to the album's tracks, and is
+`rules_applied` lists the rule runs and the bulk edits applied (and not undone) to the album's tracks, and is
 omitted if there are none. The manifest is written last, after all the album's files have been written and
 verified in that export, with a temporary file and atomic rename, then read back and recorded in the history as `manifest`.
 If even a single file of the album failed or was skipped (already present) the manifest is not written and the export

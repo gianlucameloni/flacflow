@@ -11,10 +11,10 @@ The interface is available in Italian and English. Pick the language under *Sett
 Settings has six tabs: *Providers*, *Export*, *General*, *Notifications*, *After export* and *Backup and transfer*. Old links
 (`/settings?tab=file`, `tab=template`, ...) still open the right tab.
 
-One save model: every form (providers' name, clues and automatic mode, pipeline rules, export and encoder profiles, sanitization, general, notifications, media servers, command after export, backup schedule) is saved with the
-*Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Only simple toggles save by themselves (*Use Common pipeline (after this one)*, the notification language), with a temporary *Saved*.
+One save model: every form (providers' name, clues and automatic mode, rules, export and encoder profiles, sanitization, general, notifications, media servers, command after export, backup schedule) is saved with the
+*Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Only simple toggles save by themselves (*Use common rules (after these)*, the notification language), with a temporary *Saved*.
 
-- Providers: providers, pipelines and the Common pipeline.
+- Providers: providers, their rules and the common rules.
 - Export: export profiles, encoder profiles, the filename sanitization table. A destination that is off is a single line; the others show
   base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*.
   The template variables and functions are explained once at the top.
@@ -32,7 +32,7 @@ One save model: every form (providers' name, clues and automatic mode, pipeline 
   settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
   of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
   - *Merge*: entries with the same name are replaced, new ones are added, the rest stays; the
-    Common pipeline is replaced only if the file contains one (non-empty); the sanitization table
+    common rules are replaced only if the file contains one (non-empty); the sanitization table
     is merged.
   - *Replace all*: providers and profiles not present in the file are deleted; albums of the
     open workspace assigned to a deleted provider are left without a provider.

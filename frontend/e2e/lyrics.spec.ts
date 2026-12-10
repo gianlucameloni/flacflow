@@ -7,7 +7,7 @@ test("lyrics: fetch from the (stubbed) LRCLIB, show them, export .lrc for the sy
   const [album] = await api.albums();
   await page.goto(`/#/album/${album!.id}`);
 
-  await page.getByTestId("tools-button").click(); // Azioni
+  await page.getByTestId("more-button").click(); // ⋯
   await page.getByRole("menuitem", { name: "Cerca i testi…" }).click();
   const dialog = page.getByTestId("lyrics-dialog");
   await expect(dialog.getByRole("radio", { name: "Questo album" })).toBeChecked();
@@ -18,7 +18,8 @@ test("lyrics: fetch from the (stubbed) LRCLIB, show them, export .lrc for the sy
   await expect(page.getByText("Testi: 2 trovati (1 sincronizzati), 0 strumentali, 4 non trovati, 0 errori")).toBeVisible();
 
   // the LYRICS field of the side panel shows the text of "Opening"
-  await page.getByTestId("panel-toggle").click();
+  // (the panel is open by default at 1280 px; open it only when it is not)
+  if ((await page.getByTestId("side-aside").count()) === 0) await page.getByTestId("panel-toggle").click();
   await page.getByText("Opening", { exact: true }).first().click();
   await expect(page.getByTestId("field-LYRICS").getByRole("textbox")).toHaveValue(/First line/);
 

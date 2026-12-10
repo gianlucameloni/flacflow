@@ -11,6 +11,7 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker } from "../components/ProviderPicker";
 import { ReviewPanel, isReviewKind, reviewMargin } from "../components/ReviewPanel";
 import { UndoRedo } from "../components/UndoRedo";
+import { WorkflowButtons } from "../components/WorkflowButtons";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -77,6 +78,9 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
   }
   const album = q.data!.album;
   const first = tracks?.[0];
+  // scope of "Applica regole": the selected tracks, else the whole album
+  const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
+  const rulesTitle = selection.size > 0 ? t("workspace.runPipelineOnN", { n: selection.size }) : t("workspace.runThePipeline");
 
   const reviewKind = isReviewKind(review) ? review : null;
   const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
@@ -114,9 +118,12 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
             }}
           />
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("common.provider")}</span>
-          <ProviderPicker album={album} />
+        <div className="flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.rulesLabel")}</span>
+            <ProviderPicker album={album} />
+          </div>
+          <WorkflowButtons onRun={() => runRules([...selection])} title={rulesTitle} />
         </div>
       </div>
 
@@ -137,12 +144,11 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
           filters={
             <div className="relative">
               <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input className="input w-56 !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input data-filter-input className="input w-56 !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
           }
           countLabel={`${visible.length} / ${t("count.track", { n: tracks?.length ?? 0 })}`}
-          onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
-          pipelineTitle={(n) => (n > 0 ? t("workspace.runPipelineOnN", { n }) : t("workspace.runThePipeline"))}
+          onRunPipeline={runRules}
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
           focusRequest={focusReq}
         />

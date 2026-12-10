@@ -33,7 +33,7 @@ on, a job processes it in an internal workspace, which your workspace does not s
 
 1. opening and loading, integrity check, provider detection. If the purchase is not recognized with certainty as a provider
    with the mode on, the job leaves it to you without saying anything;
-2. provider and Common rules, then validation (the pipeline's checks) and export preview with the path check;
+2. provider and Common rules, then validation (the rules' checks) and export preview with the path check;
 3. if there are no errors (and no warnings, unless the provider allows them; information notes such as missing MD5s never stop the job), export with the provider's profile, file verification, the chosen cleanup;
 4. notification *Automatic mode: purchase processed* and the internal workspace is discarded.
 

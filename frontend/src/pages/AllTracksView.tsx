@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
 import { PipelineDialog } from "../components/PipelineDialog";
+import { WorkflowButtons } from "../components/WorkflowButtons";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { Alert } from "../components/ui/Alert";
@@ -21,7 +22,7 @@ function matches(t: TrackRow, needle: string): boolean {
 }
 
 /** "Tutte le tracce": one grid with every audio file of the workspace. */
-export function AllTracksView() {
+export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   const t = useT();
   const q = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks });
   const [filter, setFilter] = useState("");
@@ -64,11 +65,16 @@ export function AllTracksView() {
   if (q.error) return <Alert tone="error">{q.error.message}</Alert>;
 
 
+  // scope of "Applica regole": the selected tracks, else every album
+  const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: albums.map((a) => a.id) });
+  const rulesTitle = selection.size > 0 ? t("workspace.runPipelineOnN", { n: selection.size }) : t("workspace.runThePipelineOnAll");
+
   const filters = (
     <>
       <div className="relative">
         <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
         <input
+          data-filter-input
           className="input w-52 !pl-7"
           placeholder={t("workspace.filterTagsPath")}
           value={filter}
@@ -114,10 +120,10 @@ export function AllTracksView() {
         filters={filters}
         countLabel={`${filtered.length} / ${t("count.track", { n: all?.length ?? 0 })}`}
         view={{ group, setGroup, headers, setHeaders }}
-        onRunPipeline={(ids) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: albums.map((a) => a.id) })}
-        pipelineTitle={(n) => (n > 0 ? t("workspace.runPipelineOnN", { n }) : t("workspace.runThePipelineOnAll"))}
+        onRunPipeline={runRules}
         checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
       />
+      <WorkflowButtons slot={flowSlot} onRun={() => runRules([...selection])} title={rulesTitle} />
       <PipelineDialog request={request} title={t("common.runPipeline")} onClose={() => setRequest(null)} />
     </div>
   );

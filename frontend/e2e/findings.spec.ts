@@ -9,7 +9,7 @@ async function withDiscTotal(api: import("./fixtures").Api) {
   await api.json("post", "/api/tracks/edit", {
     items: tracks.map((t) => ({ track_id: t.id, ops: [{ op: "set", key: "DISCTOTAL", values: ["2"] }] })),
   });
-  await api.applyPipeline(); // before it ran the pill says "Pipeline da eseguire" and counts no decision
+  await api.applyPipeline(); // before it ran the pill says "Regole da applicare" and counts no decision
   return album!;
 }
 

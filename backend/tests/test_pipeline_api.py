@@ -181,8 +181,8 @@ def test_ototoy_pipeline_apply_undo_and_sources_untouched(client, store, setting
     assert [t["tags"] for t in tracks_of(client, night["id"])] == [t["tags"] for t in orig]
     ap = client.post("/api/pipeline/apply", json={"album_ids": [night["id"]], "token": prev["token"]})
     assert ap.status_code == 200, ap.text
-    assert ap.json()["changeset"]["label"].startswith("Pipeline OTOTOY")
-    assert ap.json()["workspace"]["undo_label"].startswith("Pipeline")
+    assert ap.json()["changeset"]["label"].startswith("Regole OTOTOY")
+    assert ap.json()["workspace"]["undo_label"].startswith("Regole")
     new = tracks_of(client, night["id"])
     assert {t["disc"] for t in new} == {1, 2}
     assert albums_by_name(client)["Night Signals"]["disc_count"] == 2

@@ -29,7 +29,7 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
 
 - decoding: `flac -t` for FLACs (which also compares the STREAMINFO MD5; without an MD5 it is a warning), full decode with ffmpeg
   for MP3, Opus and M4A, with all the errors ffmpeg reports;
-- required tags: those of the active *Check required tags* rule in the Common pipeline (if there are several, the union
+- required tags: those of the active *Check required tags* rule in the common rules (if there are several, the union
   of their tags; if the rule is missing or off, the rule's default list: `TITLE`, `ARTIST`, `ALBUM`). For MP3s the tag is looked up
   in the matching ID3 frame (`TITLE` → `TIT2`, and so on, otherwise `TXXX`);
 - cover: embedded in the file, or an image file with one of the cover names (Settings › General) in the folder;

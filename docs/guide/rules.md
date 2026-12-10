@@ -1,6 +1,6 @@
 # Rules
 
-The rule types available in provider pipelines and in the Common pipeline, and how the initial pipelines are set up.
+The rule types available in provider rules and in the common rules, and how the initial rules are set up.
 
 ## Rule types
 
@@ -20,7 +20,7 @@ The rule types available in provider pipelines and in the Common pipeline, and h
 | `compute_totals` | when missing: `TRACKTOTAL` per disc, `DISCTOTAL`, `DISCNUMBER` (single disc or disc folder) and `ALBUMARTIST` (the main artist all tracks share; `feat.` / `ft.` / `featuring` guests, bare or in `()` / `[]`, are ignored, `A & B` is not split; the `compilation` rule runs first and wins when artists differ) |
 | `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Keep only the front cover / remove all / keep all |
-| `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the pipeline you want (with `tag_whitelist` in the Common pipeline, put it before or add `ARTISTS` to the kept tags) |
+| `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the rules you want (with `tag_whitelist` in the common rules, put it before or add `ARTISTS` to the kept tags) |
 | `sort_tags` | Fills `ARTISTSORT` and `ALBUMARTISTSORT` when missing, moving a leading article to the end (`The Beatles` → `Beatles, The`, `Il Volo` → `Volo, Il`, `L'Amour` → `Amour, L'`). The article list is a parameter (default: The, A, An, Il, Lo, La, Gli, Le, L'; `I` is left out because of names such as `I Am Kloot`, add it if you need it). Case-insensitive, the original spelling is kept; a word article needs a space after it. Multi-value tags are handled value by value, existing sort tags are never overwritten, and a sort tag is written only when an article was actually moved. Option *Also COMPOSERSORT* |
 | `compilation` | Album level. When the tracks have different `ARTIST` values (a `feat.` guest does not count) and no track has an `ALBUMARTIST` (and none says `COMPILATION=0`), sets `ALBUMARTIST` to a value of your choice (default `Various Artists`) and `COMPILATION=1` on every track. When some track already has `COMPILATION=1`, makes sure `ALBUMARTIST` is set (the value other tracks have, else the configured one) and adds `COMPILATION=1` where it is missing. Single-artist albums are left alone |
 | `check_consistency` | Warnings only: album tags (ALBUM, ALBUMARTIST, DATE, DISCTOTAL, GENRE, LABEL, COMPILATION) with different values across tracks, or differing only in case, spaces or Unicode form; suggests the most frequent value with the *Unify to “X”* button (unify to "X"; in the album warnings: sets the tag on all tracks in a single undoable changeset). *Missing* counts as a difference only for the chosen tags (default ALBUM, ALBUMARTIST, DATE) |
@@ -41,29 +41,29 @@ files of the album or workspace: the extracted values and the files that do not 
 *Generalise the separators* makes spaces, hyphens and `_` interchangeable. *Use this regex* fills in the
 rule field (it is then saved with *Save*).
 
-## Initial providers and Common pipeline
+## Initial providers and common rules
 
 Initial providers: OTOTOY, Bandcamp, HDtracks (`tag_from_path` regex on the file name), Qobuz (empty).
-The initial Common pipeline normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`, writes dates as `YYYY-MM-DD` (`normalize_date`),
+The initial common rules normalizes Unicode (NFC) and spaces, normalizes tag names, splits `3/12`, strips suffixes like `(Album Version)`, writes dates as `YYYY-MM-DD` (`normalize_date`),
 keeps only the essential tags, computes totals and checks album consistency and required tags.
 On existing installations a migration adds `normalize_unicode` (first) and
-`check_consistency` (before `check_required`) to the Common pipeline if they are missing.
+`check_consistency` (before `check_required`) to the common rules if they are missing.
 
-`normalize_date` sits right before `tag_whitelist` in the seeded Common pipeline. On existing installations a migration inserts it there (at the end when there is no
-`tag_whitelist`), enabled and with its default parameters, if the Common pipeline has no `normalize_date` yet; the downgrade removes it.
+`normalize_date` sits right before `tag_whitelist` in the seeded common rules. On existing installations a migration inserts it there (at the end when there is no
+`tag_whitelist`), enabled and with its default parameters, if the common rules have no `normalize_date` yet; the downgrade removes it.
 
-New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the Common
-pipeline, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
-changed: *Settings › Providers › Common pipeline* shows once a card, "New rules available: Compilation, Sort tags", with
-*Add to the Common pipeline* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
+New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the common
+rules, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
+changed: *Settings › Providers › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
+*Add to the common rules* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
 remembered.
 
 The seeded whitelist also keeps `LYRICS` and `SYNCEDLYRICS`, the tags filled by *Fetch lyrics…* (see [Lyrics](workspace.md#lyrics)). A migration adds them to the
-`tag_whitelist` rules that already exist, if they are not in the list; if you build your own whitelist, add them or the next pipeline run removes the lyrics.
+`tag_whitelist` rules that already exist, if they are not in the list; if you build your own whitelist, add them or the next time the rules are applied removes the lyrics.
 
 The same goes for the [international titles](workspace.md#international-titles) tags `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL` and `TITLE_INTL`: the seed and a migration list them, and
 no rule changes them (`tag_whitelist` keeps them even when your own list omits them; *Find and replace* on all tags and *Normalize Unicode* on all tags skip them).
 
 ## See also
 
-[Providers and provider detection](workspace.md#providers-and-the-common-pipeline), [Export templates](templates.md).
+[Providers and provider detection](workspace.md#providers-and-the-common-rules), [Export templates](templates.md).
