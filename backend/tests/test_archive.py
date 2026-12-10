@@ -469,15 +469,15 @@ def test_destination_identity_is_rechecked_before_writing(aclient, library, sett
     assert r.status_code == 400 and hash_tree(settings.source) == before
 
 
-def test_prune_stops_at_workspace_root(aclient, library, settings, arch):
+def test_prune_removes_an_emptied_workspace_root_but_never_the_top_level_folder(aclient, library, settings, arch):
     set_archive(aclient, str(arch))
     open_ws(aclient, "Acquisti/Nested")
     run = export(aclient)
     rep = archive(aclient, run).json()
     assert rep["errors"] == []
-    # workspace root is Acquisti/Nested (a container, not an album): its content is gone, it stays
-    assert (settings.source / "Acquisti/Nested").is_dir()
-    assert not (settings.source / "Acquisti/Nested/Rina").exists()
+    # workspace root Acquisti/Nested (e.g. HDtracks/Artist) is left empty: it goes; Acquisti/ (top level) stays
+    assert not (settings.source / "Acquisti/Nested").exists()
+    assert (settings.source / "Acquisti").is_dir()
     assert (settings.source / "Acquisti/Qobuz").is_dir()
     assert (arch / "Acquisti/Nested/Rina/Blue/01 a.flac").is_file()
 
@@ -585,7 +585,8 @@ def test_archive_removes_an_album_folder_that_is_the_workspace_root(aclient, lib
     run = export(aclient)
     assert archive(aclient, run).json()["errors"] == []
     assert not (settings.source / "Acquisti/Nested/Rina/Blue").exists()
-    assert (settings.source / "Acquisti/Nested").is_dir()  # above the workspace root: untouched
+    assert not (settings.source / "Acquisti/Nested").exists()  # left empty above the workspace root: it goes too
+    assert (settings.source / "Acquisti").is_dir()  # the top-level folder always stays
 
 
 def test_cleanup_archives_into_the_only_root_without_any_setting(aclient, library, arch):
