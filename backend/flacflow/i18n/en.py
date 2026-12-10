@@ -986,6 +986,7 @@ EN: dict[str, Any] = {
     "cover_search.timeout": "no answer in time",
     "cover_search.conn_failed": "connection failed ({reason})",
     "cover_search.bad_response": "unexpected response",
+    "cover_search.probe_failed": "could not read the image size",
     "finding.no_cover": "No cover",
     "finding.mixed_format": "Mixed formats",
     "finding.disc_from_folder": "Disc from folder",

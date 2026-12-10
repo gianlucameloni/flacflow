@@ -574,7 +574,15 @@ export interface CoverCandidate {
   height: number | null;
   exact: boolean;
   tracks_mismatch: boolean;
+  /** the artist does not match the album's: listed apart, under "Other results" */
+  unrelated: boolean;
 }
+
+/** Real size of a candidate, measured by the server from the start of the image (`POST /api/cover-search/probe`). */
+export type CoverProbe = { full_url: string } & (
+  | { width: number; height: number; bytes: number | null; format: string; error?: undefined }
+  | { error: MsgText }
+);
 
 /** International titles lookup (backend api/intl_routes.py, DESIGN 18.10). */
 export interface IntlCandidate {

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import cover_search as cs_
@@ -64,6 +64,22 @@ def cover_search(
         return {"candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
     result = cs_.search(query, len(tracks), settings.version)
     return {**result, "query": query_text, "current": current, "album_tracks": len(tracks)}
+
+
+class ProbeItem(BaseModel):
+    provider: str
+    full_url: str
+
+
+class ProbeRequest(BaseModel):
+    items: list[ProbeItem] = Field(max_length=30)
+
+
+@router.post("/cover-search/probe")
+def cover_search_probe(body: ProbeRequest, settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+    """Real size of each candidate, read from the first bytes of the image (same host guard as the apply)."""
+    answers = cs_.probe_many([(i.provider, i.full_url) for i in body.items], settings.version)
+    return {"results": [{"full_url": i.full_url, **a} for i, a in zip(body.items, answers, strict=True)]}
 
 
 class ApplyRequest(BaseModel):
