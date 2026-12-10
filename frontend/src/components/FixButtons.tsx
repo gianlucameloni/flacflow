@@ -39,6 +39,25 @@ export function CropButton({ crop }: { crop: { hash: string; track_ids: number[]
   );
 }
 
+/** «Imposta DISCTOTAL a n»: DISCTOTAL (and TOTALDISCS, `n/total` DISCNUMBER) on every track, one undoable changeset. */
+export function DiscTotalButton({ album, total }: { album: AlbumSummary; total: number }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api.setDiscTotal(album.id, total),
+    onSuccess: () => {
+      void qc.invalidateQueries();
+      toastUndoable(qc, translate("workspace.setDiscTotalDone", { total }));
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+  return (
+    <Button size="sm" icon={Equal} disabled={m.isPending} onClick={() => m.mutate()} data-testid="disc-total-fix" title={t("workspace.setDiscTotalHint")}>
+      {t("workspace.setDiscTotal", { total })}
+    </Button>
+  );
+}
+
 export const fixLabel = (fix: { values: string[] }) => translate("workspace.uniformTo", { values: fix.values.join(" / ") });
 
 export function FixButton({ album, fix }: { album: AlbumSummary; fix: { tag: string; values: string[] } }) {

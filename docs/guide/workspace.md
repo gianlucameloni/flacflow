@@ -88,10 +88,10 @@ One `AlbumStatus` summarises an album in three densities (album page card, the *
 popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
 (amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
 album's tags (what it would fix is not counted yet). Only items of the *block* and *decision* tiers are action items (at most three,
-then "+N", each with its one-click fix: *Unify to “X”*, *Crop to a square*, or *Go to the field*, which selects every track
+then "+N", each with its one-click fix: *Unify to “X”*, *Set DISCTOTAL to n*, *Crop to a square*, or *Go to the field*, which selects every track
 of the album and focuses that field of the side panel); notes never count. A required tag that is missing is one
 kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others), whether it
-comes from the album summary or from the pipeline check. *Details* (closed, remembered) lists, as plain
+comes from the album summary or from the pipeline check. A disc total above the discs present (`DISCTOTAL=2` on a one-disc album) is a decision shown even before the pipeline runs (see [Quality checks](quality.md#disc-total-larger-than-the-discs-present)). *Details* (closed, remembered) lists, as plain
 rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
 check, path and the notes. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
 place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the

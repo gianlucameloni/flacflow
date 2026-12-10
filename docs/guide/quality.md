@@ -104,6 +104,21 @@ The requests are made by the FlacFlow server (not by the browser, except the thu
 with the header `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`; no account or key is needed.
 If a source does not answer, the others are still shown with a note. The chosen image is downloaded by the server only from those sources' own image hosts, up to 25 MB, JPEG or PNG.
 
+## Disc total larger than the discs present
+
+Some stores write `DISCTOTAL=2` (and `TOTALDISCS=2`) on a one-disc album. FlacFlow treats an album as multi-disc as soon as a track says there is
+more than one disc, so the template's `{multidisc?Disc {disc}/}` would add a `Disc 1/` folder. That rule does not change: a partial purchase of a
+two-disc set is legitimate. Instead, every loaded album shows a decision (amber) in its status, whatever its pipeline and also before the pipeline has run:
+"DISCTOTAL says 2 discs, but the workspace only has disc 1: the folders will get “Disc N/”. Fix it if the album has a single disc."
+
+The check compares the largest of `DISCTOTAL`, `TOTALDISCS` and the total of `DISCNUMBER=n/total` with the number of different discs present
+(`DISCNUMBER`, or the disc folder when the tag is missing; nothing at all counts as one disc). The message lists the discs that are present, so for
+a partial purchase (only disc 2 of 2) it says *disc 2*: there the button is the wrong answer and you leave the warning as it is.
+
+*Set DISCTOTAL to n* (n = the number of discs present) writes `DISCTOTAL` on every track of the album, `TOTALDISCS` where the track has it, and the
+total of an `n/total` `DISCNUMBER`, as one change you can undo. Once fixed the warning goes away and the template preview loses `Disc N/`.
+It does not depend on any rule, so it needs no setup. Decisions cannot be dismissed today, and this one is no exception.
+
 ## Destination check
 
 When the workspace is loaded, a background job starts (job bar, with *Stop*) that looks at what is already where
@@ -121,4 +136,4 @@ default profile (the first one) it uses its active destinations. These are non-b
 
 ## See also
 
-[Workspace](workspace.md#status-of-an-album), [Export](export.md#missing-streaminfo-md5), [Folder check](tools.md#folder-check).
+[Rules](rules.md), [Workspace](workspace.md#status-of-an-album), [Export](export.md#missing-streaminfo-md5), [Folder check](tools.md#folder-check).

@@ -474,17 +474,17 @@ def test_migration_0003_on_already_seeded_db(tmp_path, monkeypatch):
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "0002")
     # seed as Phase 2 did (Common without compute_totals)
-    old_common = [r for r in SEED_COMMON if r["type"] not in ("compute_totals", "normalize_unicode", "check_consistency", "compilation", "sort_tags")]
+    old_common = [r for r in SEED_COMMON if r["type"] not in ("compute_totals", "normalize_unicode", "check_consistency", "compilation", "sort_tags", "normalize_date")]
     monkeypatch.setattr(providers, "SEED_COMMON", old_common)
     _seed_old(engine, old_common)
     assert _common(engine)[0] == ["normalize_keys", "split_total", "strip_patterns", "tag_whitelist", "check_required"]
     run_migrations(engine)  # 0003 compute_totals, 0014 normalize_unicode + check_consistency
     types, positions = _common(engine)
     assert types == [
-        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
-        "compute_totals", "check_consistency", "check_required",
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "normalize_date",
+        "tag_whitelist", "compute_totals", "check_consistency", "check_required",
     ]
-    assert positions == list(range(8))
+    assert positions == list(range(9))
     with Session(engine) as s:
         row = s.exec(select(Rule).where(Rule.type == "compute_totals")).one()
         assert row.enabled and row.params == {} and row.provider_id is None
@@ -515,7 +515,7 @@ def test_migration_0014_inserts_into_existing_common_and_is_idempotent(tmp_path,
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "0013")
-    old = [r for r in SEED_COMMON if r["type"] not in ("normalize_unicode", "check_consistency", "compilation", "sort_tags")]
+    old = [r for r in SEED_COMMON if r["type"] not in ("normalize_unicode", "check_consistency", "compilation", "sort_tags", "normalize_date")]
     monkeypatch.setattr(providers, "SEED_COMMON", old)
     _seed_old(engine, old)
     with Session(engine) as s:  # a user-disabled rule keeps its flag; extra user rule stays in place
@@ -526,10 +526,10 @@ def test_migration_0014_inserts_into_existing_common_and_is_idempotent(tmp_path,
     run_migrations(engine)
     types, positions = _common(engine)
     assert types == [
-        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
-        "compute_totals", "check_consistency", "check_required",
+        "normalize_unicode", "normalize_keys", "split_total", "strip_patterns", "normalize_date",
+        "tag_whitelist", "compute_totals", "check_consistency", "check_required",
     ]
-    assert positions == list(range(8))
+    assert positions == list(range(9))
     with Session(engine) as s:
         assert not s.exec(select(Rule).where(Rule.type == "strip_patterns")).one().enabled
         row = s.exec(select(Rule).where(Rule.type == "normalize_unicode")).one()

@@ -613,6 +613,7 @@ EN: dict[str, Any] = {
     "album.no_tracks_found": "Album without tracks",
     "album.not_found": "Album not found",
     "label.unify_tag": "Unify {tag} to “{values}”",
+    "label.set_disc_total": "Set DISCTOTAL to {total}",
     "pipeline.hints_error": "Hints: {error}",
     # ---- planner
     "plan.invalid_segment": "Invalid path segment: “{segment}”",
@@ -800,6 +801,8 @@ EN: dict[str, Any] = {
     "rule.tracktotal_differs": "{prefix}TRACKTOTAL ({total}) differs from the number of tracks ({count})",
     "rule.disctotal_inconsistent": "DISCTOTAL inconsistent across the tracks",
     "rule.disctotal_differs": "DISCTOTAL ({total}) differs from the number of discs ({count})",
+    "rule.disctotal_too_big": "DISCTOTAL says {total} discs, but the workspace only has disc {discs}: the folders will get “Disc N/”. Fix it if the album has a single disc.",
+    "rule.disctotal_too_big_many": "DISCTOTAL says {total} discs, but the workspace only has discs {discs}: the folders will get “Disc N/”. Fix it if the album has a single disc.",
     "rule.cons_form": "{tag}: values that differ only in case, spaces or Unicode form: {shown}",
     "rule.cons_form_top": "{tag}: values that differ only in case, spaces or Unicode form: {shown}; the most frequent is “{value}” ({count}/{total})",
     "rule.cons_variants": {"one": "{tag}: values differ across the tracks ({n} variant)", "other": "{tag}: values differ across the tracks ({n} variants)"},

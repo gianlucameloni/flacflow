@@ -691,6 +691,39 @@ def uniform_tag(
     return _history_result(cs, session, ws, bus, manager)
 
 
+class DiscTotalRequest(BaseModel):
+    total: int = Field(ge=1, le=99)
+
+
+@router.post("/albums/{album_id}/set-disc-total")
+def set_disc_total(
+    album_id: int,
+    body: DiscTotalRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """«Set DISCTOTAL to n»: DISCTOTAL on every track of the album, TOTALDISCS where present and the total of an
+    ``n/total`` DISCNUMBER, as ONE undoable changeset (DESIGN 18.8)."""
+    from ..core.summary import disc_total_edits
+    from .routes import _get_album, _history_result
+
+    album = _get_album(session, ws, album_id)
+    tracks = tracks_by_album(session, ws, [album.id]).get(album.id, [])  # type: ignore[arg-type]
+    if not tracks:
+        raise fail(404, "album.no_tracks_found")
+    items = [
+        (t.id, [overlay.TagOp("set", k, v) for k, v in disc_total_edits(t.current_tags, body.total).items()])
+        for t in tracks
+    ]
+    try:
+        cs = overlay.edit_tracks(session, ws, items, Msg("label.set_disc_total", total=body.total))  # type: ignore[arg-type]
+    except overlay.OverlayError as exc:
+        raise HTTPException(400, detail(exc)) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
 # ------------------------------------------------------------------ regex tester (pattern builder)
 
 

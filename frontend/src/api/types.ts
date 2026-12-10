@@ -190,7 +190,15 @@ export interface AlbumSummary {
   modified_tracks: number;
   warnings: string[];
   /** the same warnings with their tier (and the derived «cover only in the folder») */
-  warning_items: { code: string; tier: Tier; /** tag_missing: the missing tag */ tag?: string }[];
+  warning_items: {
+    code: string;
+    tier: Tier;
+    /** tag_missing: the missing tag */
+    tag?: string;
+    /** disc_total: the text and the one-click fix */
+    message?: MsgText;
+    data?: { disc_total_fix?: { total: number } };
+  }[];
   /** the pipeline would still change tags of this album */
   pipeline_pending: boolean;
   provider_id: number | null;

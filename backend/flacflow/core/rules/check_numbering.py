@@ -68,7 +68,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
     }
     if len(disc_totals) > 1:
         w.append(RuleWarning(None, "check_numbering", Msg("rule.disctotal_inconsistent")))
-    elif disc_totals and next(iter(disc_totals)) != len(by_disc):
+    elif disc_totals and next(iter(disc_totals)) < len(by_disc):  # a total above the discs is the always-on decision (summary.py)
         w.append(
             RuleWarning(
                 None,
