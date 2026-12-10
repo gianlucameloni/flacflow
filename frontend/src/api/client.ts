@@ -16,7 +16,11 @@ import type {
   BrowseResult,
   BulkAction,
   BulkPreview,
+  ArchiveGroupChoice,
+  ArchiveKeepFrom,
   ArchiveMoveInfo,
+  ArchivePreview,
+  ConflictPolicy,
   CleanupPreview,
   CleanupReport,
   HistoryFileInfo,
@@ -274,6 +278,7 @@ export const api = {
     dsd_rate?: string;
     cover_min_side?: number;
     archive_dir?: string;
+    archive_rules?: { source: string; destination: string; keep_from: ArchiveKeepFrom }[];
     purchases_interval_min?: number;
     history_retention_days?: number;
     detect_threshold?: number;
@@ -408,9 +413,16 @@ export const api = {
   destCheckCancel: () => request<{ cancelling: boolean }>("api/destination-check/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
+  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[]) =>
+    request<ArchivePreview>(`api/export/runs/${id}/cleanup/archive-preview`, { method: "POST", ...json({ include_unverified, groups }) }),
   cleanup: (
     id: number,
     mode: "keep" | "archive" | "delete",
-    opts: { confirm_count?: number; include_unverified?: boolean; allow_delete_without_flac?: boolean } = {},
+    opts: {
+      confirm_count?: number;
+      include_unverified?: boolean;
+      allow_delete_without_flac?: boolean;
+      archive?: { groups: ArchiveGroupChoice[]; policy: ConflictPolicy; confirm_overwrite: boolean; token: string };
+    } = {},
   ) => request<CleanupReport>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
 };

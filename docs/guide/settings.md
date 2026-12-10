@@ -20,7 +20,7 @@ One save model: every form (providers' name, clues and automatic mode, pipeline 
   The template variables and functions are explained once at the top.
 - General: disc folder regex (with a live test on sample names; it must contain a
   `(?P<disc>…)` group), names of images treated as covers when files have no embedded
-  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)), interval of the new purchases check, how long to keep the export history (days; Tools › Export history keeps *Clear history*) and the archive folder. Saved in the
+  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)), interval of the new purchases check, how long to keep the export history (days; Tools › Export history keeps *Clear history*) the archive folder and the archive rules (where the originals of each provider go; see [Archive rules](cleanup.md#archive-rules)). Saved in the
   database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
   from the next workspace load.
 - After export: Media server (Navidrome, Jellyfin and Plex, see [Media servers](automation.md#media-servers)) and Command after export (see [Command after export](automation.md#command-after-export)).

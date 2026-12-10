@@ -881,6 +881,22 @@ export interface ArchivedItem {
   kind: "folder" | "file" | "zip";
   files: number;
   renamed: boolean;
+  /** files of this move that were renamed with a "(2)" suffix, replaced, or left in the source */
+  renamed_files?: number;
+  overwritten?: number;
+  skipped?: number;
+}
+/** Where an album's originals go: the default archive folder, or the folder of an archive rule (DESIGN 18.6). */
+export type ArchiveKeepFrom = "source_root" | "rule_folder" | "album";
+export type ConflictPolicy = "skip" | "overwrite" | "keep_both";
+export interface ArchiveRule {
+  /** folder relative to the source root */
+  source: string;
+  /** folder inside the archive roots */
+  destination: string;
+  keep_from: ArchiveKeepFrom;
+  /** a stored rule that no longer validates (the environment changed) */
+  error?: MsgText;
 }
 export interface CleanupReport {
   mode: "keep" | "archive" | "delete";
@@ -889,6 +905,15 @@ export interface CleanupReport {
   moved?: ArchivedItem[];
   failed?: { from: string; reason: MsgText }[];
   archive_dir?: string;
+  archive_dirs?: string[];
+  policy?: ConflictPolicy;
+  /** groups archived with "Do not move": removed from the workspace, source files untouched */
+  not_moved?: string[];
+  skipped?: { from: string; to: string; reason: MsgText }[];
+  overwritten?: { from: string; to: string }[];
+  skipped_count?: number;
+  overwritten_count?: number;
+  renamed_count?: number;
   left: string[];
   errors: MsgText[];
   albums: number;
@@ -977,7 +1002,47 @@ export interface MediaScanReport {
   at: string;
   servers: { id: number; name: string; kind: MediaServerKind; ok: boolean; message: MsgText; folders: number }[];
 }
+export interface ArchiveMovePreview {
+  from: string;
+  /** null: this group is not moved */
+  to: string | null;
+  kind: "folder" | "file" | "zip";
+}
+/** The albums that one archive rule (or the default) applies to, with what this run will do with them. */
+export interface ArchiveGroup {
+  /** "default" or "rule:<source>" */
+  id: string;
+  rule: ArchiveRule | null;
+  destination: string;
+  default_destination: string;
+  keep_from: ArchiveKeepFrom;
+  default_keep_from: ArchiveKeepFrom;
+  do_not_move: boolean;
+  error: MsgText;
+  albums: string[];
+  moves: ArchiveMovePreview[];
+  example: ArchiveMovePreview | null;
+  conflict_count: number;
+}
+export interface ArchiveConflict {
+  group: string;
+  from: string;
+  to: string;
+  kind: "file" | "type";
+}
+/** The choices of one group that differ from the rule's, sent back to the preview and the run. */
+export interface ArchiveGroupChoice {
+  id: string;
+  destination?: string | null;
+  keep_from?: ArchiveKeepFrom;
+  do_not_move?: boolean;
+}
 export interface ArchivePreview {
+  groups: ArchiveGroup[];
+  conflicts: ArchiveConflict[];
+  conflict_count: number;
+  /** identifies this exact plan: the run refuses to go on if the files or settings changed since */
+  token: string;
   roots_configured: boolean;
   configured: boolean;
   archive_dir: string;
@@ -1073,6 +1138,8 @@ export interface GeneralSettings {
   /** why the stored archive folder stopped being usable (environment changed) */
   archive_error: MsgText | null;
   archive_roots: ExportRoot[];
+  /** where the originals of a folder of the source go (DESIGN 18.6); the archive folder is the default */
+  archive_rules: ArchiveRule[];
 }
 
 export interface RegexTestResult {

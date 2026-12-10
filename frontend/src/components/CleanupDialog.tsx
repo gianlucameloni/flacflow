@@ -1,13 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowRight, Info } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Archive, ArrowRight, Folder, Info } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { CleanupReport } from "../api/types";
+import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupReport, ConflictPolicy } from "../api/types";
 import { fmtSize } from "../lib";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Spinner } from "./ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { markWorkspaceClosed, WORKSPACE_KEYS } from "../hooks/useWorkspaceLoaded";
@@ -15,6 +16,10 @@ import { labelMap, useT } from "../i18n";
 
 type Mode = "keep" | "archive" | "delete";
 const LABEL = labelMap<Mode>("cleanupMode");
+const KEEP_FROM = labelMap<ArchiveKeepFrom>("archiveKeep");
+const KEEP_FROM_ORDER: ArchiveKeepFrom[] = ["source_root", "rule_folder", "album"];
+const CONFLICTS_SHOWN = 8;
+type GroupChange = Omit<ArchiveGroupChoice, "id">;
 
 /** Settings remembers its last tab: land on «Generali», where the archive folder is chosen. */
 function openGeneralSettings() {
@@ -45,6 +50,11 @@ export function CleanupDialog({
   const [includeUnverified, setIncludeUnverified] = useState(false);
   const [allowNoFlac, setAllowNoFlac] = useState(false);
   const [defaulted, setDefaulted] = useState(false);
+  // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
+  const [changes, setChanges] = useState<Record<string, GroupChange>>({});
+  const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
   useEffect(() => {
     if (open) {
       setDefaulted(false);
@@ -52,6 +62,9 @@ export function CleanupDialog({
       setConfirm("");
       setIncludeUnverified(false);
       setAllowNoFlac(false);
+      setChanges({});
+      setPolicy("keep_both");
+      setConfirmOverwrite(false);
     }
   }, [open]);
   const preview = useQuery({
@@ -69,12 +82,31 @@ export function CleanupDialog({
       setMode(want);
     }
   }, [open, p, defaulted, lastMode]);
+  const choiceList = useMemo<ArchiveGroupChoice[]>(
+    () => Object.entries(changes).filter(([, c]) => Object.keys(c).length > 0).map(([id, c]) => ({ id, ...c })),
+    [changes],
+  );
+  // the plan for this run: groups by rule, destinations, conflicts and the token the run must present
+  const archiveQ = useQuery({
+    queryKey: ["cleanup-preview", "archive", runId, includeUnverified, JSON.stringify(choiceList)],
+    queryFn: () => api.archivePreview(runId, includeUnverified, choiceList),
+    enabled: open && mode === "archive" && !!p?.archive.allowed,
+    placeholderData: keepPreviousData,
+  });
+  const ap = archiveQ.data;
+  const archiveReady = !!ap && !archiveQ.isFetching && !archiveQ.isPlaceholderData && ap.groups.every((g) => g.do_not_move || !g.error);
+  const needOverwriteOk = !!ap && ap.conflict_count > 0 && policy === "overwrite" && !confirmOverwrite;
+  const change = (g: ArchiveGroup, c: GroupChange) => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], ...c } }));
   const run = useMutation({
     mutationFn: () =>
       api.cleanup(runId, mode, {
         confirm_count: mode === "delete" ? Number(confirm) : undefined,
         include_unverified: includeUnverified,
         allow_delete_without_flac: allowNoFlac,
+        archive:
+          mode === "archive" && ap
+            ? { groups: choiceList, policy, confirm_overwrite: policy === "overwrite" && confirmOverwrite, token: ap.token }
+            : undefined,
       }),
     onSuccess: (r) => {
       if (mode !== "delete") setLastMode(mode); // never preselect the destructive choice
@@ -83,13 +115,21 @@ export function CleanupDialog({
       void qc.invalidateQueries({ predicate: (q) => !(r.workspace_closed && [...WORKSPACE_KEYS, "export-run"].includes(String(q.queryKey[0]))) && q.queryKey[0] !== "cleanup-preview" });
       onDone(r);
     },
-    onError: (e) => toast(e instanceof Error ? e.message : String(e), "error"),
+    onError: (e) => {
+      toast(e instanceof Error ? e.message : String(e), "error");
+      if (mode === "archive") void archiveQ.refetch(); // a stale preview is replaced by the current one
+    },
   });
   const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
   const confirmOk =
     mode !== "delete" || (p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac));
   const nothing =
-    !p || (mode === "keep" ? p.keep_album_count === 0 : mode === "archive" ? !p.archive.allowed : p.album_ids.length === 0);
+    !p ||
+    (mode === "keep"
+      ? p.keep_album_count === 0
+      : mode === "archive"
+        ? !p.archive.allowed || !archiveReady || needOverwriteOk
+        : p.album_ids.length === 0);
   const opt = (v: Mode, title: string, desc: React.ReactNode, disabled = false) => (
     <label
       className={`flex gap-3 rounded-md border p-3 text-sm ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${
@@ -195,7 +235,7 @@ export function CleanupDialog({
               LABEL.archive,
               p.archive.configured ? (
                 <>
-                  {t.rich(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders", { dir: <span className="break-all font-mono">{p.archive.archive_dir}</span> })}
+                  {t(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders")}
                   {p.archive.error && <span className="block text-red-700 dark:text-red-400">{t.msg(p.archive.error)}</span>}
                   {!p.archive.allowed && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
                 </>
@@ -233,35 +273,68 @@ export function CleanupDialog({
             </div>
           )}
           {mode === "archive" && p.archive.allowed && (
-            <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800" data-testid="cleanup-detail">
-              <div className="font-medium">{t("export.destinationN", { n: p.archive.moves.length })}</div>
-              <ul className="max-h-60 space-y-1.5 overflow-auto" data-testid="archive-moves">
-                {p.archive.moves.map((m) => (
-                  <li key={m.from} className="min-w-0">
-                    <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-1">
-                      <span aria-hidden />
-                      <span className="truncate font-mono" title={m.from}>{m.from}</span>
-                      <ArrowRight size={12} aria-label={t("export.movedTo")} className="text-zinc-500 dark:text-zinc-400" />
-                      <span className="truncate font-mono text-indigo-700 dark:text-indigo-300" title={m.to}>
-                        {p.archive.archive_dir && m.to.startsWith(p.archive.archive_dir) ? `…${m.to.slice(p.archive.archive_dir.length)}` : m.to}
-                      </span>
-                    </div>
-                  </li>
+            <div className="space-y-2" data-testid="cleanup-detail">
+              {!ap && (
+                <p className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400"><Spinner /> {t("archive.updating")}</p>
+              )}
+              {archiveQ.error && <p className="text-sm text-red-700 dark:text-red-400">{archiveQ.error.message}</p>}
+              <ul className="space-y-2" data-testid="archive-groups">
+                {(ap?.groups ?? []).map((g) => (
+                  <ArchiveGroupCard
+                    key={g.id}
+                    g={g}
+                    onChange={(c) => change(g, c)}
+                    onPick={() => setPickingGroup(g)}
+                    onReset={() => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], destination: null } }))}
+                  />
                 ))}
               </ul>
-              {p.archive.left.length > 0 && (
-                <div className="text-amber-700 dark:text-amber-400">
-                  {t.rich("export.leftUnexported", { n: p.archive.left.length, list: <span className="font-mono">{p.archive.left.join(", ")}</span> })}
+              {ap && ap.conflict_count > 0 && (
+                <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="archive-conflicts">
+                  <div className="font-medium">{t("archive.conflictsTitle", { n: ap.conflict_count })}</div>
+                  <ul className="space-y-0.5">
+                    {ap.conflicts.slice(0, CONFLICTS_SHOWN).map((c) => (
+                      <li key={c.to} className="min-w-0">
+                        <span className="break-all font-mono" title={c.from}>{c.from}</span>
+                        <ArrowRight size={12} aria-hidden className="mx-1 inline" />
+                        <span className="break-all font-mono">{c.to}</span>
+                        {c.kind === "type" && <span className="ml-1">({t("archive.conflictType")})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {ap.conflict_count > CONFLICTS_SHOWN && <div>{t("archive.moreConflicts", { n: ap.conflict_count - CONFLICTS_SHOWN })}</div>}
+                  <p>{t("archive.conflictsHelp")}</p>
+                  <div className="space-y-1" role="radiogroup">
+                    {(["keep_both", "skip", "overwrite"] as const).map((v) => (
+                      <label key={v} className="flex items-start gap-2">
+                        <input type="radio" name="archive-policy" className="mt-0.5" checked={policy === v} onChange={() => setPolicy(v)} data-testid={`archive-policy-${v}`} />
+                        <span>{v === "keep_both" ? t("archive.policyKeepBoth") : v === "skip" ? t("archive.policySkip") : t("archive.policyOverwrite")}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {policy === "overwrite" && (
+                    <label className="flex items-start gap-2 font-medium text-red-700 dark:text-red-400" data-testid="archive-confirm-overwrite">
+                      <input type="checkbox" className="mt-0.5" checked={confirmOverwrite} onChange={(e) => setConfirmOverwrite(e.target.checked)} />
+                      {t("archive.confirmOverwrite")}
+                    </label>
+                  )}
                 </div>
               )}
-              {p.archive.extra_files.length > 0 && (
-                <div data-testid="cleanup-extra">
-                  {t.rich("export.extraArchived", { list: <span className="font-mono">{p.archive.extra_files.join(", ")}</span> })}
-                  {p.archive.extra_files_more > 0 && ` +${p.archive.extra_files_more}`}
+              <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+                {p.archive.left.length > 0 && (
+                  <div className="text-amber-700 dark:text-amber-400">
+                    {t.rich("export.leftUnexported", { n: p.archive.left.length, list: <span className="font-mono">{p.archive.left.join(", ")}</span> })}
+                  </div>
+                )}
+                {p.archive.extra_files.length > 0 && (
+                  <div data-testid="cleanup-extra">
+                    {t.rich("export.extraArchived", { list: <span className="font-mono">{p.archive.extra_files.join(", ")}</span> })}
+                    {p.archive.extra_files_more > 0 && ` +${p.archive.extra_files_more}`}
+                  </div>
+                )}
+                <div>
+                  {t.rich("export.filesInvolvedArchive", { n: <strong>{p.archive.file_count}</strong> })}
                 </div>
-              )}
-              <div>
-                {t.rich("export.filesInvolvedArchive", { n: <strong>{p.archive.file_count}</strong> })}
               </div>
             </div>
           )}
@@ -313,6 +386,73 @@ export function CleanupDialog({
           )}
         </>
       )}
+      <ExportFolderPicker
+        open={pickingGroup !== null}
+        kind="archive"
+        initial={pickingGroup?.destination ?? ""}
+        title={t("archive.destination")}
+        onCancel={() => setPickingGroup(null)}
+        onPick={(path) => {
+          if (pickingGroup) change(pickingGroup, { destination: path });
+          setPickingGroup(null);
+        }}
+      />
     </Dialog>
+  );
+}
+
+/** One group of the archive preview: the albums an archive rule (or the default) applies to, where they go
+ * in this run (editable), how much of their path is kept and an example of the result. */
+function ArchiveGroupCard({ g, onChange, onPick, onReset }: { g: ArchiveGroup; onChange: (c: GroupChange) => void; onPick: () => void; onReset: () => void }) {
+  const t = useT();
+  const edited = g.destination !== g.default_destination;
+  return (
+    <li className="space-y-1.5 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="archive-group" data-group-id={g.id}>
+      <div className="font-medium">{g.rule ? t("archive.ruleGroup", { source: g.rule.source }) : t("archive.defaultGroup")}</div>
+      <div className="text-zinc-600 dark:text-zinc-400">{t("archive.groupAlbums", { list: g.albums.join(", ") })}</div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={g.do_not_move} onChange={(e) => onChange({ do_not_move: e.target.checked })} data-testid="archive-do-not-move" />
+        <span>{t("archive.doNotMove")}</span>
+      </label>
+      {g.do_not_move ? (
+        <p className="text-zinc-500 dark:text-zinc-400">{t("archive.doNotMoveNote")}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{t("archive.destination")}</span>
+            <span className="min-w-0 flex-1 break-all font-mono" data-testid="archive-group-destination">{g.destination || "—"}</span>
+            <Button size="sm" icon={Folder} onClick={onPick} data-testid="archive-group-pick">
+              {t("common.browse")}
+            </Button>
+            {edited && g.rule && (
+              <Button size="sm" onClick={onReset}>
+                {t("archive.resetDestination")}
+              </Button>
+            )}
+          </div>
+          <label className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{t("archive.keepFrom")}</span>
+            <select className="select w-auto" value={g.keep_from} onChange={(e) => onChange({ keep_from: e.target.value as ArchiveKeepFrom })} data-testid="archive-keep-from">
+              {KEEP_FROM_ORDER.map((k) => (
+                <option key={k} value={k}>
+                  {KEEP_FROM[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {g.error ? (
+            <p className="text-red-700 dark:text-red-400" data-testid="archive-group-error">{t("archive.groupError", { error: t.msg(g.error) })}</p>
+          ) : (
+            g.example?.to && (
+              <div className="min-w-0" data-testid="archive-example">
+                <span className="font-medium">{t("archive.example")}</span>: <span className="break-all font-mono">{g.example.from}</span>
+                <ArrowRight size={12} aria-label={t("export.movedTo")} className="mx-1 inline text-zinc-500 dark:text-zinc-400" />
+                <span className="break-all font-mono text-indigo-700 dark:text-indigo-300">{g.example.to}</span>
+              </div>
+            )
+          )}
+        </>
+      )}
+    </li>
   );
 }

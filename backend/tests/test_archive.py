@@ -201,15 +201,17 @@ def test_archive_whole_folder_same_device(aclient, library, settings, arch):
     pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
     a = pv["archive"]
     assert a["configured"] and a["allowed"] and a["archive_dir"] == str(arch)
-    assert a["moves"] == [{"from": "Acquisti/OTOTOY/Night", "to": str(arch / "OTOTOY/Night"), "kind": "folder"}]
+    # the path is kept from the source root by default (DESIGN 18.6): Acquisti/OTOTOY/Night
+    assert a["moves"] == [{"from": "Acquisti/OTOTOY/Night", "to": str(arch / "Acquisti/OTOTOY/Night"), "kind": "folder"}]
     r = archive(aclient, run)
     assert r.status_code == 200, r.text
     rep = r.json()
     assert rep["mode"] == "archive" and rep["errors"] == [] and rep["deleted"] == []
-    assert rep["moved"] == [{"from": "Acquisti/OTOTOY/Night", "to": str(arch / "OTOTOY/Night"),
-                             "kind": "folder", "files": 4, "renamed": False}]
+    assert rep["moved"] == [{"from": "Acquisti/OTOTOY/Night", "to": str(arch / "Acquisti/OTOTOY/Night"),
+                             "kind": "folder", "files": 4, "renamed": False, "renamed_files": 0,
+                             "overwritten": 0, "skipped": 0}]
     # moved unchanged; the emptied parent pruned, workspace root and the rest untouched
-    assert hash_tree(arch / "OTOTOY" / "Night") == original
+    assert hash_tree(arch / "Acquisti" / "OTOTOY" / "Night") == original
     assert not (settings.source / "Acquisti/OTOTOY").exists() and (settings.source / "Acquisti").is_dir()
     assert hash_tree(settings.source / "Acquisti" / "Qobuz") == others
     assert sorted(a["name"] for a in aclient.get("/api/albums").json()) == ["Blue", "Live"]
@@ -217,11 +219,11 @@ def test_archive_whole_folder_same_device(aclient, library, settings, arch):
     assert aclient.get(f"/api/export/runs/{run['id']}").json()["cleanup"]["moved"] == rep["moved"]
     with Session(aclient.app.state.engine) as s:
         m = s.exec(select(ArchiveMove)).one()
-        assert (m.src_rel, m.archive_rel, m.is_dir, m.files) == ("Acquisti/OTOTOY/Night", "OTOTOY/Night", True, 4)
-        assert m.archived_path == str(arch / "OTOTOY/Night") and m.export_run_id == run["id"]
+        assert (m.src_rel, m.archive_rel, m.is_dir, m.files) == ("Acquisti/OTOTOY/Night", "Acquisti/OTOTOY/Night", True, 4)
+        assert m.archived_path == str(arch / "Acquisti/OTOTOY/Night") and m.export_run_id == run["id"]
         assert m.history_run_id is not None
     h = aclient.get("/api/export-history").json()
-    assert h["archive"][0]["from"] == "Acquisti/OTOTOY/Night" and h["archive"][0]["to"] == str(arch / "OTOTOY/Night")
+    assert h["archive"][0]["from"] == "Acquisti/OTOTOY/Night" and h["archive"][0]["to"] == str(arch / "Acquisti/OTOTOY/Night")
     assert h["runs"][0]["archived"] == 1
 
 
@@ -231,7 +233,7 @@ def test_missing_archive_folder_is_created_below_the_root(aclient, library, sett
     open_ws(aclient)
     run = export(aclient, ["Night"])
     rep = archive(aclient, run).json()
-    assert rep["errors"] == [] and (target / "OTOTOY" / "Night").is_dir()
+    assert rep["errors"] == [] and (target / "Acquisti" / "OTOTOY" / "Night").is_dir()
     assert rep["archive_dir"] == str(target)
 
 
@@ -251,19 +253,22 @@ def test_archive_not_configured_or_without_roots_is_refused(request, library, se
     assert hash_tree(settings.source) == before
 
 
-def test_name_clash_gets_a_suffix_and_never_overwrites(aclient, library, settings, arch):
+def test_existing_destination_folder_is_merged_and_never_overwritten(aclient, library, settings, arch):
+    """Changed from the name-clash test: an existing folder is no conflict any more (DESIGN 18.6), the files
+    move into it and what is there stays; only a file at the same path is a conflict (kept both by default)."""
     set_archive(aclient, str(arch))
-    (arch / "OTOTOY" / "Night").mkdir(parents=True)
-    (arch / "OTOTOY" / "Night" / "keep.txt").write_text("precious")
-    (arch / "OTOTOY" / "Night (2)").mkdir()
+    dest = arch / "Acquisti" / "OTOTOY" / "Night"
+    dest.mkdir(parents=True)
+    (dest / "keep.txt").write_text("precious")
     open_ws(aclient)
     run = export(aclient, ["Night"])
-    pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
-    assert pv["archive"]["moves"][0]["to"] == str(arch / "OTOTOY" / "Night (3)")
+    pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()["archive"]
+    assert pv["moves"][0]["to"] == str(dest) and pv["conflict_count"] == 0
     rep = archive(aclient, run).json()
-    assert rep["moved"][0]["to"] == str(arch / "OTOTOY" / "Night (3)") and rep["moved"][0]["renamed"] is True
-    assert (arch / "OTOTOY" / "Night" / "keep.txt").read_text() == "precious"
-    assert len(list((arch / "OTOTOY" / "Night (3)").glob("*.flac"))) == 4
+    assert rep["errors"] == [] and rep["moved"][0]["to"] == str(dest) and rep["moved"][0]["files"] == 4
+    assert (dest / "keep.txt").read_text() == "precious"
+    assert len(list(dest.glob("*.flac"))) == 4
+    assert not (settings.source / "Acquisti/OTOTOY").exists()
 
 
 def test_partial_album_moves_only_exported_files(aclient, library, settings, arch):
@@ -284,7 +289,7 @@ def test_partial_album_moves_only_exported_files(aclient, library, settings, arc
     assert len(rep["moved"]) == len(pv["files"])
     for m in rep["moved"]:
         assert Path(m["to"]).is_file() and not (settings.source / m["from"]).exists()
-        assert Path(m["to"]).is_relative_to(arch / "Qobuz" / "Live")
+        assert Path(m["to"]).is_relative_to(arch / "Acquisti" / "Qobuz" / "Live")
     with Session(aclient.app.state.engine) as s:
         assert all(not m.is_dir for m in s.exec(select(ArchiveMove)).all())
 
@@ -303,7 +308,7 @@ def test_forced_albums_can_be_archived_but_not_deleted(aclient, library, setting
     corrupt_bytes = (settings.source / "Acquisti/Nested/Rina/Blue/01 a.flac").read_bytes()
     rep = archive(aclient, run).json()
     assert rep["errors"] == [] and "Acquisti/Nested/Rina/Blue" in [m["from"] for m in rep["moved"]]
-    assert (arch / "Nested/Rina/Blue/01 a.flac").read_bytes() == corrupt_bytes  # as is, corrupt too
+    assert (arch / "Acquisti/Nested/Rina/Blue/01 a.flac").read_bytes() == corrupt_bytes  # as is, corrupt too
     assert not (settings.source / "Acquisti/Nested").exists()
 
 
@@ -347,7 +352,7 @@ def test_cross_device_copy_verify_delete(aclient, library, settings, arch, monke
     monkeypatch.setattr(os, "rename", exdev)
     rep = archive(aclient, run).json()
     assert renames and rep["errors"] == [] and rep["moved"][0]["files"] == 4
-    assert hash_tree(arch / "OTOTOY" / "Night") == original
+    assert hash_tree(arch / "Acquisti" / "OTOTOY" / "Night") == original
     assert not (settings.source / "Acquisti/OTOTOY").exists()
 
 
@@ -474,7 +479,7 @@ def test_prune_stops_at_workspace_root(aclient, library, settings, arch):
     assert (settings.source / "Acquisti/Nested").is_dir()
     assert not (settings.source / "Acquisti/Nested/Rina").exists()
     assert (settings.source / "Acquisti/Qobuz").is_dir()
-    assert (arch / "Rina/Blue/01 a.flac").is_file()
+    assert (arch / "Acquisti/Nested/Rina/Blue/01 a.flac").is_file()
 
 
 # ------------------------------------------------------------------ history
@@ -495,9 +500,9 @@ def test_archive_moves_are_information_only(tmp_path, asettings, library, settin
         assert c.delete("/api/workspace").status_code == 204
     s2 = Settings(source=arch, export_roots=str(settings.export_flac.parent), config=settings.config)
     with TestClient(create_app(s2)) as c2:
-        b = {e["name"]: e for e in c2.get("/api/browse").json()["entries"]}
+        b = {e["name"]: e for e in c2.get("/api/browse", params={"path": "Acquisti"}).json()["entries"]}
         assert "exported" not in b["OTOTOY"]
-        open_ws(c2, "OTOTOY")
+        open_ws(c2, "Acquisti/OTOTOY")
         night = next(a for a in c2.get("/api/albums").json() if a["name"] == "Night")
         assert "exported" not in night
         p = std_profile(c2)
@@ -522,7 +527,7 @@ def test_forgetting_history_drops_the_moves(aclient, library, arch):
     hid = aclient.get("/api/export-history").json()["runs"][0]["id"]
     assert aclient.delete(f"/api/export-history/{hid}").status_code == 200
     assert aclient.get("/api/export-history").json()["archive"] == []
-    assert (arch / "OTOTOY" / "Night").is_dir()  # files never touched
+    assert (arch / "Acquisti" / "OTOTOY" / "Night").is_dir()  # files never touched
 
 
 def test_view_reports_a_stored_dir_that_stopped_validating(aclient, arch, asettings):
@@ -533,17 +538,15 @@ def test_view_reports_a_stored_dir_that_stopped_validating(aclient, arch, asetti
         assert v["archive_dir"] == str(arch / "x") and "fuori dalle radici" in txt(v["archive_error"])
 
 
-def test_archive_rel_keeps_album_folder_when_workspace_is_the_album(tmp_path):
-    from flacflow.core.cleanup import _archive_rel
+def test_archived_rel_files_loose_in_the_anchor_keep_the_album_folder():
+    from flacflow.core.archive_rules import archived_rel
 
-    root = tmp_path / "Night Signals"
-    (root / "CD1").mkdir(parents=True)
-    f = root / "01 a.flac"
-    f.write_bytes(b"x")
-    # the workspace is the album folder: loose files keep the album folder name
-    assert _archive_rel(f, root) == Path("Night Signals/01 a.flac")
-    # nested folders keep the structure relative to the workspace root
-    assert _archive_rel(root / "CD1", root) == Path("CD1")
+    kw = {"is_zip": False, "source_name": "source"}
+    # source_root: the whole path; a file directly in the source root keeps the source's name
+    assert archived_rel("Qobuz/A/B", "Qobuz/A/B", None, "source_root", is_dir=True, **kw) == Path("Qobuz/A/B")
+    assert archived_rel("x.flac", "", None, "source_root", is_dir=False, **kw) == Path("source/x.flac")
+    # a loose file of an album keeps its place
+    assert archived_rel("Qobuz/A/B/CD1/x.flac", "Qobuz/A/B", None, "source_root", is_dir=False, **kw) == Path("Qobuz/A/B/CD1/x.flac")
 
 
 def test_archive_removes_the_emptied_purchase_folder_but_not_a_non_empty_one(aclient, library, settings, arch):

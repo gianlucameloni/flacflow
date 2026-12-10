@@ -139,7 +139,7 @@ export default async function globalSetup() {
 
   const state: E2EState = {
     baseURL, root, source: d("source"), exportFlac: d("export/flac"), exportMp3: d("export/mp3"),
-    exportPhone: d("export/phone"), reference: d("reference"), lrclibUrl, stubLog,
+    exportPhone: d("export/phone"), archive: d("archive"), reference: d("reference"), lrclibUrl, stubLog,
   };
   const stateFile = d("state.json");
   fs.writeFileSync(stateFile, JSON.stringify(state));

@@ -106,6 +106,7 @@ def validate_archive_dir(
 
 def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
     from . import (  # (purchases imports this module)
+        archive_rules,
         backup,
         history,
         notifications,
@@ -119,6 +120,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "archive_dir": archive_dir,
         "archive_error": archive_error,  # a stored folder that no longer validates (env changed)
         "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
+        "archive_rules": archive_rules.rule_views(session, settings, ws_dir),
         "disc_regex": get_disc_regex(session, settings),
         "default_disc_regex": settings.disc_regex,
         "cover_names": get_cover_names(session),

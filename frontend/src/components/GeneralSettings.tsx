@@ -6,6 +6,7 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
+import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Spinner } from "./ui/Spinner";
 import { useFormGuard } from "../hooks/useUnsaved";
@@ -13,6 +14,8 @@ import { setLangChoice, useLangChoice, useT, type LangChoice, type MsgText } fro
 
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraft["keep_from"] }[]): RuleDraft[] =>
+  rs.map((r) => ({ source: r.source, destination: r.destination, keep_from: r.keep_from }));
 // i18n-ignore (sample folder names)
 const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
 
@@ -27,6 +30,7 @@ export function GeneralSettingsPanel() {
   const [dsdRate, setDsdRate] = useState<"auto" | "88.2" | "176.4">("auto");
   const [coverMin, setCoverMin] = useState("500");
   const [archiveDir, setArchiveDir] = useState("");
+  const [rules, setRules] = useState<RuleDraft[]>([]);
   const [retention, setRetention] = useState("90");
   const [interval, setIntervalMin] = useState("5");
   const [threshold, setThreshold] = useState("0.7");
@@ -43,6 +47,7 @@ export function GeneralSettingsPanel() {
       setDsdRate(q.data.dsd_rate);
       setCoverMin(String(q.data.cover_min_side));
       setArchiveDir(q.data.archive_dir);
+      setRules(draftsOf(q.data.archive_rules));
       setRetention(String(q.data.history_retention_days));
       setIntervalMin(String(q.data.purchases_interval_min));
       setThreshold(String(q.data.detect_threshold));
@@ -72,9 +77,11 @@ export function GeneralSettingsPanel() {
   const detectOk = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
   const retentionNum = /^\d+$/.test(retention.trim()) ? Number(retention.trim()) : NaN;
   const retentionOk = Number.isInteger(retentionNum) && retentionNum >= 0;
+  const rulesOk = rules.every((r) => r.source.trim() !== "" && r.destination.trim() !== "");
+  const rulesDirty = !!q.data && JSON.stringify(rules) !== JSON.stringify(draftsOf(q.data.archive_rules));
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined, history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
@@ -85,13 +92,13 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || rulesDirty || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: t("settings.generalSettings"),
     dirty,
     saving: save.isPending,
-    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk && retentionOk,
+    valid: (test === null || test.ok) && intervalOk && detectOk && coverMinOk && retentionOk && rulesOk,
     save: () => save.mutateAsync(),
     discard: () => {
       if (!d) return;
@@ -101,6 +108,7 @@ export function GeneralSettingsPanel() {
       setDsdRate(d.dsd_rate);
       setCoverMin(String(d.cover_min_side));
       setArchiveDir(d.archive_dir);
+      setRules(draftsOf(d.archive_rules));
       setRetention(String(d.history_retention_days));
       setIntervalMin(String(d.purchases_interval_min));
       setThreshold(String(d.detect_threshold));
@@ -298,6 +306,13 @@ export function GeneralSettingsPanel() {
                 </Button>
               </div>
             </Field>
+            <ArchiveRulesEditor
+              rules={rules}
+              stored={d.archive_rules}
+              onChange={setRules}
+              defaultDestination={archiveDir || (d.archive_roots.length === 1 ? (d.archive_roots[0]?.path ?? "") : "")}
+            />
+            {!rulesOk && <p className="text-xs text-red-700 dark:text-red-400" data-testid="archive-rules-incomplete">{t("settings.archiveRuleIncomplete")}</p>}
           </>
         )}
       </div>
