@@ -1552,6 +1552,7 @@ export const en: Record<MessageKey, Message> = {
   "workspace.newTag": "New tag",
   "workspace.newTagColumn": "New tag column",
   "workspace.newTagValue": "New tag value",
+  "workspace.exportThisAlbum": "Export this album: the Export page opens with it selected",
   "workspace.nextStepWrite": "Next step: write the albums to the destination folders",
   "workspace.noChanges": "No changes",
   "workspace.noCover": "No cover",

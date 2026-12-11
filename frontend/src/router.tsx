@@ -57,10 +57,12 @@ const exportRoute = createRoute({
   path: "/export",
   // the old ?view=history moved to Tools › Export history, the old ?view=verify to Tools › Folder check
   // ?exclude=1,2: album ids left out of the selection (the blocked ones, from «Esporta N pronti»)
+  // ?only=7: the selection is that one album (from «Go to export» on the album page)
   // ?step=cleanup (the old place of the cleanup) goes to the Cleanup page
-  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify"; exclude?: string; step?: "cleanup" } => ({
+  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify"; exclude?: string; only?: string; step?: "cleanup" } => ({
     ...(s.view === "history" || s.view === "verify" ? { view: s.view } : {}),
     ...(typeof s.exclude === "string" && s.exclude ? { exclude: s.exclude } : {}),
+    ...((typeof s.only === "string" || typeof s.only === "number") && String(s.only) ? { only: String(s.only) } : {}),
     ...(s.step === "cleanup" ? { step: "cleanup" as const } : {}),
   }),
   beforeLoad: ({ search }) => {

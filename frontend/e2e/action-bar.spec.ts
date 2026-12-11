@@ -65,3 +65,19 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   await expect(page.getByTestId("run-pipeline")).toBeVisible();
   await expect(page.getByTestId("go-export")).toBeVisible();
 });
+
+test("album page: Go to export has no library count and opens the Export page with that album alone selected", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  const albums = await api.albums();
+  expect(albums.length).toBeGreaterThan(1);
+  const mine = albums[1]!.id;
+  await page.goto(`/#/album/${mine}`);
+  const go = page.getByTestId("go-export");
+  await expect(go).toBeVisible();
+  await expect(go).not.toContainText("pronti"); // no «N pronti» of the whole library
+  await go.click();
+  await expect(page).toHaveURL(new RegExp(`/export\\?.*only=(%22)?${mine}`));
+  const rows = page.getByTestId("export-album-row");
+  await expect(rows).toHaveCount(albums.length);
+  await expect(rows.locator("input[type=checkbox]:checked")).toHaveCount(1);
+});
