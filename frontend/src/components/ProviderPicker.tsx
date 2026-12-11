@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Settings } from "lucide-react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
+import { SettingsLink } from "./SettingsLink";
 
 export function useProviders() {
   return useQuery({ queryKey: ["providers"], queryFn: api.providers });
@@ -24,7 +23,9 @@ const SUGGESTED = "suggested";
  * Provider select of one album. An album without a provider shows its suggestion as the selected, labelled
  * "(suggerito)" entry: it is the provider the pipeline will use (and assign). The evidence is the tooltip only.
  */
-export function ProviderPicker({ album }: { album: AlbumSummary }) {
+export const ruleProviderOf = (album: AlbumSummary) => album.provider_id ?? album.suggested_provider_id;
+
+export function ProviderPicker({ album, hideEdit }: { album: AlbumSummary; hideEdit?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const providers = useProviders();
@@ -34,7 +35,7 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
   });
   const list = providers.data?.providers ?? [];
   const suggested = album.provider_id === null && album.suggested_provider_id !== null;
-  const ruleProvider = album.provider_id ?? (suggested ? album.suggested_provider_id : null);
+  const ruleProvider = ruleProviderOf(album);
   return (
     <span className="inline-flex items-center gap-1">
     <select
@@ -58,17 +59,15 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
         </option>
       ))}
     </select>
-    {ruleProvider !== null && (
-      <Link
-        to="/settings"
+    {ruleProvider !== null && !hideEdit && (
+      <SettingsLink
+        button
+        iconOnly
         search={{ tab: "albums", section: "rules", provider: String(ruleProvider) }}
-        className="link shrink-0"
-        title={t("settingsSec.rulesOfThisProvider")}
-        aria-label={t("settingsSec.rulesOfThisProvider")}
         data-testid="provider-rules-link"
       >
-        <Settings size={14} aria-hidden />
-      </Link>
+        {t("settingsSec.rulesOfThisProvider")}
+      </SettingsLink>
     )}
     </span>
   );

@@ -132,7 +132,7 @@ test("Edit panel, nothing selected: the album fields, written to every track", a
   for (const k of ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]) await expect(panel.getByTestId(`field-${k}`)).toBeVisible();
   await expect(panel.getByTestId("field-TITLE")).toHaveCount(0);
   await expect(panel.getByTestId("panel-footer")).toContainText("Seleziona una o più tracce per modificare TITLE, ARTIST, numeri…");
-  await expect(panel.getByTestId("customize-fields")).toHaveText("Personalizza campi…");
+  await expect(panel.getByTestId("customize-fields")).toHaveText("Modifica campi");
 
   const input = panel.getByTestId("field-ALBUM").getByRole("textbox", { name: "ALBUM" });
   await input.fill("Album (UX edit B)");
