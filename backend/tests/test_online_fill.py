@@ -1,0 +1,484 @@
+"""Online fill of missing tags (DESIGN 18.19): proposed fields, edition gating, barcode first, the picked release, apply.
+
+No real network: the helpers of ``test_intl_titles`` replace the HTTP layer; the answers are written by hand in the
+shape of the documented iTunes and MusicBrainz APIs.
+"""
+
+from __future__ import annotations
+
+import urllib.error
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+from alembic import command
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect
+from sqlmodel import Session, select
+from test_cleanup import album_id, open_ws
+from test_intl_titles import (  # noqa: F401 - _quiet_network is an autouse fixture
+    _q,
+    _quiet_network,
+    japanese,
+    tags_of,
+    tids,
+    use,
+)
+
+from flacflow.core import online_fill as of
+from flacflow.core import tag_formats
+from flacflow.core import tags as T
+from flacflow.core.findings import missing_tag_action
+from flacflow.db.models import AlbumRelease
+from flacflow.db.session import alembic_config, make_engine, run_migrations
+
+MB_ID = "11111111-1111-4111-8111-111111111111"
+RG_ID = "22222222-2222-4222-8222-222222222222"
+ARTIST_ID = "33333333-3333-4333-8333-333333333333"
+BARCODE = "4006381333931"  # a valid EAN-13
+
+
+def itunes_night(date: str = "2020-05-01T07:00:00Z", count: int = 4, genre: str = "Pop"):
+    rec = {
+        "wrapperType": "collection", "collectionId": 77, "artistName": "Yuki", "collectionName": "Night",
+        "releaseDate": date, "trackCount": count, "primaryGenreName": genre,
+    }
+
+    def route(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "itunes.apple.com":
+            return None
+        q = _q(url)
+        if "upc" in q:
+            return {"results": [rec] if q["upc"] == BARCODE else []}
+        if u.path == "/search":
+            if q.get("entity") == "album":
+                return {"results": []}
+            return {"results": [{"wrapperType": "artist", "artistId": 5, "artistName": "Yuki"}]}
+        if q.get("entity") == "album":
+            return {"results": [{"wrapperType": "artist", "artistId": 5}, rec]}
+        return {"results": [rec]}
+
+    return route
+
+
+def mb_night(date: str = "2020-05-01", count: int = 4, first: str = "2019-12-24", barcode: str = BARCODE, various: bool = False):
+    name = "Various Artists" if various else "Yuki"
+    credit = [{"name": name, "joinphrase": "", "artist": {"id": ARTIST_ID, "name": name}}]
+    label = [{"catalog-number": "ABC-1", "label": {"name": "Moon Records"}}]
+    hit = {"id": MB_ID, "title": "Night", "date": date, "track-count": count, "barcode": barcode,
+           "artist-credit": credit, "label-info": label}
+
+    def route(url: str) -> Any:
+        u = urlsplit(url)
+        if u.netloc != "musicbrainz.org":
+            return None
+        if u.path.endswith("/artist"):
+            return {"artists": []}
+        if u.path.endswith("/release"):
+            return {"releases": [hit]}
+        if u.path.endswith("/release/" + MB_ID):
+            return {**hit, "release-group": {"id": RG_ID, "first-release-date": first}}
+        return None
+
+    return route
+
+
+def no_itunes(url: str) -> Any:
+    return {"results": []} if urlsplit(url).netloc == "itunes.apple.com" else None
+
+
+def edit(client: TestClient, tid: int, ops: list[dict[str, Any]]) -> None:
+    assert client.post("/api/tracks/edit", json={"items": [{"track_id": tid, "ops": ops}]}).status_code == 200
+
+
+def english(client: TestClient, aid: int, date: str | None = None, barcode: str | None = None) -> dict[str, int]:
+    """'Night' by 'Yuki', Latin names, no DATE (unless given), and none of the tags the fill proposes."""
+    ids = tids(client, aid)
+    for tid in ids.values():
+        ops = [{"op": "set", "key": "ARTIST", "values": ["Yuki"]}, {"op": "set", "key": "ALBUM", "values": ["Night"]}]
+        ops.append({"op": "set", "key": "DATE", "values": [date]} if date else {"op": "remove", "key": "DATE"})
+        ops.append({"op": "set", "key": "BARCODE", "values": [barcode]} if barcode else {"op": "remove", "key": "BARCODE"})
+        ops += [{"op": "remove", "key": k} for k in ("ALBUMARTIST", "GENRE", "LABEL", "ORIGINALDATE", "CATALOGNUMBER", "COMPILATION")]
+        edit(client, tid, ops)
+    return ids
+
+
+def lookup(client: TestClient, aid: int, **params: str) -> dict[str, Any]:
+    r = client.get(f"/api/albums/{aid}/online-fill", params=params)
+    assert r.status_code == 200, r.text
+    return r.json(raw=True)
+
+
+def by_tag(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {f["tag"]: f for f in body["fields"]}
+
+
+def set_schema(client: TestClient, required: list[str], recommended: list[str]) -> None:
+    r = client.put("/api/settings/general", json={"tag_schema": {"required": required, "recommended": recommended}})
+    assert r.status_code == 200, r.text
+
+
+EXTENDED = ["GENRE", "ORIGINALDATE", "LABEL", "CATALOGNUMBER", "BARCODE", "COMPILATION",
+            "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID"]
+
+
+@pytest.fixture
+def night(client, library):
+    open_ws(client)
+    return album_id(client, "Night")
+
+
+# ------------------------------------------------------------------ formats
+
+
+def test_canonical_by_tag_and_precision():
+    c = tag_formats.canonical
+    assert c("DATE", "2020-05-01T07:00:00Z", "year") == "2020"
+    assert c("DATE", "2020-05-01", "full") == "2020-05-01" and c("DATE", "2020-05", "full") is None
+    assert c("DATE", "2020-05", "keep") == "2020-05" and c("DATE", "soon", "keep") is None
+    assert c("ORIGINALDATE", "2019-12-24", "year") == "2019-12-24"  # always allows the full date
+    assert c("BARCODE", "4006 3813 33931") == BARCODE and c("BARCODE", "123") is None
+    assert c("COMPILATION", "true") == "1" and c("MUSICBRAINZ_ALBUMID", "{" + MB_ID.upper() + "}") == MB_ID
+    assert c("GENRE", "  Pop ") == "Pop" and c("GENRE", "  ") is None
+
+
+# ------------------------------------------------------------------ proposed fields
+
+
+def test_proposed_fields_are_in_the_schema_missing_and_ticked_by_confidence(client, night, monkeypatch):
+    ids = english(client, night)
+    net = use(monkeypatch, itunes_night(), mb_night())
+    body = lookup(client, night)
+    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "errors", "sources", "asked"}
+    assert body["chosen"] == "itunes:77" and body["confirmed"] is True and body["by_barcode"] is False
+    assert body["asked"] == ["iTunes", "MusicBrainz"] and body["errors"] == []
+    f = by_tag(body)
+    # the default schema: ALBUMARTIST DATE (required), GENRE ORIGINALDATE LABEL (recommended); nothing else is offered
+    assert list(f) == ["ORIGINALDATE", "DATE", "ALBUMARTIST", "LABEL", "GENRE"]
+    assert (f["ORIGINALDATE"]["value"], f["ORIGINALDATE"]["source"], f["ORIGINALDATE"]["level"]) == ("2019-12-24", "musicbrainz", "group")
+    assert (f["DATE"]["value"], f["DATE"]["source"]) == ("2020", "itunes")  # canonical under the "year" precision
+    assert (f["ALBUMARTIST"]["value"], f["LABEL"]["value"], f["LABEL"]["source"]) == ("Yuki", "Moon Records", "musicbrainz")
+    assert (f["GENRE"]["value"], f["GENRE"]["source"], f["GENRE"]["level"]) == ("Pop", "itunes", "hint")
+    assert [x["ticked"] for x in body["fields"]] == [True, True, True, True, False]  # a genre is never pre-ticked
+    assert all(x["track_ids"] == sorted(ids.values()) and x["scope"] == "album" and x["current"] == [] for x in body["fields"])
+    assert net.hosts("itunes.apple.com") and net.hosts("musicbrainz.org")
+
+
+def test_the_schema_is_the_switch_for_which_fields_are_offered(client, night, monkeypatch):
+    english(client, night)
+    use(monkeypatch, itunes_night(), mb_night())
+    assert not {"BARCODE", "CATALOGNUMBER", "COMPILATION", "MUSICBRAINZ_ALBUMID"} & set(by_tag(lookup(client, night)))
+    set_schema(client, ["TITLE", "ALBUMARTIST"], EXTENDED)
+    f = by_tag(lookup(client, night))
+    assert f["BARCODE"]["value"] == BARCODE and f["CATALOGNUMBER"]["value"] == "ABC-1"
+    assert (f["MUSICBRAINZ_ALBUMID"]["value"], f["MUSICBRAINZ_RELEASEGROUPID"]["value"], f["MUSICBRAINZ_ARTISTID"]["value"]) == (MB_ID, RG_ID, ARTIST_ID)
+    assert "COMPILATION" not in f and "DATE" not in f  # not a compilation; DATE is no longer in the schema
+    # a tag out of the schema disappears again
+    set_schema(client, ["TITLE"], ["GENRE"])
+    assert list(by_tag(lookup(client, night))) == ["GENRE"]
+
+
+def test_compilation_comes_with_various_artists(client, night, monkeypatch):
+    english(client, night)
+    set_schema(client, ["ALBUMARTIST"], ["COMPILATION", "MUSICBRAINZ_ARTISTID"])
+    use(monkeypatch, no_itunes, mb_night(various=True))
+    f = by_tag(lookup(client, night))
+    assert (f["ALBUMARTIST"]["value"], f["COMPILATION"]["value"], f["COMPILATION"]["ticked"]) == ("Various Artists", "1", True)
+    assert "MUSICBRAINZ_ARTISTID" not in f  # there is no one artist
+
+
+def test_only_what_is_missing_on_at_least_one_track_is_offered(client, night, monkeypatch):
+    ids = english(client, night)
+    use(monkeypatch, itunes_night(), mb_night())
+    first = ids["T11"]
+    edit(client, first, [{"op": "set", "key": "LABEL", "values": ["Mine"]}])
+    f = by_tag(lookup(client, night))
+    assert f["LABEL"]["track_ids"] == sorted(v for k, v in ids.items() if k != "T11")
+    assert f["LABEL"]["scope"] == "tracks" and f["LABEL"]["current"] == ["Mine"]
+    for tid in ids.values():
+        edit(client, tid, [{"op": "set", "key": "LABEL", "values": ["Mine"]}])
+    assert "LABEL" not in by_tag(lookup(client, night))
+
+
+def test_edition_fields_need_a_confirmed_release_group_fields_do_not(client, night, monkeypatch):
+    english(client, night, date="1999-01-01")  # the stores date the album 2020: only the track count agrees (low)
+    set_schema(client, ["TITLE"], ["GENRE", "ORIGINALDATE", "LABEL", "ALBUMARTIST", "BARCODE"])
+    use(monkeypatch, itunes_night(), mb_night())
+    body = lookup(client, night)
+    assert body["chosen"] == "itunes:77" and body["confirmed"] is False
+    assert next(r for r in body["release_candidates"] if r["id"] == "itunes:77")["confidence"] == "low"
+    f = by_tag(body)
+    assert list(f) == ["ORIGINALDATE", "GENRE"]  # the release group and a hint; no LABEL, ALBUMARTIST, BARCODE
+    assert not f["ORIGINALDATE"]["ticked"] and not f["GENRE"]["ticked"]
+    # the user picks the iTunes edition: its (edition) fields appear, ticked; the MusicBrainz ones still wait
+    f = by_tag(lookup(client, night, release="itunes:77"))
+    assert list(f) == ["ORIGINALDATE", "ALBUMARTIST", "GENRE"] and f["ALBUMARTIST"]["ticked"] and f["ORIGINALDATE"]["ticked"] is False
+    # picking the MusicBrainz edition confirms it
+    body = lookup(client, night, release=f"musicbrainz:{MB_ID}")
+    f = by_tag(body)
+    assert body["chosen"] == f"musicbrainz:{MB_ID}" and body["confirmed"] is True
+    assert (f["LABEL"]["source"], f["LABEL"]["ticked"], f["BARCODE"]["value"], f["ORIGINALDATE"]["ticked"]) == ("musicbrainz", True, BARCODE, True)
+    assert f["GENRE"]["ticked"] is False
+
+
+@pytest.mark.parametrize(
+    ("precision", "mb_date", "expected"),
+    [("year", "2020-05-01", "2020"), ("full", "2020-05-01", "2020-05-01"), ("keep", "2020-05", "2020-05"),
+     ("full", "2020-05", None), ("year", "2020-05", "2020")],
+)
+def test_date_is_canonical_under_the_current_precision(client, night, monkeypatch, precision, mb_date, expected):
+    english(client, night)
+    assert client.put("/api/settings/general", json={"date_precision": precision}).status_code == 200
+    use(monkeypatch, no_itunes, mb_night(date=mb_date))
+    f = by_tag(lookup(client, night))
+    if expected is None:
+        assert "DATE" not in f  # an unusable remote value is dropped, never proposed
+    else:
+        assert f["DATE"]["value"] == expected and f["DATE"]["ticked"] is True
+    assert client.put("/api/settings/general", json={"date_precision": "year"}).status_code == 200
+
+
+def test_an_unusable_remote_value_is_dropped(client, night, monkeypatch):
+    english(client, night)
+    set_schema(client, ["TITLE"], ["BARCODE", "LABEL"])
+    use(monkeypatch, no_itunes, mb_night(barcode="12345"))  # not an EAN
+    assert list(by_tag(lookup(client, night))) == ["LABEL"]
+
+
+# ------------------------------------------------------------------ identity
+
+
+def test_a_barcode_tag_is_looked_up_first_and_a_hit_is_full_confidence(client, night, monkeypatch):
+    english(client, night, date="1999-01-01", barcode=BARCODE)  # the date does not agree: a search would say "low"
+    net = use(monkeypatch, itunes_night(), mb_night())
+    body = lookup(client, night)
+    assert body["by_barcode"] is True and body["barcode"] == BARCODE and body["confirmed"] is True
+    assert {r["confidence"] for r in body["release_candidates"]} == {"full"}
+    assert body["chosen"] == f"musicbrainz:{MB_ID}"
+    assert any("upc=" + BARCODE in c for c in net.hosts("itunes.apple.com"))
+    assert any("barcode%3A" + BARCODE in c for c in net.hosts("musicbrainz.org"))
+    assert not any("musicArtist" in c for c in net.calls) and not any("release%3A" in c for c in net.calls)  # no search
+    assert by_tag(body)["LABEL"]["ticked"] is True
+
+
+def test_no_barcode_hit_falls_back_to_the_search(client, night, monkeypatch):
+    english(client, night, barcode="5012345678900")
+    net = use(monkeypatch, itunes_night(), lambda u: {"releases": []} if "barcode%3A" in u else mb_night()(u))
+    body = lookup(client, night)
+    assert body["by_barcode"] is False and body["chosen"] == "itunes:77"
+    assert any("release%3A" in c for c in net.calls)
+
+
+def test_a_release_the_barcode_did_not_find_is_looked_up_by_search(client, night, monkeypatch):
+    english(client, night, barcode=BARCODE)
+    use(monkeypatch, itunes_night(), mb_night())
+    body = lookup(client, night, release="itunes:77")  # found by the barcode too: stays a barcode result
+    assert body["by_barcode"] is True and body["chosen"] == "itunes:77"
+    body = lookup(client, night, release="itunes:999")  # unknown: the ordinary search, nothing is confirmed by it
+    assert body["by_barcode"] is False and body["chosen"] == "itunes:77"
+
+
+def test_the_plain_itunes_search_finds_an_artist_the_artist_search_misses(client, night, monkeypatch):
+    english(client, night)
+    rec = {"wrapperType": "collection", "collectionId": 77, "artistName": "Yuki", "collectionName": "Night",
+           "releaseDate": "2020-05-01T07:00:00Z", "trackCount": 4}
+
+    def route(url: str) -> Any:
+        if urlsplit(url).netloc != "itunes.apple.com":
+            return None
+        q = _q(url)
+        if q.get("entity") == "musicArtist":
+            return {"results": []}
+        if urlsplit(url).path == "/search" and q.get("entity") == "album":
+            assert q["term"] == "Yuki Night"
+            return {"results": [rec]}
+        return {"results": []}
+
+    use(monkeypatch, route, mb_night())
+    body = lookup(client, night)
+    assert body["chosen"] == "itunes:77" and body["confirmed"] is True
+
+
+def test_nothing_found_and_offline_errors_are_answers_not_failures(client, night, monkeypatch):
+    english(client, night)
+    net = use(monkeypatch)  # every call is a 404
+    body = lookup(client, night)
+    assert body["fields"] == [] and body["chosen"] is None and body["release_candidates"] == []
+    assert {e["source"] for e in body["errors"]} == {"itunes", "musicbrainz"}
+    net.fail["itunes.apple.com"] = urllib.error.URLError("down")
+    net.fail["musicbrainz.org"] = urllib.error.URLError("down")
+    body = lookup(client, night, q="Other")
+    assert body["fields"] == [] and {e["source"] for e in body["errors"]} == {"itunes", "musicbrainz"}
+    assert client.get("/api/albums/99999/online-fill").status_code == 404
+
+
+def test_the_detail_of_a_failing_musicbrainz_is_an_error_and_the_other_sources_still_answer(client, night, monkeypatch):
+    english(client, night)
+    set_schema(client, ["ALBUMARTIST"], ["GENRE", "ORIGINALDATE"])
+    mb = mb_night()
+    use(monkeypatch, itunes_night(), lambda u: None if urlsplit(u).path.endswith("/release/" + MB_ID) else mb(u))
+    body = lookup(client, night)
+    assert [e["source"] for e in body["errors"]] == ["musicbrainz"]
+    assert list(by_tag(body)) == ["ALBUMARTIST", "GENRE"]
+
+
+def test_the_network_is_only_used_on_demand_and_sends_no_file_names(client, night, monkeypatch):
+    net = use(monkeypatch, itunes_night(), mb_night())
+    english(client, night, barcode=BARCODE)
+    client.get("/api/albums")
+    client.get("/api/tracks")
+    client.get("/api/workspace")
+    assert net.calls == []  # opening, editing and listing never ask online
+    lookup(client, night, q="Yuki")
+    assert net.calls and not any(".flac" in c.lower() or "Acquisti" in c for c in net.calls)
+
+
+def test_discogs_is_not_asked_without_a_token(client, night, monkeypatch):
+    english(client, night)
+    net = use(monkeypatch, itunes_night(), mb_night())
+    assert lookup(client, night)["sources"] == {"discogs": "not_configured"} and not net.hosts("api.discogs.com")
+
+
+# ------------------------------------------------------------------ the picked release
+
+
+def test_the_picked_release_is_stored_per_album_and_goes_with_the_workspace(client, night, monkeypatch):
+    english(client, night)
+    use(monkeypatch, itunes_night(), mb_night())
+    engine = client.app.state.engine
+    assert lookup(client, night)["chosen"] == "itunes:77"
+    with Session(engine) as s:
+        assert s.exec(select(AlbumRelease)).all() == []  # a plain lookup stores nothing
+    lookup(client, night, release=f"musicbrainz:{MB_ID}")
+    with Session(engine) as s:
+        assert [(r.album_id, r.release) for r in s.exec(select(AlbumRelease)).all()] == [(night, f"musicbrainz:{MB_ID}")]
+    assert lookup(client, night)["chosen"] == f"musicbrainz:{MB_ID}"  # the next lookup starts from it
+    lookup(client, night, release="itunes:77")  # picking another replaces it: one row per album
+    with Session(engine) as s:
+        assert [r.release for r in s.exec(select(AlbumRelease)).all()] == ["itunes:77"]
+    lookup(client, night, release="not a release")  # never stored
+    with Session(engine) as s:
+        assert [r.release for r in s.exec(select(AlbumRelease)).all()] == ["itunes:77"]
+    assert client.delete("/api/workspace", params={"discard": "true"}).status_code == 204
+    with Session(engine) as s:
+        assert s.exec(select(AlbumRelease)).all() == []
+
+
+def test_the_international_titles_review_starts_from_the_stored_release_and_stores_its_pick(client, night, monkeypatch):
+    english(client, night)
+    use(monkeypatch, itunes_night(), mb_night())
+    assert client.get(f"/api/albums/{night}/intl-titles").json(raw=True)["chosen"] == "itunes:77"
+    lookup(client, night, release=f"musicbrainz:{MB_ID}")  # picked in the online fill
+    assert client.get(f"/api/albums/{night}/intl-titles").json(raw=True)["chosen"] == f"musicbrainz:{MB_ID}"
+    r = client.get(f"/api/albums/{night}/intl-titles", params={"release": "itunes:77"})  # picked in the intl review
+    assert r.json(raw=True)["chosen"] == "itunes:77"
+    assert lookup(client, night)["chosen"] == "itunes:77"  # and the online fill follows
+
+
+# ------------------------------------------------------------------ apply
+
+
+def test_apply_writes_one_undoable_changeset_and_never_overwrites(client, night, monkeypatch):
+    ids = english(client, night)
+    keep = ids["T11"]
+    edit(client, keep, [{"op": "set", "key": "LABEL", "values": ["Mine"]}])
+    before = client.get("/api/workspace").json()
+    url = f"/api/albums/{night}/online-fill/apply"
+    allids = sorted(ids.values())
+    r = client.post(url, json={"edits": [
+        {"tag": "label", "value": "Moon Records", "track_ids": allids, "source": "musicbrainz"},
+        {"tag": "DATE", "value": "2020-05-01T07:00:00Z", "track_ids": allids, "source": "itunes"},
+        {"tag": "GENRE", "value": "Pop", "track_ids": [ids["T12"]]},
+    ]})
+    assert r.status_code == 200, r.text
+    raw = r.json(raw=True)
+    assert raw["changeset"]["label"]["code"] == "cs.online_fill"
+    assert raw["tags_written"] == 8 and raw["skipped"] == 1  # the track that already had a LABEL
+    assert tags_of(client, keep)["LABEL"] == ["Mine"]  # never overwritten
+    assert tags_of(client, ids["T12"])["LABEL"] == ["Moon Records"] and tags_of(client, ids["T12"])["GENRE"] == ["Pop"]
+    assert T.get_values(tags_of(client, keep), "DATE") == ["2020"]  # canonical under the "year" precision
+    assert "GENRE" not in tags_of(client, ids["T21"])
+    assert client.get("/api/workspace").json()["undo_label"] == r.json()["changeset"]["label"]
+    assert client.post("/api/workspace/undo").status_code == 200  # ONE undo takes it all back
+    assert client.get("/api/workspace").json()["undo_label"] == before["undo_label"]
+    assert T.find_key(tags_of(client, ids["T12"]), "GENRE") is None and tags_of(client, keep)["LABEL"] == ["Mine"]
+    assert client.post("/api/workspace/redo").status_code == 200
+    assert tags_of(client, ids["T12"])["GENRE"] == ["Pop"]
+    # applying what is all there already changes nothing
+    r = client.post(url, json={"edits": [{"tag": "GENRE", "value": "Rock", "track_ids": [ids["T12"]]}]})
+    assert r.status_code == 200 and r.json()["changeset"] is None and tags_of(client, ids["T12"])["GENRE"] == ["Pop"]
+
+
+def test_apply_validates_tags_against_the_schema_and_values_against_the_formats(client, night, monkeypatch):
+    ids = english(client, night)
+    other = tids(client, album_id(client, "Live"))
+    foreign = next(iter(other.values()))
+    url = f"/api/albums/{night}/online-fill/apply"
+    one = [ids["T11"]]
+
+    def post(tag: str, value: str, tracks: list[int] = one):
+        return client.post(url, json={"edits": [{"tag": tag, "value": value, "track_ids": tracks}]})
+
+    r = post("BARCODE", BARCODE)  # fillable, but not in the (default) schema: the whitelist would strip it
+    assert r.status_code == 400 and r.json(raw=True)["detail"]["code"] == "online_fill.tag_invalid"
+    assert post("COMMENT", "x").status_code == 400  # not in the schema
+    assert post("TITLE", "x").status_code == 400  # in the schema, but nothing the sources fill
+    assert post("DATE", "soon").status_code == 400 and post("GENRE", "  ").status_code == 400
+    assert post("GENRE", "Pop", [foreign]).status_code == 400
+    assert client.post(url, json={"edits": []}).status_code == 422
+    assert tags_of(client, ids["T11"]).get("GENRE") is None
+    set_schema(client, ["TITLE"], [*EXTENDED])
+    assert post("BARCODE", "4006 3813 33931").status_code == 200
+    assert tags_of(client, ids["T11"])["BARCODE"] == [BARCODE]  # written canonical
+    assert post("BARCODE", "123").status_code == 400
+
+
+def test_apply_is_refused_during_an_export(client, night, monkeypatch):
+    ids = english(client, night)
+    monkeypatch.setattr(client.app.state.exporter, "is_running", lambda: True)
+    r = client.post(f"/api/albums/{night}/online-fill/apply", json={"edits": [{"tag": "GENRE", "value": "Pop", "track_ids": [ids["T11"]]}]})
+    assert r.status_code == 409 and r.json(raw=True)["detail"]["code"] == "online_fill.export_running"
+    assert "GENRE" not in tags_of(client, ids["T11"])
+
+
+# ------------------------------------------------------------------ findings
+
+
+def test_missing_tag_findings_get_a_secondary_online_action(client, night):
+    english(client, night)
+    set_schema(client, ["TITLE", "ALBUMARTIST", "ARTIST", "ALBUM"], ["GENRE", "LABEL", "MOOD"])
+    album = next(a for a in client.get("/api/albums").json(raw=True) if a["id"] == night)
+    found = {f["key"]: f for f in album["findings"]}
+    for key, tag in (("tag_missing:ALBUMARTIST", "ALBUMARTIST"), ("tag_recommended:LABEL", "LABEL"), ("tag_recommended:GENRE", "GENRE")):
+        act = found[key]["action"]
+        assert act["type"] == "focus" and act["tag"] == tag  # the first action is unchanged
+        sec = act["secondary"]
+        assert len(sec) == 1 and sec[0]["type"] == "review" and sec[0]["review_kind"] == "online_fill" and sec[0]["tag"] == tag
+        assert sec[0]["label"]["code"] == "finding.act.online_fill"
+    assert "secondary" not in found["tag_recommended:MOOD"]["action"]  # nothing fills a mood
+
+
+def test_the_secondary_action_needs_the_tag_in_the_schema():
+    schema = {"required": ["ALBUMARTIST"], "recommended": ["GENRE"]}
+    assert missing_tag_action("genre", schema)["secondary"][0]["tag"] == "GENRE"
+    assert "secondary" not in missing_tag_action("LABEL", schema)  # fillable, not in the schema
+    assert "secondary" not in missing_tag_action("TITLE", {"required": ["TITLE"], "recommended": []})
+    assert "secondary" not in missing_tag_action("GENRE", None)
+    assert of.offers("MUSICBRAINZ_ALBUMID", {"required": [], "recommended": ["MUSICBRAINZ_ALBUMID"]})
+
+
+# ------------------------------------------------------------------ migration and messages
+
+
+def test_migration_0030_up_and_down(tmp_path):
+    engine = make_engine(tmp_path / "m.db")
+    run_migrations(engine)
+    assert "albumrelease" in inspect(engine).get_table_names()
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0029")
+    assert "albumrelease" not in inspect(engine).get_table_names()
+    run_migrations(engine)
+    assert "albumrelease" in inspect(engine).get_table_names()

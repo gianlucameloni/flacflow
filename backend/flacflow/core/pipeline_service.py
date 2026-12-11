@@ -22,6 +22,7 @@ from .rules import AlbumContext, RuleWarning, TrackState
 from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
 from .summary import album_cover
 from .tag_formats import get_date_precision
+from .tag_schema import get_schema
 from .tiers import check_tier
 
 
@@ -315,6 +316,7 @@ def album_extras(
     threshold, margin = get_detect_params(session)
     min_side = get_cover_min_side(session)
     precision = get_date_precision(session)
+    schema = get_schema(session)
     out: dict[int, dict[str, Any]] = {}
     dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
@@ -325,7 +327,7 @@ def album_extras(
         findings = album_findings(
             a, tracks, album_cover(a, tracks), album_check_warnings(ctx, book, a.provider_id),
             quality_warnings(session, tracks, min_side), dismissed.get(a.id, set()),  # type: ignore[arg-type]
-            precision,
+            precision, schema,
         )
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         eff = a.provider_id if a.provider_id is not None else sid

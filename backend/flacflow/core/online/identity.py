@@ -307,6 +307,20 @@ def _itunes_catalogue(artist_id: str, ua: str) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _itunes_release(album: AlbumIn, r: dict[str, Any], store: str, conf: str | None = None) -> Release | None:
+    """One iTunes collection record as a release; ``conf`` forces the confidence (a barcode hit is ``full``)."""
+    tracks = r.get("trackCount") if isinstance(r.get("trackCount"), int) else None
+    title, artist = _clean(r.get("collectionName")), _clean(r.get("artistName"))
+    conf = conf or confidence(album, r.get("releaseDate"), tracks, title, artist)
+    if conf is None or not r.get("collectionId"):
+        return None
+    return Release(
+        "itunes", str(r["collectionId"]), title, artist, str(r.get("releaseDate") or "")[:10], tracks, conf,
+        _detail(f"iTunes {store}", r.get("releaseDate"), tracks), {"store": store, "rec": r},
+        {"store": store, "formats": [("digital", 1)]},
+    )
+
+
 def _itunes_releases(album: AlbumIn, names: list[str], ua: str) -> list[Release]:
     out: list[Release] = []
     seen: set[str] = set()
@@ -314,21 +328,39 @@ def _itunes_releases(album: AlbumIn, names: list[str], ua: str) -> list[Release]
         for cid, r in _itunes_catalogue(aid, ua).items():
             if cid in seen:
                 continue
-            tracks = r.get("trackCount") if isinstance(r.get("trackCount"), int) else None
-            title, artist = _clean(r.get("collectionName")), _clean(r.get("artistName"))
-            conf = confidence(album, r.get("releaseDate"), tracks, title, artist)
-            if conf is None:
+            rel = _itunes_release(album, r, r["_store"])
+            if rel is None:
                 continue
             seen.add(cid)
-            out.append(Release(
-                "itunes", cid, title, artist, str(r.get("releaseDate") or "")[:10], tracks, conf,
-                _detail(f"iTunes {r['_store']}", r.get("releaseDate"), tracks), {"store": r["_store"]},
-                {"store": r["_store"], "formats": [("digital", 1)]},
-            ))
+            out.append(rel)
         if any(x.confidence == "full" for x in out):
             break
+    if not out:  # the artist search found nothing usable: the plain "artist album" search of the store
+        out = _itunes_plain(album, names, ua, seen)
     out.sort(key=_release_order)
     return out[:MAX_RELEASES]
+
+
+def _itunes_plain(album: AlbumIn, names: list[str], ua: str, seen: set[str]) -> list[Release]:
+    if not album.album.strip() or not names:
+        return []
+    term = f"{names[0]} {album.album}"
+    data = _json(f"{ITUNES_SEARCH_URL}?{_q(term=term, entity='album', limit=10, country='us')}", ua)
+    out: list[Release] = []
+    for r in data.get("results", []):
+        if isinstance(r, dict) and r.get("collectionId") and str(r["collectionId"]) not in seen:
+            rel = _itunes_release(album, r, "US")
+            if rel is not None:
+                seen.add(rel.id)
+                out.append(rel)
+    return out
+
+
+def itunes_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
+    """The iTunes albums with this UPC: a barcode hit is the same edition, so full confidence."""
+    data = _json(f"{ITUNES_LOOKUP_URL}?{_q(upc=barcode, entity='album', country='us')}", ua)
+    out = [_itunes_release(album, r, "US", "full") for r in data.get("results", []) if isinstance(r, dict)]
+    return [r for r in out if r is not None][:MAX_RELEASES]
 
 
 def _itunes_tracks(rel: Release, ua: str) -> list[RemoteTrack]:
@@ -451,6 +483,35 @@ def _lucene(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _mb_release(album: AlbumIn, r: dict[str, Any], conf: str | None, best_hit: bool = False) -> Release | None:
+    """One MusicBrainz search hit as a release; ``conf`` forces the confidence (a barcode hit is ``full``)."""
+    tracks = r.get("track-count") if isinstance(r.get("track-count"), int) else None
+    credit = (r.get("artist-credit") or [{}])[0]
+    artist = _clean(credit.get("name") or (credit.get("artist") or {}).get("name") or "")
+    title = _clean(r.get("title"))
+    conf = conf or confidence(album, r.get("date"), tracks, title, artist, best_hit=best_hit)
+    if conf is None or not r.get("id"):
+        return None
+    info_label = next((x for x in r.get("label-info") or [] if isinstance(x, dict)), {})
+    return Release(
+        "musicbrainz", str(r["id"]), title, artist, str(r.get("date") or ""),
+        tracks, conf, _detail("MusicBrainz", r.get("date"), tracks), {},
+        {
+            "country": _clean(r.get("country")), "barcode": _clean(r.get("barcode")),
+            "formats": _formats([(m.get("format"), m.get("disc-count")) for m in r.get("media") or [] if isinstance(m, dict) and m.get("format")]),
+            "label": _clean((info_label.get("label") or {}).get("name")),
+            "catno": _clean(info_label.get("catalog-number")),
+        },
+    )
+
+
+def mb_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
+    """The MusicBrainz releases with this barcode: the same edition, so full confidence."""
+    data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=f'barcode:{barcode}', fmt='json', limit=5)}", ua)
+    out = [_mb_release(album, r, "full") for r in data.get("releases", []) if isinstance(r, dict)]
+    return sorted((r for r in out if r is not None), key=_release_order)
+
+
 def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     names = album.artist_names()
     parts = [f'release:"{_lucene(album.album)}"']
@@ -461,24 +522,9 @@ def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
     out: list[Release] = []
     for n, r in enumerate(x for x in data.get("releases", []) if isinstance(x, dict) and x.get("id")):
-        tracks = r.get("track-count") if isinstance(r.get("track-count"), int) else None
-        credit = (r.get("artist-credit") or [{}])[0]
-        artist = _clean(credit.get("name") or (credit.get("artist") or {}).get("name") or "")
-        title = _clean(r.get("title"))
-        conf = confidence(album, r.get("date"), tracks, title, artist, best_hit=n == 0)  # the search's first hit
-        if conf is None:
-            continue
-        info_label = next((x for x in r.get("label-info") or [] if isinstance(x, dict)), {})
-        out.append(Release(
-            "musicbrainz", str(r["id"]), title, artist, str(r.get("date") or ""),
-            tracks, conf, _detail("MusicBrainz", r.get("date"), tracks), {},
-            {
-                "country": _clean(r.get("country")), "barcode": _clean(r.get("barcode")),
-                "formats": _formats([(m.get("format"), m.get("disc-count")) for m in r.get("media") or [] if isinstance(m, dict) and m.get("format")]),
-                "label": _clean((info_label.get("label") or {}).get("name")),
-                "catno": _clean(info_label.get("catalog-number")),
-            },
-        ))
+        rel = _mb_release(album, r, None, best_hit=n == 0)  # the search's first hit
+        if rel is not None:
+            out.append(rel)
     out.sort(key=_release_order)
     return out[:MAX_RELEASES]
 

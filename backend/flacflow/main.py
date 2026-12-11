@@ -32,6 +32,7 @@ from .api.intl_routes import router as intl_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
 from .api.notify_routes import router as notify_router
+from .api.online_fill_routes import router as online_fill_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.restructure_routes import router as restructure_router
 from .api.routes import router
@@ -317,6 +318,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
     app.include_router(intl_router)
+    app.include_router(online_fill_router)
     app.include_router(settings_router)
     app.include_router(history_router)
     app.include_router(compare_router)

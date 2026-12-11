@@ -1,0 +1,127 @@
+"""Online fill of missing tags (DESIGN 18.19): look the missing tags up (MusicBrainz, iTunes, Discogs with a token)
+and write the ticked values as ONE undoable changeset. Never overwrites a value; never runs by itself."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from ..core import general, overlay, tag_formats, tag_schema
+from ..core import online_fill as of
+from ..core import tags as T
+from ..core.events import EventBus
+from ..core.jobslot import JOB_SLOT
+from ..core.online.identity import SOURCE_NAMES
+from ..core.workspace import WorkspaceManager
+from ..db.models import Workspace
+from ..i18n import Msg, fail
+from ..settings import Settings
+from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
+from .edit_routes import _bad_request
+from .intl_routes import _album_in, _tracks
+from .routes import _get_album, _history_result
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/albums/{album_id}/online-fill")
+def lookup(
+    album_id: int,
+    q: str = "",
+    release: str = "",
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    """The matched release, the release candidates and the proposed fields (the server asks MusicBrainz, iTunes and,
+    with a token, Discogs). ``release`` (``source:id``) is the release the user picked: it is remembered for the
+    album (a workspace row, nothing is written to the files); without it the remembered one is used."""
+    album = _get_album(session, ws, album_id)
+    tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    picked = release.strip()
+    if picked:
+        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
+    ref = picked or of.stored_release(session, album.id) or None  # type: ignore[arg-type]
+    if not tracks:
+        return {
+            "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
+            "fields": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
+        }
+    token, _origin = general.discogs_token(session)
+    return of.lookup(
+        _album_in(tracks),
+        {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
+        settings.version,
+        tag_schema.get_schema(session),
+        tag_formats.get_date_precision(session),
+        token=token,
+        query=q.strip() or None,
+        release=ref,
+    )
+
+
+class Edit(BaseModel):
+    tag: str
+    value: str
+    track_ids: list[int] = Field(min_length=1)
+    source: str | None = None
+
+
+class ApplyRequest(BaseModel):
+    edits: list[Edit] = Field(min_length=1)
+
+
+@router.post("/albums/{album_id}/online-fill/apply")
+def apply(
+    album_id: int,
+    body: ApplyRequest,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Write the ticked values: ONE undoable changeset. A track that already has a value for the tag is skipped
+    (the online fill only fills what is missing)."""
+    album = _get_album(session, ws, album_id)
+    mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
+    try:
+        with JOB_SLOT:  # check-and-write is one step (see core/jobslot.py)
+            if request.app.state.exporter.is_running():
+                raise fail(409, "online_fill.export_running")
+            with overlay.mutation(session):
+                schema = tag_schema.get_schema(session)
+                precision = tag_formats.get_date_precision(session)
+                items: list[tuple[int, list[overlay.TagOp]]] = []
+                sources: list[str] = []
+                skipped = 0
+                for e in body.edits:
+                    tag, value = of.check_edit(e.tag, e.value, schema, precision)
+                    wrote = False
+                    for tid in dict.fromkeys(e.track_ids):
+                        track = mine.get(tid)
+                        if track is None:
+                            raise overlay.OverlayError(Msg("online_fill.track_not_in_album", id=tid))
+                        if not of.blank(track.current_tags, tag):
+                            skipped += 1
+                            continue
+                        key = T.find_key(track.current_tags, tag) or tag
+                        items.append((tid, [overlay.TagOp("set", key, [value])]))
+                        wrote = True
+                    name = SOURCE_NAMES.get(e.source or "", "")
+                    if wrote and name and name not in sources:
+                        sources.append(name)
+                changes = overlay.tag_changes(session, ws, items)
+                n = sum(len(overlay.modified_keys(c.before["tags"], c.after["tags"])) for c in changes)
+                source: Any = ", ".join(sources) if sources else Msg("online_fill.source_unknown")
+                cs = overlay.record_changeset(
+                    session, ws, Msg("cs.online_fill", source=source, n=n), changes, kind="bulk"
+                )
+    except HTTPException:
+        raise
+    except overlay.OverlayError as exc:
+        raise _bad_request(exc) from exc
+    return {**_history_result(cs, session, ws, bus, manager), "tags_written": n, "skipped": skipped}

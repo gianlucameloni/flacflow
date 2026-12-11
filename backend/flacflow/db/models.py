@@ -366,6 +366,17 @@ class FindingDismissal(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class AlbumRelease(SQLModel, table=True):
+    """The online release the user confirmed or picked for an album (DESIGN 18.19): ``release`` is ``<source>:<id>``.
+    Stateless like FindingDismissal: removed with the workspace (close) and plain ints, no foreign keys."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    workspace_id: int = Field(index=True)
+    album_id: int = Field(index=True, unique=True)
+    release: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class ReplayGainCache(SQLModel, table=True):
     """Loudness measurements (DESIGN 12.3). The key embeds the source identity (path, size, mtime;
     for albums the sorted set of those plus the concat format), so a changed file simply misses."""
