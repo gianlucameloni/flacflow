@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlmodel import Session, col, select
 
-from ..core import overlay
+from ..core import overlay, tag_formats
 from ..core import tags as T
 from ..core import template as tpl
 from ..core.events import EventBus
+from ..core.jobslot import JOB_SLOT
 from ..core.paths import folder_name
 from ..core.pipeline_service import (
     AlbumPlan,
@@ -40,6 +41,7 @@ from ..core.providers import (
     normalize_hints,
     provider_evidence,
     provider_rules,
+    resolve_params,
 )
 from ..core.rules import describe_rule_types, get_rule_type
 from ..core.rules.pipeline import RuleSpec, format_validation_error
@@ -437,7 +439,8 @@ def test_pipeline(
 ) -> dict[str, Any]:
     book = load_book(session)
     if body.rules is not None:
-        rules = [RuleSpec(r.type, r.params, r.enabled) for r in body.rules]
+        precision = tag_formats.get_date_precision(session)
+        rules = [RuleSpec(r.type, resolve_params(r.type, r.params, precision), r.enabled) for r in body.rules]
     elif body.common_only:
         rules = list(book.common)
     elif body.provider_id is not None:
@@ -719,6 +722,49 @@ def set_disc_total(
     ]
     try:
         cs = overlay.edit_tracks(session, ws, items, Msg("label.set_disc_total", total=body.total))  # type: ignore[arg-type]
+    except overlay.OverlayError as exc:
+        raise HTTPException(400, detail(exc)) from exc
+    return _history_result(cs, session, ws, bus, manager)
+
+
+class NormalizeFormatRequest(BaseModel):
+    tag: str
+
+
+@router.post("/albums/{album_id}/normalize-format")
+def normalize_format(
+    album_id: int,
+    body: NormalizeFormatRequest,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """«Fix the format of TAG»: rewrite the malformed values of ``tag`` (core/tag_formats.py) on every track of the
+    album, as ONE undoable changeset (DESIGN 18.17)."""
+    from .routes import _get_album, _history_result
+
+    tag = body.tag.strip().upper()
+    if tag not in tag_formats.FORMATS:
+        raise fail(400, "format.unknown_tag", tag=body.tag)
+    album = _get_album(session, ws, album_id)
+    tracks = tracks_by_album(session, ws, [album.id]).get(album.id, [])  # type: ignore[arg-type]
+    if not tracks:
+        raise fail(404, "album.no_tracks_found")
+    precision = tag_formats.get_date_precision(session)
+    try:
+        with JOB_SLOT:  # check-and-write is one step (see core/jobslot.py)
+            if request.app.state.exporter.is_running():
+                raise fail(409, "format.export_running")
+            items = [
+                (t.id, [overlay.TagOp("set", k, v) for k, v in tag_formats.edits_for(t.current_tags, tag, precision).items()])
+                for t in tracks
+            ]
+            items = [(tid, ops) for tid, ops in items if ops]
+            if not items:
+                raise fail(409, "format.nothing_to_fix", tag=tag)
+            cs = overlay.edit_tracks(session, ws, items, Msg("label.normalize_format", tag=tag))  # type: ignore[arg-type]
     except overlay.OverlayError as exc:
         raise HTTPException(400, detail(exc)) from exc
     return _history_result(cs, session, ws, bus, manager)

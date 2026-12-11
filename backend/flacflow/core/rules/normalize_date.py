@@ -1,4 +1,4 @@
-"""normalize_date: DATE-like tags as ``YYYY-MM-DD`` (DESIGN 18.8).
+"""normalize_date: DATE-like tags as ``YYYY[-MM-DD]`` (DESIGN 18.8, 18.17). A thin wrapper over core/tag_formats.py.
 
 Stores write dates as ISO timestamps (``2014-01-01T00:00:00.000Z``) or with other separators; players and the
 ID3 ``TDRC`` frame want ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``. Converted value by value:
@@ -9,30 +9,31 @@ ID3 ``TDRC`` frame want ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``. Converted value
 * a timestamp at midnight of January 1st becomes just ``YYYY`` (``placeholder_year_only``): that is how
   stores write a release whose day they do not know. A plain ``YYYY-01-01`` has no time part and is kept.
 
+The global ``date_precision`` (Settings > Formats) applies to DATE only: ``year`` keeps just YYYY, ``full`` wants
+YYYY-MM-DD (YYYY when the day is unknown), ``keep`` leaves YYYY, YYYY-MM and YYYY-MM-DD as they are. ORIGINALDATE
+always keeps its full date. The pipeline injects the setting as ``date_precision`` (``providers.spec_of``).
+
 Only real calendar dates are converted; ``YYYY``, ``YYYY-MM``, ``YYYY-MM-DD`` and anything unrecognised stay as
 they are, without a warning.
 """
 
 from __future__ import annotations
 
-import re
-from datetime import date
+from pydantic import BaseModel, Field
 
-from pydantic import BaseModel
-
+from .. import tag_formats as F
 from .. import tags as T
 from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
-
-_ISO = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?",
-    re.IGNORECASE,
-)
-_SEPARATED = re.compile(r"(\d{4})([/.])(\d{2})\2(\d{2})")
-_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})")
 
 
 class Params(BaseModel):
     tags: list[str] = param(["DATE", "ORIGINALDATE"], "list[string]", "Tag", "Tag di data da normalizzare.")
+    date_precision: str = Field(
+        "keep",
+        exclude=True,  # never stored with the rule: it is the global setting
+        # run in isolation it changes nothing but the malformed forms; the pipeline injects the global setting
+        json_schema_extra={"hidden": True},  # DESIGN 18.17: set in Settings > Formats, not per rule
+    )
     placeholder_year_only: bool = param(
         True,
         "bool",
@@ -42,32 +43,16 @@ class Params(BaseModel):
     )
 
 
-def _valid(y: str, m: str, d: str) -> bool:
-    try:
-        date(int(y), int(m), int(d))
-    except ValueError:
-        return False
-    return True
-
-
-def normalize_value(value: str, placeholder_year_only: bool = True) -> str:
-    """The normalised form of one date value, or ``value`` itself when it is not a recognised date."""
-    v = value.strip()
-    if m := _ISO.fullmatch(v):
-        y, mo, d, hh, mi, ss, frac = m.groups()
-        if not _valid(y, mo, d):
-            return value
-        midnight = int(hh) == 0 and int(mi) == 0 and int(ss or 0) == 0 and int(frac or 0) == 0
-        if placeholder_year_only and midnight and mo == "01" and d == "01":
-            return y
-        return f"{y}-{mo}-{d}"
-    if m := _SEPARATED.fullmatch(v):
-        y, _, mo, d = m.groups()
-        return f"{y}-{mo}-{d}" if _valid(y, mo, d) else value
-    if m := _COMPACT.fullmatch(v):
-        y, mo, d = m.groups()
-        return f"{y}-{mo}-{d}" if _valid(y, mo, d) else value
-    return value
+def normalize_value(
+    value: str, placeholder_year_only: bool = True, tag: str = "ORIGINALDATE", precision: str = "keep"
+) -> str:
+    """The normalised form of one date value, or ``value`` itself when it is already fine or not a recognised date.
+    The tag registry decides (core/tag_formats.py); only DATE honours ``precision``."""
+    fmt = F.FORMATS["DATE" if tag.upper() == "DATE" else "ORIGINALDATE"]
+    if fmt.is_valid(value, precision):
+        return value
+    new = fmt.canonical(value, precision, placeholder_year_only)
+    return value if new is None else new
 
 
 def run(ctx: AlbumContext, params: Params) -> RuleResult:
@@ -77,7 +62,7 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
             key = T.find_key(t.tags, tag.strip())
             if key is None:
                 continue
-            new = [normalize_value(v, params.placeholder_year_only) for v in t.tags[key]]
+            new = [normalize_value(v, params.placeholder_year_only, tag, params.date_precision) for v in t.tags[key]]
             if new != t.tags[key]:
                 t.tags = T.set_values(t.tags, key, new)
     return RuleResult(tracks)

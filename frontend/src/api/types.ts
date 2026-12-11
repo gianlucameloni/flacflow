@@ -1262,6 +1262,7 @@ export interface BackupView {
   directory: string;
 }
 
+export type DatePrecision = "year" | "full" | "keep";
 export interface TagCoverageRow {
   tag: string;
   level: "required" | "recommended";
@@ -1296,6 +1297,9 @@ export interface GeneralSettings {
   /** the album-level tags of the Edit panel, in order (DESIGN 18.12) */
   album_fields: string[];
   default_album_fields: string[];
+  /** DATE precision (DESIGN 18.17): year only (YYYY), full date (YYYY-MM-DD, year when unknown) or kept as is */
+  date_precision: DatePrecision;
+  default_date_precision: DatePrecision;
   /** the tag schema (DESIGN 18.16): required and recommended tags; every other tag is removed by the whitelist rule */
   tag_schema: TagSchema;
   default_tag_schema: TagSchema;

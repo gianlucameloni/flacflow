@@ -19,6 +19,7 @@ from .rules.pipeline import RuleSpec
 from .rules.sort_tags import DEFAULT_ARTICLES
 from .rules.tag_from_path import Params as FromPathParams
 from .rules.tag_from_path import match_track
+from .tag_formats import DEFAULT_PRECISION, get_date_precision
 
 COMMON = "common"
 
@@ -229,12 +230,18 @@ def add_suggested_rules(session: Session) -> list[Rule]:
 # ------------------------------------------------------------------ loading
 
 
-def spec_of(rule: Rule, schema: tag_schema.Schema | None = None) -> RuleSpec:
-    """The rule as the pipeline runs it; with ``schema``, a rule that follows the tag schema gets its tag lists from it."""
-    params = dict(rule.params)
+def resolve_params(rule_type: str, params: dict[str, Any], date_precision: str, schema: tag_schema.Schema | None = None) -> dict[str, Any]:
+    """The params a rule runs with: the stored ones plus what the global settings dictate: the tag schema for a rule that
+    follows it (DESIGN 18.16) and the DATE precision for ``normalize_date`` (DESIGN 18.17)."""
     if schema is not None:
-        params = tag_schema.resolve_params(rule.type, params, schema)
-    return RuleSpec(rule.type, params, rule.enabled, rule.id)
+        params = tag_schema.resolve_params(rule_type, params, schema)
+    if rule_type == "normalize_date":
+        return {**params, "date_precision": date_precision}
+    return params
+
+
+def spec_of(rule: Rule, date_precision: str = DEFAULT_PRECISION, schema: tag_schema.Schema | None = None) -> RuleSpec:
+    return RuleSpec(rule.type, resolve_params(rule.type, dict(rule.params), date_precision, schema), rule.enabled, rule.id)
 
 
 def common_rules(session: Session) -> list[Rule]:
@@ -279,12 +286,13 @@ def load_book(session: Session) -> PipelineBook:
     }
     by_provider: dict[int, list[RuleSpec]] = defaultdict(list)
     common: list[RuleSpec] = []
+    precision = get_date_precision(session)
     schema = tag_schema.get_schema(session)
     for r in session.exec(select(Rule).order_by(col(Rule.position), col(Rule.id))).all():
         if r.pipeline == COMMON:
-            common.append(spec_of(r, schema))
+            common.append(spec_of(r, precision, schema))
         elif r.provider_id is not None:
-            by_provider[r.provider_id].append(spec_of(r, schema))
+            by_provider[r.provider_id].append(spec_of(r, precision, schema))
     return PipelineBook(providers, dict(by_provider), common)
 
 

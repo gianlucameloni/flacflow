@@ -305,6 +305,7 @@ export const api = {
     detect_margin?: number;
     intl_format?: string;
     album_fields?: string[];
+    date_precision?: string;
     tag_schema?: { required: string[]; recommended: string[] };
     discogs_token?: string;
   }) =>
