@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
+import { TrackTagsDrawer } from "../components/TrackTagsDrawer";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
@@ -354,11 +355,14 @@ function PlanTable({
   plan,
   albumNames,
   onForce,
+  onOpenTags,
   initialFilter,
 }: {
   plan: ExportPlan;
   albumNames: Record<string, string>;
   onForce: (trackId: number, on: boolean) => void;
+  /** a click on a file opens its tags (read-only) in a drawer */
+  onOpenTags: (r: { track_id: number; destination: Destination; path: string }) => void;
   initialFilter: "all" | "errors" | "existing";
 }) {
   const t = useT();
@@ -463,7 +467,9 @@ function PlanTable({
                 {list.map((r, idx) => (
                   <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
                     <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
-                      {r.src_rel}
+                      <button type="button" className="text-left hover:underline" data-testid="plan-row-open" title={t("export.showTags")} onClick={() => onOpenTags({ track_id: r.track_id, destination: r.destination, path: r.path })}>
+                        {r.src_rel}
+                      </button>
                     </td>
                     <td className="px-2 py-1 font-mono">
                       {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>}
@@ -678,6 +684,8 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
+  // the file of the preview whose tags are shown (read-only drawer)
+  const [tagsOf, setTagsOf] = useState<{ track_id: number; destination: Destination; path: string } | null>(null);
   const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
@@ -1072,6 +1080,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                   plan={plan}
                   albumNames={plan.albums}
                   onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}
+                  onOpenTags={setTagsOf}
                   initialFilter={plan.error_count ? "errors" : "all"}
                 />
               </div>
@@ -1080,6 +1089,14 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
         )}
       </Section>
 
+      {tagsOf && (
+        <TrackTagsDrawer
+          track={allTracks.data?.tracks.find((x) => x.id === tagsOf.track_id)}
+          destination={destLabel(tagsOf.destination, undefined, profile.opus)}
+          path={tagsOf.path}
+          onClose={() => setTagsOf(null)}
+        />
+      )}
       <PipelineDialog
         request={pipeAlbum !== null ? { album_ids: [pipeAlbum] } : null}
         title={t("workspace.runRulesTitle", { name: list.find((a) => a.id === pipeAlbum)?.name ?? t("export.albumWord") })}

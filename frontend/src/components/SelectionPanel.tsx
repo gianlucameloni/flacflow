@@ -356,7 +356,7 @@ function StreamInfo({ selected }: { selected: TrackRow[] }) {
 }
 
 /**
- * Side panel (DESIGN 18.12). With tracks selected: «Track fields», the shared album fields (collapsed), add tag,
+ * Side panel (DESIGN 18.12). With tracks selected: «Track fields», the shared album fields (expanded), add tag,
  * stream, covers. On the album page with nothing selected: the album-level fields (Settings › General) written to
  * every track of the album, the cover, add tag and a hint. Elsewhere with nothing selected: a hint.
  */
@@ -393,8 +393,8 @@ export function SelectionPanel({
   const albumKeySet = useMemo(() => new Set(albumKeys.map((k) => k.toUpperCase())), [albumKeys]);
   const albumFields = useMemo(() => buildAlbumFields(target, albumKeys), [target, albumKeys]);
   const trackFields = useMemo(() => buildFields(selected).filter((f) => !albumKeySet.has(f.key.toUpperCase())), [selected, albumKeySet]);
-  // the shared album fields start collapsed; a request for one of them opens the group
-  const [sharedOpen, setSharedOpen] = useState(false);
+  // the shared album fields start expanded (a user who closes the group keeps it closed while the panel stays mounted)
+  const [sharedOpen, setSharedOpen] = useState(true);
   const wanted = focusRequest?.tag.toUpperCase();
   useEffect(() => {
     if (wanted && albumKeySet.has(wanted)) setSharedOpen(true);

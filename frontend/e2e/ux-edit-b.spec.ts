@@ -124,15 +124,15 @@ test("Edit panel, nothing selected: the album fields, written to every track", a
     .poll(async () => (await tracksOf(api, album!.id)).every((t) => t.tags.ALBUM?.[0] === "Album (UX edit B)"))
     .toBe(true);
 
-  // with a selection: track fields first, the album fields in a collapsed group
+  // with a selection: track fields first, then the group of the shared album fields, open by default
   await page.locator("[data-row-id] input[type=checkbox]").first().check();
   await expect(panel).not.toHaveAttribute("data-mode", "album");
   await expect(panel.getByTestId("field-TITLE")).toBeVisible();
   const shared = panel.getByTestId("shared-fields");
   await expect(shared).toContainText("Campi album (condivisi) · 7");
-  await expect(shared.getByTestId("field-ALBUM")).toBeHidden();
-  await shared.locator("summary").click();
   await expect(shared.getByTestId("field-ALBUM")).toBeVisible();
+  await shared.locator("summary").click(); // it can still be collapsed
+  await expect(shared.getByTestId("field-ALBUM")).toBeHidden();
 });
 
 test("a missing DATE shows inline in the panel, and 'Compila DATE →' focuses it", async ({ page, api }) => {
