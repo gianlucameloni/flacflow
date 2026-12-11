@@ -98,7 +98,8 @@ Under *Advanced*, *Custom template on a single folder* switches the page to the 
 ## Reference folders
 
 Optional, to compare with files produced outside FlacFlow: a read-only volume, for example
-`/mnt/user/Music/Vecchio:/reference:ro` with `FLACFLOW_REFERENCE_ROOTS=/reference`. FlacFlow never writes
+`/mnt/user/Music/Vecchio:/reference:ro` (a volume mounted on `/reference` is used by itself;
+`FLACFLOW_REFERENCE_ROOTS` overrides it for other paths). FlacFlow never writes
 to these roots: no export, archive or cleanup path accepts them. At startup a root that
 coincides or overlaps with `/source`, `/config`, the ZIP staging area, the export roots or the archive
 roots is ignored, with a warning in the log.

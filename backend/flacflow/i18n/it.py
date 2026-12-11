@@ -280,7 +280,7 @@ IT: dict[str, Any] = {
     "root.cannot_create": "impossibile creare la radice: {error}",
     "root.problem": "la radice {problem}",
     "root.only_subfolders_writable": "non è scrivibile, lo sono solo {subdirs} al suo interno (volumi montati). Le cartelle al loro interno funzionano, una cartella creata direttamente in {path} no. Elenca i volumi in {env}, oppure monta un volume su {path}",
-    "archive.no_root": "Nessuna radice d'archivio configurata (FLACFLOW_ARCHIVE_ROOTS)",
+    "archive.no_root": "Nessun volume d'archivio montato: montane uno su /archive (o imposta FLACFLOW_ARCHIVE_ROOTS)",
     "archive.not_absolute": "La cartella d'archivio deve essere un percorso assoluto del container",
     "archive.dotdot": "La cartella d'archivio non può contenere «..»",
     "archive.outside_roots": "La cartella d'archivio ({path}) è fuori dalle radici d'archivio ({roots})",
