@@ -10,6 +10,7 @@ from sqlmodel import Session, col, select
 
 from ..core import general, overlay
 from ..core import intl_titles as it
+from ..core import online_fill as of
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.intl_compose import same
@@ -70,6 +71,10 @@ def lookup(
     switches the matched release."""
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    picked = release.strip()
+    if picked:  # the user picked an edition: the online fill starts from it too (DESIGN 18.19)
+        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
+    release = picked or of.stored_release(session, album.id) or ""  # type: ignore[arg-type]
     if not tracks:
         return {"release_candidates": [], "chosen": None, "fields": [], "errors": [], "sources": {"discogs": "ok"}}
     token, _origin = general.discogs_token(session)

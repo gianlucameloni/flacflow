@@ -240,6 +240,23 @@ def _fix_value(tag: str, value: str, precision: str) -> str | None:
     return c if c is not None and c != value else None
 
 
+def canonical(tag: str, value: str, precision: str = DEFAULT_PRECISION) -> str | None:
+    """The value of ``tag`` as it should be written, or None when it is unusable (empty, or malformed and not
+    repairable). A tag without a registered format only gets its value stripped."""
+    v = (value or "").strip()
+    if not v:
+        return None
+    up = tag.upper()
+    fmt = FORMATS.get(up)
+    if fmt is None:
+        return v
+    if up in ("DATE", "ORIGINALDATE") and _parse_date(v) is None:
+        return None  # a date field must hold a real date (the validity check does not judge other text)
+    if fmt.is_valid(v, precision):
+        return v
+    return fmt.canonical(v, precision)
+
+
 def fixes(tags: T.Tags, tag: str, precision: str = DEFAULT_PRECISION) -> list[tuple[str, str]]:
     """``[(value, canonical)]`` of the malformed AND repairable values of ``tag`` in one track's tags."""
     tag = tag.upper()

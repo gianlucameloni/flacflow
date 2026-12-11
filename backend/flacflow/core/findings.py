@@ -14,6 +14,9 @@ frontend only, what the client alone knows (integrity, destination check, provid
 * ``review`` opens the review panel of the album page, ``review_kind`` says which body (``cover``...);
 * ``focus``  selects the album's tracks and puts the cursor in the field ``tag``.
 
+Any action may carry ``secondary``: a list of further actions (same shapes) shown after the main one, e.g. «Suggest
+from online» next to «Go to field» for a missing tag the online fill can propose (DESIGN 18.19).
+
 Blocks are never dismissible; decisions and notes are (the dismissal is a workspace row, see
 ``db.models.FindingDismissal``): a dismissed finding is still listed, with ``dismissed`` set, and the frontend
 neither counts nor shows it among the things to do.
@@ -29,7 +32,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, FindingDismissal, Track
 from ..i18n import Msg
-from . import scripts, tag_formats, tiers
+from . import online_fill, scripts, tag_formats, tiers
 from .summary import (
     album_missing_tags,
     album_warning_items,
@@ -37,6 +40,7 @@ from .summary import (
     disc_total_item,
     format_items,
 )
+from .tag_schema import Schema
 
 Scope = Literal["album", "tracks"]
 
@@ -87,6 +91,19 @@ def review_action(label: Any, review_kind: str, *, hint: Any = None) -> dict[str
 
 def focus_action(tag: str) -> dict[str, Any]:
     return {"type": "focus", "label": Msg("finding.act.focus", tag=tag), "hint": Msg("finding.act.focus_hint", tag=tag), "tag": tag}
+
+
+def online_fill_action(tag: str) -> dict[str, Any]:
+    """«Suggest from online»: opens the online fill review, the field of ``tag`` first."""
+    return {**review_action(Msg("finding.act.online_fill"), "online_fill", hint=Msg("finding.act.online_fill_hint", tag=tag)), "tag": tag}
+
+
+def missing_tag_action(tag: str, schema: Schema | None) -> dict[str, Any]:
+    """«Go to the field», plus «Suggest from online» when the online fill can fill ``tag`` and the schema has it."""
+    act = focus_action(tag)
+    if schema is not None and online_fill.offers(tag, schema):
+        act["secondary"] = [online_fill_action(tag.upper())]
+    return act
 
 
 def unify_action(album_id: int, tag: str, values: list[str], alternatives: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -146,7 +163,11 @@ def cover_review_action() -> dict[str, Any]:
 
 
 def summary_findings(
-    album: Album, tracks: list[Track], cover: str | None, date_precision: str = tag_formats.DEFAULT_PRECISION
+    album: Album,
+    tracks: list[Track],
+    cover: str | None,
+    date_precision: str = tag_formats.DEFAULT_PRECISION,
+    schema: Schema | None = None,
 ) -> list[dict[str, Any]]:
     """The album summary's findings: cover, formats, missing tags, disc total (DESIGN 18.8)."""
     out: list[dict[str, Any]] = []
@@ -154,7 +175,7 @@ def summary_findings(
         code, tier = it["code"], it["tier"]
         if code == "tag_missing":
             tag = it["tag"]
-            out.append(make(f"tag_missing:{tag.upper()}", tier, Msg("finding.tag_missing", tag=tag), action=focus_action(tag)))
+            out.append(make(f"tag_missing:{tag.upper()}", tier, Msg("finding.tag_missing", tag=tag), action=missing_tag_action(tag, schema)))
         elif code == "mixed_album_tag":
             out.append(make("mixed_album_tag:ALBUM", tier, Msg("finding.mixed_album_tag")))
         else:
@@ -173,7 +194,7 @@ def _digest(message: Any) -> str:
     return hashlib.sha1(json.dumps(message, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
 
 
-def check_findings(album: Album, checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def check_findings(album: Album, checks: list[dict[str, Any]], schema: Schema | None = None) -> list[dict[str, Any]]:
     """Aggregated pipeline check warnings (``pipeline_service.aggregate_warnings``) as findings."""
     out: list[dict[str, Any]] = []
     for c in checks:
@@ -188,11 +209,11 @@ def check_findings(album: Album, checks: list[dict[str, Any]]) -> list[dict[str,
         elif code == "rule.tag_missing":
             tag = str((msg.get("params") or {}).get("tag", ""))
             key = f"tag_missing:{tag.upper()}"
-            action = focus_action(tag)
+            action = missing_tag_action(tag, schema)
         elif code == "rule.tag_recommended_missing":  # the schema's recommended tags: a note, never counted
             tag = str((msg.get("params") or {}).get("tag", ""))
             key = f"tag_recommended:{tag.upper()}"
-            action = focus_action(tag)
+            action = missing_tag_action(tag, schema)
         out.append(make(key, c["tier"], msg, count=c.get("count", 1), action=action))
     return out
 
@@ -205,12 +226,13 @@ def album_findings(
     quality: list[dict[str, Any]],
     dismissed: set[str],
     date_precision: str = tag_formats.DEFAULT_PRECISION,
+    schema: Schema | None = None,
 ) -> list[dict[str, Any]]:
     """Every finding of one album, in display order: summary, pipeline checks, quality, international titles. The same missing tag
     reported by the summary and by ``check_required`` is one finding (the pipeline's)."""
-    from_checks = check_findings(album, checks)
+    from_checks = check_findings(album, checks, schema)
     taken = {f["key"] for f in from_checks}
-    items = [f for f in summary_findings(album, tracks, cover, date_precision) if f["key"] not in taken]
+    items = [f for f in summary_findings(album, tracks, cover, date_precision, schema) if f["key"] not in taken]
     intl = scripts.intl_finding(tracks)
     return finalize([*items, *from_checks, *quality, *([intl] if intl else [])], dismissed)
 

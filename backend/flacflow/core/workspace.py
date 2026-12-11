@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import (
     Album,
+    AlbumRelease,
     Change,
     Changeset,
     ExportItem,
@@ -242,7 +243,7 @@ class WorkspaceManager:
             # the workspace is a session (DESIGN 14.1): overlay, changesets, analysis and integrity
             # (columns of the tracks), the ReplayGain cache all go with it
             for model in (
-                ExportItem, ExportRun, Change, Changeset, FindingDismissal, Track, Album, Picture, ReplayGainCache,
+                ExportItem, ExportRun, Change, Changeset, FindingDismissal, AlbumRelease, Track, Album, Picture, ReplayGainCache,
                 Workspace,
             ):
                 for row in s.exec(select(model)).all():
@@ -595,9 +596,10 @@ def discard_session_cache(session: Session, keep_album_ids: set[int] | None = No
     for row in session.exec(select(ReplayGainCache)).all():
         session.delete(row)
     keep = keep_album_ids or set()
-    for row in session.exec(select(FindingDismissal)).all():  # a dismissal never outlives its album
-        if row.album_id not in keep:
-            session.delete(row)
+    for model in (FindingDismissal, AlbumRelease):  # a dismissal or a picked release never outlives its album
+        for row in session.exec(select(model)).all():
+            if row.album_id not in keep:
+                session.delete(row)
 
 
 def _clone(obj: Any) -> Any:

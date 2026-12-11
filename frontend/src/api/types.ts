@@ -267,10 +267,16 @@ export interface ApplyAlternative {
   params: Record<string, unknown>;
   done?: MsgText;
 }
+/** Any action may carry `secondary`: further actions shown after it («Suggest from online» next to «Fill TAG →»). */
+interface ActionBase {
+  label: MsgText;
+  hint?: MsgText;
+  secondary?: FindingAction[];
+}
 export type FindingAction =
-  | { type: "apply"; label: MsgText; hint?: MsgText; done?: MsgText; endpoint: string; params: Record<string, unknown>; alternatives?: ApplyAlternative[] }
-  | { type: "review"; label: MsgText; hint?: MsgText; review_kind: string }
-  | { type: "focus"; label: MsgText; hint?: MsgText; tag: string };
+  | (ActionBase & { type: "apply"; done?: MsgText; endpoint: string; params: Record<string, unknown>; alternatives?: ApplyAlternative[] })
+  | (ActionBase & { type: "review"; review_kind: string; /** the field a review opens on (online fill) */ tag?: string })
+  | (ActionBase & { type: "focus"; tag: string });
 
 export interface Finding {
   /** stable for the same fact: «Keep as is» is stored under it */
@@ -651,6 +657,41 @@ export interface IntlTitles {
   fields: IntlField[];
   errors: { source: string; error: MsgText }[];
   sources: { discogs: "ok" | "not_configured" };
+}
+/** Online fill of missing tags (backend api/online_fill_routes.py, DESIGN 18.19). */
+export interface OnlineFillField {
+  tag: string;
+  value: string;
+  source: "itunes" | "discogs" | "musicbrainz";
+  /** the release the value comes from (`source:id`) */
+  release: string;
+  /** edition: needs a confirmed release; group: release group; hint: never pre-ticked (GENRE) */
+  level: "edition" | "group" | "hint";
+  ticked: boolean;
+  /** the tracks that lack the tag */
+  track_ids: number[];
+  scope: "album" | "tracks";
+  /** the values other tracks already have */
+  current: string[];
+}
+export interface OnlineFill {
+  release_candidates: IntlRelease[];
+  chosen: string | null;
+  /** the match is full confidence or the user's pick: edition fields are offered */
+  confirmed: boolean;
+  by_barcode: boolean;
+  barcode: string | null;
+  fields: OnlineFillField[];
+  errors: { source: string; error: MsgText }[];
+  sources: { discogs: "ok" | "not_configured" };
+  /** the names of the sources asked */
+  asked: string[];
+}
+export interface OnlineFillEdit {
+  tag: string;
+  value: string;
+  track_ids: number[];
+  source?: string;
 }
 export interface IntlEdit {
   tag: string;
