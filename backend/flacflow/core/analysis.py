@@ -466,7 +466,7 @@ def album_summary(statuses: list[tuple[str, dict[str, Any] | None]]) -> dict[str
     counts = {v: 0 for v in VERDICTS}
     by_finding = {v: 0 for v in VERDICTS}
     out: dict[str, Any] = {
-        "total": len(statuses), "done": 0, "pending": 0, "running": 0, "error": 0,
+        "total": len(statuses), "done": 0, "pending": 0, "running": 0, "error": 0, "na": 0,
         "suspects": 0, "worst": None, "majority": None,
     }  # fmt: skip
     for st, data in statuses:

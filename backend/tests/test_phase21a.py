@@ -30,13 +30,12 @@ def tr(n: int, title: str) -> dict[str, str]:
 
 @pytest.fixture
 def mixed(settings, make_flac) -> Path:
-    """One album with FLAC, WAV (ID3), ALAC (tags + cover) and AIFF files, plus an AAC M4A."""
+    """One album with FLAC, WAV (ID3), ALAC (tags + cover) and AIFF files (an AAC M4A is a lossy source: test_lossy.py)."""
     d = settings.source / "Acquisti" / "Mixed"
     make_flac(d / "01 one.flac", [("ARTIST", "Yuki"), ("ALBUM", "Mixed"), ("TITLE", "One"), ("TRACKNUMBER", "1"), ("DATE", "2021")])
     S.make_wav(d / "02 two.wav", tags=tr(2, "Two"))
     S.make_m4a(d / "03 three.m4a", tags=tr(3, "Three"), cover=jpeg_bytes())
     S.make_aiff(d / "04 four.aiff", tags=tr(4, "Four"))
-    S.make_m4a(d / "05 lossy.m4a", codec="aac")
     return d
 
 
@@ -70,12 +69,11 @@ def test_mixed_album_loads_converts_and_leaves_sources_untouched(client, mixed, 
     ws = client.get("/api/workspace").json()
     assert ws["status"] == "loaded", ws.get("error")
     assert ws["track_count"] == 4 and ws["album_count"] == 1
-    # the AAC file is refused with a clear message and the others are loaded
-    msgs = json.dumps(ws["warnings"], ensure_ascii=False)
-    assert "05 lossy.m4a" in msgs and "ALAC" in msgs
+    assert ws["warnings"] == []
     t = tracks(client)
     assert sorted(t) == ["01 one.flac", "02 two.wav", "03 three.m4a", "04 four.aiff"]  # the original names
     assert [t[n]["src_format"] for n in sorted(t)] == [None, "WAV", "ALAC", "AIFF"]
+    assert not any(x["lossy"] for x in t.values())
     assert t["02 two.wav"]["tags"]["TITLE"] == ["Two"]
     assert t["02 two.wav"]["tags"]["TRACKNUMBER"] == ["2"] and t["02 two.wav"]["tags"]["TRACKTOTAL"] == ["4"]
     assert t["03 three.m4a"]["tags"]["ALBUM"] == ["Mixed"] and t["04 four.aiff"]["tags"]["TITLE"] == ["Four"]
@@ -83,6 +81,7 @@ def test_mixed_album_loads_converts_and_leaves_sources_untouched(client, mixed, 
     assert t["02 two.wav"]["sample_rate"] == 44100 and t["02 two.wav"]["bit_depth"] == 16
     album = client.get("/api/albums").json()[0]
     assert album["name"] == "Mixed" and album["source_formats"] == ["AIFF", "ALAC", "FLAC", "WAV"]
+    assert album["source_kind"] == "lossless"
     assert album["converted_from_dsd"] is False
     # three converted FLACs sit in staging; the workspace reads them
     assert len(staging_files(settings)) == 3
@@ -320,7 +319,7 @@ def test_unexported_source_file_keeps_the_folder(client, settings):
 # ------------------------------------------------------------------ poller
 
 
-def test_poller_counts_wav_purchases_but_not_aac(client, settings):
+def test_poller_counts_wav_and_aac_purchases(client, settings):
     src = settings.source
     S.make_wav(src / "Wav Album" / "01.wav")
     S.make_m4a(src / "Lossy" / "01.m4a", codec="aac")
@@ -330,10 +329,10 @@ def test_poller_counts_wav_purchases_but_not_aac(client, settings):
     client.app.state.purchases.stop()
     client.app.state.purchases = w
     items = client.post("/api/purchases/check").json()["items"]
-    assert sorted(i["path"] for i in items) == ["Alac", "Dsd", "Wav Album"]
-    assert count_flacs(src)[0] == 3
+    assert sorted(i["path"] for i in items) == ["Alac", "Dsd", "Lossy", "Wav Album"]
+    assert count_flacs(src)[0] == 4
     br = client.get("/api/browse", params={"path": ""}).json()
-    assert {e["name"]: e["flac_count"] for e in br["entries"]}["Lossy"] == 0
+    assert {e["name"]: e["flac_count"] for e in br["entries"]}["Lossy"] == 1
 
 
 # ------------------------------------------------------------------ cancel and space

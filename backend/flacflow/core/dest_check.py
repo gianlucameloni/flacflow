@@ -370,6 +370,8 @@ class DestinationCheckManager:
         dirty = False
         for aid, rows in tracks.items():
             for t in rows:
+                if t.lossy:
+                    continue  # no STREAMINFO MD5 in a lossy file: its destination is judged by the folder alone (DESIGN 18.15)
                 if t.audio_md5 is None:
                     try:
                         path = sources.resolve_source(self.settings, t.rel_path)

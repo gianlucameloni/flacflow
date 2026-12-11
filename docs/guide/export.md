@@ -146,6 +146,38 @@ In the report: counts of *verified* / *verification failed*, a list of the failu
 of the forced tracks; during the export the file in progress shows the phase *verification*. With *Verify each file after writing*
 off, the items stay *written*.
 
+## Lossy sources: no re-encoding
+
+A lossy album (MP3, AAC, Opus; see [Lossy sources](workspace.md#lossy-sources-mp3-aac-opus)) is never re-encoded. It is exported
+**only to the destination of the same format**:
+
+| Source | Destination it goes to | Skipped |
+|---|---|---|
+| MP3 | MP3 | FLAC, Reduced FLAC, Phone |
+| AAC (`.m4a`) | Phone, only when its codec is AAC | FLAC, Reduced FLAC, MP3, Phone with Opus or ALAC |
+| Opus (`.opus`, `.ogg`) | Phone, only when its codec is Opus | FLAC, Reduced FLAC, MP3, Phone with AAC or ALAC |
+| Vorbis (`.ogg`) | none | everything |
+
+Every other destination is skipped **for that album** with the plan note *Lossy source: no re-encoding* (a note, not an error;
+the preview lists the written and the skipped destinations of each lossy album). A mixed album (lossless and lossy tracks) counts as
+lossy, the stricter rule: it is skipped on a destination if any of its lossy tracks cannot go there; where it goes, its lossless tracks are
+encoded as usual and its lossy ones copied.
+
+What is written:
+
+- The file is **copied byte for byte** and only its tags and cover are rewritten with the writer of the destination: ID3 for MP3
+  (with the version, 2.3 or 2.4, and the ID3v1 option of the encoder profile), MP4 atoms for AAC, Vorbis comments for Opus. The path comes
+  from that destination's template. The cover options of the destination (size, quality) apply to the embedded picture; *cover.jpg*, playlists and
+  `.lrc` files work as usual.
+- **ReplayGain**: nothing is measured. The gain tags the source already has (`REPLAYGAIN_*`, `R128_*`) are kept, unless the ReplayGain option of the
+  destination is *Off*, in which case they are not written.
+- The extra files and the manifest belong to the FLAC destination, which a lossy album never reaches.
+
+**Verification** (when *Verify each file after writing* is on): the audio payload of the output must be identical to the source's. MP3: the
+MPEG frames, with ID3v2, ID3v1 and APE tags stripped, are hashed and compared. AAC: the `mdat` payload of the MP4. Opus and Vorbis: the PCM that
+`ffmpeg` decodes from the audio is hashed (the Ogg audio packets cannot be compared without rebuilding the pages, and a decoded hash changes if a
+single packet does). Then the tags and the cover read back are compared with the expected ones, as for any destination. A mismatch is *verification failed*.
+
 ## Missing STREAMINFO MD5
 
 FLAC files downloaded from some stores (Qobuz is the usual case) have an all-zero MD5 in STREAMINFO, so the audio cannot be

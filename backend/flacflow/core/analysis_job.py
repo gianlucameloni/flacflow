@@ -33,7 +33,10 @@ FINAL = ("done", "error")
 
 
 def effective_status(t: Track) -> str:
-    """The cached status, unless it was computed for a different size/mtime than the loaded one."""
+    """The cached status, unless it was computed for a different size/mtime than the loaded one. A lossy source is
+    never analysed (a spectrum of a lossy file says nothing about the master): ``na``, not applicable (DESIGN 18.15)."""
+    if t.lossy:
+        return "na"
     if t.analysis_status in FINAL and (
         t.analysis_size != t.size or t.analysis_mtime_ns != t.mtime_ns
     ):
@@ -45,7 +48,7 @@ def view(t: Track) -> dict[str, Any]:
     st = effective_status(t)
     return {
         "status": st,
-        "message": t.analysis_message if st == "error" else None,
+        "message": t.analysis_message if st == "error" else (Msg("analysis.lossy_na") if st == "na" else None),
         "data": t.analysis_data if st == "done" else None,
         "checked_at": t.analysis_checked_at.isoformat() if t.analysis_checked_at else None,
     }
@@ -91,7 +94,7 @@ class AnalysisManager:
         todo: list[int] = []
         with Session(self.engine) as s:
             for t in s.exec(select(Track).where(col(Track.id).in_(track_ids or [-1]))).all():
-                if not force and self._cached_valid(t):
+                if t.lossy or (not force and self._cached_valid(t)):
                     continue
                 todo.append(t.id)  # type: ignore[arg-type]
         if not todo:

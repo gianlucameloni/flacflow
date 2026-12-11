@@ -5,6 +5,7 @@ import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
 import { AlbumInfo } from "./AlbumStatus";
 import { Cover } from "./Cover";
+import { SourceBadge } from "./SourceBadge";
 import { FlowSteps } from "./FlowSteps";
 import { ProviderPicker } from "./ProviderPicker";
 import { UndoRedo } from "./UndoRedo";
@@ -39,7 +40,6 @@ export function AlbumHeader({
     album.year ? String(album.year) : null,
     t("count.track", { n: album.track_count }),
     album.disc_count > 1 ? t("workspace.discsN", { n: album.disc_count }) : null,
-    t.msg(album.format),
     formatDuration(album.duration),
     album.unexported_changes > 0 ? t("workspace.toExportN", { n: album.unexported_changes }) : null,
   ].filter(Boolean);
@@ -68,6 +68,7 @@ export function AlbumHeader({
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-meta">
             <span>{meta.join(" · ")}</span>
+            <SourceBadge kind={album.source_kind} summary={album.source_summary} />
             <AlbumInfo album={album} coverInfo={coverInfo} onSpectrogram={onSpectrogram} onFocusTag={onFocusTag} />
           </p>
         </div>

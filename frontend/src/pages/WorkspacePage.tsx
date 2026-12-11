@@ -7,6 +7,7 @@ import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "..
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
 import { AlbumStatus } from "../components/AlbumStatus";
+import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
@@ -52,7 +53,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
 
 function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   const t = useT();
-  const sourceFormats = a.source_formats.filter((f) => f !== "FLAC");
+  const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
     a.artist ?? t("workspace.unknownArtist"),
     a.year,
@@ -76,6 +77,9 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
         </div>
+      </td>
+      <td className="px-3 py-2">
+        <SourceBadge kind={a.source_kind} summary={a.source_summary} />
       </td>
       <td className="px-3 py-2">
         <ProviderPicker album={a} />
@@ -173,6 +177,7 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
             <col className="w-10" />
             <col className="w-20" />
             <col />
+            <col className="w-48" />
             <col className="w-52" />
             <col className="w-56" />
           </colgroup>
@@ -185,6 +190,7 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
                 <span className="sr-only">{t("common.cover")}</span>
               </th>
               <th className="px-3 py-2 font-medium">{t("common.album")}</th>
+              <th className="px-3 py-2 font-medium">{t("source.column")}</th>
               <th className="px-3 py-2 font-medium">{t("workspace.rulesLabel")}</th>
               <th className="px-3 py-2 font-medium">{t("status.column")}</th>
             </tr>

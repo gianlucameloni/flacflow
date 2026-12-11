@@ -114,6 +114,7 @@ def track_spectrogram(
     )
 
 
+_AUDIO_MIME = {"mp3": "audio/mpeg", "aac": "audio/mp4", "opus": "audio/ogg", "vorbis": "audio/ogg"}
 _RANGE = re.compile(r"bytes=\s*(\d*)\s*-\s*(\d*)(?:\s*,\s*\d*\s*-\s*\d*)*\s*$")
 
 
@@ -141,7 +142,7 @@ def track_audio(
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     """Browser playback (DESIGN 17.3): the playable FLAC (the staged copy for converted sources
-    and ZIP members), read only, with HTTP range support (Starlette's ``FileResponse``)."""
+    and ZIP members; a lossy source plays as it is), read only, with HTTP range support (Starlette's ``FileResponse``)."""
     t = session.get(Track, track_id)
     if t is None or t.workspace_id != ws.id:
         raise fail(404, "track.not_found")
@@ -156,6 +157,6 @@ def track_audio(
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
     return FileResponse(
         src,
-        media_type="audio/flac",
+        media_type=_AUDIO_MIME.get(t.codec or "", "audio/flac") if t.lossy else "audio/flac",
         headers={"Cache-Control": "private, max-age=600"},
     )

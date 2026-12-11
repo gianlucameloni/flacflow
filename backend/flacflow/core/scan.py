@@ -12,10 +12,12 @@ from .paths import is_inside
 
 COVER_NAMES = ("cover", "folder", "front", "albumart", "album")
 COVER_EXTS = (".jpg", ".jpeg", ".png")
-# sources other than FLAC that are converted to FLAC on load (DESIGN 17.2); ``.m4a`` only when it
-# holds ALAC (AAC is rejected at conversion time with a clear message)
+# sources other than FLAC that are converted to FLAC on load (DESIGN 17.2); ``.m4a`` is converted when it holds
+# ALAC and loaded as it is when it holds AAC (lossy)
 CONVERT_EXTS = (".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a")
-SOURCE_EXTS = (".flac", *CONVERT_EXTS)
+# lossy sources loaded as they are, never converted nor re-encoded (DESIGN 18.15); AAC lives in ``.m4a``
+LOSSY_EXTS = (".mp3", ".opus", ".ogg")
+SOURCE_EXTS = (".flac", *CONVERT_EXTS, *LOSSY_EXTS)
 
 
 def is_alac(path: Path) -> bool:
@@ -28,12 +30,23 @@ def is_alac(path: Path) -> bool:
         return False
 
 
+def is_m4a_source(path: Path) -> bool:
+    """An ``.m4a`` the workspace accepts: ALAC (converted) or AAC (loaded as it is)."""
+    try:
+        from mutagen.mp4 import MP4
+
+        codec = str(MP4(path).info.codec).lower()
+    except Exception:  # noqa: BLE001 - unreadable: not a source we can count
+        return False
+    return codec.startswith(("alac", "mp4a", "aac"))
+
+
 def is_source_file(path: Path) -> bool:
-    """A file a workspace accepts: FLAC, WAV, AIFF, DSD, or an ALAC ``.m4a``."""
+    """A file a workspace accepts: FLAC, WAV, AIFF, DSD, ALAC / AAC ``.m4a``, MP3, Opus or Ogg."""
     ext = path.suffix.lower()
     if path.name.startswith(".") or ext not in SOURCE_EXTS:
         return False
-    return ext != ".m4a" or is_alac(path)
+    return ext != ".m4a" or is_m4a_source(path)
 
 
 @dataclass
@@ -105,9 +118,10 @@ def scan_tree(
     cancelled: Callable[[], bool] | None = None,
     cover_names: Sequence[str] = COVER_NAMES,
 ) -> list[ScannedAlbum]:
-    """Scan ``root`` and group FLAC files into albums.
+    """Scan ``root`` and group audio sources (FLAC and the other accepted formats) into albums.
 
-    * A folder directly containing ``.flac`` files is an album.
+    * A folder directly containing source files is an album (lossless and lossy files in one folder stay one
+      album, flagged as mixed: DESIGN 18.15).
     * A folder whose audio-containing subfolders are *all* disc-like (``CD1``, ``Disc 2``...)
       is one album, the subfolders being its discs.
     Symlinks escaping ``root`` are ignored. Hidden entries (``.foo``, ``._foo.flac``) are skipped.
@@ -119,7 +133,7 @@ def scan_tree(
     visited: set[Path] = set()
 
     def flacs_in(files: list[Path]) -> list[Path]:
-        # (``.m4a`` is accepted here and judged at conversion: an AAC file gets its own message)
+        # (``.m4a`` is accepted here and judged when the file is read: ALAC is converted, AAC loaded as it is)
         return [f for f in files if f.suffix.lower() in SOURCE_EXTS and is_inside(root, f)]
 
     def walk(folder: Path) -> None:
@@ -187,16 +201,16 @@ def scan_tree(
 
 
 def counts_as_source(dirpath: str, name: str) -> bool:
-    """Cheap name test for the folder browser and the purchases poller (ALAC checked in the file)."""
+    """Cheap name test for the folder browser and the purchases poller (ALAC / AAC checked in the file)."""
     if name.startswith("."):
         return False
     low = name.lower()
     if low.endswith(".flac"):
         return True
     ext = os.path.splitext(low)[1]
-    if ext not in CONVERT_EXTS:
+    if ext not in (*CONVERT_EXTS, *LOSSY_EXTS):
         return False
-    return ext != ".m4a" or is_alac(Path(dirpath) / name)
+    return ext != ".m4a" or is_m4a_source(Path(dirpath) / name)
 
 
 _counts = counts_as_source

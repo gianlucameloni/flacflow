@@ -180,35 +180,39 @@ class FlacInfo:
     audio_md5: str = ""  # STREAMINFO MD5 (hex), "" when absent (all zero)
 
 
+def make_picture(
+    data: bytes, mime: str | None, pic_type: int, description: str = "", width: int = 0, height: int = 0
+) -> PictureData:
+    """A ``PictureData`` of embedded image bytes (the size is read from the image when not given)."""
+    if not width or not height:
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                width, height = im.size
+        except Exception:  # noqa: BLE001 - unreadable image data is not fatal
+            width = height = 0
+    mime = mime or "application/octet-stream"
+    return PictureData(
+        hash=hashlib.sha256(data).hexdigest(),
+        mime=mime,
+        ext=MIME_EXT.get(mime.lower(), "bin"),
+        width=width,
+        height=height,
+        size=len(data),
+        pic_type=pic_type,
+        description=description,
+        data=data,
+    )
+
+
 def read_flac(path: Path) -> FlacInfo:
     audio = FLAC(path)
     pairs: list[tuple[str, str]] = []
     if audio.tags is not None:
         pairs = [(str(k), str(v)) for k, v in audio.tags]
-    pictures: list[PictureData] = []
-    for pic in audio.pictures:
-        data = bytes(pic.data)
-        width, height = pic.width, pic.height
-        if not width or not height:
-            try:
-                with Image.open(io.BytesIO(data)) as im:
-                    width, height = im.size
-            except Exception:  # noqa: BLE001 - unreadable image data is not fatal
-                width = height = 0
-        mime = pic.mime or "application/octet-stream"
-        pictures.append(
-            PictureData(
-                hash=hashlib.sha256(data).hexdigest(),
-                mime=mime,
-                ext=MIME_EXT.get(mime.lower(), "bin"),
-                width=width,
-                height=height,
-                size=len(data),
-                pic_type=int(pic.type),
-                description=pic.desc or "",
-                data=data,
-            )
-        )
+    pictures = [
+        make_picture(bytes(pic.data), pic.mime, int(pic.type), pic.desc or "", pic.width, pic.height)
+        for pic in audio.pictures
+    ]
     return FlacInfo(
         tags=merge_duplicate_keys(pairs),
         pictures=pictures,

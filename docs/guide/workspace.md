@@ -4,7 +4,7 @@ How purchases are opened, how albums are listed and edited, and how providers ar
 
 ## Opening purchases
 
-The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a format other than FLAC, are staged first.
+The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a lossless format other than FLAC, are staged first; [lossy purchases](#lossy-sources-mp3-aac-opus) (MP3, AAC, Opus) are loaded as they are.
 
 ### ZIP archives as source
 
@@ -54,8 +54,8 @@ the partial folder is removed.
 ### Other source formats
 
 Besides FLAC, a workspace folder accepts ALAC (`.m4a` with the ALAC codec), WAV, AIFF (`.aiff`, `.aif`) and DSD
-(`.dsf`, `.dff`), also mixed in one album. An `.m4a` that holds AAC is refused with a message (the file is not
-loaded, the rest of the album is). The browser, the new purchases check and the album detection treat these files like FLACs.
+(`.dsf`, `.dff`), also mixed in one album. An `.m4a` that holds AAC is not converted: it is a [lossy source](#lossy-sources-mp3-aac-opus).
+The browser, the new purchases check and the album detection treat these files like FLACs.
 
 When the workspace is opened, each non-FLAC file is converted into a FLAC in the staging area (the same place
 used for ZIP archives, with the same cleanup). It is a background job with progress in the job bar, you can stop it
@@ -81,6 +81,31 @@ stops with an error if the staging area does not have enough free space. The ori
 - Export and manifest: export, analysis and Compare work on the converted files. With the manifest option, `flacflow.json`
   adds `source.format` (the original formats of the album) and `source.conversion` (`pcm→flac`, `dsd→pcm`), and for DSD
   `source.dsd_rate_hz`.
+
+### Lossy sources (MP3, AAC, Opus)
+
+A purchase may be lossy: `.mp3`, `.m4a` with the AAC codec, `.opus`, and `.ogg` (Opus or Vorbis). These files are loaded **as they
+are**: nothing is converted, nothing is copied to the staging area, and they are never re-encoded. A workspace may mix lossless
+and lossy albums.
+
+- **Tags and covers**: read into the same normalized tags as every other source (ID3v2 frames, MP4 atoms, Vorbis comments;
+  ReplayGain and R128 tags included), so rules, the grid, the Edit panel, lyrics and international titles work unchanged. The embedded
+  cover (`APIC`, `covr`, `METADATA_BLOCK_PICTURE`) is read as a picture. *Original tags* are what the file had.
+- **Source column**: *Workspace › By album* has a *Source* column with a badge, *Lossless* or *Lossy* (the text, the icon and the colour
+  differ; *Mixed* for an album with both), followed by the format: `FLAC 24 bit/96 kHz`, `MP3 320 kbps CBR`, `MP3 V0` (when the LAME
+  header says so), `AAC 256 kbps`, `Opus 160 kbps`. The album page header shows the same. The *All tracks* view has no new column: the file
+  name shows the extension.
+- **Mixed albums**: lossless and lossy files in one folder stay one album (the scan groups by folder, it does not split by
+  format), flagged with the decision *Mixed lossless and lossy tracks* (*Keep as is* is possible). For the export the album counts as
+  lossy, the stricter rule: [see Export](export.md#lossy-sources-no-re-encoding).
+- **Checks**: integrity is a complete decode without errors (`ffmpeg -v error -i file -f null -`); a lossy file has no MD5, so it
+  is never *Not verifiable*. The spectral analysis is not applicable (status *Not applicable*; the album shows the note *Lossy source:
+  spectral analysis not applicable*). See [Quality checks](quality.md#lossy-sources).
+- **Destination check**: the *already present* warning works as for every file (it looks at the album folder); the likely-duplicate search
+  needs a STREAMINFO MD5 and is not done for lossy tracks.
+- **Cleanup and archive**: unchanged, they act on the source files (MP3, M4A, Opus and Ogg count as audio when deciding whether a folder
+  can be removed as a whole).
+- **Not supported**: lossy audio inside a ZIP (the ZIP workspace extracts FLACs only), and FLAC in an Ogg container.
 
 ## The album page
 

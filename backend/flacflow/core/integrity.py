@@ -26,6 +26,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Track, Workspace, utcnow
 from ..i18n import Msg, raw
 from ..settings import Settings
+from . import lossy as L
 from . import overlay, sources
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
@@ -359,6 +360,9 @@ class IntegrityManager:
             if t is None:
                 return
             rel, src_fmt = t.rel_path, t.src_format
+            lossy_label = (
+                L.format_label(t.codec, None) if t.lossy else None  # "MP3" / "AAC" / "Opus" / "Vorbis"
+            )
         st = self._stat(rel)
         if st is None:
             self._store(tid, CheckResult("error", Msg("plan.source_missing")), None)
@@ -370,7 +374,10 @@ class IntegrityManager:
         with self.gate.slot(cancel) as got:
             if not got:
                 raise InterruptedError
-            res = run_flac_test(path, self.registry, cancel)
+            if lossy_label is not None:  # a lossy source has no MD5: a complete decode without errors is the check
+                res = run_original_test(path, lossy_label, self.registry, cancel) or CheckResult("ok")
+            else:
+                res = run_flac_test(path, self.registry, cancel)
             if src_fmt and res.status in ("ok", "unverifiable"):  # both the FLAC and the original
                 try:
                     original = sources.resolve_original(self.settings, rel)
