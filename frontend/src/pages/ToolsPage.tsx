@@ -12,9 +12,10 @@ export function ToolsPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="tools-index">
         {TOOLS.map((tool) => (
           <Link
-            key={tool.to}
+            key={tool.id}
             to={tool.to}
-            data-testid={`tool-card-${tool.to.split("/")[2]}`}
+            search={tool.search as never}
+            data-testid={`tool-card-${tool.id}`}
             className="card flex items-start gap-3 p-4 transition-colors hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:border-indigo-500"
           >
             <tool.icon size={22} aria-hidden className="mt-0.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
