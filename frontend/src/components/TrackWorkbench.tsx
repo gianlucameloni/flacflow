@@ -9,7 +9,7 @@ import { useTrackActions } from "../hooks/useTrackActions";
 import { MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
-import { WorkspaceActionBar } from "./WorkspaceActionBar";
+import { ChangedLegend, WorkspaceActionBar } from "./WorkspaceActionBar";
 import { albumQueue, toPlayItem, usePlayer } from "./Player";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { SelectionPanel } from "./SelectionPanel";
@@ -29,6 +29,8 @@ import {
   withHidden,
 } from "./TrackGrid";
 import { labelMap, useT } from "../i18n";
+
+const NO_SELECTION: ReadonlySet<number> = new Set();
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
@@ -247,7 +249,15 @@ export function TrackWorkbench({
     const name = albumNames.get(trk.album_id);
     player.play(toPlayItem(trk, name), albumQueue(allTracks, trk, name), at);
   };
-  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} albumView={mode === "album"} onSpectrogram={setSpectroId} onPlay={onPlay} />;
+  // All tracks: when the selection is exactly every track of one album the panel edits that album (album mode, DESIGN 18.13)
+  const fullAlbum = useMemo(() => {
+    if (mode !== "all" || selection.size === 0) return null;
+    const first = allTracks.find((x) => selection.has(x.id));
+    if (!first) return null;
+    const ofAlbum = allTracks.filter((x) => x.album_id === first.album_id);
+    return ofAlbum.length === selection.size && ofAlbum.every((x) => selection.has(x.id)) ? ofAlbum : null;
+  }, [mode, selection, allTracks]);
+  const sidePanel = <SelectionPanel tracks={fullAlbum ?? allTracks} selection={fullAlbum ? NO_SELECTION : selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} albumView={mode === "album" || fullAlbum !== null} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
   const menuAt = (kind: "columns" | "view") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
@@ -261,12 +271,7 @@ export function TrackWorkbench({
           {countLabel}
         </span>
       )}
-      {nChanged > 0 && (
-        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-indigo-700 dark:text-indigo-300" title={t("workspace.changedLegendHint")} data-testid="changed-legend">
-          <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-indigo-500" />
-          {t("workspace.changedN", { n: nChanged })}
-        </span>
-      )}
+      <ChangedLegend n={nChanged} />
     </>
   );
   const trailing = (

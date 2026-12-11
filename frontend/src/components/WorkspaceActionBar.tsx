@@ -15,6 +15,18 @@ import { MenuHeading, MenuItem, MenuSep, Popover, anchorOf, type Anchor } from "
 import { SHORTCUTS_EVENT } from "./ShortcutSheet";
 import { Button } from "./ui/Button";
 
+/** «● n changed»: how many tracks (or albums) have at least one tag different from the file; nothing when zero. */
+export function ChangedLegend({ n }: { n: number }) {
+  const t = useT();
+  if (n <= 0) return null;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-indigo-700 dark:text-indigo-300" title={t("workspace.changedLegendHint")} data-testid="changed-legend">
+      <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-indigo-500" />
+      {t("workspace.changedN", { n })}
+    </span>
+  );
+}
+
 export interface CheckRequest {
   all?: boolean;
   album_ids?: number[];
