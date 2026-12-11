@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Provider, Rule
 from ..i18n import LocalizedValueError, Msg, join
+from . import tag_schema
 from . import tags as T
 from .rules import AlbumContext, get_rule_type
 from .rules.pipeline import RuleSpec
@@ -31,25 +32,10 @@ TITLE_SUFFIXES = [
     " (Clean Album Version)",
     " (Album Version)",
 ]
-REQUIRED_TAGS = [
-    "ALBUM",
-    "ALBUMARTIST",
-    "ARTIST",
-    "DATE",
-    "DISCNUMBER",
-    "DISCTOTAL",
-    "TITLE",
-    "TRACKNUMBER",
-    "TRACKTOTAL",
-]
-
-SORT_COMPILATION_TAGS = ["ALBUMARTISTSORT", "ARTISTSORT", "COMPILATION"]
-
-# lyrics fetched from LRCLIB (DESIGN 18.1) must survive the seeded whitelist
-LYRICS_TAGS = ["LYRICS", "SYNCEDLYRICS"]
-
-# international titles (DESIGN 18.10) must survive it too
-INTL_TAGS = ["ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"]
+REQUIRED_TAGS = tag_schema.DEFAULT_REQUIRED
+SORT_COMPILATION_TAGS = tag_schema.SORT_COMPILATION_TAGS
+LYRICS_TAGS = tag_schema.LYRICS_TAGS  # lyrics fetched from LRCLIB (DESIGN 18.1) must survive the whitelist
+INTL_TAGS = tag_schema.INTL_TAGS  # international titles (DESIGN 18.10) must survive it too
 
 EMPTY_HINTS: dict[str, Any] = {"tags": [], "file_regex": "", "folder_regex": "", "zip_regex": ""}
 EMPTY_AUTO: dict[str, Any] = {"enabled": False, "allow_warnings": False, "export_profile_id": None, "cleanup": "keep"}
@@ -149,7 +135,7 @@ SEED_COMMON: list[dict[str, Any]] = [
     # keeps the tags these two rules deal with
     {"type": "compilation", "params": {"value": "Various Artists"}},
     {"type": "normalize_date", "params": {"tags": ["DATE", "ORIGINALDATE"], "placeholder_year_only": True}},
-    {"type": "tag_whitelist", "params": {"tags": [*REQUIRED_TAGS, *SORT_COMPILATION_TAGS, *LYRICS_TAGS, *INTL_TAGS]}},
+    {"type": "tag_whitelist", "params": {"from_schema": True, "tags": tag_schema.whitelist_tags(tag_schema.default_schema())}},
     {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {"type": "compute_totals", "params": {}},
     {
@@ -159,7 +145,7 @@ SEED_COMMON: list[dict[str, Any]] = [
             "missing_is_difference": ["ALBUM", "ALBUMARTIST", "DATE"],
         },
     },
-    {"type": "check_required", "params": {"tags": REQUIRED_TAGS}},
+    {"type": "check_required", "params": {"from_schema": True, "tags": list(REQUIRED_TAGS), "recommended": list(tag_schema.DEFAULT_RECOMMENDED)}},
 ]
 
 
@@ -244,15 +230,18 @@ def add_suggested_rules(session: Session) -> list[Rule]:
 # ------------------------------------------------------------------ loading
 
 
-def resolve_params(rule_type: str, params: dict[str, Any], date_precision: str) -> dict[str, Any]:
-    """The params a rule runs with: the stored ones plus the values a global setting dictates (DESIGN 18.17)."""
+def resolve_params(rule_type: str, params: dict[str, Any], date_precision: str, schema: tag_schema.Schema | None = None) -> dict[str, Any]:
+    """The params a rule runs with: the stored ones plus what the global settings dictate: the tag schema for a rule that
+    follows it (DESIGN 18.16) and the DATE precision for ``normalize_date`` (DESIGN 18.17)."""
+    if schema is not None:
+        params = tag_schema.resolve_params(rule_type, params, schema)
     if rule_type == "normalize_date":
         return {**params, "date_precision": date_precision}
     return params
 
 
-def spec_of(rule: Rule, date_precision: str = DEFAULT_PRECISION) -> RuleSpec:
-    return RuleSpec(rule.type, resolve_params(rule.type, dict(rule.params), date_precision), rule.enabled, rule.id)
+def spec_of(rule: Rule, date_precision: str = DEFAULT_PRECISION, schema: tag_schema.Schema | None = None) -> RuleSpec:
+    return RuleSpec(rule.type, resolve_params(rule.type, dict(rule.params), date_precision, schema), rule.enabled, rule.id)
 
 
 def common_rules(session: Session) -> list[Rule]:
@@ -298,11 +287,12 @@ def load_book(session: Session) -> PipelineBook:
     by_provider: dict[int, list[RuleSpec]] = defaultdict(list)
     common: list[RuleSpec] = []
     precision = get_date_precision(session)
+    schema = tag_schema.get_schema(session)
     for r in session.exec(select(Rule).order_by(col(Rule.position), col(Rule.id))).all():
         if r.pipeline == COMMON:
-            common.append(spec_of(r, precision))
+            common.append(spec_of(r, precision, schema))
         elif r.provider_id is not None:
-            by_provider[r.provider_id].append(spec_of(r, precision))
+            by_provider[r.provider_id].append(spec_of(r, precision, schema))
     return PipelineBook(providers, dict(by_provider), common)
 
 

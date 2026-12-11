@@ -22,6 +22,7 @@ from ..core import (
     settings_io,
     sources,
     tag_formats,
+    tag_schema,
 )
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
@@ -47,6 +48,7 @@ class GeneralIn(BaseModel):
     intl_format: str | None = None
     album_fields: list[str] | None = None
     date_precision: str | None = None
+    tag_schema: dict[str, list[str]] | None = None
     discogs_token: str | None = None  # write-only; "" clears it
 
 
@@ -102,6 +104,7 @@ def put_general(
         new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
         new_album_fields = None if body.album_fields is None else general.validate_album_fields(body.album_fields)
         new_precision = None if body.date_precision is None else tag_formats.validate_precision(body.date_precision)
+        new_tag_schema = None if body.tag_schema is None else tag_schema.validate_schema(body.tag_schema)
         new_token = None if body.discogs_token is None else general.validate_discogs_token(body.discogs_token)
         new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
@@ -124,6 +127,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_ALBUM_FIELDS, new_album_fields)
     if new_precision is not None:
         prof.set_setting(session, tag_formats.SETTING_DATE_PRECISION, new_precision)
+    if new_tag_schema is not None:
+        prof.set_setting(session, tag_schema.SETTING_TAG_SCHEMA, new_tag_schema)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
     if body.auto_analyze is not None:

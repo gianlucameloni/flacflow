@@ -295,6 +295,104 @@ export function FieldsSection() {
   );
 }
 
+// ------------------------------------------------------------------ albums › tags (the tag schema, DESIGN 18.16)
+
+type SchemaLevel = "required" | "recommended";
+
+function SchemaList({ level, tags, move, remove, add }: { level: SchemaLevel; tags: string[]; move: (tag: string) => void; remove: (tag: string) => void; add: (tag: string) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState("");
+  const key = draft.trim().toUpperCase();
+  const ok = key === "" || TAG_NAME.test(key);
+  const submit = () => {
+    if (key === "" || !ok) return;
+    add(key);
+    setDraft("");
+  };
+  const other = level === "required" ? "recommended" : "required";
+  return (
+    <section className="space-y-2" data-testid={`schema-${level}`}>
+      <div>
+        <h3 className="text-sm font-semibold">{t(level === "required" ? "settings.tagsRequired" : "settings.tagsRecommended")}</h3>
+        <p className={hint}>{t(level === "required" ? "settings.tagsRequiredHelp" : "settings.tagsRecommendedHelp")}</p>
+      </div>
+      {tags.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.tagsEmpty")}</p>}
+      <ul className="space-y-1" data-testid={`schema-${level}-list`}>
+        {tags.map((k) => (
+          <li key={k} className="flex items-center gap-1" data-testid="schema-item" data-key={k}>
+            <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+            <Button size="sm" variant="ghost" iconOnly icon={other === "required" ? ArrowUp : ArrowDown} label={t(other === "required" ? "settings.tagsMakeRequired" : "settings.tagsMakeRecommended", { name: k })} data-testid="schema-move" onClick={() => move(k)} />
+            <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.tagsRemove", { name: k })} data-testid="schema-remove" onClick={() => remove(k)} />
+          </li>
+        ))}
+      </ul>
+      <Field label={t(level === "required" ? "settings.tagsAddRequired" : "settings.tagsAddRecommended")} error={ok ? undefined : t("settings.albumFieldInvalid")}>
+        <div className="flex items-center gap-2">
+          <input
+            className="input w-56 font-mono"
+            spellCheck={false}
+            value={draft}
+            data-testid={`schema-${level}-input`}
+            aria-label={t(level === "required" ? "settings.tagsAddRequired" : "settings.tagsAddRecommended")}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+          />
+          <Button icon={Plus} disabled={key === "" || !ok} data-testid={`schema-${level}-add`} onClick={submit}>
+            {t("common.add")}
+          </Button>
+        </div>
+      </Field>
+    </section>
+  );
+}
+
+function TagsForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [schema, setSchema] = useState(d.tag_schema);
+  const reset = () => setSchema(d.tag_schema);
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const place = (tag: string, level: SchemaLevel | null) =>
+    setSchema((s) => {
+      const required = s.required.filter((x) => x !== tag);
+      const recommended = s.recommended.filter((x) => x !== tag);
+      if (level === "required") required.push(tag);
+      if (level === "recommended") recommended.push(tag);
+      return { required, recommended };
+    });
+  const same = JSON.stringify(schema) === JSON.stringify(d.default_tag_schema);
+  useGeneralForm({
+    id: "general:tags",
+    label: t("settingsNav.tags"),
+    dirty: JSON.stringify(schema) !== JSON.stringify(d.tag_schema),
+    valid: true,
+    body: () => ({ tag_schema: schema }),
+    reset,
+  });
+  return (
+    <div className="card space-y-4 p-4" data-testid="tag-schema-settings">
+      <SchemaList level="required" tags={schema.required} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} />
+      <SchemaList level="recommended" tags={schema.recommended} move={(k) => place(k, "required")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} />
+      <p className={hint} data-testid="schema-managed">
+        {t("settings.tagsManaged", { list: d.managed_tags.join(", ") })}
+      </p>
+      <div>
+        <Button onClick={() => setSchema(d.default_tag_schema)} disabled={same} data-testid="schema-defaults">
+          {t("common.defaults")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function TagsSection() {
+  const t = useT();
+  return (
+    <SectionShell testId="section-tags" title={t("settingsNav.tags")} intro={t("settingsSec.tagsIntro")} effect={t("settingsSec.tagsEffect")}>
+      <WithGeneral>{(d) => <TagsForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
 // ------------------------------------------------------------------ albums › tag formats (DESIGN 18.17)
 
 const DATE_PRECISIONS: { value: DatePrecision; label: MessageKey; hint: MessageKey }[] = [

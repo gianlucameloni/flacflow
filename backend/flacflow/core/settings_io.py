@@ -21,7 +21,17 @@ from ..db.models import (
 )
 from ..i18n import LocalizedValueError, Msg, error_msg, join
 from ..settings import Settings
-from . import archive_rules, backup, general, history, hooks, intl_compose, purchases, tag_formats
+from . import (
+    archive_rules,
+    backup,
+    general,
+    history,
+    hooks,
+    intl_compose,
+    purchases,
+    tag_formats,
+    tag_schema,
+)
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
@@ -140,6 +150,7 @@ def export_document(
             "intl_format": general.get_intl_format(session),
             "album_fields": general.get_album_fields(session),
             "date_precision": tag_formats.get_date_precision(session),
+            "tag_schema": tag_schema.get_schema(session),
             "cover_min_side": general.get_cover_min_side(session),
             "archive_dir": general.get_archive_dir(session),
             "archive_rules": archive_rules.get_rules(session),
@@ -280,6 +291,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["album_fields"] = general.validate_album_fields(g["album_fields"])
                 if "date_precision" in g:
                     out["date_precision"] = tag_formats.validate_precision(g["date_precision"])
+                if "tag_schema" in g:
+                    out["tag_schema"] = tag_schema.validate_schema(g["tag_schema"])
                 if "cover_min_side" in g:
                     out["cover_min_side"] = general.validate_cover_min_side(g["cover_min_side"])
                 if "archive_dir" in g:
@@ -818,6 +831,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "intl_format": intl_compose.SETTING_FORMAT,
             "album_fields": general.SETTING_ALBUM_FIELDS,
             "date_precision": tag_formats.SETTING_DATE_PRECISION,
+            "tag_schema": tag_schema.SETTING_TAG_SCHEMA,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "archive_rules": archive_rules.SETTING_ARCHIVE_RULES,

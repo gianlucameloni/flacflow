@@ -10,7 +10,12 @@ from .base import AlbumContext, RuleResult, RuleType, RuleWarning, clone_tracks,
 
 
 class Params(BaseModel):
-    tags: list[str] = param(["TITLE", "ARTIST", "ALBUM"], "list[string]", "Tag obbligatori")
+    from_schema: bool = param(
+        False, "bool", "Usa lo schema dei tag",
+        "I tag obbligatori e consigliati sono quelli dello schema (Impostazioni › Album e tag › Tag).",
+    )
+    tags: list[str] = param(["TITLE", "ARTIST", "ALBUM"], "list[string]", "Tag obbligatori", "Ignorato con lo schema dei tag.")
+    recommended: list[str] = param([], "list[string]", "Tag consigliati", "Solo una nota se mancano. Ignorato con lo schema dei tag.")
 
 
 def run(ctx: AlbumContext, params: Params) -> RuleResult:
@@ -19,6 +24,11 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         for tag in params.tags:
             if not any(v.strip() for v in T.get_values(t.tags, tag)):
                 warnings.append(RuleWarning(t.id, "check_required", Msg("rule.tag_missing", tag=tag.upper())))
+        for tag in params.recommended:
+            if not any(v.strip() for v in T.get_values(t.tags, tag)):
+                warnings.append(
+                    RuleWarning(t.id, "check_recommended", Msg("rule.tag_recommended_missing", tag=tag.upper()), severity="info")
+                )
     return RuleResult(clone_tracks(ctx), warnings)
 
 

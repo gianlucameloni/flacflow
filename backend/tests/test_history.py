@@ -226,7 +226,7 @@ def test_migration_0009_drops_processed_setting_and_keeps_data(tmp_path):
     run_migrations(engine)
     with engine.connect() as conn:
         keys = {r[0] for r in conn.execute(sa.text("SELECT key FROM appsetting"))}
-        assert keys == {"disc_regex"}
+        assert keys == {"disc_regex", "tag_schema"}  # (0029 stores the tag schema)
         assert conn.execute(sa.text("SELECT count(*) FROM historyrun")).scalar() == 0
         cols = {r[1] for r in conn.execute(sa.text("PRAGMA table_info(exportrun)"))}
         assert "previous_report" not in cols  # dropped by 0018 (DESIGN 14.2)

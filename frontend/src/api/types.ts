@@ -1263,6 +1263,10 @@ export interface BackupView {
 }
 
 export type DatePrecision = "year" | "full" | "keep";
+export interface TagSchema {
+  required: string[];
+  recommended: string[];
+}
 
 export interface GeneralSettings {
   disc_regex: string;
@@ -1281,6 +1285,11 @@ export interface GeneralSettings {
   /** DATE precision (DESIGN 18.17): year only (YYYY), full date (YYYY-MM-DD, year when unknown) or kept as is */
   date_precision: DatePrecision;
   default_date_precision: DatePrecision;
+  /** the tag schema (DESIGN 18.16): required and recommended tags; every other tag is removed by the whitelist rule */
+  tag_schema: TagSchema;
+  default_tag_schema: TagSchema;
+  /** tags FlacFlow's tools write: the whitelist never removes them */
+  managed_tags: string[];
   /** international titles format (DESIGN 18.10), with {original} and {international} */
   intl_format: string;
   default_intl_format: string;
