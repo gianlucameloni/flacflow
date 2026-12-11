@@ -127,6 +127,9 @@ test("the review lists the rows with their sources, preselects only the certain 
   // rows: the Latin artist is not listed; album + three Japanese titles are
   await expect(panel.getByTestId("intl-hidden")).toContainText("1 campo già in caratteri latini");
   const rows = panel.getByTestId("intl-row");
+  // the album table and the tracks table share their columns: the headers line up
+  const headX = async (table: string) => panel.getByTestId(table).locator("th").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+  expect(await headX("intl-album-rows")).toEqual(await headX("intl-track-rows"));
   await expect(rows).toHaveCount(4);
   const albumRow = rows.filter({ hasText: "君の名は。" }).first();
   await expect(albumRow.getByTestId("intl-recommended")).toContainText("Your Name.");
