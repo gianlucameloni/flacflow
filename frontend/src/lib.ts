@@ -1,5 +1,6 @@
 import type { AlbumSummary } from "./api/types";
 import type { Tone } from "./components/ui/Badge";
+import { REQUIRED_TAGS, lookup } from "./grid/tags";
 import { labelMap, tNow, translate } from "./i18n";
 
 export { fmtDateTime, fmtDay, fmtNumber, fmtSize, formatKhz } from "./i18n";
@@ -19,6 +20,11 @@ export function albumTitle(a: AlbumSummary): string {
 }
 
 export const INTEGRITY_LABEL = labelMap("integrity");
+
+/** A track lacking one of the required tags (the ones `check_required` of the default rules checks, DESIGN 18.13). */
+export function isMissingRequired(tags: Record<string, string[]>): boolean {
+  return REQUIRED_TAGS.some((k) => !(lookup(tags, k) ?? []).some((v) => v.trim() !== ""));
+}
 
 /** A real integrity problem: the decode failed or the check could not run. A missing STREAMINFO MD5
  * ("unverifiable") is not one: with *Fill in a missing MD5* (on by default) the export adds it. */

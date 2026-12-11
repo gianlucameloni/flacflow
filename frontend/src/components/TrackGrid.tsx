@@ -19,7 +19,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlbumStatus } from "./AlbumStatus";
+import { Cover } from "./Cover";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { TrackPlayButton } from "./Player";
 import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, ChevronDown, ChevronRight, Image as ImageIcon, Pencil } from "lucide-react";
 import { api } from "../api/client";
@@ -563,6 +566,10 @@ export function TrackGrid({
   /** copied cells (marching ants) */
   const [copied, setCopied] = useState<{ ids: ReadonlySet<number>; col: string } | null>(null);
   const qc = useQueryClient();
+  const wsLoaded = useWorkspaceLoaded();
+  // album summaries for the status pill of the group headers (DESIGN 18.13)
+  const albumList = useQuery({ queryKey: ["albums"], queryFn: api.albums, retry: false, enabled: wsLoaded });
+  const albumById = useMemo(() => new Map((albumList.data ?? []).map((a) => [a.id, a] as const)), [albumList.data]);
 
   const grouped = mode === "all" && !!groupByAlbum;
   const items = useMemo<Item[]>(() => {
@@ -1213,11 +1220,13 @@ export function TrackGrid({
             if (item.kind === "group") {
               const isCollapsed = collapsed.has(item.albumId);
               const nSel = item.ids.filter((i) => selection.has(i)).length;
+              const album = albumById.get(item.albumId);
               return (
                 <div
                   key={`g${item.albumId}`}
                   style={style}
                   data-group-id={item.albumId}
+                  data-testid="album-group"
                   className="flex items-center border-b border-zinc-200 bg-zinc-50 text-sm font-medium dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   {/* the label sticks to the left edge: scrolled horizontally the band never turns empty */}
@@ -1226,10 +1235,14 @@ export function TrackGrid({
                     type="checkbox"
                     checked={nSel === item.ids.length && nSel > 0}
                     onChange={() => toggleGroup(item.ids)}
-                    aria-label={t("workspace.selectAlbum")}
+                    aria-label={t("tools.selectAlbumNamed", { name: item.name })}
+                    data-testid="group-check"
                   />
                   <button
                     className="flex items-center gap-2 text-left"
+                    aria-expanded={!isCollapsed}
+                    aria-label={`${isCollapsed ? t("workspace.expandAlbum") : t("workspace.collapseAlbum")}: ${item.name}`}
+                    data-testid="group-toggle"
                     onClick={() => {
                       const next = new Set(collapsed);
                       if (next.has(item.albumId)) next.delete(item.albumId);
@@ -1238,11 +1251,14 @@ export function TrackGrid({
                     }}
                   >
                     <span className="inline-block w-3 text-zinc-500 dark:text-zinc-400">{isCollapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}</span>
+                    {album && <Cover albumId={album.id} has={album.cover !== null} size={64} px={22} />}
                     <span>{item.name}</span>
+                    {album?.artist && <span className="font-normal text-zinc-500 dark:text-zinc-400">· {album.artist}</span>}
                     <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                      {t("count.track", { n: item.ids.length })}{nSel > 0 ? ` · ${t("count.selectedF", { n: nSel })}` : ""}
+                      · {t("count.track", { n: item.ids.length })}{nSel > 0 ? ` · ${t("count.selectedF", { n: nSel })}` : ""}
                     </span>
                   </button>
+                  {album && <AlbumStatus album={album} density="cell" />}
                   </div>
                 </div>
               );

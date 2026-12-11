@@ -12,7 +12,7 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { WorkflowButtons } from "../components/WorkflowButtons";
-import { WorkspaceActionBar } from "../components/WorkspaceActionBar";
+import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
 import { Alert } from "../components/ui/Alert";
@@ -122,9 +122,12 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
     <div className="space-y-3">
       <WorkspaceActionBar
         idle={
-          <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
-            {t("count.album", { n: list.length })}
-          </span>
+          <>
+            <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
+              {t("count.album", { n: list.length })}
+            </span>
+            <ChangedLegend n={new Set(tracks.filter((x) => x.modified_keys.length > 0).map((x) => x.album_id)).size} />
+          </>
         }
         selectionLabel={t("workspace.albumsSelectedN", { n: picked.size })}
         nSelected={picked.size}
