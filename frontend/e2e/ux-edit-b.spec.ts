@@ -103,23 +103,6 @@ test("nothing to review: one green line", async ({ page, api }) => {
   await expect(page.getByTestId("review-strip")).toHaveCount(0);
 });
 
-test("Info album popover: integrity, and Kept as is with Restore", async ({ page, api }) => {
-  const album = await decisionAndSuggestion(api);
-  await gotoAlbum(page, album.id);
-  await expect(page.getByTestId("album-details")).toHaveCount(0); // not a disclosure of the page any more
-  await page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" }).getByTestId("finding-keep").click();
-  await expect(page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" })).toHaveCount(0);
-
-  await page.getByTestId("details-toggle").click();
-  const info = page.getByTestId("album-details");
-  await expect(info).toContainText("Integrità");
-  await expect(info).toContainText("Lasciate così (1)");
-  await info.getByTestId("status-kept-item").filter({ hasText: "DISCTOTAL dice 2 dischi" }).getByTestId("finding-restore").click();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("album-details")).toHaveCount(0);
-  await expect(page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" })).toHaveCount(1);
-});
-
 test("Edit panel, nothing selected: the album fields, written to every track", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();

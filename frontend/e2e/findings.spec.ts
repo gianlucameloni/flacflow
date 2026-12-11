@@ -25,10 +25,11 @@ test("keep as is: a decision leaves the pill and the Export page count, and Rest
   await expect(page.getByTestId("review-ok")).toContainText("Pronto per l'export");
 
   // listed under Album info › Kept as is (n)
-  const toggle = page.getByTestId("details-toggle");
-  if ((await page.getByTestId("album-details").count()) === 0) await toggle.click();
+  await expect(page.getByTestId("album-details")).toHaveCount(0); // not a disclosure of the page: only the popover
+  await page.getByTestId("details-toggle").click();
   const kept = page.getByTestId("status-kept-item").filter({ hasText: "DISCTOTAL dice 2 dischi" });
   await expect(kept).toHaveCount(1);
+  await expect(page.getByTestId("album-details")).toContainText("Integrità");
   await expect(page.getByTestId("album-details")).toContainText("Lasciate così (1)");
 
   // the Export page counts nothing for it
@@ -42,6 +43,8 @@ test("keep as is: a decision leaves the pill and the Export page count, and Rest
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await page.getByTestId("status-kept-item").filter({ hasText: "DISCTOTAL dice 2 dischi" }).getByTestId("finding-restore").click();
   await expect(page.getByTestId("status-kept-item")).toHaveCount(0);
+  await page.keyboard.press("Escape"); // closes the Album info popover
+  await expect(page.getByTestId("album-details")).toHaveCount(0);
   await expect(page.getByTestId("strip-head")).toHaveText(/Da rivedere \(1\)/);
   await expect(page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" })).toHaveCount(1);
   await page.goto("/#/export");

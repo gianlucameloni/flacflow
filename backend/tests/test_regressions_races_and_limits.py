@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
 from test_export_roots import client1, one_root, put_bases, root  # noqa: F401
@@ -231,9 +232,11 @@ from test_compare import lib, mp3_bytes, wsc  # noqa: E402,F401
 UPLOAD = "/api/compare/session/references/upload"
 
 
-def test_state_changing_requests_need_the_flacflow_header(client):
+@pytest.mark.parametrize("extra", [{}, {"X-FlacFlow-Lang": "en"}], ids=["plain", "with_lang_header"])
+def test_state_changing_requests_need_the_flacflow_header(client, extra):
+    # the language header never stands in for the CSRF one
     for method in ("post", "put", "patch", "delete"):
-        r = getattr(client, method)("/api/workspace/open", headers={"X-FlacFlow": ""})
+        r = getattr(client, method)("/api/workspace/open", headers={"X-FlacFlow": "", **extra})
         assert r.status_code == 403 and "X-FlacFlow" in r.json()["detail"], method
     # reads (and the SSE stream) do not need it; with the header the request goes through
     assert client.get("/api/workspace", headers={"X-FlacFlow": ""}).status_code == 200
