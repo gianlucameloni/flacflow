@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "../components/Toast";
-import { translate, useLang } from "../i18n";
-import type { CleanupJobState, LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
+import { tMsg, translate, useLang } from "../i18n";
+import { BULK_FILL_REVIEW_HASH } from "../hooks/useBulkFill";
+import type { BulkFillState, CleanupJobState, LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
 export function useServerEvents() {
@@ -120,6 +121,22 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["album-tracks"] });
       void qc.invalidateQueries({ queryKey: ["all-tracks"] });
       void qc.invalidateQueries({ queryKey: ["history"] });
+    });
+    // bulk online fill (DESIGN 18.20): progress in the jobs bar; when it ends a toast offers the review
+    es.addEventListener("onlinefill.progress", (e) => {
+      qc.setQueryData<BulkFillState>(["bulk-fill"], JSON.parse((e as MessageEvent).data) as BulkFillState);
+    });
+    es.addEventListener("onlinefill.finished", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as BulkFillState;
+      qc.setQueryData<BulkFillState>(["bulk-fill"], d);
+      if (d.error) toast(tMsg(d.error), "error");
+      else if (d.items.length > 0)
+        toast(translate("bulkFill.done", { matched: d.summary.matched, needsLook: d.summary.needs_look }), "info", {
+          label: translate("bulkFill.reviewResults"),
+          onClick: () => {
+            window.location.hash = BULK_FILL_REVIEW_HASH;
+          },
+        });
     });
     // verifica cartella: live progress in the jobs bar
     es.addEventListener("foldercheck.started", () => void qc.invalidateQueries({ queryKey: ["folder-check"] }));

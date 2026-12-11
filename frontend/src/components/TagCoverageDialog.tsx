@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CloudDownload } from "lucide-react";
 import { api } from "../api/client";
 import type { TagCoverageRow } from "../api/types";
+import { useBulkFillStart } from "../hooks/useBulkFill";
 import { useT } from "../i18n";
 import { SettingsLink } from "./SettingsLink";
 import { Alert } from "./ui/Alert";
@@ -31,6 +32,8 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
   const q = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: open });
   const rows = q.data?.tags ?? [];
   const total = q.data?.albums_total ?? 0;
+  const fill = useBulkFillStart(onClose);
+  const anyFillable = rows.some((r) => r.fillable && r.partial + r.missing > 0);
   return (
     <Dialog
       open={open}
@@ -44,6 +47,9 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
           <SettingsLink button search={{ tab: "albums", section: "tags" }} data-testid="coverage-edit-schema">
             {t("coverage.editSchema")}
           </SettingsLink>
+          <Button icon={CloudDownload} disabled={!anyFillable || fill.isPending} onClick={() => fill.mutate(null)} title={t("coverage.fillAllHint")} data-testid="coverage-fill-all">
+            {t("coverage.fillAll")}
+          </Button>
           <Button variant="primary" onClick={onClose}>
             {t("common.close")}
           </Button>
@@ -70,14 +76,14 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
             const todo = r.partial + r.missing;
             const counts = { complete: r.complete, partial: r.partial, missing: r.missing };
             return (
-              <li key={r.tag}>
+              <li key={r.tag} className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={todo === 0}
                   onClick={() => onPick(r.tag)}
                   data-testid="coverage-row"
                   data-tag={r.tag}
-                  className="grid w-full grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_auto] items-center gap-3 px-2 py-2 text-left enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
+                  className="grid min-w-0 flex-1 grid-cols-[minmax(7rem,10rem)_6.5rem_1fr_auto] items-center gap-3 px-2 py-2 text-left enabled:hover:bg-zinc-50 enabled:dark:hover:bg-zinc-800/50"
                 >
                   <span className="truncate font-mono text-sm font-medium">{r.tag}</span>
                   <span>
@@ -99,6 +105,11 @@ export function TagCoverageDialog({ open, onClose, onPick }: { open: boolean; on
                     )}
                   </span>
                 </button>
+                {r.fillable && todo > 0 && (
+                  <Button size="sm" icon={CloudDownload} disabled={fill.isPending} onClick={() => fill.mutate([r.tag])} title={t("coverage.fillHint", { tag: r.tag })} data-testid="coverage-fill" data-tag={r.tag}>
+                    {t("coverage.fill")}
+                  </Button>
+                )}
               </li>
             );
           })}
