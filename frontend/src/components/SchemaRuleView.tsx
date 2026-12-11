@@ -48,6 +48,7 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
     <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
       <Chips title={t("settings.tagsRequired")} tags={d.tag_schema.required} testId="schema-effective-required" />
       <Chips title={t(whitelist ? "settings.tagsRecommended" : "rule.fromSchema.recommendedNote")} tags={d.tag_schema.recommended} testId="schema-effective-recommended" />
+      {whitelist && d.tag_schema.keep.length > 0 && <Chips title={t("rule.fromSchema.keep")} tags={d.tag_schema.keep} testId="schema-effective-keep" />}
       {whitelist && <Chips title={t("rule.fromSchema.managed")} tags={d.managed_tags} testId="schema-effective-managed" />}
       {whitelist && (
         <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="schema-effective-note">
@@ -65,7 +66,7 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
 export function useEffectiveParams(ruleType: string | undefined): Record<string, string[]> | null {
   const d = useGeneral().data;
   if (!d) return null;
-  if (ruleType === "tag_whitelist") return { tags: [...new Set([...d.tag_schema.required, ...d.tag_schema.recommended, ...d.managed_tags])] };
+  if (ruleType === "tag_whitelist") return { tags: [...new Set([...d.tag_schema.required, ...d.tag_schema.recommended, ...d.tag_schema.keep, ...d.managed_tags])] };
   if (ruleType === "check_required") return { tags: [...d.tag_schema.required], recommended: [...d.tag_schema.recommended] };
   if (ruleType === "check_consistency") return { tags: [...d.tag_schema.album] };
   return null;

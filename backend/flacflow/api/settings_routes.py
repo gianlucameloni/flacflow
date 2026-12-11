@@ -107,6 +107,8 @@ def put_general(
         new_tag_schema = None if body.tag_schema is None else tag_schema.validate_schema(body.tag_schema)
         if new_tag_schema is not None and "album" not in body.tag_schema:  # an older client: keep the album list
             new_tag_schema = tag_schema.keep_album(new_tag_schema, tag_schema.get_album_fields(session))
+        if new_tag_schema is not None and "keep" not in body.tag_schema:  # an older client: keep the keep list
+            new_tag_schema = tag_schema.keep_keep(new_tag_schema, tag_schema.get_schema(session)["keep"])
         new_token = None if body.discogs_token is None else general.validate_discogs_token(body.discogs_token)
         new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
