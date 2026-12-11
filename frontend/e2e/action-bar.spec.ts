@@ -81,3 +81,20 @@ test("album page: Go to export has no library count and opens the Export page wi
   await expect(rows).toHaveCount(albums.length);
   await expect(rows.locator("input[type=checkbox]:checked")).toHaveCount(1);
 });
+
+test("global Go to export selects only the albums that are really ready (rules applied, nothing blocking)", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  const albums = await api.albums();
+  expect(albums.length).toBeGreaterThan(1);
+  const first = albums[0]!.id;
+  const plan = await api.json<{ token: string }>("post", "/api/pipeline/preview", { album_ids: [first] });
+  await api.json("post", "/api/pipeline/apply", { album_ids: [first], token: plan.token });
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: "Per album" }).click();
+  await page.getByTestId("go-export").click();
+  await expect(page).toHaveURL(/\/export/);
+  const rows = page.getByTestId("export-album-row");
+  await expect(rows).toHaveCount(albums.length);
+  // only the album whose rules were applied (and that nothing blocks) is selected
+  await expect(rows.locator("input[type=checkbox]:checked")).toHaveCount(1);
+});

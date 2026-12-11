@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { useT } from "../i18n";
-import { isBlocked } from "./statusModel";
+import { albumStatus } from "./statusModel";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 
@@ -24,18 +24,20 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const list = albums.data ?? [];
   const pending = list.filter((a) => a.pipeline_pending);
-  const blocked = list.filter(isBlocked);
-  const ready = list.length - blocked.length;
+  // «ready» is what the album pill says: rules applied, nothing blocking, nothing to decide. The global «Go to export»
+  // opens the Export page with only those selected; the others are left out (`?exclude=`)
+  const notReady = list.filter((a) => albumStatus(a).level !== "ready");
+  const ready = list.length - notReady.length;
   const stage: "rules" | "export" = (albumId !== undefined ? pending.some((a) => a.id === albumId) : pending.length > 0) ? "rules" : "export";
   // on the album page everything speaks of that album: no count of the library, the export opens with it alone
   const exportLabel =
     albumId !== undefined
       ? t("workspace.goToExport")
-      : blocked.length > 0 && stage === "export"
-      ? t("workspace.exportReadyN", { n: ready })
-      : stage === "export" && list.length > 0
-        ? t("workspace.goToExportReady", { n: ready })
-        : t("workspace.goToExport");
+      : notReady.length > 0 && ready > 0
+        ? t("workspace.exportReadyN", { n: ready })
+        : ready > 0
+          ? t("workspace.goToExportReady", { n: ready })
+          : t("workspace.goToExport");
   const thisPending = albumId !== undefined && pending.some((a) => a.id === albumId);
   const others = pending.length - (thisPending ? 1 : 0);
   const tip =
@@ -62,7 +64,7 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
       </Button>
       <Link
         to="/export"
-        search={albumId !== undefined ? { only: String(albumId) } : blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}}
+        search={albumId !== undefined ? { only: String(albumId) } : notReady.length > 0 ? { exclude: notReady.map((a) => a.id).join(",") } : {}}
         className={`btn ${stage === "export" ? "btn-primary" : ""}`}
         data-testid="go-export"
         title={albumId !== undefined ? t("workspace.exportThisAlbum") : t("workspace.nextStepWrite")}
