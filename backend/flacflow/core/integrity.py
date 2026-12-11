@@ -7,6 +7,7 @@ source file and never holds ``MUTATION_LOCK`` while decoding (only for the short
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import subprocess
@@ -73,6 +74,14 @@ def _tail(text: str, name: str = "", limit: int = 300) -> str:
     return " | ".join(lines)[:limit]
 
 
+def _kill_if_cancelled(proc: subprocess.Popen, cancel: threading.Event | None) -> None:
+    """Close the window between ``Popen`` and ``registry.add``: a cancel (``cancel.set()`` then
+    ``registry.kill_all()``) that ran in between never saw this process, so it would run to its end."""
+    if cancel is not None and cancel.is_set():
+        with contextlib.suppress(OSError):
+            proc.kill()
+
+
 def run_flac_test(
     path: Path, registry: ProcessRegistry | None = None, cancel: threading.Event | None = None
 ) -> CheckResult:
@@ -91,6 +100,7 @@ def run_flac_test(
         return CheckResult("error", Msg("integrity.start_failed", error=str(exc)))
     if registry is not None:
         registry.add(proc)
+    _kill_if_cancelled(proc, cancel)
     try:
         err = proc.communicate()[1].decode(errors="replace")
     finally:
@@ -134,6 +144,7 @@ def run_original_test(
         return CheckResult("error", Msg("integrity.start_failed", error=str(exc)))
     if registry is not None:
         registry.add(proc)
+    _kill_if_cancelled(proc, cancel)
     try:
         err = proc.communicate()[1].decode(errors="replace").strip()
     finally:

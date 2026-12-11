@@ -530,3 +530,17 @@ def test_recheck_keeps_previous_verdict_until_done(client, library, tmp_path, mo
     while time.time() < end and client.app.state.integrity.is_running():
         time.sleep(0.05)
     assert track_by_name(client, "01 a.flac")["integrity"]["status"] == "corrupt"
+
+
+def test_cancel_between_spawn_and_register_still_stops_the_process(tmp_path, monkeypatch):
+    """A cancel that ran after ``Popen`` but before the process was registered used to leave it running."""
+    from flacflow.core.export.mp3_encoder import ProcessRegistry
+    from flacflow.core.integrity import run_flac_test
+
+    _fake_flac(tmp_path, monkeypatch)  # a ``flac`` that sleeps 30 s
+    cancel = threading.Event()
+    cancel.set()  # the cancel (and its kill_all) already happened: the registry was empty then
+    t0 = time.monotonic()
+    with pytest.raises(InterruptedError):
+        run_flac_test(tmp_path / "x.flac", ProcessRegistry(), cancel)
+    assert time.monotonic() - t0 < 10
