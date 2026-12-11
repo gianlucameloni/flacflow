@@ -702,6 +702,32 @@ export interface OnlineFillEdit {
   /** a «looks different» row: replace the value that is there */
   replace?: boolean;
 }
+/** Bulk online fill (backend api/online_fill_job_routes.py, DESIGN 18.20). */
+export interface BulkFillItem {
+  album_id: number;
+  album: string;
+  artist: string;
+  status: "matched" | "needs_look";
+  reason: "no_match" | "low_confidence" | "source_error" | "no_fields" | null;
+  release: IntlRelease | null;
+  by_barcode: boolean;
+  fields: OnlineFillField[];
+  errors: { source: string; error: MsgText }[];
+}
+export interface BulkFillState {
+  state: "idle" | "running" | "done" | "cancelled" | "error";
+  running: boolean;
+  done: number;
+  total: number;
+  current: string;
+  tags: string[];
+  error: MsgText | null;
+  summary: { matched: number; needs_look: number; proposals: number };
+  items: BulkFillItem[];
+}
+export interface BulkFillEdit extends OnlineFillEdit {
+  album_id: number;
+}
 export interface IntlEdit {
   tag: string;
   track_ids: number[];
@@ -1316,6 +1342,8 @@ export type DatePrecision = "year" | "full" | "keep";
 export interface TagCoverageRow {
   tag: string;
   level: "required" | "recommended";
+  /** the online fill can look this tag up */
+  fillable: boolean;
   complete: number;
   partial: number;
   missing: number;

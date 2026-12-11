@@ -39,6 +39,8 @@ import type {
   IntlTitles,
   OnlineFill,
   OnlineFillEdit,
+  BulkFillEdit,
+  BulkFillState,
   MediaServer,
   MediaServerInput,
   HookSettingInput,
@@ -244,6 +246,12 @@ export const api = {
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[]) =>
     request<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
+  bulkFill: () => request<BulkFillState>("api/online-fill/job"),
+  bulkFillStart: (b: { tags: string[] | null; album_ids?: number[] | null }) =>
+    request<{ started: boolean; total: number }>("api/online-fill/job", { method: "POST", ...json(b) }),
+  bulkFillCancel: () => request<unknown>("api/online-fill/job/cancel", { method: "POST" }),
+  bulkFillApply: (edits: BulkFillEdit[]) =>
+    request<HistoryResult & { tags_written: number; skipped: number }>("api/online-fill/job/apply", { method: "POST", ...json({ edits }) }),
   coverSearchApply: (albumId: number, body: { full_url: string; provider: string }) =>
     request<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
   albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),

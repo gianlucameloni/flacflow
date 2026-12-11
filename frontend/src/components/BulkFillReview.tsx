@@ -1,0 +1,191 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { CloudDownload } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { BulkFillItem } from "../api/types";
+import { useBulkFillState } from "../hooks/useBulkFill";
+import { toastUndoable } from "../hooks/useHistory";
+import { useQuery } from "@tanstack/react-query";
+import { useT } from "../i18n";
+import { toast } from "./Toast";
+import { SOURCE_NAME } from "./intlShared";
+import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Spinner } from "./ui/Spinner";
+
+const key = (albumId: number, tag: string) => `${albumId}:${tag}`;
+
+/**
+ * Review of the bulk online fill (DESIGN 18.20): what the job found for the albums whose match is certain, grouped by
+ * album (`album | tag | current | proposed | source | checkbox`), and the albums that need a look (each with a link to
+ * the single-album review). Only certain values start ticked and a genre never does. Nothing is written until
+ * «Apply selected»: one click, one undo.
+ */
+export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const q = useBulkFillState();
+  const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0, enabled: open });
+  const exporting = (runs.data ?? []).some((r) => r.status === "running");
+  const data = q.data;
+  const matched = useMemo(() => (data?.items ?? []).filter((i) => i.fields.length > 0), [data]);
+  const needsLook = useMemo(() => (data?.items ?? []).filter((i) => i.status === "needs_look"), [data]);
+  const recommended = useMemo(() => matched.flatMap((i) => i.fields.filter((f) => f.ticked).map((f) => key(i.album_id, f.tag))), [matched]);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+
+  // the ticks start from what the server says is certain; a finished job gives a new set
+  useEffect(() => {
+    setChecked(Object.fromEntries(recommended.map((k) => [k, true])));
+  }, [recommended]);
+
+  const selected = matched.flatMap((i) => i.fields.filter((f) => checked[key(i.album_id, f.tag)]).map((f) => ({ item: i, f })));
+  const apply = useMutation({
+    mutationFn: () =>
+      api.bulkFillApply(selected.map(({ item, f }) => ({ album_id: item.album_id, tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
+    onSuccess: (r) => {
+      void qc.invalidateQueries();
+      toastUndoable(qc, t("bulkFill.applied", { n: r.tags_written }));
+      onClose();
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+
+  const running = !!data?.running;
+  const nothing = !!data && !running && matched.length === 0 && needsLook.length === 0;
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="full"
+      title={t("bulkFill.title")}
+      subtitle={data && data.total > 0 ? t("bulkFill.subtitle", { done: data.done, total: data.total, tags: data.tags.join(", ") }) : undefined}
+      testId="bulkfill-dialog"
+      busy={apply.isPending}
+      footer={
+        <>
+          {exporting && (
+            <span className="mr-auto text-xs text-amber-700 dark:text-amber-400" data-testid="bf-export-running">
+              {t("onlineFill.exportRunning")}
+            </span>
+          )}
+          <Button onClick={onClose} disabled={apply.isPending} data-testid="bf-close">
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" icon={CloudDownload} disabled={selected.length === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="bf-apply">
+            {t("bulkFill.apply", { n: selected.length })}
+          </Button>
+        </>
+      }
+    >
+      {q.isLoading && (
+        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+          <Spinner /> {t("common.loading")}
+        </p>
+      )}
+      {q.error && <Alert tone="error">{q.error.message}</Alert>}
+      {running && (
+        <p className="mb-3 flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300" role="status" data-testid="bf-running">
+          <Spinner /> {t("bulkFill.running", { done: data!.done, total: data!.total })}
+        </p>
+      )}
+      {data?.state === "cancelled" && <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-300">{t("bulkFill.stopped")}</p>}
+      {nothing && <p className="text-sm text-zinc-600 dark:text-zinc-300" data-testid="bf-nothing">{t("bulkFill.nothing")}</p>}
+
+      {matched.length > 0 && (
+        <section className="space-y-2" data-testid="bf-matched">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-auto text-sm text-zinc-600 dark:text-zinc-300">{t("bulkFill.help")}</p>
+            <Button size="sm" onClick={() => setChecked(Object.fromEntries(recommended.map((k) => [k, true])))} data-testid="bf-select-recommended">
+              {t("bulkFill.selectRecommended")}
+            </Button>
+            <Button size="sm" onClick={() => setChecked({})} data-testid="bf-clear">
+              {t("bulkFill.clear")}
+            </Button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-sm" data-testid="bf-rows">
+              <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                <tr>
+                  <th className="pr-2 font-medium">{t("bulkFill.colAlbum")}</th>
+                  <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
+                  <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
+                  <th className="pr-2 font-medium">{t("onlineFill.colProposed")}</th>
+                  <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
+                  <th className="w-14 font-medium">{t("onlineFill.colUse")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matched.map((item) => (
+                  <Fragment key={item.album_id}>
+                    {item.fields.map((f, i) => (
+                      <tr key={f.tag} className={`align-top ${i === 0 ? "border-t border-zinc-200 dark:border-zinc-700" : ""}`} data-testid="bf-row" data-album={item.album_id} data-tag={f.tag}>
+                        <td className="py-1.5 pr-2">
+                          {i === 0 && (
+                            <>
+                              <div className="font-medium" data-testid="bf-album">{item.album}</div>
+                              <div className="text-xs text-zinc-500 dark:text-zinc-400">{item.artist}</div>
+                            </>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">{f.tag}</td>
+                        <td className="py-1.5 pr-2">
+                          {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
+                        </td>
+                        <td className="py-1.5 pr-2 font-medium" data-testid="bf-value">{f.value}</td>
+                        <td className="py-1.5 pr-2">
+                          <Badge tone={f.level === "hint" ? "neutral" : "info"} data-source={f.source}>
+                            {SOURCE_NAME[f.source]}
+                            {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
+                          </Badge>
+                        </td>
+                        <td className="py-1.5">
+                          <input
+                            type="checkbox"
+                            checked={!!checked[key(item.album_id, f.tag)]}
+                            aria-label={t("bulkFill.selectRow", { album: item.album, tag: f.tag })}
+                            data-testid="bf-check"
+                            onChange={(e) => setChecked((c) => ({ ...c, [key(item.album_id, f.tag)]: e.target.checked }))}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {needsLook.length > 0 && (
+        <section className="mt-5 space-y-2" data-testid="bf-needs-look">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("bulkFill.needsLook", { n: needsLook.length })}</h3>
+          <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+            {needsLook.map((i) => (
+              <NeedsLookRow key={i.album_id} item={i} onNavigate={onClose} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </Dialog>
+  );
+}
+
+function NeedsLookRow({ item, onNavigate }: { item: BulkFillItem; onNavigate: () => void }) {
+  const t = useT();
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5" data-testid="bf-look-row" data-album={item.album_id} data-reason={item.reason ?? ""}>
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">{item.album || `#${item.album_id}`}</span>
+        {item.artist && <span className="text-zinc-500 dark:text-zinc-400"> · {item.artist}</span>}
+        <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t.dyn("bulkFill.reason", item.reason ?? "no_match")}</span>
+      </span>
+      <Link to="/album/$albumId" params={{ albumId: String(item.album_id) }} search={{ review: "online_fill" }} className="link text-xs" onClick={onNavigate} data-testid="bf-open-album">
+        {t("bulkFill.openReview")}
+      </Link>
+    </li>
+  );
+}

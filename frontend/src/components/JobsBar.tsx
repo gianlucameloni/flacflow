@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { fmtSize } from "../lib";
 import { useAnalysisState } from "../hooks/useAnalysis";
 import { useIntegrityState } from "../hooks/useIntegrity";
+import { BULK_FILL_REVIEW_HASH, useBulkFillState } from "../hooks/useBulkFill";
 import { useLyricsState } from "../hooks/useLyrics";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Badge } from "./ui/Badge";
@@ -47,6 +48,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const integrity = useIntegrityState();
   const analysis = useAnalysisState();
   const lyrics = useLyricsState();
+  const bulkFill = useBulkFillState();
   const runs = useQuery({
     queryKey: ["export-runs"],
     queryFn: api.exportRuns,
@@ -93,6 +95,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
   const stopLyrics = useMutation({ mutationFn: api.lyricsCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["lyrics"] }) });
+  const stopBulkFill = useMutation({ mutationFn: api.bulkFillCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["bulk-fill"] }) });
   const stopCompare = useMutation({ mutationFn: api.compareCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["compare-session"] }) });
   const stopExport = useMutation({
     mutationFn: () => api.cancelExport(runningRun!.id),
@@ -156,6 +159,21 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       detail: `${lyrics.data.done}/${lyrics.data.total}${lyrics.data.current ? ` · ${lyrics.data.current}` : ""}`,
       onStop: () => stopLyrics.mutate(),
       stopping: stopLyrics.isPending,
+    });
+  if (bulkFill.data?.running)
+    jobs.push({
+      key: "online-fill",
+      label: t("bulkFill.job"),
+      done: bulkFill.data.done,
+      total: bulkFill.data.total,
+      detail: `${bulkFill.data.done}/${bulkFill.data.total}${bulkFill.data.current ? ` · ${bulkFill.data.current}` : ""}`,
+      onStop: () => stopBulkFill.mutate(),
+      stopping: stopBulkFill.isPending,
+      link: (
+        <a href={BULK_FILL_REVIEW_HASH} className="link text-xs" data-testid="job-online-fill-review">
+          {t("bulkFill.reviewResults")}
+        </a>
+      ),
     });
   if (runningRun) {
     const tot = run.data?.totals ?? runningRun.totals;

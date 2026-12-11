@@ -8,7 +8,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from ..db.models import Track, Workspace
-from . import tag_schema
+from . import online_fill, tag_schema
 from . import tags as T
 
 
@@ -48,6 +48,7 @@ def coverage(session: Session, ws: Workspace) -> dict[str, Any]:
             {
                 "tag": tag,
                 "level": level,
+                "fillable": tag in online_fill.FILLABLE,  # the bulk online fill (DESIGN 18.20) can look it up
                 "complete": complete,
                 "partial": len(partial),
                 "missing": len(missing),
