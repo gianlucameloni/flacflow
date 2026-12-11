@@ -44,6 +44,7 @@ class GeneralIn(BaseModel):
     detect_threshold: float | None = None
     detect_margin: float | None = None
     intl_format: str | None = None
+    album_fields: list[str] | None = None
     discogs_token: str | None = None  # write-only; "" clears it
 
 
@@ -97,6 +98,7 @@ def put_general(
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
         new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
+        new_album_fields = None if body.album_fields is None else general.validate_album_fields(body.album_fields)
         new_token = None if body.discogs_token is None else general.validate_discogs_token(body.discogs_token)
         new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
@@ -115,6 +117,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
     if new_intl is not None:
         prof.set_setting(session, intl_compose.SETTING_FORMAT, new_intl)
+    if new_album_fields is not None:
+        prof.set_setting(session, general.SETTING_ALBUM_FIELDS, new_album_fields)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
     if body.auto_analyze is not None:

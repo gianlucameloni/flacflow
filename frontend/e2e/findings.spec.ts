@@ -17,14 +17,14 @@ test("keep as is: a decision leaves the pill and the Export page count, and Rest
   const album = await withDiscTotal(api);
 
   await page.goto(`/#/album/${album.id}`);
-  const pill = page.getByTestId("status-pill");
-  await expect(pill).toHaveText(/1 da decidere/);
+  const head = page.getByTestId("strip-head");
+  await expect(head).toHaveText(/Da rivedere \(1\)/);
   const item = page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" });
   await item.getByTestId("finding-keep").click();
   await expect(item).toHaveCount(0);
-  await expect(pill).not.toHaveText(/da decidere/);
+  await expect(page.getByTestId("review-ok")).toContainText("Pronto per l'export");
 
-  // listed under Details › Kept as is (n)
+  // listed under Album info › Kept as is (n)
   const toggle = page.getByTestId("details-toggle");
   if ((await page.getByTestId("album-details").count()) === 0) await toggle.click();
   const kept = page.getByTestId("status-kept-item").filter({ hasText: "DISCTOTAL dice 2 dischi" });
@@ -42,7 +42,7 @@ test("keep as is: a decision leaves the pill and the Export page count, and Rest
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await page.getByTestId("status-kept-item").filter({ hasText: "DISCTOTAL dice 2 dischi" }).getByTestId("finding-restore").click();
   await expect(page.getByTestId("status-kept-item")).toHaveCount(0);
-  await expect(page.getByTestId("status-pill")).toHaveText(/1 da decidere/);
+  await expect(page.getByTestId("strip-head")).toHaveText(/Da rivedere \(1\)/);
   await expect(page.getByTestId("status-item").filter({ hasText: "DISCTOTAL dice 2 dischi" })).toHaveCount(1);
   await page.goto("/#/export");
   await expect(page.getByTestId("selection-summary")).toContainText("1 da decidere");

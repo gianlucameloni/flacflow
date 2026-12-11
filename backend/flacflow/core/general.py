@@ -24,6 +24,8 @@ SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
 ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
+SETTING_ALBUM_FIELDS = "album_fields"  # the album-level fields of the Edit panel (DESIGN 18.12)
+DEFAULT_ALBUM_FIELDS = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -53,6 +55,34 @@ def validate_cover_names(names: Any) -> list[str]:
     if not out:
         raise LocalizedValueError(Msg("general.cover_name_required"))
     return out
+
+
+def validate_album_fields(v: Any) -> list[str]:
+    """An ordered list of tag names (Vorbis comment rules, like every tag name), without duplicates (case-insensitive)."""
+    from .overlay import OverlayError, validate_key
+
+    if not isinstance(v, list) or not all(isinstance(k, str) for k in v):
+        raise LocalizedValueError(Msg("general.album_fields_list"))
+    out: list[str] = []
+    for raw in v:
+        key = raw.strip()
+        if not key:
+            continue
+        try:
+            validate_key(key)
+        except OverlayError as exc:
+            raise LocalizedValueError(Msg("general.album_field_invalid", name=key)) from exc
+        key = key.upper()
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def get_album_fields(session: Session) -> list[str]:
+    val = prof.get_setting(session, SETTING_ALBUM_FIELDS)
+    if isinstance(val, list) and all(isinstance(k, str) for k in val):
+        return list(val)  # an explicit empty list is a choice: the panel shows no album field
+    return list(DEFAULT_ALBUM_FIELDS)
 
 
 def get_disc_regex(session: Session, settings: Settings) -> str:
@@ -151,6 +181,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "cover_names": get_cover_names(session),
         "default_cover_names": list(COVER_NAMES),
         "dsd_rate": get_dsd_rate(session),
+        "album_fields": get_album_fields(session),
+        "default_album_fields": list(DEFAULT_ALBUM_FIELDS),
         "intl_format": get_intl_format(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"

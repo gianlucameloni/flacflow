@@ -82,20 +82,36 @@ stops with an error if the staging area does not have enough free space. The ori
   adds `source.format` (the original formats of the album) and `source.conversion` (`pcm→flac`, `dsd→pcm`), and for DSD
   `source.dsd_rate_hz`.
 
+## The album page
+
+### Header
+
+The album page starts with a compact header: the breadcrumb (*Workspace › album*) with *Undo* and *Redo*, the three flow steps, then one block with the 64 px cover, the title, one meta line (artist · year · tracks · format · duration, and *n to export* when tags changed since the last export) with **ⓘ Album info**, and on the right *Rules* (the provider select), *Apply rules…* (the selected tracks, else the whole album) and *Export →*.
+
+### To review
+
+Under the header a strip lists what the album asks of you, in one list: blocks (red) and decisions (amber) first, then suggestions (labelled *· suggestion*). The header *TO REVIEW (n)* counts only blocks and decisions; suggestions are never counted. At most three lines are shown, then *+N more*. *hide* collapses the strip to one summary line (*show* brings it back; the choice is remembered for you, not per album), and selecting tracks in the grid collapses it too. With nothing to review the strip is one green line, *Ready to export*, or the blue *Rules not applied* with its hint.
+
+Dismissing: findings have *Keep as is*, suggestions have *Not needed* (the same mechanism: nothing is written to the files). The look-up of the international titles stays inline: it expands under its line.
+
+### Album info
+
+*ⓘ Album info* opens a popover with the facts of the album, as plain rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination check, path, the notes (with their actions and *Keep as is*) and what you kept (*Kept as is (n)*, each with *Restore*). Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one place.
+
 ## Status of an album
 
-One `AlbumStatus` summarises an album in three densities (album page card, the *Status* column of the Workspace list with a
-popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
+One `AlbumStatus` summarises an album in three densities (the *To review* strip of the album page, the *Status* column of the Workspace list with a
+popover, the rows of the Export page). The list and the Export page show a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
 (amber) or *Blocked: 1 corrupt track* (red), plus *Rules not applied* (blue) while the rules would still change the
-album's tags (what it would fix is not counted yet). Everything the album tells you is a finding with a tier; only *block* and
-*decision* findings are action items (at most three on the album page, then "+N"); notes never count. In the album list and on
+album's tags (what it would fix is not counted yet); the album page has no pill, the strip carries the tier. Everything the album tells you is a finding with a tier; only *block* and
+*decision* findings are action items; notes never count. In the album list and on
 the Export page the pill is a button: it opens the same items, plus *Open the album*.
 
 Each finding can have one action:
 
 - a one-click fix that changes the tags in one undoable change: *Unify to “X”* (when another value is nearly as frequent, it is offered as an extra button),
   *Set DISCTOTAL to n*, *Crop to a square*;
-- *Go to the field*, which selects every track of the album and focuses that field of the side panel;
+- *Fill DATE →* (a missing tag), which focuses that field of the side panel: an album field (see [Side panel](#side-panel)) in the panel's album mode, any other tag with every track of the album selected;
 - a review that opens the review panel, such as *Find a better cover…*.
 
 A required tag that is missing is one kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others),
@@ -106,7 +122,7 @@ shown even before the rules are applied (see [Quality checks](quality.md#disc-to
 
 Decisions and notes have a *Keep as is* button: you have seen the finding and want it left alone. It stops counting (the pill, the
 *N to decide* of the Export page) and blocks nothing; no file or tag changes. Blocks, such as a corrupt file or a missing track number, cannot be kept.
-Kept findings are listed under *Details › Kept as is (n)*, each with *Restore*. Nothing is remembered once the workspace is closed or
+Kept findings are listed under *Album info › Kept as is (n)*, each with *Restore*. Nothing is remembered once the workspace is closed or
 cleaned up: the next time you open the folder, everything is shown again.
 
 ### Review panel
@@ -115,10 +131,7 @@ A finding whose action is a review opens a panel on the right of the album page,
 *Close* (or Esc) hides it. From the Workspace list or the Export page the action takes you to the album page with the panel open
 (`#/album/<id>?review=cover`). The reviews are the cover search and the [international titles](#international-titles).
 
-*Details* (closed, remembered) lists, as plain
-rows: integrity, analysis with a *Spectrogram* link, levels (DR, true peak), cover, source format and conversion notes, destination
-check, path, the notes (with their actions and *Keep as is*) and what you kept. Positive states ("intact", "CD consistent", "embedded") are never badges, and one fact appears in one
-place. The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
+The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
 provider evidence ("why suggested") is the tooltip of the provider select.
 
 ## Tag grid
@@ -155,6 +168,8 @@ Every column header has a drag handle on its right edge: drag to resize, double-
 ### Side panel
 
 The side panel is opened and closed with the *Edit* button on the right of the toolbar (the state is remembered). From 1280 px it is inline and open by default; below 1280 px it opens as an overlaid drawer, by default as soon as you select something. *⋯ › Open the panel on selection* overrides that. `E` puts the cursor in the panel's first field (when no cell of the grid is active: with an active cell, typing a letter starts editing the cell) and `/` goes to the filter. The side panel always lists the required tags, an empty one as a highlighted field.
+
+With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › General](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. The *All tracks* view keeps the single list of fields for now.
 
 ### Multi-value tags, merges and paste
 
@@ -214,7 +229,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 ### Suggestions
 
-Notes that offer something you can act on (international titles, a better cover) are not buried in *Details*: on the album page they have their own block, *Suggestions*, right below the items to decide. They are still notes: they do not count in the status pill or in *N to decide*, and *Keep as is* moves them to *Details › Kept as is*.
+Notes that offer something you can act on (international titles, a better cover) are not buried in *Album info*: on the album page they are lines of the *To review* strip, after the items to decide and labelled *· suggestion*. They are still notes: they do not count in *TO REVIEW (n)*, the status pill or *N to decide*, and *Not needed* moves them to *Album info › Kept as is*.
 
 - **Look up (international titles).** Nothing is asked until you press *Look up*. The row then expands in place: the matched release (source, title, year, tracks, and whether date and track count agree), a *Source* menu with the releases found by iTunes, Discogs and MusicBrainz (Discogs says *not configured* without a token; changing the source asks again), how many fields have a recommended value (and how many of those are transliterations) and a preview of the album name. *Apply recommended (n)* stores exactly what the review panel would preselect, as one undoable change; *Review…* opens the panel on the same release; *Keep original titles* dismisses the suggestion. If nothing is found the row says so (*No international titles found*) and offers *Keep original titles*.
 - **Better cover.** A single *Review…* button opens the cover search panel.
@@ -236,7 +251,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
   shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.
 - **Apply selected (n).** Saves the ticked rows as one undoable change (a toast with *Undo*). The panel stays open and shows the stored values. The button is disabled while an export runs, and the server refuses the change
   then too. Esc or *Close* closes the panel.
-- **Keep original titles.** Dismisses the note like *Keep as is* (it moves to *Details › Kept as is*, nothing is written). When nothing was found the panel says *No international titles found (iTunes, MusicBrainz)*, offers the same
+- **Keep original titles.** Dismisses the note like *Keep as is* (it moves to *Album info › Kept as is*, nothing is written). When nothing was found the panel says *No international titles found (iTunes, MusicBrainz)*, offers the same
   button, and you can still type the names by hand.
 
 In the side panel, a small chip *International title available* appears next to TITLE, ALBUM, ARTIST and ALBUMARTIST when the album has the open note and that field has text in the original script and no international value;

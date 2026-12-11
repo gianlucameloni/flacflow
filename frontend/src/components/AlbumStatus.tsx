@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, AudioLines, Check, ChevronDown, ChevronRight, Play, XCircle } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, AudioLines, Check, Info, Play, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { AlbumSummary } from "../api/types";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { VERDICT_LABEL, albumTitle } from "../lib";
@@ -10,9 +10,9 @@ import { Popover, anchorOf, type Anchor } from "./Popover";
 import { FindingAction, useKeepAsIs } from "./FindingAction";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { SuggestionBadges, SuggestionsList } from "./Suggestions";
+import { SuggestionBadges, SuggestionLine } from "./Suggestions";
 
-export type Density = "card" | "cell" | "row";
+export type Density = "strip" | "cell" | "row";
 
 const TONE: Record<AlbumStatusModel["level"], Tone> = { block: "error", decision: "warn", pending: "info", ready: "ok" };
 const ICON = { block: XCircle, decision: AlertTriangle, pending: Play, ready: Check } as const;
@@ -85,7 +85,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-/** «Dettagli»: plain rows, closed by default, remembered. Every fact once, positive states included. */
+/** The rows of «Info album»: every fact once, positive states included. */
 function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: AlbumSummary; model: AlbumStatusModel; coverInfo?: string; onSpectrogram?: () => void; focus: (tag: string) => void }) {
   const t = useT();
   const i = album.integrity;
@@ -113,7 +113,7 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
   // one fact, one place: what a row above already says is not repeated in the notes
   const rest = model.notes.filter((n) => !["no_cover", "present", "suspect", "int-md5", "no-provider"].includes(n.key));
   return (
-    <dl className="space-y-1.5 border-t border-zinc-200 pt-3 dark:border-zinc-700" data-testid="album-details">
+    <dl className="space-y-1.5" data-testid="album-details">
       <Row label={t("workspace.integrity")}>{integrity}</Row>
       <Row label={t("common.analysis")}>
         {an.running > 0 ? (
@@ -166,29 +166,167 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
   );
 }
 
+/** «ⓘ Info album»: a popover with the facts of the album (integrity, analysis, cover, source, destination, kept findings). */
+export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { album: AlbumSummary; coverInfo?: string; onSpectrogram?: () => void; onFocusTag?: (tag: string) => void }) {
+  const t = useT();
+  const model = albumStatus(album);
+  const focus = useFocusTag(album, onFocusTag);
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const closedAt = useRef(0);
+  const close = () => {
+    closedAt.current = Date.now();
+    setAnchor(null);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="link inline-flex items-center gap-1 text-sm"
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        data-testid="details-toggle"
+        // a click on the button while the popover is open first closes it (outside mousedown): it must not reopen
+        onClick={(e) => (Date.now() - closedAt.current < 300 ? undefined : setAnchor(anchorOf(e.currentTarget)))}
+      >
+        <Info size={14} aria-hidden /> {t("status.albumInfo")}
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} onClose={close} className="w-[28rem] max-w-[calc(100vw-1rem)] p-3" label={t("status.albumInfo")}>
+          <Details
+            album={album}
+            model={model}
+            coverInfo={coverInfo}
+            focus={(tag) => {
+              close();
+              focus(tag);
+            }}
+            onSpectrogram={
+              onSpectrogram &&
+              (() => {
+                close();
+                onSpectrogram();
+              })
+            }
+          />
+        </Popover>
+      )}
+    </>
+  );
+}
+
+const STRIP_TINT = {
+  block: "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30",
+  decision: "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30",
+  none: "border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900",
+} as const;
+
 /**
- * One status for an album in three densities: the album page card, the Status column of the list (pill + popover)
- * and the Export rows (pill with a tooltip). The pill counts only what needs the user; notes live in Details.
+ * «To review» (DESIGN 18.12): blocks and decisions first, then suggestions (labelled, never counted), at most three
+ * lines then «+N more». «hide» collapses it to one summary line (remembered per user); a selection collapses it too.
+ * With nothing to review it is a single line: ready for the export, or the rules still to apply.
+ */
+function ReviewStrip({ album, onFocusTag, selectionActive }: { album: AlbumSummary; onFocusTag?: (tag: string) => void; selectionActive?: boolean }) {
+  const t = useT();
+  const model = albumStatus(album);
+  const focus = useFocusTag(album, onFocusTag);
+  const [hidden, setHidden] = usePersistentState("flacflow.reviewStrip.hidden", false);
+  const [peek, setPeek] = useState(false); // «show» while a selection keeps the strip collapsed
+  const [all, setAll] = useState(false);
+  useEffect(() => setPeek(false), [selectionActive]);
+  const actions = [...model.block, ...model.decision]; // while pending only the pipeline-independent decisions are left (statusModel)
+  const lines: ({ kind: "finding" | "suggestion"; item: StatusItem })[] = [
+    ...actions.map((item) => ({ kind: "finding" as const, item })),
+    ...model.suggestions.map((item) => ({ kind: "suggestion" as const, item })),
+  ];
+
+  if (lines.length === 0) {
+    if (model.level === "pending")
+      return (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm dark:border-sky-900 dark:bg-sky-950/30" data-testid="review-ok" data-status="pending">
+          <Play size={14} aria-hidden className="text-sky-700 dark:text-sky-400" />
+          <span className="font-medium">{t("status.pipelinePending")}</span>
+          <span className="text-zinc-600 dark:text-zinc-400">{t("status.pipelinePendingHint")}</span>
+        </div>
+      );
+    return (
+      <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-1.5 text-sm dark:border-green-900 dark:bg-green-950/30" data-testid="review-ok" data-status="ready">
+        <Check size={14} aria-hidden className="text-green-700 dark:text-green-400" />
+        <span className="font-medium text-green-800 dark:text-green-300">{t("status.ready")}</span>
+      </div>
+    );
+  }
+
+  const n = actions.length;
+  const tint = model.block.length > 0 ? STRIP_TINT.block : n > 0 ? STRIP_TINT.decision : STRIP_TINT.none;
+  const HeadIcon = model.block.length > 0 ? XCircle : AlertTriangle;
+  const collapsed = selectionActive ? !peek : hidden;
+  const title = n > 0 ? t("status.toReview", { n }) : t("status.suggestions");
+  const toggle = (
+    <button
+      type="button"
+      className="link ml-auto shrink-0 text-xs"
+      aria-expanded={!collapsed}
+      data-testid="strip-toggle"
+      onClick={() => (selectionActive ? setPeek(!peek) : setHidden(!hidden))}
+    >
+      {collapsed ? t("status.show") : t("status.hide")}
+    </button>
+  );
+  const head = (
+    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-700 dark:text-zinc-300" data-testid="strip-head" data-tier={model.block.length > 0 ? "block" : n > 0 ? "decision" : "note"}>
+      {n > 0 && <HeadIcon size={14} aria-hidden className={model.block.length > 0 ? ITEM_TONE.block : ITEM_TONE.decision} />}
+      <span className="shrink-0">{title}</span>
+      {collapsed && <span className="min-w-0 truncate font-normal normal-case tracking-normal text-zinc-600 dark:text-zinc-400" data-testid="strip-summary">· {lines.map((l) => l.item.text).join(", ")}</span>}
+      {toggle}
+    </div>
+  );
+  const shown = all ? lines : lines.slice(0, MAX_ACTIONS);
+  return (
+    <div className={`space-y-1.5 rounded-md border px-3 py-2 ${tint}`} data-testid="review-strip" data-collapsed={collapsed ? "1" : undefined} data-count={n}>
+      {head}
+      {!collapsed && (
+        <ul className="space-y-1.5" data-testid="status-actions">
+          {shown.map((l) =>
+            l.kind === "finding" ? <ItemLine key={l.item.key} album={album} item={l.item} focus={focus} /> : <SuggestionLine key={l.item.key} album={album} item={l.item} />,
+          )}
+          {!all && lines.length > MAX_ACTIONS && (
+            <li>
+              <button className="link text-sm" onClick={() => setAll(true)} data-testid="status-more">
+                {t("status.moreItems", { n: lines.length - MAX_ACTIONS })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One status for an album in three densities: the «To review» strip of the album page, the Status column of the list
+ * (pill + popover) and the Export rows (pill with a tooltip). The pill counts only what needs the user; the facts
+ * live in «Info album».
  */
 export function AlbumStatus({
   album,
   density,
   onFocusTag,
-  coverInfo,
-  onSpectrogram,
+  selectionActive,
 }: {
   album: AlbumSummary;
   density: Density;
   onFocusTag?: (tag: string) => void;
-  coverInfo?: string;
-  onSpectrogram?: () => void;
+  /** strip: something is selected in the grid, so the strip shows one line */
+  selectionActive?: boolean;
 }) {
+  return density === "strip" ? <ReviewStrip album={album} onFocusTag={onFocusTag} selectionActive={selectionActive} /> : <PillStatus album={album} density={density} onFocusTag={onFocusTag} />;
+}
+
+function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; density: "cell" | "row"; onFocusTag?: (tag: string) => void }) {
   const t = useT();
   const model = albumStatus(album);
   const focus = useFocusTag(album, onFocusTag);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
-  const [open, setOpen] = usePersistentState("flacflow.albumDetails", false);
-  const [all, setAll] = useState(false);
   const popoverNotes = [...model.suggestions, ...model.notes]; // the popover is a compact list: suggestions stay with the notes there
   const actions = [...model.block, ...model.decision]; // while pending only the pipeline-independent decisions are left (statusModel)
 
@@ -249,33 +387,5 @@ export function AlbumStatus({
     );
   }
 
-  const shown = all ? actions : actions.slice(0, MAX_ACTIONS);
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <div className="space-y-2" data-testid="album-status">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusPill model={model} />
-        {model.level === "pending" && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("status.pipelinePendingHint")}</span>}
-      </div>
-      {shown.length > 0 && (
-        <ul className="space-y-1.5" data-testid="status-actions">
-          {shown.map((it) => (
-            <ItemLine key={it.key} album={album} item={it} focus={focus} />
-          ))}
-          {!all && actions.length > MAX_ACTIONS && (
-            <li>
-              <button className="link text-sm" onClick={() => setAll(true)} data-testid="status-more">
-                {t("status.moreItems", { n: actions.length - MAX_ACTIONS })}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-      {model.suggestions.length > 0 && <SuggestionsList album={album} items={model.suggestions} />}
-      <button className="inline-flex items-center gap-1 text-sm font-medium text-zinc-600 dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="details-toggle">
-        <Chevron size={14} aria-hidden /> {t("status.details")}
-      </button>
-      {open && <Details album={album} model={model} coverInfo={coverInfo} onSpectrogram={onSpectrogram} focus={focus} />}
-    </div>
-  );
+  return null;
 }

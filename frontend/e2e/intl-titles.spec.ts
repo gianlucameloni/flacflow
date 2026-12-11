@@ -88,7 +88,7 @@ async function mockLookup(page: Page, body: unknown | ((release: string | null) 
 
 /** The Suggestions row of the album page: the intl_titles suggestion with its inline lookup. */
 function suggestion(page: Page) {
-  return page.getByTestId("status-suggestions").getByTestId("suggestion-item").filter({ hasText: "Titoli nella scrittura originale" });
+  return page.getByTestId("suggestion-item").filter({ hasText: "Titoli nella scrittura originale" });
 }
 
 /** Look up inline, then Review…; with `direct` (no match: the inline box has no Review…) the panel is opened by URL. */
@@ -195,9 +195,12 @@ test("the album page after applying: the note stays for what is left and the sto
   await page.goto(`/#/album/${album.id}?focus=ALBUM`);
   const field = page.getByTestId("field-ALBUM");
   await expect(field.getByTestId("intl-stored")).toContainText("Internazionale: Your Name.");
-  // TITLE still has CJK text and no value, and the note is open: the chip is there
-  await expect(page.getByTestId("field-TITLE").getByTestId("intl-chip-side")).toHaveText("Titolo internazionale disponibile");
   await expect(field.getByTestId("intl-chip-side")).toHaveCount(0);
+  // TITLE (a track field: select a track) still has CJK text and no value, and the note is open: the chip is there
+  await page.locator("[data-row-id] input[type=checkbox]").first().check();
+  await expect(page.getByTestId("field-TITLE").getByTestId("intl-chip-side")).toHaveText("Titolo internazionale disponibile");
+  await page.getByTestId("deselect").click();
+  await expect(page.getByTestId("side-panel")).toHaveAttribute("data-mode", "album");
   await field.getByTestId("intl-edit").click();
   await expect(page).toHaveURL(/review=intl_titles/);
 });
@@ -254,17 +257,17 @@ test("the Export page says when a destination does not add the international tit
   await expect(page.getByTestId("intl-off-hint")).toContainText("I titoli internazionali non vengono aggiunti per MP3");
 });
 
-test("Suggestions row: not under Details, not counted, inline lookup, source change, apply recommended, Review…", async ({ page, api }) => {
+test("Suggestions row: in the To review strip, not in Album info, not counted, inline lookup, source change, apply recommended, Review…", async ({ page, api }) => {
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids), seen);
   await page.goto(`/#/album/${album.id}`);
 
-  // its own row; a note: not in the pill, not in "to decide", not duplicated in Details > Notes
+  // its own row; a note: not in the pill, not in "to decide", not duplicated in Album info
   const row = suggestion(page);
-  await expect(page.getByTestId("status-suggestions")).toContainText("Suggerimenti");
+  await expect(row).toContainText("suggerimento");
   await expect(row).toHaveCount(1);
-  await expect(page.getByTestId("status-pill")).not.toHaveText(/da decidere/);
+  await expect(page.getByTestId("strip-head")).not.toHaveText(/Da rivedere \(\d+\)/); // a suggestion is not counted
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("album-details").getByText("Titoli nella scrittura originale")).toHaveCount(0);
   await expect(row.getByTestId("suggestion-lookup")).toHaveText("Cerca");
@@ -525,7 +528,7 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids), seen);
   const panel = await openReviewFromNote(page, album.id);
-  await expect(panel.getByTestId("intl-keep-original")).toHaveAttribute("title", /Dettagli › Lasciate così/);
+  await expect(panel.getByTestId("intl-keep-original")).toHaveAttribute("title", /Info album › Lasciate così/);
   await panel.getByTestId("intl-keep-original").click();
   await expect(panel).toBeHidden();
   await expect(suggestion(page)).toHaveCount(0);

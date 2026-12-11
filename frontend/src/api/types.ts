@@ -1243,6 +1243,9 @@ export interface GeneralSettings {
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
   cover_min_side: number;
   default_cover_min_side: number;
+  /** the album-level tags of the Edit panel, in order (DESIGN 18.12) */
+  album_fields: string[];
+  default_album_fields: string[];
   /** international titles format (DESIGN 18.10), with {original} and {international} */
   intl_format: string;
   default_intl_format: string;

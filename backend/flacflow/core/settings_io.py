@@ -138,6 +138,7 @@ def export_document(
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
             "intl_format": general.get_intl_format(session),
+            "album_fields": general.get_album_fields(session),
             "cover_min_side": general.get_cover_min_side(session),
             "archive_dir": general.get_archive_dir(session),
             "archive_rules": archive_rules.get_rules(session),
@@ -274,6 +275,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["dsd_rate"] = general.validate_dsd_rate(g["dsd_rate"])
                 if "intl_format" in g:
                     out["intl_format"] = intl_compose.validate_format(g["intl_format"])
+                if "album_fields" in g:
+                    out["album_fields"] = general.validate_album_fields(g["album_fields"])
                 if "cover_min_side" in g:
                     out["cover_min_side"] = general.validate_cover_min_side(g["cover_min_side"])
                 if "archive_dir" in g:
@@ -810,6 +813,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,
             "intl_format": intl_compose.SETTING_FORMAT,
+            "album_fields": general.SETTING_ALBUM_FIELDS,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,
             "archive_dir": general.SETTING_ARCHIVE_DIR,
             "archive_rules": archive_rules.SETTING_ARCHIVE_RULES,

@@ -302,6 +302,7 @@ export const api = {
     detect_threshold?: number;
     detect_margin?: number;
     intl_format?: string;
+    album_fields?: string[];
     discogs_token?: string;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),
