@@ -52,17 +52,19 @@ const albumRoute = createRoute({
   path: "/album/$albumId",
   // ?focus=ALBUMARTIST: select the album's tracks and put the cursor in that field (a missing tag in the status)
   // ?review=cover: the album page opens that review panel (DESIGN 18.9); ?release= starts the international titles lookup from that release
-  validateSearch: (s: Record<string, unknown>): { focus?: string; review?: string; release?: string; field?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { focus?: string; review?: string; release?: string; field?: string; mode?: string } => ({
     ...(typeof s.focus === "string" && s.focus ? { focus: s.focus } : {}),
     ...(typeof s.review === "string" && s.review ? { review: s.review } : {}),
     ...(typeof s.release === "string" && s.release ? { release: s.release } : {}),
     // ?field=LABEL: the online fill review lists that field first
     ...(typeof s.field === "string" && s.field ? { field: s.field } : {}),
+    // ?mode=validate: the online fill review also checks the values that are present
+    ...(s.mode === "validate" ? { mode: "validate" } : {}),
   }),
   component: function AlbumRoute() {
     const { albumId } = albumRoute.useParams();
-    const { focus, review, release, field } = albumRoute.useSearch();
-    return lazyPage(<AlbumPage albumId={Number(albumId)} focusTag={focus} review={review} release={release} field={field} />);
+    const { focus, review, release, field, mode } = albumRoute.useSearch();
+    return lazyPage(<AlbumPage albumId={Number(albumId)} focusTag={focus} review={review} release={release} field={field} mode={mode} />);
   },
 });
 const exportRoute = createRoute({

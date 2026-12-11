@@ -242,8 +242,8 @@ export const api = {
     request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
   intlApply: (albumId: number, edits: IntlEdit[]) =>
     request<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
-  onlineFill: (albumId: number, q: string, release: string) =>
-    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
+  onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" = "fill") =>
+    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[]) =>
     request<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),

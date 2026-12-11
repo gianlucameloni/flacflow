@@ -20,6 +20,8 @@ export interface ReviewBodyProps {
   release?: string;
   /** the tag a finding opened the review for: the online fill lists that field first */
   field?: string;
+  /** `validate`: the online fill also lists the present values that look different from the online data */
+  mode?: string;
 }
 
 export const REVIEWS = {
@@ -32,12 +34,12 @@ export type ReviewKind = keyof typeof REVIEWS;
 
 export const isReviewKind = (k: unknown): k is ReviewKind => typeof k === "string" && k in REVIEWS;
 
-export function ReviewPanel({ albumId, kind, onClose, release, field }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string; field?: string }) {
+export function ReviewPanel({ albumId, kind, onClose, release, field, mode }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string; field?: string; mode?: string }) {
   const t = useT();
   const { title, Body, size } = REVIEWS[kind];
   return (
     <Dialog open onClose={onClose} title={t(title)} size={size} testId="review-panel" dataKind={kind}>
-      <Body albumId={albumId} onClose={onClose} release={release} field={field} />
+      <Body albumId={albumId} onClose={onClose} release={release} field={field} mode={mode} />
     </Dialog>
   );
 }

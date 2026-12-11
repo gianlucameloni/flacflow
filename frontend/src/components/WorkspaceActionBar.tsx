@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, AudioLines, Check, ChevronDown, Languages, Mic2, MoreHorizontal, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { ArrowRight, AudioLines, Check, ChevronDown, CloudDownload, Languages, Mic2, MoreHorizontal, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { TrackRow } from "../api/types";
 import { hasCjk, INTL_BASES } from "../grid/intl";
@@ -118,6 +118,13 @@ export function WorkspaceActionBar({
     const only = ids.length === 1 ? ids[0] : undefined;
     const cjk = only !== undefined && allTracks.some((x) => x.album_id === only && INTL_BASES.some((b) => (lookup(x.tags, b) ?? []).some(hasCjk)));
     return cjk ? (only as number) : null;
+  };
+
+  // «Check against online databases»: the one album of the scope (the selection, else the page)
+  const onlineAlbumId = (): number | null => {
+    const picked = selectedAlbumIds();
+    const ids = picked.length > 0 ? picked : [...new Set(allTracks.map((x) => x.album_id))];
+    return ids.length === 1 ? (ids[0] as number) : null;
   };
 
   // Esc deselects (the grid handles it itself while it has the focus; this covers the rest of the page)
@@ -282,6 +289,20 @@ export function WorkspaceActionBar({
                 }}
               >
                 <Languages size={14} aria-hidden /> {t("intlReview.menu")}
+              </MenuItem>
+            );
+          })()}
+          {(() => {
+            const id = onlineAlbumId();
+            return id === null ? null : (
+              <MenuItem
+                data-testid="online-validate-menu"
+                onClick={() => {
+                  setMenu(null);
+                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "online_fill", mode: "validate" } });
+                }}
+              >
+                <CloudDownload size={14} aria-hidden /> {t("onlineFill.validateMenu")}
               </MenuItem>
             );
           })()}
