@@ -3,7 +3,7 @@ import { SettingsLink } from "./SettingsLink";
 import { useGeneral } from "./SettingsShell";
 
 /** The rules whose own tag list is replaced by the tag schema when `from_schema` is on (DESIGN 18.16). */
-export const SCHEMA_RULES = ["tag_whitelist", "check_required"] as const;
+export const SCHEMA_RULES = ["tag_whitelist", "check_required", "check_consistency"] as const;
 
 export const followsSchema = (ruleType: string | undefined, params: Record<string, unknown>): boolean =>
   (SCHEMA_RULES as readonly string[]).includes(ruleType ?? "") && params.from_schema === true;
@@ -34,6 +34,16 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
   const d = general.data;
   if (!d) return null;
   const whitelist = ruleType === "tag_whitelist";
+  if (ruleType === "check_consistency")
+    return (
+      <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
+        <Chips title={t("rule.fromSchema.albumWide")} tags={d.tag_schema.album} testId="schema-effective-album" />
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("rule.fromSchema.albumWideHint")}</p>
+        <SettingsLink search={{ tab: "albums", section: "tags" }} data-testid="schema-effective-edit">
+          {t("coverage.editSchema")}
+        </SettingsLink>
+      </div>
+    );
   return (
     <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
       <Chips title={t("settings.tagsRequired")} tags={d.tag_schema.required} testId="schema-effective-required" />
@@ -57,6 +67,7 @@ export function useEffectiveParams(ruleType: string | undefined): Record<string,
   if (!d) return null;
   if (ruleType === "tag_whitelist") return { tags: [...new Set([...d.tag_schema.required, ...d.tag_schema.recommended, ...d.managed_tags])] };
   if (ruleType === "check_required") return { tags: [...d.tag_schema.required], recommended: [...d.tag_schema.recommended] };
+  if (ruleType === "check_consistency") return { tags: [...d.tag_schema.album] };
   return null;
 }
 
@@ -68,7 +79,9 @@ export function SchemaSummary({ ruleType, params }: { ruleType: string; params: 
   if (!followsSchema(ruleType, params) || !d) return null;
   return (
     <div className="truncate text-xs text-blue-700 dark:text-blue-400" data-testid="rule-schema-summary">
-      {t("rule.fromSchema.summary", { required: d.tag_schema.required.length, recommended: d.tag_schema.recommended.length })}
+      {ruleType === "check_consistency"
+        ? t("rule.fromSchema.summaryAlbum", { n: d.tag_schema.album.length })
+        : t("rule.fromSchema.summary", { required: d.tag_schema.required.length, recommended: d.tag_schema.recommended.length })}
     </div>
   );
 }

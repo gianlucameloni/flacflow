@@ -69,3 +69,19 @@ test("Common rules: a rule that follows the tag schema shows the effective list,
   expect(values).toEqual(expect.arrayContaining(["LABEL", "TITLE", "TITLE_INTL"]));
   await expect(card.getByTestId("rule-schema-summary")).toHaveCount(0);
 });
+
+test("Common rules: the consistency rule follows the schema's album-wide tags, read-only, and prefills when switched off", async ({ page }) => {
+  await page.goto("/#/settings?tab=albums&section=rules");
+  const card = page.locator("div.rounded-md.border").filter({ hasText: "Controlla coerenza dell'album" }).first();
+  await expect(card.getByTestId("rule-schema-summary")).toContainText("tag di album");
+  await card.getByRole("button", { name: /Controlla coerenza dell'album/, expanded: false }).first().click();
+  const eff = card.getByTestId("schema-effective");
+  await expect(eff).toBeVisible();
+  await expect(eff.getByTestId("schema-effective-album").getByText("ORIGINALDATE", { exact: true })).toBeVisible();
+  await expect(eff.getByTestId("schema-effective-edit")).toBeVisible();
+  // off: the manual list comes back prefilled with the album-wide tags of that moment
+  await card.getByRole("checkbox", { name: "Usa lo schema dei tag" }).uncheck();
+  await expect(card.getByTestId("schema-effective")).toHaveCount(0);
+  const values = await card.locator("input[aria-label^=Valore]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(values).toEqual(expect.arrayContaining(["ALBUM", "ORIGINALDATE"]));
+});
