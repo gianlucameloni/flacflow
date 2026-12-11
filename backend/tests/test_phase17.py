@@ -425,15 +425,17 @@ def test_destination_check_and_overlap_with_flac_lite(client, hi_source, setting
     assert client.delete("/api/workspace").status_code == 204
     open_hi(client)
     client.post("/api/destination-check", json={"profile_id": prof["id"], "destinations": ["flac", "flac_lite"]})
-    end = time.time() + 20
+    end = time.time() + 60  # generous: the suite also runs in parallel on a loaded runner
     st = {}
     while time.time() < end:
         st = client.get("/api/destination-check").json()
         if not st["running"] and st["signature"]:
             break
         time.sleep(0.05)
+    assert not st["running"] and st["signature"], st
     rows = client.get("/api/albums").json()
     chk = next(a for a in rows if a["name"] == "Nova")["dest_check"]
+    assert chk is not None, rows
     labels = {p["label"] for p in chk["present"]}
     assert {"FLAC", "FLAC ridotto"} <= labels
     assert not chk["duplicates"] or all(d["destination"] == "flac" for d in chk["duplicates"])
