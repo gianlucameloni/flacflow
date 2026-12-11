@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from . import tag_formats
 from .intl_titles import _QUALIFIER
 from .rules.split_feat import DEFAULT_MARKERS, _compile, split_value
+from .scripts import is_latin_script
 
 COMPARED = ("DATE", "ORIGINALDATE", "ALBUMARTIST", "LABEL", "TRACKTOTAL", "DISCTOTAL")
 DATE_TAGS = ("DATE", "ORIGINALDATE")
@@ -102,15 +103,25 @@ def _joined(values: list[str]) -> str:
     return " and ".join(v for v in values if v.strip())
 
 
+def _script(value: str) -> str | None:
+    """``latin`` / ``other`` (CJK, Cyrillic, Greek...), None when the text has no letters."""
+    if not any(c.isalpha() for c in value or ""):
+        return None
+    return "latin" if is_latin_script(value) else "other"
+
+
 def compare(
     tag: str,
     current: list[str],
     remote: str,
     precision: str = tag_formats.DEFAULT_PRECISION,
     original_years: frozenset[int] = frozenset(),
+    intl: list[str] | None = None,
 ) -> Diff | None:
     """``Diff`` when the present ``current`` values (one track's) probably disagree with the ``remote`` one, else None.
-    ``original_years``: the album's original years (local and remote ORIGINALDATE), a reissue of those is fine."""
+    ``original_years``: the album's original years (local and remote ORIGINALDATE), a reissue of those is fine.
+    ``intl``: the track's ``<TAG>_INTL`` values (the Latin form of a CJK name): a match with one is equal. A text
+    tag whose script differs from the remote one (CJK local, Latin remote) is never reported: it is not a mistake."""
     up = tag.upper()
     present = [v for v in current if v.strip()]
     if up not in COMPARED or not present or not (remote or "").strip():
@@ -132,7 +143,11 @@ def compare(
     keys = [k for v in present if (k := key_of(up, v))]
     if not keys:
         return None
+    keys += [k for v in intl or [] if v.strip() and (k := key_of(up, v))]
+    rs = _script(remote)
+    if rs is not None and any(sc is not None and sc != rs for v in present if (sc := _script(v))):
+        return None  # another script (the Latin form is kept apart in *_INTL): not comparable
     joined = key_of(up, _joined(present))
     if want in keys or want == joined:
         return None
-    return Diff(up, "value_differs", "info" if up == "LABEL" else "warn")
+    return Diff(up, "value_differs", "info")

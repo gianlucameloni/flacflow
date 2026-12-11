@@ -81,7 +81,7 @@ def test_totals_are_numbers(current, remote, expected):
         (["Yuki"], "yuki", None), (["Sigur Rós"], "Sigur Ros", None), (["Yuki feat. Bob"], "Yuki", None),
         (["Yuki & Bob"], "Yuki and Bob", None), (["Yuki", "Bob"], "Yuki & Bob", None),  # multi value: any, or joined
         (["The Beatles"], "Beatles", None), (["Various Artists"], "Various Artists", None),
-        (["Yuki"], "Bob", ("value_differs", "warn")), (["Yuki", "Bob"], "Carl", ("value_differs", "warn")),
+        (["Yuki"], "Bob", ("value_differs", "info")), (["Yuki", "Bob"], "Carl", ("value_differs", "info")),
         ([""], "Yuki", None), (["Yuki"], "", None),
     ],
 )
@@ -112,3 +112,22 @@ def test_the_date_follows_the_precision_of_the_remote_value():
     assert d("DATE", ["2020-05-01"], "2020-05-01", "full") is None
     assert d("DATE", ["2020"], "2020-05-01", "full") is None  # still equal at the coarser precision
     assert d("DATE", ["2020"], "2021-05-01", "keep") == ("year_differs", "info")
+
+
+@pytest.mark.parametrize("tag", ["ALBUMARTIST", "LABEL"])
+def test_a_script_mismatch_is_never_a_difference(tag):
+    assert d(tag, ["ユキ"], "Yuki") is None  # CJK local, Latin remote
+    assert d(tag, ["Yuki"], "ユキ") is None  # and the other way round
+    assert d(tag, ["Юки"], "Yuki") is None
+
+
+def test_the_intl_value_counts_as_equal():
+    c = tc.compare
+    assert c("ALBUMARTIST", ["ユキ"], "Yuki", "year", frozenset(), ["Yuki"]) is None
+    assert c("ALBUMARTIST", ["ユキ"], "Bob", "year", frozenset(), ["Yuki"]) is None  # script mismatch still silent
+    assert c("ALBUMARTIST", ["Yuki"], "yuki", "year", frozenset(), ["Yuko"]) is None
+    assert c("LABEL", ["Moon"], "Sun", "year", frozenset(), ["Moon"]) is not None  # not the remote: still a row
+
+
+def test_latin_vs_a_different_latin_name_is_an_info_row():
+    assert d("ALBUMARTIST", ["Yuki"], "Bob") == ("value_differs", "info")

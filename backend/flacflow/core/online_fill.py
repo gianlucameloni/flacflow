@@ -299,7 +299,7 @@ def differences(
                 continue
             hits: dict[int, tag_compare.Diff] = {}
             for tid, tags in tags_by_track.items():
-                if d := tag_compare.compare(tag, T.get_values(tags, tag), remote, precision, frozenset(original_years)):
+                if d := tag_compare.compare(tag, T.get_values(tags, tag), remote, precision, frozenset(original_years), T.get_values(tags, f"{tag}_INTL")):
                     hits[tid] = d
             if hits:
                 shown = sorted({v for tid in hits for v in T.get_values(tags_by_track[tid], tag) if v.strip()})
