@@ -11,6 +11,7 @@ import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../compon
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
+import { WorkflowButtons } from "../components/WorkflowButtons";
 import { WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
@@ -86,7 +87,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
   );
 }
 
-function AlbumList() {
+function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
   const t = useT();
   const qc = useQueryClient();
   const wsLoaded = useWorkspaceLoaded();
@@ -115,18 +116,23 @@ function AlbumList() {
   const blocked = list.filter(isBlocked);
   const stage: "pipeline" | "export" = list.some((a) => a.pipeline_pending) ? "pipeline" : "export";
   const allPicked = picked.size === list.length;
+  // scope of "Applica regole": the picked albums, else every album
+  const runRules = () => setRequest({ album_ids: picked.size > 0 ? [...picked] : list.map((a) => a.id) });
   return (
     <div className="space-y-3">
       <WorkspaceActionBar
-        selectionLabel={t("count.selectedM", { n: picked.size })}
+        idle={
+          <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
+            {t("count.album", { n: list.length })}
+          </span>
+        }
+        selectionLabel={t("workspace.albumsSelectedN", { n: picked.size })}
         nSelected={picked.size}
         onClear={() => setPicked(new Set())}
         selectionExtra={
-          picked.size > 0 ? (
-            <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
-              {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
-            </Button>
-          ) : null
+          <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
+            {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
+          </Button>
         }
         allTracks={tracks}
         tracksReady={allTracks.isSuccess}
@@ -138,9 +144,10 @@ function AlbumList() {
         controlsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}
         checkRequest={() => scope}
         lyrics={{ albumIds: [...picked] }}
-        onRunPipeline={() => setRequest({ album_ids: picked.size > 0 ? [...picked] : list.map((a) => a.id) })}
-        pipelineTitle={t("workspace.runPipelineOnAlbumsN", { n: picked.size })}
+        onRunPipeline={runRules}
+        rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
       />
+      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runPipelineOnAlbumsN", { n: picked.size })} />
       {blocked.length > 0 && stage === "export" && (
         <Alert tone="warn" data-testid="blocked-alert">
           {t("workspace.blockedAlbumsN", { n: blocked.length, names: blocked.map(albumTitle).join(", ") })}
@@ -175,7 +182,7 @@ function AlbumList() {
                 <span className="sr-only">{t("common.cover")}</span>
               </th>
               <th className="px-3 py-2 font-medium">{t("common.album")}</th>
-              <th className="px-3 py-2 font-medium">{t("common.provider")}</th>
+              <th className="px-3 py-2 font-medium">{t("workspace.rulesLabel")}</th>
               <th className="px-3 py-2 font-medium">{t("status.column")}</th>
             </tr>
           </thead>
@@ -226,6 +233,8 @@ export function WorkspacePage() {
     },
   });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
+  // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
+  const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 
   if (ws.isLoading)
     return (
@@ -311,18 +320,21 @@ export function WorkspacePage() {
           </ul>
         </Alert>
       )}
-      <Segmented
-        label={t("workspace.workspaceView")}
-        idPrefix="ws-view"
-        value={view}
-        onChange={setView}
-        items={[
-          { value: "albums", label: t("workspace.byAlbum") },
-          { value: "tracks", label: t("workspace.allTracks") },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label={t("workspace.workspaceView")}
+          idPrefix="ws-view"
+          value={view}
+          onChange={setView}
+          items={[
+            { value: "albums", label: t("workspace.byAlbum") },
+            { value: "tracks", label: t("workspace.allTracks") },
+          ]}
+        />
+        <div ref={setFlowSlot} />
+      </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList />
+        <AlbumList flowSlot={flowSlot} />
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
         <Suspense
@@ -332,7 +344,7 @@ export function WorkspacePage() {
             </p>
           }
         >
-          <AllTracksView />
+          <AllTracksView flowSlot={flowSlot} />
         </Suspense>
       </TabPanel>
       {dialog}

@@ -113,7 +113,7 @@ If a source does not answer, the others are still shown with a note. The measure
 
 Some stores write `DISCTOTAL=2` (and `TOTALDISCS=2`) on a one-disc album. FlacFlow treats an album as multi-disc as soon as a track says there is
 more than one disc, so the template's `{multidisc?Disc {disc}/}` would add a `Disc 1/` folder. That rule does not change: a partial purchase of a
-two-disc set is legitimate. Instead, every loaded album shows a decision (amber) in its status, whatever its pipeline and also before the pipeline has run:
+two-disc set is legitimate. Instead, every loaded album shows a decision (amber) in its status, whatever its rules and also before the rules have been applied:
 "DISCTOTAL says 2 discs, but the workspace only has disc 1: the folders will get “Disc N/”. Fix it if the album has a single disc."
 
 The check compares the largest of `DISCTOTAL`, `TOTALDISCS` and the total of `DISCNUMBER=n/total` with the number of different discs present

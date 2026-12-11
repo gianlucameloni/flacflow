@@ -86,7 +86,7 @@ stops with an error if the staging area does not have enough free space. The ori
 
 One `AlbumStatus` summarises an album in three densities (album page card, the *Status* column of the Workspace list with a
 popover, the rows of the Export page). It shows a single pill, the worst of three tiers: *Ready to export* (green), *N to decide*
-(amber) or *Blocked: 1 corrupt track* (red), plus *Pipeline not run* (blue) while the pipeline would still change the
+(amber) or *Blocked: 1 corrupt track* (red), plus *Rules not applied* (blue) while the rules would still change the
 album's tags (what it would fix is not counted yet). Everything the album tells you is a finding with a tier; only *block* and
 *decision* findings are action items (at most three on the album page, then "+N"); notes never count. In the album list and on
 the Export page the pill is a button: it opens the same items, plus *Open the album*.
@@ -99,8 +99,8 @@ Each finding can have one action:
 - a review that opens the review panel, such as *Find a better cover…*.
 
 A required tag that is missing is one kind of finding ("Missing tag: TRACKNUMBER", blocking for the track number, a decision for the others),
-whether it comes from the album summary or from the pipeline check. A disc total above the discs present (`DISCTOTAL=2` on a one-disc album) is a decision
-shown even before the pipeline runs (see [Quality checks](quality.md#disc-total-larger-than-the-discs-present)).
+whether it comes from the album summary or from the check of the rules. A disc total above the discs present (`DISCTOTAL=2` on a one-disc album) is a decision
+shown even before the rules are applied (see [Quality checks](quality.md#disc-total-larger-than-the-discs-present)).
 
 ### Keep as is
 
@@ -123,7 +123,7 @@ provider evidence ("why suggested") is the tooltip of the provider select.
 
 ## Tag grid
 
-The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing, multiple selection with a side panel (`‹different values›`), column menus, tools (renumber, tags from filename, upper/lower case, totals), covers, album merge and track moves. Edited cells are highlighted and the tooltip shows the original value.
+The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It has in-cell editing, multiple selection with a side panel (`‹different values›`), column menus, tools (renumber, tags from filename, upper/lower case, totals), covers, album merge and track moves. Editable columns show a small pencil in their header, and an editable cell shows a text cursor and an outline when you hover it. A cell that differs from the file has a 3 px indigo bar on its left edge, and its tooltip says *From the file: <original>*. An empty required cell is amber and shows *+ Add* on hover. A hint bar under the grid explains how to edit (double-click or Enter, several rows at once in the panel, ⌘Z); dismiss it with ✕ and bring it back from *⋯ › How to edit*.
 
 ### Covers
 
@@ -131,16 +131,15 @@ The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *F
 (the server makes the requests, sending `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`) and applies the cover you pick to the whole album
 as one change you can undo. See [Quality](quality.md#find-a-better-cover).
 
-### Action bar
+### Toolbar and selection bar
 
-The album list, the *All tracks* view and the album page share one action bar, in the same place: the selection count with *Deselect*, then *Actions*, *Checks*, and on the right *Run pipeline…* and *Go to export*. Everything in it works on the selection (picked albums in the album list, selected tracks in the grid) and, when nothing is selected, on the whole page: the whole workspace, or the album on the album page.
+The album list, the *All tracks* view and the album page share one toolbar row under the content header, in the same place.
 
-- *Actions*: renumber, tags from file name, change case, compute totals, *Move tracks…* (needs a selection), *Merge albums…* and *Fetch lyrics…*. In the album list, the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
-- *Checks*: integrity verification and spectral analysis.
-- *Run pipeline…* covers the selection, else every album. A *N pending* badge tells how many albums have never run the pipeline. The button is the primary one while some album is still pending; after that *Go to export* is.
-- *Go to export* has the same label in every view: *Go to export (N ready)*, or *Export N ready* when some albums are blocked (they are left out).
-
-The grid views add a second row with the filters, *View*, *Columns* and the side-panel button.
+- *Apply rules…* and *Go to export* are not in the toolbar: they sit at page level, next to the *By album | All tracks* switcher in the Workspace views and in the album card on the album page. *Apply rules…* covers the selection, else every album (the whole album on the album page). A *N pending* badge tells how many albums have never had the rules applied. The button is the primary one while some album is still pending; after that *Go to export* is. *Go to export* has the same label in every view: *Go to export (N ready)*, or *Export N ready* when some albums are blocked (they are left out).
+- Nothing selected: the left part is the filter (`/` focuses it), the track count and, when tracks differ from their files, the legend *● n changed* (n is the number of tracks with at least one changed tag). On the right: *Tag tools ▾*, *⋯*, *Columns ▾* and the *Edit* button of the side panel (the *All tracks* view also has *Group ▾*, with the album grouping options, and keeps its album select and its two filter checkboxes).
+- *Tag tools ▾*: renumber, tags from file name, change case, compute totals, *Find and replace…* and *Set a value…* (these two are also in each column menu). In the album list the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
+- *⋯* (More): *Verify integrity*, *Spectral analysis*, *Merge albums…*, *Move tracks…* (needs a selection), *Fetch lyrics…*, *International titles…* (when the album has such text), *Open the panel on selection*, *How to edit* and *Keyboard shortcuts*.
+- With at least one row selected the left part of the same row becomes the selection bar (same height, nothing below it moves, indigo tint): ✕, *n tracks selected*, *Edit in the panel →*, *Tag tools ▾*, *Move to another album…*, *Apply rules to n* and *⋯*. In the album list it reads *n albums selected*, with *Assign provider…* and no panel button. *Columns* and *Edit* stay on the right. Esc or ✕ deselects; with nothing selected no count or *Deselect* is shown.
 
 ### Columns
 
@@ -155,7 +154,7 @@ Every column header has a drag handle on its right edge: drag to resize, double-
 
 ### Side panel
 
-The side panel closes with the button on the right of the toolbar (the state is remembered). Below 1440 px it opens as an overlaid drawer, by default as soon as you select something; the *Side panel* option of the *View* menu overrides it. The side panel always lists the required tags, an empty one as a highlighted field.
+The side panel is opened and closed with the *Edit* button on the right of the toolbar (the state is remembered). From 1280 px it is inline and open by default; below 1280 px it opens as an overlaid drawer, by default as soon as you select something. *⋯ › Open the panel on selection* overrides that. `E` puts the cursor in the panel's first field (when no cell of the grid is active: with an active cell, typing a letter starts editing the cell) and `/` goes to the filter. The side panel always lists the required tags, an empty one as a highlighted field.
 
 ### Multi-value tags, merges and paste
 
@@ -170,8 +169,8 @@ The side panel closes with the button on the right of the toolbar (the state is 
 
 ## Lyrics
 
-*Fetch lyrics…* (an entry of the *Actions* menu, in every Workspace view) looks up the lyrics of your tracks on
-[LRCLIB](https://lrclib.net), a free service that needs no account. It is an action you start: it is not a pipeline rule, because
+*Fetch lyrics…* (an entry of the *⋯* menu, in every Workspace view) looks up the lyrics of your tracks on
+[LRCLIB](https://lrclib.net), a free service that needs no account. It is an action you start: it is not one of the rules, because
 rules stay deterministic and never use the network. The computer running FlacFlow needs internet access; the only things sent are
 artist, title, album and duration of each track, and a `User-Agent` with the program name and version.
 
@@ -198,7 +197,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
-  "International titles from … (N tags)", so one *Undo* takes it all back. The pipeline rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
+  "International titles from … (N tags)", so one *Undo* takes it all back. The rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
   whitelists you already have). They are never written as tags in exported files: see [International titles on export](export.md#international-titles).
 - **Where the names come from.** Only when you open the review, FlacFlow asks, one source after the other: **iTunes** (the artist's catalogue in the US and Japanese stores, no key),
   **Discogs** (only if you give it a token, see below) and **MusicBrainz** (artist aliases in English, the artist's sort name, release group and recording aliases in English). An album is
@@ -208,7 +207,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 - **Which one is preselected.** For each field, the first full-confidence name in this order: iTunes official name, Discogs, MusicBrainz English alias, MusicBrainz transliteration. A transliteration
   is never preselected when there is a translation. With nothing certain, nothing is preselected and you choose or type the value.
 - **Privacy.** The requests go to iTunes (`itunes.apple.com`), MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
-  number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the pipeline or by anything but opening the review; a result already asked for
+  number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
 - **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › General › International titles*. The field is write-only (it
   only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
@@ -256,12 +255,12 @@ closed or changed. `Space` toggles play/pause while the player is open and the f
 In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
 Nothing is written anywhere: the player only reads the same files the app already reads.
 
-## Providers and the Common pipeline
+## Providers and the common rules
 
-A provider stands for a store and has a pipeline: an ordered list of rules (possibly empty).
-The *Common* pipeline runs *after* the provider's one (if *Use Common pipeline (after this one)* is on)
-and for albums with no provider. *Run pipeline…* runs each album with its effective provider: the assigned one, else the
-suggested one, else (or when you pick *none* in the dialog) only the Common pipeline. Rules work only on the overlay tags: the output file names are decided
+A provider stands for a store and has its rules: an ordered list (possibly empty).
+The *Common* rules run *after* the provider's (if *Use common rules (after these)* is on)
+and for albums with no provider. *Apply rules…* runs each album with its effective provider: the assigned one, else the
+suggested one, else (or when you pick *none* in the dialog) only the common rules. Rules work only on the overlay tags: the output file names are decided
 by the export templates.
 
 ## Provider detection

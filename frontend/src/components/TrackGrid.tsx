@@ -21,7 +21,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { TrackPlayButton } from "./Player";
-import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, ChevronDown, ChevronRight, Image as ImageIcon, Pencil } from "lucide-react";
 import { api } from "../api/client";
 import type { EditItem, TagOp, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
@@ -148,6 +148,10 @@ const STICKY_EDGE = "border-r border-zinc-200 shadow-[3px_0_4px_-3px_rgba(0,0,0,
 const stickyBg = (selected: boolean) =>
   selected ? "bg-indigo-50 dark:bg-[#14132f]" : `${STICKY_BG} group-hover:bg-zinc-50 dark:group-hover:bg-zinc-800`;
 
+// i18n-ignore (CSS)
+const MODIFIED_BAR = "inset 3px 0 0 0 #6366f1";
+// i18n-ignore (CSS)
+const MODIFIED_BAR_STICKY = `${MODIFIED_BAR}, 3px 0 4px -3px rgba(0,0,0,0.25)`;
 const ROW_H = 32;
 const GROUP_H = 34;
 const HEADER_H = 36;
@@ -162,8 +166,8 @@ const COL_DRAG_MIN = 40;
 const COL_DRAG_MAX = 900;
 /** double-click autofit never goes beyond this */
 const COL_FIT_MAX = 480;
-/** header chrome besides the label: cell padding, gap, column-menu button and the sort arrow */
-const HEADER_CHROME = 58;
+/** header chrome besides the label: cell padding, gap, column-menu button, the sort arrow and the pencil of editable columns */
+const HEADER_CHROME = 72;
 /** cell chrome besides the text: horizontal padding and a little air */
 const CELL_CHROME = 24;
 // i18n-ignore (CSS font stack)
@@ -262,7 +266,7 @@ function isModified(t: TrackRow, key: string): boolean {
   return t.modified_keys.some((m) => m.toUpperCase() === f);
 }
 
-/** A tag cell: highlighted when different from the original (tooltip = original), ghost when removed. */
+/** A tag cell: marked (indigo bar on the cell, tooltip = the original) when different from the file, ghost when removed. */
 export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) {
   const t = useT();
   const cur = lookup(track.tags, tagKey);
@@ -280,7 +284,8 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
   if (!val && !modified && isRequiredTag(tagKey))
     return (
       <span className="block w-full truncate rounded bg-amber-100 px-1 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" title={t("status.requiredEmpty", { tag: tagKey.toUpperCase() })} data-missing="1">
-        <span aria-hidden>—</span>
+        <span aria-hidden className="group-hover/cell:hidden">—</span>
+        <span aria-hidden className="hidden group-hover/cell:inline">{t("workspace.addHover")}</span>
         <span className="sr-only">{t("status.requiredEmpty", { tag: tagKey.toUpperCase() })}</span>
       </span>
     );
@@ -296,7 +301,7 @@ export function TagCell({ track, tagKey }: { track: TrackRow; tagKey: string }) 
     <span
       title={title}
       data-modified={modified ? "1" : undefined}
-      className={`block truncate ${modified ? "rounded bg-indigo-100 px-1 dark:bg-indigo-900/50" : ""}`}
+      className="block truncate"
     >
       {val}
     </span>
@@ -1148,6 +1153,9 @@ export function TrackGrid({
               >
                 <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
                   {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : meta.label}
+                  {meta.kind === "tag" && (
+                    <Pencil size={11} aria-hidden className="ml-1 inline text-zinc-400 dark:text-zinc-500" data-testid="edit-mark" />
+                  )}
                   {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
                 </button>
                 <button
@@ -1279,6 +1287,7 @@ export function TrackGrid({
                   const colId = cell.column.id;
                   const isActive = active?.id === trk.id && active.col === colId;
                   const isEditing = editing?.pos.id === trk.id && editing.pos.col === colId;
+                  const cellModified = meta.kind === "tag" && isModified(trk, meta.tagKey as string);
                   let content: React.ReactNode;
                   if (isEditing && editing) {
                     content = (
@@ -1341,8 +1350,16 @@ export function TrackGrid({
                       key={cell.id}
                       data-cell={`${trk.id}:${colId}`}
                       data-active={isActive ? "1" : undefined}
-                      style={{ width: cell.column.getSize(), ...(colId === identityId ? { left: CHECK_W } : {}) }}
+                      style={{
+                        width: cell.column.getSize(),
+                        ...(colId === identityId ? { left: CHECK_W } : {}),
+                        // "modified" = a 3 px indigo bar on the cell's left edge (inset: no layout shift)
+                        ...(cellModified ? { boxShadow: colId === identityId ? MODIFIED_BAR_STICKY : MODIFIED_BAR } : {}),
+                      }}
+                      data-cell-modified={cellModified ? "1" : undefined}
                       className={`flex h-full shrink-0 items-center overflow-hidden px-2 ${
+                        meta.kind === "tag" && !isEditing ? `group/cell cursor-text ${isActive ? "" : "hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-zinc-300 dark:hover:outline-zinc-600"} ` : ""
+                      }${
                         colId === identityId ? `sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
                       } ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""

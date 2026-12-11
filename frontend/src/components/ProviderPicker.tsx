@@ -39,7 +39,7 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       disabled={assign.isPending}
       title={providerEvidence(album, t)}
       onChange={(e) => assign.mutate(e.target.value === "" ? null : e.target.value === SUGGESTED ? album.suggested_provider_id : Number(e.target.value))}
-      aria-label={t("common.provider")}
+      aria-label={t("workspace.rulesLabel")}
       data-testid="provider-select"
     >
       {suggested ? (

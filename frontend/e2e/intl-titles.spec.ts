@@ -520,7 +520,7 @@ test("toe: Latin album, Japanese tracks, official iTunes titles: every track row
   expect((seen.posts[0] as { edits: unknown[] }).edits).toHaveLength(3);
 });
 
-test("Keep original titles is reversible: Kept as is › Restore brings the suggestion back; Actions › International titles… works even when kept", async ({ page, api }) => {
+test("Keep original titles is reversible: Kept as is › Restore brings the suggestion back; ⋯ › International titles… works even when kept", async ({ page, api }) => {
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };
   await mockLookup(page, canned(ids), seen);
@@ -533,8 +533,8 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   const kept = page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" });
   await expect(kept).toHaveCount(1);
 
-  // still reachable: Actions › International titles…, the finding stays kept
-  await page.getByTestId("tools-button").click();
+  // still reachable: ⋯ › International titles…, the finding stays kept
+  await page.getByTestId("more-button").click();
   await page.getByTestId("intl-titles-menu").click();
   await expect(page).toHaveURL(/review=intl_titles/);
   await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
@@ -543,10 +543,10 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   await expect(page.getByTestId("review-panel")).toHaveCount(0);
   await expect(suggestion(page)).toHaveCount(0);
 
-  // the album list: select the album, Actions › International titles…
+  // the album list: select the album, ⋯ › International titles…
   await page.goto("/");
   await page.locator(`tr[data-album-id="${album.id}"]`).getByRole("checkbox").check();
-  await page.getByTestId("tools-button").click();
+  await page.getByTestId("more-button").click();
   await page.getByTestId("intl-titles-menu").click();
   await expect(page).toHaveURL(new RegExp(`/album/${album.id}\\?review=intl_titles`));
   await expect(page.getByTestId("review-panel")).toHaveAttribute("data-kind", "intl_titles");
@@ -559,11 +559,11 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   await expect(page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" })).toHaveCount(0);
 });
 
-test("Actions has no International titles… entry for an album without CJK text", async ({ page, api }) => {
+test("The ⋯ menu has no International titles… entry for an album without CJK text", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
   await page.goto(`/#/album/${album!.id}`);
-  await page.getByTestId("tools-button").click();
+  await page.getByTestId("more-button").click();
   await expect(page.getByRole("menuitem", { name: "Cerca i testi…" })).toBeVisible();
   await expect(page.getByTestId("intl-titles-menu")).toHaveCount(0);
 });

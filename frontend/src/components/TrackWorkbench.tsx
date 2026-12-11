@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowUp, ChevronDown, Columns3, Eye, PanelRight, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Layers, PanelRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
-import { COMMON_KEYS, FIXED_LABELS, isValidKey, unionKeys } from "../grid/tags";
+import { COMMON_KEYS, FIXED_LABELS, isTextEntry, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
 import { MoveDialog } from "./AlbumDialogs";
@@ -49,8 +49,9 @@ function useMediaQuery(q: string): boolean {
 }
 
 /**
- * The tag-grid workbench shared by the album page and the all-tracks view: toolbar (filters | selection | actions,
- * with the side-panel toggle), the editable grid and the selection side panel. The pages own the
+ * The tag-grid workbench shared by the album page and the all-tracks view: the one toolbar (filter, count | tag tools,
+ * more, columns, edit panel) that turns into the selection bar, the editable grid with its hint bar and the
+ * selection side panel. The pages own the
  * selection and the data; everything else (layout persistence, dialogs, edits) lives here.
  */
 export function TrackWorkbench({
@@ -65,7 +66,6 @@ export function TrackWorkbench({
   countLabel,
   view,
   onRunPipeline,
-  pipelineTitle,
   checkRequest,
   focusRequest,
   forceColumns,
@@ -82,11 +82,10 @@ export function TrackWorkbench({
   filters?: ReactNode;
   /** muted text next to the filters, e.g. "12 / 40 tracce" */
   countLabel?: ReactNode;
-  /** grouping options of the "Vista" menu (all-tracks view only) */
+  /** grouping options of the "Raggruppa" menu (all-tracks view only) */
   view?: { group: boolean; setGroup: (v: boolean) => void; headers: boolean; setHeaders: (v: boolean) => void };
-  /** the primary "Esegui pipeline…" action; receives the selected ids (empty = the page's whole scope) */
+  /** "Applica regole a n" of the selection bar; receives the selected ids */
   onRunPipeline: (selectedIds: number[]) => void;
-  pipelineTitle?: (nSelected: number) => string;
   /** request for "Avvia verifica integrità" / "Avvia analisi" given the selected ids */
   checkRequest: (selectedIds: number[]) => { all?: boolean; album_ids?: number[]; track_ids?: number[] };
   /** a status item asked to edit one tag of the selection: open the panel and focus that field */
@@ -107,10 +106,12 @@ export function TrackWorkbench({
   const orderRef = useRef<number[]>([]);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [menu, setMenu] = useState<{ kind: "columns" | "add" | "view"; anchor: Anchor } | null>(null);
-  // side panel: inline on wide screens (state remembered), overlay drawer below 1440 px
-  const wide = useMediaQuery("(min-width: 1440px)");
-  const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen", true);
-  // null = never chosen: below 1440 px the panel opens on selection (it is a drawer there), on wide screens it is inline
+  // side panel: inline from 1280 px (open by default, the user's choice is remembered), overlay drawer below.
+  // New key (DESIGN 18.11): what earlier versions stored under "flacflow.panelOpen" was the old default, not a choice.
+  const wide = useMediaQuery("(min-width: 1280px)");
+  const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen.v2", true);
+  const [hintDismissed, setHintDismissed] = usePersistentState("flacflow.hint.editing", false);
+  // null = never chosen: below 1280 px the panel opens on selection (it is a drawer there), on wide screens it is inline
   const [autoOpenChoice, setAutoOpen] = usePersistentState<boolean | null>("flacflow.panelAutoOpen", null);
   const autoOpen = autoOpenChoice ?? !wide;
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -144,6 +145,43 @@ export function TrackWorkbench({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [open, wide]);
+
+  // "Edit in the panel →" and the E key: open the panel and put the cursor in its first field
+  const focusPanelField = () => {
+    const root = document.querySelector('[data-testid="side-aside"], [data-testid="side-drawer"]');
+    const el = root?.querySelector<HTMLElement>('[data-testid^="field-"] input:not([type="checkbox"]), [data-testid^="field-"] textarea');
+    if (!el) return;
+    el.focus();
+    el.scrollIntoView?.({ block: "nearest" });
+  };
+  const openPanelAndFocus = () => {
+    if (open) focusPanelField();
+    else {
+      setOpen(true);
+      window.setTimeout(focusPanelField, 60);
+    }
+  };
+  const focusPanelRef = useRef(openPanelAndFocus);
+  focusPanelRef.current = openPanelAndFocus;
+  // "/" focuses the filter, "E" the first field of the panel (the grid's type-to-edit wins on an active cell)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (isTextEntry(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
+      if (e.key === "/") {
+        const el = document.querySelector<HTMLInputElement>("[data-filter-input]");
+        if (!el) return;
+        e.preventDefault();
+        el.focus();
+        el.select();
+      } else if (e.key === "e" || e.key === "E") {
+        e.preventDefault();
+        focusPanelRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // drop selected ids that no longer exist (undo of a move, workspace changes...)
   useEffect(() => {
@@ -214,12 +252,55 @@ export function TrackWorkbench({
   const menuAt = (kind: "columns" | "view") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });
 
+  const nChanged = useMemo(() => allTracks.filter((x) => x.modified_keys.length > 0).length, [allTracks]);
+  const idle = (
+    <>
+      {filters}
+      {countLabel && (
+        <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-count">
+          {countLabel}
+        </span>
+      )}
+      {nChanged > 0 && (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-indigo-700 dark:text-indigo-300" title={t("workspace.changedLegendHint")} data-testid="changed-legend">
+          <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-indigo-500" />
+          {t("workspace.changedN", { n: nChanged })}
+        </span>
+      )}
+    </>
+  );
+  const trailing = (
+    <>
+      {view && (
+        <Button icon={Layers} data-testid="group-button" aria-haspopup="menu" onClick={menuAt("view")}>
+          {t("workspace.groupMenu")} <ChevronDown size={14} aria-hidden />
+        </Button>
+      )}
+      <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
+        {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
+      </Button>
+      <Button
+        variant={open ? "secondary" : "ghost"}
+        icon={PanelRight}
+        title={open ? t("workspace.closeTheSide") : t("workspace.openTheSide")}
+        aria-pressed={open}
+        data-testid="panel-toggle"
+        onClick={() => setOpen(!open)}
+      >
+        {t("workspace.editPanel")}
+      </Button>
+    </>
+  );
+
   return (
     <div className="space-y-3">
       <WorkspaceActionBar
-        selectionLabel={t("count.selectedF", { n: nSel })}
+        idle={idle}
+        trailing={trailing}
+        selectionLabel={t("workspace.tracksSelectedN", { n: nSel })}
         nSelected={nSel}
         onClear={() => onSelectionChange(new Set())}
+        onOpenPanel={openPanelAndFocus}
         allTracks={allTracks}
         selectedTrackIds={selectedOrdered}
         visibleTrackIds={visibleOrdered}
@@ -229,37 +310,10 @@ export function TrackWorkbench({
         checkRequest={() => checkRequest(idsForRun)}
         lyrics={{ albumIds: checkRequest([]).album_ids, albumLabel: t("lyrics.scopeThisAlbum"), trackIds: nSel > 0 ? idsForRun : undefined }}
         onRunPipeline={() => onRunPipeline(idsForRun)}
-        pipelineTitle={pipelineTitle?.(nSel) ?? ""}
+        rulesLabel={t("workspace.applyRulesToN", { n: nSel })}
+        autoOpen={{ value: autoOpen, set: setAutoOpen }}
+        onShowHint={() => setHintDismissed(false)}
       />
-
-      {/* view-specific controls: filters, view, columns, side panel */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="grid-toolbar">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-zone="filters">
-          {filters}
-          <Button icon={Eye} data-testid="view-button" aria-haspopup="menu" onClick={menuAt("view")}>
-            {t("workspace.view")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          {countLabel && (
-            <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-count">
-              {countLabel}
-            </span>
-          )}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2" data-zone="columns">
-          <Button icon={Columns3} data-testid="columns-button" aria-haspopup="menu" onClick={menuAt("columns")}>
-            {t("workspace.columns")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          <Button
-            variant={open ? "secondary" : "ghost"}
-            icon={PanelRight}
-            iconOnly
-            label={open ? t("workspace.closeTheSide") : t("workspace.openTheSide")}
-            aria-pressed={open}
-            data-testid="panel-toggle"
-            onClick={() => setOpen(!open)}
-          />
-        </div>
-      </div>
 
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -281,6 +335,14 @@ export function TrackWorkbench({
               orderRef.current = ids;
             }}
           />
+          {!hintDismissed && (
+            <p className="mt-2 flex items-start gap-2 rounded-md bg-zinc-100 px-3 py-1.5 text-xs text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400" data-testid="edit-hint">
+              <span className="min-w-0 flex-1">{t("workspace.editHint")}</span>
+              <button type="button" className="shrink-0 rounded p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={t("workspace.dismissHint")} title={t("workspace.dismissHint")} data-testid="edit-hint-dismiss" onClick={() => setHintDismissed(true)}>
+                <X size={14} aria-hidden />
+              </button>
+            </p>
+          )}
         </div>
         {wide && open && (
           <aside className="w-96 shrink-0" aria-label={t("workspace.selectionPanel")} data-testid="side-aside">
@@ -335,26 +397,16 @@ export function TrackWorkbench({
         </Popover>
       )}
 
-      {menu?.kind === "view" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.view")}>
-          {view && (
-            <>
-              <MenuHeading>{t("workspace.grouping")}</MenuHeading>
-              <label className="flex items-center gap-2 px-3 py-1.5">
-                <input type="checkbox" checked={view.group} onChange={(e) => view.setGroup(e.target.checked)} />
-                {t("workspace.groupByAlbum")}
-              </label>
-              <label className={`flex items-center gap-2 px-3 py-1.5 ${view.group ? "" : "opacity-50"}`}>
-                <input type="checkbox" checked={view.headers} disabled={!view.group} onChange={(e) => view.setHeaders(e.target.checked)} />
-                {t("workspace.showAlbumHeaders")}
-              </label>
-              <MenuSep />
-            </>
-          )}
-          <MenuHeading>{t("workspace.sidePanel")}</MenuHeading>
+      {menu?.kind === "view" && view && (
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="w-64 py-1" label={t("workspace.groupMenu")}>
+          <MenuHeading>{t("workspace.grouping")}</MenuHeading>
           <label className="flex items-center gap-2 px-3 py-1.5">
-            <input type="checkbox" checked={autoOpen} onChange={(e) => setAutoOpen(e.target.checked)} />
-            {t("workspace.openWhenYou")}
+            <input type="checkbox" checked={view.group} onChange={(e) => view.setGroup(e.target.checked)} />
+            {t("workspace.groupByAlbum")}
+          </label>
+          <label className={`flex items-center gap-2 px-3 py-1.5 ${view.group ? "" : "opacity-50"}`}>
+            <input type="checkbox" checked={view.headers} disabled={!view.group} onChange={(e) => view.setHeaders(e.target.checked)} />
+            {t("workspace.showAlbumHeaders")}
           </label>
         </Popover>
       )}

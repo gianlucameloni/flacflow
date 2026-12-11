@@ -1,22 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, AudioLines, ChevronDown, Languages, Mic2, Play, ShieldCheck, Wrench, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
-import { api } from "../api/client";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowRight, AudioLines, Check, ChevronDown, Languages, Mic2, MoreHorizontal, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { TrackRow } from "../api/types";
 import { hasCjk, INTL_BASES } from "../grid/intl";
-import { lookup, unionKeys } from "../grid/tags";
+import { isTextEntry, lookup, unionKeys } from "../grid/tags";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { useIntegrityCheck } from "../hooks/useIntegrity";
 import { useTrackActions } from "../hooks/useTrackActions";
-import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { useT } from "../i18n";
 import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { LyricsDialog } from "./LyricsDialog";
 import { MenuHeading, MenuItem, MenuSep, Popover, anchorOf, type Anchor } from "./Popover";
-import { isBlocked } from "./statusModel";
-import { Badge } from "./ui/Badge";
+import { SHORTCUTS_EVENT } from "./ShortcutSheet";
 import { Button } from "./ui/Button";
 
 export interface CheckRequest {
@@ -26,15 +22,21 @@ export interface CheckRequest {
 }
 
 /**
- * The one action bar of the Workspace views (DESIGN 18.5): selection | Actions, Checks | Run pipeline, Go to export.
- * The pages own the selection and tell the bar what the selection and the whole page scope are; the bar owns the
- * menus, the dialogs they open and the workflow buttons. Scope rule everywhere: the selection, else the whole page.
+ * The one toolbar row of the Workspace views and its contextual selection bar (DESIGN 18.11). Nothing selected:
+ * `idle` (filter, count) on the left, "Tag tools ▾" and "⋯" then `trailing` (columns, edit panel) on the right.
+ * With a selection the left part turns into the selection bar (same row, same height): ✕, the count, "Edit in
+ * the panel →", "Tag tools ▾", "Move to another album…", "Apply rules to n", "⋯". The pages own the selection and tell
+ * the bar what the selection and the whole page scope are; the bar owns the menus and the dialogs they open.
+ * Scope rule everywhere: the selection, else the whole page.
  */
 export function WorkspaceActionBar({
+  idle,
+  trailing,
   selectionLabel,
   nSelected,
   onClear,
   selectionExtra,
+  onOpenPanel,
   allTracks,
   selectedTrackIds,
   visibleTrackIds,
@@ -45,15 +47,23 @@ export function WorkspaceActionBar({
   checkRequest,
   lyrics,
   onRunPipeline,
-  pipelineTitle,
+  rulesLabel,
+  autoOpen,
+  onShowHint,
   tracksReady = true,
 }: {
-  /** "3 selected" */
+  /** left part while nothing is selected: filters, count, legend */
+  idle: ReactNode;
+  /** right part, always there: columns, the edit panel toggle */
+  trailing?: ReactNode;
+  /** "3 tracks selected" */
   selectionLabel: string;
   nSelected: number;
   onClear: () => void;
-  /** page-specific extras next to the selection (e.g. "Assign provider…") */
+  /** page-specific extras in the selection bar (e.g. "Assign provider…") */
   selectionExtra?: ReactNode;
+  /** "Edit in the panel →" (views with a side panel) */
+  onOpenPanel?: () => void;
   /** every track of the page scope (known tag keys for the bulk dialogs) */
   allTracks: TrackRow[];
   /** tracks the track actions apply to when something is selected (display order) */
@@ -67,20 +77,22 @@ export function WorkspaceActionBar({
   controlsHeading: string;
   checkRequest: () => CheckRequest;
   lyrics: { albumIds?: number[]; albumLabel?: string; trackIds?: number[] };
-  /** opens the pipeline dialog for the current scope (selection, else the whole page scope) */
+  /** opens the rules dialog for the current selection */
   onRunPipeline: () => void;
-  /** tooltip describing the pipeline scope */
-  pipelineTitle: string;
-  /** false while the tracks the actions need are still loading: Actions waits instead of running on nothing */
+  /** label of the selection bar's "Apply rules to n" */
+  rulesLabel: string;
+  /** "Open the panel on selection" option of the ⋯ menu (views with a side panel) */
+  autoOpen?: { value: boolean; set: (v: boolean) => void };
+  /** "How to edit" of the ⋯ menu (views with the hint bar) */
+  onShowHint?: () => void;
+  /** false while the tracks the actions need are still loading: Tag tools waits instead of running on nothing */
   tracksReady?: boolean;
 }) {
   const t = useT();
   const actions = useTrackActions();
   const integrity = useIntegrityCheck();
   const analysis = useAnalysisRun();
-  const wsLoaded = useWorkspaceLoaded();
-  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
-  const [menu, setMenu] = useState<{ kind: "tools" | "controls"; anchor: Anchor } | null>(null);
+  const [menu, setMenu] = useState<{ kind: "tools" | "more"; anchor: Anchor } | null>(null);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [moveIds, setMoveIds] = useState<number[] | null>(null);
   const [mergeIds, setMergeIds] = useState<number[] | null>(null);
@@ -96,66 +108,78 @@ export function WorkspaceActionBar({
     return cjk ? (only as number) : null;
   };
 
-  // the primary button follows the workflow: pipeline while some album never ran it, then the export
-  const list = albums.data ?? [];
-  const pending = list.filter((a) => a.pipeline_pending);
-  const blocked = list.filter(isBlocked);
-  const ready = list.length - blocked.length;
-  const stage: "pipeline" | "export" = pending.length > 0 ? "pipeline" : "export";
-  const exportLabel =
-    blocked.length > 0 && stage === "export"
-      ? t("workspace.exportReadyN", { n: ready })
-      : stage === "export" && list.length > 0
-        ? t("workspace.goToExportReady", { n: ready })
-        : t("workspace.goToExport");
-  const menuAt = (kind: "tools" | "controls") => (e: { currentTarget: Element }) => setMenu({ kind, anchor: anchorOf(e.currentTarget) });
+  // Esc deselects (the grid handles it itself while it has the focus; this covers the rest of the page)
+  useEffect(() => {
+    if (nSelected === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (isTextEntry(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
+      if ((e.target as HTMLElement | null)?.closest?.('[data-testid="track-grid"]')) return;
+      onClear();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [nSelected, onClear]);
+
+  const menuAt = (kind: "tools" | "more") => (e: { currentTarget: Element }) => setMenu({ kind, anchor: anchorOf(e.currentTarget) });
   const openBulk = (spec: BulkSpec) => setBulk({ spec, selectedIds: selectedTrackIds(), visibleIds: visibleTrackIds() });
-  const pipelineTip = pending.length > 0 ? `${pipelineTitle} — ${t("workspace.pendingHint", { n: pending.length })}` : pipelineTitle;
+  const selecting = nSelected > 0;
+
+  const toolsButton = (
+    <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" disabled={!tracksReady} title={tracksReady ? undefined : t("common.loading")} onClick={menuAt("tools")}>
+      {t("workspace.tagTools")} <ChevronDown size={14} aria-hidden />
+    </Button>
+  );
+  const moreButton = (
+    <Button iconOnly icon={MoreHorizontal} label={t("workspace.more")} data-testid="more-button" aria-haspopup="menu" onClick={menuAt("more")} />
+  );
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar">
-        <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm" data-zone="selection">
-          <span className="min-w-[6.5rem] tabular-nums" data-testid="selection-count">
-            {selectionLabel}
-          </span>
-          {/* constant on purpose: a toolbar that re-wraps on selection would shift the content under the cursor */}
-          <Button size="sm" icon={X} disabled={nSelected === 0} onClick={onClear} data-testid="deselect">
-            {t("workspace.deselect")}
-          </Button>
-          {selectionExtra}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2" data-zone="menus">
-          <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" disabled={!tracksReady} title={tracksReady ? undefined : t("common.loading")} onClick={menuAt("tools")}>
-            {t("workspace.actions")} <ChevronDown size={14} aria-hidden />
-          </Button>
-          <Button icon={ShieldCheck} data-testid="controls-button" aria-haspopup="menu" onClick={menuAt("controls")}>
-            {t("workspace.controls")} <ChevronDown size={14} aria-hidden />
-          </Button>
-        </div>
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2" data-zone="flow">
-          <Button variant={stage === "pipeline" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={onRunPipeline} title={pipelineTip}>
-            {t("common.runPipeline2")}
-            {pending.length > 0 && (
-              <Badge tone="warn" data-testid="pipeline-pending">
-                {t("workspace.pendingBadge", { n: pending.length })}
-              </Badge>
-            )}
-          </Button>
-          <Link
-            to="/export"
-            search={blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}}
-            className={`btn ${stage === "export" ? "btn-primary" : ""}`}
-            data-testid="go-export"
-            title={t("workspace.nextStepWrite")}
+      <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
+        {selecting ? (
+          <div
+            className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg bg-indigo-50 px-2 py-1 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
+            data-zone="selection"
           >
-            {exportLabel} <ArrowRight size={16} aria-hidden />
-          </Link>
+            <Button size="sm" variant="ghost" iconOnly icon={X} label={t("workspace.deselect")} onClick={onClear} data-testid="deselect" />
+            <span className="whitespace-nowrap font-medium tabular-nums" data-testid="selection-count">
+              {selectionLabel}
+            </span>
+            <span aria-hidden className="h-5 w-px bg-indigo-200 dark:bg-indigo-800" />
+            {onOpenPanel && (
+              <Button size="sm" data-testid="selection-edit" onClick={onOpenPanel}>
+                {t("workspace.editInPanel")} <ArrowRight size={14} aria-hidden />
+              </Button>
+            )}
+            {toolsButton}
+            {selectionExtra}
+            <Button size="sm" data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
+              {t("workspace.moveToAlbum")}
+            </Button>
+            <Button size="sm" icon={Play} data-testid="selection-rules" onClick={onRunPipeline}>
+              {rulesLabel}
+            </Button>
+            {moreButton}
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2" data-zone="idle">
+            {idle}
+          </div>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2" data-zone="trailing">
+          {!selecting && (
+            <>
+              {toolsButton}
+              {moreButton}
+            </>
+          )}
+          {trailing}
         </div>
       </div>
 
       {menu?.kind === "tools" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.actions")}>
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-64 py-1" label={t("workspace.tagTools")}>
           <MenuHeading>{actionsHeading}</MenuHeading>
           {(
             [
@@ -176,53 +200,27 @@ export function WorkspaceActionBar({
             </MenuItem>
           ))}
           <MenuSep />
-          <MenuHeading>{t("common.album")}</MenuHeading>
           <MenuItem
-            disabled={nSelected === 0}
             onClick={() => {
               setMenu(null);
-              setMoveIds(selectedTrackIds());
+              openBulk({ action: "find_replace" });
             }}
           >
-            {t("workspace.moveTracks")}
+            {t("workspace.findAndReplace")}
           </MenuItem>
           <MenuItem
-            data-testid="merge-albums"
             onClick={() => {
               setMenu(null);
-              setMergeIds(selectedAlbumIds());
+              openBulk({ action: "set_value" });
             }}
           >
-            {t("workspace.mergeAlbums2")}
-          </MenuItem>
-          {(() => {
-            const id = intlAlbumId();
-            return id === null ? null : (
-              <MenuItem
-                data-testid="intl-titles-menu"
-                onClick={() => {
-                  setMenu(null);
-                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "intl_titles" } });
-                }}
-              >
-                <Languages size={14} aria-hidden /> {t("intlReview.menu")}
-              </MenuItem>
-            );
-          })()}
-          <MenuSep />
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              setLyricsOpen(true);
-            }}
-          >
-            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
+            {t("workspace.setValue")}
           </MenuItem>
         </Popover>
       )}
 
-      {menu?.kind === "controls" && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.controls")}>
+      {menu?.kind === "more" && (
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} className="min-w-72 py-1" label={t("workspace.more")}>
           <MenuHeading>{controlsHeading}</MenuHeading>
           <MenuItem
             onClick={() => {
@@ -241,6 +239,85 @@ export function WorkspaceActionBar({
             <AudioLines size={14} aria-hidden /> {t("common.startAnalysis")}
           </MenuItem>
           <p className="max-w-72 px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.readOnlyThe")}</p>
+          <MenuSep />
+          <MenuHeading>{t("common.album")}</MenuHeading>
+          <MenuItem
+            data-testid="merge-albums"
+            onClick={() => {
+              setMenu(null);
+              setMergeIds(selectedAlbumIds());
+            }}
+          >
+            {t("workspace.mergeAlbums2")}
+          </MenuItem>
+          <MenuItem
+            disabled={nSelected === 0}
+            onClick={() => {
+              setMenu(null);
+              setMoveIds(selectedTrackIds());
+            }}
+          >
+            {t("workspace.moveTracks")}
+          </MenuItem>
+          {(() => {
+            const id = intlAlbumId();
+            return id === null ? null : (
+              <MenuItem
+                data-testid="intl-titles-menu"
+                onClick={() => {
+                  setMenu(null);
+                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "intl_titles" } });
+                }}
+              >
+                <Languages size={14} aria-hidden /> {t("intlReview.menu")}
+              </MenuItem>
+            );
+          })()}
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              setLyricsOpen(true);
+            }}
+          >
+            <Mic2 size={14} aria-hidden /> {t("lyrics.menu")}
+          </MenuItem>
+          <MenuSep />
+          {autoOpen && (
+            <MenuItem
+              data-testid="auto-open-panel"
+              onClick={() => {
+                autoOpen.set(!autoOpen.value);
+                setMenu(null);
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <span className="inline-flex w-4 justify-center" aria-hidden>
+                  {autoOpen.value && <Check size={14} />}
+                </span>
+                <PanelRight size={14} aria-hidden /> {t("workspace.openWhenYou")}
+              </span>
+            </MenuItem>
+          )}
+          {onShowHint && (
+            <MenuItem
+              data-testid="how-to-edit"
+              onClick={() => {
+                setMenu(null);
+                onShowHint();
+              }}
+            >
+              {t("workspace.howToEdit")}
+            </MenuItem>
+          )}
+          <MenuItem
+            data-testid="menu-shortcuts"
+            onClick={() => {
+              setMenu(null);
+              window.dispatchEvent(new Event(SHORTCUTS_EVENT));
+            }}
+          >
+            {t("common.keyboardShortcuts")}
+          </MenuItem>
         </Popover>
       )}
 
