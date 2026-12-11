@@ -512,8 +512,8 @@ def test_folder_check_is_refused_while_exporting_and_notifies(client, library, s
     corrupt_audio(sorted(root.rglob("*.flac"))[0])
     assert start_check(client, root).status_code == 202
     wait_folder(client)
-    time.sleep(0.1)
-    assert seen and seen[0][0] == "audit_problems" and seen[0][1]["errors"] >= 1
+    wait_until(lambda: seen, 10, 0.02, "the audit_problems notification")  # raised just after the job is idle
+    assert seen[0][0] == "audit_problems" and seen[0][1]["errors"] >= 1
 
 
 def test_old_audit_endpoints_are_gone(client):
