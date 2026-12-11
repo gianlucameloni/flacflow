@@ -91,6 +91,7 @@ test("«Suggest from online» on a missing tag: the field comes first, only cert
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toHaveAttribute("data-tag", "GENRE"); // the field of the finding first
   await expect(rows.first()).toHaveAttribute("data-first", "1");
+  await expect(rows.first()).toHaveClass(/shadow-\[inset_3px/); // the highlighted row: inset accent, no outline on the text
   const genre = rows.filter({ hasText: "GENRE" });
   const label = rows.filter({ hasText: "LABEL" });
   await expect(genre.getByTestId("of-check")).not.toBeChecked(); // a genre is a hint: never pre-ticked

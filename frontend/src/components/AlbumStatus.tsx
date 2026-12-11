@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, AudioLines, Check, Info, Play, XCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AlbumSummary } from "../api/types";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { VERDICT_LABEL, albumTitle } from "../lib";
@@ -10,6 +10,7 @@ import { Popover, anchorOf, type Anchor } from "./Popover";
 import { FindingAction, useKeepAsIs } from "./FindingAction";
 import { Badge, type Tone } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
 import { SuggestionBadges, SuggestionLine } from "./Suggestions";
 
 export type Density = "strip" | "cell" | "row";
@@ -56,32 +57,87 @@ function ItemLine({ album, item, focus }: { album: AlbumSummary; item: StatusIte
   );
 }
 
-/** «Kept as is (n)»: the findings the user chose to leave, each with «Restore». */
-function KeptList({ album, items }: { album: AlbumSummary; items: StatusItem[] }) {
+/** A finding's text with its «(×N)» count split off, so the count can be shown as a muted suffix. */
+function splitCount(text: string): { text: string; count: string | null } {
+  const m = /^(.*?)\s*\((×\d+)\)$/.exec(text);
+  return m ? { text: m[1]!, count: m[2]! } : { text, count: null };
+}
+
+/** A note row in «Album info»: message (+ muted ×N) left, actions right-aligned. */
+function NoteRow({ album, item, focus }: { album: AlbumSummary; item: StatusItem; focus: (tag: string) => void }) {
   const t = useT();
   const keep = useKeepAsIs(album);
+  const { text, count } = splitCount(item.text);
+  return (
+    <tr className="align-top" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
+      <td className="px-3 py-2">
+        {text}
+        {count && <span className="ml-1 text-zinc-500 dark:text-zinc-400">{count}</span>}
+      </td>
+      <td className="px-3 py-2 text-right">
+        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          {item.action && <FindingAction album={album} action={item.action} focus={focus} />}
+          {item.dismissible && (
+            <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
+              {t("findings.keepAsIs")}
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/** «Kept as is (n)»: the findings the user chose to leave, each with «Restore». */
+function KeptList({ album, items, table }: { album: AlbumSummary; items: StatusItem[]; table?: boolean }) {
+  const t = useT();
+  const keep = useKeepAsIs(album);
+  const restore = (it: StatusItem) => (
+    <Button size="sm" variant="ghost" disabled={keep.isPending} data-testid="finding-restore" onClick={() => keep.mutate({ key: it.key, restore: true })}>
+      {t("findings.restore")}
+    </Button>
+  );
+  if (table)
+    return (
+      <table className="w-full table-fixed text-sm" data-testid="status-kept">
+        <colgroup>
+          <col />
+          <col className="w-52" />
+        </colgroup>
+        <tbody className={TBODY}>
+          {items.map((it) => (
+            <tr key={it.key} className="align-top" data-testid="status-kept-item" data-key={it.key}>
+              <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">{it.text}</td>
+              <td className="px-3 py-2 text-right">{restore(it)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   return (
     <ul className="space-y-0.5" data-testid="status-kept">
       {items.map((it) => (
         <li key={it.key} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="status-kept-item" data-key={it.key}>
           <span className="text-zinc-600 dark:text-zinc-400">{it.text}</span>
-          <Button size="sm" variant="ghost" disabled={keep.isPending} data-testid="finding-restore" onClick={() => keep.mutate({ key: it.key, restore: true })}>
-            {t("findings.restore")}
-          </Button>
+          {restore(it)}
         </li>
       ))}
     </ul>
   );
 }
 
+const TBODY = "divide-y divide-zinc-200 dark:divide-zinc-800";
+
 const MAX_ACTIONS = 3;
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return (
-    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 text-sm">
-      <dt className="text-zinc-500 dark:text-zinc-400">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </div>
+    <tr className="align-top">
+      <th scope="row" className="px-3 py-2 text-left font-normal text-zinc-500 dark:text-zinc-400">
+        {label}
+      </th>
+      <td className={`min-w-0 break-words px-3 py-2 ${mono ? "break-all font-mono text-xs" : ""}`}>{children}</td>
+    </tr>
   );
 }
 
@@ -113,7 +169,13 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
   // one fact, one place: what a row above already says is not repeated in the notes
   const rest = model.notes.filter((n) => !["no_cover", "present", "suspect", "int-md5", "no-provider"].includes(n.key));
   return (
-    <dl className="space-y-1.5" data-testid="album-details">
+    <div className="space-y-4" data-testid="album-details">
+      <table className="w-full table-fixed text-sm">
+        <colgroup>
+          <col className="w-36" />
+          <col />
+        </colgroup>
+        <tbody className={TBODY}>
       <Row label={t("workspace.integrity")}>{integrity}</Row>
       <Row label={t("common.analysis")}>
         {an.running > 0 ? (
@@ -145,53 +207,63 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
       <Row label={t("status.destination")}>
         {dc && dc.present.length > 0 ? dc.present.map((p) => `${tMsg(p.label)}: ${p.folder}`).join(" · ") : t("status.nothingThere")}
       </Row>
-      <Row label={t("common.path")}>
-        <span className="font-mono text-xs">{album.folder_rel}</span>
+      <Row label={t("common.path")} mono>
+        {album.folder_rel}
       </Row>
+        </tbody>
+      </table>
       {rest.length > 0 && (
-        <Row label={t("status.notes", { n: rest.length })}>
-          <ul className="space-y-0.5" data-testid="status-notes">
-            {rest.map((n) => (
-              <ItemLine key={n.key} album={album} item={n} focus={focus} />
-            ))}
-          </ul>
-        </Row>
+        <section>
+          <h3 className="mb-1 px-3 text-sm font-semibold">{t("status.notes", { n: rest.length })}</h3>
+          <table className="w-full table-fixed text-sm" data-testid="status-notes">
+            <colgroup>
+              <col />
+              <col className="w-52" />
+            </colgroup>
+            <tbody className={TBODY}>
+              {rest.map((n) => (
+                <NoteRow key={n.key} album={album} item={n} focus={focus} />
+              ))}
+            </tbody>
+          </table>
+        </section>
       )}
       {model.kept.length > 0 && (
-        <Row label={t("findings.kept", { n: model.kept.length })}>
-          <KeptList album={album} items={model.kept} />
-        </Row>
+        <section>
+          <h3 className="mb-1 px-3 text-sm font-semibold">{t("findings.kept", { n: model.kept.length })}</h3>
+          <KeptList album={album} items={model.kept} table />
+        </section>
       )}
-    </dl>
+    </div>
   );
 }
 
-/** «ⓘ Info album»: a popover with the facts of the album (integrity, analysis, cover, source, destination, kept findings). */
+/** «ⓘ Info album»: a dialog with the facts of the album (integrity, analysis, cover, source, destination, notes, kept findings). */
 export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { album: AlbumSummary; coverInfo?: string; onSpectrogram?: () => void; onFocusTag?: (tag: string) => void }) {
   const t = useT();
   const model = albumStatus(album);
   const focus = useFocusTag(album, onFocusTag);
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
-  const closedAt = useRef(0);
-  const close = () => {
-    closedAt.current = Date.now();
-    setAnchor(null);
-  };
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   return (
     <>
-      <button
-        type="button"
-        className="link inline-flex items-center gap-1 text-sm"
-        aria-haspopup="dialog"
-        aria-expanded={anchor !== null}
-        data-testid="details-toggle"
-        // a click on the button while the popover is open first closes it (outside mousedown): it must not reopen
-        onClick={(e) => (Date.now() - closedAt.current < 300 ? undefined : setAnchor(anchorOf(e.currentTarget)))}
-      >
+      <button type="button" className="link inline-flex items-center gap-1 text-sm" aria-haspopup="dialog" aria-expanded={open} data-testid="details-toggle" onClick={() => setOpen(true)}>
         <Info size={14} aria-hidden /> {t("status.albumInfo")}
       </button>
-      {anchor && (
-        <Popover anchor={anchor} onClose={close} className="w-[28rem] max-w-[calc(100vw-1rem)] p-3" label={t("status.albumInfo")}>
+      <Dialog
+        open={open}
+        onClose={close}
+        size="lg"
+        title={t("status.albumInfo")}
+        subtitle={albumTitle(album)}
+        footer={
+          <Button size="sm" onClick={close} data-testid="details-close">
+            {t("common.close")}
+          </Button>
+        }
+      >
+        {/* a finding's action (focus a field, open a review) leaves the dialog: it is modal, so it must not stay over what the action opens */}
+        <div onClick={(e) => (e.target as HTMLElement).closest('[data-testid^="finding-action"]') && close()}>
           <Details
             album={album}
             model={model}
@@ -208,8 +280,8 @@ export function AlbumInfo({ album, coverInfo, onSpectrogram, onFocusTag }: { alb
               })
             }
           />
-        </Popover>
-      )}
+        </div>
+      </Dialog>
     </>
   );
 }
