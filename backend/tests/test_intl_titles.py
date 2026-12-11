@@ -27,6 +27,7 @@ from flacflow.core import cover_search as cs_
 from flacflow.core import intl_titles as it
 from flacflow.core import tags as T
 from flacflow.core.intl_compose import compose_tags, validate_format
+from flacflow.core.online import http as oh
 from flacflow.core.rules.base import AlbumContext, TrackState
 from flacflow.core.scripts import has_cjk, intl_finding, is_latin_script
 from flacflow.core.template import TemplateContext
@@ -116,16 +117,16 @@ def musicbrainz(url: str) -> Any:
 def _quiet_network(monkeypatch: pytest.MonkeyPatch):
     it.clear_cache()
     monkeypatch.setattr(cs_, "MB_MIN_INTERVAL", 0.0)
-    monkeypatch.setattr(it, "_sleep", lambda s: None)
+    monkeypatch.setattr(oh, "_sleep", lambda s: None)
     # the real thing must never be reached: unknown calls fail loudly
-    monkeypatch.setattr(it, "_open", Net())
+    monkeypatch.setattr(oh, "_open", Net())
     yield
     it.clear_cache()
 
 
 def use(monkeypatch: pytest.MonkeyPatch, *routes: Any) -> Net:
     net = Net(*routes)
-    monkeypatch.setattr(it, "_open", net)
+    monkeypatch.setattr(oh, "_open", net)
     return net
 
 
@@ -442,7 +443,7 @@ def test_results_are_cached_per_query_and_errors_are_not(monkeypatch):
 def test_musicbrainz_busy_is_retried_and_throttled(monkeypatch):
     sleeps: list[float] = []
     gate: list[int] = []
-    monkeypatch.setattr(it, "_sleep", sleeps.append)
+    monkeypatch.setattr(oh, "_sleep", sleeps.append)
     monkeypatch.setattr(cs_, "_throttle_musicbrainz", lambda: gate.append(1))
     net = use(monkeypatch, itunes, musicbrainz)
     busy = urllib.error.HTTPError("u", 503, "busy", {}, None)  # type: ignore[arg-type]
@@ -468,8 +469,8 @@ def test_musicbrainz_gives_up_after_three_busy_answers(monkeypatch):
 def test_discogs_requests_are_limited_to_sixty_a_minute(monkeypatch):
     now = [0.0]
     slept: list[float] = []
-    monkeypatch.setattr(it, "_monotonic", lambda: now[0])
-    monkeypatch.setattr(it, "_sleep", lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)))
+    monkeypatch.setattr(oh, "_monotonic", lambda: now[0])
+    monkeypatch.setattr(oh, "_sleep", lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)))
     win = it._Window(60, 60.0)
     for _ in range(60):
         win.wait()
