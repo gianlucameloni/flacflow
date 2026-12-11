@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_cleanup import album_id, open_ws  # noqa: F401
 from test_compare import lame_ref, lib, run_compare, wsc  # noqa: F401
 from test_export import std_profile
-from test_phase15 import start_check, wait_folder
+from test_session_destination_folder_checks import start_check, wait_folder
 
 from flacflow.core.export import destinations as dst
 from flacflow.main import create_app

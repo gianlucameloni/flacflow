@@ -19,7 +19,7 @@ from mutagen.oggopus import OggOpus
 from PIL import Image
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
-from test_phase16 import wait_idle, wait_job
+from test_restructure import wait_idle, wait_job
 
 from flacflow.core import structure_tags as st
 from flacflow.core.export import lossy_encoder

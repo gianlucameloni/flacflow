@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
-from test_phase18 import aclient, aset, bandcamp_album, enable, submit  # noqa: F401
-from test_phase18 import flacs as _flacs
+from test_provider_detection_automatic_mode import aclient, aset, bandcamp_album, enable, submit  # noqa: F401
+from test_provider_detection_automatic_mode import flacs as _flacs
 
 from flacflow.core import automatic as auto_mod
 from flacflow.core import media_servers as ms

@@ -12,7 +12,13 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_archive import archive, set_archive
 from test_cleanup import export, open_ws
-from test_phase18 import bandcamp_album, enable, flacs, submit, wait_outcome
+from test_provider_detection_automatic_mode import (
+    bandcamp_album,
+    enable,
+    flacs,
+    submit,
+    wait_outcome,
+)
 
 from flacflow.core import archive_rules as ar
 from flacflow.db.models import ArchiveMove

@@ -20,12 +20,12 @@ from test_cleanup import album_id, open_ws
 from test_compare import flac_tags, lib, run_compare, wsc  # noqa: F401  (fixtures)
 from test_compare_lossy import by_title, lossy_ref, old_dir
 from test_export import plan, run_export
-from test_phase15 import report as fc_report
-from test_phase15 import start_check, wait_folder
-from test_phase16 import make_album as _unused  # noqa: F401
-from test_phase16 import preview as rs_preview
-from test_phase16 import rels as rs_rels
-from test_phase16 import wait_job as rs_wait
+from test_restructure import make_album as _unused  # noqa: F401
+from test_restructure import preview as rs_preview
+from test_restructure import rels as rs_rels
+from test_restructure import wait_job as rs_wait
+from test_session_destination_folder_checks import report as fc_report
+from test_session_destination_folder_checks import start_check, wait_folder
 
 from flacflow.core import hooks
 from flacflow.core import tags as T
@@ -131,7 +131,7 @@ def test_alac_export_16_44_tags_cover_and_pcm_equality(client, library, settings
 
 @needs_alac
 def test_alac_replaygain_tags_as_for_aac(client, settings):
-    from test_phase14 import unique_flac
+    from test_export_opus_aac_playlists import unique_flac
 
     for i in (1, 2):  # long enough for the loudness gating
         unique_flac(settings.source / "Acquisti" / "Loud" / f"{i:02d} l.flac", 300 + 90 * i,

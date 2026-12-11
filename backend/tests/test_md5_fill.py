@@ -11,10 +11,18 @@ from conftest import jpeg_bytes, txt
 from mutagen.flac import FLAC
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export, std_profile
+from test_export_opus_aac_playlists import unique_flac
 from test_integrity import wait_integrity, zero_md5
-from test_phase14 import unique_flac
-from test_phase15 import album_row, wait_check
-from test_phase18 import aclient, aset, bandcamp_album, enable, flacs, submit, wait_outcome  # noqa: F401
+from test_provider_detection_automatic_mode import (  # noqa: F401
+    aclient,
+    aset,
+    bandcamp_album,
+    enable,
+    flacs,
+    submit,
+    wait_outcome,
+)
+from test_session_destination_folder_checks import album_row, wait_check
 
 from flacflow.core.export import flac_writer
 from flacflow.core.export.flac_writer import Md5FillError, PictureSpec, decoded_pcm_md5, write_flac
