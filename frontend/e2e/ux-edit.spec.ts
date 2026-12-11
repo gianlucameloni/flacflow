@@ -149,3 +149,23 @@ test("editing screens, block A: 'Applica regole…' and 'Vai all'export' at page
   await page.getByTestId("run-pipeline").click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: /^Applica regole — / })).toBeVisible();
 });
+
+test("the side drawer starts below the header, also when a job bar makes the header taller", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openAlbumPage(page, api);
+  await page.getByTestId("track-grid").getByRole("checkbox").nth(1).check();
+  await page.getByRole("button", { name: /Modifica nel pannello/ }).click();
+  const drawer = page.getByTestId("side-drawer");
+  await expect(drawer).toBeVisible();
+  const headerBottom = async () => (await page.locator("header").first().boundingBox())!.y + (await page.locator("header").first().boundingBox())!.height;
+  expect(Math.abs((await drawer.boundingBox())!.y - (await headerBottom()))).toBeLessThanOrEqual(1);
+  // a job bar appears under the nav: the header grows and the drawer (with its Close button) must follow
+  await page.locator("header").first().evaluate((h) => {
+    const bar = document.createElement("div");
+    bar.style.height = "44px";
+    bar.dataset.testid = "fake-job-bar";
+    h.appendChild(bar);
+  });
+  await expect.poll(async () => Math.abs((await drawer.boundingBox())!.y - (await headerBottom()))).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: "Chiudi" }).last()).toBeVisible();
+});

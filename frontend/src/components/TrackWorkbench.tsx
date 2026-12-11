@@ -357,7 +357,7 @@ export function TrackWorkbench({
       </div>
       {!wide && open && (
         <aside
-          className="fixed bottom-[var(--player-h,0px)] right-0 top-14 z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+          className="fixed bottom-[var(--player-h,0px)] right-0 top-[var(--header-h,3.5rem)] z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
           aria-label={t("workspace.selectionPanel")}
           data-testid="side-drawer"
         >
