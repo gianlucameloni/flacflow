@@ -56,6 +56,7 @@ def default_schema() -> Schema:
         "required": list(DEFAULT_REQUIRED),
         "recommended": list(DEFAULT_RECOMMENDED),
         "album": list(DEFAULT_ALBUM),
+        "keep": [],
     }
 
 
@@ -68,10 +69,14 @@ def _clean(tags: Any) -> list[str]:
     return out
 
 
-def normalize(required: list[str], recommended: list[str], album: list[str] | None = None) -> Schema:
+def normalize(
+    required: list[str], recommended: list[str], album: list[str] | None = None, keep: list[str] | None = None
+) -> Schema:
     """Upper-case, de-duplicated; a tag in both lists is required. ``album`` is the ordered list of album-wide
     tags (``None``: the default tags the schema keeps); an album tag that is neither required, recommended nor managed joins
-    ``recommended``, so the whitelist can never strip what the Edit panel shows."""
+    ``recommended``, so the whitelist can never strip what the Edit panel shows. ``keep`` lists tags the whitelist
+    preserves when present, with no note when they are missing (a tag that is also required or recommended is not
+    listed there: the higher level wins)."""
     req = _clean(required)
     rec = [t for t in _clean(recommended) if t not in req]
     if album is None:  # older caller: the default album tags the schema still has (or manages)
@@ -81,11 +86,17 @@ def normalize(required: list[str], recommended: list[str], album: list[str] | No
     for t in alb:
         if t not in req and t not in rec and t not in MANAGED_TAGS:
             rec.append(t)
-    return {"required": req, "recommended": rec, "album": alb}
+    kept = [t for t in _clean(keep or []) if t not in req and t not in rec]
+    return {"required": req, "recommended": rec, "album": alb, "keep": kept}
 
 
 def with_album(schema: Schema, album: list[str]) -> Schema:
-    return normalize(schema["required"], schema["recommended"], album)
+    return normalize(schema["required"], schema["recommended"], album, schema.get("keep", []))
+
+
+def keep_keep(schema: Schema, current: list[str]) -> Schema:
+    """A schema that came without a ``keep`` list (an older client): the current one is kept."""
+    return normalize(schema["required"], schema["recommended"], schema["album"], current)
 
 
 def keep_album(schema: Schema, current: list[str]) -> Schema:
@@ -96,14 +107,14 @@ def keep_album(schema: Schema, current: list[str]) -> Schema:
 
 
 def validate_schema(v: Any) -> Schema:
-    """A submitted schema: ``{"required": [...], "recommended": [...], "album": [...]}`` of valid tag names
-    (``album`` is optional: the default tags the schema keeps)."""
+    """A submitted schema: ``{"required": [...], "recommended": [...], "album": [...], "keep": [...]}`` of valid tag
+    names (``album`` is optional: the default tags the schema keeps; ``keep`` is optional: none)."""
     from .overlay import OverlayError, validate_key
 
-    if not isinstance(v, dict) or not all(isinstance(v.get(k, []), list) for k in ("required", "recommended", "album")):
+    if not isinstance(v, dict) or not all(isinstance(v.get(k, []), list) for k in ("required", "recommended", "album", "keep")):
         raise LocalizedValueError(Msg("general.tag_schema_shape"))
     lists: dict[str, list[str] | None] = {}
-    for level in ("required", "recommended", "album"):
+    for level in ("required", "recommended", "album", "keep"):
         if level == "album" and "album" not in v:
             lists[level] = None
             continue
@@ -119,7 +130,7 @@ def validate_schema(v: Any) -> Schema:
             except OverlayError as exc:
                 raise LocalizedValueError(Msg("general.tag_schema_invalid", name=key)) from exc
         lists[level] = names
-    return normalize(lists["required"] or [], lists["recommended"] or [], lists["album"])
+    return normalize(lists["required"] or [], lists["recommended"] or [], lists["album"], lists["keep"] or [])
 
 
 def get_schema(session: Session) -> Schema:
@@ -151,8 +162,8 @@ def set_album(session: Session, album: list[str]) -> None:
 
 
 def whitelist_tags(schema: Schema) -> list[str]:
-    """What the whitelist keeps: the schema, plus the tags FlacFlow's tools manage."""
-    out = [*schema["required"], *schema["recommended"]]
+    """What the whitelist keeps: the schema (required, recommended, keep), plus the tags FlacFlow's tools manage."""
+    out = [*schema["required"], *schema["recommended"], *schema.get("keep", [])]
     return [*out, *(t for t in MANAGED_TAGS if t not in out)]
 
 

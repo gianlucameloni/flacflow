@@ -1359,6 +1359,8 @@ export interface TagCoverage {
 export interface TagSchema {
   required: string[];
   recommended: string[];
+  /** tags the whitelist preserves when present, with no note when missing */
+  keep: string[];
   /** the album-wide tags, in order: the album fields of the Edit panel and the tags compared across tracks (DESIGN 18.12) */
   album: string[];
 }

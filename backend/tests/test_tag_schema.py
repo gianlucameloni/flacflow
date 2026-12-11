@@ -35,7 +35,7 @@ def test_default_schema_and_normalisation():
     assert "TITLE" in d["required"] and d["recommended"] == ["GENRE", "ORIGINALDATE", "LABEL"]
     n = tag_schema.normalize(["title", "ARTIST", "title"], ["genre", "Title", "label"])
     # required wins, no duplicates; no album list: the default album tags the schema keeps (COMPILATION is managed)
-    assert n == {"required": ["TITLE", "ARTIST"], "recommended": ["GENRE", "LABEL"], "album": ["GENRE", "LABEL", "COMPILATION"]}
+    assert n == {"required": ["TITLE", "ARTIST"], "recommended": ["GENRE", "LABEL"], "album": ["GENRE", "LABEL", "COMPILATION"], "keep": []}
     assert d["album"] == ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]
 
 
@@ -56,7 +56,7 @@ def test_validate_schema_rejects_bad_input():
         with pytest.raises(LocalizedValueError):
             tag_schema.validate_schema(bad)
     assert tag_schema.validate_schema({"required": ["title"]}) == {
-        "required": ["TITLE"], "recommended": [], "album": ["COMPILATION"],
+        "required": ["TITLE"], "recommended": [], "album": ["COMPILATION"], "keep": [],
     }
 
 
@@ -147,7 +147,7 @@ def test_general_settings_api_round_trip_and_validation(client):
     ok = client.put("/api/settings/general", json={"tag_schema": {"required": ["title"], "recommended": ["genre", "isrc"]}})
     assert ok.status_code == 200
     # no album list in the body (an older client): the album fields it still keeps stay
-    expected = {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"], "album": ["GENRE", "COMPILATION"]}
+    expected = {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"], "album": ["GENRE", "COMPILATION"], "keep": []}
     assert client.get("/api/settings/general").json()["tag_schema"] == expected
     assert client.put("/api/settings/general", json={"tag_schema": {"required": ["BAD=NAME"]}}).status_code == 400
     # exported and imported again
@@ -223,3 +223,44 @@ def test_recommended_missing_is_a_note_finding_with_a_focus_action(client, libra
     notes = [f for f in a["findings"] if f["key"].startswith("tag_recommended:")]
     assert {f["key"] for f in notes} >= {"tag_recommended:GENRE", "tag_recommended:LABEL"}
     assert all(f["tier"] == "note" and f["action"]["type"] == "focus" for f in notes)
+
+
+# ------------------------------------------------------------------ the "keep" level
+
+
+def test_keep_tags_survive_the_whitelist_but_are_never_reported_missing():
+    schema = tag_schema.normalize(["TITLE"], ["GENRE"], None, ["musicbrainz_albumid", "ISRC", "genre", "TITLE"])
+    assert schema["keep"] == ["MUSICBRAINZ_ALBUMID", "ISRC"]  # the higher level wins: GENRE and TITLE are not listed
+    wl = tag_schema.whitelist_tags(schema)
+    assert "ISRC" in wl and "MUSICBRAINZ_ALBUMID" in wl and "GENRE" in wl and wl.count("ISRC") == 1
+    params = tag_schema.resolve_params("tag_whitelist", {"from_schema": True}, schema)
+    res = run("tag_whitelist", params, {"TITLE": ["t"], "ISRC": ["X"], "COMMENT": ["c"]})
+    assert set(res.tracks[0].tags) == {"TITLE", "ISRC"}
+    cr = tag_schema.resolve_params("check_required", {"from_schema": True}, schema)
+    assert "ISRC" not in cr["tags"] and "ISRC" not in cr["recommended"]  # no note when it is missing
+    res = run("check_required", cr, {"TITLE": ["t"], "GENRE": ["g"]})
+    assert res.warnings == []
+
+
+def test_keep_round_trip_validation_and_older_clients(client):
+    body = {"required": ["TITLE"], "recommended": ["GENRE"], "keep": ["isrc", "comment"]}
+    assert client.put("/api/settings/general", json={"tag_schema": body}).status_code == 200
+    got = client.get("/api/settings/general").json()["tag_schema"]
+    assert got["keep"] == ["ISRC", "COMMENT"]
+    # an older client that sends no keep list does not wipe it
+    assert client.put("/api/settings/general", json={"tag_schema": {"required": ["TITLE"], "recommended": ["GENRE"]}}).status_code == 200
+    assert client.get("/api/settings/general").json()["tag_schema"]["keep"] == ["ISRC", "COMMENT"]
+    # an explicit empty list does
+    assert client.put("/api/settings/general", json={"tag_schema": {"required": ["TITLE"], "recommended": ["GENRE"], "keep": []}}).status_code == 200
+    assert client.get("/api/settings/general").json()["tag_schema"]["keep"] == []
+    assert client.put("/api/settings/general", json={"tag_schema": {"keep": ["BAD=NAME"]}}).status_code == 400
+    assert client.put("/api/settings/general", json={"tag_schema": {"keep": "ISRC"}}).status_code == 400
+
+
+def test_keep_does_not_change_coverage_or_findings(client, library):
+    client.put("/api/settings/general", json={"tag_schema": {"required": ["TITLE"], "recommended": [], "keep": ["GENRE"]}})
+    open_ws(client)
+    (a, *_) = client.get("/api/albums").json()
+    assert not any("GENRE" in f["key"] and f["key"].startswith("tag_") for f in a["findings"])
+    cov = client.get("/api/tag-coverage").json()
+    assert [r["tag"] for r in cov["tags"]] == ["TITLE"]  # keep tags are not part of the coverage

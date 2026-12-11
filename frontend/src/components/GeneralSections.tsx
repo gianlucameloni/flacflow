@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
@@ -215,9 +215,9 @@ export function SourceSection() {
 
 // ------------------------------------------------------------------ albums › tags (the tag schema, DESIGN 18.16)
 
-type SchemaLevel = "required" | "recommended";
+type SchemaLevel = "required" | "recommended" | "keep";
 
-function SchemaList({ level, tags, album, move, remove, add, toggleAlbum }: { level: SchemaLevel; tags: string[]; album: string[]; move: (tag: string) => void; remove: (tag: string) => void; add: (tag: string) => void; toggleAlbum: (tag: string) => void }) {
+function SchemaList({ level, tags, album, move, toKeep, remove, add, toggleAlbum }: { level: SchemaLevel; tags: string[]; album: string[]; move: (tag: string) => void; toKeep?: (tag: string) => void; remove: (tag: string) => void; add: (tag: string) => void; toggleAlbum: (tag: string) => void }) {
   const t = useT();
   const [draft, setDraft] = useState("");
   const key = draft.trim().toUpperCase();
@@ -227,35 +227,41 @@ function SchemaList({ level, tags, album, move, remove, add, toggleAlbum }: { le
     add(key);
     setDraft("");
   };
-  const other = level === "required" ? "recommended" : "required";
+  const other = level === "required" ? "recommended" : level === "recommended" ? "required" : "recommended"; // where the arrow sends the tag
+  const L = { required: ["settings.tagsRequired", "settings.tagsRequiredHelp", "settings.tagsAddRequired"], recommended: ["settings.tagsRecommended", "settings.tagsRecommendedHelp", "settings.tagsAddRecommended"], keep: ["settings.tagsKeep", "settings.tagsKeepHelp", "settings.tagsAddKeep"] }[level] as [MessageKey, MessageKey, MessageKey];
   return (
     <section className="space-y-2" data-testid={`schema-${level}`}>
       <div>
-        <h3 className="text-sm font-semibold">{t(level === "required" ? "settings.tagsRequired" : "settings.tagsRecommended")}</h3>
-        <p className={hint}>{t(level === "required" ? "settings.tagsRequiredHelp" : "settings.tagsRecommendedHelp")}</p>
+        <h3 className="text-sm font-semibold">{t(L[0])}</h3>
+        <p className={hint}>{t(L[1])}</p>
       </div>
       {tags.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.tagsEmpty")}</p>}
       <ul className="space-y-1" data-testid={`schema-${level}-list`}>
         {tags.map((k) => (
           <li key={k} className="flex items-center gap-1" data-testid="schema-item" data-key={k}>
             <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
-            <label className="flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400" title={t("settings.albumWideHint")}>
-              <input type="checkbox" checked={album.includes(k)} onChange={() => toggleAlbum(k)} data-testid="schema-album-toggle" aria-label={t("settings.albumWideToggle", { name: k })} />
-              {t("settings.albumWide")}
-            </label>
+            {level !== "keep" && (
+              <label className="flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400" title={t("settings.albumWideHint")}>
+                <input type="checkbox" checked={album.includes(k)} onChange={() => toggleAlbum(k)} data-testid="schema-album-toggle" aria-label={t("settings.albumWideToggle", { name: k })} />
+                {t("settings.albumWide")}
+              </label>
+            )}
             <Button size="sm" variant="ghost" iconOnly icon={other === "required" ? ArrowUp : ArrowDown} label={t(other === "required" ? "settings.tagsMakeRequired" : "settings.tagsMakeRecommended", { name: k })} data-testid="schema-move" onClick={() => move(k)} />
+            {toKeep && level !== "keep" && !album.includes(k) && (
+              <Button size="sm" variant="ghost" iconOnly icon={Archive} label={t("settings.tagsMakeKeep", { name: k })} data-testid="schema-to-keep" onClick={() => toKeep(k)} />
+            )}
             <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.tagsRemove", { name: k })} data-testid="schema-remove" onClick={() => remove(k)} />
           </li>
         ))}
       </ul>
-      <Field label={t(level === "required" ? "settings.tagsAddRequired" : "settings.tagsAddRecommended")} error={ok ? undefined : t("settings.albumFieldInvalid")}>
+      <Field label={t(L[2])} error={ok ? undefined : t("settings.albumFieldInvalid")}>
         <div className="flex items-center gap-2">
           <input
             className="input w-56 font-mono"
             spellCheck={false}
             value={draft}
             data-testid={`schema-${level}-input`}
-            aria-label={t(level === "required" ? "settings.tagsAddRequired" : "settings.tagsAddRecommended")}
+            aria-label={t(L[2])}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
@@ -279,11 +285,13 @@ function TagsForm({ d }: { d: GeneralSettings }) {
     setSchema((s) => {
       const required = s.required.filter((x) => x !== tag);
       const recommended = s.recommended.filter((x) => x !== tag);
+      const keep = s.keep.filter((x) => x !== tag);
       if (level === "required") required.push(tag);
       if (level === "recommended") recommended.push(tag);
-      // a tag that leaves the schema is not album-wide any more (a managed one is still kept by the whitelist)
-      const album = level === null && !managed.includes(tag) ? s.album.filter((x) => x !== tag) : s.album;
-      return { required, recommended, album };
+      if (level === "keep") keep.push(tag);
+      // a tag that leaves the schema (or is only kept) is not album-wide any more (a managed one is still kept by the whitelist)
+      const album = (level === null || level === "keep") && !managed.includes(tag) ? s.album.filter((x) => x !== tag) : s.album;
+      return { required, recommended, album, keep };
     });
   /** album-wide on: the tag stays where it is, or joins «recommended» (so the whitelist never strips it) */
   const addAlbum = (tag: string) =>
@@ -291,6 +299,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
       required: s.required,
       recommended: s.required.includes(tag) || s.recommended.includes(tag) || managed.includes(tag) ? s.recommended : [...s.recommended, tag],
       album: s.album.includes(tag) ? s.album : [...s.album, tag],
+      keep: s.keep.filter((x) => x !== tag), // album-wide implies recommended: the higher level wins
     }));
   const toggleAlbum = (tag: string) => (schema.album.includes(tag) ? setSchema((s) => ({ ...s, album: s.album.filter((x) => x !== tag) })) : addAlbum(tag));
   const moveAlbum = (i: number, dir: -1 | 1) =>
@@ -319,8 +328,9 @@ function TagsForm({ d }: { d: GeneralSettings }) {
   });
   return (
     <div className="card space-y-4 p-4" data-testid="tag-schema-settings">
-      <SchemaList level="required" tags={schema.required} album={schema.album} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} toggleAlbum={toggleAlbum} />
-      <SchemaList level="recommended" tags={schema.recommended} album={schema.album} move={(k) => place(k, "required")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} toggleAlbum={toggleAlbum} />
+      <SchemaList level="required" tags={schema.required} album={schema.album} move={(k) => place(k, "recommended")} toKeep={(k) => place(k, "keep")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} toggleAlbum={toggleAlbum} />
+      <SchemaList level="recommended" tags={schema.recommended} album={schema.album} move={(k) => place(k, "required")} toKeep={(k) => place(k, "keep")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} toggleAlbum={toggleAlbum} />
+      <SchemaList level="keep" tags={schema.keep} album={schema.album} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "keep")} toggleAlbum={toggleAlbum} />
       <section className="space-y-2" data-testid="album-fields-settings">
         <div>
           <h3 className="text-sm font-semibold">{t("settings.albumWideTitle")}</h3>
