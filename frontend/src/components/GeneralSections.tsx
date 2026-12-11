@@ -3,8 +3,8 @@ import { ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-r
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
-import type { GeneralSettings } from "../api/types";
-import { useT, type MsgText } from "../i18n";
+import type { DatePrecision, GeneralSettings } from "../api/types";
+import { useT, type MessageKey, type MsgText } from "../i18n";
 import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Loading, RestoreDefault, SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
@@ -291,6 +291,62 @@ export function FieldsSection() {
       effect={t.rich("settingsSec.fieldsEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
     >
       <WithGeneral>{(d) => <FieldsForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ albums › tag formats (DESIGN 18.17)
+
+const DATE_PRECISIONS: { value: DatePrecision; label: MessageKey; hint: MessageKey }[] = [
+  { value: "year", label: "settings.datePrecision_year", hint: "settings.datePrecisionHint_year" },
+  { value: "full", label: "settings.datePrecision_full", hint: "settings.datePrecisionHint_full" },
+  { value: "keep", label: "settings.datePrecision_keep", hint: "settings.datePrecisionHint_keep" },
+];
+
+function FormatsForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [precision, setPrecision] = useState<DatePrecision>(d.date_precision);
+  const reset = () => setPrecision(d.date_precision);
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useGeneralForm({
+    id: "general:formats",
+    label: t("settingsNav.formats"),
+    dirty: precision !== d.date_precision,
+    valid: true,
+    body: () => ({ date_precision: precision }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="formats-settings">
+      <p className={hint}>{t("settings.formatsHelp")}</p>
+      <Field label={t("settings.datePrecision")} hint={t((DATE_PRECISIONS.find((p) => p.value === precision) ?? DATE_PRECISIONS[0]!).hint)}>
+        <div className="flex items-center gap-2">
+          <select className="select w-auto" value={precision} onChange={(e) => setPrecision(e.target.value as DatePrecision)} data-testid="date-precision" aria-label={t("settings.datePrecision")}>
+            {DATE_PRECISIONS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {t(p.label)}
+              </option>
+            ))}
+          </select>
+          <Button onClick={() => setPrecision(d.default_date_precision)} disabled={precision === d.default_date_precision} data-testid="date-precision-default">
+            {t("common.defaults")}
+          </Button>
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+export function FormatsSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-formats"
+      title={t("settingsNav.formats")}
+      intro={t("settingsSec.formatsIntro")}
+      effect={t.rich("settingsSec.formatsEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <FormatsForm d={d} />}</WithGeneral>
     </SectionShell>
   );
 }

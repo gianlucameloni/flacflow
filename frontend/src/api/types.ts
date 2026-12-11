@@ -1262,6 +1262,8 @@ export interface BackupView {
   directory: string;
 }
 
+export type DatePrecision = "year" | "full" | "keep";
+
 export interface GeneralSettings {
   disc_regex: string;
   default_disc_regex: string;
@@ -1276,6 +1278,9 @@ export interface GeneralSettings {
   /** the album-level tags of the Edit panel, in order (DESIGN 18.12) */
   album_fields: string[];
   default_album_fields: string[];
+  /** DATE precision (DESIGN 18.17): year only (YYYY), full date (YYYY-MM-DD, year when unknown) or kept as is */
+  date_precision: DatePrecision;
+  default_date_precision: DatePrecision;
   /** international titles format (DESIGN 18.10), with {original} and {international} */
   intl_format: string;
   default_intl_format: string;

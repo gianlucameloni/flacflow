@@ -18,6 +18,7 @@ from .rules.pipeline import RuleSpec
 from .rules.sort_tags import DEFAULT_ARTICLES
 from .rules.tag_from_path import Params as FromPathParams
 from .rules.tag_from_path import match_track
+from .tag_formats import DEFAULT_PRECISION, get_date_precision
 
 COMMON = "common"
 
@@ -243,8 +244,15 @@ def add_suggested_rules(session: Session) -> list[Rule]:
 # ------------------------------------------------------------------ loading
 
 
-def spec_of(rule: Rule) -> RuleSpec:
-    return RuleSpec(rule.type, dict(rule.params), rule.enabled, rule.id)
+def resolve_params(rule_type: str, params: dict[str, Any], date_precision: str) -> dict[str, Any]:
+    """The params a rule runs with: the stored ones plus the values a global setting dictates (DESIGN 18.17)."""
+    if rule_type == "normalize_date":
+        return {**params, "date_precision": date_precision}
+    return params
+
+
+def spec_of(rule: Rule, date_precision: str = DEFAULT_PRECISION) -> RuleSpec:
+    return RuleSpec(rule.type, resolve_params(rule.type, dict(rule.params), date_precision), rule.enabled, rule.id)
 
 
 def common_rules(session: Session) -> list[Rule]:
@@ -289,11 +297,12 @@ def load_book(session: Session) -> PipelineBook:
     }
     by_provider: dict[int, list[RuleSpec]] = defaultdict(list)
     common: list[RuleSpec] = []
+    precision = get_date_precision(session)
     for r in session.exec(select(Rule).order_by(col(Rule.position), col(Rule.id))).all():
         if r.pipeline == COMMON:
-            common.append(spec_of(r))
+            common.append(spec_of(r, precision))
         elif r.provider_id is not None:
-            by_provider[r.provider_id].append(spec_of(r))
+            by_provider[r.provider_id].append(spec_of(r, precision))
     return PipelineBook(providers, dict(by_provider), common)
 
 

@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArchiveSection, ChecksSection, FieldsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection } from "../components/GeneralSections";
+import { ArchiveSection, ChecksSection, FieldsSection, FormatsSection, HistorySection, OnlineSection, PurchasesSection, RecognitionSection, SourceSection } from "../components/GeneralSections";
 import { AutoModeSection } from "../components/AutoModeTable";
 import { BackupSettingsPanel } from "../components/BackupSettings";
 import { EncoderProfilesSection, ExportProfilesSection, FileNamesSection } from "../components/ExportSettings";
@@ -49,6 +49,8 @@ function Section({ id }: { id: SectionId }): ReactNode {
       return <SourceSection />;
     case "fields":
       return <FieldsSection />;
+    case "formats":
+      return <FormatsSection />;
     case "checks":
       return <ChecksSection />;
     case "online":

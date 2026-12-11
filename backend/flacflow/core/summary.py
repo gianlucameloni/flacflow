@@ -160,6 +160,14 @@ def disc_total_item(tracks: list[Track]) -> dict[str, Any] | None:
     return {"message": msg, "total": len(discs)}
 
 
+def format_items(tracks: list[Track], precision: str) -> list[dict[str, Any]]:
+    """The tags with a clearly malformed, repairable value (DESIGN 18.17), from the current tags: ``{tag, count,
+    value, fixed}``. Independent of the pipeline, like the disc total."""
+    from .tag_formats import format_items as items
+
+    return items([t.current_tags for t in tracks], precision)
+
+
 def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     w: list[str] = []
     if not has_cover:

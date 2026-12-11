@@ -29,12 +29,13 @@ from sqlmodel import Session, col, select
 
 from ..db.models import Album, FindingDismissal, Track
 from ..i18n import Msg
-from . import scripts, tiers
+from . import scripts, tag_formats, tiers
 from .summary import (
     album_missing_tags,
     album_warning_items,
     album_warnings,
     disc_total_item,
+    format_items,
 )
 
 Scope = Literal["album", "tracks"]
@@ -117,6 +118,16 @@ def disc_total_action(album_id: int, total: int) -> dict[str, Any]:
     )
 
 
+def format_action(album_id: int, tag: str) -> dict[str, Any]:
+    return apply_action(
+        Msg("finding.act.format", tag=tag),
+        f"/api/albums/{album_id}/normalize-format",
+        {"tag": tag},
+        hint=Msg("finding.act.format_hint", tag=tag),
+        done=Msg("finding.act.format_done", tag=tag),
+    )
+
+
 def crop_action(track_ids: list[int], pic_hash: str) -> dict[str, Any]:
     return apply_action(
         Msg("finding.act.crop"),
@@ -134,7 +145,9 @@ def cover_review_action() -> dict[str, Any]:
 # ------------------------------------------------------------------ producers
 
 
-def summary_findings(album: Album, tracks: list[Track], cover: str | None) -> list[dict[str, Any]]:
+def summary_findings(
+    album: Album, tracks: list[Track], cover: str | None, date_precision: str = tag_formats.DEFAULT_PRECISION
+) -> list[dict[str, Any]]:
     """The album summary's findings: cover, formats, missing tags, disc total (DESIGN 18.8)."""
     out: list[dict[str, Any]] = []
     for it in album_warning_items(album_warnings(tracks, cover is not None), cover, album_missing_tags(tracks)):
@@ -148,6 +161,11 @@ def summary_findings(album: Album, tracks: list[Track], cover: str | None) -> li
             out.append(make(code, tier, Msg(f"finding.{code}")))
     if (d := disc_total_item(tracks)) is not None:
         out.append(make("disc_total", tiers.DECISION, d["message"], action=disc_total_action(album.id, d["total"])))  # type: ignore[arg-type]
+    for f in format_items(tracks, date_precision):  # always on, like the disc total: it needs no rule (DESIGN 18.17)
+        tag = f["tag"]
+        tier = tiers.DECISION if tag in tag_formats.DECISION_TAGS else tiers.NOTE
+        msg = Msg("finding.format", tag=tag, n=f["count"], value=f["value"], fixed=f["fixed"])
+        out.append(make(f"format:{tag}", tier, msg, action=format_action(album.id, tag)))
     return out
 
 
@@ -182,12 +200,13 @@ def album_findings(
     checks: list[dict[str, Any]],
     quality: list[dict[str, Any]],
     dismissed: set[str],
+    date_precision: str = tag_formats.DEFAULT_PRECISION,
 ) -> list[dict[str, Any]]:
     """Every finding of one album, in display order: summary, pipeline checks, quality, international titles. The same missing tag
     reported by the summary and by ``check_required`` is one finding (the pipeline's)."""
     from_checks = check_findings(album, checks)
     taken = {f["key"] for f in from_checks}
-    items = [f for f in summary_findings(album, tracks, cover) if f["key"] not in taken]
+    items = [f for f in summary_findings(album, tracks, cover, date_precision) if f["key"] not in taken]
     intl = scripts.intl_finding(tracks)
     return finalize([*items, *from_checks, *quality, *([intl] if intl else [])], dismissed)
 

@@ -8,7 +8,7 @@ export const GROUPS = ["albums", "export", "cleanup", "automation", "system"] as
 export type SettingsGroup = (typeof GROUPS)[number];
 
 export const SECTIONS = {
-  albums: ["rules", "recognition", "source", "fields", "checks", "online"],
+  albums: ["rules", "recognition", "source", "fields", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
@@ -34,6 +34,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   recognition: "settingsNav.recognition",
   source: "settingsNav.source",
   fields: "settingsNav.fields",
+  formats: "settingsNav.formats",
   checks: "settingsNav.checks",
   online: "settingsNav.online",
   profiles: "settingsNav.profiles",

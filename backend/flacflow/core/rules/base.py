@@ -146,6 +146,8 @@ class RuleType:
         fields = []
         for name, f in self.params_model.model_fields.items():
             extra = f.json_schema_extra if isinstance(f.json_schema_extra, dict) else {}
+            if extra.get("hidden"):  # set elsewhere (a global setting injected at run time)
+                continue
             default = f.get_default(call_default_factory=True)
             fields.append(
                 {

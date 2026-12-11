@@ -11,7 +11,7 @@ from sqlmodel import Session
 
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import intl_compose
+from . import intl_compose, tag_formats
 from .export import destinations as dst
 from .export import profiles as prof
 from .scan import COVER_NAMES, disc_number
@@ -182,6 +182,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "default_cover_names": list(COVER_NAMES),
         "dsd_rate": get_dsd_rate(session),
         "album_fields": get_album_fields(session),
+        "date_precision": tag_formats.get_date_precision(session),
+        "default_date_precision": tag_formats.DEFAULT_PRECISION,
         "default_album_fields": list(DEFAULT_ALBUM_FIELDS),
         "intl_format": get_intl_format(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,

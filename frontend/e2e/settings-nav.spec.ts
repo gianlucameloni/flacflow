@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 // the old tab names as aliases, one save bar with the leave guard, the automatic mode table and the cross-links.
 
 const SECTIONS: Record<string, string[]> = {
-  albums: ["rules", "recognition", "source", "fields", "checks", "online"],
+  albums: ["rules", "recognition", "source", "fields", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
