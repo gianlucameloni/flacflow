@@ -184,7 +184,16 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     );
   };
 
+  // both tables (album, tracks) share one fixed layout, so their columns line up
   const head = (
+    <>
+    <colgroup>
+      <col className="w-7" />
+      <col className="w-24" />
+      <col className="w-[24%]" />
+      <col />
+      <col className="w-[30%]" />
+    </colgroup>
     <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
       <tr>
         <th className="w-6" />
@@ -194,11 +203,12 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
         <th className="font-medium">{t("intlReview.colResult")}</th>
       </tr>
     </thead>
+    </>
   );
 
   const trackTable = (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm" data-testid="intl-track-rows">
+      <table className="w-full min-w-[44rem] table-fixed text-sm" data-testid="intl-track-rows">
         {head}
         <tbody>
           {titleFields.map((f) => (
@@ -287,7 +297,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                 <section className="space-y-1">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("intlReview.albumRows")}</h3>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm" data-testid="intl-album-rows">
+                    <table className="w-full min-w-[44rem] table-fixed text-sm" data-testid="intl-album-rows">
                       {head}
                       <tbody>
                         {albumFields.map((f) => (
