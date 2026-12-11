@@ -14,8 +14,10 @@ import { Button } from "./ui/Button";
  * albums still waiting) and "Go to export →". The primary button follows the workflow: the rules while some album
  * never had them applied, then the export. With `slot` (an element, or null while it mounts) the buttons render into that element (the Workspace page
  * puts them next to its view switcher while the views own the selection that is the scope of "Apply rules…").
+ * With `albumId` (the single-album page) "Apply rules…" acts on that album only, so its badge speaks of that album
+ * («Not applied»), never of the library; the other albums still waiting go in the tooltip.
  */
-export function WorkflowButtons({ onRun, title, slot }: { onRun: () => void; title: string; slot?: HTMLElement | null }) {
+export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => void; title: string; slot?: HTMLElement | null; albumId?: number }) {
   const t = useT();
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
@@ -23,23 +25,36 @@ export function WorkflowButtons({ onRun, title, slot }: { onRun: () => void; tit
   const pending = list.filter((a) => a.pipeline_pending);
   const blocked = list.filter(isBlocked);
   const ready = list.length - blocked.length;
-  const stage: "rules" | "export" = pending.length > 0 ? "rules" : "export";
+  const stage: "rules" | "export" = (albumId !== undefined ? pending.some((a) => a.id === albumId) : pending.length > 0) ? "rules" : "export";
   const exportLabel =
     blocked.length > 0 && stage === "export"
       ? t("workspace.exportReadyN", { n: ready })
       : stage === "export" && list.length > 0
         ? t("workspace.goToExportReady", { n: ready })
         : t("workspace.goToExport");
-  const tip = pending.length > 0 ? `${title} — ${t("workspace.pendingHint", { n: pending.length })}` : title;
+  const thisPending = albumId !== undefined && pending.some((a) => a.id === albumId);
+  const others = pending.length - (thisPending ? 1 : 0);
+  const tip =
+    albumId !== undefined
+      ? [title, thisPending ? t("status.rulesPendingHint") : null, others > 0 ? t("workspace.pendingOthersHint", { n: others }) : null].filter(Boolean).join(" — ")
+      : pending.length > 0
+        ? `${title} — ${t("workspace.pendingHint", { n: pending.length })}`
+        : title;
   const buttons = (
     <div className="flex flex-wrap items-center gap-2" data-testid="flow-buttons">
       <Button variant={stage === "rules" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={onRun} title={tip}>
         {t("common.runRules2")}
-        {pending.length > 0 && (
-          <Badge tone="warn" data-testid="pipeline-pending">
-            {t("workspace.pendingBadge", { n: pending.length })}
-          </Badge>
-        )}
+        {albumId !== undefined
+          ? thisPending && (
+              <Badge tone="warn" data-testid="pipeline-pending">
+                {t("workspace.pendingThisAlbum")}
+              </Badge>
+            )
+          : pending.length > 0 && (
+              <Badge tone="warn" data-testid="pipeline-pending">
+                {t("workspace.pendingBadgeAlbums", { n: pending.length })}
+              </Badge>
+            )}
       </Button>
       <Link
         to="/export"

@@ -7,7 +7,8 @@ import { AlbumInfo } from "./AlbumStatus";
 import { Cover } from "./Cover";
 import { SourceBadge } from "./SourceBadge";
 import { FlowSteps } from "./FlowSteps";
-import { ProviderPicker } from "./ProviderPicker";
+import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
+import { SettingsLink } from "./SettingsLink";
 import { UndoRedo } from "./UndoRedo";
 import { WorkflowButtons } from "./WorkflowButtons";
 
@@ -74,8 +75,13 @@ export function AlbumHeader({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.rulesLabel")}</span>
-          <ProviderPicker album={album} />
-          <WorkflowButtons onRun={onRun} title={runTitle} />
+          <ProviderPicker album={album} hideEdit />
+          {ruleProviderOf(album) !== null && (
+            <SettingsLink button search={{ tab: "albums", section: "rules", provider: String(ruleProviderOf(album)) }} data-testid="provider-rules-link">
+              {t("settingsSec.editRules")}
+            </SettingsLink>
+          )}
+          <WorkflowButtons onRun={onRun} title={runTitle} albumId={album.id} />
         </div>
       </div>
     </div>

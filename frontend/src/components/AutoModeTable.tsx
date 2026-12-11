@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { SettingsLink as GearLink } from "./SettingsLink";
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
@@ -100,9 +101,9 @@ function AutoModeTable() {
                     {archiveMissing && (
                       <div className="mt-0.5" data-testid="auto-row-no-archive">
                         <Badge tone="warn">{t("settingsSec.autoNoArchive")}</Badge>{" "}
-                        <Link to="/settings" search={{ tab: "cleanup", section: "archive" }} className="link text-xs">
+                        <GearLink search={{ tab: "cleanup", section: "archive" }} className="text-xs">
                           {t("settingsSec.autoSetArchive")}
-                        </Link>
+                        </GearLink>
                       </div>
                     )}
                   </td>

@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { SettingsLink } from "./SettingsLink";
 import { AlertTriangle, AudioLines, ChevronDown, Languages, List, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -506,9 +506,9 @@ export function SelectionPanel({
         {addTagBlock}
         <p className="border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="panel-footer">
           {t("panel.selectTracksHint")}{" "}
-          <Link to="/settings" search={{ tab: "albums", section: "fields" }} className="link" data-testid="customize-fields">
+          <SettingsLink search={{ tab: "albums", section: "fields" }} data-testid="customize-fields">
             {t("panel.customizeFields")}
-          </Link>
+          </SettingsLink>
         </p>
       </div>
     );

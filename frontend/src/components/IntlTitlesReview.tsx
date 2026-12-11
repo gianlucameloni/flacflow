@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { SettingsLink } from "./SettingsLink";
 import { Languages, Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
@@ -258,9 +258,9 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
               {data.sources.discogs === "not_configured" && (
                 <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-discogs-hint">
                   {t("intlReview.discogsHint")}{" "}
-                  <Link to="/settings" search={{ tab: "albums", section: "online" }} className="link">
+                  <SettingsLink search={{ tab: "albums", section: "online" }}>
                     {t("intlReview.openSettings")}
-                  </Link>
+                  </SettingsLink>
                 </p>
               )}
             </section>
