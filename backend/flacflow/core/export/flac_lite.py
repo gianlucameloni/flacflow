@@ -120,7 +120,7 @@ def encode(
             ffmpeg_args(src, out, cfg, d), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err
         )
         if registry:
-            registry.add(proc)
+            registry.add(proc, check=check_cancel)
         try:
             rc = proc.wait()
         finally:

@@ -55,7 +55,7 @@ def decode_f32(
     ]  # fmt: skip
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if registry is not None:
-        registry.add(p)
+        registry.add(p, cancel)
     try:
         _, err = p.communicate()
     finally:

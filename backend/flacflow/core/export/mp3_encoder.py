@@ -75,16 +75,35 @@ class ProcessRegistry:
         self._procs: set[subprocess.Popen] = set()
         self._lock = threading.Lock()
 
-    def add(self, p: subprocess.Popen, cancel: threading.Event | None = None) -> None:
-        """Register ``p``. With ``cancel``, a cancel that already happened is honoured: a cancel is
-        ``cancel.set()`` then ``kill_all()``, so one that ran between ``Popen`` and this call never saw
-        ``p``; checking the flag after registering closes that window (either ``kill_all`` sees ``p``
-        or the flag is already visible here)."""
+    def add(
+        self,
+        p: subprocess.Popen,
+        cancel: threading.Event | None = None,
+        check: Callable[[], None] | None = None,
+    ) -> None:
+        """Register ``p``, honouring a cancel that already happened.
+
+        A cancel is ``cancel.set()`` (or whatever makes ``check`` raise) and then ``kill_all()``; one
+        that ran between ``Popen`` and this call never saw ``p``. Checking after registering closes
+        that window: either ``kill_all`` sees ``p`` or the cancel is already visible here.
+        With ``cancel`` the process is killed and the caller notices as usual once it has ended; with
+        ``check`` (a callable that raises when cancelled) the process is killed, unregistered and the
+        exception propagates, since the callers register before their ``try``/``finally``.
+        """
         with self._lock:
             self._procs.add(p)
-        if cancel is not None and cancel.is_set():
+        try:
+            if cancel is not None and cancel.is_set():
+                with contextlib.suppress(OSError):
+                    p.kill()
+            elif check is not None:
+                check()
+        except BaseException:
             with contextlib.suppress(OSError):
                 p.kill()
+                p.wait()  # reap it: the caller never gets to
+            self.remove(p)
+            raise
 
     def remove(self, p: subprocess.Popen) -> None:
         with self._lock:
@@ -115,12 +134,12 @@ def encode_mp3(
     lame_cmd = ["lame", "--quiet", "--nohist", *lame_args(profile), "-", str(out)]
     with tempfile.TemporaryFile() as ff_err, tempfile.TemporaryFile() as lame_err:
         ff = subprocess.Popen(ff_cmd, stdout=subprocess.PIPE, stderr=ff_err)
-        if registry:
-            registry.add(ff)
         try:
+            if registry:
+                registry.add(ff, check=check_cancel)
             lame = subprocess.Popen(lame_cmd, stdin=ff.stdout, stdout=subprocess.DEVNULL, stderr=lame_err)
             if registry:
-                registry.add(lame)
+                registry.add(lame, check=check_cancel)
         except BaseException:
             ff.kill()
             ff.wait()
