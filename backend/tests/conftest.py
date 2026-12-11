@@ -150,6 +150,22 @@ def wait_loaded(client: TestClient, timeout: float = 20) -> dict:
     raise TimeoutError("workspace did not load")
 
 
+def wait_until(pred, timeout: float = 30, interval: float = 0.05, what: str = "the condition"):
+    """Poll ``pred`` until it returns something truthy, and return that value.
+
+    Always raises ``TimeoutError`` when the time is up (never lets a test go on as if the wait had succeeded),
+    so a loaded runner shows up as a clear failure instead of a confusing assertion further down.
+    """
+    end = time.monotonic() + timeout
+    while True:
+        value = pred()
+        if value:
+            return value
+        if time.monotonic() >= end:
+            raise TimeoutError(f"timed out after {timeout}s waiting for {what}")
+        time.sleep(interval)
+
+
 # every state-changing API request must carry the X-FlacFlow header (CSRF guard): the tests'
 # clients send it by default, like the frontend does
 _orig_testclient_init = TestClient.__init__

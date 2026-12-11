@@ -5,11 +5,10 @@ from __future__ import annotations
 import base64
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
-from conftest import jpeg_bytes, txt
+from conftest import jpeg_bytes, txt, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC, Picture
 from mutagen.mp4 import MP4
@@ -74,13 +73,11 @@ def hist_rows(client: TestClient) -> list[HistoryFile]:
 
 
 def wait_audit(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/export-history/audit").json()
-        if not st["running"]:
-            return st
-        time.sleep(0.05)
-    raise TimeoutError("audit did not finish")
+        return st if not st["running"] else None
+
+    return wait_until(done, timeout, what="the history audit")
 
 
 def export_albums(client: TestClient, names: list[str], dests=("flac", "mp3"), profile=None, **extra):

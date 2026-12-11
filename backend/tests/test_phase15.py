@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import hash_tree, jpeg_bytes, txt, wait_loaded
+from conftest import hash_tree, jpeg_bytes, txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -205,14 +205,13 @@ def test_nothing_but_history_modules_reads_history_rows():
 
 
 def wait_check(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    time.sleep(0.05)
-    while time.time() < end:
+    time.sleep(0.05)  # let the job register as running
+
+    def done():
         st = client.get("/api/destination-check").json()
-        if not st["running"] and st["signature"]:
-            return st
-        time.sleep(0.05)
-    raise TimeoutError(client.get("/api/destination-check").json())
+        return st if not st["running"] and st["signature"] else None
+
+    return wait_until(done, timeout, what="the destination check")
 
 
 def album_row(client: TestClient, name: str) -> dict:
@@ -348,14 +347,13 @@ def test_closing_the_workspace_stops_and_forgets_the_check(client, library):
 
 
 def wait_folder(client: TestClient, timeout: float = 60) -> dict:
-    end = time.time() + timeout
-    time.sleep(0.05)
-    while time.time() < end:
+    time.sleep(0.05)  # let the job register as running
+
+    def done():
         st = client.get("/api/folder-check").json()
-        if not st["running"]:
-            return st
-        time.sleep(0.05)
-    raise TimeoutError
+        return st if not st["running"] else None
+
+    return wait_until(done, timeout, what="the folder check")
 
 
 def start_check(client: TestClient, path: Path | str):
