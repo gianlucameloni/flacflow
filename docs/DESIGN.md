@@ -387,6 +387,11 @@ Decided on 2026-12-06. It keeps purchases "as they arrived", separate from the p
   - Albums with forced tracks can be archived, because moving them destroys nothing.
 - History. It records the new location of the originals, so badges and previous exports recognize the album with certainty, without falling back on the "probable" MD5 match. The cleanup report lists the origin and destination of every move.
 
+
+### 12.8 Roots by convention
+
+The export, archive and reference roots (12.6, 12.7, 14.13) have conventional container mount points: `/export` (one export volume), `/archive`, `/reference`. `Settings.allowed_roots`, `archive_root_paths` and `reference_root_paths` use one of them when the matching variable is empty or unset (a `${VAR}` left blank in a compose stack arrives as an empty string and counts as unset) **and a volume is mounted exactly there**. `settings.is_mounted` reads `/proc/self/mountinfo` (it also sees a bind mount of a folder of the same filesystem, which `os.path.ismount` misses) and falls back to `os.path.ismount` where that file does not exist. A folder that is not a mount point (the image's own `/export`, or nothing) is never used, so the optional features stay off until a volume is there; an explicit variable always wins. All the overlap checks of 12.6/12.7/14.13 apply unchanged to the resulting paths. The messages for a missing archive or reference volume now name the conventional path and show the compose line to add. Tests: `backend/tests/test_convention_roots.py`.
+
 ## 13. v1.2 roadmap
 
 Decided on 2026-12-06, in priority order. The principles of §1 always apply: ETL and not a library, always preview, originals untouchable except for explicit cleanup.

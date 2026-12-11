@@ -1,6 +1,7 @@
 """Application settings, read from the environment (see docs/PLAN.md)."""
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,6 +11,41 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from .i18n import LocalizedValueError, Msg
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Conventional container mount points (DESIGN 12.8): when the matching variable is empty, a volume mounted
+# here is used as the root; a folder that is not a mount point (the image's own, or nothing) is not.
+CONVENTION_ARCHIVE = Path("/archive")
+CONVENTION_REFERENCE = Path("/reference")
+CONVENTION_EXPORT = Path("/export")
+
+
+def _unescape_mountinfo(field: str) -> str:
+    """``/proc/self/mountinfo`` writes space, tab, newline and backslash as octal escapes."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), field)
+
+
+@lru_cache
+def mount_points() -> frozenset[str]:
+    """The mount points of this process (Linux: ``/proc/self/mountinfo``, which also sees a bind mount of a
+    folder of the same filesystem; elsewhere empty, the caller falls back to ``os.path.ismount``)."""
+    try:
+        text = Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return frozenset()
+    out: set[str] = set()
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) > 4:
+            out.add(os.path.normpath(_unescape_mountinfo(parts[4])))
+    return frozenset(out)
+
+
+def is_mounted(path: Path) -> bool:
+    """A volume is mounted exactly at ``path``."""
+    norm = os.path.normpath(str(path))
+    mounts = mount_points()
+    return norm in mounts if mounts else os.path.ismount(norm)
+
 DEV_DIR = REPO_ROOT / "dev"
 
 # lyrics service (DESIGN 18.1); tests point FLACFLOW_LRCLIB_URL at a local stub
@@ -94,7 +130,12 @@ class Settings(BaseSettings):
     def allowed_roots(self) -> list[Path]:
         """Absolute, normalized export roots (duplicates removed, order kept)."""
         raw = [r.strip() for r in self.export_roots.split(",") if r.strip()]
-        paths = [Path(r) for r in raw] if raw else [self.export_flac, self.export_mp3]
+        if raw:
+            paths = [Path(r) for r in raw]
+        elif is_mounted(CONVENTION_EXPORT):
+            paths = [CONVENTION_EXPORT]  # one volume on /export: the profiles pick their base folders inside it
+        else:
+            paths = [self.export_flac, self.export_mp3]
         out: list[Path] = []
         for p in paths:
             q = Path(os.path.normpath(p.absolute()))
@@ -104,9 +145,13 @@ class Settings(BaseSettings):
 
     @property
     def archive_root_paths(self) -> list[Path]:
-        """Absolute, normalized archive roots (duplicates removed, order kept); none by default."""
+        """Absolute, normalized archive roots (duplicates removed, order kept): ``FLACFLOW_ARCHIVE_ROOTS``, else a
+        volume mounted on ``/archive``, else none."""
         out: list[Path] = []
-        for r in self.archive_roots.split(","):
+        configured = self.archive_roots.strip()
+        if not configured and is_mounted(CONVENTION_ARCHIVE):
+            configured = str(CONVENTION_ARCHIVE)
+        for r in configured.split(","):
             if not r.strip():
                 continue
             q = Path(os.path.normpath(Path(r.strip()).absolute()))
@@ -117,9 +162,13 @@ class Settings(BaseSettings):
     @property
     def reference_root_paths(self) -> list[Path]:
         """Configured reference roots, absolute and normalized (duplicates removed); not yet
-        validated: see ``destinations.effective_reference_roots``."""
+        validated: see ``destinations.effective_reference_roots``. ``FLACFLOW_REFERENCE_ROOTS``, else a volume
+        mounted on ``/reference``, else none."""
         out: list[Path] = []
-        for r in self.reference_roots.replace(",", ":").split(":"):
+        configured = self.reference_roots.strip()
+        if not configured and is_mounted(CONVENTION_REFERENCE):
+            configured = str(CONVENTION_REFERENCE)
+        for r in configured.replace(",", ":").split(":"):
             if not r.strip():
                 continue
             q = Path(os.path.normpath(Path(r.strip()).absolute()))

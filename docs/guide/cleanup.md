@@ -63,8 +63,9 @@ Safety rules:
 
 Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3s.
 
-- Archive roots: `FLACFLOW_ARCHIVE_ROOTS` (comma-separated container paths, none by
-  default), e.g. a dedicated volume `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive`.
+- Archive roots: a dedicated volume mounted on `/archive` (e.g. `/mnt/user/Music/Originali:/archive`) is used by
+  itself; `FLACFLOW_ARCHIVE_ROOTS` (comma-separated container paths) overrides it for other paths or several roots.
+  None by default.
   At startup they are created if missing and checked (writable, no overlaps): `/api/config` and
   Settings › Cleanup › Originals archive show their status. An archive root cannot overlap `/source`,
   `/config` or the export roots (and vice versa).

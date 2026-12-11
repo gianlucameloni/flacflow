@@ -60,7 +60,7 @@ def test_no_archive_roots_by_default(client, settings):
     assert settings.archive_root_paths == []
     assert client.get("/api/config").json()["archive_roots"] == []
     r = set_archive(client, str(settings.source.parent / "archive"))
-    assert r.status_code == 400 and "radice d'archivio" in r.json()["detail"]
+    assert r.status_code == 400 and "volume d'archivio" in r.json()["detail"]
     assert set_archive(client, "").status_code == 200  # clearing is always fine
 
 
