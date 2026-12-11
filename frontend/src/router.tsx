@@ -35,7 +35,17 @@ const lazyPage = (node: ReactNode) => (
 
 const rootRoute = createRootRoute({ component: Layout });
 
-const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: WorkspacePage });
+// ?missing=GENRE: the By album list shows the albums that miss (or only partly have) that tag (DESIGN 18.17);
+// ?coverage=1: the Tag coverage dialog is open (Tools › Tag coverage)
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  validateSearch: (s: Record<string, unknown>): { missing?: string; coverage?: "1" } => ({
+    ...(typeof s.missing === "string" && s.missing ? { missing: s.missing.toUpperCase() } : {}),
+    ...(s.coverage === "1" || s.coverage === 1 ? { coverage: "1" as const } : {}),
+  }),
+  component: WorkspacePage,
+});
 const albumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/album/$albumId",

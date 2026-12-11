@@ -20,9 +20,9 @@ export function ToolsMenu({ className, activeClassName }: { className: string; a
     closedAt.current = Date.now();
     setAnchor(null);
   };
-  const go = (to: string) => {
+  const go = (to: string, search?: Record<string, string>) => {
     close();
-    void navigate({ to });
+    void navigate({ to, ...(search ? { search } : {}) });
   };
   return (
     <>
@@ -43,7 +43,7 @@ export function ToolsMenu({ className, activeClassName }: { className: string; a
       {anchor && (
         <Popover anchor={anchor} onClose={close} className="w-80 py-1" label={t("nav.tools")}>
           {TOOLS.map((tool) => (
-            <button key={tool.to} role="menuitem" tabIndex={-1} className={ITEM} data-testid={`tools-menu-${tool.to.split("/")[2]}`} onClick={() => go(tool.to)}>
+            <button key={tool.id} role="menuitem" tabIndex={-1} className={ITEM} data-testid={`tools-menu-${tool.id}`} onClick={() => go(tool.to, tool.search)}>
               <tool.icon size={18} aria-hidden className="mt-0.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
               <span className="min-w-0">
                 <span className="block font-medium">{t(tool.title)}</span>

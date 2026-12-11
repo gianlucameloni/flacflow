@@ -21,6 +21,7 @@ from .api.backup_routes import router as backup_router
 from .api.check_routes import router as check_router
 from .api.compare_routes import router as compare_router
 from .api.cover_search_routes import router as cover_search_router
+from .api.coverage_routes import router as coverage_router
 from .api.edit_routes import router as edit_router
 from .api.export_routes import router as export_router
 from .api.findings_routes import router as findings_router
@@ -320,6 +321,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(history_router)
     app.include_router(compare_router)
     app.include_router(check_router)
+    app.include_router(coverage_router)
     app.include_router(restructure_router)
     app.include_router(backup_router)
 
