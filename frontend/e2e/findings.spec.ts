@@ -97,3 +97,20 @@ test("review: the cover search opens as a panel on the album page (also from the
   await page.getByTestId("cover-search-open").click();
   await expect(panel).toBeVisible();
 });
+
+test("Album info: a definition table, a notes table with the action and Keep as is on one row, Escape closes", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  await page.goto(`/#/album/${album!.id}`);
+  await page.getByTestId("details-toggle").click();
+  const details = page.getByTestId("album-details");
+  await expect(details.locator("table th[scope=row]").first()).toHaveText("Integrità");
+  await expect(details.locator("tr", { hasText: "Percorso" }).locator("td")).toHaveClass(/font-mono/);
+  await expect(details.locator("li")).toHaveCount(0); // no bullets
+  const row = details.getByTestId("status-item").first();
+  await expect(row).toBeVisible();
+  expect(await row.evaluate((e) => e.tagName)).toBe("TR");
+  await expect(row.locator("td").last().getByTestId("finding-keep")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+});

@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import type { RuleDef, RuleTypeInfo } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { RuleForm } from "./RuleForm";
+import { SchemaSummary } from "./SchemaRuleView";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -91,6 +92,7 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
             {ruleName}
           </div>
           <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}</div>
+          <SchemaSummary ruleType={rule.type} params={draft} />
         </button>
         {dirty && <Badge tone="accent">{t("settings.modified")}</Badge>}
         <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title={t("settings.testThisRule")}>

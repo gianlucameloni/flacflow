@@ -46,3 +46,26 @@ test("the Common rules follow the schema: a recommended tag missing is a note in
   await page.getByTestId("details-toggle").click(); // notes are listed in Album info, never counted in the strip
   await expect(page.getByTestId("album-details")).toContainText("Tag consigliato mancante: GENRE");
 });
+
+test("Common rules: a rule that follows the tag schema shows the effective list, not its own", async ({ page }) => {
+  await page.goto("/#/settings?tab=albums&section=rules");
+  const card = page.locator("div.rounded-md.border").filter({ hasText: "Tieni solo questi tag" }).first();
+  await expect(card.getByTestId("rule-schema-summary")).toContainText("Segue lo schema dei tag");
+  await card.getByRole("button", { name: /Tieni solo questi tag/, expanded: false }).first().click();
+  const eff = card.getByTestId("schema-effective");
+  await expect(eff).toBeVisible();
+  await expect(eff.getByTestId("schema-effective-recommended").getByText("LABEL", { exact: true })).toBeVisible();
+  await expect(eff.getByTestId("schema-effective-managed")).toContainText("TITLE_INTL");
+  await expect(eff.getByTestId("schema-effective-note")).toContainText("_INTL");
+  await expect(card.getByLabel("Valore 1")).toHaveCount(0); // no editable list
+  await expect(card.getByTestId("schema-effective-edit")).toBeVisible();
+
+  // off: the manual list comes back and the summary goes
+  await card.getByRole("checkbox", { name: "Usa lo schema dei tag" }).uncheck();
+  await expect(card.getByTestId("schema-effective")).toHaveCount(0);
+  await expect(card.getByLabel("Valore 1").first()).toBeVisible();
+  // prefilled with the effective list of that moment (schema + managed), not the stale one: LABEL and TITLE_INTL are in
+  const values = await card.locator("input[aria-label^=Valore]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(values).toEqual(expect.arrayContaining(["LABEL", "TITLE", "TITLE_INTL"]));
+  await expect(card.getByTestId("rule-schema-summary")).toHaveCount(0);
+});
