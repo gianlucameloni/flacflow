@@ -673,7 +673,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
 function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const search = useSearch({ strict: false }) as { exclude?: string };
+  const search = useSearch({ strict: false }) as { exclude?: string; only?: string };
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
@@ -708,7 +708,9 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   }, []);
   const allIds = useMemo(() => (albums.data ?? []).map((a) => a.id), [albums.data]);
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
-  const sel = selected ?? new Set(allIds.filter((id) => !excluded.has(id)));
+  // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
+  const only = search.only ? Number(search.only) : null;
+  const sel = selected ?? new Set(only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   // international titles (DESIGN 18.10): stored in the workspace but a selected destination does not add them
   const intlOff = hasAnyIntl(allTracks.data?.tracks ?? []) ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];

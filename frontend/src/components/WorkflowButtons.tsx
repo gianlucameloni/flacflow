@@ -15,7 +15,8 @@ import { Button } from "./ui/Button";
  * never had them applied, then the export. With `slot` (an element, or null while it mounts) the buttons render into that element (the Workspace page
  * puts them next to its view switcher while the views own the selection that is the scope of "Apply rules…").
  * With `albumId` (the single-album page) "Apply rules…" acts on that album only, so its badge speaks of that album
- * («Not applied»), never of the library; the other albums still waiting go in the tooltip.
+ * («Not applied»), never of the library; the other albums still waiting go in the tooltip. «Go to export» is the
+ * same: no library count, and the Export page opens with that album alone selected (`?only=`).
  */
 export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => void; title: string; slot?: HTMLElement | null; albumId?: number }) {
   const t = useT();
@@ -26,8 +27,11 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
   const blocked = list.filter(isBlocked);
   const ready = list.length - blocked.length;
   const stage: "rules" | "export" = (albumId !== undefined ? pending.some((a) => a.id === albumId) : pending.length > 0) ? "rules" : "export";
+  // on the album page everything speaks of that album: no count of the library, the export opens with it alone
   const exportLabel =
-    blocked.length > 0 && stage === "export"
+    albumId !== undefined
+      ? t("workspace.goToExport")
+      : blocked.length > 0 && stage === "export"
       ? t("workspace.exportReadyN", { n: ready })
       : stage === "export" && list.length > 0
         ? t("workspace.goToExportReady", { n: ready })
@@ -58,10 +62,10 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
       </Button>
       <Link
         to="/export"
-        search={blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}}
+        search={albumId !== undefined ? { only: String(albumId) } : blocked.length > 0 && stage === "export" ? { exclude: blocked.map((a) => a.id).join(",") } : {}}
         className={`btn ${stage === "export" ? "btn-primary" : ""}`}
         data-testid="go-export"
-        title={t("workspace.nextStepWrite")}
+        title={albumId !== undefined ? t("workspace.exportThisAlbum") : t("workspace.nextStepWrite")}
       >
         {exportLabel} <ArrowRight size={16} aria-hidden />
       </Link>

@@ -1552,6 +1552,7 @@ export const it = {
   "workspace.newTag": "Nuovo tag",
   "workspace.newTagColumn": "Nuova colonna tag",
   "workspace.newTagValue": "Valore del nuovo tag",
+  "workspace.exportThisAlbum": "Esporta questo album: la pagina Esporta si apre con questo selezionato",
   "workspace.nextStepWrite": "Passo successivo: scrivi gli album nelle cartelle di destinazione",
   "workspace.noChanges": "Nessuna modifica",
   "workspace.noCover": "Nessuna copertina",
