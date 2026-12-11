@@ -7,6 +7,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
 import { SettingsLink } from "./SettingsLink";
+import { RT } from "./reviewTable";
 import { toast } from "./Toast";
 import { SOURCE_NAME, ReleaseSummary, releaseLabel } from "./intlShared";
 import { Alert } from "./ui/Alert";
@@ -175,14 +176,21 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
             <div className={busy ? "opacity-60" : ""}>
               {fields.length > 0 ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[40rem] text-sm" data-testid="of-rows">
-                    <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                  <table className={RT.table} data-testid="of-rows">
+                    <colgroup>
+                      <col className="w-28" />
+                      <col className="w-[24%]" />
+                      <col />
+                      <col className="w-36" />
+                      <col className="w-16" />
+                    </colgroup>
+                    <thead className={RT.thead}>
                       <tr>
-                        <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
-                        <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
-                        <th className="pr-2 font-medium">{t("onlineFill.colProposed")}</th>
-                        <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
-                        <th className="w-14 font-medium">{t("onlineFill.colUse")}</th>
+                        <th className={RT.th}>{t("onlineFill.colField")}</th>
+                        <th className={RT.th}>{t("onlineFill.colCurrent")}</th>
+                        <th className={RT.th}>{t("onlineFill.colProposed")}</th>
+                        <th className={RT.th}>{t("onlineFill.colSource")}</th>
+                        <th className={RT.th}>{t("onlineFill.colUse")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -211,14 +219,21 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                     <>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.diffHelp")}</p>
                       <div className="overflow-x-auto">
-                        <table className="w-full min-w-[40rem] text-sm" data-testid="of-diff-rows">
-                          <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                        <table className={RT.table} data-testid="of-diff-rows">
+                          <colgroup>
+                            <col className="w-28" />
+                            <col className="w-[24%]" />
+                            <col />
+                            <col className="w-36" />
+                            <col className="w-20" />
+                          </colgroup>
+                          <thead className={RT.thead}>
                             <tr>
-                              <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
-                              <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
-                              <th className="pr-2 font-medium">{t("onlineFill.colOnline")}</th>
-                              <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
-                              <th className="w-20 font-medium">{t("onlineFill.colReplace")}</th>
+                              <th className={RT.th}>{t("onlineFill.colField")}</th>
+                              <th className={RT.th}>{t("onlineFill.colCurrent")}</th>
+                              <th className={RT.th}>{t("onlineFill.colOnline")}</th>
+                              <th className={RT.th}>{t("onlineFill.colSource")}</th>
+                              <th className={RT.th}>{t("onlineFill.colReplace")}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -262,28 +277,28 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
 function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
-    <tr className={`align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30 ${first ? "outline outline-2 outline-blue-400" : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
-      <td className="whitespace-nowrap py-1.5 pl-1 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
+    <tr className={`${RT.row} ${first ? RT.rowHighlight : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
+      <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.onTracks", { n: f.track_ids.length, total })}</div>}
       </td>
-      <td className="py-1.5 pr-2" data-testid="of-current">
+      <td className={RT.td} data-testid="of-current">
         {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
       </td>
-      <td className="py-1.5 pr-2">
+      <td className={RT.td}>
         <div className="font-medium" data-testid="of-value">
           {f.value}
         </div>
         {f.level === "hint" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.hintNote")}</div>}
         {f.level === "group" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
       </td>
-      <td className="py-1.5 pr-2">
+      <td className={RT.td}>
         <Badge tone={f.level === "hint" ? "neutral" : "info"} data-testid="of-source" data-source={f.source}>
           {SOURCE_NAME[f.source]}
           {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
         </Badge>
       </td>
-      <td className="py-1.5">
+      <td className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.selectRow", { tag: f.tag })} data-testid="of-check" onChange={(e) => onChange(e.target.checked)} />
       </td>
     </tr>
@@ -293,15 +308,15 @@ function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; 
 function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: number; checked: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
-    <tr className="align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
-      <td className="whitespace-nowrap py-1.5 pl-1 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
+    <tr className={RT.row} data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
+      <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.differsOnTracks", { n: f.track_ids.length, total })}</div>}
       </td>
-      <td className="py-1.5 pr-2" data-testid="of-diff-current">
+      <td className={RT.td} data-testid="of-diff-current">
         {f.current.join(" / ")}
       </td>
-      <td className="py-1.5 pr-2">
+      <td className={RT.td}>
         <div className="font-medium" data-testid="of-diff-value">
           {f.value}
         </div>
@@ -309,12 +324,12 @@ function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: nu
           <Badge tone={f.severity === "warn" ? "warn" : "neutral"}>{t(`onlineFill.severity.${f.severity}`)}</Badge> {t(`onlineFill.reason.${f.reason}`)}
         </div>
       </td>
-      <td className="py-1.5 pr-2">
+      <td className={RT.td}>
         <Badge tone="info" data-source={f.source}>
           {SOURCE_NAME[f.source]}
         </Badge>
       </td>
-      <td className="py-1.5">
+      <td className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.replaceRow", { tag: f.tag })} data-testid="of-diff-check" onChange={(e) => onChange(e.target.checked)} />
       </td>
     </tr>

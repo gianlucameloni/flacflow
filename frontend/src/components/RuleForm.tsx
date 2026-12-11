@@ -2,6 +2,7 @@ import { Plus, Wand2, X } from "lucide-react";
 import { useState } from "react";
 import type { RuleField } from "../api/types";
 import { PatternBuilder } from "./PatternBuilder";
+import { EffectiveSchemaList, followsSchema } from "./SchemaRuleView";
 import { Button } from "./ui/Button";
 import { ruleFieldHelp, ruleFieldLabel, ruleOptionLabel } from "../lib";
 import { useT } from "../i18n";
@@ -131,13 +132,17 @@ export function RuleForm({
   const t = useT();
   const [builder, setBuilder] = useState(false);
   if (fields.length === 0) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.noParameters")}</p>;
+  // a rule that follows the tag schema ignores its own lists: they are replaced by the effective, read-only list
+  const follows = followsSchema(ruleType, params);
+  const hidden = follows ? (ruleType === "check_required" ? ["tags", "recommended"] : ["tags"]) : [];
   return (
     <div className="space-y-3">
-      {fields.map((f) => (
+      {fields.filter((f) => !hidden.includes(f.name)).map((f) => (
         <div key={f.name}>
           <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{ruleFieldLabel(ruleType, f)}</div>
           <FieldInput f={f} value={params[f.name] ?? f.default} onChange={(v) => onChange({ ...params, [f.name]: v })} label={ruleFieldLabel(ruleType, f)} ruleType={ruleType} />
           {f.help && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{ruleFieldHelp(ruleType, f)}</p>}
+          {follows && f.name === "from_schema" && ruleType && <div className="mt-2"><EffectiveSchemaList ruleType={ruleType} /></div>}
           {ruleType === "tag_from_path" && f.name === "pattern" && (
             <Button size="sm" icon={Wand2} className="mt-1.5" onClick={() => setBuilder(true)} data-testid="open-pattern-builder">
               {t("settings.buildFromThe")}

@@ -540,6 +540,7 @@ test("Keep original titles is reversible: Kept as is › Restore brings the sugg
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   const kept = page.getByTestId("status-kept-item").filter({ hasText: "Titoli nella scrittura originale" });
   await expect(kept).toHaveCount(1);
+  await page.keyboard.press("Escape"); // Album info is a modal dialog
 
   // still reachable: ⋯ › International titles…, the finding stays kept
   await page.getByTestId("more-button").click();

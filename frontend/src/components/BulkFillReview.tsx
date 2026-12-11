@@ -8,6 +8,7 @@ import { useBulkFillState } from "../hooks/useBulkFill";
 import { toastUndoable } from "../hooks/useHistory";
 import { useQuery } from "@tanstack/react-query";
 import { useT } from "../i18n";
+import { RT } from "./reviewTable";
 import { toast } from "./Toast";
 import { SOURCE_NAME } from "./intlShared";
 import { Alert } from "./ui/Alert";
@@ -106,23 +107,31 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
             </Button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-sm" data-testid="bf-rows">
-              <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+            <table className={RT.table} data-testid="bf-rows">
+              <colgroup>
+                <col className="w-[22%]" />
+                <col className="w-28" />
+                <col className="w-[20%]" />
+                <col />
+                <col className="w-36" />
+                <col className="w-16" />
+              </colgroup>
+              <thead className={RT.thead}>
                 <tr>
-                  <th className="pr-2 font-medium">{t("bulkFill.colAlbum")}</th>
-                  <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
-                  <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
-                  <th className="pr-2 font-medium">{t("onlineFill.colProposed")}</th>
-                  <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
-                  <th className="w-14 font-medium">{t("onlineFill.colUse")}</th>
+                  <th className={RT.th}>{t("bulkFill.colAlbum")}</th>
+                  <th className={RT.th}>{t("onlineFill.colField")}</th>
+                  <th className={RT.th}>{t("onlineFill.colCurrent")}</th>
+                  <th className={RT.th}>{t("onlineFill.colProposed")}</th>
+                  <th className={RT.th}>{t("onlineFill.colSource")}</th>
+                  <th className={RT.th}>{t("onlineFill.colUse")}</th>
                 </tr>
               </thead>
               <tbody>
                 {matched.map((item) => (
                   <Fragment key={item.album_id}>
                     {item.fields.map((f, i) => (
-                      <tr key={f.tag} className={`align-top ${i === 0 ? "border-t border-zinc-200 dark:border-zinc-700" : ""}`} data-testid="bf-row" data-album={item.album_id} data-tag={f.tag}>
-                        <td className="py-1.5 pr-2">
+                      <tr key={f.tag} className={`align-top ${i === 0 ? RT.groupStart : ""}`} data-testid="bf-row" data-album={item.album_id} data-tag={f.tag}>
+                        <td className={RT.td}>
                           {i === 0 && (
                             <>
                               <div className="font-medium" data-testid="bf-album">{item.album}</div>
@@ -130,18 +139,18 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
                             </>
                           )}
                         </td>
-                        <td className="whitespace-nowrap py-1.5 pr-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">{f.tag}</td>
-                        <td className="py-1.5 pr-2">
+                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-zinc-600 dark:text-zinc-300">{f.tag}</td>
+                        <td className={RT.td}>
                           {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
                         </td>
-                        <td className="py-1.5 pr-2 font-medium" data-testid="bf-value">{f.value}</td>
-                        <td className="py-1.5 pr-2">
+                        <td className={`${RT.td} font-medium`} data-testid="bf-value">{f.value}</td>
+                        <td className={RT.td}>
                           <Badge tone={f.level === "hint" ? "neutral" : "info"} data-source={f.source}>
                             {SOURCE_NAME[f.source]}
                             {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
                           </Badge>
                         </td>
-                        <td className="py-1.5">
+                        <td className={RT.td}>
                           <input
                             type="checkbox"
                             checked={!!checked[key(item.album_id, f.tag)]}
