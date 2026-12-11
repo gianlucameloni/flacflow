@@ -127,7 +127,7 @@ def _run_flac(
             stdout=subprocess.PIPE if hash_stdout else subprocess.DEVNULL, stderr=err,
         )
         if registry:
-            registry.add(proc)
+            registry.add(proc, check=check_cancel)
         try:
             if hash_stdout:
                 assert proc.stdout is not None

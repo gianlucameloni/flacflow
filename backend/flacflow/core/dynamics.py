@@ -259,7 +259,7 @@ def measure_file(
     except OSError as exc:
         raise AnalysisError(Msg("analysis.start_failed", error=str(exc))) from exc
     if registry is not None:
-        registry.add(proc)
+        registry.add(proc, cancel)
     meter = LevelMeter(sample_rate, ch, bit_depth)
     frame_bytes = 4 * ch
     want = frame_bytes * max(1, meter.block // 2)

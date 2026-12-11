@@ -113,7 +113,7 @@ def ffmpeg_decoder(
         except OSError as exc:
             raise AnalysisError(Msg("analysis.start_failed", error=str(exc))) from exc
         if registry is not None:
-            registry.add(proc)
+            registry.add(proc, cancel)
         try:
             out, err = proc.communicate()
         finally:

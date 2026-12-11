@@ -152,7 +152,7 @@ def run_ffmpeg(
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err)
         if registry is not None:
-            registry.add(proc)
+            registry.add(proc, cancel)
         try:
             assert proc.stdout is not None
             for raw in proc.stdout:

@@ -542,3 +542,14 @@ def test_cancel_between_spawn_and_register_still_stops_the_process(tmp_path, mon
     with pytest.raises(InterruptedError):
         run_flac_test(tmp_path / "x.flac", ProcessRegistry(), cancel)
     assert time.monotonic() - t0 < 10
+
+
+def test_verify_cancel_between_spawn_and_register_still_stops_the_decoder(flac_ok, tmp_path, monkeypatch):
+    """The cancel (set + kill_all) ran before the decoder was registered: it must not run on."""
+    _fake_flac(tmp_path, monkeypatch)  # a ``flac`` that sleeps 30 s
+    cancel = threading.Event()
+    cancel.set()
+    t0 = time.monotonic()
+    with pytest.raises(verify.VerifyCancelled):
+        verify.verify_flac(flac_ok, flac_ok, {}, [], verify.CoverOptions(), registry=ProcessRegistry(), cancel=cancel)
+    assert time.monotonic() - t0 < 10
