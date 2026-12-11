@@ -144,6 +144,14 @@ class Track(SQLModel, table=True):
     src_format: str | None = None
     staged_path: str | None = None
     conversion: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # lossy sources (DESIGN 18.15): MP3 / AAC / Opus / Vorbis files are loaded as they are (no staging copy) and
+    # never re-encoded. ``codec`` is mp3 | aac | opus | vorbis, ``bitrate`` the average in kbps, ``bitrate_mode``
+    # cbr | vbr | abr (None when unknown) and ``vbr_quality`` the LAME -V preset of an MP3 when its header says it
+    lossy: bool = False
+    codec: str | None = None
+    bitrate: int | None = None
+    bitrate_mode: str | None = None
+    vbr_quality: int | None = None
 
 
 class Changeset(SQLModel, table=True):

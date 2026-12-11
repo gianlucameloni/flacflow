@@ -77,3 +77,64 @@ def make_dsf(path: Path, rate: int = 2822400, seconds: float = 0.5, channels: in
         f.tags.add(TRCK(encoding=3, text=track))
         f.save()
     return path
+
+
+# ---- lossy sources (DESIGN 18.15)
+
+
+def make_mp3(path: Path, tags: dict[str, str] | None = None, cover: bytes | None = None, mode: str = "cbr320",
+             v1: bool = False, seconds: float = 0.6, freq: int = 440, id3_version: int = 3) -> Path:
+    """An MP3 made by ``lame`` (``cbr320`` | ``v0`` | ``abr``), with ID3 tags (v2.3 by default, as many shops write
+    them) and an optional front cover."""
+    from mutagen.id3 import APIC, ID3, TALB, TDRC, TIT2, TPE1, TPOS, TRCK, TXXX, TYER
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wav = path.with_suffix(".tmp.wav")
+    ffmpeg(*sine(44100, seconds, freq), "-ac", "2", "-c:a", "pcm_s16le", str(wav))
+    args = {"cbr320": ["--cbr", "-b", "320"], "v0": ["-V0"], "abr": ["--abr", "192"]}[mode]
+    subprocess.run(["lame", "--quiet", *args, str(wav), str(path)], check=True, stdin=subprocess.DEVNULL)
+    wav.unlink()
+    id3 = ID3()
+    t = tags or {}
+    frames = {"title": TIT2, "artist": TPE1, "album": TALB, "track": TRCK, "disc": TPOS}
+    for k, f in frames.items():
+        if k in t:
+            id3.add(f(encoding=1, text=[t[k]]))
+    if "date" in t:
+        id3.add((TYER if id3_version == 3 else TDRC)(encoding=1, text=[t["date"]]))
+    for k, v in t.items():
+        if k.startswith("txxx:"):
+            id3.add(TXXX(encoding=1, desc=k[5:], text=[v]))
+    if cover:
+        id3.add(APIC(encoding=1, mime="image/jpeg", type=3, desc="", data=cover))
+    id3.save(path, v2_version=id3_version, v1=2 if v1 else 0)
+    return path
+
+
+def make_opus(path: Path, tags: dict[str, str] | None = None, cover: bytes | None = None, seconds: float = 0.6,
+              freq: int = 440) -> Path:
+    """An Opus file (libopus 96 kbps); a ``.ogg`` name makes an Ogg Opus with the generic extension."""
+    from mutagen.oggopus import OggOpus
+
+    from flacflow.core.export.images import PreparedImage
+    from flacflow.core.export.lossy_encoder import picture_block
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg(*sine(48000, seconds, freq), "-ac", "2", "-c:a", "libopus", "-b:a", "96k", "-map_metadata", "-1",
+           "-f", "opus", str(path))
+    f = OggOpus(path)
+    f.tags.clear()
+    for k, v in (tags or {}).items():
+        f.tags.append((k, v))
+    if cover:
+        f.tags.append(("METADATA_BLOCK_PICTURE", picture_block(PreparedImage(cover, "image/jpeg", 64, 64, 24))))
+    f.save()
+    return path
+
+
+def make_vorbis(path: Path, tags: dict[str, str] | None = None, seconds: float = 0.6) -> Path:
+    """An Ogg Vorbis file (the experimental ffmpeg encoder: libvorbis is not always built in)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg(*sine(44100, seconds), "-ac", "2", "-c:a", "vorbis", "-strict", "-2", "-q:a", "4", *_meta(tags or {}),
+           "-f", "ogg", str(path))
+    return path

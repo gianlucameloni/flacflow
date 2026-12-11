@@ -27,6 +27,14 @@ preview (with confirmation: the copy will have the same defects). Forced tracks 
 recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only an information note in the
 preview (not a warning); if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
 
+## Lossy sources
+
+For a lossy source ([MP3, AAC, Opus](workspace.md#lossy-sources-mp3-aac-opus)) the integrity check is a complete decode with `ffmpeg -v error`:
+any decoder complaint marks the track *Corrupt*, otherwise it is *ok*. There is no MD5 to compare, so *Not verifiable* never applies and the missing-MD5
+logic is skipped. The spectral analysis, which looks for upsampling and fake hi-res, does not apply to a file that is already lossy: its status is *Not
+applicable* and the album shows the note *Lossy source: spectral analysis not applicable*. The dynamic range, true peak and clipping measures come from
+that analysis, so they are not shown either.
+
 ## Spectral analysis and hi-res authenticity
 
 On request (the *Start spectral analysis* button, on all albums, the checked albums or the selected tracks;
@@ -137,7 +145,7 @@ default profile (the first one) it uses its active destinations. These are non-b
   FLACs with the same STREAMINFO audio MD5 as a track of the album, for example an album bought again under a different title. Only
   the file header is read and the search is limited to 2000 FLACs per searched folder: if the limit is hit the badge says so
   (“Partial search”). Files in the album's own folder are already covered by the "already present" warning. Tracks whose source has no MD5 cannot be
-  searched: the export preview lists a note *Duplicate search not possible: MD5 missing* (or the partial variant) for that album. There is no badge on the album list.
+  searched: the export preview lists a note *Duplicate search not possible: MD5 missing* (or the partial variant) for that album. There is no badge on the album list. Lossy tracks have no MD5 and are left out of this search (they get only the *already present* check, by folder).
 
 ## See also
 

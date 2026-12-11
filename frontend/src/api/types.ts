@@ -109,7 +109,8 @@ export interface AnalysisData {
   title: MsgText;
   explanation: MsgText;
 }
-export type AnalysisStatus = "pending" | "running" | "done" | "error";
+/** `na`: a lossy source is never analysed (DESIGN 18.15) */
+export type AnalysisStatus = "pending" | "running" | "done" | "error" | "na";
 export interface TrackAnalysis {
   status: AnalysisStatus;
   message: MsgText | null;
@@ -122,6 +123,8 @@ export interface AlbumAnalysis {
   pending: number;
   running: number;
   error: number;
+  /** lossy tracks: spectral analysis not applicable */
+  na: number;
   suspects: number;
   worst: Verdict | null;
   majority: Verdict | null;
@@ -169,6 +172,8 @@ export interface LyricsRequest {
   overwrite?: boolean;
 }
 
+export type SourceKind = "lossless" | "lossy" | "mixed";
+
 export interface AlbumSummary {
   id: number;
   folder_rel: string;
@@ -184,6 +189,10 @@ export interface AlbumSummary {
   cover: "embedded" | "file" | null;
   /** formats of the original files (FLAC, ALAC, WAV, AIFF, DSD64...) most frequent first (DESIGN 17.2) */
   source_formats: string[];
+  /** lossless files, lossy ones (MP3, AAC, Opus, Vorbis: loaded as they are, never re-encoded) or both (DESIGN 18.15) */
+  source_kind: SourceKind;
+  /** `FLAC 24 bit/96 kHz`, `MP3 320 kbps CBR`, `MP3 V0`, `AAC 256 kbps`, `Opus 160 kbps` */
+  source_summary: MsgText;
   converted_from_dsd: boolean;
   /** visible notes on the conversion (32-bit reduced to 24, DSD rate) */
   notes: MsgText[];
@@ -317,6 +326,13 @@ export interface TrackView {
   pictures_modified: boolean;
   integrity: TrackIntegrity;
   analysis: TrackAnalysis;
+  /** a lossy source (DESIGN 18.15): `codec` is mp3 | aac | opus | vorbis; `format_label` e.g. `MP3 320 kbps CBR` */
+  lossy: boolean;
+  codec: string | null;
+  bitrate: number | null;
+  bitrate_mode: string | null;
+  vbr_quality: number | null;
+  format_label: string;
 }
 
 export interface AlbumTracks {
@@ -822,6 +838,14 @@ export interface PlanItem {
   exists: boolean;
   integrity: IntegrityStatus;
   forced: boolean;
+  /** a lossy source copied as it is (DESIGN 18.15) */
+  lossy: boolean;
+}
+export interface PlanLossyAlbum {
+  kind: SourceKind;
+  summary: string;
+  exported: Destination[];
+  skipped: Destination[];
 }
 export interface PlanCover {
   album_id: number;
@@ -910,6 +934,8 @@ export interface ExportPlan {
   lrcs?: PlanLrc[];
   /** FLAC / MP3 / Opus / AAC / ALAC per destination */
   labels: Partial<Record<Destination, MsgText>>;
+  /** albums with lossy files: where they go and where they are skipped (no re-encoding); by album id */
+  lossy_albums: Record<string, PlanLossyAlbum>;
   /** what the destination check found for these albums (DESIGN 14.3); only warnings */
   destination_check: PlanDestCheck;
   ok: boolean;

@@ -108,7 +108,7 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
   const verdict = an.suspects > 0 ? (an.worst ?? an.majority) : an.majority;
   const lv = an.levels;
   const levels = [lv.dr != null && t("analysisLevels.dr", { n: lv.dr }), lv.worst_tp_db != null && t("analysisLevels.tpShort", { tp: fmtNumber(lv.worst_tp_db, 1) })].filter(Boolean);
-  const sourceFormats = album.source_formats.filter((f) => f !== "FLAC");
+  const sourceFormats = album.source_kind === "lossless" ? album.source_formats.filter((f) => f !== "FLAC") : [];
   const dc = album.dest_check;
   // one fact, one place: what a row above already says is not repeated in the notes
   const rest = model.notes.filter((n) => !["no_cover", "present", "suspect", "int-md5", "no-provider"].includes(n.key));
@@ -119,7 +119,7 @@ function Details({ album, model, coverInfo, onSpectrogram, focus }: { album: Alb
         {an.running > 0 ? (
           t("workspace.analysisInProgress")
         ) : !verdict || an.done === 0 ? (
-          t("status.notAnalysed")
+          an.na > 0 && an.na === an.total ? t("status.analysisNa") : t("status.notAnalysed")
         ) : (
           <span className="inline-flex flex-wrap items-center gap-x-2">
             {t("status.analysisRow", { verdict: VERDICT_LABEL[verdict] ?? verdict, done: an.done, total: an.total })}

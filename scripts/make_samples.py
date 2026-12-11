@@ -85,6 +85,27 @@ def make_track(
     f.save()
 
 
+def make_mp3(path: Path, tags: dict[str, str], cover: bytes, freq: int = 330) -> None:
+    """A 320 kbps CBR MP3 (ffmpeg's libmp3lame) with ID3v2.3 tags and an embedded cover, as a shop would sell it."""
+    from mutagen.id3 import APIC, ID3, TALB, TIT2, TPE1, TPOS, TRCK, TYER
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration=2.5:sample_rate=44100",
+         "-ac", "2", "-c:a", "libmp3lame", "-b:a", "320k", "-map_metadata", "-1", "-write_id3v2", "0", "-write_xing", "1",
+         str(path)],
+        check=True,
+    )
+    id3 = ID3()
+    for key, frame in (("title", TIT2), ("artist", TPE1), ("album", TALB), ("track", TRCK), ("disc", TPOS)):
+        if key in tags:
+            id3.add(frame(encoding=1, text=[tags[key]]))
+    if "year" in tags:
+        id3.add(TYER(encoding=1, text=[tags["year"]]))
+    id3.add(APIC(encoding=1, mime="image/jpeg", type=3, desc="", data=cover))
+    id3.save(path, v2_version=3)
+
+
 def build(dest: Path) -> None:
     acq = dest / "Acquisti"
 
@@ -157,6 +178,16 @@ def build(dest: Path) -> None:
             rate=44100,
         )
 
+    # 6. A lossy purchase (DESIGN 18.15): an MP3 album, loaded as it is and exported without re-encoding
+    base = acq / "Amazon" / "Lena Moss - Paper Boats"
+    cov = cover_jpeg("Paper Boats", (200, 120, 40))
+    for n, title in enumerate(["Folded", "Current", "Harbor Bell"], 1):
+        make_mp3(
+            base / f"{n:02d} {title}.mp3",
+            {"title": title, "artist": "Lena Moss", "album": "Paper Boats", "track": f"{n}/3", "year": "2025"},
+            cov, freq=330 + 40 * n,
+        )
+
     (dest / MARKER).write_text("ok\n")
 
 
@@ -179,7 +210,8 @@ def main() -> int:
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
     n = sum(1 for _ in (dest / "Acquisti").rglob("*.flac"))
-    print(f"Generated {n} FLAC files in {dest / 'Acquisti'}")
+    m = sum(1 for _ in (dest / "Acquisti").rglob("*.mp3"))
+    print(f"Generated {n} FLAC and {m} MP3 files in {dest / 'Acquisti'}")
     return 0
 
 

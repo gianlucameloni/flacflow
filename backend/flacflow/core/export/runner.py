@@ -60,6 +60,7 @@ from .flac_writer import (
     write_flac,
 )
 from .images import CoverOptions, PreparedImage, prepare, prepare_cover_jpg
+from .lossy_copy import strip_gain_tags, write_lossy_copy
 from .lossy_encoder import alac_decision, write_lossy
 from .lrc import lrc_bytes
 from .mp3_encoder import ProcessRegistry, write_mp3
@@ -79,6 +80,7 @@ from .verify import (
     verify_flac,
     verify_flac_lite,
     verify_lossy,
+    verify_lossy_copy,
     verify_mp3,
 )
 
@@ -133,6 +135,8 @@ class TrackJob:
     album: AlbumRef = field(default_factory=AlbumRef)
     track_id: int = 0
     bit_depth: int = 0
+    lossy: bool = False  # a lossy source copied as it is, never re-encoded (DESIGN 18.15)
+    codec: str = ""  # of that lossy source: mp3 | aac | opus
     filled_md5: int = 0  # set by the worker when the missing STREAMINFO MD5 was computed
     # outcome, filled in by the worker: fingerprint (size, mtime_ns, sha256), status, message
     fp: tuple[int, int, str] | None = None
@@ -533,7 +537,7 @@ class ExportManager:
                     src_path,
                     resolve_inside(root, it.path),
                     it.path,
-                    compose_tags(t.current_tags, cfgs[it.destination].intl_titles, intl_format),
+                    lossy_tags(t, cfgs[it.destination], intl_format),
                     refs(t),
                     t.sample_rate,
                     t.channels,
@@ -544,6 +548,8 @@ class ExportManager:
                     album_refs[it.album_id],
                     it.track_id,
                     t.bit_depth,
+                    lossy=t.lossy,
+                    codec=t.codec or "",
                 )
             )
             rows[row.id] = (it.album_id, name, it.destination, "track", "pending")  # type: ignore[index]
@@ -858,7 +864,7 @@ class ExportManager:
         wanted: dict[int, set[int]] = defaultdict(set)
         album_mode: set[int] = set()
         for j in jobs:
-            if not isinstance(j, TrackJob):
+            if not isinstance(j, TrackJob) or j.lossy:  # a lossy copy keeps the gain tags it has: nothing is measured
                 continue
             mode = cfg.cfgs[j.destination].replaygain
             if mode != "off":
@@ -1013,7 +1019,7 @@ class ExportManager:
         results = calc.run(cfg.rg_albums)
         by_album = {r.album_id: r for r in results}
         for j in jobs:
-            if not isinstance(j, TrackJob):
+            if not isinstance(j, TrackJob) or j.lossy:
                 continue
             mode = cfg.cfgs[j.destination].replaygain
             if mode == "off":
@@ -1176,6 +1182,17 @@ class ExportManager:
         def filled(md5: int) -> None:
             job.filled_md5 = md5
 
+        if job.lossy:  # copied as it is: only the tags and the cover are written (DESIGN 18.15)
+            specs = self._specs(job.pictures, cfg)
+            front = next((s for s in specs if s.pic_type == T.FRONT_COVER), specs[0] if specs else None)
+            prepared = prepare(front.data, front.mime, opts, front.cache_key) if front else None
+            enc = cfg.encoder if job.codec == "mp3" else None
+            write_lossy_copy(
+                job.src, job.dest, job.tags, prepared, job.codec,
+                id3_version=enc.id3_version if enc else "2.4", id3v1=enc.id3v1 if enc else False,
+                register_tmp=self._reg, unregister_tmp=self._unreg, check_cancel=self._check_cancel,
+            )
+            return prepared
         if job.destination == "flac":
             fcfg = cfg.cfgs["flac"]
             assert isinstance(fcfg, FlacConfig)
@@ -1229,7 +1246,14 @@ class ExportManager:
         )
         self._emit(run_id)
         dcfg = cfg.cfgs[job.destination]
-        if job.destination == "flac":
+        if job.lossy:
+            enc = cfg.encoder if job.codec == "mp3" else None
+            ok, msg = verify_lossy_copy(
+                job.src, job.dest, job.tags, prepared, job.codec,
+                id3_version=enc.id3_version if enc else "2.4", id3v1=enc.id3v1 if enc else False,
+                registry=self.registry, cancel=self._cancel,
+            )
+        elif job.destination == "flac":
             opts = CoverOptions(dcfg.cover_mode, dcfg.cover_max_px, dcfg.jpeg_quality)
             ok, msg = verify_flac(
                 job.src, job.dest, job.tags, self._specs(job.pictures, cfg), opts,
@@ -1495,6 +1519,13 @@ class ExportManager:
                 same = False
             return ("verified", None) if same else ("verify_failed", Msg("export.manifest_reread_differs", name=MANIFEST_NAME))
         return "written", None
+
+
+def lossy_tags(t: Track, cfg: DestinationConfig, intl_format: str) -> T.Tags:
+    """The tags a track is written with: the overlay with the international titles composed (DESIGN 18.10). A lossy
+    copy keeps the ReplayGain tags of its source, unless the destination's ReplayGain option is off."""
+    tags = compose_tags(t.current_tags, cfg.intl_titles, intl_format)
+    return strip_gain_tags(tags) if t.lossy and cfg.replaygain == "off" else tags
 
 
 def _playlist_bytes(job: PlaylistJob) -> bytes:

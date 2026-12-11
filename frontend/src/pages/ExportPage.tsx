@@ -7,6 +7,7 @@ import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
+import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
@@ -618,12 +619,13 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
   const t = useT();
   return (
     <li>
-      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
         <input type="checkbox" checked={checked} onChange={onToggle} />
         <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
         </span>
         <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
+        <SourceBadge kind={a.source_kind} summary={a.source_summary} compact />
         {/* the pill opens the album's items with their one-click fixes; a click on it must not toggle the row */}
         <span
           data-testid="export-album-badges"
@@ -1015,6 +1017,28 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                     ))}
                   </ul>
                 )}
+              </div>
+            )}
+
+            {/* lossy sources: where they go and where they are skipped (never re-encoded, DESIGN 18.15) */}
+            {Object.keys(plan.lossy_albums ?? {}).length > 0 && (
+              <div className="space-y-1 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="plan-lossy">
+                <p className="font-medium text-zinc-700 dark:text-zinc-300">{t("export.lossyHeading")}</p>
+                <ul className="space-y-1">
+                  {Object.entries(plan.lossy_albums).map(([id, info]) => {
+                    const names = (ds: Destination[]) => ds.map((d) => t.msg(plan.labels[d])).join(", ");
+                    return (
+                      <li key={id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="plan-lossy-album">
+                        <span className="font-medium">{plan.albums[id] ?? t("common.album")}</span>
+                        <SourceBadge kind={info.kind} summary={info.summary} />
+                        <span className="text-zinc-600 dark:text-zinc-400">
+                          {t("export.lossyWritten", { list: info.exported.length > 0 ? names(info.exported) : t("export.lossyNowhere") })}
+                          {info.skipped.length > 0 && ` · ${t("export.lossySkipped", { list: names(info.skipped) })}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
 

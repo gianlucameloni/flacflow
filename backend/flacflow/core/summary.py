@@ -8,6 +8,7 @@ from typing import Any
 
 from ..db.models import Album, Track
 from ..i18n import Msg
+from . import lossy as L
 from . import tags as T
 from . import tiers
 from .analysis_job import album_analysis
@@ -25,7 +26,59 @@ def effective_disc(track: Track) -> int | None:
     return d if d is not None else track.suggested_disc
 
 
+def source_kind(tracks: list[Track]) -> str:
+    """``lossless`` | ``lossy`` | ``mixed``: what the files of the album are (DESIGN 18.15). A mixed album is
+    treated as lossy at export (the stricter rule)."""
+    n = sum(1 for t in tracks if getattr(t, "lossy", False))
+    if not n:
+        return "lossless"
+    return "lossy" if n == len(tracks) else "mixed"
+
+
+def track_format(t: Track) -> str:
+    """``MP3 320 kbps CBR`` / ``MP3 V0`` / ``AAC 256 kbps`` / ``Opus 160 kbps`` of a lossy track (empty for lossless)."""
+    return L.format_label(t.codec, t.bitrate, t.bitrate_mode, t.vbr_quality) if t.lossy else ""
+
+
+def _lossy_summary(tracks: list[Track]) -> str:
+    labels = Counter(track_format(t) for t in tracks)
+    if len(labels) == 1:
+        return next(iter(labels))
+    codecs = Counter(t.codec or "?" for t in tracks)
+    if len(codecs) == 1:
+        codec = next(iter(codecs))
+        kbps = [t.bitrate for t in tracks if t.bitrate]
+        name = L.CODEC_LABEL.get(codec, codec.upper())
+        if kbps and min(kbps) != max(kbps):
+            return f"{name} {min(kbps)}-{max(kbps)} kbps"
+        return name
+    return " + ".join(L.CODEC_LABEL.get(c, c.upper()) for c, _n in codecs.most_common())
+
+
+def _lossless_summary(tracks: list[Track], with_detail: bool = True) -> Any:
+    fmts = {(t.sample_rate, t.bit_depth) for t in tracks}
+    name = source_formats(tracks)[0] if len(source_formats(tracks)) == 1 else "FLAC"
+    if len(fmts) != 1:
+        return Msg("summary.mixed_flac") if with_detail else name
+    sr, bd = next(iter(fmts))
+    return f"{name} {bd} bit/{sr / 1000:g} kHz"
+
+
+def source_summary(tracks: list[Track]) -> Any:
+    """The source format in one line: ``FLAC 24 bit/96 kHz``, ``MP3 320 kbps CBR``, ``MP3 V0``, ``AAC 256 kbps``,
+    ``Opus 160 kbps``; a mixed album joins the two parts (``FLAC + MP3 320 kbps CBR``)."""
+    kind = source_kind(tracks)
+    if kind == "lossless":
+        return _lossless_summary(tracks)
+    lossy_part = _lossy_summary([t for t in tracks if t.lossy])
+    if kind == "lossy":
+        return lossy_part
+    return f"{_lossless_summary([t for t in tracks if not t.lossy], False)} + {lossy_part}"
+
+
 def format_label(tracks: list[Track]) -> Any:
+    if any(t.lossy for t in tracks):
+        return source_summary(tracks)
     fmts = {(t.sample_rate, t.bit_depth) for t in tracks}
     if len(fmts) != 1:
         return Msg("summary.mixed_flac")
@@ -37,7 +90,7 @@ def format_label(tracks: list[Track]) -> Any:
 
 def source_formats(tracks: list[Track]) -> list[str]:
     """Formats of the original files, most frequent first (``FLAC`` for plain ones; DESIGN 17.2)."""
-    c = Counter(t.src_format or "FLAC" for t in tracks)
+    c = Counter(t.src_format or (L.CODEC_LABEL.get(t.codec or "", "MP3") if t.lossy else "FLAC") for t in tracks)
     return [f for f, _n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
@@ -111,8 +164,13 @@ def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     w: list[str] = []
     if not has_cover:
         w.append("no_cover")
-    if len({(t.sample_rate, t.bit_depth) for t in tracks}) > 1:
+    kind = source_kind(tracks)
+    if kind == "mixed":  # lossless and lossy files together: one decision, instead of "mixed formats"
+        w.append("mixed_lossy")
+    elif len({(t.sample_rate, t.bit_depth) for t in tracks}) > 1:
         w.append("mixed_format")
+    if kind != "lossless":  # a spectrum of a lossy file says nothing about the master
+        w.append("lossy_no_analysis")
     if album_missing_tags(tracks):
         w.append("tag_missing")
     if any(
@@ -164,6 +222,8 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
         "disc_count": len(discs),
         "format": format_label(tracks) if tracks else "",
         "source_formats": source_formats(tracks),
+        "source_kind": source_kind(tracks) if tracks else "lossless",
+        "source_summary": source_summary(tracks) if tracks else "",
         "converted_from_dsd": any((t.conversion or {}).get("kind") == "dsd" for t in tracks),
         "notes": conversion_notes(tracks),
         "duration": sum(t.duration for t in tracks),
@@ -216,6 +276,12 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
         "duration": track.duration,
         "size": track.size,
         "src_format": track.src_format,
+        "lossy": track.lossy,
+        "codec": track.codec,
+        "bitrate": track.bitrate,
+        "bitrate_mode": track.bitrate_mode,
+        "vbr_quality": track.vbr_quality,
+        "format_label": track_format(track),
         "tags": track.current_tags,
         "original_tags": track.original_tags,
         "modified": bool(mk) or track.current_pictures != track.original_pictures,

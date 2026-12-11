@@ -343,8 +343,6 @@ def verify_lossy(
     from mutagen.mp4 import MP4
     from mutagen.oggopus import OggOpus
 
-    from .lossy_encoder import picture_block
-
     try:
         audio = OggOpus(dest) if codec == "opus" else MP4(dest)
         ch = max(1, int(audio.info.channels))
@@ -360,18 +358,7 @@ def verify_lossy(
         if abs(decoded - src_duration) > LOSSY_TOLERANCE_S:
             return False, Msg("verify.duration_tol", got=f"{decoded:.2f}", src=f"{src_duration:.2f}", tol=f"{LOSSY_TOLERANCE_S:.2f}")
         if codec == "opus":
-            pairs = [(str(k), str(v)) for k, v in (audio.tags or [])]
-            want_pic = [picture_block(cover)] if cover is not None else []
-            got_pic = [v for k, v in pairs if k.upper() == "METADATA_BLOCK_PICTURE"]
-            got = _tag_pairs(T.merge_duplicate_keys(
-                [(k, v) for k, v in pairs if k.upper() != "METADATA_BLOCK_PICTURE"]
-            ))
-            want = _tag_pairs(tags)
-            if got != want:
-                return False, _tag_diff(want, got)
-            if got_pic != want_pic:
-                return False, Msg("verify.cover_differs" if got_pic else "verify.cover_missing")
-            return True, None
+            return _verify_opus_meta(audio, tags, cover)
         return _verify_mp4_meta(audio, tags, cover)
     except VerifyCancelled:
         raise
@@ -379,6 +366,22 @@ def verify_lossy(
         return False, error_msg(exc)
     except Exception as exc:  # noqa: BLE001
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
+
+
+def _verify_opus_meta(audio: Any, tags: T.Tags, cover: PreparedImage | None) -> tuple[bool, str | None]:
+    """Vorbis comments and ``METADATA_BLOCK_PICTURE`` re-read from an Opus file equal what was meant to be written."""
+    from .lossy_encoder import picture_block
+
+    pairs = [(str(k), str(v)) for k, v in (audio.tags or [])]
+    want_pic = [picture_block(cover)] if cover is not None else []
+    got_pic = [v for k, v in pairs if k.upper() == "METADATA_BLOCK_PICTURE"]
+    got = _tag_pairs(T.merge_duplicate_keys([(k, v) for k, v in pairs if k.upper() != "METADATA_BLOCK_PICTURE"]))
+    want = _tag_pairs(tags)
+    if got != want:
+        return False, _tag_diff(want, got)
+    if got_pic != want_pic:
+        return False, Msg("verify.cover_differs" if got_pic else "verify.cover_missing")
+    return True, None
 
 
 def _verify_mp4_meta(audio: Any, tags: T.Tags, cover: PreparedImage | None) -> tuple[bool, str | None]:
@@ -470,5 +473,51 @@ def verify_alac(
         raise
     except VerifyError as exc:
         return False, error_msg(exc)
+    except Exception as exc:  # noqa: BLE001
+        return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))
+
+
+# ------------------------------------------------------------------ lossy source copied as it is (DESIGN 18.15)
+
+
+def verify_lossy_copy(
+    src: Path,
+    dest: Path,
+    tags: T.Tags,
+    cover: PreparedImage | None,
+    codec: str,
+    *,
+    id3_version: str = "2.4",
+    id3v1: bool = False,
+    registry: ProcessRegistry | None = None,
+    cancel: threading.Event | None = None,
+) -> tuple[bool, str | None]:
+    """A lossy source exported without re-encoding: the audio payload of the output equals the source's (MP3:
+    the MPEG frames, ID3v2 / ID3v1 / APE stripped; AAC: the ``mdat``; Opus / Vorbis: the PCM ffmpeg decodes,
+    hashed, which cannot change unless an audio packet did) and the tags and the cover read back equal
+    what was meant to be written."""
+    from mutagen.mp4 import MP4
+    from mutagen.oggopus import OggOpus
+
+    from ..lossy import LossyError, payload_digest
+
+    try:
+        if codec in ("mp3", "aac"):
+            same = payload_digest(src, codec) == payload_digest(dest, codec)
+        else:
+            same = _decoded_pcm_hash(src, registry, cancel)[0] == _decoded_pcm_hash(dest, registry, cancel)[0]
+        if not same:
+            return False, Msg("verify.payload_differs")
+        if codec == "mp3":
+            return _verify_id3(dest, tags, cover, id3_version, id3v1)
+        if codec == "aac":
+            return _verify_mp4_meta(MP4(dest), tags, cover)
+        return _verify_opus_meta(OggOpus(dest), tags, cover)
+    except VerifyCancelled:
+        raise
+    except VerifyError as exc:
+        return False, error_msg(exc)
+    except LossyError as exc:
+        return False, Msg("verify.failed", type="LossyError", error=str(exc))
     except Exception as exc:  # noqa: BLE001
         return False, Msg("verify.failed", type=type(exc).__name__, error=str(exc))

@@ -23,7 +23,7 @@ import {
 import { type IntlBase, INTL_BASES, intlValues, needsIntl } from "../grid/intl";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { useReview } from "./FindingAction";
-import { formatDuration } from "../lib";
+import { formatDuration, formatKhz } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
 import { CoverPanel } from "./CoverPanel";
 import { usePlayer } from "./Player";
@@ -326,7 +326,10 @@ function StreamInfo({ selected }: { selected: TrackRow[] }) {
   let dur = 0;
   let size = 0;
   for (const t of selected) {
-    const f = `FLAC ${(t.sample_rate / 1000).toFixed(t.sample_rate % 1000 ? 1 : 0)} kHz / ${t.bit_depth} bit · ${t.channels === 2 ? tr("common.stereo") : `${t.channels} ch`}`;
+    const khz = (t.sample_rate / 1000).toFixed(t.sample_rate % 1000 ? 1 : 0);
+    const ch = t.channels === 2 ? tr("common.stereo") : `${t.channels} ch`;
+    // a lossy source has no bit depth: its codec and bitrate say what it is (DESIGN 18.15)
+    const f = t.lossy ? [t.format_label, formatKhz(t.sample_rate), ch].join(" · ") : `FLAC ${khz} kHz / ${t.bit_depth} bit · ${ch}`;
     formats.set(f, (formats.get(f) ?? 0) + 1);
     dur += t.duration;
     size += t.size;

@@ -30,7 +30,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import convert, general, overlay, sources, zipimport
+from . import convert, general, lossy, overlay, sources, zipimport
 from . import tags as T
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
@@ -70,6 +70,7 @@ class LoadedTrack:
     mtime_ns: int
     staged: Path | None = None  # the converted FLAC when the source is not a FLAC (DESIGN 17.2)
     probe: convert.Probe | None = None
+    lprobe: lossy.LossyProbe | None = None  # a lossy source, loaded as it is (DESIGN 18.15)
 
 
 @dataclass
@@ -354,7 +355,11 @@ class WorkspaceManager:
             ((ai, ti), t.path) for ai, a in enumerate(scanned) for ti, t in enumerate(a.tracks)
         ]
         warnings: list[Any] = []
-        converted = self._convert_sources(ws_id, jobs, cancel, p, warnings, zip_job is None)
+        # lossy files (MP3, AAC, Opus, Ogg) are read as they are: they never go through the conversion
+        lossy_idx = {idx for idx, path in jobs if lossy.is_lossy_file(path)}
+        converted = self._convert_sources(
+            ws_id, [j for j in jobs if j[0] not in lossy_idx], cancel, p, warnings, zip_job is None
+        )
         jobs = [(idx, path) for idx, path in jobs if idx not in converted.failed]
         p.stage, p.done, p.total, p.message = "reading", 0, len(jobs), Msg("progress.reading")
         self._emit_progress(p, force=True)
@@ -368,11 +373,16 @@ class WorkspaceManager:
             try:
                 staged = converted.staged.get(idx)
                 st = (staged or path).stat()
-                info = T.read_flac(staged or path)
+                if idx in lossy_idx:
+                    lp, ltags, lpics = lossy.read_lossy(path)
+                    info = T.FlacInfo(ltags, lpics, lp.sample_rate, 0, lp.channels, lp.duration)
+                else:
+                    lp = None
+                    info = T.read_flac(staged or path)
                 for pic in info.pictures:
                     T.store_picture(settings.pictures_dir, pic)
                 return idx, LoadedTrack(
-                    idx, info, st.st_size, st.st_mtime_ns, staged, converted.probes.get(idx)
+                    idx, info, st.st_size, st.st_mtime_ns, staged, converted.probes.get(idx), lp
                 )
             except Exception as exc:  # noqa: BLE001
                 return idx, Msg("workspace.read_failed", name=path.name, error=str(exc))
@@ -555,6 +565,11 @@ class WorkspaceManager:
                             src_format=lt.probe.fmt if lt.probe else None,
                             staged_path=str(lt.staged) if lt.staged else None,
                             conversion=lt.probe.details() if lt.probe else None,
+                            lossy=lt.lprobe is not None,
+                            codec=lt.lprobe.codec if lt.lprobe else None,
+                            bitrate=lt.lprobe.bitrate if lt.lprobe else None,
+                            bitrate_mode=lt.lprobe.mode if lt.lprobe else None,
+                            vbr_quality=lt.lprobe.vbr_quality if lt.lprobe else None,
                         )
                     )
                 rows.sort(key=_track_sort_key)

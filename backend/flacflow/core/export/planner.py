@@ -18,6 +18,7 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
+from .. import lossy as L
 from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
@@ -26,7 +27,7 @@ from ..intl_compose import compose_tags
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
-from ..summary import album_summary
+from ..summary import album_summary, source_kind, source_summary
 from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
@@ -69,10 +70,12 @@ class PlanItem:
     exists: bool = False
     integrity: str = "ok"  # effective integrity status of the source track
     forced: bool = False  # corrupt source exported on explicit request
+    lossy: bool = False  # a lossy source copied as it is, tags and cover rewritten (DESIGN 18.15)
 
     def view(self) -> dict[str, Any]:
         return {
             "track_id": self.track_id,
+            "lossy": self.lossy,
             "integrity": self.integrity,
             "forced": self.forced,
             "album_id": self.album_id,
@@ -265,6 +268,8 @@ class ExportPlan:
     lrcs: list[LrcItem] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # destination -> "FLAC" / "MP3" / "Opus" / "AAC"
     notes: list[Any] = field(default_factory=list)  # informational lines: never stop automatic mode
+    # albums with lossy files (DESIGN 18.15): album id -> {kind, summary, exported: [dest], skipped: [dest]}
+    lossy_albums: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
@@ -323,6 +328,7 @@ class ExportPlan:
             "checksums": [m.view() for m in self.checksums],
             "lrcs": [m.view() for m in self.lrcs],
             "labels": self.labels,
+            "lossy_albums": {str(k): v for k, v in self.lossy_albums.items()},
             "ok": self.error_count == 0,
         }
 
@@ -673,6 +679,8 @@ def make_plan(
     checksum_items: list[ChecksumItem] = []
     lrc_items: list[LrcItem] = []
     album_names: dict[int, str] = {}
+    plan_notes_lossy: list[Any] = []
+    lossy_albums: dict[int, dict[str, Any]] = {}
     splits: list[AlbumSplit] = []
     state: list[Any] = []
     by_base: dict[Path, _DirCache] = {}
@@ -710,6 +718,31 @@ def make_plan(
         multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
         prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
         first_item = len(items)
+        # lossy sources are never re-encoded (DESIGN 18.15): the album (a mixed one counts as lossy, the stricter
+        # rule) goes only to the destinations of the same format; every other one is skipped with a note
+        lossy_tracks = [t for t in tracks if t.lossy]
+        skipped: set[str] = set()
+        if lossy_tracks:
+            for d in destinations:
+                dcodec = cfgs[d].codec if isinstance(cfgs[d], OpusConfig) else None
+                if not all(L.destination_ok(t.codec, d, dcodec) for t in lossy_tracks):
+                    skipped.add(d)
+            summ_txt = source_summary(tracks)
+            for d in destinations:
+                if d in skipped:
+                    plan_notes_lossy.append(Msg("plan.lossy_no_reencode", album=album_names[album.id], label=labels[d]))  # type: ignore[index]
+                else:
+                    plan_notes_lossy.append(Msg(
+                        "plan.lossy_copied", album=album_names[album.id], label=labels[d],  # type: ignore[index]
+                        format=summ_txt if isinstance(summ_txt, str) else "",
+                    ))
+            lossy_albums[album.id] = {  # type: ignore[index]
+                "kind": source_kind(tracks),
+                "summary": summ_txt if isinstance(summ_txt, str) else "",
+                "exported": [d for d in destinations if d not in skipped],
+                "skipped": [d for d in destinations if d in skipped],
+            }
+        active = [d for d in destinations if d not in skipped]
         for t in tracks:
             # the source must be unchanged since it was loaded
             src_errors: list[str] = [zip_err] if zip_err else []
@@ -730,7 +763,7 @@ def make_plan(
                 [t.id, t.rel_path, t.size, t.mtime_ns, t.current_tags, t.current_pictures,
                  src_errors, [integ == "corrupt", is_forced]]
             )
-            for d in destinations:
+            for d in active:
                 ext = exts[d]
                 ctx = _track_context(
                     t, album, multidisc, prov.name if prov else "", ext,
@@ -743,7 +776,7 @@ def make_plan(
                     errors.append(Msg("plan.source_corrupt", detail=t.integrity_message or Msg("plan.integrity_failed_default")))
                 item = PlanItem(
                     t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
-                    integrity=integ, forced=is_forced,
+                    integrity=integ, forced=is_forced, lossy=t.lossy,
                 )
                 if path and d in bases:
                     if not errors:
@@ -765,7 +798,7 @@ def make_plan(
                         else:
                             item.exists = True
                 items.append(item)
-        for d in destinations:
+        for d in active:
             sp = detect_split(
                 album, album_names[album.id], d, cfgs[d].template, tracks,  # type: ignore[index]
                 {i.track_id: i.path for i in items[first_item:] if i.destination == d},
@@ -773,7 +806,7 @@ def make_plan(
             if sp is not None:
                 splits.append(sp)
         # cover.jpg per album folder (common parent of its track folders)
-        for d in destinations:
+        for d in active:
             if not cfgs[d].cover_jpg:
                 continue
             paths = [i.path for i in items[first_item:] if i.destination == d and i.path]
@@ -800,7 +833,7 @@ def make_plan(
         # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
         fcfg = cfgs["flac"]
         assert isinstance(fcfg, FlacConfig)
-        if "flac" in destinations and (fcfg.extra_ext_set() or fcfg.manifest):
+        if "flac" in active and (fcfg.extra_ext_set() or fcfg.manifest):
             fpaths = [i.path for i in items[first_item:] if i.destination == "flac" and i.path]
             ffolders = [posixpath.dirname(p) for p in fpaths]
             fcommon = posixpath.commonpath(ffolders) if ffolders else ""
@@ -851,7 +884,7 @@ def make_plan(
 
         # playlists: one <album>.m3u8 per album folder (group) of every destination that asks
         shared_first: dict[tuple[str, str], str] = {}  # (base, folder) -> first destination there
-        for d in destinations:
+        for d in active:
             if not getattr(cfgs[d], "playlist", False) or d not in bases:
                 continue
             dpaths = [i.path for i in items[first_item:] if i.destination == d and i.path]
@@ -887,7 +920,7 @@ def make_plan(
 
         # lyrics: <track stem>.lrc beside every written track that has synced lyrics (DESIGN 18.1)
         synced = {t.id: lrc_text(t.current_tags) for t in tracks}
-        for d in destinations:
+        for d in active:
             if not getattr(cfgs[d], "lrc", False) or d not in bases:
                 continue
             for it in items[first_item:]:
@@ -911,7 +944,7 @@ def make_plan(
 
         # checksum files: .ffp / .md5 per album folder of the FLAC destinations that ask (DESIGN 17.9)
         ck_first: dict[tuple[str, str, str], str] = {}
-        for d in destinations:
+        for d in active:
             kinds = cks.wanted(getattr(cfgs[d], "checksums", "none"))
             if not kinds or d not in bases:
                 continue
@@ -989,9 +1022,10 @@ def make_plan(
             if k in cover_seen:
                 a.errors.append(Msg("plan.clash_cover"))
 
+    measured = {(i.destination) for i in items if not i.lossy}  # a lossy copy keeps the source's own gain tags
     for d in destinations:
         mode = cfgs[d].replaygain
-        if mode != "off":
+        if mode != "off" and d in measured:
             tag_kind = "R128_*" if d == "opus" and cfgs[d].codec == "opus" else "ReplayGain"  # type: ignore[attr-defined]
             plan_warnings.append(
                 Msg("plan.replaygain_album" if mode == "album" else "plan.replaygain_track", label=labels[d], tags=tag_kind)
@@ -1006,7 +1040,10 @@ def make_plan(
     for d, ccfg in capped:
         counts: Counter[str] = Counter()
         n_pass = 0
+        written = {i.track_id for i in items if i.destination == d}  # (a lossy album is skipped here)
         for t in all_tracks:
+            if t.id not in written:
+                continue
             dec = flac_lite.decide(ccfg, t.sample_rate, t.bit_depth)
             if dec.convert:
                 counts[dec.describe(t.sample_rate, t.bit_depth)] += 1
@@ -1037,6 +1074,7 @@ def make_plan(
             plan_notes.append(Msg("plan.md5_fill_n", n=len(filled)))
         if rest := len(unverifiable - filled):
             plan_notes.append(Msg("plan.md5_missing_n", n=rest))
+    plan_notes.extend(plan_notes_lossy)
     if n := len(by_integrity.get("pending", set()) | by_integrity.get("running", set())):
         plan_warnings.append(Msg("plan.integrity_pending_n", n=n))
     if n := len(by_integrity.get("error", set())):
@@ -1088,4 +1126,5 @@ def make_plan(
         lrc_items,
         labels,
         plan_notes,
+        lossy_albums,
     )

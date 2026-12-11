@@ -59,7 +59,7 @@ from .workspace import discard_session_cache
 
 MODES = ("keep", "archive", "delete")
 AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv", ".dsf", ".dff")
-SOURCE_AUDIO = (".flac", ".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a")
+SOURCE_AUDIO = (".flac", ".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a", ".mp3", ".opus", ".ogg")
 EXTRA_CAP = 200
 
 
