@@ -320,7 +320,7 @@ export const api = {
     intl_format?: string;
     album_fields?: string[];
     date_precision?: string;
-    tag_schema?: { required: string[]; recommended: string[] };
+    tag_schema?: { required: string[]; recommended: string[]; album?: string[] };
     discogs_token?: string;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),

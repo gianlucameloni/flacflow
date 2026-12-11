@@ -112,7 +112,7 @@ test("Edit panel, nothing selected: the album fields, written to every track", a
   const panel = page.getByTestId("side-panel");
   await expect(panel).toHaveAttribute("data-mode", "album");
   await expect(page.getByTestId("panel-title")).toHaveText(`Album · tutte le ${n} tracce`);
-  for (const k of ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]) await expect(panel.getByTestId(`field-${k}`)).toBeVisible();
+  for (const k of ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]) await expect(panel.getByTestId(`field-${k}`)).toBeVisible();
   await expect(panel.getByTestId("field-TITLE")).toHaveCount(0);
   await expect(panel.getByTestId("panel-footer")).toContainText("Seleziona una o più tracce per modificare TITLE, ARTIST, numeri…");
   await expect(panel.getByTestId("customize-fields")).toHaveText("Modifica campi");
@@ -129,7 +129,7 @@ test("Edit panel, nothing selected: the album fields, written to every track", a
   await expect(panel).not.toHaveAttribute("data-mode", "album");
   await expect(panel.getByTestId("field-TITLE")).toBeVisible();
   const shared = panel.getByTestId("shared-fields");
-  await expect(shared).toContainText("Campi album (condivisi) · 7");
+  await expect(shared).toContainText("Campi album (condivisi) · 8");
   await expect(shared.getByTestId("field-ALBUM")).toBeVisible();
   await shared.locator("summary").click(); // it can still be collapsed
   await expect(shared.getByTestId("field-ALBUM")).toBeHidden();
@@ -157,12 +157,16 @@ test("a missing DATE shows inline in the panel, and 'Compila DATE →' focuses i
   await expect(page.getByTestId("side-panel").getByTestId("field-DATE").getByRole("textbox", { name: "DATE" })).toBeFocused();
 });
 
-test("Settings › Albums and tags › Album fields: the album fields list changes the panel", async ({ page, api }) => {
+test("Settings › Albums and tags › Tags: the album-wide tags change the panel and stay in the schema", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
-  await page.goto("/#/settings?tab=albums&section=fields");
+  // ORIGINALDATE is album-wide by default: edited once for the whole album
+  await gotoAlbum(page, album!.id);
+  await expect(page.getByTestId("side-panel").getByTestId("field-ORIGINALDATE")).toBeVisible();
+
+  await page.goto("/#/settings?tab=albums&section=fields"); // the old section name lands on Tags
   const card = page.getByTestId("album-fields-settings");
-  await expect(card.getByTestId("album-field-item")).toHaveCount(7);
+  await expect(card.getByTestId("album-field-item")).toHaveCount(8);
   await card.locator('[data-testid=album-field-item][data-key="GENRE"]').getByTestId("album-field-remove").click();
   await card.getByTestId("album-field-input").fill("mood");
   await card.getByTestId("album-field-add").click();
@@ -171,8 +175,11 @@ test("Settings › Albums and tags › Album fields: the album fields list chang
   await card.getByRole("button", { name: "Sposta su MOOD" }).click();
   await page.getByTestId("unsaved-save").click();
   await expect.poll(async () => (await api.json<{ album_fields: string[] }>("get", "/api/settings/general")).album_fields).toEqual([
-    "ALBUM", "ALBUMARTIST", "DATE", "DISCTOTAL", "LABEL", "MOOD", "COMPILATION",
+    "ALBUM", "ALBUMARTIST", "DATE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "MOOD", "COMPILATION",
   ]);
+  // an album-wide tag is kept by the whitelist: it joined the recommended tags of the schema
+  const schema = (await api.json<{ tag_schema: { recommended: string[] } }>("get", "/api/settings/general")).tag_schema;
+  expect(schema.recommended).toContain("MOOD");
 
   await gotoAlbum(page, album!.id);
   const panel = page.getByTestId("side-panel");

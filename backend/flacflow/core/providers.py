@@ -141,7 +141,8 @@ SEED_COMMON: list[dict[str, Any]] = [
     {
         "type": "check_consistency",
         "params": {
-            "tags": ["ALBUM", "ALBUMARTIST", "DATE", "DISCTOTAL", "GENRE", "LABEL", "COMPILATION"],
+            "from_schema": True,
+            "tags": list(tag_schema.DEFAULT_ALBUM),
             "missing_is_difference": ["ALBUM", "ALBUMARTIST", "DATE"],
         },
     },

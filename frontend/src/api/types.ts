@@ -1359,6 +1359,8 @@ export interface TagCoverage {
 export interface TagSchema {
   required: string[];
   recommended: string[];
+  /** the album-wide tags, in order: the album fields of the Edit panel and the tags compared across tracks (DESIGN 18.12) */
+  album: string[];
 }
 
 export interface GeneralSettings {
@@ -1372,7 +1374,7 @@ export interface GeneralSettings {
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */
   cover_min_side: number;
   default_cover_min_side: number;
-  /** the album-level tags of the Edit panel, in order (DESIGN 18.12) */
+  /** the album-level tags of the Edit panel, in order (DESIGN 18.12): a view of `tag_schema.album` */
   album_fields: string[];
   default_album_fields: string[];
   /** DATE precision (DESIGN 18.17): year only (YYYY), full date (YYYY-MM-DD, year when unknown) or kept as is */

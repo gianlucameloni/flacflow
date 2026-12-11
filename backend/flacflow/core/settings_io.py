@@ -289,10 +289,14 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["intl_format"] = intl_compose.validate_format(g["intl_format"])
                 if "album_fields" in g:
                     out["album_fields"] = general.validate_album_fields(g["album_fields"])
+                    if isinstance(g.get("tag_schema"), dict) and "album" in g["tag_schema"]:
+                        out.pop("album_fields")  # the schema's own album list wins
                 if "date_precision" in g:
                     out["date_precision"] = tag_formats.validate_precision(g["date_precision"])
                 if "tag_schema" in g:
                     out["tag_schema"] = tag_schema.validate_schema(g["tag_schema"])
+                    if isinstance(g["tag_schema"], dict) and "album" not in g["tag_schema"]:
+                        out["tag_schema"].pop("album")  # an older document: the album list comes from album_fields
                 if "cover_min_side" in g:
                     out["cover_min_side"] = general.validate_cover_min_side(g["cover_min_side"])
                 if "archive_dir" in g:
@@ -829,7 +833,6 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,
             "intl_format": intl_compose.SETTING_FORMAT,
-            "album_fields": general.SETTING_ALBUM_FIELDS,
             "date_precision": tag_formats.SETTING_DATE_PRECISION,
             "tag_schema": tag_schema.SETTING_TAG_SCHEMA,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,
@@ -843,7 +846,20 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             **backup.KEYS,
         }
         for k, v in p.general.items():
-            _put(session, keys[k], v)
+            if k != "album_fields":
+                _put(session, keys[k], v)
+        # the album fields of an older document (or without the schema's album list) are the schema's album list
+        album = p.general.get("album_fields")
+        schema = p.general.get("tag_schema")
+        if schema is not None and "album" not in schema:
+            schema = (
+                tag_schema.with_album(schema, album)
+                if album is not None
+                else tag_schema.keep_album(schema, tag_schema.get_album_fields(session))
+            )
+            _put(session, tag_schema.SETTING_TAG_SCHEMA, schema)
+        elif schema is None and album is not None:
+            _put(session, tag_schema.SETTING_TAG_SCHEMA, tag_schema.with_album(tag_schema.get_schema(session), album))
 
 
 def import_document(session: Session, doc: Any, mode: Mode, settings: Settings) -> dict[str, Any]:

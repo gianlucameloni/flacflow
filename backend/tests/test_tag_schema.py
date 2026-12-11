@@ -34,7 +34,17 @@ def test_default_schema_and_normalisation():
     d = tag_schema.default_schema()
     assert "TITLE" in d["required"] and d["recommended"] == ["GENRE", "ORIGINALDATE", "LABEL"]
     n = tag_schema.normalize(["title", "ARTIST", "title"], ["genre", "Title", "label"])
-    assert n == {"required": ["TITLE", "ARTIST"], "recommended": ["GENRE", "LABEL"]}  # required wins, no duplicates
+    # required wins, no duplicates; no album list: the default album tags the schema keeps (COMPILATION is managed)
+    assert n == {"required": ["TITLE", "ARTIST"], "recommended": ["GENRE", "LABEL"], "album": ["GENRE", "LABEL", "COMPILATION"]}
+    assert d["album"] == ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]
+
+
+def test_album_tags_are_ordered_deduplicated_and_never_stripped():
+    n = tag_schema.normalize(["TITLE"], ["GENRE"], ["mood", "genre", "MOOD", "TITLE", "COMPILATION", ""])
+    assert n["album"] == ["MOOD", "GENRE", "TITLE", "COMPILATION"]
+    assert n["recommended"] == ["GENRE", "MOOD"]  # MOOD joins recommended; TITLE is required, COMPILATION managed
+    assert tag_schema.validate_schema({"required": [], "recommended": [], "album": ["x"]})["recommended"] == ["X"]
+    assert tag_schema.validate_schema({"required": [], "recommended": [], "album": []})["album"] == []
 
 
 def test_validate_schema_rejects_bad_input():
@@ -45,7 +55,9 @@ def test_validate_schema_rejects_bad_input():
     for bad in ("x", {"required": "TITLE"}, {"required": [1]}, {"required": ["BAD=TAG"]}):
         with pytest.raises(LocalizedValueError):
             tag_schema.validate_schema(bad)
-    assert tag_schema.validate_schema({"required": ["title"]}) == {"required": ["TITLE"], "recommended": []}
+    assert tag_schema.validate_schema({"required": ["title"]}) == {
+        "required": ["TITLE"], "recommended": [], "album": ["COMPILATION"],
+    }
 
 
 def test_whitelist_tags_add_the_managed_ones_once():
@@ -63,6 +75,10 @@ def test_resolve_params_only_for_rules_that_follow_the_schema():
     assert tag_schema.resolve_params("tag_whitelist", own, schema) is own
     wl = tag_schema.resolve_params("tag_whitelist", {"tags": ["X"], "from_schema": True}, schema)
     assert "X" not in wl["tags"] and "GENRE" in wl["tags"] and "TITLE" in wl["tags"]
+    cc = tag_schema.resolve_params("check_consistency", {"tags": ["X"], "from_schema": True, "missing_is_difference": ["A"]}, {**schema, "album": ["GENRE", "MOOD"]})
+    assert cc["tags"] == ["GENRE", "MOOD"] and cc["missing_is_difference"] == ["A"]
+    own_cc = {"tags": ["X"], "from_schema": False}
+    assert tag_schema.resolve_params("check_consistency", own_cc, {**schema, "album": ["GENRE"]}) is own_cc
     cr = tag_schema.resolve_params("check_required", {"tags": [], "from_schema": True}, schema)
     assert cr["tags"] == ["TITLE"] and cr["recommended"] == ["GENRE"]
 
@@ -130,14 +146,75 @@ def test_general_settings_api_round_trip_and_validation(client):
     assert g["tag_schema"] == g["default_tag_schema"] and "TITLE_INTL" in g["managed_tags"]
     ok = client.put("/api/settings/general", json={"tag_schema": {"required": ["title"], "recommended": ["genre", "isrc"]}})
     assert ok.status_code == 200
-    assert client.get("/api/settings/general").json()["tag_schema"] == {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"]}
+    # no album list in the body (an older client): the album fields it still keeps stay
+    expected = {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"], "album": ["GENRE", "COMPILATION"]}
+    assert client.get("/api/settings/general").json()["tag_schema"] == expected
     assert client.put("/api/settings/general", json={"tag_schema": {"required": ["BAD=NAME"]}}).status_code == 400
     # exported and imported again
     doc = client.get("/api/settings/file").json()
-    assert doc["general"]["tag_schema"] == {"required": ["TITLE"], "recommended": ["GENRE", "ISRC"]}
+    assert doc["general"]["tag_schema"] == expected and doc["general"]["album_fields"] == expected["album"]
     client.put("/api/settings/general", json={"tag_schema": {"required": ["ALBUM"], "recommended": []}})
     assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
     assert client.get("/api/settings/general").json()["tag_schema"]["required"] == ["TITLE"]
+
+
+def test_album_fields_are_a_view_of_the_schema_album_list(client):
+    put = client.put("/api/settings/general", json={"album_fields": ["mood", "DATE"]})
+    g = put.json()
+    assert g["album_fields"] == ["MOOD", "DATE"] == g["tag_schema"]["album"]
+    assert "MOOD" in g["tag_schema"]["recommended"]  # never stripped by the whitelist
+    assert g["default_tag_schema"]["album"] == g["default_album_fields"]
+    # the new way: the schema's own list
+    schema = {**g["tag_schema"], "album": ["LABEL", "ALBUM"]}
+    g = client.put("/api/settings/general", json={"tag_schema": schema}).json()
+    assert g["album_fields"] == ["LABEL", "ALBUM"]
+    # an older settings document: album_fields without the schema's album list
+    doc = client.get("/api/settings/file").json()
+    del doc["general"]["tag_schema"]["album"]
+    doc["general"]["album_fields"] = ["GENRE", "ISRC"]
+    assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
+    g = client.get("/api/settings/general").json()
+    assert g["album_fields"] == ["GENRE", "ISRC"] and "ISRC" in g["tag_schema"]["recommended"]
+
+
+def test_the_common_consistency_rule_follows_the_schema(client):
+    client.put("/api/settings/general", json={"album_fields": ["MOOD", "GENRE"]})
+    with Session(client.app.state.engine) as s:
+        book = providers.load_book(s)
+        schema = tag_schema.get_schema(s)
+    rule = next(r for r in book.common if r.type == "check_consistency")
+    assert rule.params["from_schema"] is True
+    assert providers.resolve_params("check_consistency", rule.params, "full", schema)["tags"] == ["MOOD", "GENRE"]
+    assert "ORIGINALDATE" in tag_schema.default_schema()["album"]
+
+
+def test_migration_0031_builds_the_album_list_from_the_album_fields(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0030")
+        conn.execute(sa.text("DELETE FROM appsetting WHERE key IN ('tag_schema', 'album_fields')"))
+        conn.execute(sa.text("INSERT INTO appsetting (key, value) VALUES ('tag_schema', :v)"), {"v": json.dumps({"required": ["TITLE"], "recommended": ["GENRE"]})})
+        conn.execute(sa.text("INSERT INTO appsetting (key, value) VALUES ('album_fields', :v)"), {"v": json.dumps(["mood", "GENRE", "COMPILATION"])})
+        conn.execute(sa.text("INSERT INTO provider (name, use_common, hints, auto, position) VALUES ('P', 1, '{}', '{}', 99)"))
+        pid = conn.execute(sa.text("SELECT id FROM provider WHERE name = 'P'")).scalar()
+        for pipeline, prov in (("common", None), ("provider", pid)):
+            conn.execute(
+                sa.text("INSERT INTO rule (provider_id, pipeline, position, type, enabled, params) VALUES (:pv, :pl, 0, 'check_consistency', 1, :p)"),
+                {"pv": prov, "pl": pipeline, "p": json.dumps({"tags": ["ALBUM"]})},
+            )
+    run_migrations(engine)
+    with Session(engine) as s:
+        schema = s.get(AppSetting, "tag_schema").value  # type: ignore[union-attr]
+        rules = {r.pipeline: r.params for r in s.exec(select(Rule).where(Rule.type == "check_consistency")).all()}
+    assert schema == {"required": ["TITLE"], "recommended": ["GENRE", "MOOD"], "album": ["MOOD", "GENRE", "COMPILATION"]}
+    assert rules["common"]["from_schema"] is True and "from_schema" not in rules["provider"]
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0030")
+    with Session(engine) as s:
+        assert all("from_schema" not in r.params for r in s.exec(select(Rule).where(Rule.type == "check_consistency")).all())
 
 
 def test_recommended_missing_is_a_note_finding_with_a_focus_action(client, library):
