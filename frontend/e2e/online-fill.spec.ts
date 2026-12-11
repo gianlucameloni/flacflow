@@ -41,7 +41,8 @@ function canned(ids: number[], opts: { confirmed?: boolean; none?: boolean } = {
       ? []
       : confirmed
         ? [field("LABEL", "Moon Records", "musicbrainz", "edition", true), field("ORIGINALDATE", "2026-11-24", "musicbrainz", "group", true), field("GENRE", "Pop", "itunes", "hint", false)]
-        : [field("ORIGINALDATE", "2026-11-24", "musicbrainz", "group", false), field("GENRE", "Pop", "itunes", "hint", false)],
+        : [], // a low-confidence match that is not the user's pick: no field at all
+    differs: [] as unknown[],
     errors: [{ source: "musicbrainz", error: "MusicBrainz non risponde" }],
     sources: { discogs: "not_configured" },
     asked: ["iTunes", "MusicBrainz"],
@@ -136,9 +137,8 @@ test("a release that is not certain asks «Is this your album?»; «Use it» ask
   await expect(panel.getByTestId("of-confirm")).toContainText("È il tuo album?");
   await expect(panel.getByTestId("of-release-select").locator("option")).toHaveCount(2);
   await expect(panel.getByTestId("of-confirm-hint")).toBeVisible();
-  // only the release-group date and the genre hint: nothing ticked
-  await expect(panel.getByTestId("of-row")).toHaveCount(2);
-  await expect(panel.getByTestId("of-check").first()).not.toBeChecked();
+  // the match may be another album: no field rows at all until the user confirms
+  await expect(panel.getByTestId("of-row")).toHaveCount(0);
   await expect(panel.getByTestId("of-apply")).toBeDisabled();
 
   await panel.getByTestId("of-use-release").click();
@@ -166,4 +166,44 @@ test("nothing matched: one line naming the sources asked and a search box that a
   await panel.getByTestId("of-query").fill("Aria N.");
   await panel.getByTestId("of-search").click();
   await expect.poll(() => seen.gets.some((g) => g.get("q") === "Aria N.")).toBe(true);
+});
+
+test("«Check against online databases»: a row that looks different is never ticked; Replace writes it in one undoable step", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  const diff = (tag: string, value: string, current: string[], severity: string, reason: string) => ({
+    tag, value, source: "musicbrainz", release: "musicbrainz:22", level: "edition", ticked: false, track_ids: ids, scope: "album", current, severity, reason,
+  });
+  await mockLookup(page, () => ({
+    ...canned(ids),
+    fields: [],
+    differs: [diff("DATE", "2031", ["2015"], "warn", "year_differs"), diff("LABEL", "Moon Records", ["Other Label"], "info", "value_differs")],
+  }), seen);
+
+  await page.goto(`/#/album/${a.id}`);
+  expect(seen.gets).toHaveLength(0); // no permanent finding, nothing asked until the user asks
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("online-validate-menu").click();
+  await expect(page).toHaveURL(/review=online_fill/);
+  await expect(page).toHaveURL(/mode=validate/);
+  expect(seen.gets.at(-1)?.get("mode")).toBe("validate");
+
+  const panel = page.getByTestId("review-panel");
+  await expect(panel.getByTestId("of-differs")).toContainText("Sembra diverso dai dati online");
+  const rows = panel.getByTestId("of-diff-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByTestId("of-diff-check")).not.toBeChecked();
+  await expect(rows.first().getByTestId("of-diff-reason")).toContainText("L'anno è diverso.");
+  await expect(rows.nth(1)).toHaveAttribute("data-severity", "info");
+  await expect(panel.getByTestId("of-apply")).toBeDisabled(); // nothing ticked by default
+
+  await rows.first().getByTestId("of-diff-check").check();
+  await expect(panel.getByTestId("of-apply")).toHaveText("Applica selezionati (1)");
+  await panel.getByTestId("of-apply").click();
+  await expect.poll(() => seen.posts.length).toBe(1);
+  expect(seen.posts[0]).toEqual({ edits: [{ tag: "DATE", value: "2031", track_ids: ids, source: "musicbrainz", replace: true }] });
+
+  await expect(page).not.toHaveURL(/review=/); // closed once the apply answered
+  const after = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${a.id}/tracks`);
+  for (const t of after.tracks) expect(t.tags["DATE"]).toEqual(["2031"]);
 });

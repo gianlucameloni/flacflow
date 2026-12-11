@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 from ..db.models import AlbumRelease
 from ..i18n import Msg
 from . import cover_search as cs_
-from . import tag_formats
+from . import tag_compare, tag_formats
 from . import tags as T
 from .intl_compose import same
 from .online import identity as ident
@@ -37,6 +37,7 @@ EDITION_TAGS = (
     "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID",
 )
 FILLABLE = (ORIGINALDATE, *EDITION_TAGS, *HINT_TAGS)
+REPLACEABLE = tag_compare.COMPARED  # the tags a validate-mode row may replace (never GENRE, never a name)
 VARIOUS = "Various Artists"
 MB_VARIOUS_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
 _REF = re.compile(r"^(?:itunes|discogs|musicbrainz):[\w.-]+$")
@@ -168,6 +169,8 @@ def facts_of(rel: ident.Release, detail: dict[str, Any] | None) -> dict[str, str
         if d.get("barcode") or rel.info.get("barcode"):
             out["BARCODE"] = str(d.get("barcode") or rel.info.get("barcode"))
         out["MUSICBRAINZ_ALBUMID"] = rel.id
+        if media := [m for m in d.get("media") or [] if isinstance(m, dict)]:
+            out["DISCTOTAL"] = str(len(media))
         if gid := (d.get("release-group") or {}).get("id"):
             out["MUSICBRAINZ_RELEASEGROUPID"] = str(gid)
         if first := (d.get("release-group") or {}).get("first-release-date"):
@@ -181,7 +184,9 @@ def facts_of(rel: ident.Release, detail: dict[str, Any] | None) -> dict[str, str
             out["COMPILATION"] = "1"
         elif credit and (aid := (credit[0].get("artist") or {}).get("id")):
             out["MUSICBRAINZ_ARTISTID"] = str(aid)
-    elif rel.source == "itunes":
+    if rel.source in ("musicbrainz", "itunes") and rel.tracks:
+        out["TRACKTOTAL"] = str(rel.tracks)
+    if rel.source == "itunes":
         rec = rel.raw.get("rec") or {}
         if rel.date:
             out["DATE"] = str(rec.get("releaseDate") or rel.date)
@@ -253,6 +258,62 @@ def propose(
     return out
 
 
+def _single_disc(tags_by_track: dict[int, T.Tags]) -> bool:
+    """TRACKTOTAL is per disc: a release's track count only compares to it on a one-disc album."""
+    for tags in tags_by_track.values():
+        for tag in ("DISCNUMBER", "DISCTOTAL"):
+            for v in T.get_values(tags, tag):
+                if (n := tag_compare.number_of(v.split("/")[0])) is not None and n > 1:
+                    return False
+    return True
+
+
+def differences(
+    tags_by_track: dict[int, T.Tags],
+    releases: list[ident.Release],
+    details: dict[str, dict[str, Any]],
+    picked: str | None,
+    schema: Schema,
+    precision: str,
+) -> list[dict[str, Any]]:
+    """The values that are present but probably wrong (validate mode): warnings, never pre-ticked. Only the
+    CONFIRMED releases speak (full confidence, a barcode hit or the user's pick); a missing remote value is never a
+    difference; see ``core/tag_compare.py`` for the per-tag rules."""
+    sure = [r for r in releases if confirmed(r, picked)]
+    facts = {r.ref: facts_of(r, details.get(r.ref)) for r in releases}
+    original_years = {
+        y for r in releases if r.source == "musicbrainz" and (y := tag_compare.year_of(facts[r.ref].get(ORIGINALDATE, ""))) is not None
+    }
+    for tags in tags_by_track.values():
+        original_years |= {y for v in T.get_values(tags, ORIGINALDATE) if (y := tag_compare.year_of(v)) is not None}
+    single = _single_disc(tags_by_track)
+    out: list[dict[str, Any]] = []
+    for tag in REPLACEABLE:
+        if not in_schema(tag, schema) or (tag == "TRACKTOTAL" and not single):
+            continue
+        for rel in sure:
+            if tag == ORIGINALDATE and rel.source != "musicbrainz":
+                continue
+            remote = tag_formats.canonical(tag, facts[rel.ref].get(tag, ""), precision)
+            if remote is None:
+                continue
+            hits: dict[int, tag_compare.Diff] = {}
+            for tid, tags in tags_by_track.items():
+                if d := tag_compare.compare(tag, T.get_values(tags, tag), remote, precision, frozenset(original_years)):
+                    hits[tid] = d
+            if hits:
+                shown = sorted({v for tid in hits for v in T.get_values(tags_by_track[tid], tag) if v.strip()})
+                first = next(iter(hits.values()))
+                out.append({
+                    "tag": tag, "value": remote, "source": rel.source, "release": rel.ref, "level": level_of(tag),
+                    "ticked": False, "track_ids": list(hits), "scope": "album" if len(hits) == len(tags_by_track) else "tracks",
+                    "current": shown, "reason": first.reason,
+                    "severity": "warn" if any(d.severity == "warn" for d in hits.values()) else "info",
+                })
+            break  # the first confirmed release that gives a usable value speaks for the tag
+    return out
+
+
 def lookup(
     album: ident.AlbumIn,
     tags_by_track: dict[int, T.Tags],
@@ -262,6 +323,7 @@ def lookup(
     token: str = "",
     query: str | None = None,
     release: str | None = None,
+    validate: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``). ``release``
     (``<source>:<id>``) is the release the user picked or stored for the album."""
@@ -283,7 +345,11 @@ def lookup(
             except Exception as exc:  # noqa: BLE001
                 if not any(e["source"] == "musicbrainz" for e in errors):
                     errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
-    fields = propose(tags_by_track, rels, details, picked, schema, precision)
+    # a match that is neither confirmed nor the user's pick (low confidence) may be ANOTHER album: no field at all
+    # until the user says it is theirs
+    unsure = chosen is not None and not confirmed(chosen, picked)
+    fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
+    differs = differences(tags_by_track, rels, details, picked, schema, precision) if validate and not unsure else []
     return {
         "release_candidates": [r.view() for r in res.releases],
         "chosen": chosen.ref if chosen else None,
@@ -291,6 +357,7 @@ def lookup(
         "by_barcode": by_barcode,
         "barcode": barcode,
         "fields": fields,
+        "differs": differs,
         "errors": errors,
         "sources": {"discogs": "ok" if token else "not_configured"},
         "asked": [ident.SOURCE_NAMES[s] for s in ident.SOURCES if s != "discogs" or token],
@@ -300,11 +367,12 @@ def lookup(
 # ------------------------------------------------------------------ apply
 
 
-def check_edit(tag: str, value: str, schema: Schema, precision: str) -> tuple[str, str]:
+def check_edit(tag: str, value: str, schema: Schema, precision: str, replace: bool = False) -> tuple[str, str]:
     """``(TAG, canonical value)`` of an edit, or an ``OverlayError`` (a tag outside the schema or that the sources
-    cannot fill, a value the tag format refuses)."""
+    cannot fill, a value the tag format refuses). ``replace`` (a row of the validate mode) is allowed for the
+    compared tags only, in the schema."""
     up = tag.strip().upper()
-    if not offers(up, schema):
+    if not ((up in REPLACEABLE and in_schema(up, schema)) if replace else offers(up, schema)):
         raise OverlayError(Msg("online_fill.tag_invalid", tag=tag))
     v = tag_formats.canonical(up, value, precision)
     if v is None:

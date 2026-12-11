@@ -32,13 +32,15 @@ def lookup(
     album_id: int,
     q: str = "",
     release: str = "",
+    mode: str = "fill",
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """The matched release, the release candidates and the proposed fields (the server asks MusicBrainz, iTunes and,
     with a token, Discogs). ``release`` (``source:id``) is the release the user picked: it is remembered for the
-    album (a workspace row, nothing is written to the files); without it the remembered one is used."""
+    album (a workspace row, nothing is written to the files); without it the remembered one is used. ``mode=validate``
+    also returns ``differs``: the present values that probably disagree with the confirmed release (warnings)."""
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
     picked = release.strip()
@@ -48,7 +50,7 @@ def lookup(
     if not tracks:
         return {
             "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
-            "fields": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
+            "fields": [], "differs": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
         }
     token, _origin = general.discogs_token(session)
     return of.lookup(
@@ -60,6 +62,7 @@ def lookup(
         token=token,
         query=q.strip() or None,
         release=ref,
+        validate=mode == "validate",
     )
 
 
@@ -68,6 +71,7 @@ class Edit(BaseModel):
     value: str
     track_ids: list[int] = Field(min_length=1)
     source: str | None = None
+    replace: bool = False  # a «looks different» row the user ticked: the present value is replaced
 
 
 class ApplyRequest(BaseModel):
@@ -85,7 +89,8 @@ def apply(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     """Write the ticked values: ONE undoable changeset. A track that already has a value for the tag is skipped
-    (the online fill only fills what is missing)."""
+    (the online fill only fills what is missing) unless the edit says ``replace: true`` (a validate-mode row the
+    user ticked): then the present value is replaced."""
     album = _get_album(session, ws, album_id)
     mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
     try:
@@ -99,13 +104,13 @@ def apply(
                 sources: list[str] = []
                 skipped = 0
                 for e in body.edits:
-                    tag, value = of.check_edit(e.tag, e.value, schema, precision)
+                    tag, value = of.check_edit(e.tag, e.value, schema, precision, e.replace)
                     wrote = False
                     for tid in dict.fromkeys(e.track_ids):
                         track = mine.get(tid)
                         if track is None:
                             raise overlay.OverlayError(Msg("online_fill.track_not_in_album", id=tid))
-                        if not of.blank(track.current_tags, tag):
+                        if not of.blank(track.current_tags, tag) and (not e.replace or T.get_values(track.current_tags, tag) == [value]):
                             skipped += 1
                             continue
                         key = T.find_key(track.current_tags, tag) or tag

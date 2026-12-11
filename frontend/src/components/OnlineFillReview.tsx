@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudDownload, Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { IntlRelease, OnlineFillField } from "../api/types";
+import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
@@ -20,17 +20,19 @@ import { Spinner } from "./ui/Spinner";
  * when it is not certain, a search box when nothing matched. One row per field: `field | current | proposed | source |
  * checkbox`; only certain values start ticked and a genre never does. Nothing is written until «Apply selected».
  */
-export function OnlineFillReview({ albumId, onClose, release: initialRelease, field }: ReviewBodyProps) {
+export function OnlineFillReview({ albumId, onClose, release: initialRelease, field, mode }: ReviewBodyProps) {
   const t = useT();
   const qc = useQueryClient();
   const [release, setRelease] = useState(initialRelease ?? "");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [replace, setReplace] = useState<Record<string, boolean>>({});
+  const validate = mode === "validate";
 
   const q = useQuery({
-    queryKey: ["online-fill", albumId, submittedQ, release],
-    queryFn: () => api.onlineFill(albumId, submittedQ, release),
+    queryKey: ["online-fill", albumId, submittedQ, release, validate],
+    queryFn: () => api.onlineFill(albumId, submittedQ, release, validate ? "validate" : "fill"),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -55,9 +57,21 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
     setChecked(Object.fromEntries(fields.map((f) => [f.tag, f.ticked])));
   }, [fields]);
 
+  // the «looks different» rows: never ticked by default, a new lookup clears them
+  const differs = useMemo(() => data?.differs ?? [], [data]);
+  useEffect(() => {
+    setReplace({});
+  }, [differs]);
+
   const selected = fields.filter((f) => checked[f.tag]);
+  const replaced = differs.filter((f) => replace[f.tag]);
+  const nSelected = selected.length + replaced.length;
   const apply = useMutation({
-    mutationFn: () => api.onlineFillApply(albumId, selected.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
+    mutationFn: () =>
+      api.onlineFillApply(albumId, [
+        ...selected.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source })),
+        ...replaced.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source, replace: true })),
+      ]),
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "online-fill" });
       toastUndoable(qc, t("onlineFill.applied", { n: r.tags_written }));
@@ -187,8 +201,40 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
               )}
               {chosen && !data.confirmed && (
                 <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="of-confirm-hint">
-                  {t("onlineFill.confirmFirst")}
+                  {validate ? t("onlineFill.unsureHint") : t("onlineFill.confirmFirst")}
                 </p>
+              )}
+              {validate && chosen && data.confirmed && (
+                <section className="mt-4 space-y-2" data-testid="of-differs">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("onlineFill.diffTitle")}</h3>
+                  {differs.length > 0 ? (
+                    <>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.diffHelp")}</p>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[40rem] text-sm" data-testid="of-diff-rows">
+                          <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                            <tr>
+                              <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
+                              <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
+                              <th className="pr-2 font-medium">{t("onlineFill.colOnline")}</th>
+                              <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
+                              <th className="w-20 font-medium">{t("onlineFill.colReplace")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {differs.map((f) => (
+                              <DiffRow key={f.tag} f={f} total={trackCount} checked={!!replace[f.tag]} onChange={(v) => setReplace((c) => ({ ...c, [f.tag]: v }))} />
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm text-zinc-600 dark:text-zinc-300" data-testid="of-no-diffs">
+                      {t("onlineFill.noDiffs")}
+                    </p>
+                  )}
+                </section>
               )}
             </div>
           </>
@@ -204,8 +250,8 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
             {t("common.close")}
           </Button>
-          <Button variant="primary" icon={CloudDownload} disabled={selected.length === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
-            {t("onlineFill.apply", { n: selected.length })}
+          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
+            {t("onlineFill.apply", { n: nSelected })}
           </Button>
         </div>
       </div>
@@ -239,6 +285,37 @@ function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; 
       </td>
       <td className="py-1.5">
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.selectRow", { tag: f.tag })} data-testid="of-check" onChange={(e) => onChange(e.target.checked)} />
+      </td>
+    </tr>
+  );
+}
+
+function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: number; checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useT();
+  return (
+    <tr className="align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
+      <td className="whitespace-nowrap py-1.5 pl-1 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
+        <span className="font-mono">{f.tag}</span>
+        {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.differsOnTracks", { n: f.track_ids.length, total })}</div>}
+      </td>
+      <td className="py-1.5 pr-2" data-testid="of-diff-current">
+        {f.current.join(" / ")}
+      </td>
+      <td className="py-1.5 pr-2">
+        <div className="font-medium" data-testid="of-diff-value">
+          {f.value}
+        </div>
+        <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="of-diff-reason">
+          <Badge tone={f.severity === "warn" ? "warn" : "neutral"}>{t(`onlineFill.severity.${f.severity}`)}</Badge> {t(`onlineFill.reason.${f.reason}`)}
+        </div>
+      </td>
+      <td className="py-1.5 pr-2">
+        <Badge tone="info" data-source={f.source}>
+          {SOURCE_NAME[f.source]}
+        </Badge>
+      </td>
+      <td className="py-1.5">
+        <input type="checkbox" checked={checked} aria-label={t("onlineFill.replaceRow", { tag: f.tag })} data-testid="of-diff-check" onChange={(e) => onChange(e.target.checked)} />
       </td>
     </tr>
   );

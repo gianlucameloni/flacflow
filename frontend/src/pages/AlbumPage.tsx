@@ -17,7 +17,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { albumTitle } from "../lib";
 import { useT } from "../i18n";
 
-export function AlbumPage({ albumId, focusTag, review, release, field }: { albumId: number; focusTag?: string; review?: string; release?: string; field?: string }) {
+export function AlbumPage({ albumId, focusTag, review, release, field, mode }: { albumId: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
   const navigate = useNavigate();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
@@ -85,7 +85,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field }: { album
 
   return (
     <div className="space-y-4">
-      {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} field={field} />}
+      {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} field={field} mode={mode} />}
       <AlbumHeader
         album={album}
         tracks={tracks ?? []}

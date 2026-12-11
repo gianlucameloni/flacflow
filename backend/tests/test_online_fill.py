@@ -150,7 +150,7 @@ def test_proposed_fields_are_in_the_schema_missing_and_ticked_by_confidence(clie
     ids = english(client, night)
     net = use(monkeypatch, itunes_night(), mb_night())
     body = lookup(client, night)
-    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "errors", "sources", "asked"}
+    assert set(body) == {"release_candidates", "chosen", "confirmed", "by_barcode", "barcode", "fields", "differs", "errors", "sources", "asked"}
     assert body["chosen"] == "itunes:77" and body["confirmed"] is True and body["by_barcode"] is False
     assert body["asked"] == ["iTunes", "MusicBrainz"] and body["errors"] == []
     f = by_tag(body)
@@ -209,8 +209,9 @@ def test_edition_fields_need_a_confirmed_release_group_fields_do_not(client, nig
     assert body["chosen"] == "itunes:77" and body["confirmed"] is False
     assert next(r for r in body["release_candidates"] if r["id"] == "itunes:77")["confidence"] == "low"
     f = by_tag(body)
-    assert list(f) == ["ORIGINALDATE", "GENRE"]  # the release group and a hint; no LABEL, ALBUMARTIST, BARCODE
-    assert not f["ORIGINALDATE"]["ticked"] and not f["GENRE"]["ticked"]
+    # a low-confidence match that is not the user's pick may be another album: NO field at all (not even the release
+    # group date; deliberate change of the first version, which still offered ORIGINALDATE and GENRE unticked)
+    assert f == {} and body["differs"] == []
     # the user picks the iTunes edition: its (edition) fields appear, ticked; the MusicBrainz ones still wait
     f = by_tag(lookup(client, night, release="itunes:77"))
     assert list(f) == ["ORIGINALDATE", "ALBUMARTIST", "GENRE"] and f["ALBUMARTIST"]["ticked"] and f["ORIGINALDATE"]["ticked"] is False

@@ -674,6 +674,11 @@ export interface OnlineFillField {
   /** the values other tracks already have */
   current: string[];
 }
+/** A present value that probably disagrees with the confirmed release (validate mode): a warning, never ticked. */
+export interface OnlineFillDiff extends OnlineFillField {
+  severity: "info" | "warn";
+  reason: "year_differs" | "value_differs" | "count_differs";
+}
 export interface OnlineFill {
   release_candidates: IntlRelease[];
   chosen: string | null;
@@ -682,6 +687,8 @@ export interface OnlineFill {
   by_barcode: boolean;
   barcode: string | null;
   fields: OnlineFillField[];
+  /** only in validate mode (`?mode=validate`); empty otherwise */
+  differs: OnlineFillDiff[];
   errors: { source: string; error: MsgText }[];
   sources: { discogs: "ok" | "not_configured" };
   /** the names of the sources asked */
@@ -692,6 +699,8 @@ export interface OnlineFillEdit {
   value: string;
   track_ids: number[];
   source?: string;
+  /** a «looks different» row: replace the value that is there */
+  replace?: boolean;
 }
 export interface IntlEdit {
   tag: string;
