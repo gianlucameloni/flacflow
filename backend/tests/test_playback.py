@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import hash_tree
 from test_cleanup import open_ws
-from test_phase21a import wav_album
+from test_convert_lossless_dsd import wav_album
 
 from flacflow.core import sources
 from flacflow.core.paths import UnsafePathError

@@ -17,8 +17,8 @@ from mutagen.oggopus import OggOpus
 from sqlmodel import Session, select
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
-from test_phase14 import put_profile
-from test_phase16 import make_album, rels, root, run, wait_job  # noqa: F401  (fixtures)
+from test_export_opus_aac_playlists import put_profile
+from test_restructure import make_album, rels, root, run, wait_job  # noqa: F401  (fixtures)
 
 from flacflow.core import lyrics as ly
 from flacflow.core.export import lossy_encoder

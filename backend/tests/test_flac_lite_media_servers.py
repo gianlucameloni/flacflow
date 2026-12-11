@@ -674,7 +674,7 @@ def finish_scans(client: TestClient) -> None:
 
 
 def run_with_servers(client, library, dests=("flac",), album="Blue"):
-    from test_phase14 import album_id
+    from test_export_opus_aac_playlists import album_id
 
     pl = plan(client, dests, [album_id(client, album)])
     return run_export(client, pl)
@@ -717,7 +717,7 @@ def test_destination_filter(client, library, fake):
 def test_nothing_written_no_scan(client, library, fake):
     add_server(client)
     open_ws_library(client)
-    from test_phase14 import album_id
+    from test_export_opus_aac_playlists import album_id
 
     pl = plan(client, ("flac",), [album_id(client, "Blue")])
     run_export(client, pl)

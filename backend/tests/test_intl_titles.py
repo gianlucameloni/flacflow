@@ -20,8 +20,8 @@ from mutagen.id3 import ID3
 from sqlmodel import Session, select
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
+from test_export_opus_aac_playlists import put_profile
 from test_lyrics import needs_aac, needs_opus
-from test_phase14 import put_profile
 
 from flacflow.core import cover_search as cs_
 from flacflow.core import intl_titles as it

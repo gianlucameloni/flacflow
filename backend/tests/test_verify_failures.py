@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import jpeg_bytes, txt
 from mutagen.flac import FLAC
-from test_phase17 import COVER, hires, lite, write
+from test_flac_lite_media_servers import COVER, hires, lite, write
 
 from flacflow.core import tags as T
 from flacflow.core.export import lossy_encoder
