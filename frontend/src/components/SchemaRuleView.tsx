@@ -34,17 +34,30 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
   const d = general.data;
   if (!d) return null;
   const whitelist = ruleType === "tag_whitelist";
-  const managed = d.managed_tags.filter((k) => !d.tag_schema.required.includes(k) && !d.tag_schema.recommended.includes(k));
   return (
     <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="schema-effective" data-rule={ruleType}>
       <Chips title={t("settings.tagsRequired")} tags={d.tag_schema.required} testId="schema-effective-required" />
       <Chips title={t(whitelist ? "settings.tagsRecommended" : "rule.fromSchema.recommendedNote")} tags={d.tag_schema.recommended} testId="schema-effective-recommended" />
-      {whitelist && managed.length > 0 && <Chips title={t("rule.fromSchema.managed")} tags={managed} testId="schema-effective-managed" />}
+      {whitelist && <Chips title={t("rule.fromSchema.managed")} tags={d.managed_tags} testId="schema-effective-managed" />}
+      {whitelist && (
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="schema-effective-note">
+          {t("rule.fromSchema.intl")} {t("rule.fromSchema.removed")}
+        </p>
+      )}
       <SettingsLink search={{ tab: "albums", section: "tags" }} data-testid="schema-effective-edit">
         {t("coverage.editSchema")}
       </SettingsLink>
     </div>
   );
+}
+
+/** The tags a rule that follows the schema really uses now: what the manual list is prefilled with when it is switched off. */
+export function useEffectiveParams(ruleType: string | undefined): Record<string, string[]> | null {
+  const d = useGeneral().data;
+  if (!d) return null;
+  if (ruleType === "tag_whitelist") return { tags: [...new Set([...d.tag_schema.required, ...d.tag_schema.recommended, ...d.managed_tags])] };
+  if (ruleType === "check_required") return { tags: [...d.tag_schema.required], recommended: [...d.tag_schema.recommended] };
+  return null;
 }
 
 /** One line for the rule card: «Follows the tag schema · 9 required, 3 recommended». */

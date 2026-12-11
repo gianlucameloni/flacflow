@@ -816,6 +816,8 @@ export const en: Record<MessageKey, Message> = {
   "rule.fromSchema.summary": "Follows the tag schema · {required} required, {recommended} recommended",
   "rule.fromSchema.recommendedNote": "Recommended (note only)",
   "rule.fromSchema.managed": "Always kept (written by FlacFlow's tools)",
+  "rule.fromSchema.intl": "Plus every *_INTL tag (ARTIST_INTL, ALBUMARTIST_INTL, ALBUM_INTL, TITLE_INTL) is always kept.",
+  "rule.fromSchema.removed": "Every other tag is removed.",
   "rule.check_required.tags.label": "Required tags",
   "rule.compute_totals.description": "Sets when missing: TRACKTOTAL (per disc), DISCTOTAL, DISCNUMBER (single disc or disc folder) and ALBUMARTIST (the shared main artist, ignoring feat. guests).",
   "rule.compute_totals.label": "Compute totals",

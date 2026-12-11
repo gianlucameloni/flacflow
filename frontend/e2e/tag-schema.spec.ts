@@ -47,6 +47,7 @@ test("Common rules: a rule that follows the tag schema shows the effective list,
   await expect(eff).toBeVisible();
   await expect(eff.getByTestId("schema-effective-recommended").getByText("LABEL", { exact: true })).toBeVisible();
   await expect(eff.getByTestId("schema-effective-managed")).toContainText("TITLE_INTL");
+  await expect(eff.getByTestId("schema-effective-note")).toContainText("_INTL");
   await expect(card.getByLabel("Valore 1")).toHaveCount(0); // no editable list
   await expect(card.getByTestId("schema-effective-edit")).toBeVisible();
 
@@ -54,5 +55,8 @@ test("Common rules: a rule that follows the tag schema shows the effective list,
   await card.getByRole("checkbox", { name: "Usa lo schema dei tag" }).uncheck();
   await expect(card.getByTestId("schema-effective")).toHaveCount(0);
   await expect(card.getByLabel("Valore 1").first()).toBeVisible();
+  // prefilled with the effective list of that moment (schema + managed), not the stale one: LABEL and TITLE_INTL are in
+  const values = await card.locator("input[aria-label^=Valore]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(values).toEqual(expect.arrayContaining(["LABEL", "TITLE", "TITLE_INTL"]));
   await expect(card.getByTestId("rule-schema-summary")).toHaveCount(0);
 });

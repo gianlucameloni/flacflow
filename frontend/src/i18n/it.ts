@@ -816,6 +816,8 @@ export const it = {
   "rule.fromSchema.summary": "Segue lo schema dei tag · {required} obbligatori, {recommended} consigliati",
   "rule.fromSchema.recommendedNote": "Consigliati (solo nota)",
   "rule.fromSchema.managed": "Sempre tenuti (scritti dagli strumenti di FlacFlow)",
+  "rule.fromSchema.intl": "In più i tag *_INTL (ARTIST_INTL, ALBUMARTIST_INTL, ALBUM_INTL, TITLE_INTL) sono sempre tenuti.",
+  "rule.fromSchema.removed": "Ogni altro tag viene rimosso.",
   "rule.check_required.tags.label": "Tag obbligatori",
   "rule.compute_totals.description": "Imposta se mancanti: TRACKTOTAL (per disco), DISCTOTAL, DISCNUMBER (disco unico o cartella del disco) e ALBUMARTIST (artista principale comune, ignorando i feat.).",
   "rule.compute_totals.label": "Calcola totali",
