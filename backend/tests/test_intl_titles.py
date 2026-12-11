@@ -574,7 +574,7 @@ def test_migration_0027_appends_and_removes_the_intl_tags(tmp_path):
         got = [r.params for r in s.exec(select(Rule)).all()]
     assert got[0]["tags"] == ["TITLE", "title_intl", "ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL"]  # not twice
     assert got[1]["tags"] == ["TITLE", "ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"]
-    assert got[2] == {"other": 1}
+    assert {k: v for k, v in got[2].items() if k != "from_schema"} == {"other": 1}  # (0029 marks the Common rules as following the schema)
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0026")
@@ -977,7 +977,7 @@ def test_finding_is_wired_and_goes_away_when_every_field_has_an_intl_value(clien
     f = finding()
     assert f is not None and f["dismissed"] is True
     a = next(a for a in client.get("/api/albums").json(raw=True) if a["id"] == aid)
-    assert a["tiers"]["note"] == sum(1 for x in a["findings"] if x["tier"] == "note" and not x["dismissed"])
+    assert a["tiers"]["note"] == sum(x.get("count", 1) for x in a["findings"] if x["tier"] == "note" and not x["dismissed"])  # occurrences
 
 
 # ------------------------------------------------------------------ review fixes: titles, editions, no date

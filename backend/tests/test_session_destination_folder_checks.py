@@ -654,7 +654,7 @@ def test_migration_0018_drops_the_stateful_columns_and_keeps_data(tmp_path):
         ecols = {r[1] for r in conn.execute(sa.text("PRAGMA table_info(exportrun)"))}
         assert "previous_report" not in ecols and "replaygain_report" in ecols
         assert "AUTOINCREMENT" in conn.execute(sa.text("select sql from sqlite_master where name='exportrun'")).scalar().upper()
-        assert {r[0] for r in conn.execute(sa.text("SELECT key FROM appsetting"))} == {"disc_regex"}
+        assert {r[0] for r in conn.execute(sa.text("SELECT key FROM appsetting"))} == {"disc_regex", "tag_schema"}
         assert conn.execute(sa.text("SELECT sha256 FROM historyfile")).scalar() == "abc"
         idx = {r[1] for r in conn.execute(sa.text("PRAGMA index_list(historyfile)"))}
         assert "ix_historyfile_audit_state" not in idx

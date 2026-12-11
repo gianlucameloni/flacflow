@@ -171,6 +171,10 @@ def check_findings(album: Album, checks: list[dict[str, Any]]) -> list[dict[str,
             tag = str((msg.get("params") or {}).get("tag", ""))
             key = f"tag_missing:{tag.upper()}"
             action = focus_action(tag)
+        elif code == "rule.tag_recommended_missing":  # the schema's recommended tags: a note, never counted
+            tag = str((msg.get("params") or {}).get("tag", ""))
+            key = f"tag_recommended:{tag.upper()}"
+            action = focus_action(tag)
         out.append(make(key, c["tier"], msg, count=c.get("count", 1), action=action))
     return out
 

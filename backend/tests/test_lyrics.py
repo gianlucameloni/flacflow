@@ -295,7 +295,7 @@ def test_migration_0024_adds_and_removes_lyrics_tags(tmp_path):
     intl = ["ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"]  # (0027 runs too: run_migrations = head)
     assert got[0]["tags"] == ["TITLE", "lyrics", "SYNCEDLYRICS", *intl]  # case-insensitive: not added twice
     assert got[1]["tags"] == ["TITLE", "LYRICS", "SYNCEDLYRICS", *intl]
-    assert got[2] == {"other": 1}
+    assert {k: v for k, v in got[2].items() if k != "from_schema"} == {"other": 1}  # (0029 marks the Common rules as following the schema)
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0023")

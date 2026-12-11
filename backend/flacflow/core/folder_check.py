@@ -81,14 +81,18 @@ class FolderCheckError(LocalizedError):
 
 def required_tags(session: Session) -> tuple[list[str], str]:
     """``(tags, source)``: the union of the enabled ``check_required`` rules of the Common
-    pipeline (``source`` = ``common``), or the rule's default list (``default``)."""
+    pipeline (``source`` = ``common``; a rule that follows the tag schema contributes the schema's required
+    tags), or the rule's default list (``default``)."""
+    from .tag_schema import get_schema, resolve_params
+
+    schema = get_schema(session)
     out: list[str] = []
     found = False
     for r in session.exec(
         select(Rule).where(Rule.pipeline == "common", Rule.type == "check_required", Rule.enabled)  # type: ignore[arg-type]
     ).all():
         found = True
-        for t in (r.params or {}).get("tags", []):
+        for t in resolve_params(r.type, dict(r.params or {}), schema).get("tags", []):
             t = str(t).strip().upper()
             if t and t not in out:
                 out.append(t)

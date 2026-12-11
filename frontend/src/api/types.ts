@@ -1262,6 +1262,11 @@ export interface BackupView {
   directory: string;
 }
 
+export interface TagSchema {
+  required: string[];
+  recommended: string[];
+}
+
 export interface GeneralSettings {
   disc_regex: string;
   default_disc_regex: string;
@@ -1276,6 +1281,11 @@ export interface GeneralSettings {
   /** the album-level tags of the Edit panel, in order (DESIGN 18.12) */
   album_fields: string[];
   default_album_fields: string[];
+  /** the tag schema (DESIGN 18.16): required and recommended tags; every other tag is removed by the whitelist rule */
+  tag_schema: TagSchema;
+  default_tag_schema: TagSchema;
+  /** tags FlacFlow's tools write: the whitelist never removes them */
+  managed_tags: string[];
   /** international titles format (DESIGN 18.10), with {original} and {international} */
   intl_format: string;
   default_intl_format: string;
