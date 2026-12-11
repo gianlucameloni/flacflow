@@ -95,7 +95,7 @@ function buildAlbumFields(selected: TrackRow[], keys: string[]): Field[] {
 }
 
 /** What a new install shows (backend core/general.py DEFAULT_ALBUM_FIELDS) until the settings are loaded. */
-export const DEFAULT_ALBUM_FIELDS = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"];
+export const DEFAULT_ALBUM_FIELDS = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"];
 
 function FieldRow({
   field,
@@ -506,7 +506,7 @@ export function SelectionPanel({
         {addTagBlock}
         <p className="border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="panel-footer">
           {t("panel.selectTracksHint")}{" "}
-          <SettingsLink search={{ tab: "albums", section: "fields" }} data-testid="customize-fields">
+          <SettingsLink search={{ tab: "albums", section: "tags" }} data-testid="customize-fields">
             {t("panel.customizeFields")}
           </SettingsLink>
         </p>

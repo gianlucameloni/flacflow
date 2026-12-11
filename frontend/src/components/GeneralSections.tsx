@@ -213,93 +213,11 @@ export function SourceSection() {
   );
 }
 
-// ------------------------------------------------------------------ albums › album fields
-
-function FieldsForm({ d }: { d: GeneralSettings }) {
-  const t = useT();
-  const [albumFields, setAlbumFields] = useState(d.album_fields);
-  const [newField, setNewField] = useState("");
-  const reset = () => setAlbumFields(d.album_fields);
-  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const newFieldKey = newField.trim().toUpperCase();
-  const newFieldOk = newFieldKey === "" || TAG_NAME.test(newFieldKey);
-  const addField = () => {
-    if (newFieldKey === "" || !newFieldOk) return;
-    if (!albumFields.includes(newFieldKey)) setAlbumFields([...albumFields, newFieldKey]);
-    setNewField("");
-  };
-  const moveField = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= albumFields.length) return;
-    const next = [...albumFields];
-    [next[i], next[j]] = [next[j] as string, next[i] as string];
-    setAlbumFields(next);
-  };
-  useGeneralForm({
-    id: "general:fields",
-    label: t("settingsNav.fields"),
-    dirty: JSON.stringify(albumFields) !== JSON.stringify(d.album_fields),
-    valid: true,
-    body: () => ({ album_fields: albumFields }),
-    reset,
-  });
-  return (
-    <div className="card space-y-3 p-4" data-testid="album-fields-settings">
-      <p className={hint}>{t("settings.albumFieldsHelp")}</p>
-      {albumFields.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.albumFieldsEmpty")}</p>}
-      <ol className="space-y-1" data-testid="album-field-list">
-        {albumFields.map((k, i) => (
-          <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
-            <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
-            <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveField(i, -1)} />
-            <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === albumFields.length - 1} onClick={() => moveField(i, 1)} />
-            <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => setAlbumFields(albumFields.filter((x) => x !== k))} />
-          </li>
-        ))}
-      </ol>
-      <Field label={t("common.addTag")} error={newFieldOk ? undefined : t("settings.albumFieldInvalid")}>
-        <div className="flex items-center gap-2">
-          <input
-            className="input w-56 font-mono"
-            spellCheck={false}
-            placeholder={t("settings.albumFieldAdd")}
-            value={newField}
-            data-testid="album-field-input"
-            aria-label={t("common.addTag")}
-            onChange={(e) => setNewField(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && addField()}
-          />
-          <Button icon={Plus} disabled={newFieldKey === "" || !newFieldOk} data-testid="album-field-add" onClick={addField}>
-            {t("common.add")}
-          </Button>
-          <Button onClick={() => setAlbumFields(d.default_album_fields)} disabled={JSON.stringify(albumFields) === JSON.stringify(d.default_album_fields)} data-testid="album-fields-defaults">
-            {t("common.defaults")}
-          </Button>
-        </div>
-      </Field>
-    </div>
-  );
-}
-
-export function FieldsSection() {
-  const t = useT();
-  return (
-    <SectionShell
-      testId="section-fields"
-      title={t("settingsNav.fields")}
-      intro={t("settingsSec.fieldsIntro")}
-      effect={t.rich("settingsSec.fieldsEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
-    >
-      <WithGeneral>{(d) => <FieldsForm d={d} />}</WithGeneral>
-    </SectionShell>
-  );
-}
-
 // ------------------------------------------------------------------ albums › tags (the tag schema, DESIGN 18.16)
 
 type SchemaLevel = "required" | "recommended";
 
-function SchemaList({ level, tags, move, remove, add }: { level: SchemaLevel; tags: string[]; move: (tag: string) => void; remove: (tag: string) => void; add: (tag: string) => void }) {
+function SchemaList({ level, tags, album, move, remove, add, toggleAlbum }: { level: SchemaLevel; tags: string[]; album: string[]; move: (tag: string) => void; remove: (tag: string) => void; add: (tag: string) => void; toggleAlbum: (tag: string) => void }) {
   const t = useT();
   const [draft, setDraft] = useState("");
   const key = draft.trim().toUpperCase();
@@ -321,6 +239,10 @@ function SchemaList({ level, tags, move, remove, add }: { level: SchemaLevel; ta
         {tags.map((k) => (
           <li key={k} className="flex items-center gap-1" data-testid="schema-item" data-key={k}>
             <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+            <label className="flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400" title={t("settings.albumWideHint")}>
+              <input type="checkbox" checked={album.includes(k)} onChange={() => toggleAlbum(k)} data-testid="schema-album-toggle" aria-label={t("settings.albumWideToggle", { name: k })} />
+              {t("settings.albumWide")}
+            </label>
             <Button size="sm" variant="ghost" iconOnly icon={other === "required" ? ArrowUp : ArrowDown} label={t(other === "required" ? "settings.tagsMakeRequired" : "settings.tagsMakeRecommended", { name: k })} data-testid="schema-move" onClick={() => move(k)} />
             <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.tagsRemove", { name: k })} data-testid="schema-remove" onClick={() => remove(k)} />
           </li>
@@ -349,16 +271,43 @@ function SchemaList({ level, tags, move, remove, add }: { level: SchemaLevel; ta
 function TagsForm({ d }: { d: GeneralSettings }) {
   const t = useT();
   const [schema, setSchema] = useState(d.tag_schema);
+  const [newAlbum, setNewAlbum] = useState("");
   const reset = () => setSchema(d.tag_schema);
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const managed = d.managed_tags;
   const place = (tag: string, level: SchemaLevel | null) =>
     setSchema((s) => {
       const required = s.required.filter((x) => x !== tag);
       const recommended = s.recommended.filter((x) => x !== tag);
       if (level === "required") required.push(tag);
       if (level === "recommended") recommended.push(tag);
-      return { required, recommended };
+      // a tag that leaves the schema is not album-wide any more (a managed one is still kept by the whitelist)
+      const album = level === null && !managed.includes(tag) ? s.album.filter((x) => x !== tag) : s.album;
+      return { required, recommended, album };
     });
+  /** album-wide on: the tag stays where it is, or joins «recommended» (so the whitelist never strips it) */
+  const addAlbum = (tag: string) =>
+    setSchema((s) => ({
+      required: s.required,
+      recommended: s.required.includes(tag) || s.recommended.includes(tag) || managed.includes(tag) ? s.recommended : [...s.recommended, tag],
+      album: s.album.includes(tag) ? s.album : [...s.album, tag],
+    }));
+  const toggleAlbum = (tag: string) => (schema.album.includes(tag) ? setSchema((s) => ({ ...s, album: s.album.filter((x) => x !== tag) })) : addAlbum(tag));
+  const moveAlbum = (i: number, dir: -1 | 1) =>
+    setSchema((s) => {
+      const j = i + dir;
+      if (j < 0 || j >= s.album.length) return s;
+      const album = [...s.album];
+      [album[i], album[j]] = [album[j] as string, album[i] as string];
+      return { ...s, album };
+    });
+  const newKey = newAlbum.trim().toUpperCase();
+  const newOk = newKey === "" || TAG_NAME.test(newKey);
+  const submitAlbum = () => {
+    if (newKey === "" || !newOk) return;
+    addAlbum(newKey);
+    setNewAlbum("");
+  };
   const same = JSON.stringify(schema) === JSON.stringify(d.default_tag_schema);
   useGeneralForm({
     id: "general:tags",
@@ -370,8 +319,42 @@ function TagsForm({ d }: { d: GeneralSettings }) {
   });
   return (
     <div className="card space-y-4 p-4" data-testid="tag-schema-settings">
-      <SchemaList level="required" tags={schema.required} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} />
-      <SchemaList level="recommended" tags={schema.recommended} move={(k) => place(k, "required")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} />
+      <SchemaList level="required" tags={schema.required} album={schema.album} move={(k) => place(k, "recommended")} remove={(k) => place(k, null)} add={(k) => place(k, "required")} toggleAlbum={toggleAlbum} />
+      <SchemaList level="recommended" tags={schema.recommended} album={schema.album} move={(k) => place(k, "required")} remove={(k) => place(k, null)} add={(k) => place(k, "recommended")} toggleAlbum={toggleAlbum} />
+      <section className="space-y-2" data-testid="album-fields-settings">
+        <div>
+          <h3 className="text-sm font-semibold">{t("settings.albumWideTitle")}</h3>
+          <p className={hint}>{t("settings.albumWideHelp")}</p>
+        </div>
+        {schema.album.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.albumFieldsEmpty")}</p>}
+        <ol className="space-y-1" data-testid="album-field-list">
+          {schema.album.map((k, i) => (
+            <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
+              <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+              <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveAlbum(i, -1)} />
+              <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === schema.album.length - 1} onClick={() => moveAlbum(i, 1)} />
+              <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => toggleAlbum(k)} />
+            </li>
+          ))}
+        </ol>
+        <Field label={t("settings.albumWideAdd")} error={newOk ? undefined : t("settings.albumFieldInvalid")}>
+          <div className="flex items-center gap-2">
+            <input
+              className="input w-56 font-mono"
+              spellCheck={false}
+              placeholder={t("settings.albumFieldAdd")}
+              value={newAlbum}
+              data-testid="album-field-input"
+              aria-label={t("settings.albumWideAdd")}
+              onChange={(e) => setNewAlbum(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submitAlbum()}
+            />
+            <Button icon={Plus} disabled={newKey === "" || !newOk} data-testid="album-field-add" onClick={submitAlbum}>
+              {t("common.add")}
+            </Button>
+          </div>
+        </Field>
+      </section>
       <p className={hint} data-testid="schema-managed">
         {t("settings.tagsManaged", { list: d.managed_tags.join(", ") })}
       </p>

@@ -24,8 +24,8 @@ SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
 ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
-SETTING_ALBUM_FIELDS = "album_fields"  # the album-level fields of the Edit panel (DESIGN 18.12)
-DEFAULT_ALBUM_FIELDS = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]
+SETTING_ALBUM_FIELDS = tag_schema.SETTING_ALBUM_FIELDS  # legacy; the album fields are the schema's album list (18.12)
+DEFAULT_ALBUM_FIELDS = tag_schema.DEFAULT_ALBUM
 
 
 def validate_disc_regex(rx: str) -> str:
@@ -79,10 +79,8 @@ def validate_album_fields(v: Any) -> list[str]:
 
 
 def get_album_fields(session: Session) -> list[str]:
-    val = prof.get_setting(session, SETTING_ALBUM_FIELDS)
-    if isinstance(val, list) and all(isinstance(k, str) for k in val):
-        return list(val)  # an explicit empty list is a choice: the panel shows no album field
-    return list(DEFAULT_ALBUM_FIELDS)
+    """The album-wide tags of the tag schema (an empty list is a choice: the panel shows no album field)."""
+    return tag_schema.get_album_fields(session)
 
 
 def get_disc_regex(session: Session, settings: Settings) -> str:

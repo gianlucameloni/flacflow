@@ -23,11 +23,20 @@ async function schemaFlow(page: import("@playwright/test").Page, api: import("./
   await card.locator("[data-testid=schema-recommended-list] [data-key=LABEL]").getByTestId("schema-remove").click();
   await page.getByTestId("unsaved-save").click();
   await expect
-    .poll(async () => (await api.json<{ tag_schema: { required: string[]; recommended: string[] } }>("get", "/api/settings/general")).tag_schema)
+    .poll(async () => (await api.json<{ tag_schema: { required: string[]; recommended: string[]; album: string[] } }>("get", "/api/settings/general")).tag_schema)
     .toEqual({
       required: ["ALBUM", "ALBUMARTIST", "ARTIST", "DATE", "DISCNUMBER", "DISCTOTAL", "TITLE", "TRACKNUMBER", "TRACKTOTAL", "GENRE"],
       recommended: ["ORIGINALDATE", "MOOD"],
+      // LABEL left the schema, so it is not album-wide any more; the others keep their place
+      album: ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "COMPILATION"],
     });
+
+  // the scope toggle: MOOD becomes album-wide (last), then not any more
+  const mood = card.locator("[data-testid=schema-recommended-list] [data-key=MOOD]").getByTestId("schema-album-toggle");
+  await mood.check();
+  await expect(card.locator("[data-testid=album-field-item]").last()).toHaveAttribute("data-key", "MOOD");
+  await mood.uncheck();
+  await expect(card.locator("[data-testid=album-field-item][data-key=MOOD]")).toHaveCount(0);
 }
 
 test("the Common rules follow the schema: a recommended tag missing is a note in the To review strip", async ({ page, api }) => {

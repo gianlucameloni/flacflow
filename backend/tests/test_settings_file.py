@@ -344,7 +344,7 @@ def test_file_removed_between_plan_and_run(client: TestClient, library: Path, se
 
 def test_album_fields_setting(client: TestClient):
     g = client.get("/api/settings/general").json()
-    default = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]
+    default = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]
     assert g["album_fields"] == default == g["default_album_fields"]
     # validation: a list of tag names (printable ASCII, no '=')
     for bad in ("ALBUM", ["A=B"], [1], ["ÀLBUM"]):
@@ -359,6 +359,7 @@ def test_album_fields_setting(client: TestClient):
     # export / import
     doc = client.get("/api/settings/file").json()
     assert doc["general"]["album_fields"] == ["GENRE", "DATE"]
+    del doc["general"]["tag_schema"]["album"]  # an older document: only album_fields
     doc["general"]["album_fields"] = ["LABEL", "ALBUM"]
     r = client.post("/api/settings/file/import", json={"document": doc, "mode": "merge"})
     assert r.status_code == 200, r.text

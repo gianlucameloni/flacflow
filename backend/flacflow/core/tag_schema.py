@@ -9,7 +9,10 @@ Two levels, one place to edit them (Settings › Albums and tags › Tags):
 Every other tag is removed by the ``tag_whitelist`` rule. The tags FlacFlow's own tools write (international
 titles, lyrics, sort keys, COMPILATION) are *managed*: the whitelist never removes them, whatever the schema says.
 
-The ``tag_whitelist`` and ``check_required`` rules take their tag lists from here when their ``from_schema``
+Each tag also has a scope: the ``album`` list (ordered) holds the album-wide tags, the album fields of the Edit panel
+and the tags ``check_consistency`` compares across tracks.
+
+The ``tag_whitelist``, ``check_required`` and ``check_consistency`` rules take their tag lists from here when their ``from_schema``
 parameter is on (the default of new installs and what the migration sets on the Common pipeline).
 """
 
@@ -23,6 +26,7 @@ from ..i18n import LocalizedValueError, Msg
 from .export import profiles as prof
 
 SETTING_TAG_SCHEMA = "tag_schema"
+SETTING_ALBUM_FIELDS = "album_fields"  # legacy: read only when the schema has no ``album`` list
 
 DEFAULT_REQUIRED = [
     "ALBUM",
@@ -42,36 +46,67 @@ LYRICS_TAGS = ["LYRICS", "SYNCEDLYRICS"]  # fetched from LRCLIB (DESIGN 18.1)
 INTL_TAGS = ["ARTIST_INTL", "ALBUMARTIST_INTL", "ALBUM_INTL", "TITLE_INTL"]  # DESIGN 18.10
 MANAGED_TAGS = [*SORT_COMPILATION_TAGS, *LYRICS_TAGS, *INTL_TAGS]
 
+DEFAULT_ALBUM = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "ORIGINALDATE", "DISCTOTAL", "LABEL", "COMPILATION"]
+
 Schema = dict[str, list[str]]
 
 
 def default_schema() -> Schema:
-    return {"required": list(DEFAULT_REQUIRED), "recommended": list(DEFAULT_RECOMMENDED)}
+    return {
+        "required": list(DEFAULT_REQUIRED),
+        "recommended": list(DEFAULT_RECOMMENDED),
+        "album": list(DEFAULT_ALBUM),
+    }
 
 
-def normalize(required: list[str], recommended: list[str]) -> Schema:
-    """Upper-case, de-duplicated; a tag in both lists is required."""
-    req: list[str] = []
-    for t in required:
+def _clean(tags: Any) -> list[str]:
+    out: list[str] = []
+    for t in tags:
         t = str(t).strip().upper()
-        if t and t not in req:
-            req.append(t)
-    rec: list[str] = []
-    for t in recommended:
-        t = str(t).strip().upper()
-        if t and t not in req and t not in rec:
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def normalize(required: list[str], recommended: list[str], album: list[str] | None = None) -> Schema:
+    """Upper-case, de-duplicated; a tag in both lists is required. ``album`` is the ordered list of album-wide
+    tags (``None``: the default tags the schema keeps); an album tag that is neither required, recommended nor managed joins
+    ``recommended``, so the whitelist can never strip what the Edit panel shows."""
+    req = _clean(required)
+    rec = [t for t in _clean(recommended) if t not in req]
+    if album is None:  # older caller: the default album tags the schema still has (or manages)
+        alb = [t for t in DEFAULT_ALBUM if t in req or t in rec or t in MANAGED_TAGS]
+    else:
+        alb = _clean(album)
+    for t in alb:
+        if t not in req and t not in rec and t not in MANAGED_TAGS:
             rec.append(t)
-    return {"required": req, "recommended": rec}
+    return {"required": req, "recommended": rec, "album": alb}
+
+
+def with_album(schema: Schema, album: list[str]) -> Schema:
+    return normalize(schema["required"], schema["recommended"], album)
+
+
+def keep_album(schema: Schema, current: list[str]) -> Schema:
+    """A schema that came without an album list (an older client or document): the current album tags it still
+    keeps, so editing required/recommended never reshuffles the album fields."""
+    kept = [t for t in current if t in schema["required"] or t in schema["recommended"] or t in MANAGED_TAGS]
+    return {**schema, "album": kept}
 
 
 def validate_schema(v: Any) -> Schema:
-    """A submitted schema: ``{"required": [...], "recommended": [...]}`` of valid tag names."""
+    """A submitted schema: ``{"required": [...], "recommended": [...], "album": [...]}`` of valid tag names
+    (``album`` is optional: the default tags the schema keeps)."""
     from .overlay import OverlayError, validate_key
 
-    if not isinstance(v, dict) or not all(isinstance(v.get(k, []), list) for k in ("required", "recommended")):
+    if not isinstance(v, dict) or not all(isinstance(v.get(k, []), list) for k in ("required", "recommended", "album")):
         raise LocalizedValueError(Msg("general.tag_schema_shape"))
-    lists: dict[str, list[str]] = {}
-    for level in ("required", "recommended"):
+    lists: dict[str, list[str] | None] = {}
+    for level in ("required", "recommended", "album"):
+        if level == "album" and "album" not in v:
+            lists[level] = None
+            continue
         names = v.get(level, [])
         if not all(isinstance(t, str) for t in names):
             raise LocalizedValueError(Msg("general.tag_schema_shape"))
@@ -84,17 +119,35 @@ def validate_schema(v: Any) -> Schema:
             except OverlayError as exc:
                 raise LocalizedValueError(Msg("general.tag_schema_invalid", name=key)) from exc
         lists[level] = names
-    return normalize(lists["required"], lists["recommended"])
+    return normalize(lists["required"] or [], lists["recommended"] or [], lists["album"])
 
 
 def get_schema(session: Session) -> Schema:
     val = prof.get_setting(session, SETTING_TAG_SCHEMA)
     if isinstance(val, dict):
         try:
-            return validate_schema(val)
+            schema = validate_schema(val)
         except LocalizedValueError:
-            pass
-    return default_schema()
+            return default_schema()
+        if "album" not in val:  # a schema stored before the album scope: the legacy ``album_fields`` setting
+            legacy = prof.get_setting(session, SETTING_ALBUM_FIELDS)
+            if isinstance(legacy, list) and all(isinstance(k, str) for k in legacy):
+                return with_album(schema, legacy)
+        return schema
+    schema = default_schema()
+    legacy = prof.get_setting(session, SETTING_ALBUM_FIELDS)
+    if isinstance(legacy, list) and all(isinstance(k, str) for k in legacy):
+        return with_album(schema, legacy)
+    return schema
+
+
+def get_album_fields(session: Session) -> list[str]:
+    return list(get_schema(session)["album"])
+
+
+def set_album(session: Session, album: list[str]) -> None:
+    """Backward-compatible write of the album fields: updates the schema's ``album`` list."""
+    prof.set_setting(session, SETTING_TAG_SCHEMA, with_album(get_schema(session), album))
 
 
 def whitelist_tags(schema: Schema) -> list[str]:
@@ -112,4 +165,6 @@ def resolve_params(rule_type: str, params: dict[str, Any], schema: Schema) -> di
         return {**params, "tags": whitelist_tags(schema)}
     if rule_type == "check_required":
         return {**params, "tags": list(schema["required"]), "recommended": list(schema["recommended"])}
+    if rule_type == "check_consistency":
+        return {**params, "tags": list(schema["album"])}
     return params

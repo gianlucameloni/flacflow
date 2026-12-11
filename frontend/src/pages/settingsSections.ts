@@ -8,7 +8,7 @@ export const GROUPS = ["albums", "export", "cleanup", "automation", "system"] as
 export type SettingsGroup = (typeof GROUPS)[number];
 
 export const SECTIONS = {
-  albums: ["rules", "tags", "recognition", "source", "fields", "formats", "checks", "online"],
+  albums: ["rules", "tags", "recognition", "source", "formats", "checks", "online"],
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
@@ -34,7 +34,6 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   tags: "settingsNav.tags",
   recognition: "settingsNav.recognition",
   source: "settingsNav.source",
-  fields: "settingsNav.fields",
   formats: "settingsNav.formats",
   checks: "settingsNav.checks",
   online: "settingsNav.online",
@@ -56,6 +55,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
 
 /** Tab names from the six-tab layout (UX review 2, P2-8) and the older ones: each lands on a section. */
 const ALIASES: Record<string, SettingsTarget> = {
+  fields: { group: "albums", section: "tags" }, // the album fields are the album-wide tags of the schema
   providers: { group: "albums", section: "rules" },
   provider: { group: "albums", section: "rules" },
   general: { group: "albums", section: "source" },
@@ -90,6 +90,7 @@ export function resolveTarget(tab: unknown, section?: unknown): SettingsTarget |
     const [g, s] = tab.split("#");
     return resolveTarget(g, s);
   }
+  if (tab === "albums" && section === "fields") return { group: "albums", section: "tags" };
   if (isGroup(tab)) {
     // export used to be a tab of its own: «?tab=export» keeps its meaning (the profiles)
     return { group: tab, section: isSectionOf(tab, section) ? section : SECTIONS[tab][0] };

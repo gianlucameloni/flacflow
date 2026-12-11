@@ -20,7 +20,11 @@ DEFAULT_TAGS = ["ALBUM", "ALBUMARTIST", "DATE", "DISCTOTAL", "GENRE", "LABEL", "
 
 
 class Params(BaseModel):
-    tags: list[str] = param(list(DEFAULT_TAGS), "list[string]", "Tag d'album da confrontare")
+    from_schema: bool = param(
+        False, "bool", "Usa lo schema dei tag",
+        "I tag da confrontare sono quelli «di album» dello schema (Impostazioni › Album e tag › Tag).",
+    )
+    tags: list[str] = param(list(DEFAULT_TAGS), "list[string]", "Tag d'album da confrontare", "Ignorato con lo schema dei tag.")
     missing_is_difference: list[str] = param(
         ["ALBUM", "ALBUMARTIST", "DATE"],
         "list[string]",
