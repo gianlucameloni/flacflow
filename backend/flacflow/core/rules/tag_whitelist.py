@@ -9,7 +9,11 @@ from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
 
 
 class Params(BaseModel):
-    tags: list[str] = param([], "list[string]", "Tag da tenere", "Tutti gli altri vengono rimossi.")
+    from_schema: bool = param(
+        False, "bool", "Usa lo schema dei tag",
+        "I tag da tenere sono quelli dello schema (Impostazioni › Album e tag › Tag): obbligatori e consigliati.",
+    )
+    tags: list[str] = param([], "list[string]", "Tag da tenere", "Tutti gli altri vengono rimossi. Ignorato con lo schema dei tag.")
 
 
 def run(ctx: AlbumContext, params: Params) -> RuleResult:
