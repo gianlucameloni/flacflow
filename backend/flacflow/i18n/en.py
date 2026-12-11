@@ -1052,6 +1052,9 @@ EN: dict[str, Any] = {
     "online_fill.value_invalid": "not a valid value for {tag}: {value}",
     "online_fill.track_not_in_album": "track {id} is not in this album",
     "online_fill.source_unknown": "online sources",
+    "online_fill.job_busy": "The online fill is already running",
+    "online_fill.job_none_matching": "Nothing to look up: no album misses these tags",
+    "online_fill.job_other_running": "Export or cleanup running: wait for it to finish before filling tags from online sources",
     "cs.intl_titles": {"one": "International titles from {source} ({n} tag)", "other": "International titles from {source} ({n} tags)"},
     "cs.online_fill": {"one": "Tags filled from {source} ({n} tag)", "other": "Tags filled from {source} ({n} tags)"},
 }

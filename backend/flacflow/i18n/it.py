@@ -1052,6 +1052,9 @@ IT: dict[str, Any] = {
     "online_fill.value_invalid": "valore non valido per {tag}: {value}",
     "online_fill.track_not_in_album": "la traccia {id} non è in questo album",
     "online_fill.source_unknown": "fonti online",
+    "online_fill.job_busy": "La compilazione da online è già in corso",
+    "online_fill.job_none_matching": "Niente da cercare: nessun album ha questi tag mancanti",
+    "online_fill.job_other_running": "Export o pulizia in corso: attendi la fine prima di compilare i tag da fonti online",
     "cs.intl_titles": {"one": "Titoli internazionali da {source} ({n} tag)", "other": "Titoli internazionali da {source} ({n} tag)"},
     "cs.online_fill": {"one": "Tag compilati da {source} ({n} tag)", "other": "Tag compilati da {source} ({n} tag)"},
 }

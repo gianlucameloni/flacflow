@@ -32,6 +32,7 @@ from .api.intl_routes import router as intl_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
 from .api.notify_routes import router as notify_router
+from .api.online_fill_job_routes import router as online_fill_job_router
 from .api.online_fill_routes import router as online_fill_router
 from .api.pipeline_routes import router as pipeline_router
 from .api.restructure_routes import router as restructure_router
@@ -55,6 +56,7 @@ from .core.integrity import IntegrityManager
 from .core.lyrics_job import LyricsJob
 from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
+from .core.online_fill_job import OnlineFillJob
 from .core.pipeline_service import auto_assign_providers
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
@@ -183,6 +185,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         analysis = AnalysisManager(settings=settings, engine=engine, bus=bus, gate=gate)
 
         lyrics = LyricsJob(settings=settings, engine=engine, bus=bus)
+        online_fill_job = OnlineFillJob(settings=settings, engine=engine, bus=bus)
         dest_check = DestinationCheckManager(settings=settings, engine=engine, bus=bus)
 
         def after_load() -> None:
@@ -208,6 +211,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             integrity.cancel()
             analysis.cancel()
             lyrics.cancel(wait=True, discard=True)
+            online_fill_job.cancel(wait=True, discard=True)
             dest_check.reset()
             compare.discard()
 
@@ -252,6 +256,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.integrity = integrity
         app.state.analysis = analysis
         app.state.lyrics = lyrics
+        app.state.online_fill_job = online_fill_job
         app.state.folder_check = folder_check
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
@@ -281,6 +286,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.cancel()
         analysis.cancel()
         lyrics.cancel(wait=True, discard=True)
+        online_fill_job.cancel(wait=True, discard=True)
         folder_check.cancel(wait=True)
         restructure.cancel(wait=True)
         cleanup_job.join()  # (never cut a move in half)
@@ -319,6 +325,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(lyrics_router)
     app.include_router(intl_router)
     app.include_router(online_fill_router)
+    app.include_router(online_fill_job_router)
     app.include_router(settings_router)
     app.include_router(history_router)
     app.include_router(compare_router)

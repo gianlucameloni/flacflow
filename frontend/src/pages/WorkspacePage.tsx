@@ -9,6 +9,7 @@ import { Cover } from "../components/Cover";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
+import { BulkFillReview } from "../components/BulkFillReview";
 import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
@@ -264,8 +265,8 @@ export function WorkspacePage() {
     },
   });
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1" };
-  const setSearch = (next: { missing?: string; coverage?: "1" }) => void navigate({ to: "/", search: next, replace: true });
+  const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1" };
+  const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
@@ -382,6 +383,7 @@ export function WorkspacePage() {
         </Suspense>
       </TabPanel>
       {dialog}
+      <BulkFillReview open={search.bulkfill === "1"} onClose={() => setSearch(search.missing ? { missing: search.missing } : {})} />
       <TagCoverageDialog
         open={search.coverage === "1"}
         onClose={() => setSearch(search.missing ? { missing: search.missing } : {})}
