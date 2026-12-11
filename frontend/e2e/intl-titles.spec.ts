@@ -176,7 +176,8 @@ test("the review lists the rows with their sources, preselects only the certain 
     ],
   });
   await expect(page.getByText(`Titoli internazionali salvati (${ids.length + 1} tag)`)).toBeVisible();
-  await expect(panel).toBeVisible(); // the panel stays open
+  await expect(panel).toBeHidden(); // a successful apply closes the dialog (the toast carries Undo)
+  await expect(page).not.toHaveURL(/review=/);
 
   // the real backend stored them: the grid shows the *_INTL columns
   const tracks = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album.id}/tracks`);

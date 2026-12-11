@@ -82,7 +82,7 @@ test("review: the cover search opens as a panel on the album page (also from the
   const panel = page.getByTestId("review-panel");
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute("data-kind", "cover");
-  await expect(page.getByTestId("track-grid")).toBeVisible(); // a drawer, not a modal
+  await expect(page.getByTestId("track-grid")).toBeVisible(); // the page stays behind the dialog
   await expect(panel.getByTestId("cover-search-input")).toBeVisible();
 
   await page.getByTestId("review-close").click();

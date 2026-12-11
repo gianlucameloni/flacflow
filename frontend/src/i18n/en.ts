@@ -1989,7 +1989,6 @@ export const en: Record<MessageKey, Message> = {
   "findings.keepAsIsHint": "Stop counting this finding: you can restore it from Album info",
   "findings.restore": "Restore",
   "findings.kept": "Kept as is ({n})",
-  "review.close": "Close the panel",
   "intlReview.title": "International titles",
   "intlReview.hiddenLatin": { one: "{n} field already in Latin script is not listed.", other: "{n} fields already in Latin script are not listed." },
   "intlReview.help": "The server asks iTunes, MusicBrainz and, with a token, Discogs for the English or Latin names. Nothing is saved until you press Apply, and you can undo it. The originals never change: the names go in separate tags (ARTIST_INTL, ALBUM_INTL, TITLE_INTL…).",

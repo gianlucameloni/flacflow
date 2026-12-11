@@ -8,7 +8,7 @@ import { AlbumStatus } from "../components/AlbumStatus";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { AlbumHeader } from "../components/AlbumHeader";
 import { PipelineDialog } from "../components/PipelineDialog";
-import { ReviewPanel, isReviewKind, reviewMargin } from "../components/ReviewPanel";
+import { ReviewPanel, isReviewKind } from "../components/ReviewPanel";
 import { DEFAULT_ALBUM_FIELDS } from "../components/SelectionPanel";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
@@ -84,7 +84,7 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
   const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
 
   return (
-    <div className={`space-y-4 ${reviewKind ? reviewMargin(reviewKind) : ""}`}>
+    <div className="space-y-4">
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} />}
       <AlbumHeader
         album={album}

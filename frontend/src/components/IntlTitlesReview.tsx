@@ -26,7 +26,7 @@ function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
 /**
  * Body of the `intl_titles` review (DESIGN 18.10): look the English / Latin names of the artist, album and titles up
  * (iTunes, MusicBrainz, Discogs with a token) and choose which ones to store as the `*_INTL` tags, as one undoable change.
- * Nothing is written until «Apply selected». The panel stays open afterwards and shows the stored values.
+ * Nothing is written until «Apply selected». The dialog closes after a successful apply (the undoable toast says what was written).
  */
 export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: ReviewBodyProps) {
   const t = useT();
@@ -81,8 +81,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     },
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "intl-titles" });
-      void q.refetch();
       toastUndoable(qc, t("intlReview.applied", { n: r.tags_written }));
+      onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),
   });
@@ -330,7 +330,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           </>
         )}
       </div>
-      <div className="sticky bottom-0 -mx-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
         {exporting && <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="intl-export-running">{t("intlReview.exportRunning")}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           {!noMatch && (
@@ -338,7 +338,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
               {t("intlReview.keepOriginal")}
             </Button>
           )}
-          <Button onClick={onClose} disabled={apply.isPending}>
+          <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
             {t("common.close")}
           </Button>
           <Button variant="primary" icon={Languages} disabled={selected.length === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="intl-apply">

@@ -209,8 +209,8 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
           </details>
         )}
       </div>
-      <div className="sticky bottom-0 -mx-4 mt-3 flex justify-end gap-2 border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900">
-        <Button onClick={onClose} disabled={apply.isPending}>
+      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 flex justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+        <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
           {t("common.cancel")}
         </Button>
         <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
