@@ -270,6 +270,7 @@ test("Suggestions row: in the To review strip, not in Album info, not counted, i
   await expect(page.getByTestId("strip-head")).not.toHaveText(/Da rivedere \(\d+\)/); // a suggestion is not counted
   if ((await page.getByTestId("album-details").count()) === 0) await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("album-details").getByText("Titoli nella scrittura originale")).toHaveCount(0);
+  await page.keyboard.press("Escape"); // close the Album info popover: on a narrow viewport it can cover the row
   await expect(row.getByTestId("suggestion-lookup")).toHaveText("Cerca");
   expect(seen.gets).toHaveLength(0); // the network only on click
 
