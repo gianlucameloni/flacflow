@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp, Languages, PanelRightOpen, Search } from "lucide-react";
+import { ImageUp, Languages, Maximize2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, IntlRelease } from "../api/types";
@@ -17,7 +17,7 @@ import { Spinner } from "./ui/Spinner";
 export const reviewKindOf = (it: StatusItem): string => (it.action?.type === "review" ? it.action.review_kind : "");
 
 export const SUGGESTION_ICON = { intl_titles: Languages, cover: ImageUp } as const;
-const iconOf = (kind: string) => SUGGESTION_ICON[kind as keyof typeof SUGGESTION_ICON] ?? PanelRightOpen;
+const iconOf = (kind: string) => SUGGESTION_ICON[kind as keyof typeof SUGGESTION_ICON] ?? Maximize2;
 
 const SOURCES = ["itunes", "discogs", "musicbrainz"] as const;
 
@@ -104,7 +104,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
           <p className="text-sm">{t("intlReview.noMatch", { sources: sourcesAsked })}</p>
           <div className="flex flex-wrap gap-2">
             {/* nothing found: the panel still lets you type the international titles by hand */}
-            <Button size="sm" icon={PanelRightOpen} data-testid="suggestion-review-manual" onClick={() => review("intl_titles", undefined)}>
+            <Button size="sm" icon={Maximize2} data-testid="suggestion-review-manual" onClick={() => review("intl_titles", undefined)}>
               {t("suggestions.enterManually")}
             </Button>
             {keepOriginal}
@@ -154,7 +154,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
             <Button size="sm" variant="primary" icon={Languages} disabled={rows.length === 0 || apply.isPending || exporting || busy} data-testid="suggestion-apply" onClick={() => apply.mutate()}>
               {t("suggestions.applyRecommended", { n: rows.length })}
             </Button>
-            <Button size="sm" icon={PanelRightOpen} data-testid="suggestion-review-open" onClick={() => review("intl_titles", data.chosen ?? undefined)}>
+            <Button size="sm" icon={Maximize2} data-testid="suggestion-review-open" onClick={() => review("intl_titles", data.chosen ?? undefined)}>
               {t("suggestions.review")}
             </Button>
             {keepOriginal}
@@ -181,7 +181,7 @@ export function SuggestionLine({ album, item: it }: { album: AlbumSummary; item:
       {kind === "intl_titles" ? (
         <IntlLookup album={album} />
       ) : (
-        <Button size="sm" icon={PanelRightOpen} data-testid="suggestion-review" onClick={() => review(kind)}>
+        <Button size="sm" icon={Maximize2} data-testid="suggestion-review" onClick={() => review(kind)}>
           {t("suggestions.review")}
         </Button>
       )}

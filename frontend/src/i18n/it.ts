@@ -1989,7 +1989,6 @@ export const it = {
   "findings.keepAsIsHint": "Non contare più questa segnalazione: si può ripristinare da Info album",
   "findings.restore": "Ripristina",
   "findings.kept": "Lasciate così ({n})",
-  "review.close": "Chiudi il pannello",
   "intlReview.title": "Titoli internazionali",
   "intlReview.hiddenLatin": { one: "{n} campo già in caratteri latini non è elencato.", other: "{n} campi già in caratteri latini non sono elencati." },
   "intlReview.help": "Il server chiede a iTunes, MusicBrainz e, con un token, a Discogs i nomi inglesi o in caratteri latini. Non viene salvato nulla finché non premi Applica, e puoi annullare. Gli originali non cambiano: i nomi vanno in tag separati (ARTIST_INTL, ALBUM_INTL, TITLE_INTL…).",

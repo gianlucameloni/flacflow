@@ -24,6 +24,8 @@ export interface DialogProps {
   destructive?: boolean;
   children?: ReactNode;
   testId?: string;
+  /** exposed as data-kind (e.g. which review is open) */
+  dataKind?: string;
   className?: string;
 }
 
@@ -44,7 +46,7 @@ function unlockPageScroll(): void {
  * The one modal: native <dialog> (focus trap + inert background via showModal), header with title and
  * subtitle, scrollable body, footer aligned right. Content is mounted only while open.
  */
-export function Dialog({ open, onClose, title, subtitle, size = "md", footer, busy, destructive, children, testId, className = "" }: DialogProps) {
+export function Dialog({ open, onClose, title, subtitle, size = "md", footer, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -72,6 +74,7 @@ export function Dialog({ open, onClose, title, subtitle, size = "md", footer, bu
       ref={ref}
       aria-labelledby={titleId}
       data-testid={testId}
+      data-kind={dataKind}
       onCancel={(e) => {
         if (busy) e.preventDefault();
       }}
