@@ -12,8 +12,11 @@ import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
+import { RestoreDefault } from "./SettingsShell";
 import { useT } from "../i18n";
 
+/** the retention a fresh installation starts with */
+const DEFAULT_KEEP = 7;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Impostazioni › Backup (DESIGN 14.12): schedule, retention, list of backups, manual run. */
@@ -108,7 +111,10 @@ export function BackupSettingsPanel({ onOpenImport }: { onOpenImport: () => void
             <input className="input w-28" type="time" value={time} disabled={!enabled} onChange={(e) => setTime(e.target.value)} aria-label={t("settings.backupTime")} />
           </Field>
           <Field label={t("settings.backupsToKeep")} hint={keepOk ? t("settings.theOthersAre") : t("settings.from1To")}>
-            <input className="input w-24" inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value)} aria-label={t("settings.backupsToKeep")} />
+            <div className="flex items-center gap-2">
+              <input className="input w-24" inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value)} aria-label={t("settings.backupsToKeep")} />
+              <RestoreDefault onClick={() => setKeep(String(DEFAULT_KEEP))} disabled={keepNum === DEFAULT_KEEP} testId="backup-keep-default" />
+            </div>
           </Field>
         </div>
         <label className="flex items-center gap-2 text-sm">

@@ -30,7 +30,7 @@ preview (not a warning); if the check has not finished, the preview warns “No 
 ## Spectral analysis and hi-res authenticity
 
 On request (the *Start spectral analysis* button, on all albums, the checked albums or the selected tracks;
-or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › General*,
+or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › Albums and tags › Checks and analysis*,
 off by default because it is heavier than the integrity check), FlacFlow reads, read-only, 5 windows of about 4 s spread over the track (the first and last
 5% are skipped; for short tracks the windows get shorter) and computes:
 
@@ -84,7 +84,7 @@ inconclusive by construction.
 ## Cover checks and cropping
 
 The album warnings flag a front cover (embedded; the front cover, else the first picture) that is smaller than a minimum side
-(default 500 px, *Settings › General › Minimum cover side*, 0 turns the check off) or not square (width/height outside 0.98-1.02).
+(default 500 px, *Settings › Albums and tags › Checks and analysis › Minimum cover side*, 0 turns the check off) or not square (width/height outside 0.98-1.02).
 Next to the not-square warning there is a *Crop to square* button that crops the largest centred square in one click.
 In the side panel each cover has a *Crop* button: a dialog with a draggable square over the image (centred and as large as possible at the start;
 the arrow keys move it, Shift for bigger steps, `+` and `-` change the size, a slider does too) and an optional final size

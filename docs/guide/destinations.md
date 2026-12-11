@@ -7,7 +7,7 @@ The Phone destination (Opus, AAC or ALAC), playlists and Reduced FLAC. FLAC and 
 The third destination is for the phone and uses Opus, AAC or ALAC (lossless). It is called *Phone* everywhere, with the codec as a suffix
 (*Phone (Opus)*, *Phone (ALAC)*). In the export profile it has its own block, off by default: existing profiles get it disabled through the migration. Its default
 base folder is a `phone` folder next to the others (a sibling inside an export root, like *Reduced FLAC*, never inside the FLAC or MP3 folder); when the roots leave no such place
-(for example the stock `/export/flac` and `/export/mp3`) you choose the folder yourself. Existing profiles are not moved: if the phone folder equals the MP3 one, Settings › Export shows a one-time notice suggesting a separate folder. On the
+(for example the stock `/export/flac` and `/export/mp3`) you choose the folder yourself. Existing profiles are not moved: if the phone folder equals the MP3 one, Settings › Export › Export profiles shows a one-time notice suggesting a separate folder. On the
 Export page it appears as a third checkbox next to FLAC and MP3. In the code and the APIs
 the destination is called `opus` and covers all three codecs, which you choose with the *Codec* setting.
 

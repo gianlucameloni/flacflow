@@ -54,7 +54,7 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
       ) : null}
       {s.common && (
         <div className="text-sm">
-          <h3 className="font-semibold">{t("settings.commonPipeline")}</h3>
+          <h3 className="font-semibold">{t("settings.commonRules")}</h3>
           {s.common.action === "replaced"
             ? t("settings.commonReplaced", { current: s.common.current, incoming: s.common.incoming })
             : t("settings.theFileContains")}
@@ -133,6 +133,16 @@ export function SettingsFilePanel() {
     if (doc !== null) preview.mutate({ d: doc, m });
   };
   const pv = preview.data;
+  // «Sostituisci tutto» says what it takes away, from the preview of this very file (e.g. "3 provider, 2 profili di export")
+  const sec = pv?.sections;
+  const removalText = [
+    sec?.providers?.removed.length ? t("settingsSec.nProviders", { n: sec.providers.removed.length }) : "",
+    sec?.export_profiles?.removed.length ? t("settingsSec.nExportProfiles", { n: sec.export_profiles.removed.length }) : "",
+    sec?.encoder_profiles?.removed.length ? t("settingsSec.nEncoderProfiles", { n: sec.encoder_profiles.removed.length }) : "",
+    sec?.hooks?.removed.length ? t("settingsSec.nHooks", { n: sec.hooks.removed.length }) : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="space-y-4">
@@ -211,11 +221,7 @@ export function SettingsFilePanel() {
       <ConfirmDialog
         open={confirm}
         title={mode === "replace" ? t("settings.replaceAllSettings") : t("settings.importTheSettings")}
-        message={
-          mode === "replace"
-            ? t("settings.providersRulesAnd")
-            : t("settings.entriesWithThe")
-        }
+        message={mode === "replace" ? `${removalText ? `${t("settingsSec.replaceRemoves", { list: removalText })} ` : ""}${t("settings.providersRulesAnd")}` : t("settings.entriesWithThe")}
         confirmLabel={mode === "replace" ? t("settings.replaceAll") : t("settings.import2")}
         danger={mode === "replace"}
         onConfirm={() => run.mutate()}

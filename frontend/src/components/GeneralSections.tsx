@@ -1,0 +1,661 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { api } from "../api/client";
+import type { GeneralSettings } from "../api/types";
+import { useT, type MsgText } from "../i18n";
+import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
+import { ExportFolderPicker } from "./ExportFolderPicker";
+import { Loading, RestoreDefault, SectionShell, SettingsLink, errMsg, useGeneral, useGeneralForm } from "./SettingsShell";
+import { Alert } from "./ui/Alert";
+import { Button } from "./ui/Button";
+import { Field } from "./ui/Field";
+
+const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraft["keep_from"] }[]): RuleDraft[] =>
+  rs.map((r) => ({ source: r.source, destination: r.destination, keep_from: r.keep_from }));
+// i18n-ignore (the literal placeholders shown in the messages)
+const FMT_VARS = { original: "{original}", international: "{international}" };
+// i18n-ignore (sample folder names)
+const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
+// i18n-ignore (a tag name: printable ASCII except "=", like the backend and the Edit panel)
+const TAG_NAME = /^[\x20-\x3c\x3e-\x7d]+$/;
+
+// i18n-ignore (service names)
+const COVER_SOURCES = "iTunes, Deezer, Cover Art Archive";
+// i18n-ignore (service names)
+const INTL_SOURCES = "iTunes, MusicBrainz";
+// i18n-ignore (service name)
+const LRCLIB = "LRCLIB";
+
+const hint = "text-xs text-zinc-500 dark:text-zinc-400";
+const PageLink = ({ to, children }: { to: "/" | "/export" | "/cleanup" | "/tools/history"; children: ReactNode }) => (
+  <Link to={to} className="link">
+    {children}
+  </Link>
+);
+
+/** Wraps a section of the former «Generali» tab: waits for the settings, then renders the form with them. */
+function WithGeneral({ children }: { children: (d: GeneralSettings) => ReactNode }) {
+  const q = useGeneral();
+  if (!q.data) return <Loading />;
+  return <>{children(q.data)}</>;
+}
+
+/** Whole non-negative number from a text field (NaN when it is not one). */
+const wholeOf = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+
+// ------------------------------------------------------------------ albums › recognition
+
+function RecognitionForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [threshold, setThreshold] = useState(String(d.detect_threshold));
+  const [margin, setMargin] = useState(String(d.detect_margin));
+  const reset = () => {
+    setThreshold(String(d.detect_threshold));
+    setMargin(String(d.detect_margin));
+  };
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const frac = (v: string) => {
+    const n = Number(v.replace(",", "."));
+    return v.trim() !== "" && n > 0 && n <= 1 ? n : NaN;
+  };
+  const thrNum = frac(threshold);
+  const marginNum = frac(margin);
+  const ok = !Number.isNaN(thrNum) && !Number.isNaN(marginNum);
+  useGeneralForm({
+    id: "general:recognition",
+    label: t("settingsNav.recognition"),
+    dirty: ok && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin),
+    valid: ok,
+    body: () => ({ detect_threshold: thrNum, detect_margin: marginNum }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="detect-settings">
+      <p className={hint}>{t("settings.eachProviderClue")}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Field label={t("settings.threshold")} hint={t("settings.thresholdHint", { n: d.default_detect_threshold })} error={Number.isNaN(thrNum) ? t("settings.enterANumber") : undefined}>
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={threshold} aria-label={t("settings.recognitionThreshold")} data-testid="detect-threshold" onChange={(e) => setThreshold(e.target.value)} />
+          </Field>
+          <RestoreDefault onClick={() => setThreshold(String(d.default_detect_threshold))} disabled={thrNum === d.default_detect_threshold} testId="detect-threshold-default" />
+        </div>
+        <div className="space-y-1">
+          <Field label={t("settings.marginOverThe")} hint={t("settings.marginHint", { n: d.default_detect_margin })} error={Number.isNaN(marginNum) ? t("settings.enterANumber") : undefined}>
+            <input className="input w-28 tabular-nums" inputMode="decimal" value={margin} aria-label={t("settings.recognitionMargin")} data-testid="detect-margin" onChange={(e) => setMargin(e.target.value)} />
+          </Field>
+          <RestoreDefault onClick={() => setMargin(String(d.default_detect_margin))} disabled={marginNum === d.default_detect_margin} testId="detect-margin-default" />
+        </div>
+      </div>
+      <p className="text-sm">
+        {t.rich("settingsSec.recognitionCluesLink", {
+          link: (
+            <SettingsLink group="albums" section="rules" testId="recognition-clues-link">
+              {t("settingsSec.recognitionCluesLinkText")}
+            </SettingsLink>
+          ),
+        })}
+      </p>
+    </div>
+  );
+}
+
+export function RecognitionSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-recognition"
+      title={t("settingsNav.recognition")}
+      intro={t("settingsSec.recognitionIntro")}
+      effect={t.rich("settingsSec.recognitionEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <RecognitionForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ albums › reading the source
+
+function SourceForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [regex, setRegex] = useState(d.disc_regex);
+  const [covers, setCovers] = useState(d.cover_names.join(", "));
+  const [dsdRate, setDsdRate] = useState<"auto" | "88.2" | "176.4">(d.dsd_rate);
+  const [examples, setExamples] = useState(EXAMPLES.join("\n"));
+  const [test, setTest] = useState<{ ok: boolean; error?: MsgText; results: { name: string; disc: number | null }[] } | null>(null);
+  const reset = () => {
+    setRegex(d.disc_regex);
+    setCovers(d.cover_names.join(", "));
+    setDsdRate(d.dsd_rate);
+  };
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  // live test, debounced
+  useEffect(() => {
+    const names = examples.split("\n").map((s) => s.trim()).filter(Boolean);
+    const timer = setTimeout(() => {
+      api.testDiscRegex(regex, names).then(setTest).catch((e) => setTest({ ok: false, error: errMsg(e), results: [] }));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [regex, examples]);
+  const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
+  useGeneralForm({
+    id: "general:source",
+    label: t("settingsNav.source"),
+    dirty: regex !== d.disc_regex || dsdRate !== d.dsd_rate || JSON.stringify(names) !== JSON.stringify(d.cover_names),
+    valid: test === null || test.ok,
+    body: () => ({ disc_regex: regex, cover_names: names, dsd_rate: dsdRate }),
+    reset,
+  });
+  return (
+    <div className="space-y-4" data-testid="sources-settings">
+      <Alert tone="info">{t("settings.changesApplyFrom")}</Alert>
+      <div className="card space-y-3 p-4">
+        <h3 className="text-base font-semibold">{t("settingsSec.sourceFolders")}</h3>
+        <Field label={t("settings.discFolderRegex")} hint={t("settings.aMatchingSubfolder")}>
+          <div className="flex items-center gap-2">
+            <input className={`input font-mono ${test && !test.ok ? "!border-red-500" : ""}`} value={regex} aria-label={t("settings.discRegex")} onChange={(e) => setRegex(e.target.value)} />
+            <Button onClick={() => setRegex(d.default_disc_regex)} disabled={regex === d.default_disc_regex}>
+              {t("common.defaults")}
+            </Button>
+          </div>
+          {test && !test.ok && <span className="mt-1 block text-xs text-red-700 dark:text-red-400">{t.msg(test.error)}</span>}
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t("settings.sampleNamesOne")}>
+            <textarea className="input h-40 font-mono" value={examples} onChange={(e) => setExamples(e.target.value)} />
+          </Field>
+          <div>
+            <div className="mb-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">{t("settings.result")}</div>
+            <ul className="space-y-0.5 text-sm" data-testid="regex-results">
+              {(test?.results ?? []).map((r, i) => (
+                <li key={i} className="flex gap-2">
+                  <code className="min-w-28">{r.name}</code>
+                  {r.disc != null ? <span className="text-green-700 dark:text-green-400">→ {t("settings.discN", { n: r.disc })}</span> : <span className="text-zinc-500 dark:text-zinc-400">{t("settings.isNotA")}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <Field label={t("settings.imagesTreatedAs")} hint={t("settings.fileNamesWithout")}>
+          <div className="flex items-center gap-2">
+            <input className="input font-mono" value={covers} aria-label={t("settings.coverNames")} onChange={(e) => setCovers(e.target.value)} />
+            <Button onClick={() => setCovers(d.default_cover_names.join(", "))}>{t("common.defaults")}</Button>
+          </div>
+        </Field>
+      </div>
+      <div className="card space-y-3 p-4">
+        <h3 className="text-base font-semibold">{t("settings.otherSources")}</h3>
+        <p className={hint}>{t("settings.otherSourcesHelp")}</p>
+        <Field label={t("settings.dsdRate")} hint={t("settings.dsdRateHint")}>
+          <select className="select w-auto" value={dsdRate} onChange={(e) => setDsdRate(e.target.value as "auto" | "88.2" | "176.4")} data-testid="dsd-rate" aria-label={t("settings.dsdRate")}>
+            <option value="auto">{t("settings.dsdRateAuto")}</option>
+            <option value="88.2">{t("settings.dsdRate882")}</option>
+            <option value="176.4">{t("settings.dsdRate1764")}</option>
+          </select>
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+export function SourceSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-source"
+      title={t("settingsNav.source")}
+      intro={t("settingsSec.sourceIntro")}
+      effect={t.rich("settingsSec.sourceEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <SourceForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ albums › album fields
+
+function FieldsForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [albumFields, setAlbumFields] = useState(d.album_fields);
+  const [newField, setNewField] = useState("");
+  const reset = () => setAlbumFields(d.album_fields);
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newFieldKey = newField.trim().toUpperCase();
+  const newFieldOk = newFieldKey === "" || TAG_NAME.test(newFieldKey);
+  const addField = () => {
+    if (newFieldKey === "" || !newFieldOk) return;
+    if (!albumFields.includes(newFieldKey)) setAlbumFields([...albumFields, newFieldKey]);
+    setNewField("");
+  };
+  const moveField = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= albumFields.length) return;
+    const next = [...albumFields];
+    [next[i], next[j]] = [next[j] as string, next[i] as string];
+    setAlbumFields(next);
+  };
+  useGeneralForm({
+    id: "general:fields",
+    label: t("settingsNav.fields"),
+    dirty: JSON.stringify(albumFields) !== JSON.stringify(d.album_fields),
+    valid: true,
+    body: () => ({ album_fields: albumFields }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="album-fields-settings">
+      <p className={hint}>{t("settings.albumFieldsHelp")}</p>
+      {albumFields.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.albumFieldsEmpty")}</p>}
+      <ol className="space-y-1" data-testid="album-field-list">
+        {albumFields.map((k, i) => (
+          <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
+            <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+            <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveField(i, -1)} />
+            <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === albumFields.length - 1} onClick={() => moveField(i, 1)} />
+            <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => setAlbumFields(albumFields.filter((x) => x !== k))} />
+          </li>
+        ))}
+      </ol>
+      <Field label={t("common.addTag")} error={newFieldOk ? undefined : t("settings.albumFieldInvalid")}>
+        <div className="flex items-center gap-2">
+          <input
+            className="input w-56 font-mono"
+            spellCheck={false}
+            placeholder={t("settings.albumFieldAdd")}
+            value={newField}
+            data-testid="album-field-input"
+            aria-label={t("common.addTag")}
+            onChange={(e) => setNewField(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addField()}
+          />
+          <Button icon={Plus} disabled={newFieldKey === "" || !newFieldOk} data-testid="album-field-add" onClick={addField}>
+            {t("common.add")}
+          </Button>
+          <Button onClick={() => setAlbumFields(d.default_album_fields)} disabled={JSON.stringify(albumFields) === JSON.stringify(d.default_album_fields)} data-testid="album-fields-defaults">
+            {t("common.defaults")}
+          </Button>
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+export function FieldsSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-fields"
+      title={t("settingsNav.fields")}
+      intro={t("settingsSec.fieldsIntro")}
+      effect={t.rich("settingsSec.fieldsEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <FieldsForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ albums › checks and analysis
+
+function ChecksForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [coverMin, setCoverMin] = useState(String(d.cover_min_side));
+  const [auto, setAuto] = useState(d.auto_analyze);
+  const reset = () => {
+    setCoverMin(String(d.cover_min_side));
+    setAuto(d.auto_analyze);
+  };
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const coverMinNum = wholeOf(coverMin);
+  const coverMinOk = Number.isInteger(coverMinNum) && coverMinNum <= 10000;
+  useGeneralForm({
+    id: "general:checks",
+    label: t("settingsNav.checks"),
+    dirty: auto !== d.auto_analyze || (coverMinOk && coverMinNum !== d.cover_min_side),
+    valid: coverMinOk,
+    body: () => ({ cover_min_side: coverMinNum, auto_analyze: auto }),
+    reset,
+  });
+  return (
+    <div className="space-y-4">
+      <div className="card space-y-2 p-4">
+        <h3 className="text-base font-semibold">{t("settingsSec.coversTitle")}</h3>
+        <Field label={t("settings.coverMinSide")} hint={t("settings.coverMinSideHint", { n: d.default_cover_min_side })} error={coverMinOk ? undefined : t("settings.coverMinSideInvalid")}>
+          <input className="input w-28 tabular-nums" inputMode="numeric" value={coverMin} data-testid="cover-min-side" aria-label={t("settings.coverMinSide")} onChange={(e) => setCoverMin(e.target.value)} />
+        </Field>
+        <RestoreDefault onClick={() => setCoverMin(String(d.default_cover_min_side))} disabled={coverMinNum === d.default_cover_min_side} testId="cover-min-side-default" />
+      </div>
+      <div className="card space-y-2 p-4">
+        <h3 className="text-base font-semibold">{t("common.analysis")}</h3>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} data-testid="auto-analyze" />
+          {t("settings.analyseAutomaticallyAfter")}
+        </label>
+        <p className={hint}>
+          {t("settings.spectralAnalysisCutoff")} {t("settings.levelsHelp")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function ChecksSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-checks"
+      title={t("settingsNav.checks")}
+      intro={t("settingsSec.checksIntro")}
+      effect={t.rich("settingsSec.checksEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <ChecksForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ albums › online services
+
+function OnlineForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig });
+  const [discogs, setDiscogs] = useState("");
+  // «Rimuovi» only marks the token for removal: the save bar (or the leave dialog) makes it real
+  const [clear, setClear] = useState(false);
+  const reset = () => {
+    setDiscogs("");
+    setClear(false);
+  };
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useGeneralForm({
+    id: "general:online",
+    label: t("settingsNav.online"),
+    dirty: discogs.trim() !== "" || clear,
+    valid: true,
+    body: () => ({ discogs_token: clear ? "" : discogs.trim() }),
+    reset,
+  });
+  const state = clear ? t("settingsSec.tokenWillBeRemoved") : d.discogs_token === "env" ? t("settings.tokenFromEnv") : d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet");
+  return (
+    <div className="space-y-4" data-testid="intl-settings">
+      <div className="card space-y-3 p-4">
+        <p className={hint}>{t("settings.intlTitlesHelp")}</p>
+        <Field label={t("settings.discogsToken")} hint={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className="input w-80 font-mono"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={discogs}
+              disabled={d.discogs_token === "env" || clear}
+              data-testid="discogs-token"
+              aria-label={t("settings.discogsToken")}
+              placeholder={d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
+              onChange={(e) => setDiscogs(e.target.value)}
+            />
+            <span className={hint} data-testid="discogs-token-state">
+              {state}
+            </span>
+            {d.discogs_token === "setting" &&
+              (clear ? (
+                <Button icon={Undo2} onClick={() => setClear(false)} data-testid="discogs-token-keep">
+                  {t("settingsSec.keepToken")}
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setClear(true);
+                    setDiscogs("");
+                  }}
+                  data-testid="discogs-token-clear"
+                >
+                  {t("common.remove")}
+                </Button>
+              ))}
+          </div>
+        </Field>
+      </div>
+      <div className="card space-y-2 p-4" data-testid="online-status">
+        <h3 className="text-base font-semibold">{t("settingsSec.otherServicesTitle")}</h3>
+        <p className={hint}>{t("settingsSec.otherServicesHelp")}</p>
+        <ul className="space-y-1 text-sm">
+          <li data-testid="status-lrclib">
+            <span className="font-medium">{LRCLIB}</span> · {t("settingsSec.lrclibStatus")} <code>{cfg.data?.lrclib_url ?? "…"}</code>
+          </li>
+          <li data-testid="status-covers">
+            <span className="font-medium">{t("settingsSec.coverSources")}</span> · {COVER_SOURCES} · {t("settingsSec.noKeyNeeded")}
+          </li>
+          <li data-testid="status-intl">
+            <span className="font-medium">{t("settingsSec.intlSources")}</span> · {INTL_SOURCES} · {t("settingsSec.noKeyNeeded")}
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function OnlineSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-online"
+      title={t("settingsNav.online")}
+      intro={t("settingsSec.onlineIntro")}
+      effect={t.rich("settingsSec.onlineEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <OnlineForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ export › history
+
+function HistoryForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [retention, setRetention] = useState(String(d.history_retention_days));
+  const reset = () => setRetention(String(d.history_retention_days));
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const num = wholeOf(retention);
+  const ok = Number.isInteger(num) && num >= 0;
+  useGeneralForm({
+    id: "general:history",
+    label: t("settingsNav.history"),
+    dirty: ok && num !== d.history_retention_days,
+    valid: ok,
+    body: () => ({ history_retention_days: num }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="history-settings">
+      <Field label={t("tools.keepHistoryFor")} hint={t("tools.retentionHelp", { n: d.default_history_retention_days })} error={ok ? undefined : t("settings.retentionInvalid")}>
+        <div className="flex items-center gap-2">
+          <input className="input w-24 tabular-nums" inputMode="numeric" value={retention} data-testid="history-retention-days" aria-label={t("tools.keepHistoryFor")} onChange={(e) => setRetention(e.target.value)} />
+          <span className="text-sm">{t("tools.days")}</span>
+          <RestoreDefault onClick={() => setRetention(String(d.default_history_retention_days))} disabled={num === d.default_history_retention_days} testId="history-retention-default" />
+        </div>
+      </Field>
+      <Link to="/tools/history" className="link inline-flex items-center gap-1 text-sm" data-testid="history-link">
+        {t("settingsSec.openHistory")} <ArrowRight size={14} aria-hidden />
+      </Link>
+    </div>
+  );
+}
+
+export function HistorySection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-history"
+      title={t("settingsNav.history")}
+      intro={t("settingsSec.historyIntro")}
+      effect={t.rich("settingsSec.historyEffect", { link: <PageLink to="/export">{t("common.export")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <HistoryForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ export › file names (international titles format)
+
+function IntlFormatForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [intlFormat, setIntlFormat] = useState(d.intl_format);
+  const reset = () => setIntlFormat(d.intl_format);
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = intlFormat.includes("{original}") && intlFormat.includes("{international}");
+  useGeneralForm({
+    id: "general:intl",
+    label: t("settingsSec.intlFormatLabel"),
+    dirty: ok && intlFormat !== d.intl_format,
+    valid: ok,
+    body: () => ({ intl_format: intlFormat }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="intl-format-settings">
+      <h2 className="text-lg font-semibold">{t("settings.intlTitles")}</h2>
+      <p className={hint}>{t("settingsSec.intlFormatHelp")}</p>
+      <Field label={t("settings.intlFormat")} hint={t("settings.intlFormatHint", { ...FMT_VARS, fmt: d.default_intl_format })} error={ok ? undefined : t("settings.intlFormatInvalid", FMT_VARS)}>
+        <div className="flex items-center gap-2">
+          <input className="input font-mono" value={intlFormat} spellCheck={false} data-testid="intl-format" aria-label={t("settings.intlFormat")} onChange={(e) => setIntlFormat(e.target.value)} />
+          <Button onClick={() => setIntlFormat(d.default_intl_format)} disabled={intlFormat === d.default_intl_format}>
+            {t("common.defaults")}
+          </Button>
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+export function IntlFormatCard() {
+  return <WithGeneral>{(d) => <IntlFormatForm d={d} />}</WithGeneral>;
+}
+
+// ------------------------------------------------------------------ cleanup › originals archive
+
+function ArchiveForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [archiveDir, setArchiveDir] = useState(d.archive_dir);
+  const [rules, setRules] = useState<RuleDraft[]>(draftsOf(d.archive_rules));
+  const [picking, setPicking] = useState(false);
+  const reset = () => {
+    setArchiveDir(d.archive_dir);
+    setRules(draftsOf(d.archive_rules));
+  };
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rulesOk = rules.every((r) => r.source.trim() !== "" && r.destination.trim() !== "");
+  const rulesDirty = JSON.stringify(rules) !== JSON.stringify(draftsOf(d.archive_rules));
+  useGeneralForm({
+    id: "general:archive",
+    label: t("settings.archiveOfOriginals"),
+    dirty: archiveDir.trim() !== d.archive_dir || rulesDirty,
+    valid: rulesOk,
+    body: () => ({
+      archive_dir: archiveDir.trim(),
+      archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined,
+    }),
+    reset,
+  });
+  const start = archiveDir || (d.archive_roots.length === 1 ? (d.archive_roots[0]?.path ?? "") : "");
+  return (
+    <div className="card space-y-3 p-4" data-testid="archive-settings">
+      <p className={hint}>{t("settings.archiveOriginalsClean")}</p>
+      {d.archive_roots.length === 0 ? (
+        <Alert tone="info" data-testid="archive-no-roots">
+          {t.rich("settings.noArchiveRoots", { mount: <code>/mnt/user/Music/Originali:/archive</code>, env: <code>FLACFLOW_ARCHIVE_ROOTS=/archive</code> })}
+        </Alert>
+      ) : (
+        <>
+          {d.archive_roots.map((r) => (
+            <Alert key={r.path} tone={r.error ? "error" : r.warning ? "warn" : "info"}>
+              <span className="font-mono">{r.path}</span>: {r.error ? t.msg(r.error) : r.warning ? t.msg(r.warning) : t("settings.archiveRootAvailable")}
+            </Alert>
+          ))}
+          {d.archive_error && <Alert tone="error" data-testid="archive-error">{t("settings.archiveFolderUnusable", { error: t.msg(d.archive_error) })}</Alert>}
+          <Field label={t("settings.archiveFolder")} hint={t("settings.emptyArchivingNot")}>
+            <div className="flex gap-2">
+              <input className="input font-mono" spellCheck={false} value={archiveDir} data-testid="archive-dir" aria-label={t("settings.archiveFolder")} placeholder={t("settings.notConfigured")} onChange={(e) => setArchiveDir(e.target.value)} />
+              <Button className="whitespace-nowrap" icon={Folder} data-testid="pick-archive" onClick={() => setPicking(true)}>
+                {t("common.browse")}
+              </Button>
+              <Button onClick={() => setArchiveDir("")} disabled={archiveDir === ""} data-testid="archive-clear">
+                {t("common.remove")}
+              </Button>
+            </div>
+          </Field>
+          <ArchiveRulesEditor rules={rules} stored={d.archive_rules} onChange={setRules} defaultDestination={start} />
+          {!rulesOk && <p className="text-xs text-red-700 dark:text-red-400" data-testid="archive-rules-incomplete">{t("settings.archiveRuleIncomplete")}</p>}
+        </>
+      )}
+      <ExportFolderPicker
+        open={picking}
+        kind="archive"
+        initial={start}
+        title={t("settings.archiveFolder")}
+        onCancel={() => setPicking(false)}
+        onPick={(p) => {
+          setArchiveDir(p);
+          setPicking(false);
+        }}
+      />
+    </div>
+  );
+}
+
+export function ArchiveSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-archive"
+      title={t("settingsNav.archive")}
+      intro={t("settingsSec.archiveIntro")}
+      effect={t.rich("settingsSec.archiveEffect", { link: <PageLink to="/cleanup">{t("settingsSec.archiveEffectLink")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <ArchiveForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}
+
+// ------------------------------------------------------------------ automation › new purchases
+
+function PurchasesForm({ d }: { d: GeneralSettings }) {
+  const t = useT();
+  const [interval, setIntervalMin] = useState(String(d.purchases_interval_min));
+  const reset = () => setIntervalMin(String(d.purchases_interval_min));
+  useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const num = wholeOf(interval);
+  const ok = Number.isInteger(num) && num >= 0 && num <= 1440;
+  useGeneralForm({
+    id: "general:purchases",
+    label: t("common.newPurchases"),
+    dirty: ok && num !== d.purchases_interval_min,
+    valid: ok,
+    body: () => ({ purchases_interval_min: num }),
+    reset,
+  });
+  return (
+    <div className="card space-y-3 p-4" data-testid="purchases-settings">
+      <p className={hint}>{t("settings.flacflowLooksNow")}</p>
+      <Field label={t("settings.checkEveryMinutes")} hint={t("settings.purchasesIntervalHint", { n: d.default_purchases_interval_min })} error={ok ? undefined : t("settings.enterAWhole")}>
+        <div className="flex items-center gap-2">
+          <input className="input w-28 tabular-nums" inputMode="numeric" value={interval} data-testid="purchases-interval" aria-label={t("settings.newPurchasesCheck")} onChange={(e) => setIntervalMin(e.target.value)} />
+          <RestoreDefault onClick={() => setIntervalMin(String(d.default_purchases_interval_min))} disabled={num === d.default_purchases_interval_min} testId="purchases-interval-default" />
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+export function PurchasesSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-purchases"
+      title={t("common.newPurchases")}
+      intro={t("settingsSec.purchasesIntro")}
+      effect={t.rich("settingsSec.purchasesEffect", { link: <PageLink to="/">{t("common.workspace")}</PageLink> })}
+    >
+      <WithGeneral>{(d) => <PurchasesForm d={d} />}</WithGeneral>
+    </SectionShell>
+  );
+}

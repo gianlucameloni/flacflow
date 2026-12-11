@@ -94,7 +94,7 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
     pill = t("status.blocked", { reason: block[0]!.text.replace(/\s*\(×\d+\)$/, "") });
   } else if (a.pipeline_pending) {
     level = "pending";
-    pill = t("status.pipelinePending");
+    pill = t("status.rulesPending");
   } else if (decision.length > 0) {
     level = "decision";
     pill = t("status.decide", { n: decision.length });

@@ -150,7 +150,7 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
         onRunPipeline={runRules}
         rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
       />
-      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runPipelineOnAlbumsN", { n: picked.size })} />
+      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runRulesOnAlbumsN", { n: picked.size })} />
       {blocked.length > 0 && stage === "export" && (
         <Alert tone="warn" data-testid="blocked-alert">
           {t("workspace.blockedAlbumsN", { n: blocked.length, names: blocked.map(albumTitle).join(", ") })}
@@ -206,7 +206,7 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
           </tbody>
         </table>
       </div>
-      <PipelineDialog request={request} title={t("workspace.runPipelineOnAllAlbums")} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
     </div>
   );
 }

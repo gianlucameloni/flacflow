@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Settings } from "lucide-react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
@@ -32,7 +34,9 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
   });
   const list = providers.data?.providers ?? [];
   const suggested = album.provider_id === null && album.suggested_provider_id !== null;
+  const ruleProvider = album.provider_id ?? (suggested ? album.suggested_provider_id : null);
   return (
+    <span className="inline-flex items-center gap-1">
     <select
       className="select w-full max-w-[12rem]"
       value={suggested ? SUGGESTED : (album.provider_id ?? "")}
@@ -43,7 +47,7 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
       data-testid="provider-select"
     >
       {suggested ? (
-        <option value={SUGGESTED}>{t("pipeline.suggestedName", { name: album.suggested_provider_name ?? "" })}</option>
+        <option value={SUGGESTED}>{t("rules.suggestedName", { name: album.suggested_provider_name ?? "" })}</option>
       ) : (
         <option value="">{t("common.none")}</option>
       )}
@@ -54,5 +58,18 @@ export function ProviderPicker({ album }: { album: AlbumSummary }) {
         </option>
       ))}
     </select>
+    {ruleProvider !== null && (
+      <Link
+        to="/settings"
+        search={{ tab: "albums", section: "rules", provider: String(ruleProvider) }}
+        className="link shrink-0"
+        title={t("settingsSec.rulesOfThisProvider")}
+        aria-label={t("settingsSec.rulesOfThisProvider")}
+        data-testid="provider-rules-link"
+      >
+        <Settings size={14} aria-hidden />
+      </Link>
+    )}
+    </span>
   );
 }

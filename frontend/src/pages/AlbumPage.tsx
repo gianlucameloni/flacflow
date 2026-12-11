@@ -78,7 +78,7 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
   const album = q.data!.album;
   // scope of "Applica regole": the selected tracks, else the whole album
   const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
-  const rulesTitle = selection.size > 0 ? t("workspace.runPipelineOnN", { n: selection.size }) : t("workspace.runThePipeline");
+  const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRules");
 
   const reviewKind = isReviewKind(review) ? review : null;
   const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
@@ -126,7 +126,7 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
         />
       )}
       <SpectrogramDialog track={(tracks ?? []).find((x) => x.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
-      <PipelineDialog request={request} title={t("workspace.runPipelineTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={t("workspace.runRulesTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
     </div>
   );
 }

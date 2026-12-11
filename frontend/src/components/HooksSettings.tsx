@@ -131,9 +131,11 @@ export function HooksSettingsPanel() {
       <Alert tone="info">{t.rich("hooks.intro", { dir: <code>{view.dir}</code> })}</Alert>
       {view.refused && <Alert tone="warn">{t("hooks.rootWarning")}</Alert>}
       {rows.length === 0 ? (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400" data-testid="hooks-empty">
-          {t.rich("hooks.noScripts", { dir: <code>{view.dir}</code> })}
-        </p>
+        <div className="card space-y-1 p-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="hooks-empty">
+          <p className="font-medium text-zinc-800 dark:text-zinc-200">{t("settingsSec.hooksEmptyTitle")}</p>
+          <p>{t("settingsSec.hooksEmptyText")}</p>
+          <p>{t.rich("hooks.noScripts", { dir: <code>{view.dir}</code> })}</p>
+        </div>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (

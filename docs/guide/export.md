@@ -89,7 +89,7 @@ are embedded byte for byte and the field is disabled. The Export settings show a
   only folders FlacFlow may write to. If the variable is not set, the two legacy variables
   `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` apply (defaults `/export/flac`, `/export/mp3`).
   The roots are created (if missing) and checked at startup; the list with any problems is
-  in `/api/config` and in Settings › Export.
+  in `/api/config` and in Settings › System › Info.
 - Base folder of each destination in the export profile: an absolute container path
   inside a root (resolved paths, symlinks included). You choose it with *Browse…* (a browser limited
   to the roots, with *New folder…*); the template preview shows the full path. The
@@ -171,7 +171,7 @@ MD5. The duplicate search of the destination check needs the source MD5: for an 
 
 ## ReplayGain
 
-An option per destination in the export profile (*Settings › Export*): *Off* (default),
+An option per destination in the export profile (*Settings › Export › Export profiles*): *Off* (default),
 *Track*, *Track + album*. Only tags are written; the audio is never modified (no
 `--scale`, no mp3gain).
 
@@ -228,7 +228,7 @@ If tracks have international titles (`ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_I
 *Append international titles: Original (International)* (`intl_titles`: `compose` or `off`, **on by default** for FLAC, MP3, Phone and Reduced FLAC). It does nothing for tracks that have none.
 
 - **Tags.** For each of artist, album artist, album and title that has an international value different from the original (ignoring case and Unicode form), the tag is written as
-  `intl_format`, by default `{original} ({international})`, for example `宇宙コンビニ (Uchu Conbini)`; the other fields keep the original. The format is in *Settings › General › International titles*
+  `intl_format`, by default `{original} ({international})`, for example `宇宙コンビニ (Uchu Conbini)`; the other fields keep the original. The format is in *Settings › Export › File names*
   and must contain both `{original}` and `{international}`. A multi-value artist is composed value by value.
 - **Paths.** `{title}`, `{album}`, `{artist}` and `{albumartist}` in the path template follow the destination's option, so folders and files get the composed names. The variables
   `{title_intl}`, `{album_intl}`, `{artist_intl}`, `{albumartist_intl}` (empty when absent) and `{title_orig}`, `{album_orig}`, `{artist_orig}`, `{albumartist_orig}` (always the original) do not depend on it,
@@ -251,7 +251,7 @@ Two export profile options, for the FLAC destination only.
   `cover.jpg`, with another extra or with a file of another album, the preview reports a blocking error.
   A file that already exists follows the skip / overwrite choice as for tracks.
 - If `cover.jpg` is active and `jpg` is among the extensions, the image chosen as the folder's cover
-  (the first one matching the names in Settings › General) is not also copied as an extra, to avoid
+  (the first one matching the names in Settings › Albums and tags › Reading the source) is not also copied as an extra, to avoid
   two copies of the same cover. Other images (`back.jpg`, scans) are copied. With `cover.jpg` off, the image
   is copied like any other file.
 - The copy goes through a temporary file with atomic rename; verification reads the file back and compares size and sha256
@@ -299,7 +299,7 @@ The history is informational only: no function reads it to decide anything (conf
 - Tools › *Export history* (`#/tools/history`, with a link from Settings; the old `#/export?view=history` redirects there): list of runs (date, workspace folder, profile,
   files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
   delete only the database entries (with confirmation): exported files are never touched.
-- Retention: in Settings › General you set how many days to keep entries (default 90, `0` = no limit). Older
+- Retention: in Settings › Export › History you set how many days to keep entries (default 90, `0` = no limit). Older
   entries are deleted at startup and once a day (and right after saving a shorter value). The setting is in the settings
   file (`general.history_retention_days`).
 - If a new export overwrites a file with the same path, the old entry stays but is marked *overwritten*.

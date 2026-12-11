@@ -10,6 +10,7 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
 import { labelMap, useT } from "../i18n";
@@ -179,7 +180,7 @@ function ServerCard({ server, view, onDone }: { server: MediaServer | null; view
           </Field>
         )}
         {d.kind !== "navidrome" && (
-          <Field label={t("settings.scan")}>
+          <Field label={t("settings.mediaScan")}>
             <select className="input" value={d.scan} onChange={(e) => set({ scan: e.target.value as "partial" | "full" })} aria-label={t("settings.scanMode")}>
               <option value="partial">{t("settings.onlyTheExported")}</option>
               <option value="full">{t("settings.fullLibrary")}</option>
@@ -273,14 +274,22 @@ export function MediaServerSettingsPanel() {
   const view = q.data;
   return (
     <div className="space-y-4" data-testid="media-server-settings">
-      <Alert tone="info">
-        {t("settings.afterASuccessful")}
-      </Alert>
       {view.servers.map((s) => (
         <ServerCard key={`${s.id}:${s.last.at ?? ""}`} server={s} view={view} onDone={() => undefined} />
       ))}
       {adding ? (
         <ServerCard server={null} view={view} onDone={() => setAdding(false)} />
+      ) : view.servers.length === 0 ? (
+        <EmptyState
+          title={t("settingsSec.mediaEmptyTitle")}
+          action={
+            <Button icon={Plus} onClick={() => setAdding(true)} data-testid="media-server-add">
+              {t("settings.addMediaServer")}
+            </Button>
+          }
+        >
+          {t("settingsSec.mediaEmptyText")}
+        </EmptyState>
       ) : (
         <Button icon={Plus} onClick={() => setAdding(true)} data-testid="media-server-add">
           {t("settings.addMediaServer")}

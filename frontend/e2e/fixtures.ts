@@ -12,7 +12,7 @@ export class Api {
     readonly state: E2EState,
   ) {}
 
-  async json<T = unknown>(method: "get" | "post" | "put" | "delete", url: string, data?: unknown): Promise<T> {
+  async json<T = unknown>(method: "get" | "post" | "put" | "patch" | "delete", url: string, data?: unknown): Promise<T> {
     const r = await this.req[method](url, data === undefined ? {} : { data });
     if (!r.ok()) throw new Error(`${method.toUpperCase()} ${url} -> ${r.status()} ${await r.text()}`);
     const text = await r.text();

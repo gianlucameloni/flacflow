@@ -78,6 +78,10 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "export_roots": [r.view() for r in dst.check_roots(settings)],
         "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
         "reference_roots": [r.view() for r in dst.check_roots(settings, kind="reference")],
+        # environment-only values, shown read-only in Settings > System > Info (DESIGN 18.14)
+        "staging": str(settings.staging_dir),
+        "lrclib_url": settings.lrclib_url,
+        "allowed_hosts": settings.allowed_host_list,
     }
 
 

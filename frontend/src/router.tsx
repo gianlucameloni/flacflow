@@ -111,9 +111,13 @@ const applyStructureRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  // ?tab=export opens Impostazioni › Export (e.g. from the "Modifica profili" link of the Export page);
-  // the old names (file, template, ...) are mapped by the page (settingsTabOf)
-  validateSearch: (s: Record<string, unknown>): { tab?: string } => (typeof s.tab === "string" && /^[a-z-]{1,24}$/.test(s.tab) ? { tab: s.tab } : {}),
+  // ?tab=<group>&section=<id> opens that section (DESIGN 18.14), e.g. ?tab=export&section=names; ?provider=<id> selects a
+  // provider in Rules. The old tab names (general, providers, file, template, ...) are mapped by the page (resolveTarget)
+  validateSearch: (s: Record<string, unknown>): { tab?: string; section?: string; provider?: string } => ({
+    ...(typeof s.tab === "string" && /^[a-z-]{1,24}$/.test(s.tab) ? { tab: s.tab } : {}),
+    ...(typeof s.section === "string" && /^[a-z-]{1,24}$/.test(s.section) ? { section: s.section } : {}),
+    ...((typeof s.provider === "string" || typeof s.provider === "number") && /^\d{1,9}$/.test(String(s.provider)) ? { provider: String(s.provider) } : {}),
+  }),
   component: () => lazyPage(<SettingsPage />),
 });
 

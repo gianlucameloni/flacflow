@@ -30,6 +30,14 @@ export function SettingsGuard({ children }: { children: ReactNode }) {
     else if (blocker.status === "blocked") blocker.proceed();
   };
   const saveBusy = saving || dirty.some((d) => d.saving);
+  // the last form was saved while the leave dialog was already up (the save and the next click came in the same moment):
+  // nothing is unsaved any more, so the dialog has nothing to ask and the move goes on
+  useEffect(() => {
+    if (dirty.length > 0 || saving) return;
+    if (pending !== null) proceed();
+    else if (blocker.status === "blocked") blocker.proceed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty.length, saving, pending, blocker.status]);
   const valid = dirty.every((d) => d.valid);
   const doSave = async () => {
     setSaving(true);

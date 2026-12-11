@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Folder, Info, MinusCircle, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Folder, Info, MinusCircle, Settings, XCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ArchiveGroup, ArchiveGroupChoice, ArchiveKeepFrom, CleanupAlbumStatus, CleanupJobState, CleanupPreview, ConflictPolicy, ExportRun } from "../api/types";
@@ -30,15 +30,6 @@ const LABEL = labelMap<Mode>("cleanupMode");
 /** more albums than this: the tables get a filter and the archive groups start collapsed */
 const MANY = 10;
 type GroupChange = Omit<ArchiveGroupChoice, "id">;
-
-/** Settings remembers its last tab: land on «Generali», where the archive folder is chosen. */
-function openGeneralSettings() {
-  try {
-    localStorage.setItem("flacflow.settingsTab", JSON.stringify("general"));
-  } catch {
-    /* ignore */
-  }
-}
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -369,15 +360,19 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
             LABEL.archive,
             p.archive.configured ? (
               <>
-                {t(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders")}
+                {t(p.zip ? "export.archiveDescZip" : "export.archiveDescFolders")}{" "}
+                <Link to="/settings" search={{ tab: "cleanup", section: "archive" }} className="link inline-flex items-center gap-0.5" data-testid="cleanup-archive-rules-link">
+                  <Settings size={12} aria-hidden /> {t("settingsSec.archiveRulesLink")}
+                </Link>
                 {p.archive.error && <span className="block text-red-700 dark:text-red-400">{t.msg(p.archive.error)}</span>}
                 {!p.archive.allowed && !p.archive.error && <span className="block">{t("export.notAvailableNo")}</span>}
               </>
             ) : (
               <>
                 {t("export.notAvailableReason", { reason: p.archive.roots_configured ? t("export.noArchiveFolder") : t("export.noArchiveRoot") })}{" "}
-                <Link to="/settings" className="link" onClick={openGeneralSettings} data-testid="cleanup-archive-settings">
-                  {t("export.settingsGeneral")}
+                {!p.archive.roots_configured && <>{t("export.noArchiveRootHow")} </>}
+                <Link to="/settings" search={{ tab: "cleanup", section: "archive" }} className="link" data-testid="cleanup-archive-settings">
+                  {t("export.settingsArchive")}
                 </Link>
               </>
             ),

@@ -1,0 +1,173 @@
+import { expect, test } from "./fixtures";
+
+// DESIGN 18.14: Settings by workflow phase: a left nav of groups and sections, deep links (?tab=<group>&section=<id>),
+// the old tab names as aliases, one save bar with the leave guard, the automatic mode table and the cross-links.
+
+const SECTIONS: Record<string, string[]> = {
+  albums: ["rules", "recognition", "source", "fields", "checks", "online"],
+  export: ["profiles", "encoders", "names", "history"],
+  cleanup: ["archive"],
+  automation: ["purchases", "auto", "notifications", "media", "hooks"],
+  system: ["language", "backup", "transfer", "info"],
+};
+
+const content = (page: import("@playwright/test").Page) => page.getByTestId("settings-content");
+
+test("every group and section is reachable from the nav", async ({ page }) => {
+  await page.goto("/#/settings?tab=albums&section=rules");
+  await expect(page.getByRole("heading", { name: "Impostazioni" })).toBeVisible();
+  await expect(page.getByText("Impostazioni nell'ordine del flusso: album e tag, export, pulizia.")).toBeVisible();
+  for (const [group, sections] of Object.entries(SECTIONS)) {
+    await expect(page.getByTestId(`settings-nav-group-${group}`)).toBeVisible();
+    for (const s of sections) {
+      await page.getByTestId(`settings-nav-${group}-${s}`).click();
+      await expect(content(page)).toHaveAttribute("data-section", `${group}#${s}`);
+      await expect(page.getByTestId(`section-${s}`)).toBeVisible();
+      await expect(page.getByTestId(`settings-nav-${group}-${s}`)).toHaveAttribute("aria-current", "page");
+      // every section says where it takes effect
+      await expect(page.getByTestId(`section-${s}`).getByTestId("section-effect")).toBeVisible();
+    }
+  }
+});
+
+test("the nav is a select on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.goto("/#/settings?tab=albums&section=rules");
+  await expect(page.getByTestId("settings-nav")).toBeHidden();
+  await page.getByTestId("settings-nav-select").selectOption("automation#auto");
+  await expect(content(page)).toHaveAttribute("data-section", "automation#auto");
+});
+
+test("the old tab names land on the right section", async ({ page }) => {
+  const aliases: [string, string][] = [
+    ["providers", "albums#rules"],
+    ["provider", "albums#rules"],
+    ["export", "export#profiles"],
+    ["template", "export#profiles"],
+    ["general", "albums#source"],
+    ["notifications", "automation#notifications"],
+    ["media", "automation#media"],
+    ["media-servers", "automation#media"],
+    ["after-export", "automation#media"],
+    ["hooks", "automation#hooks"],
+    ["backup", "system#backup"],
+    ["file", "system#backup"],
+    ["import", "system#backup"],
+    ["import-export", "system#backup"],
+  ];
+  await page.goto("/#/settings");
+  for (const [old, wanted] of aliases) {
+    await page.goto(`/#/settings?tab=${old}`);
+    await expect(content(page)).toHaveAttribute("data-section", wanted);
+  }
+  // the choice remembered by an older version (a tab name) is mapped too
+  await page.evaluate(() => localStorage.setItem("flacflow.settingsTab", JSON.stringify("general")));
+  await page.goto("/#/");
+  await page.goto("/#/settings");
+  await page.reload();
+  await expect(content(page)).toHaveAttribute("data-section", "albums#source");
+});
+
+test("a section deep link, with a provider", async ({ page, api }) => {
+  const { providers } = await api.json<{ providers: { id: number; name: string }[] }>("get", "/api/providers");
+  expect(providers.length).toBeGreaterThan(1);
+  const second = providers[1]!;
+  await page.goto(`/#/settings?tab=albums&section=rules&provider=${second.id}`);
+  await expect(content(page)).toHaveAttribute("data-section", "albums#rules");
+  await expect(page.getByTestId("section-rules").getByRole("textbox", { name: "Nome", exact: true }).first()).toHaveValue(second.name);
+  await page.goto("/#/settings?tab=export&section=names");
+  await expect(page.getByTestId("section-names")).toBeVisible();
+  await expect(page.getByTestId("intl-format")).toBeVisible();
+  await expect(page.getByTestId("sanitize-row-fixed")).toHaveCount(9);
+});
+
+test("automatic mode: one row per provider, showing the profile name", async ({ page, api }) => {
+  const { providers } = await api.json<{ providers: { id: number; name: string; auto: Record<string, unknown> }[] }>("get", "/api/providers");
+  const profiles = await api.json<{ id: number; name: string }[]>("get", "/api/export-profiles");
+  const first = providers[0]!;
+  const before = first.auto;
+  try {
+    await api.json("patch", `/api/providers/${first.id}`, { auto: { ...before, export_profile_id: profiles[0]!.id } });
+    await page.goto("/#/settings?tab=automation&section=auto");
+    const rows = page.getByTestId("auto-row");
+    await expect(rows).toHaveCount(providers.length);
+    const row = page.locator(`[data-testid=auto-row][data-provider-id="${first.id}"]`);
+    await expect(row.getByTestId("auto-row-profile")).toHaveText(profiles[0]!.name);
+    // the editor of a row is the existing one, collapsed until asked for
+    await expect(page.getByTestId("auto-enabled").first()).toBeHidden();
+    await row.getByTestId("auto-row-edit").click();
+    await expect(page.locator(`[data-testid=auto-row-editor][data-provider-id="${first.id}"]`).getByTestId("auto-enabled")).toBeVisible();
+    // the provider editor in Rules points here
+    await page.goto(`/#/settings?tab=albums&section=rules&provider=${first.id}`);
+    await page.getByTestId("provider-auto-link").click();
+    await expect(content(page)).toHaveAttribute("data-section", "automation#auto");
+  } finally {
+    await api.json("patch", `/api/providers/${first.id}`, { auto: before });
+  }
+});
+
+test("unsaved changes in one section: leaving asks first", async ({ page, api }) => {
+  const general = await api.json<{ cover_min_side: number; default_cover_min_side: number }>("get", "/api/settings/general");
+  await page.goto("/#/settings?tab=albums&section=checks");
+  const input = page.getByTestId("cover-min-side");
+  await expect(input).toHaveValue(String(general.cover_min_side));
+  await input.fill("1234");
+  await expect(page.getByTestId("unsaved-bar")).toBeVisible();
+  // the nav goes through the leave guard
+  await page.getByTestId("settings-nav-albums-recognition").click();
+  await expect(page.getByTestId("leave-discard")).toBeVisible();
+  await expect(content(page)).toHaveAttribute("data-section", "albums#checks");
+  await page.getByTestId("leave-discard").click();
+  await expect(content(page)).toHaveAttribute("data-section", "albums#recognition");
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  await page.getByTestId("settings-nav-albums-checks").click();
+  await expect(page.getByTestId("cover-min-side")).toHaveValue(String(general.cover_min_side));
+  // a partial save: only this section's keys are sent and the rest is untouched
+  await page.getByTestId("cover-min-side").fill("1000");
+  await page.getByTestId("unsaved-save").click();
+  await expect.poll(async () => (await api.json<{ cover_min_side: number }>("get", "/api/settings/general")).cover_min_side).toBe(1000);
+  // «Ripristina predefinito» of a numeric field
+  await page.getByTestId("cover-min-side-default").click();
+  await expect(page.getByTestId("cover-min-side")).toHaveValue(String(general.default_cover_min_side));
+  await page.getByTestId("unsaved-discard").click();
+});
+
+test("the Export toggle links to the titles format", async ({ page }) => {
+  await page.goto("/#/settings?tab=export&section=profiles");
+  const advanced = page.getByTestId("advanced-flac");
+  await advanced.locator("summary").click();
+  await advanced.getByTestId("intl-format-link-flac").click();
+  await expect(content(page)).toHaveAttribute("data-section", "export#names");
+  await expect(page.getByTestId("intl-format")).toBeVisible();
+});
+
+test("the history section replaces the page-header link", async ({ page }) => {
+  await page.goto("/#/settings?tab=export&section=history");
+  await expect(page.getByTestId("history-retention-days")).toBeVisible();
+  await page.getByTestId("history-link").click();
+  await expect(page).toHaveURL(/#\/tools\/history/);
+});
+
+test("the Discogs token is removed through the save bar", async ({ page, api }) => {
+  await page.goto("/#/settings?tab=albums&section=online");
+  const state = page.getByTestId("discogs-token-state");
+  await expect(state).toBeVisible();
+  if ((await api.json<{ discogs_token: string }>("get", "/api/settings/general")).discogs_token === "none") {
+    await page.getByTestId("discogs-token").fill("e2e-token");
+    await page.getByTestId("unsaved-save").click();
+    await expect.poll(async () => (await api.json<{ discogs_token: string }>("get", "/api/settings/general")).discogs_token).toBe("setting");
+  }
+  await page.getByTestId("discogs-token-clear").click();
+  await expect(page.getByTestId("unsaved-bar")).toBeVisible(); // not removed yet
+  expect((await api.json<{ discogs_token: string }>("get", "/api/settings/general")).discogs_token).toBe("setting");
+  await page.getByTestId("unsaved-save").click();
+  await expect.poll(async () => (await api.json<{ discogs_token: string }>("get", "/api/settings/general")).discogs_token).toBe("none");
+});
+
+test("System › Info shows the version and the environment configuration", async ({ page }) => {
+  await page.goto("/#/settings?tab=system&section=info");
+  await expect(page.getByTestId("info-version")).not.toBeEmpty();
+  await expect(page.getByTestId("info-staging")).toContainText("staging");
+  await expect(page.getByTestId("info-lrclib")).toContainText("http");
+  await expect(page.getByTestId("info-hosts")).not.toBeEmpty();
+});

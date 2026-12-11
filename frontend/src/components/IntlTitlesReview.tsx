@@ -258,7 +258,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
               {data.sources.discogs === "not_configured" && (
                 <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-discogs-hint">
                   {t("intlReview.discogsHint")}{" "}
-                  <Link to="/settings" search={{ tab: "general" }} className="link">
+                  <Link to="/settings" search={{ tab: "albums", section: "online" }} className="link">
                     {t("intlReview.openSettings")}
                   </Link>
                 </p>

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Archive, Folder, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import type { PurchaseItem } from "../api/types";
@@ -115,7 +116,14 @@ export function PurchaseList({ onOpened, workspaceOpen = false, className = "car
       {data?.last_check && (
         <p className="border-t border-zinc-200 px-4 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           {t("common.lastCheck", { when: fmtDateTime(data.last_check) })}
-          {data.interval_min > 0 ? ` · ${t("common.everyMin", { n: data.interval_min })}` : ""}
+          {data.interval_min > 0 && (
+            <>
+              {" · "}
+              <Link to="/settings" search={{ tab: "automation", section: "purchases" }} className="link" data-testid="purchases-interval-link">
+                {t("common.everyMin", { n: data.interval_min })}
+              </Link>
+            </>
+          )}
         </p>
       )}
     </section>

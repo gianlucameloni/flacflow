@@ -84,7 +84,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
 
   // scope of "Applica regole": the selected tracks, else every album
   const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: (albumsQ.data ?? albums).map((a) => a.id) });
-  const rulesTitle = selection.size > 0 ? t("workspace.runPipelineOnN", { n: selection.size }) : t("workspace.runThePipelineOnAll");
+  const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRulesOnAll");
 
   const filters = (
     <>
@@ -158,7 +158,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
         />
       )}
-      <PipelineDialog request={request} title={t("common.runPipeline")} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={t("common.runRules")} onClose={() => setRequest(null)} />
     </div>
   );
 }

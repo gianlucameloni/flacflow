@@ -67,7 +67,7 @@ stops with an error if the staging area does not have enough free space. The ori
   equal the MD5 of the decoded source PCM (same rule as [Missing STREAMINFO MD5](export.md#missing-streaminfo-md5)); on a mismatch the track is reported
   as an error and not loaded. 32-bit integer and float sources are reduced to 24 bit, and the album shows a note about it.
 - DSD: converted to 24-bit PCM with `ffmpeg`, at 88.2 kHz for DSD64 and 176.4 kHz for DSD128 and above (change it in
-  Settings › General, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
+  Settings › Albums and tags › Reading the source, *DSD conversion rate*: Auto, 88.2 or 176.4 kHz). This is a transform, not a copy, so there is no MD5
   comparison; FlacFlow checks that the decode succeeds and that the duration matches within 0.1 s. The album gets a
   *Converted from DSD* badge.
 - Tags: MP4 atoms for ALAC, ID3 for WAV, AIFF and DSF, RIFF INFO as a fallback for WAV. Embedded covers are carried over as FLAC pictures.
@@ -171,7 +171,7 @@ Every column header has a drag handle on its right edge: drag to resize, double-
 
 The side panel is opened and closed with the *Edit* button on the right of the toolbar (the state is remembered). From 1280 px it is inline and open by default; below 1280 px it opens as an overlaid drawer, by default as soon as you select something. *⋯ › Open the panel on selection* overrides that. `E` puts the cursor in the panel's first field (when no cell of the grid is active: with an active cell, typing a letter starts editing the cell) and `/` goes to the filter. The side panel always lists the required tags, an empty one as a highlighted field.
 
-With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › General](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
+With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › Albums and tags › Album fields](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
 
 ### Multi-value tags, merges and paste
 
@@ -226,7 +226,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 - **Privacy.** The requests go to iTunes (`itunes.apple.com`), MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
   number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
-- **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › General › International titles*. The field is write-only (it
+- **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › Albums and tags › Online services*. The field is write-only (it
   only says *set* or *not set*) and the token is not part of the settings file. The `FLACFLOW_DISCOGS_TOKEN` environment variable does the same and wins over the field.
 
 ### Suggestions
@@ -244,11 +244,11 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
 
 - **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
   must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
-  artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › General)* with a link.
+  artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
 - **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
   comes from, always: *iTunes · official title*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
   choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of
-  *Settings › General › International titles*, for example `君の名は。 (Your Name.)`. Fields already in Latin script are not listed (a note says how many).
+  *Settings › Export › File names*, for example `君の名は。 (Your Name.)`. Fields already in Latin script are not listed (a note says how many).
 - **What is preselected.** Only rows with a certain suggestion (full confidence, see above). A row with candidates of low confidence only is shown unticked with a note; a row that already has a stored international value
   shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.
 - **Apply selected (n).** Saves the ticked rows as one undoable change (a toast with *Undo*). The panel stays open and shows the stored values. The button is disabled while an export runs, and the server refuses the change
@@ -282,7 +282,7 @@ by the export templates.
 
 ## Provider detection
 
-Each provider has editable hints (Settings › Providers › *Provider recognition*):
+Each provider has editable hints (Settings › Albums and tags › Rules › the provider › *Recognition clues*):
 
 - typical tags: the tag name (empty = any tag) and a regex on the value, for example `COMMENT` ~ `bandcamp\.com`;
 - regexes on the file names (without extension), on the album path and on the ZIP name.
@@ -294,7 +294,7 @@ File names alone never suffice for automatic assignment, because patterns like `
 
 When a workspace loads, each album gets its provider automatically if the score reaches the threshold (default 0.7)
 and beats the runner-up by at least the margin (default 0.2). Two equal providers are never assigned. Threshold and margin
-are changed in Settings › General › *Provider recognition*. If the values are not met, the provider stays a suggestion
+are changed in Settings › Albums and tags › *Recognition*. If the values are not met, the provider stays a suggestion
 to confirm. The reason is shown on the album (for example “tag COMMENT: bandcamp.com”), for both assigned and suggested providers.
 On the provider page, *Test on the current workspace* shows, for each open album, the score and whether with those hints
 (even unsaved ones) the provider would be assigned, only suggested, or beaten by another.

@@ -56,17 +56,17 @@ They run before the path is sanitized, so the sanitization still applies to the 
   (`{title|replace:a\:b:c}`); a backslash before any other character is kept as it is (`\d` in a regular expression).
 - Multi-value tags are joined with `, ` before a function runs (except `first`).
 - Mistakes (wrong number of arguments, a number that is not valid, a regular expression that does not compile) are
-  shown as errors with their position in the live preview, in Settings › Export and in *Apply structure*; the list of functions is under the template field.
+  shown as errors with their position in the live preview, in Settings › Export › Export profiles and in *Apply structure*; the list of functions is under the template field.
 
 ## Path sanitization
 
 Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
 replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
-segments are dropped. In *Settings › Export › Name sanitisation* those nine characters are locked rows: you can change
+segments are dropped. In *Settings › Export › File names* those nine characters are locked rows: you can change
 what each one becomes (for example `/` → `⧸`, or empty to remove it) but not delete the row, because they are never
 allowed in a file name. Rows you add for other characters can be removed; a character listed twice blocks the save. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for
-example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export, *Apply structure*) show real tracks.
+example `...`), the track gets a blocking error in the preview instead of silently losing the segment. The live previews under the template fields (Settings › Export › Export profiles, *Apply structure*) show real tracks.
 
 Export paths are always normalized to NFC (even if the tags are NFD), and name collisions
 are checked on case-insensitive NFC keys.
