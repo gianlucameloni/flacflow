@@ -1,4 +1,5 @@
 import type {
+  TagCoverage,
   AutoOptions,
   BackupView,
   AutomaticState,
@@ -151,6 +152,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ album_id: albumId }),
     }),
+  tagCoverage: () => request<TagCoverage>("api/tag-coverage"),
   allTracks: () => request<AllTracks>("api/tracks"),
   ruleTypes: () => request<RuleTypeInfo[]>("api/rule-types"),
   providers: () => request<ProvidersResponse>("api/providers"),

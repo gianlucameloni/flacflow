@@ -1262,6 +1262,21 @@ export interface BackupView {
   directory: string;
 }
 
+export interface TagCoverageRow {
+  tag: string;
+  level: "required" | "recommended";
+  complete: number;
+  partial: number;
+  missing: number;
+  album_ids_partial: number[];
+  album_ids_missing: number[];
+}
+
+export interface TagCoverage {
+  albums_total: number;
+  tags: TagCoverageRow[];
+}
+
 export interface TagSchema {
   required: string[];
   recommended: string[];

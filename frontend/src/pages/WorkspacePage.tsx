@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ChevronDown, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
@@ -9,6 +9,7 @@ import { Cover } from "../components/Cover";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
+import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
@@ -91,7 +92,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
   );
 }
 
-function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
+function AlbumList({ flowSlot, missing, onClearMissing }: { flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const wsLoaded = useWorkspaceLoaded();
@@ -99,6 +100,7 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
   const providers = useProviders();
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
+  const coverage = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: wsLoaded && !!missing });
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const assign = useMutation({
@@ -112,16 +114,26 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
       </p>
     );
   if (albums.error) return <Alert tone="error">{albums.error.message}</Alert>;
-  const list = albums.data ?? [];
-  if (list.length === 0) return <EmptyState title={t("workspace.noFlacFiles")} />;
+  const all = albums.data ?? [];
+  if (all.length === 0) return <EmptyState title={t("workspace.noFlacFiles")} />;
+  // ?missing=TAG: only the albums that miss it or have it on some tracks only (DESIGN 18.17)
+  const row = missing ? coverage.data?.tags.find((r) => r.tag === missing) : undefined;
+  const todo = row ? new Set([...row.album_ids_missing, ...row.album_ids_partial]) : null;
+  if (missing && coverage.isLoading)
+    return (
+      <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <Spinner /> {t("workspace.loadingAlbums")}
+      </p>
+    );
+  const list = todo ? all.filter((a) => todo.has(a.id)) : all;
   // scope everywhere = the picked albums, else every album (DESIGN 18.5)
   const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
   const tracks = allTracks.data?.tracks ?? [];
   const blocked = list.filter(isBlocked);
   const stage: "pipeline" | "export" = list.some((a) => a.pipeline_pending) ? "pipeline" : "export";
-  const allPicked = picked.size === list.length;
+  const allPicked = list.length > 0 && list.every((a) => picked.has(a.id));
   // scope of "Applica regole": the picked albums, else every album
-  const runRules = () => setRequest({ album_ids: picked.size > 0 ? [...picked] : list.map((a) => a.id) });
+  const runRules = () => setRequest({ album_ids: picked.size > 0 ? [...picked] : all.map((a) => a.id) });
   return (
     <div className="space-y-3">
       <WorkspaceActionBar
@@ -155,6 +167,16 @@ function AlbumList({ flowSlot }: { flowSlot: HTMLElement | null }) {
         rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
       />
       <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runRulesOnAlbumsN", { n: picked.size })} />
+      {missing && todo && (
+        <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("coverage.banner", { n: list.length, tag: missing })}</span>
+            <Button size="sm" variant="ghost" onClick={onClearMissing} data-testid="missing-clear">
+              {t("coverage.clear")}
+            </Button>
+          </span>
+        </Alert>
+      )}
       {blocked.length > 0 && stage === "export" && (
         <Alert tone="warn" data-testid="blocked-alert">
           {t("workspace.blockedAlbumsN", { n: blocked.length, names: blocked.map(albumTitle).join(", ") })}
@@ -241,6 +263,9 @@ export function WorkspacePage() {
       refresh();
     },
   });
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1" };
+  const setSearch = (next: { missing?: string; coverage?: "1" }) => void navigate({ to: "/", search: next, replace: true });
   const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
@@ -343,7 +368,7 @@ export function WorkspacePage() {
         <div ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList flowSlot={flowSlot} />
+        <AlbumList flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
         <Suspense
@@ -357,6 +382,15 @@ export function WorkspacePage() {
         </Suspense>
       </TabPanel>
       {dialog}
+      <TagCoverageDialog
+        open={search.coverage === "1"}
+        onClose={() => setSearch(search.missing ? { missing: search.missing } : {})}
+        onPick={(tag) => {
+          // the filter lives in the By album list: show it
+          setView("albums");
+          setSearch({ missing: tag });
+        }}
+      />
     </div>
   );
 }
