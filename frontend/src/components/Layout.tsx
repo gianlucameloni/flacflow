@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
@@ -69,6 +69,21 @@ export function Layout() {
       window.removeEventListener(SHORTCUTS_EVENT, onEvent);
     };
   }, []);
+  // the header grows when a job bar appears under it: fixed panels (the side drawer) start below it, whatever its height
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--header-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--header-h");
+    };
+  }, []);
   return (
     <PlayerProvider>
     <div className="min-h-screen">
@@ -83,7 +98,7 @@ export function Layout() {
       >
         {t("common.skipToContent")}
       </a>
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
+      <header ref={headerRef} className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 xl:gap-6">
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
             {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
