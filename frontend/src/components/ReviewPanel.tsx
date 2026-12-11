@@ -2,6 +2,7 @@ import { type ComponentType } from "react";
 import { useT } from "../i18n";
 import { CoverReview } from "./CoverReview";
 import { IntlTitlesReview } from "./IntlTitlesReview";
+import { OnlineFillReview } from "./OnlineFillReview";
 import { Dialog, type DialogSize } from "./ui/Dialog";
 
 /**
@@ -17,23 +18,26 @@ export interface ReviewBodyProps {
   onClose: () => void;
   /** a release picked before the dialog opened (`?release=`): the international titles lookup starts from it */
   release?: string;
+  /** the tag a finding opened the review for: the online fill lists that field first */
+  field?: string;
 }
 
 export const REVIEWS = {
   cover: { title: "coverSearch.title", Body: CoverReview, size: "lg" },
   intl_titles: { title: "intlReview.title", Body: IntlTitlesReview, size: "full" },
-} as const satisfies Record<string, { title: "coverSearch.title" | "intlReview.title"; Body: ComponentType<ReviewBodyProps>; size: DialogSize }>;
+  online_fill: { title: "onlineFill.title", Body: OnlineFillReview, size: "full" },
+} as const satisfies Record<string, { title: "coverSearch.title" | "intlReview.title" | "onlineFill.title"; Body: ComponentType<ReviewBodyProps>; size: DialogSize }>;
 
 export type ReviewKind = keyof typeof REVIEWS;
 
 export const isReviewKind = (k: unknown): k is ReviewKind => typeof k === "string" && k in REVIEWS;
 
-export function ReviewPanel({ albumId, kind, onClose, release }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string }) {
+export function ReviewPanel({ albumId, kind, onClose, release, field }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string; field?: string }) {
   const t = useT();
   const { title, Body, size } = REVIEWS[kind];
   return (
     <Dialog open onClose={onClose} title={t(title)} size={size} testId="review-panel" dataKind={kind}>
-      <Body albumId={albumId} onClose={onClose} release={release} />
+      <Body albumId={albumId} onClose={onClose} release={release} field={field} />
     </Dialog>
   );
 }

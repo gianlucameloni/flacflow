@@ -1,0 +1,245 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CloudDownload, Search } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { IntlRelease, OnlineFillField } from "../api/types";
+import { toastUndoable } from "../hooks/useHistory";
+import { tMsg, useT } from "../i18n";
+import type { ReviewBodyProps } from "./ReviewPanel";
+import { SettingsLink } from "./SettingsLink";
+import { toast } from "./Toast";
+import { SOURCE_NAME, ReleaseSummary, releaseLabel } from "./intlShared";
+import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Spinner } from "./ui/Spinner";
+
+/**
+ * Body of the `online_fill` review (DESIGN 18.19): the tags the album lacks, proposed from the release the sources say
+ * is this album. The match stays simple: the release with its two checks, «Is this your album? Use it / pick another»
+ * when it is not certain, a search box when nothing matched. One row per field: `field | current | proposed | source |
+ * checkbox`; only certain values start ticked and a genre never does. Nothing is written until «Apply selected».
+ */
+export function OnlineFillReview({ albumId, onClose, release: initialRelease, field }: ReviewBodyProps) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [release, setRelease] = useState(initialRelease ?? "");
+  const [qText, setQText] = useState("");
+  const [submittedQ, setSubmittedQ] = useState("");
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+
+  const q = useQuery({
+    queryKey: ["online-fill", albumId, submittedQ, release],
+    queryFn: () => api.onlineFill(albumId, submittedQ, release),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    placeholderData: (prev, pq) => (pq && pq.queryKey[2] === submittedQ && pq.queryKey[3] === release ? prev : undefined),
+  });
+  const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
+  const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0 });
+  const exporting = (runs.data ?? []).some((r) => r.status === "running");
+  const trackCount = tracks.data?.tracks.length ?? 0;
+  const data = q.data;
+  const busy = q.isFetching;
+
+  // the field the finding was for goes first
+  const fields = useMemo(() => {
+    const all = data?.fields ?? [];
+    const f = field?.toUpperCase();
+    return f ? [...all.filter((x) => x.tag === f), ...all.filter((x) => x.tag !== f)] : all;
+  }, [data, field]);
+
+  // a new lookup starts the ticks again from what the server says is certain
+  useEffect(() => {
+    setChecked(Object.fromEntries(fields.map((f) => [f.tag, f.ticked])));
+  }, [fields]);
+
+  const selected = fields.filter((f) => checked[f.tag]);
+  const apply = useMutation({
+    mutationFn: () => api.onlineFillApply(albumId, selected.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "online-fill" });
+      toastUndoable(qc, t("onlineFill.applied", { n: r.tags_written }));
+      onClose();
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+
+  const submitSearch = (e: FormEvent) => {
+    e.preventDefault();
+    if (qText.trim() === submittedQ) void q.refetch();
+    else setSubmittedQ(qText.trim());
+  };
+
+  const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
+  const sourcesAsked = (data?.asked ?? []).join(", ");
+
+  return (
+    <div className="flex min-h-full flex-col" data-testid="online-fill-review">
+      <div className="flex-1 space-y-4">
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("onlineFill.help")}</p>
+
+        {q.isLoading && (
+          <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status" data-testid="of-loading">
+            <Spinner /> {t("onlineFill.loading")}
+          </p>
+        )}
+        {q.error && <Alert tone="error">{q.error.message}</Alert>}
+
+        {data && (
+          <>
+            <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("intlReview.matchedRelease")}</h3>
+              {chosen ? (
+                <>
+                  <ReleaseSummary chosen={chosen} trackCount={trackCount} />
+                  {data.by_barcode && data.barcode && (
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="of-by-barcode">
+                      {t("onlineFill.byBarcode", { code: data.barcode })}
+                    </p>
+                  )}
+                  {!data.confirmed && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="of-confirm">
+                      <span className="font-medium">{t("onlineFill.isYourAlbum")}</span>
+                      <Button size="sm" variant="primary" disabled={busy} onClick={() => setRelease(chosen.id)} data-testid="of-use-release">
+                        {t("onlineFill.useIt")}
+                      </Button>
+                    </div>
+                  )}
+                  {data.release_candidates.length > 1 && (
+                    <select
+                      className="select text-xs"
+                      value={data.chosen ?? ""}
+                      aria-label={t("onlineFill.pickAnother")}
+                      data-testid="of-release-select"
+                      disabled={busy}
+                      onChange={(e) => setRelease(e.target.value)}
+                    >
+                      {data.release_candidates.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {releaseLabel(r, true)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm" data-testid="of-no-match">
+                  {t("onlineFill.noMatch", { sources: sourcesAsked })}
+                </p>
+              )}
+              {!chosen && (
+                <form className="flex gap-2" onSubmit={submitSearch}>
+                  <input className="input min-w-0 flex-1 !py-1" value={qText} placeholder={t("intlReview.searchPlaceholder")} aria-label={t("intlReview.searchLabel")} data-testid="of-query" onChange={(e) => setQText(e.target.value)} />
+                  <Button type="submit" size="sm" icon={Search} disabled={busy} data-testid="of-search">
+                    {t("intlReview.searchAgain")}
+                  </Button>
+                </form>
+              )}
+              {data.errors.length > 0 && (
+                <ul className="text-xs text-amber-700 dark:text-amber-400" data-testid="of-errors">
+                  {data.errors.map((e) => (
+                    <li key={e.source}>{t("intlReview.sourceError", { source: SOURCE_NAME[e.source as keyof typeof SOURCE_NAME] ?? e.source, error: tMsg(e.error) })}</li>
+                  ))}
+                </ul>
+              )}
+              {data.sources.discogs === "not_configured" && (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {t("intlReview.discogsHint")}{" "}
+                  <SettingsLink search={{ tab: "albums", section: "online" }}>{t("intlReview.openSettings")}</SettingsLink>
+                </p>
+              )}
+            </section>
+
+            {busy && (
+              <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
+                <Spinner /> {t("onlineFill.loading")}
+              </p>
+            )}
+
+            <div className={busy ? "opacity-60" : ""}>
+              {fields.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[40rem] text-sm" data-testid="of-rows">
+                    <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+                      <tr>
+                        <th className="pr-2 font-medium">{t("onlineFill.colField")}</th>
+                        <th className="pr-2 font-medium">{t("onlineFill.colCurrent")}</th>
+                        <th className="pr-2 font-medium">{t("onlineFill.colProposed")}</th>
+                        <th className="pr-2 font-medium">{t("onlineFill.colSource")}</th>
+                        <th className="w-14 font-medium">{t("onlineFill.colUse")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {fields.map((f) => (
+                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                chosen && (
+                  <p className="text-sm text-zinc-600 dark:text-zinc-300" data-testid="of-nothing">
+                    {t("onlineFill.nothing")}
+                  </p>
+                )
+              )}
+              {chosen && !data.confirmed && (
+                <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="of-confirm-hint">
+                  {t("onlineFill.confirmFirst")}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+        {exporting && (
+          <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="of-export-running">
+            {t("onlineFill.exportRunning")}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" icon={CloudDownload} disabled={selected.length === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
+            {t("onlineFill.apply", { n: selected.length })}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useT();
+  return (
+    <tr className={`align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30 ${first ? "outline outline-2 outline-blue-400" : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
+      <td className="whitespace-nowrap py-1.5 pl-1 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
+        <span className="font-mono">{f.tag}</span>
+        {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.onTracks", { n: f.track_ids.length, total })}</div>}
+      </td>
+      <td className="py-1.5 pr-2" data-testid="of-current">
+        {f.current.length > 0 ? f.current.join(" / ") : <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.empty")}</span>}
+      </td>
+      <td className="py-1.5 pr-2">
+        <div className="font-medium" data-testid="of-value">
+          {f.value}
+        </div>
+        {f.level === "hint" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.hintNote")}</div>}
+        {f.level === "group" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
+      </td>
+      <td className="py-1.5 pr-2">
+        <Badge tone={f.level === "hint" ? "neutral" : "info"} data-testid="of-source" data-source={f.source}>
+          {SOURCE_NAME[f.source]}
+          {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
+        </Badge>
+      </td>
+      <td className="py-1.5">
+        <input type="checkbox" checked={checked} aria-label={t("onlineFill.selectRow", { tag: f.tag })} data-testid="of-check" onChange={(e) => onChange(e.target.checked)} />
+      </td>
+    </tr>
+  );
+}

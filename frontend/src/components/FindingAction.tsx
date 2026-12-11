@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Crosshair, ImageUp, Languages, Maximize2, Wrench } from "lucide-react";
+import { CloudDownload, Crosshair, ImageUp, Languages, Maximize2, Wrench } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { AlbumSummary, ApplyAlternative, FindingAction as Action } from "../api/types";
@@ -11,8 +11,12 @@ import { Button } from "./ui/Button";
 /** Opens a review panel of the album page (DESIGN 18.9): from the album page itself or from any list. */
 export function useReview(albumId: number) {
   const navigate = useNavigate();
-  return (kind: string, release?: string) =>
-    void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: { review: kind, ...(release ? { release } : {}) } });
+  return (kind: string, release?: string, field?: string) =>
+    void navigate({
+      to: "/album/$albumId",
+      params: { albumId: String(albumId) },
+      search: { review: kind, ...(release ? { release } : {}), ...(field ? { field } : {}) },
+    });
 }
 
 /** An `apply` action: one POST to the action's endpoint, one undoable changeset. */
@@ -54,12 +58,24 @@ function ApplyButtons({ action, testId }: { action: Extract<Action, { type: "app
  * details of the three densities.
  */
 export function FindingAction({ album, action, focus }: { album: AlbumSummary; action: Action; focus: (tag: string) => void }) {
+  return (
+    <>
+      <OneAction album={album} action={action} focus={focus} testId="finding-action" />
+      {(action.secondary ?? []).map((a, i) => (
+        <OneAction key={i} album={album} action={a} focus={focus} testId="finding-action-secondary" />
+      ))}
+    </>
+  );
+}
+
+const REVIEW_ICON = { cover: ImageUp, intl_titles: Languages, online_fill: CloudDownload } as const;
+
+function OneAction({ album, action, focus, testId }: { album: AlbumSummary; action: Action; focus: (tag: string) => void; testId: string }) {
   const review = useReview(album.id);
-  const testId = "finding-action";
   if (action.type === "apply") return <ApplyButtons action={action} testId={testId} />;
   if (action.type === "review")
     return (
-      <Button size="sm" icon={action.review_kind === "cover" ? ImageUp : action.review_kind === "intl_titles" ? Languages : Maximize2} title={action.hint ? tMsg(action.hint) : undefined} data-testid={testId} data-action-type="review" onClick={() => review(action.review_kind)}>
+      <Button size="sm" icon={REVIEW_ICON[action.review_kind as keyof typeof REVIEW_ICON] ?? Maximize2} title={action.hint ? tMsg(action.hint) : undefined} data-testid={testId} data-action-type="review" data-review-kind={action.review_kind} onClick={() => review(action.review_kind, undefined, action.tag)}>
         {tMsg(action.label)}
       </Button>
     );
