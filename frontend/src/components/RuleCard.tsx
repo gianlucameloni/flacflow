@@ -20,10 +20,12 @@ interface Props {
   info: RuleTypeInfo | undefined;
   onTest: (params: Record<string, unknown>) => void;
   testing: boolean;
+  /** why «Test» cannot be pressed (no album chosen / no workspace): shown as its tooltip and under the card title */
+  testHint?: string;
 }
 
 /** One pipeline step: drag handle, enable switch, generic parameter form, save/test/delete. */
-export function RuleCard({ rule, info, onTest, testing }: Props) {
+export function RuleCard({ rule, info, onTest, testing, testHint }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const sortable = useSortable({ id: rule.id });
@@ -91,11 +93,18 @@ export function RuleCard({ rule, info, onTest, testing }: Props) {
           <div className="truncate text-sm font-medium">
             {ruleName}
           </div>
-          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}</div>
+          {/* collapsed: two lines at most (the full text in the tooltip); expanded: all of it, the card grows */}
+          <div
+            className={`text-xs text-zinc-500 dark:text-zinc-400 ${open ? "whitespace-normal" : "line-clamp-2"}`}
+            title={info ? ruleTypeDescription(info) : undefined}
+            data-testid="rule-description"
+          >
+            {info ? ruleTypeDescription(info) : t("settings.unknownType", { type: rule.type })}
+          </div>
           <SchemaSummary ruleType={rule.type} params={draft} />
         </button>
         {dirty && <Badge tone="accent">{t("settings.modified")}</Badge>}
-        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title={t("settings.testThisRule")}>
+        <Button size="sm" icon={FlaskConical} disabled={testing} onClick={() => onTest(draft)} title={testing && testHint ? testHint : t("settings.testThisRule")} data-testid="rule-test">
           {t("settings.test")}
         </Button>
         <Button
