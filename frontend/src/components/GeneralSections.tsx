@@ -716,7 +716,7 @@ function ArchiveForm({ d }: { d: GeneralSettings }) {
       <p className={hint}>{t("settings.archiveOriginalsClean")}</p>
       {d.archive_roots.length === 0 ? (
         <Alert tone="info" data-testid="archive-no-roots">
-          {t.rich("settings.noArchiveRoots", { mount: <code>/mnt/user/Music/Originali:/archive</code>, env: <code>FLACFLOW_ARCHIVE_ROOTS=/archive</code> })}
+          {t.rich("settings.noArchiveRoots", { mount: <code>{"- /mnt/user/Music/Originali:/archive"}</code>, env: <code>{"FLACFLOW_ARCHIVE_ROOTS"}</code> })}
         </Alert>
       ) : (
         <>

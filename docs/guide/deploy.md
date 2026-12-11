@@ -12,21 +12,28 @@ Container volumes:
 | `/export/flac` | FLAC destination (default root and base folder) | `/mnt/user/Music/FLAC` |
 | `/export/mp3` | MP3 destination (default root and base folder) | `/mnt/user/Music/MP3` |
 | `/config` | SQLite database, covers, thumbnails | `/mnt/user/appdata/flacflow` |
+| `/archive` (optional) | Archived originals (*Archive originals*), separate from source and exports | `/mnt/user/Music/Originali` |
 | `/reference` (optional) | Reference folders, read-only, for *Compare* and *Folder check* | `/mnt/user/Music/Vecchio` (mounted with `:ro`) |
 
-Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`) with
-`FLACFLOW_EXPORT_ROOTS=/export`: the base folders are then chosen in the export profiles.
+Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`): a volume mounted on `/export` is
+recognised by itself, and the base folders are then chosen in the export profiles.
 
-Don't combine the two. With `FLACFLOW_EXPORT_ROOTS=/export` but only `/export/flac` and `/export/mp3`
-mounted, `/export` is a folder of the image owned by root, so nothing can be created directly in it.
+Don't combine the two. With only `/export/flac` and `/export/mp3` mounted, `/export` is a folder of the image
+owned by root, so nothing can be created directly in it (and setting `FLACFLOW_EXPORT_ROOTS=/export` would not change that).
 Settings › Export › Export profiles shows a warning that names the writable subfolders. FLAC and MP3 exports still work,
 but the default Phone and Reduced FLAC folders (`/export/phone`, `/export/flac_lite`) cannot be created.
 List the mounted volumes instead (for example `/export/flac,/export/mp3,/export/phone`, with a third
 volume for the phone), or mount a single volume on `/export`.
 
 Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
-example `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive` (in `compose.yaml` the
-two lines are already there, commented out); the archive folder is then chosen in Settings › Cleanup › Originals archive.
+example `/mnt/user/Music/Originali:/archive` (in `compose.yaml` the line is already there, commented out);
+mounting it on `/archive` is all it takes, and the archive folder is then chosen in Settings › Cleanup › Originals archive.
+
+**Roots by convention.** `/export` (a single export volume), `/archive` and `/reference` are used when a volume is
+*mounted exactly there* and the matching variable (`FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`,
+`FLACFLOW_REFERENCE_ROOTS`) is empty or unset; an empty value, such as a `${VAR}` of a stack left blank, counts as unset.
+A plain folder that is not a mount point is never used, so the features stay off until a volume is there. Set a
+variable only for other container paths or for several roots; it always wins over the convention.
 
 For reference folders see [Tools](tools.md#reference-folders).
 
@@ -41,9 +48,9 @@ Environment variables:
 | `MAX_ENCODERS` | `2` | Parallel external processes (MP3 encoders, integrity checks, verifications), shared |
 | `TZ` | — | Time zone, e.g. `Europe/Rome` |
 | `ROOT_PATH` | empty | Only if the app is served under a subpath by the proxy |
-| `FLACFLOW_EXPORT_ROOTS` | `/export/flac,/export/mp3` | Allowed export roots (container paths, comma-separated); see [Export roots and base folders](export.md#export-roots-and-base-folders) |
-| `FLACFLOW_ARCHIVE_ROOTS` | empty | Allowed archive roots for *Archive originals*; see [Archiving originals](cleanup.md#archiving-originals) |
-| `FLACFLOW_REFERENCE_ROOTS` | empty | Read-only reference roots for *Compare* and *Folder check* (container paths, separated by colons or commas); see [Reference folders](tools.md#reference-folders). A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
+| `FLACFLOW_EXPORT_ROOTS` | empty: a volume on `/export`, else `/export/flac,/export/mp3` | Allowed export roots (container paths, comma-separated); see [Export roots and base folders](export.md#export-roots-and-base-folders) |
+| `FLACFLOW_ARCHIVE_ROOTS` | empty: a volume on `/archive`, else none | Allowed archive roots for *Archive originals*; see [Archiving originals](cleanup.md#archiving-originals) |
+| `FLACFLOW_REFERENCE_ROOTS` | empty: a volume on `/reference`, else none | Read-only reference roots for *Compare* and *Folder check* (container paths, separated by colons or commas); see [Reference folders](tools.md#reference-folders). A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
 | `FLACFLOW_STAGING` | `/config/staging` | Area where ZIPs opened as a workspace are extracted; see [ZIP archives as source](workspace.md#zip-archives-as-source) |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Safety limits when opening a ZIP (bytes for `_MAX_BYTES` and `_FREE_MARGIN`) |
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › Albums and tags › Reading the source) |

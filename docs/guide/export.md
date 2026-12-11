@@ -86,7 +86,8 @@ are embedded byte for byte and the field is disabled. The Export settings show a
 ## Export roots and base folders
 
 - Allowed roots (`FLACFLOW_EXPORT_ROOTS`, comma-separated container paths): the
-  only folders FlacFlow may write to. If the variable is not set, the two legacy variables
+  only folders FlacFlow may write to. If the variable is not set and a volume is mounted on `/export`, that
+  is the single root; otherwise the two legacy variables
   `FLACFLOW_EXPORT_FLAC` / `FLACFLOW_EXPORT_MP3` apply (defaults `/export/flac`, `/export/mp3`).
   The roots are created (if missing) and checked at startup; the list with any problems is
   in `/api/config` and in Settings › System › Info.

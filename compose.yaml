@@ -24,18 +24,9 @@ services:
       # FLACFLOW_ALLOWED_HOSTS: "flacflow.home.lan,192.168.1.10"
       # ROOT_PATH: ""              # only if served under a sub-path by the proxy
       # FLACFLOW_DISC_REGEX: ""    # initial default only; edit it in Impostazioni -> Generali
-      # Allowed export roots (comma-separated container paths). Default: /export/flac,/export/mp3
-      # (the two volumes below). With the single-volume alternative below set it to "/export".
-      # Each export profile then picks its own "Cartella base" inside a root.
-      # FLACFLOW_EXPORT_ROOTS: "/export"
-      # Archive of the originals ("Archivia originali"): comma-separated container paths, none by
-      # default. Needs the dedicated volume below; the archive folder is then chosen in
-      # Impostazioni -> Generali. It must NOT overlap /source, /config or the export folders.
-      # FLACFLOW_ARCHIVE_ROOTS: "/archive"
-      # Reference folders for Confronto and Verifica cartella: read-only, comma or colon separated
-      # container paths, none by default. FlacFlow never writes there; a root that overlaps /source,
-      # /config, the staging, the export roots or the archive roots is ignored (warning in the log).
-      # FLACFLOW_REFERENCE_ROOTS: "/reference"
+      # Volumes mounted on /export/flac + /export/mp3 (or one on /export), /archive and /reference are
+      # picked up by convention: no variable needed. To use other container paths, set
+      # FLACFLOW_EXPORT_ROOTS / FLACFLOW_ARCHIVE_ROOTS / FLACFLOW_REFERENCE_ROOTS (see the Deploy guide).
       # ZIP import: where archives opened as workspace are extracted (default /config/staging).
       # For big hi-res ZIPs mount a dedicated volume (e.g. a cache SSD) and point this to it.
       # FLACFLOW_STAGING: "/staging"
@@ -43,14 +34,14 @@ services:
       - /mnt/user/Music/Acquisti:/source          # purchased albums (written only by "Pulisci workspace")
       - /mnt/user/Music/FLAC:/export/flac         # FLAC destination (default base path)
       - /mnt/user/Music/MP3:/export/mp3           # MP3 destination (default base path)
-      # Single-volume alternative: replace the two lines above with ONE mount and set
-      # FLACFLOW_EXPORT_ROOTS="/export" (then choose the base paths in the profiles, e.g. /export/Musica
-      # for both FLAC and MP3). Do NOT mount a folder that contains /source (or /config) as an export
-      # root: FlacFlow refuses base paths that overlap them, also when the same disk is mounted twice.
+      # Single-volume alternative: replace the two lines above with ONE mount on /export (then choose
+      # the base paths in the profiles, e.g. /export/Musica for both FLAC and MP3). Do NOT mount a
+      # folder that contains /source (or /config) as an export root: FlacFlow refuses base paths that
+      # overlap them, also when the same disk is mounted twice.
       # - /mnt/user/Music/Esportati:/export
-      # Optional: dedicated volume for the archived originals (see FLACFLOW_ARCHIVE_ROOTS above).
+      # Optional: dedicated volume for the archived originals: mounting it on /archive enables "Archive originals".
       # - /mnt/user/Music/Originali:/archive
-      # Optional: read-only reference folders (see FLACFLOW_REFERENCE_ROOTS above).
+      # Optional: read-only reference folders for Compare and Folder check: mounted on /reference.
       # - /mnt/user/Music/Vecchio:/reference:ro
       # Optional: staging volume for extracted ZIPs (see FLACFLOW_STAGING above); must be writable
       # by PUID/PGID and must NOT overlap /source.

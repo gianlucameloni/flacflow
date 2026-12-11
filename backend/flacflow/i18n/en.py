@@ -280,7 +280,7 @@ EN: dict[str, Any] = {
     "root.cannot_create": "cannot create the root: {error}",
     "root.problem": "the root {problem}",
     "root.only_subfolders_writable": "is not writable itself, only {subdirs} inside it are (mounted volumes). Folders inside those work; a folder created directly in {path} does not. List the volumes in {env}, or mount a volume on {path}",
-    "archive.no_root": "No archive root configured (FLACFLOW_ARCHIVE_ROOTS)",
+    "archive.no_root": "No archive volume mounted: mount one on /archive (or set FLACFLOW_ARCHIVE_ROOTS)",
     "archive.not_absolute": "The archive folder must be an absolute container path",
     "archive.dotdot": "The archive folder cannot contain “..”",
     "archive.outside_roots": "The archive folder ({path}) is outside the archive roots ({roots})",
