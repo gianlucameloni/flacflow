@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from conftest import wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -171,13 +171,11 @@ def lclient(settings: Settings, stub, library):
 
 
 def wait_lyrics(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/lyrics/status").json()
-        if not st["running"] and st["last"] is not None:
-            return st
-        time.sleep(0.02)
-    raise TimeoutError
+        return st if not st["running"] and st["last"] is not None else None
+
+    return wait_until(done, timeout, 0.02, "the lyrics job")
 
 
 def _title(tags: dict) -> str:

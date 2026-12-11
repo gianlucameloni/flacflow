@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import txt
+from conftest import txt, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import COMM, ID3, TALB, TIT2, TPE1, TPE2, TPOS, TRCK, TXXX
@@ -66,13 +66,11 @@ def start_preview(client: TestClient, root: Path, template: str = TPL):
 
 
 def wait_idle(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/restructure").json()
-        if not st["running"]:
-            return st
-        time.sleep(0.02)
-    raise TimeoutError
+        return st if not st["running"] else None
+
+    return wait_until(done, timeout, 0.02, "the restructure job to be idle")
 
 
 def preview(client: TestClient, root: Path, template: str = TPL):
@@ -85,14 +83,13 @@ def preview(client: TestClient, root: Path, template: str = TPL):
 
 
 def wait_job(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    time.sleep(0.05)
-    while time.time() < end:
-        st = client.get("/api/restructure").json()
-        if not st["running"]:
-            return client.get("/api/restructure/report").json()
-        time.sleep(0.05)
-    raise TimeoutError
+    time.sleep(0.05)  # let the job register as running
+
+    def done():
+        return not client.get("/api/restructure").json()["running"]
+
+    wait_until(done, timeout, what="the restructure job")
+    return client.get("/api/restructure/report").json()
 
 
 def run(client: TestClient, root: Path, template: str = TPL, files: list[str] | None = None, token: str | None = None):
@@ -623,8 +620,7 @@ def test_cancel_during_the_scan(client: TestClient, root: Path, make_flac, monke
 
     monkeypatch.setattr(rs, "_read_one", slow)
     assert start_preview(client, root).status_code == 202
-    while calls["n"] == 0:
-        time.sleep(0.01)
+    wait_until(lambda: calls["n"] > 0, 30, 0.01, "the scan to start")
     assert client.post("/api/restructure/cancel").json()["cancelling"] is True
     st = wait_idle(client)
     assert st["preview_cancelled"] is True and st["has_preview"] is False

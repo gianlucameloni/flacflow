@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import txt, wait_loaded
+from conftest import txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from sqlmodel import Session, select
@@ -401,12 +401,11 @@ def test_destination_check_reruns_after_an_export(client, library):
 
 
 def wait_dest_check(client: TestClient) -> None:
-    end = time.time() + 20
-    while time.time() < end:
+    def done():
         st = client.get("/api/destination-check").json()
-        if not st["running"] and st["signature"]:
-            return
-        time.sleep(0.05)
+        return not st["running"] and st["signature"]
+
+    wait_until(done, 60, what="the destination check")
 
 
 def test_destination_check_and_overlap_with_flac_lite(client, hi_source, settings):

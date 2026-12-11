@@ -5,12 +5,11 @@ from __future__ import annotations
 import hashlib
 import io
 import subprocess
-import time
 from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import hash_tree, txt, wait_loaded
+from conftest import hash_tree, txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC, Picture
 from PIL import Image
@@ -94,13 +93,11 @@ def make_old_flac(src: Path, out: Path, tags: list[tuple[str, str]]) -> Path:
 
 
 def wait_done(client: TestClient, timeout: float = 120) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/compare/session").json()
-        if st["status"] not in ("running",):
-            return st
-        time.sleep(0.2)
-    raise TimeoutError
+        return st if st["status"] != "running" else None
+
+    return wait_until(done, timeout, 0.2, "the comparison")
 
 
 def run_compare(client: TestClient, paths: list[str]) -> dict:

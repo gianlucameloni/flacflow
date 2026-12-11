@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import hash_tree, jpeg_bytes, wait_loaded
+from conftest import hash_tree, jpeg_bytes, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -73,13 +73,11 @@ def run_export(client: TestClient, pl: dict, conflict=None, wait=True, **extra) 
 
 
 def wait_run(client: TestClient, run_id: int, timeout: float = 60) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         run = client.get(f"/api/export/runs/{run_id}").json()
-        if run["status"] != "running":
-            return run
-        time.sleep(0.05)
-    raise TimeoutError
+        return run if run["status"] != "running" else None
+
+    return wait_until(done, timeout, what=f"export run {run_id}")
 
 
 def paths(pl: dict, dest: str) -> list[str]:

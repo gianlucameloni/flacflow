@@ -21,6 +21,7 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.8",
     "pytest-xdist>=3.9.0",
+    "pytest-timeout>=2.4.0",
 ]
 
 [build-system]
@@ -33,6 +34,8 @@ packages = ["flacflow"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# a hung wait fails the test (and shows where) instead of stalling the whole CI job
+timeout = 120
 
 [tool.ruff]
 line-length = 100
