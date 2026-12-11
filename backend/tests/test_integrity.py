@@ -208,6 +208,10 @@ def test_close_workspace_stops_job(settings, library, tmp_path, monkeypatch):
         while not pidfile.exists():
             time.sleep(0.05)
         assert c.delete("/api/workspace").status_code == 204
+        # the job winds down on its own thread: under a loaded (parallel) run that can take a moment
+        end = time.time() + 15
+        while c.app.state.integrity.is_running() and time.time() < end:
+            time.sleep(0.05)
         assert not c.app.state.integrity.is_running()
         assert c.get("/api/workspace").json()["status"] == "empty"
 
