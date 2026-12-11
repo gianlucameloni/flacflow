@@ -1184,6 +1184,8 @@ export const en: Record<MessageKey, Message> = {
   "settings.testPreviewOn": "Test (preview on an album of the open workspace)",
   "settings.testSucceededAddress": "Test succeeded: address and credentials are correct",
   "settings.testTheFull": "Test all the rules",
+  "settings.testNeedsAlbum": "Choose an album in “Test (preview on an album of the open workspace)” below to test this rule.",
+  "settings.testNeedsWorkspace": "Open a workspace first: the rule is tested on one of its albums.",
   "settings.testThisRule": "Test this rule on the chosen album",
   "settings.testing": "Testing…",
   "settings.theFileContains": "The file contains no Common rules: the current ones stay unchanged.",

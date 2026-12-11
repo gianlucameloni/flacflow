@@ -1184,6 +1184,8 @@ export const it = {
   "settings.testPreviewOn": "Prova (anteprima su un album del workspace aperto)",
   "settings.testSucceededAddress": "Prova riuscita: indirizzo e credenziali sono corretti",
   "settings.testTheFull": "Prova tutte le regole",
+  "settings.testNeedsAlbum": "Scegli un album in «Prova (anteprima su un album del workspace aperto)» più in basso per provare questa regola.",
+  "settings.testNeedsWorkspace": "Apri prima un workspace: la regola si prova su uno dei suoi album.",
   "settings.testThisRule": "Prova questa regola sull'album scelto",
   "settings.testing": "Prova in corso…",
   "settings.theFileContains": "Il file non contiene regole Comuni: quella attuale resta invariata.",

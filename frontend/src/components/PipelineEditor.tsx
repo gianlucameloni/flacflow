@@ -2,7 +2,7 @@ import { DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, closestCe
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumDiff, RuleDef } from "../api/types";
 import { DiffView } from "./DiffView";
@@ -65,6 +65,10 @@ export function PipelineEditor({ providerId, rules }: Props) {
     reorder.mutate(arrayMove(ids, from, to));
   };
 
+  // «Test» needs an album: start from the first one of the workspace (the select below changes it)
+  useEffect(() => {
+    if (albumId === "" && albums.data && albums.data.length > 0) setAlbumId(albums.data[0]!.id);
+  }, [albums.data, albumId]);
   const hasAlbum = albumId !== "";
   const runRule = (rule: RuleDef, params: Record<string, unknown>) =>
     test.mutate({
@@ -91,6 +95,7 @@ export function PipelineEditor({ providerId, rules }: Props) {
                 rule={r}
                 info={types.data?.find((t) => t.type === r.type)}
                 testing={!hasAlbum || test.isPending}
+                testHint={albums.error ? t("settings.testNeedsWorkspace") : !hasAlbum ? t("settings.testNeedsAlbum") : undefined}
                 onTest={(p) => runRule(r, p)}
               />
             ))}
