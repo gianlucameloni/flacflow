@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -510,18 +511,39 @@ def test_cancel_stops_between_files(client: TestClient, root: Path, make_flac, m
     assert (root / "old").is_dir()
 
 
+class Gate:
+    """Holds a patched function at its ``at``-th call until released: a deterministic "slow" operation,
+    so the test inspects the running job instead of racing a sleep."""
+
+    def __init__(self, at: int = 1) -> None:
+        self.at = at
+        self.calls = 0
+        self.reached = threading.Event()
+        self.release = threading.Event()
+        self._lock = threading.Lock()
+
+    def wrap(self, real):  # noqa: ANN001, ANN201
+        def gated(*a, **k):  # noqa: ANN002, ANN003, ANN202
+            with self._lock:
+                self.calls += 1
+                hold = self.calls == self.at
+            if hold:
+                self.reached.set()
+                assert self.release.wait(30), "the test never released the gate"
+            return real(*a, **k)
+
+        return gated
+
+
 def test_busy_returns_409(client: TestClient, root: Path, make_flac, monkeypatch):
     make_flac(root / "old" / "1.flac", tags())
-    real = rs.move_file
-
-    def slow(*a, **k):  # noqa: ANN002, ANN003, ANN202
-        time.sleep(0.5)
-        return real(*a, **k)
-
-    monkeypatch.setattr(rs, "move_file", slow)
+    gate = Gate()
+    monkeypatch.setattr(rs, "move_file", gate.wrap(rs.move_file))
     assert run(client, root).status_code == 202
+    assert gate.reached.wait(10)  # the job is running, held at the move
     assert preview(client, root).status_code == 409
     assert client.post("/api/restructure", json={"path": str(root), "template": TPL, "token": "x", "files": ["a"]}).status_code == 409
+    gate.release.set()
     wait_job(client)
 
 
@@ -564,23 +586,16 @@ def test_preview_job_lifecycle(client: TestClient, root: Path, make_flac, monkey
     for n in range(1, 6):
         make_flac(root / "old" / f"{n}.flac", tags(title=f"T{n}", track=str(n)))
     assert client.get("/api/restructure/preview").status_code == 404  # nothing yet
-    real = rs._read_one
-
-    def slow(*a, **k):  # noqa: ANN002, ANN003, ANN202
-        time.sleep(0.15)
-        return real(*a, **k)
-
-    monkeypatch.setattr(rs, "_read_one", slow)
+    gate = Gate()  # one read is held, so the scan cannot finish while the test looks at it
+    monkeypatch.setattr(rs, "_read_one", gate.wrap(rs._read_one))
     r = start_preview(client, root)
     assert r.status_code == 202 and r.json() == {"started": True}
     st = client.get("/api/restructure").json()
     assert st["running"] and st["phase"] == "scan" and st["has_preview"] is False
     assert client.get("/api/restructure/preview").status_code == 409  # still scanning
-    seen = 0
-    end = time.time() + 20
-    while time.time() < end and client.get("/api/restructure").json()["running"]:
-        seen = max(seen, client.get("/api/restructure").json()["done"])
-        time.sleep(0.02)
+    assert gate.reached.wait(10)
+    seen = wait_until(lambda: client.get("/api/restructure").json()["done"], 20, 0.02, "scan progress")  # others read meanwhile
+    gate.release.set()
     st = wait_idle(client)
     assert seen >= 1 and st["has_preview"] and not st["preview_cancelled"] and st["preview_error"] is None
     pv = client.get("/api/restructure/preview").json()
@@ -632,19 +647,16 @@ def test_cancel_during_the_scan(client: TestClient, root: Path, make_flac, monke
 def test_start_refused_while_the_preview_job_runs(client: TestClient, root: Path, make_flac, monkeypatch):
     make_flac(root / "old" / "1.flac", tags())
     pv = preview(client, root).json()
-    real = rs._read_one
-
-    def slow(*a, **k):  # noqa: ANN002, ANN003, ANN202
-        time.sleep(0.5)
-        return real(*a, **k)
-
-    monkeypatch.setattr(rs, "_read_one", slow)
+    gate = Gate()
+    monkeypatch.setattr(rs, "_read_one", gate.wrap(rs._read_one))
     assert start_preview(client, root).status_code == 202
+    assert gate.reached.wait(10)  # the scan is running, held at its read
     r = client.post("/api/restructure", json={"path": str(root), "template": TPL, "token": pv["token"], "files": ["old/1.flac"]})
     assert r.status_code == 409
     assert start_preview(client, root).status_code == 409
     # Verifica cartella and export are kept out too
     assert client.post("/api/folder-check", json={"path": str(root)}).status_code == 409
+    gate.release.set()
     wait_idle(client)
     assert (root / "old" / "1.flac").exists()
 
@@ -652,8 +664,10 @@ def test_start_refused_while_the_preview_job_runs(client: TestClient, root: Path
 def test_scan_job_shows_in_progress_while_running_move_excludes_scan(client: TestClient, root: Path, make_flac, monkeypatch):
     make_flac(root / "old" / "1.flac", tags())
     pv = preview(client, root).json()
-    real = rs.move_file
-    monkeypatch.setattr(rs, "move_file", lambda *a, **k: (time.sleep(0.4), real(*a, **k))[1])
+    gate = Gate()
+    monkeypatch.setattr(rs, "move_file", gate.wrap(rs.move_file))
     assert client.post("/api/restructure", json={"path": str(root), "template": TPL, "token": pv["token"], "files": ["old/1.flac"]}).status_code == 202
+    assert gate.reached.wait(10)
     assert client.get("/api/restructure").json()["phase"] == "move"
+    gate.release.set()
     wait_job(client)

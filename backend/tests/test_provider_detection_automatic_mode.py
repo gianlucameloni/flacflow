@@ -144,14 +144,8 @@ def test_detection_at_load_assigns_and_explains(client, settings, make_flac):
     bandcamp_album(make_flac, settings.source / "Acquisti" / "Glass - Tidal")
     assert client.post("/api/workspace/open", json={"path": "Acquisti"}).status_code == 202
     wait_loaded(client)
-    time.sleep(0.2)
-    (a,) = client.get("/api/albums").json()
-    # the hook runs after the load: refetch until it has assigned the provider
-    for _ in range(40):
-        if a["provider_id"] is not None:
-            break
-        time.sleep(0.1)
-        (a,) = client.get("/api/albums").json()
+    # the hook runs after the load: wait until it has assigned the provider
+    a = wait_until(lambda: next((x for x in client.get("/api/albums").json() if x["provider_id"] is not None), None), 20, 0.05, "the provider assignment")
     assert a["provider_name"] == "Bandcamp"
     assert a["provider_reason"].startswith("tag COMMENT: bandcamp.com")
     assert a["suggestion_reason"].startswith("tag COMMENT: bandcamp.com")
@@ -177,11 +171,8 @@ def test_thresholds_are_settings(client, settings, make_flac):
     bandcamp_album(make_flac, settings.source / "Acquisti" / "A", comment="nothing here")
     client.post("/api/workspace/open", json={"path": "Acquisti"})
     wait_loaded(client)
-    for _ in range(40):  # 0.5 now reaches the lowered threshold
-        (a,) = client.get("/api/albums").json()
-        if a["provider_id"]:
-            break
-        time.sleep(0.1)
+    # 0.5 now reaches the lowered threshold
+    a = wait_until(lambda: next((x for x in client.get("/api/albums").json() if x["provider_id"]), None), 20, 0.05, "the provider assignment")
     assert a["provider_name"] == "Bandcamp"
 
 
@@ -453,17 +444,15 @@ def test_not_recognised_or_provider_off_is_left_alone(aclient, aset, make_flac):
     # mode on for Bandcamp, but this purchase is not recognised with certainty: silently left to the user
     enable(aclient)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Other", comment="nothing")
-    submit(aclient, "Acquisti/Other")
-    time.sleep(0.2)
-    end = time.time() + 20
-    while time.time() < end and (aclient.app.state.automatic.is_active() or aclient.app.state.automatic.view()["queued"]):
-        time.sleep(0.05)
+    assert submit(aclient, "Acquisti/Other") == 1  # queued; the loop then looks at it and leaves it alone
+    auto = aclient.app.state.automatic
+    wait_until(lambda: not auto.is_active() and not auto.view()["queued"], 20, 0.05, "the queue to drain")
     assert aclient.app.state.automatic.outcome("Acquisti/Other") is None
     assert aclient.app.state.automatic.sent == [] and flacs(aset.export_flac) == []
     assert db_count(aclient, Workspace) == 0
 
 
-def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac):
+def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac, monkeypatch):
     enable(aclient)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
     make_flac(aset.source / "Mine" / "x" / "01.flac", [("TITLE", "t"), ("ARTIST", "a")])
@@ -471,8 +460,19 @@ def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, ase
     assert aclient.post("/api/workspace/open", json={"path": "Mine"}).status_code == 202
     wait_loaded(aclient)
     ws = aclient.get("/api/workspace").json()
+    auto = aclient.app.state.automatic
+    looked = threading.Event()  # set when the loop looked at the queue and found the app busy
+    orig_take = auto._take
+
+    def take():  # noqa: ANN202
+        got = orig_take()
+        if got is None and auto.view()["queued"]:
+            looked.set()
+        return got
+
+    monkeypatch.setattr(auto, "_take", take)
     submit(aclient, "Acquisti/Glass - Tidal")
-    time.sleep(0.6)
+    assert looked.wait(10)  # the loop did consider the job and held it back
     assert aclient.app.state.automatic.outcome("Acquisti/Glass - Tidal")["status"] == "queued"
     assert aclient.app.state.automatic.view() == {"active": None, "queued": 1}
     assert aclient.get("/api/workspace").json()["id"] == ws["id"]
