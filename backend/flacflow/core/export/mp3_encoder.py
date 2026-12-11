@@ -75,9 +75,16 @@ class ProcessRegistry:
         self._procs: set[subprocess.Popen] = set()
         self._lock = threading.Lock()
 
-    def add(self, p: subprocess.Popen) -> None:
+    def add(self, p: subprocess.Popen, cancel: threading.Event | None = None) -> None:
+        """Register ``p``. With ``cancel``, a cancel that already happened is honoured: a cancel is
+        ``cancel.set()`` then ``kill_all()``, so one that ran between ``Popen`` and this call never saw
+        ``p``; checking the flag after registering closes that window (either ``kill_all`` sees ``p``
+        or the flag is already visible here)."""
         with self._lock:
             self._procs.add(p)
+        if cancel is not None and cancel.is_set():
+            with contextlib.suppress(OSError):
+                p.kill()
 
     def remove(self, p: subprocess.Popen) -> None:
         with self._lock:

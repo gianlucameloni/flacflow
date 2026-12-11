@@ -75,7 +75,7 @@ def _run(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     if registry is not None:
-        registry.add(proc)
+        registry.add(proc, cancel)
     h = hashlib.sha256()
     n = 0
     err_chunks: list[bytes] = []
