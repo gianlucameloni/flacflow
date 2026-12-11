@@ -46,45 +46,74 @@ def jpeg_bytes(color=(200, 30, 30), size=(64, 64)) -> bytes:
     return buf.getvalue()
 
 
+def write_flac(
+    base: Path, path: Path, tags: list[tuple[str, str]] | None = None, cover: bytes | None = None
+) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(base, path)
+    f = FLAC(path)
+    if f.tags is None:
+        f.add_tags()
+    del f.tags[:]
+    for k, v in tags or []:
+        f.tags.append((k, v))
+    if cover:
+        p = Picture()
+        p.type, p.mime, p.data, p.width, p.height, p.depth = 3, "image/jpeg", cover, 64, 64, 24
+        f.add_picture(p)
+    f.save()
+    return path
+
+
 @pytest.fixture
 def make_flac(base_flac: Path):
     def _make(
         path: Path, tags: list[tuple[str, str]] | None = None, cover: bytes | None = None
     ) -> Path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(base_flac, path)
-        f = FLAC(path)
-        if f.tags is None:
-            f.add_tags()
-        del f.tags[:]
-        for k, v in tags or []:
-            f.tags.append((k, v))
-        if cover:
-            p = Picture()
-            p.type, p.mime, p.data, p.width, p.height, p.depth = 3, "image/jpeg", cover, 64, 64, 24
-            f.add_picture(p)
-        f.save()
-        return path
+        return write_flac(base_flac, path, tags, cover)
 
     return _make
 
 
+@pytest.fixture(scope="session")
+def migrated_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty database at the head revision, migrated once per session (per xdist worker) and copied
+    into each test's config dir: the migrations cost about 40 ms, a file copy a fraction of that.
+    (``legacy_roots`` only matters for rows that exist while migrating; a fresh database has none.)"""
+    from flacflow.db.session import make_engine, run_migrations
+
+    path = tmp_path_factory.mktemp("dbtpl") / "flacflow.db"
+    engine = make_engine(path)
+    run_migrations(engine)
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.exec_driver_sql("PRAGMA journal_mode=DELETE")  # one self-contained file
+    engine.dispose()
+    return path
+
+
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def settings(tmp_path: Path, migrated_db: Path) -> Settings:
     src = tmp_path / "source"
     src.mkdir()
-    return Settings(
+    st = Settings(
         source=src,
         export_flac=tmp_path / "export" / "flac",
         export_mp3=tmp_path / "export" / "mp3",
         config=tmp_path / "config",
     )
+    st.config.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(migrated_db, st.db_path)  # already migrated: the app start only checks the revision
+    return st
 
 
-@pytest.fixture
-def library(settings: Settings, make_flac) -> Path:
+def _build_library(root: Path, base: Path) -> Path:
     """A source tree: OTOTOY multi-disc folder, CD1/CD2 album, nested artist/album, cover file."""
-    s = settings.source / "Acquisti"
+
+    def make_flac(path: Path, tags: list[tuple[str, str]] | None = None, cover: bytes | None = None) -> Path:
+        return write_flac(base, path, tags, cover)
+
+    s = root / "Acquisti"
     cover = jpeg_bytes()
     for disc in (1, 2):
         for n in (1, 2):
@@ -118,6 +147,20 @@ def library(settings: Settings, make_flac) -> Path:
     (s / "Nested" / "Rina" / "Blue" / "cover.jpg").write_bytes(jpeg_bytes((0, 200, 0)))
     (s / "Nested" / "Rina" / "Blue" / "notes.pdf").write_bytes(b"%PDF")
     return s
+
+
+@pytest.fixture(scope="session")
+def library_template(tmp_path_factory: pytest.TempPathFactory, base_flac: Path) -> Path:
+    """The ``library`` tree, written once per session (mutagen tagging of 11 files) and copied per test."""
+    return _build_library(tmp_path_factory.mktemp("libtpl"), base_flac)
+
+
+@pytest.fixture
+def library(settings: Settings, library_template: Path) -> Path:
+    """The source tree of ``_build_library`` inside this test's source folder (fresh files: mtime is now)."""
+    dest = settings.source / "Acquisti"
+    shutil.copytree(library_template, dest, copy_function=shutil.copyfile)
+    return dest
 
 
 @pytest.fixture
