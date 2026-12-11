@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import cleanup_post, txt, wait_loaded
+from conftest import cleanup_post, txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -48,14 +48,12 @@ def open_ws(client: TestClient) -> None:
 
 
 def wait_integrity(client: TestClient, timeout: float = 30) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/integrity").json()
         s = st["summary"]
-        if not st["running"] and s["pending"] == 0 and s["running"] == 0:
-            return st
-        time.sleep(0.05)
-    raise TimeoutError(client.get("/api/integrity").json())
+        return st if not st["running"] and s["pending"] == 0 and s["running"] == 0 else None
+
+    return wait_until(done, timeout, what="the integrity check")
 
 
 def track_by_name(client: TestClient, name: str) -> dict:
@@ -139,8 +137,7 @@ def test_cache_reused_and_invalidated_by_mtime(client, library):
     st = target.stat()
     os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
     assert mgr.enqueue(ids) == 1  # only the touched file is rechecked
-    while mgr.is_running():
-        time.sleep(0.02)
+    wait_until(lambda: not mgr.is_running(), 30, 0.02, "the integrity job to finish")
     # the loaded mtime no longer matches the checked one: the planner/UI see it as not verified
     t = track_by_name(client, "1_01_T11.flac")
     assert t["integrity"]["status"] == "pending"
@@ -205,8 +202,7 @@ def test_close_workspace_stops_job(settings, library, tmp_path, monkeypatch):
     pidfile = _fake_flac(tmp_path, monkeypatch)
     with TestClient(create_app(settings)) as c:
         open_ws(c)
-        while not pidfile.exists():
-            time.sleep(0.05)
+        wait_until(pidfile.exists, 30, what="the fake flac to start")
         assert c.delete("/api/workspace").status_code == 204
         # the job winds down on its own thread: under a loaded (parallel) run that can take a moment
         end = time.time() + 15
@@ -466,8 +462,7 @@ def test_verify_cancel_kills_decoder(flac_ok, tmp_path, monkeypatch):
 
     t = threading.Thread(target=go)
     t.start()
-    while not pidfile.exists():
-        time.sleep(0.02)
+    wait_until(pidfile.exists, 30, 0.02, "the fake flac to start")
     cancel.set()
     reg.kill_all()
     t.join(10)
@@ -525,8 +520,7 @@ def test_recheck_keeps_previous_verdict_until_done(client, library, tmp_path, mo
     wait_integrity(client)
     pidfile = _fake_flac(tmp_path, monkeypatch)  # the recheck now hangs
     assert client.post("/api/integrity/check", json={"all": True}).json()["queued"] == 11
-    while not pidfile.exists():
-        time.sleep(0.02)
+    wait_until(pidfile.exists, 30, 0.02, "the fake flac to start")
     assert track_by_name(client, "01 a.flac")["integrity"]["status"] == "corrupt"
     assert plan(client, ("flac",))["ok"] is False  # still blocked while the recheck runs
     client.post("/api/integrity/cancel")

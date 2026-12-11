@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import synth
-from conftest import wait_loaded
+from conftest import wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from PIL import Image
@@ -257,14 +257,11 @@ def open_ws(client):
 
 
 def wait_analysis(client, timeout=60):
-    end = time.time() + timeout
-    while time.time() < end:
+    def done():
         st = client.get("/api/analysis").json()
-        s = st["summary"]
-        if not st["running"] and s["running"] == 0:
-            return st
-        time.sleep(0.05)
-    raise TimeoutError(client.get("/api/analysis").json())
+        return st if not st["running"] and st["summary"]["running"] == 0 else None
+
+    return wait_until(done, timeout, what="the analysis")
 
 
 def tracks(client):

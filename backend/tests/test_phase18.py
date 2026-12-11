@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import txt, wait_loaded
+from conftest import txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -302,13 +302,12 @@ def enable(client: TestClient, name="Bandcamp", **auto) -> dict:
 def wait_outcome(client: TestClient, path: str, status: set[str] | None = None, timeout: float = 60) -> dict:
     auto = client.app.state.automatic
     status = status or {"done", "needs_attention"}
-    end = time.time() + timeout
-    while time.time() < end:
+
+    def done():
         o = auto.outcome(path)
-        if o and o["status"] in status and not auto.is_active():
-            return o
-        time.sleep(0.05)
-    raise TimeoutError(f"no outcome for {path}: {auto.outcome(path)}")
+        return o if o and o["status"] in status and not auto.is_active() else None
+
+    return wait_until(done, timeout, what=f"the outcome of {path}")
 
 
 def submit(client: TestClient, path: str) -> int:
