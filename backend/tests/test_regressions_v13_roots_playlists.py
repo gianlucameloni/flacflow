@@ -9,10 +9,10 @@ import json
 import os
 import re
 import threading
-import time
 from pathlib import Path
 
 import pytest
+from conftest import wait_until
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_provider_detection_automatic_mode import aclient, aset, bandcamp_album, enable, submit  # noqa: F401
@@ -170,11 +170,8 @@ def test_automatic_does_not_run_integrity_for_a_purchase_left_alone(aclient, ase
     orig = automatic.integrity.enqueue_workspace
     automatic.integrity.enqueue_workspace = lambda *a, **k: (calls.append(1), orig(*a, **k))[1]  # type: ignore[method-assign]
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Other", comment="nothing")  # not recognised
-    submit(aclient, "Acquisti/Other")
-    time.sleep(0.3)
-    end = time.time() + 20
-    while time.time() < end and (automatic.is_active() or automatic.view()["queued"]):
-        time.sleep(0.05)
+    assert submit(aclient, "Acquisti/Other") == 1  # queued; the loop then looks at it and leaves it alone
+    wait_until(lambda: not automatic.is_active() and not automatic.view()["queued"], 20, 0.05, "the queue to drain")
     assert automatic.outcome("Acquisti/Other") is None
     assert calls == []
 

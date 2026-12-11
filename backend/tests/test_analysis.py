@@ -270,7 +270,9 @@ def tracks(client):
 
 def test_not_run_automatically_by_default(client, alib):
     open_ws(client)
-    time.sleep(0.5)
+    # the load hooks run in one go (the integrity check starts there): once it is done, the analysis one has been
+    # evaluated too, so "nothing started" is a fact and not a guess after a fixed wait
+    wait_until(lambda: not client.get("/api/integrity").json()["running"] and client.get("/api/integrity").json()["summary"]["pending"] == 0, 30, 0.05, "the load hooks")
     st = client.get("/api/analysis").json()
     assert not st["running"] and st["summary"]["done"] == 0
     assert all(t["analysis"]["status"] == "pending" for t in tracks(client).values())
