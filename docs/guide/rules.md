@@ -54,7 +54,7 @@ On existing installations a migration adds `normalize_unicode` (first) and
 
 New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the common
 rules, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
-changed: *Settings › Providers › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
+changed: *Settings › Albums and tags › Rules › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
 *Add to the common rules* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
 remembered.
 

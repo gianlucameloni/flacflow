@@ -792,6 +792,10 @@ export interface AppConfig {
   export_roots: ExportRoot[];
   archive_roots: ExportRoot[];
   reference_roots: ExportRoot[];
+  /** environment-only values, read-only in Settings › System › Info */
+  staging: string;
+  lrclib_url: string;
+  allowed_hosts: string[];
 }
 export interface FolderEntry {
   name: string;

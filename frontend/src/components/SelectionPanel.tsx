@@ -503,7 +503,7 @@ export function SelectionPanel({
         {addTagBlock}
         <p className="border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="panel-footer">
           {t("panel.selectTracksHint")}{" "}
-          <Link to="/settings" search={{ tab: "general" }} className="link" data-testid="customize-fields">
+          <Link to="/settings" search={{ tab: "albums", section: "fields" }} className="link" data-testid="customize-fields">
             {t("panel.customizeFields")}
           </Link>
         </p>

@@ -4,8 +4,7 @@ const DEFAULTS = { ":": " -", "/": "-", "\\": "-", "*": "", "?": "", '"': "", "<
 
 test("name sanitisation: mandatory characters are locked rows, their replacement can be changed", async ({ page, request, state }) => {
   try {
-    await page.goto("/#/settings?tab=export");
-    await page.getByRole("tab", { name: "Sanificazione nomi" }).or(page.getByRole("radio", { name: "Sanificazione nomi" })).first().click();
+    await page.goto("/#/settings?tab=export&section=names");
     const fixed = page.getByTestId("sanitize-row-fixed");
     await expect(fixed).toHaveCount(9);
     await expect(fixed.first().getByRole("button")).toHaveCount(0); // no remove button on a mandatory row
@@ -14,7 +13,6 @@ test("name sanitisation: mandatory characters are locked rows, their replacement
     await page.getByTestId("unsaved-save").click();
     await expect(page.getByLabel("Sostituzione di /")).toHaveValue("⧸");
     await page.reload();
-    await page.getByRole("tab", { name: "Sanificazione nomi" }).or(page.getByRole("radio", { name: "Sanificazione nomi" })).first().click();
     await expect(page.getByLabel("Sostituzione di /")).toHaveValue("⧸");
     await expect(page.getByTestId("sanitize-row-fixed")).toHaveCount(9);
 

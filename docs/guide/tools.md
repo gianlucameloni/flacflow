@@ -32,7 +32,7 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
 - required tags: those of the active *Check required tags* rule in the common rules (if there are several, the union
   of their tags; if the rule is missing or off, the rule's default list: `TITLE`, `ARTIST`, `ALBUM`). For MP3s the tag is looked up
   in the matching ID3 frame (`TITLE` → `TIT2`, and so on, otherwise `TXXX`);
-- cover: embedded in the file, or an image file with one of the cover names (Settings › General) in the folder;
+- cover: embedded in the file, or an image file with one of the cover names (Settings › Albums and tags › Reading the source) in the folder;
 - manifest: if an album folder contains a `flacflow.json`, the size and sha256 of each listed file must match; missing
   files and differences are in the report;
 - checksum files: every `.ffp` (STREAMINFO MD5 of each FLAC) and `.md5` (MD5 of each whole file) found is verified line by line; mismatches, missing files and

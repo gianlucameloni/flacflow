@@ -69,7 +69,7 @@ function probableCause(kind: CauseKind, album: AlbumSummary | undefined): string
     case "missing-tag":
       if (!album) return translate("planErr.causeTagEmpty");
       if (album.provider_id === null) return translate("planErr.causeNoProvider");
-      if (album.modified_tracks === 0) return translate("planErr.causePipelineNotApplied", { name: album.provider_name ?? translate("planErr.providerWord") });
+      if (album.modified_tracks === 0) return translate("planErr.causeRulesNotApplied", { name: album.provider_name ?? translate("planErr.providerWord") });
       return translate("planErr.causeStillEmpty");
     case "corrupt":
       return translate("planErr.causeCorrupt");

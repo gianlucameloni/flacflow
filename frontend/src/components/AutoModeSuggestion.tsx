@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Info } from "lucide-react";
 import { api } from "../api/client";
 import type { AutoOptions, ExportRun } from "../api/types";
@@ -45,6 +46,9 @@ export function AutoModeSuggestion({ run }: { run: ExportRun }) {
           <Button size="sm" disabled={enable.isPending} data-testid="enable-auto" onClick={() => enable.mutate({ id: p.id, auto: { ...p.auto, enabled: true, export_profile_id: profile.id } })}>
             {t("export.enableAuto")}
           </Button>
+          <Link to="/settings" search={{ tab: "automation", section: "auto" }} className="link text-xs" data-testid="auto-options-link">
+            {t("export.autoOptions")}
+          </Link>
         </div>
       ))}
     </div>

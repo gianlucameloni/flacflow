@@ -67,7 +67,7 @@ The full walk-through is in [Getting started](docs/guide/getting-started.md).
 
 ## Interface languages
 
-The interface is available in Italian and English, chosen under *Settings › General*. See [Settings](docs/guide/settings.md#interface-language).
+The interface is available in Italian and English, chosen under *Settings › System › Language*. See [Settings](docs/guide/settings.md#interface-language).
 
 ## Documentation
 
@@ -81,7 +81,7 @@ The interface is available in Italian and English, chosen under *Settings › Ge
 - [Quality checks](docs/guide/quality.md): integrity, spectral analysis, DR, covers, destination check.
 - [Tools](docs/guide/tools.md): Compare, Folder check, Apply structure and tags, reference folders.
 - [Automation](docs/guide/automation.md): new purchases, automatic mode, notifications, media servers, hooks.
-- [Settings](docs/guide/settings.md): settings tabs, import and export, backup.
+- [Settings](docs/guide/settings.md): settings by workflow phase, import and export, backup.
 - [Deploy](docs/guide/deploy.md): Unraid, Portainer, environment variables, Caddy, upgrades.
 - [Development](docs/guide/development.md): local setup, tests, container build.
 

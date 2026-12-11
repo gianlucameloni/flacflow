@@ -118,7 +118,7 @@ function ErrorGroups({
                 )}
                 {!onlyCorrupt && (
                   <Button size="sm" icon={Play} data-testid="run-pipeline-album" title={sug ? t("export.assignSuggestedTitle", { name: sug }) : undefined} onClick={() => onRunPipeline(albumId)}>
-                    {sug ? t("export.assignAndRun", { name: sug }) : t("common.runPipeline2")}
+                    {sug ? t("export.assignAndRun", { name: sug }) : t("common.runRules2")}
                   </Button>
                 )}
                 <Button size="sm" data-testid="exclude-album" onClick={() => onExclude([albumId])}>
@@ -648,7 +648,7 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   const bits: { text: string; tone: "warn" | "error" }[] = [];
   if (blocked > 0) bits.push({ text: t("export.blockedAlbumsN", { n: blocked }), tone: "error" });
   if (decide > 0) bits.push({ text: t("status.decide", { n: decide }), tone: "warn" });
-  if (pending > 0) bits.push({ text: t("export.pipelinePendingN", { n: pending }), tone: "warn" });
+  if (pending > 0) bits.push({ text: t("export.rulesPendingN", { n: pending }), tone: "warn" });
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-sm" data-testid="selection-summary">
       {bits.length === 0 ? (
@@ -790,7 +790,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
     );
   if (!profile)
     return (
-      <EmptyState title={t("export.noExportProfile")} action={<Link to="/settings" className="btn">{t("export.createAProfile")}</Link>}>
+      <EmptyState title={t("export.noExportProfile")} action={<Link to="/settings" search={{ tab: "export", section: "profiles" }} className="btn">{t("export.createAProfile")}</Link>}>
         {t("export.aProfileDefines")}
       </EmptyState>
     );
@@ -854,7 +854,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
               {destLabel(d, undefined, profile.opus)}
             </label>
           ))}
-          <Link to="/settings" search={{ tab: "export" }} className="link pb-1.5 text-sm">
+          <Link to="/settings" search={{ tab: "export", section: "profiles" }} className="link pb-1.5 text-sm">
             {t("export.editProfiles")}
           </Link>
         </div>
@@ -1056,10 +1056,10 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
 
       <PipelineDialog
         request={pipeAlbum !== null ? { album_ids: [pipeAlbum] } : null}
-        title={t("workspace.runPipelineTitle", { name: list.find((a) => a.id === pipeAlbum)?.name ?? t("export.albumWord") })}
+        title={t("workspace.runRulesTitle", { name: list.find((a) => a.id === pipeAlbum)?.name ?? t("export.albumWord") })}
         onClose={() => setPipeAlbum(null)}
         onApplied={() => {
-          toast(t("export.pipelineAppliedRecomputing"));
+          toast(t("export.rulesAppliedRecomputing"));
           setTick((n) => n + 1);
         }}
       />

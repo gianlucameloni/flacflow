@@ -129,7 +129,7 @@ export function DiffView({
                   <option value="">{t("common.none")}</option>
                   {providers.list.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {a.provider_source === "suggested" && p.id === a.provider_id ? t("pipeline.suggestedName", { name: p.name }) : p.name}
+                      {a.provider_source === "suggested" && p.id === a.provider_id ? t("rules.suggestedName", { name: p.name }) : p.name}
                     </option>
                   ))}
                 </select>

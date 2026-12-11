@@ -23,8 +23,8 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
   fs.writeFileSync(path.join(target, conflict), "already here");
 
   try {
-    // the rule, written in Settings > General
-    await page.goto("/#/settings?tab=general");
+    // the rule, written in Settings > Cleanup > Originals archive
+    await page.goto("/#/settings?tab=cleanup&section=archive");
     await page.getByTestId("archive-rule-add").click();
     const rule = page.getByTestId("archive-rule");
     await expect(rule.getByTestId("archive-rule-keep")).toHaveValue("rule_folder"); // new rules keep the path from the rule folder
@@ -57,6 +57,12 @@ test("archive rules: a rule archives into an existing folder, Skip keeps the con
 
     // the cleanup page: one group, the rule's, with an albums table and the conflict listed
     await page.getByTestId("cleanup-open").click();
+    await expect(page).toHaveURL(/#\/cleanup$/);
+    // the link next to the archive option opens Settings › Cleanup › Originals archive (no localStorage trick any more)
+    await page.getByTestId("cleanup-archive-rules-link").click();
+    await expect(page.getByTestId("settings-content")).toHaveAttribute("data-section", "cleanup#archive");
+    await expect(page.getByTestId("archive-rules")).toBeVisible();
+    await page.goBack();
     await expect(page).toHaveURL(/#\/cleanup$/);
     const cleanup = page.getByTestId("cleanup-page");
     await cleanup.getByRole("radio", { name: /Archivia originali/ }).check();

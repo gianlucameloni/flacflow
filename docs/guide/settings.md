@@ -1,46 +1,91 @@
 # Settings
 
-The settings tabs, interface language, import and export of the configuration, and backups.
+How the settings are organised, the interface language, import and export of the configuration, and backups.
+
+## How Settings is organised
+
+Settings follows the order of the workflow. A navigation list on the left groups the sections by phase (on a narrow screen it
+is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
+takes effect, with a link to that place.
+
+**1 · Albums and tags**
+
+- *Rules*: the providers, the editor of each provider (name, rules, *Use common rules (after these)*, recognition clues), the common rules and the rule suggestion card. The provider editor shows one line, *Automatic mode: on / off · edit*, that opens [Automatic mode](automation.md#automatic-mode).
+- *Recognition*: the threshold and the margin for recognising a provider (see [Provider recognition](workspace.md#provider-detection)), with *Restore default* on each number, and a link to the clues of each provider.
+- *Reading the source*: the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
+- *Album fields*: the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
+- *Checks and analysis*: the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
+- *Online services*: the Discogs token (write-only, never in the settings file; the `FLACFLOW_DISCOGS_TOKEN` variable wins and is shown as *from environment*). *Remove* only marks the token for removal: the *Save* bar makes it real. Below, the read-only status of LRCLIB (with the server address) and of the cover search and international titles sources, which need no key. See [International titles](workspace.md#international-titles).
+
+**2 · Export**
+
+- *Export profiles*: the destinations of each profile. A destination that is off is a single line; the others show base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*. *Preselected in the Export step* says that the destination is ticked when you open the Export step. Next to *Append international titles* a *Titles format…* link opens *File names*. The template variables and functions are explained once at the top.
+- *MP3 encoder profiles*: the LAME settings.
+- *File names*: the name sanitisation table and the format of the international titles (`{original} ({international})` by default; it must contain both placeholders; each destination has the *Append international titles* option).
+- *History*: how many days to keep the export history (default 90, `0` = no limit) and the *Open the history* link. The history itself is in Tools › Export history.
+
+**3 · Cleanup**
+
+- *Originals archive*: the archive roots and their status, the archive folder and the archive rules (where the originals of each source folder go; see [Archive rules](cleanup.md#archive-rules)). The Cleanup page links here from the archive option.
+
+**Automation**
+
+- *New purchases*: how often the source folder is checked (default 5 minutes, `0` = off). See [Automation](automation.md).
+- *Automatic mode*: a table with one row per provider: on or off, the export profile (by name), cleanup (leave the originals or archive), whether it exports even with warnings, and a badge when *Archive* is chosen but no archive folder is set. A row expands to the editor of that provider's automatic mode. See [Automatic mode](automation.md#automatic-mode).
+- *Notifications*: ntfy, Gotify and webhook destinations and the notification language (see [Notifications](automation.md#notifications)).
+- *Media server*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).
+- *Command after export*: scripts that FlacFlow runs after an export (see [Command after export](automation.md#command-after-export)).
+
+Notifications, media servers and the command after export show an empty state that says what they are for and offers *Add*
+(the command after export lists the scripts found on the server: they are not added from the interface).
+
+**System**
+
+- *Language*: the interface language (see below).
+- *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
+- *Import/export*: a single JSON file (see below).
+- *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
+
+## Links and old addresses
+
+A section has an address of the form `/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
+`automation` and `system`; the sections are `rules`, `recognition`, `source`, `fields`, `checks`, `online` (albums),
+`profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
+`hooks` (automation) and `language`, `backup`, `transfer`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+
+The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
+`export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,
+`media`, `media-servers` and `after-export` *Automation › Media server*, `hooks` *Automation › Command after export*,
+and `backup`, `file`, `import` and `import-export` *System › Backup*. The last section you looked at is remembered by the browser.
+
+## One save bar
+
+Every form is saved with the *Unsaved changes · Revert changes · Save* bar at the bottom of the page. Each section has its own
+forms (a section of the former *General* tab saves only its own values). Changing section or page with pending changes shows
+a warning. Only simple toggles save by themselves (*Use common rules (after these)*, the notification language and the
+interface language), with a temporary *Saved*. Every numeric field has *Restore default*.
 
 ## Interface language
 
-The interface is available in Italian and English. Pick the language under *Settings › General* (*Interface language*: *Automatic (browser)*, Italiano or English); it applies at once, only to that browser. The language of the notifications sent to ntfy, Gotify and webhooks is chosen separately under *Settings › Notifications* (*Notification language*).
+The interface is available in Italian and English. Pick the language under *Settings › System › Language* (*Automatic (browser)*, Italiano or English); it applies at once, only to that browser. The language of the notifications sent to ntfy, Gotify and webhooks is chosen separately under *Settings › Automation › Notifications* (*Notification language*).
 
-## Settings tabs
+## Import and export of the settings
 
-Settings has six tabs: *Providers*, *Export*, *General*, *Notifications*, *After export* and *Backup and transfer*. Old links
-(`/settings?tab=file`, `tab=template`, ...) still open the right tab.
+*Settings › System › Import/export* writes and reads a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
+providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers, command-after-export settings (script names and options) and general
+settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
+of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
 
-One save model: every form (providers' name, clues and automatic mode, rules, export and encoder profiles, sanitization, general, notifications, media servers, command after export, backup schedule) is saved with the
-*Unsaved changes · Revert changes · Save* bar at the bottom of the page; changing tab or page with pending changes shows a warning. Only simple toggles save by themselves (*Use common rules (after these)*, the notification language), with a temporary *Saved*.
-
-- Providers: providers, their rules and the common rules.
-- Export: export profiles, encoder profiles, the filename sanitization table. A destination that is off is a single line; the others show
-  base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*.
-  The template variables and functions are explained once at the top.
-- General: disc folder regex (with a live test on sample names; it must contain a
-  `(?P<disc>…)` group), names of images treated as covers when files have no embedded
-  one (default `cover, folder, front, albumart, album`), minimum cover side for the cover warning, automatic analysis, the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)), interval of the new purchases check, how long to keep the export history (days; Tools › Export history keeps *Clear history*) the archive folder and the archive rules (where the originals of each provider go; see [Archive rules](cleanup.md#archive-rules)). Saved in the
-  database: the `FLACFLOW_DISC_REGEX` variable provides only the initial value. Changes apply
-  from the next workspace load.
-- Album fields (in General): the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The list is part of the settings file. The side panel's *Customize fields…* link opens this tab.
-- International titles (in General): the format of the exported names (`{original} ({international})` by default; it must contain both placeholders) and the optional Discogs token (write-only, never in the settings file;
-  the `FLACFLOW_DISCOGS_TOKEN` variable wins and is shown as *from environment*). Each destination in Export has the *Append international titles* option. See [International titles](workspace.md#international-titles).
-- After export: Media server (Navidrome, Jellyfin and Plex, see [Media servers](automation.md#media-servers)) and Command after export (see [Command after export](automation.md#command-after-export)).
-- Notifications: ntfy, Gotify and webhook destinations (see [Notifications](automation.md#notifications)).
-- Backup and transfer: two sections. *Backup*: scheduled and manual configuration backup (see [Configuration backup](#configuration-backup)). *Import / export*: a single JSON file (`{"format": "flacflow-settings", "version": 1, …}`) with
-  providers and rules (Common included), encoder and export profiles, sanitization, notifications, media servers, command-after-export settings (script names and options) and general
-  settings (notification and media server secrets only if requested). The import validates everything (rules, parameters, templates, regexes), shows a preview
-  of what will be added / replaced / removed and then applies it in a single transaction (or nothing).
-  - *Merge*: entries with the same name are replaced, new ones are added, the rest stays; the
-    common rules are replaced only if the file contains one (non-empty); the sanitization table
-    is merged.
-  - *Replace all*: providers and profiles not present in the file are deleted; albums of the
-    open workspace assigned to a deleted provider are left without a provider.
+- *Merge*: entries with the same name are replaced, new ones are added, the rest stays; the
+  common rules are replaced only if the file contains one (non-empty); the sanitization table
+  is merged.
+- *Replace all*: providers and profiles not present in the file are deleted; albums of the
+  open workspace assigned to a deleted provider are left without a provider. The confirmation says what is taken away, from
+  the preview of that file (for example *This will delete: 3 providers, 2 export profiles*).
 
 ## Configuration backup
 
-Settings › Backup and transfer. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.
+Settings › System › Backup. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.
 Each backup is a pair of files with the same date:
 
 - `flacflow-backup-AAAAMMGG-HHMMSS.db`: a consistent copy of the SQLite database, made with SQLite's backup API, so it is correct even while the app is running;
@@ -48,15 +93,15 @@ Each backup is a pair of files with the same date:
 
 Files are written under a temporary name and renamed at the end: a listed backup is always complete.
 
-- Schedule: on by default, every day at 03:30 in the container's time zone (the `TZ` variable). Time, activation and number of copies are changed in the tab.
+- Schedule: on by default, every day at 03:30 in the container's time zone (the `TZ` variable). Time, activation and number of copies are changed in the section.
   The backup does not use the job slot and does not slow down exports or analyses; two backups cannot run together (a second manual request gets `409`).
-- Retention: the last N copies (default 7, minimum 1). After each backup the extra ones are deleted.
+- Retention: the last N copies (default 7, minimum 1; *Restore default* resets it). After each backup the extra ones are deleted.
 - Secrets: the JSON contains no secrets, except with the *Include secrets in the backup* checkbox (off by default). Notification tokens and media server secrets
   are stored in the database, so the database copy always contains them: protect the `backups` folder as you protect the database.
-- Errors: a failed backup is written to the log, shown in the tab (last result) and notified with the event *Backup failed*.
-- The tab lists the backups with date and size and lets you download the JSON and the database and delete a copy (with confirmation).
+- Errors: a failed backup is written to the log, shown in the section (last result) and notified with the event *Backup failed*.
+- The section lists the backups with date and size and lets you download the JSON and the database and delete a copy (with confirmation).
 
-Restoring settings: download the backup's JSON and import it from Settings › Backup and transfer › Import / export.
+Restoring settings: download the backup's JSON and import it from Settings › System › Import/export.
 
 Restoring the database (manual procedure):
 

@@ -174,10 +174,10 @@ test("a missing DATE shows inline in the panel, and 'Compila DATE →' focuses i
   await expect(page.getByTestId("side-panel").getByTestId("field-DATE").getByRole("textbox", { name: "DATE" })).toBeFocused();
 });
 
-test("Settings › General: the album fields list changes the panel", async ({ page, api }) => {
+test("Settings › Albums and tags › Album fields: the album fields list changes the panel", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
-  await page.goto("/#/settings?tab=general");
+  await page.goto("/#/settings?tab=albums&section=fields");
   const card = page.getByTestId("album-fields-settings");
   await expect(card.getByTestId("album-field-item")).toHaveCount(7);
   await card.locator('[data-testid=album-field-item][data-key="GENRE"]').getByTestId("album-field-remove").click();

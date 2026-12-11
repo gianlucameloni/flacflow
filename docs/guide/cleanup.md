@@ -66,9 +66,9 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
 - Archive roots: `FLACFLOW_ARCHIVE_ROOTS` (comma-separated container paths, none by
   default), e.g. a dedicated volume `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive`.
   At startup they are created if missing and checked (writable, no overlaps): `/api/config` and
-  Settings › General show their status. An archive root cannot overlap `/source`,
+  Settings › Cleanup › Originals archive show their status. An archive root cannot overlap `/source`,
   `/config` or the export roots (and vice versa).
-- Archive folder: Settings › General › *Archive of originals*, with the same folder browser as the
+- Archive folder: Settings › Cleanup › *Originals archive*, with the same folder browser as the
   exports (*New folder…* included); with a single archive root the picker opens on it, and *Remove* clears the folder. It must be inside a root and outside the source,
   configuration, workspace and export base folders, and cannot contain them: the check compares paths
   and also device/inode (the same folder mounted twice under different names). With exactly one archive root and nothing ever chosen, that root is the archive folder; *Clear* (an
@@ -109,7 +109,7 @@ however it was opened. This also applies to the automatic mode. To get the old s
 ### Archive rules
 
 A rule sends the originals found in one folder of the source (a provider, for example `Qobuz`) to a folder of its own.
-Rules are in Settings › General › *Archive of originals* › *Archive rules*, each with:
+Rules are in Settings › Cleanup › *Originals archive* › *Archive rules*, each with:
 
 | Field | Meaning |
 |---|---|

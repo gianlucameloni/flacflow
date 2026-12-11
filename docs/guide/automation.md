@@ -12,7 +12,7 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 - The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
   them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
   automatic one is off). With a workspace open the Workspace says how many are waiting.
-- Interval in Settings › General (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
+- Interval in Settings › Automation › New purchases (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
   remembered only in memory: after a container restart the list is rebuilt from `/source` and a single summary notification
   is sent, “N purchases to process” (if there is at least one purchase and the *New purchases found* notification is on for a destination),
   instead of one per folder. *Ignore* lasts until the next restart.
@@ -22,8 +22,8 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 
 ## Automatic mode
 
-An option per provider (Settings › Providers › *Automatic mode*), off by default, with: a switch, *Export even with warnings*,
-an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode). *Archive originals* in automatic mode follows the [archive rules](cleanup.md#archive-rules) of Settings › General (or the archive folder when no rule matches), with the path kept from the source root by default, and always keeps both files when a name is taken: it never overwrites unattended.
+An option per provider (Settings › Automation › *Automatic mode*, a table with one row per provider), off by default, with: a switch, *Export even with warnings*,
+an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode). *Archive originals* in automatic mode follows the [archive rules](cleanup.md#archive-rules) of Settings › Cleanup › Originals archive (or the archive folder when no rule matches), with the path kept from the source root by default, and always keeps both files when a name is taken: it never overwrites unattended.
 If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
 exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
 recognized as automatic.
@@ -50,7 +50,7 @@ and cleanup notifications of the internal workspace are not sent: only one arriv
 
 ## Notifications
 
-Settings › Notifications. You can add several destinations, each with its own switch and the events it cares about:
+Settings › Automation › Notifications. You can add several destinations, each with its own switch and the events it cares about:
 export finished (with counts and errors), export failed or interrupted, cleanup completed, new purchases found, integrity problems found, problems found by the folder check, media server scan failed, command after export failed, purchase processed automatically, purchase needing attention, backup failed.
 
 - ntfy: server URL, topic, optional token (`Authorization: Bearer`), priority 1-5.
@@ -66,7 +66,7 @@ export finished (with counts and errors), export failed or interrupted, cleanup 
 
 ## Media servers
 
-Settings › After export › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
+Settings › Automation › Media server. After a successful export FlacFlow asks the configured servers to update the library. You can
 add several servers, each with its own switch. If you change the scheme, host or port of the URL, the stored secret is not
 reused: it must be entered again (with an import the server stays off until you do). FlacFlow does not follow redirects from
 servers: a redirect is an error, so the keys do not end up at another address.
@@ -96,7 +96,7 @@ servers: a redirect is an error, so the keys do not end up at another address.
 
 ## Command after export
 
-Settings › After export › *Command after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
+Settings › Automation › *Command after export*. After a successful export FlacFlow can run a script of yours: refresh a Beets library, sync with `rsync`,
 call a webhook, and so on. The web interface can never run arbitrary commands:
 
 - Where the scripts live: in the `hooks` folder of the configuration volume (`/config/hooks` in the container). You put them there **on the host**

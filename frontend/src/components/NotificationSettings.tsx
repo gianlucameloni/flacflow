@@ -10,6 +10,7 @@ import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
 import { labelMap, useT } from "../i18n";
@@ -285,9 +286,6 @@ export function NotificationSettingsPanel() {
   const view = q.data;
   return (
     <div className="space-y-4" data-testid="notification-settings">
-      <Alert tone="info">
-        {t("settings.flacflowCanNotify")}
-      </Alert>
       <div className="card p-4">
         <Field label={t("settings.notificationLanguage")} hint={t("settings.notificationLanguageHint")}>
           <select
@@ -306,6 +304,17 @@ export function NotificationSettingsPanel() {
       ))}
       {adding ? (
         <TargetCard target={null} view={view} onDone={() => setAdding(false)} />
+      ) : view.targets.length === 0 ? (
+        <EmptyState
+          title={t("settingsSec.notificationsEmptyTitle")}
+          action={
+            <Button icon={Plus} onClick={() => setAdding(true)} data-testid="notification-add">
+              {t("settings.addNotification")}
+            </Button>
+          }
+        >
+          {t("settingsSec.notificationsEmptyText")}
+        </EmptyState>
       ) : (
         <Button icon={Plus} onClick={() => setAdding(true)} data-testid="notification-add">
           {t("settings.addNotification")}

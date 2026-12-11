@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
@@ -54,16 +55,19 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
     <Dialog
       open={open}
       onClose={onClose}
-      title={title ?? t("common.runPipeline")}
+      title={title ?? t("common.runRules")}
       subtitle={
         data
-          ? t("workspace.pipelineSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: data.decision_count > 0 ? t("status.decide", { n: data.decision_count }) : t("status.nothingToDecide") })
+          ? t("workspace.rulesSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: data.decision_count > 0 ? t("status.decide", { n: data.decision_count }) : t("status.nothingToDecide") })
           : undefined
       }
       size="lg"
       busy={apply.isPending}
       footer={
         <>
+          <Link to="/settings" search={{ tab: "albums", section: "rules" }} className="link mr-auto self-center text-sm" onClick={onClose} data-testid="pipeline-edit-rules">
+            {t("settingsSec.editRules")}
+          </Link>
           <Button onClick={onClose} disabled={apply.isPending}>
             {t("common.cancel")}
           </Button>

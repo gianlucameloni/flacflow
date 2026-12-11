@@ -121,7 +121,7 @@ export function HistoryPanel() {
         <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="history-retention-link">
           {t.rich("tools.retentionMoved", {
             link: (
-              <Link to="/settings" search={{ tab: "general" }} className="link">
+              <Link to="/settings" search={{ tab: "export", section: "history" }} className="link">
                 {t("tools.retentionLink")}
               </Link>
             ),

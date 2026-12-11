@@ -244,8 +244,8 @@ function ReviewStrip({ album, onFocusTag, selectionActive }: { album: AlbumSumma
       return (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-sm dark:border-sky-900 dark:bg-sky-950/30" data-testid="review-ok" data-status="pending">
           <Play size={14} aria-hidden className="text-sky-700 dark:text-sky-400" />
-          <span className="font-medium">{t("status.pipelinePending")}</span>
-          <span className="text-zinc-600 dark:text-zinc-400">{t("status.pipelinePendingHint")}</span>
+          <span className="font-medium">{t("status.rulesPending")}</span>
+          <span className="text-zinc-600 dark:text-zinc-400">{t("status.rulesPendingHint")}</span>
         </div>
       );
     return (
@@ -349,7 +349,7 @@ function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; densi
         <SuggestionBadges album={album} items={model.suggestions} />
         {anchor && (
           <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 space-y-2 p-3" label={name}>
-            {model.level === "pending" && <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("status.pipelinePendingHint")}</p>}
+            {model.level === "pending" && <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("status.rulesPendingHint")}</p>}
             {actions.length > 0 && (
               <ul className="space-y-1.5">
                 {actions.map((it) => (

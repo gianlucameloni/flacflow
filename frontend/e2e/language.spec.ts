@@ -1,8 +1,8 @@
 import { expect, test } from "./fixtures";
 
-test("English UI: switch language in Settings > General and back", async ({ page, api }) => {
+test("English UI: switch language in Settings > System > Language and back", async ({ page, api }) => {
   await api.openWorkspace("Acquisti/HDtracks");
-  await page.goto("/#/settings?tab=general");
+  await page.goto("/#/settings?tab=system&section=language");
   const select = page.getByTestId("language-select");
   await expect(select).toBeVisible();
 
@@ -15,7 +15,7 @@ test("English UI: switch language in Settings > General and back", async ({ page
   await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
-  await page.goto("/#/settings?tab=general");
+  await page.goto("/#/settings?tab=system&section=language");
   await page.getByTestId("language-select").selectOption("it");
   await page.goto("/#/");
   await expect(page.getByRole("button", { name: "Chiudi workspace" })).toBeVisible();

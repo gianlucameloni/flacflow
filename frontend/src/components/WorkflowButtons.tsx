@@ -34,7 +34,7 @@ export function WorkflowButtons({ onRun, title, slot }: { onRun: () => void; tit
   const buttons = (
     <div className="flex flex-wrap items-center gap-2" data-testid="flow-buttons">
       <Button variant={stage === "rules" ? "primary" : "secondary"} icon={Play} data-testid="run-pipeline" onClick={onRun} title={tip}>
-        {t("common.runPipeline2")}
+        {t("common.runRules2")}
         {pending.length > 0 && (
           <Badge tone="warn" data-testid="pipeline-pending">
             {t("workspace.pendingBadge", { n: pending.length })}

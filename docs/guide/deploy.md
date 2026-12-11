@@ -19,14 +19,14 @@ Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`) with
 
 Don't combine the two. With `FLACFLOW_EXPORT_ROOTS=/export` but only `/export/flac` and `/export/mp3`
 mounted, `/export` is a folder of the image owned by root, so nothing can be created directly in it.
-Settings › Export shows a warning that names the writable subfolders. FLAC and MP3 exports still work,
+Settings › Export › Export profiles shows a warning that names the writable subfolders. FLAC and MP3 exports still work,
 but the default Phone and Reduced FLAC folders (`/export/phone`, `/export/flac_lite`) cannot be created.
 List the mounted volumes instead (for example `/export/flac,/export/mp3,/export/phone`, with a third
 volume for the phone), or mount a single volume on `/export`.
 
 Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
 example `/mnt/user/Music/Originali:/archive` with `FLACFLOW_ARCHIVE_ROOTS=/archive` (in `compose.yaml` the
-two lines are already there, commented out); the archive folder is then chosen in Settings › General.
+two lines are already there, commented out); the archive folder is then chosen in Settings › Cleanup › Originals archive.
 
 For reference folders see [Tools](tools.md#reference-folders).
 
@@ -46,8 +46,8 @@ Environment variables:
 | `FLACFLOW_REFERENCE_ROOTS` | empty | Read-only reference roots for *Compare* and *Folder check* (container paths, separated by colons or commas); see [Reference folders](tools.md#reference-folders). A root ignored because it overlaps another can no longer be read, but FlacFlow does not write to it anyway |
 | `FLACFLOW_STAGING` | `/config/staging` | Area where ZIPs opened as a workspace are extracted; see [ZIP archives as source](workspace.md#zip-archives-as-source) |
 | `FLACFLOW_ZIP_MAX_ENTRIES` / `_MAX_BYTES` / `_MAX_RATIO` / `_FREE_MARGIN` | `20000` / 50 GB / `200` / 512 MiB | Safety limits when opening a ZIP (bytes for `_MAX_BYTES` and `_FREE_MARGIN`) |
-| `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › General) |
-| `FLACFLOW_DISCOGS_TOKEN` | empty | Optional Discogs personal access token for the [international titles](workspace.md#international-titles) lookup. Wins over the token saved in Settings › General; without any token Discogs is not asked |
+| `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › Albums and tags › Reading the source) |
+| `FLACFLOW_DISCOGS_TOKEN` | empty | Optional Discogs personal access token for the [international titles](workspace.md#international-titles) lookup. Wins over the token saved in Settings › Albums and tags › Online services; without any token Discogs is not asked |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check. `127.0.0.1`, `localhost` and `::1` are always accepted, so the container healthcheck works |
 
 ## User and permissions
@@ -123,7 +123,7 @@ If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
 
 - Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
   providers, history, the current workspace with its edits), covers and thumbnails.
-- In addition, Settings › Backup and transfer › *Download settings (JSON)* produces a portable JSON file
+- In addition, Settings › System › Import/export › *Download settings (JSON)* produces a portable JSON file
   with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
   versioning it or restoring it on a new installation. The current workspace is not included.
 

@@ -200,3 +200,10 @@ def test_version_endpoint(client):
     r = client.get("/api/version")
     assert r.status_code == 200 and r.json()["version"]
     assert client.get("/api/config").json()["version"] == r.json()["version"]
+
+
+def test_config_exposes_env_only_values(client):
+    cfg = client.get("/api/config").json()
+    assert cfg["staging"].endswith("staging")
+    assert cfg["lrclib_url"].startswith("http")
+    assert isinstance(cfg["allowed_hosts"], list) and cfg["allowed_hosts"]

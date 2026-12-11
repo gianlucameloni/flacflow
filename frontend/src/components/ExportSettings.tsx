@@ -16,7 +16,9 @@ import { EmptyState } from "./ui/EmptyState";
 import { Spinner } from "./ui/Spinner";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
-import { TabPanel, Tabs } from "./ui/Tabs";
+import { Link } from "@tanstack/react-router";
+import { IntlFormatCard } from "./GeneralSections";
+import { SectionShell, SettingsLink } from "./SettingsShell";
 import { useT } from "../i18n";
 
 
@@ -219,6 +221,11 @@ function DestinationEditor<T extends DestinationConfig>({
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlTitlesHint")}</span>
             </span>
           </label>
+          <p className="-mt-1 pl-6 text-xs">
+            <SettingsLink group="export" section="names" testId={`intl-format-link-${ext}`}>
+              {t("settingsSec.titlesFormatLink")}
+            </SettingsLink>
+          </p>
           {advanced}
         </div>
       </details>
@@ -817,7 +824,7 @@ function orderRows(table: Record<string, string>): [string, string][] {
   return [...fixed, ...extra];
 }
 
-function GeneralSettings() {
+function SanitisationCard() {
   const t = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
@@ -859,7 +866,7 @@ function GeneralSettings() {
   return (
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
-        <h2 className="text-lg font-semibold">{t("exportSettings.nameSanitisation")}</h2>
+        <h3 className="text-lg font-semibold">{t("exportSettings.nameSanitisation")}</h3>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t("exportSettings.replacementsAppliedTo")}
         </p>
@@ -943,33 +950,49 @@ function PhoneFolderNotice() {
   );
 }
 
-export function ExportSettingsPanel() {
+/** Export › Profili di export (DESIGN 18.14). */
+export function ExportProfilesSection() {
   const t = useT();
-  const [sub, setSub] = useState<"profiles" | "encoders" | "general">("profiles");
-  const leave = useLeave();
   return (
-    <div className="space-y-4">
+    <SectionShell
+      testId="section-profiles"
+      title={t("settingsNav.profiles")}
+      intro={t("settingsSec.profilesIntro")}
+      effect={t.rich("settingsSec.profilesEffect", { link: <Link to="/export" className="link">{t("settingsSec.profilesEffectLink")}</Link> })}
+    >
       <PhoneFolderNotice />
-      <Tabs
-        label={t("exportSettings.exportSections")}
-        idPrefix="export-settings"
-        value={sub}
-        onChange={(v) => leave(() => setSub(v))}
-        items={[
-          { value: "profiles", label: t("common.exportProfiles") },
-          { value: "encoders", label: t("exportSettings.mp3EncoderProfiles") },
-          { value: "general", label: t("common.nameSanitisation") },
-        ]}
-      />
-      <TabPanel idPrefix="export-settings" value="profiles" active={sub === "profiles"}>
-        <ExportProfiles />
-      </TabPanel>
-      <TabPanel idPrefix="export-settings" value="encoders" active={sub === "encoders"}>
-        <EncoderProfiles />
-      </TabPanel>
-      <TabPanel idPrefix="export-settings" value="general" active={sub === "general"}>
-        <GeneralSettings />
-      </TabPanel>
-    </div>
+      <ExportProfiles />
+    </SectionShell>
+  );
+}
+
+/** Export › Profili encoder MP3. */
+export function EncoderProfilesSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-encoders"
+      title={t("settingsNav.encoders")}
+      intro={t("settingsSec.encodersIntro")}
+      effect={t.rich("settingsSec.encodersEffect", { link: <SettingsLink group="export" section="profiles">{t("settingsNav.profiles")}</SettingsLink> })}
+    >
+      <EncoderProfiles />
+    </SectionShell>
+  );
+}
+
+/** Export › Nomi dei file: sanitisation of names and the international titles format. */
+export function FileNamesSection() {
+  const t = useT();
+  return (
+    <SectionShell
+      testId="section-names"
+      title={t("settingsNav.names")}
+      intro={t("settingsSec.namesIntro")}
+      effect={t.rich("settingsSec.namesEffect", { link: <Link to="/export" className="link">{t("common.export")}</Link> })}
+    >
+      <SanitisationCard />
+      <IntlFormatCard />
+    </SectionShell>
   );
 }

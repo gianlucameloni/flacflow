@@ -73,7 +73,7 @@ export function PipelineEditor({ providerId, rules }: Props) {
     });
   const runPipeline = () =>
     test.mutate({
-      label: providerId === null ? t("settings.commonPipeline") : t("settings.fullPipelineProvider"),
+      label: providerId === null ? t("settings.commonRules") : t("settings.fullRulesProvider"),
       body:
         providerId === null
           ? { album_id: Number(albumId), common_only: true }
@@ -97,7 +97,7 @@ export function PipelineEditor({ providerId, rules }: Props) {
           </div>
         </SortableContext>
       </DndContext>
-      {rules.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.emptyPipeline")}</p>}
+      {rules.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.emptyRules")}</p>}
 
       {picker ? (
         <div className="card space-y-2 p-3">

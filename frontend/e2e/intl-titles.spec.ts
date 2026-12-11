@@ -122,7 +122,7 @@ test("the review lists the rows with their sources, preselects only the certain 
   await expect(panel.getByTestId("intl-release-select").locator("option")).toHaveCount(2);
   await expect(panel.getByTestId("intl-errors")).toContainText("MusicBrainz: MusicBrainz non risponde");
   await expect(panel.getByTestId("intl-discogs-hint")).toContainText("Discogs non configurato");
-  await expect(panel.getByTestId("intl-discogs-hint").getByRole("link")).toHaveAttribute("href", /settings\?tab=general/);
+  await expect(panel.getByTestId("intl-discogs-hint").getByRole("link")).toHaveAttribute("href", /settings\?tab=albums&section=online/);
 
   // rows: the Latin artist is not listed; album + three Japanese titles are
   await expect(panel.getByTestId("intl-hidden")).toContainText("1 campo già in caratteri latini");
