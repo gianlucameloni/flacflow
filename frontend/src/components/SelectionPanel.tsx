@@ -1,4 +1,5 @@
-import { AudioLines, ChevronDown, Languages, List, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { AlertTriangle, AudioLines, ChevronDown, Languages, List, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -53,6 +54,27 @@ interface Field {
   uniform: string[] | null;
 }
 
+function makeField(selected: TrackRow[], key: string): Field {
+  const counts = new Map<string, number>();
+  let first: string[] | undefined;
+  let uniform = true;
+  selected.forEach((t, i) => {
+    const v = lookup(t.tags, key);
+    const text = formatValues(v);
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+    if (i === 0) first = v;
+    else if (formatValues(first) !== text) uniform = false;
+  });
+  return { key, counts, uniform: uniform ? (first ?? []) : null };
+}
+
+/** The spelling a tag has on these tracks (case-insensitive), else the one given. */
+function spellingOf(selected: TrackRow[], key: string): string {
+  for (const t of selected) for (const k of Object.keys(t.tags)) if (k.toUpperCase() === key.toUpperCase()) return k;
+  return key;
+}
+
+/** Every tag of the selection, the fixed and required ones always (an absent one is an empty field to fill). */
 function buildFields(selected: TrackRow[]): Field[] {
   const spelling = new Map<string, string>();
   for (const t of selected) for (const k of Object.keys(t.tags)) if (!spelling.has(k.toUpperCase())) spelling.set(k.toUpperCase(), k);
@@ -64,21 +86,16 @@ function buildFields(selected: TrackRow[]): Field[] {
     return i >= 0 ? i : FIELD_ORDER.length;
   };
   folded.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-  return folded.map((f) => {
-    const key = spelling.get(f) as string;
-    const counts = new Map<string, number>();
-    let first: string[] | undefined;
-    let uniform = true;
-    selected.forEach((t, i) => {
-      const v = lookup(t.tags, key);
-      const text = formatValues(v);
-      counts.set(text, (counts.get(text) ?? 0) + 1);
-      if (i === 0) first = v;
-      else if (formatValues(first) !== text) uniform = false;
-    });
-    return { key, counts, uniform: uniform ? (first ?? []) : null };
-  });
+  return folded.map((f) => makeField(selected, spelling.get(f) as string));
 }
+
+/** The configured album-level fields (Settings › General), in the configured order. */
+function buildAlbumFields(selected: TrackRow[], keys: string[]): Field[] {
+  return keys.map((k) => makeField(selected, spellingOf(selected, k)));
+}
+
+/** What a new install shows (backend core/general.py DEFAULT_ALBUM_FIELDS) until the settings are loaded. */
+export const DEFAULT_ALBUM_FIELDS = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"];
 
 function FieldRow({
   field,
@@ -86,7 +103,10 @@ function FieldRow({
   actions,
   focusId,
   intl,
+  finding,
 }: {
+  /** an open finding tied to this field («missing tag»): shown inline, the field is highlighted */
+  finding?: boolean;
   /** the international title of this field (DESIGN 18.10): a chip when it can be looked up, the stored value otherwise */
   intl?: { albumId: number; chip: boolean; values: string[] };
   field: Field;
@@ -103,6 +123,8 @@ function FieldRow({
     inputRef.current?.scrollIntoView({ block: "nearest" });
   }, [focusId]);
   const empty = field.counts.size === 1 && field.counts.has("");
+  const missingN = field.counts.get("") ?? 0;
+  const flagged = !!finding && missingN > 0;
   const mixed = field.counts.size > 1;
   const multiline = isMultilineTag(field.key);
   const current = mixed ? "" : multiline ? (field.uniform ?? []).join("\n") : [...field.counts.keys()][0] ?? "";
@@ -138,7 +160,14 @@ function FieldRow({
   return (
     <div className="space-y-0.5" data-testid={`field-${field.key.toUpperCase()}`} data-empty={empty ? "1" : undefined}>
       <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
-        <span className="font-mono">{field.key}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="font-mono">{field.key}</span>
+          {flagged && (
+            <span className="inline-flex items-center gap-1 font-normal text-amber-700 dark:text-amber-400" data-testid="field-finding">
+              <AlertTriangle size={12} aria-hidden /> {t("panel.missingOn", { n: missingN })}
+            </span>
+          )}
+        </span>
         <span className="flex gap-0.5">
           {field.uniform !== null && !multiline && (
             <Button
@@ -200,7 +229,7 @@ function FieldRow({
         ) : (
         <input
           ref={inputRef}
-          className={`input min-w-0 flex-1 ${empty && isRequiredTag(field.key) ? "!border-amber-400 !bg-amber-50 dark:!border-amber-700 dark:!bg-amber-950/30" : ""}`}
+          className={`input min-w-0 flex-1 ${(empty && isRequiredTag(field.key)) || flagged ? "!border-amber-400 !bg-amber-50 dark:!border-amber-700 dark:!bg-amber-950/30" : ""}`}
           value={text}
           readOnly={complex}
           title={complex ? t("workspace.valueContainingUse") : undefined}
@@ -323,7 +352,11 @@ function StreamInfo({ selected }: { selected: TrackRow[] }) {
   );
 }
 
-/** Side panel of the selection: one field per tag (bulk edit), stream info, covers. */
+/**
+ * Side panel (DESIGN 18.12). With tracks selected: «Track fields», the shared album fields (collapsed), add tag,
+ * stream, covers. On the album page with nothing selected: the album-level fields (Settings › General) written to
+ * every track of the album, the cover, add tag and a hint. Elsewhere with nothing selected: a hint.
+ */
 export function SelectionPanel({
   tracks,
   selection,
@@ -332,6 +365,7 @@ export function SelectionPanel({
   onSpectrogram,
   onPlay,
   focusRequest,
+  albumView,
 }: {
   focusRequest?: { tag: string; id: number } | null;
   tracks: TrackRow[];
@@ -340,16 +374,30 @@ export function SelectionPanel({
   knownKeys: string[];
   onSpectrogram?: (trackId: number) => void;
   onPlay?: (trackId: number) => void;
+  /** the tracks are one album: with nothing selected the panel edits the album as a whole */
+  albumView?: boolean;
 }) {
   const t = useT();
   const selected = useMemo(() => tracks.filter((t) => selection.has(t.id)), [tracks, selection]);
-  const fields = useMemo(() => buildFields(selected), [selected]);
+  const albumMode = !!albumView && selected.length === 0 && tracks.length > 0;
+  const target = albumMode ? tracks : selected; // the tracks the fields read and write
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
+  const general = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings, enabled: wsLoaded && !!albumView });
+  const albumKeys = useMemo(() => (albumView ? (general.data?.album_fields ?? DEFAULT_ALBUM_FIELDS) : []), [albumView, general.data]);
+  const albumKeySet = useMemo(() => new Set(albumKeys.map((k) => k.toUpperCase())), [albumKeys]);
+  const albumFields = useMemo(() => buildAlbumFields(target, albumKeys), [target, albumKeys]);
+  const trackFields = useMemo(() => buildFields(selected).filter((f) => !albumKeySet.has(f.key.toUpperCase())), [selected, albumKeySet]);
+  // the shared album fields start collapsed; a request for one of them opens the group
+  const [sharedOpen, setSharedOpen] = useState(false);
+  const wanted = focusRequest?.tag.toUpperCase();
+  useEffect(() => {
+    if (wanted && albumKeySet.has(wanted)) setSharedOpen(true);
+  }, [focusRequest?.id, wanted, albumKeySet]);
 
-  if (selected.length === 0) {
+  if (target.length === 0) {
     return (
       <div className="card p-4 text-sm text-zinc-500 dark:text-zinc-400" data-testid="side-panel">
         {t("workspace.selectOneOr")}
@@ -357,16 +405,33 @@ export function SelectionPanel({
     );
   }
   // international titles (DESIGN 18.10): the first selected album with the open note decides where the chip leads
-  const intlAlbum = (albums.data ?? []).find((a) => selected.some((s) => s.album_id === a.id) && a.findings.some((f) => f.key === "intl_titles" && !f.dismissed));
+  const intlAlbum = (albums.data ?? []).find((a) => target.some((s) => s.album_id === a.id) && a.findings.some((f) => f.key === "intl_titles" && !f.dismissed));
   const intlFor = (key: string) => {
     const base = INTL_BASES.find((b) => b === key.toUpperCase()) as IntlBase | undefined;
     if (!base) return undefined;
-    const mine = intlAlbum ? selected.filter((s) => s.album_id === intlAlbum.id) : [];
-    return { albumId: intlAlbum?.id ?? (selected[0] as TrackRow).album_id, chip: !!intlAlbum && needsIntl(mine, base), values: intlValues(selected, base) };
+    const mine = intlAlbum ? target.filter((s) => s.album_id === intlAlbum.id) : [];
+    return { albumId: intlAlbum?.id ?? (target[0] as TrackRow).album_id, chip: !!intlAlbum && needsIntl(mine, base), values: intlValues(target, base) };
   };
-  const ids = selected.map((t) => t.id);
-  const sig = fields.map((f) => `${f.key}=${[...f.counts].map(([v, n]) => `${v}\u0001${n}`).join("\u0002")}`).join("\u0003");
+  // an open «missing tag» finding of the album(s) on screen is shown on its field
+  const openMissing = new Set(
+    (albums.data ?? [])
+      .filter((a) => target.some((s) => s.album_id === a.id))
+      .flatMap((a) => a.findings.filter((f) => f.key.startsWith("tag_missing:") && !f.dismissed).map((f) => f.key.slice("tag_missing:".length))),
+  );
+  const ids = target.map((t) => t.id);
+  const sigOf = (fs: Field[]) => fs.map((f) => `${f.key}=${[...f.counts].map(([v, n]) => `${v}\u0001${n}`).join("\u0002")}`).join("\u0003");
   const options = [...new Set([...COMMON_KEYS, ...knownKeys])];
+  const row = (f: Field) => (
+    <FieldRow
+      key={f.key}
+      field={f}
+      selected={target}
+      actions={actions}
+      intl={intlFor(f.key)}
+      finding={openMissing.has(f.key.toUpperCase())}
+      focusId={focusRequest && focusRequest.tag.toUpperCase() === f.key.toUpperCase() ? focusRequest.id : undefined}
+    />
+  );
 
   const addTag = () => {
     const key = newKey.trim();
@@ -380,7 +445,7 @@ export function SelectionPanel({
       toast(t("workspace.enterAValue"), "error");
       return;
     }
-    const exists = selected.some((t) => findKey(t.tags, key) !== undefined);
+    const exists = target.some((t) => findKey(t.tags, key) !== undefined);
     void actions
       .edit(ids.map((id) => ({ track_id: id, ops: [{ op: "set" as const, key, values }] })), { code: "label.op_set", params: { key } })
       .then((ok) => {
@@ -392,43 +457,76 @@ export function SelectionPanel({
       });
   };
 
+  const addTagBlock = (
+    <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+      <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("common.addTag")}</div>
+      <div className="flex gap-1">
+        <input
+          list="side-tag-options"
+          className="input w-2/5 min-w-0"
+          placeholder="TAG"
+          aria-label={t("workspace.newTag")}
+          value={newKey}
+          onChange={(e) => setNewKey(e.target.value)}
+        />
+        <input
+          className="input min-w-0 flex-1"
+          placeholder={t("workspace.valuePlaceholder")}
+          aria-label={t("workspace.newTagValue")}
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addTag()}
+        />
+        <Button iconOnly icon={Plus} label={t("common.addTag")} onClick={addTag} />
+      </div>
+      <datalist id="side-tag-options">
+        {options.map((k) => (
+          <option key={k} value={k} />
+        ))}
+      </datalist>
+    </div>
+  );
+
+  if (albumMode) {
+    return (
+      <div className="card space-y-4 p-4" data-testid="side-panel" data-mode="album">
+        <div className="text-sm font-medium" data-testid="panel-title">
+          {t("panel.albumTitle", { n: tracks.length })}
+        </div>
+        <div className="space-y-3" key={sigOf(albumFields)} data-testid="album-fields">
+          {albumFields.map(row)}
+        </div>
+        <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+          <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.covers")}</div>
+          <CoverPanel selected={tracks} actions={actions} />
+        </div>
+        {addTagBlock}
+        <p className="border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="panel-footer">
+          {t("panel.selectTracksHint")}{" "}
+          <Link to="/settings" search={{ tab: "general" }} className="link" data-testid="customize-fields">
+            {t("panel.customizeFields")}
+          </Link>
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="card space-y-4 p-4" data-testid="side-panel">
-      <div className="text-sm font-medium">
-        {t("workspace.tracksSelectedN", { n: selected.length })}
+      <div className="text-sm font-medium">{t("workspace.tracksSelectedN", { n: selected.length })}</div>
+      {albumView && <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("panel.trackFields")}</div>}
+      <div className="space-y-3" key={sigOf(trackFields)}>
+        {trackFields.map(row)}
       </div>
-      <div className="space-y-3" key={sig}>
-        {fields.map((f) => (
-          <FieldRow key={f.key} field={f} selected={selected} actions={actions} intl={intlFor(f.key)} focusId={focusRequest && focusRequest.tag.toUpperCase() === f.key.toUpperCase() ? focusRequest.id : undefined} />
-        ))}
-      </div>
-      <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
-        <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("common.addTag")}</div>
-        <div className="flex gap-1">
-          <input
-            list="side-tag-options"
-            className="input w-2/5 min-w-0"
-            placeholder="TAG"
-            aria-label={t("workspace.newTag")}
-            value={newKey}
-            onChange={(e) => setNewKey(e.target.value)}
-          />
-          <input
-            className="input min-w-0 flex-1"
-            placeholder={t("workspace.valuePlaceholder")}
-            aria-label={t("workspace.newTagValue")}
-            value={newValue}
-            onChange={(e) => setNewValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && addTag()}
-          />
-          <Button iconOnly icon={Plus} label={t("common.addTag")} onClick={addTag} />
-        </div>
-        <datalist id="side-tag-options">
-          {options.map((k) => (
-            <option key={k} value={k} />
-          ))}
-        </datalist>
-      </div>
+      {albumView && albumFields.length > 0 && (
+        <details className="space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-700" open={sharedOpen} onToggle={(e) => setSharedOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="shared-fields">
+          <summary className="cursor-pointer text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("panel.albumFieldsShared", { n: albumFields.length })}</summary>
+          <div className="space-y-3 pt-2" key={sigOf(albumFields)}>
+            {albumFields.map(row)}
+          </div>
+        </details>
+      )}
+      {addTagBlock}
       <div className="space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.stream")}</div>
         <StreamInfo selected={selected} />

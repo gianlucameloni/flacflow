@@ -85,10 +85,10 @@ export const test = base.extend<{ api: Api; state: E2EState; cleanSlate: void }>
     await api.closeWorkspace();
     // settings a test may change are put back even when the test fails or times out
     const profiles = await api.json<{ id: number }[]>("get", "/api/export-profiles");
-    const general = await api.json<{ cover_min_side: number }>("get", "/api/settings/general");
+    const general = await api.json<{ cover_min_side: number; album_fields: string[] }>("get", "/api/settings/general");
     await use(api);
     for (const p of profiles) await api.json("put", `/api/export-profiles/${p.id}`, p);
-    await api.json("put", "/api/settings/general", { cover_min_side: general.cover_min_side });
+    await api.json("put", "/api/settings/general", { cover_min_side: general.cover_min_side, album_fields: general.album_fields });
   },
   // every test leaves a clean slate: no workspace, no compare session, nothing in the export folders.
   // (an auto fixture, not test.afterEach: a hook registered in a shared module only reaches the first spec file)

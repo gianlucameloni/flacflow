@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Folder } from "lucide-react";
+import { ArrowDown, ArrowUp, Folder, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { toast } from "./Toast";
@@ -20,6 +20,8 @@ const draftsOf = (rs: { source: string; destination: string; keep_from: RuleDraf
 const FMT_VARS = { original: "{original}", international: "{international}" };
 // i18n-ignore (sample folder names)
 const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", "Volume 2"];
+// i18n-ignore (a tag name: printable ASCII except "=", like the backend and the Edit panel)
+const TAG_NAME = /^[\x20-\x3c\x3e-\x7d]+$/;
 
 export function GeneralSettingsPanel() {
   const [langChoice] = useLangChoice();
@@ -38,6 +40,8 @@ export function GeneralSettingsPanel() {
   const [threshold, setThreshold] = useState("0.7");
   const [margin, setMargin] = useState("0.2");
   const [intlFormat, setIntlFormat] = useState("");
+  const [albumFields, setAlbumFields] = useState<string[]>([]);
+  const [newField, setNewField] = useState("");
   const [discogs, setDiscogs] = useState("");
   const [picking, setPicking] = useState(false);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
@@ -57,6 +61,7 @@ export function GeneralSettingsPanel() {
       setThreshold(String(q.data.detect_threshold));
       setMargin(String(q.data.detect_margin));
       setIntlFormat(q.data.intl_format);
+      setAlbumFields(q.data.album_fields);
       setDiscogs("");
     }
   }, [q.data]);
@@ -86,9 +91,23 @@ export function GeneralSettingsPanel() {
   const intlFormatOk = intlFormat.includes("{original}") && intlFormat.includes("{international}");
   const rulesOk = rules.every((r) => r.source.trim() !== "" && r.destination.trim() !== "");
   const rulesDirty = !!q.data && JSON.stringify(rules) !== JSON.stringify(draftsOf(q.data.archive_rules));
+  const newFieldKey = newField.trim().toUpperCase();
+  const newFieldOk = newFieldKey === "" || TAG_NAME.test(newFieldKey);
+  const addField = () => {
+    if (newFieldKey === "" || !newFieldOk) return;
+    if (!albumFields.includes(newFieldKey)) setAlbumFields([...albumFields, newFieldKey]);
+    setNewField("");
+  };
+  const moveField = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= albumFields.length) return;
+    const next = [...albumFields];
+    [next[i], next[j]] = [next[j] as string, next[i] as string];
+    setAlbumFields(next);
+  };
   const names = covers.split(",").map((s) => s.trim()).filter(Boolean);
   const save = useMutation({
-    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined, history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined, intl_format: intlFormatOk ? intlFormat : undefined, discogs_token: discogs.trim() !== "" ? discogs.trim() : undefined }),
+    mutationFn: () => api.putGeneralSettings({ disc_regex: regex, cover_names: names, auto_analyze: auto, dsd_rate: dsdRate, cover_min_side: coverMinOk ? coverMinNum : undefined, archive_dir: archiveDir.trim(), archive_rules: rulesDirty && rulesOk ? rules.map((r) => ({ ...r, source: r.source.trim(), destination: r.destination.trim() })) : undefined, history_retention_days: retentionOk ? retentionNum : undefined, purchases_interval_min: intervalOk ? intervalNum : undefined, detect_threshold: detectOk ? thrNum : undefined, detect_margin: detectOk ? marginNum : undefined, intl_format: intlFormatOk ? intlFormat : undefined, album_fields: albumFields, discogs_token: discogs.trim() !== "" ? discogs.trim() : undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
@@ -104,7 +123,7 @@ export function GeneralSettingsPanel() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const d = q.data;
-  const dirty = !!d && (regex !== d.disc_regex || (intlFormatOk && intlFormat !== d.intl_format) || discogs.trim() !== "" || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || rulesDirty || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
+  const dirty = !!d && (regex !== d.disc_regex || (intlFormatOk && intlFormat !== d.intl_format) || discogs.trim() !== "" || auto !== d.auto_analyze || dsdRate !== d.dsd_rate || (coverMinOk && coverMinNum !== d.cover_min_side) || archiveDir.trim() !== d.archive_dir || rulesDirty || (retentionOk && retentionNum !== d.history_retention_days) || (intervalOk && intervalNum !== d.purchases_interval_min) || (detectOk && (thrNum !== d.detect_threshold || marginNum !== d.detect_margin)) || JSON.stringify(albumFields) !== JSON.stringify(d.album_fields) || JSON.stringify(names) !== JSON.stringify(d.cover_names));
   useFormGuard({
     id: "general",
     label: t("settings.generalSettings"),
@@ -126,6 +145,7 @@ export function GeneralSettingsPanel() {
       setThreshold(String(d.detect_threshold));
       setMargin(String(d.detect_margin));
       setIntlFormat(d.intl_format);
+      setAlbumFields(d.album_fields);
       setDiscogs("");
     },
   });
@@ -210,6 +230,41 @@ export function GeneralSettingsPanel() {
             aria-label={t("settings.coverMinSide")}
             onChange={(e) => setCoverMin(e.target.value)}
           />
+        </Field>
+      </div>
+      <div className="card space-y-3 p-4" data-testid="album-fields-settings">
+        <h2 className="text-lg font-semibold">{t("settings.albumFields")}</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("settings.albumFieldsHelp")}</p>
+        {albumFields.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("settings.albumFieldsEmpty")}</p>}
+        <ol className="space-y-1" data-testid="album-field-list">
+          {albumFields.map((k, i) => (
+            <li key={k} className="flex items-center gap-1" data-testid="album-field-item" data-key={k}>
+              <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">{k}</code>
+              <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} label={t("settings.albumFieldUp", { name: k })} disabled={i === 0} onClick={() => moveField(i, -1)} />
+              <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} label={t("settings.albumFieldDown", { name: k })} disabled={i === albumFields.length - 1} onClick={() => moveField(i, 1)} />
+              <Button size="sm" variant="ghost" iconOnly icon={X} label={t("settings.albumFieldRemove", { name: k })} data-testid="album-field-remove" onClick={() => setAlbumFields(albumFields.filter((x) => x !== k))} />
+            </li>
+          ))}
+        </ol>
+        <Field label={t("common.addTag")} error={newFieldOk ? undefined : t("settings.albumFieldInvalid")}>
+          <div className="flex items-center gap-2">
+            <input
+              className="input w-56 font-mono"
+              spellCheck={false}
+              placeholder={t("settings.albumFieldAdd")}
+              value={newField}
+              data-testid="album-field-input"
+              aria-label={t("common.addTag")}
+              onChange={(e) => setNewField(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addField()}
+            />
+            <Button icon={Plus} disabled={newFieldKey === "" || !newFieldOk} data-testid="album-field-add" onClick={addField}>
+              {t("common.add")}
+            </Button>
+            <Button onClick={() => setAlbumFields(d.default_album_fields)} disabled={JSON.stringify(albumFields) === JSON.stringify(d.default_album_fields)} data-testid="album-fields-defaults">
+              {t("common.defaults")}
+            </Button>
+          </div>
         </Field>
       </div>
       <div className="card space-y-2 p-4">

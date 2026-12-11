@@ -6,19 +6,15 @@ import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
-import { Cover } from "../components/Cover";
+import { AlbumHeader } from "../components/AlbumHeader";
 import { PipelineDialog } from "../components/PipelineDialog";
-import { ProviderPicker } from "../components/ProviderPicker";
 import { ReviewPanel, isReviewKind, reviewMargin } from "../components/ReviewPanel";
-import { UndoRedo } from "../components/UndoRedo";
-import { WorkflowButtons } from "../components/WorkflowButtons";
+import { DEFAULT_ALBUM_FIELDS } from "../components/SelectionPanel";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
 import { EmptyState } from "../components/ui/EmptyState";
-import { FlowSteps } from "../components/FlowSteps";
-import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
-import { albumTitle, formatDuration } from "../lib";
+import { albumTitle } from "../lib";
 import { useT } from "../i18n";
 
 export function AlbumPage({ albumId, focusTag, review, release }: { albumId: number; focusTag?: string; review?: string; release?: string }) {
@@ -30,21 +26,24 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const tracks = q.data?.tracks;
-  // a status item «Vai al campo»: select every track of the album and focus that field of the side panel
+  // a status item «Compila DATE →»: with nothing selected, the album fields of the panel (clearing the selection);
+  // a tag that is not an album field selects every track of the album and focuses that field of the panel
+  const general = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings, enabled: wsLoaded });
+  const albumFields = general.data?.album_fields ?? DEFAULT_ALBUM_FIELDS;
   const [focusReq, setFocusReq] = useState<{ tag: string; id: number } | null>(null);
   const [spectroId, setSpectroId] = useState<number | null>(null);
   const askFocus = (tag: string) => {
-    setSelection(new Set((tracks ?? []).map((x) => x.id)));
+    setSelection(albumFields.some((k) => k.toUpperCase() === tag.toUpperCase()) ? new Set() : new Set((tracks ?? []).map((x) => x.id)));
     setFocusReq((r) => ({ tag, id: (r?.id ?? 0) + 1 }));
   };
   const askedFocus = useMemo(() => ({ done: false }), [albumId, focusTag]);
   useEffect(() => {
-    if (focusTag && tracks && tracks.length > 0 && !askedFocus.done) {
+    if (focusTag && tracks && tracks.length > 0 && general.data && !askedFocus.done) {
       askedFocus.done = true;
       askFocus(focusTag);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusTag, tracks]);
+  }, [focusTag, tracks, general.data]);
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -77,7 +76,6 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
     );
   }
   const album = q.data!.album;
-  const first = tracks?.[0];
   // scope of "Applica regole": the selected tracks, else the whole album
   const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
   const rulesTitle = selection.size > 0 ? t("workspace.runPipelineOnN", { n: selection.size }) : t("workspace.runThePipeline");
@@ -88,44 +86,18 @@ export function AlbumPage({ albumId, focusTag, review, release }: { albumId: num
   return (
     <div className={`space-y-4 ${reviewKind ? reviewMargin(reviewKind) : ""}`}>
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} />}
-      <PageHeader
-        actions={<UndoRedo />}
-        title={albumTitle(album)}
-        breadcrumb={[{ label: t("common.workspace"), to: "/" }]}
-        subtitle={`${album.artist ?? t("workspace.unknownArtist")}${album.year ? ` · ${album.year}` : ""} · ${t("count.track", { n: album.track_count })}${album.disc_count > 1 ? ` · ${t("workspace.discsN", { n: album.disc_count })}` : ""} · ${t.msg(album.format)} · ${formatDuration(album.duration)}${album.unexported_changes > 0 ? ` · ${t("status.unexportedChanges", { n: album.unexported_changes })}` : ""}`}
+      <AlbumHeader
+        album={album}
+        tracks={tracks ?? []}
+        onRun={() => runRules([...selection])}
+        runTitle={rulesTitle}
+        onFocusTag={askFocus}
+        onSpectrogram={() => {
+          const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
+          if (sus) setSpectroId(sus.id);
+        }}
       />
-      <FlowSteps />
-      <div className="card flex flex-wrap items-start gap-4 p-4">
-        <Cover albumId={album.id} has={album.cover !== null} size={256} px={96} />
-        <div className="min-w-0 flex-1">
-          <AlbumStatus
-            album={album}
-            density="card"
-            onFocusTag={askFocus}
-            coverInfo={
-              first && first.pictures[0]
-                ? t("workspace.embeddedCoverInfo", {
-                    width: first.pictures[0].width,
-                    height: first.pictures[0].height,
-                    mime: first.pictures[0].mime ?? "",
-                    size: Math.round(first.pictures[0].size / 1024),
-                  })
-                : undefined
-            }
-            onSpectrogram={() => {
-              const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
-              if (sus) setSpectroId(sus.id);
-            }}
-          />
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.rulesLabel")}</span>
-            <ProviderPicker album={album} />
-          </div>
-          <WorkflowButtons onRun={() => runRules([...selection])} title={rulesTitle} />
-        </div>
-      </div>
+      <AlbumStatus album={album} density="strip" onFocusTag={askFocus} selectionActive={selection.size > 0} />
 
       {album.track_count === 0 ? (
         <EmptyState title={t("workspace.thisAlbumIs")}>

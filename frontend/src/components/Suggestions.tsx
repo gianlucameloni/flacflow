@@ -165,39 +165,32 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   );
 }
 
-/** «Suggestions»: notes that carry a review action, in the line style of the action items, never counted. */
-export function SuggestionsList({ album, items }: { album: AlbumSummary; items: StatusItem[] }) {
+/** One suggestion line of the «To review» strip (DESIGN 18.12): a note that carries a review action, never counted. */
+export function SuggestionLine({ album, item: it }: { album: AlbumSummary; item: StatusItem }) {
   const t = useT();
   const review = useReview(album.id);
   const keep = useKeepAsIs(album);
+  const kind = reviewKindOf(it);
+  const Icon = iconOf(kind);
   return (
-    <div className="space-y-1.5" data-testid="status-suggestions">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("status.suggestions")}</h3>
-      <ul className="space-y-1.5">
-        {items.map((it) => {
-          const kind = reviewKindOf(it);
-          const Icon = iconOf(kind);
-          return (
-            <li key={it.key} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="suggestion-item" data-key={it.key} data-kind={kind}>
-              <Icon size={14} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />
-              <span className="min-w-0">{it.text}</span>
-              {kind === "intl_titles" ? (
-                <IntlLookup album={album} />
-              ) : (
-                <Button size="sm" icon={PanelRightOpen} data-testid="suggestion-review" onClick={() => review(kind)}>
-                  {t("suggestions.review")}
-                </Button>
-              )}
-              {it.dismissible && (
-                <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: it.key })}>
-                  {t("findings.keepAsIs")}
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="suggestion-item" data-key={it.key} data-kind={kind}>
+      <Icon size={14} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />
+      <span className="min-w-0">
+        {it.text} <span className="text-zinc-500 dark:text-zinc-400">· {t("status.suggestionTag")}</span>
+      </span>
+      {kind === "intl_titles" ? (
+        <IntlLookup album={album} />
+      ) : (
+        <Button size="sm" icon={PanelRightOpen} data-testid="suggestion-review" onClick={() => review(kind)}>
+          {t("suggestions.review")}
+        </Button>
+      )}
+      {it.dismissible && (
+        <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.notNeededHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: it.key })}>
+          {t("findings.notNeeded")}
+        </Button>
+      )}
+    </li>
   );
 }
 

@@ -247,7 +247,7 @@ export function TrackWorkbench({
     const name = albumNames.get(trk.album_id);
     player.play(toPlayItem(trk, name), albumQueue(allTracks, trk, name), at);
   };
-  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} onSpectrogram={setSpectroId} onPlay={onPlay} />;
+  const sidePanel = <SelectionPanel tracks={allTracks} selection={selection} actions={actions} knownKeys={knownKeys} focusRequest={focusRequest ?? null} albumView={mode === "album"} onSpectrogram={setSpectroId} onPlay={onPlay} />;
   const idsForRun = selectedOrdered();
   const menuAt = (kind: "columns" | "view") => (e: { currentTarget: Element }) =>
     setMenu({ kind, anchor: anchorOf(e.currentTarget) });

@@ -47,8 +47,8 @@ def test_summary_producer_and_focus_action(client, store):  # noqa: F811
     open_ws(client)
     f = by_key(albums_by_name(client)["Night Signals"])
     assert f["tag_missing:TRACKNUMBER"]["action"] == {
-        "type": "focus", "label": "Vai al campo", "tag": "TRACKNUMBER",
-        "hint": "Seleziona tutte le tracce dell'album e porta il cursore sul campo TRACKNUMBER",
+        "type": "focus", "label": "Compila TRACKNUMBER →", "tag": "TRACKNUMBER",
+        "hint": "Apre il campo TRACKNUMBER nel pannello Modifica e ci porta il cursore",
     }
 
 

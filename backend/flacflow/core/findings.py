@@ -85,7 +85,7 @@ def review_action(label: Any, review_kind: str, *, hint: Any = None) -> dict[str
 
 
 def focus_action(tag: str) -> dict[str, Any]:
-    return {"type": "focus", "label": Msg("finding.act.focus"), "hint": Msg("finding.act.focus_hint", tag=tag), "tag": tag}
+    return {"type": "focus", "label": Msg("finding.act.focus", tag=tag), "hint": Msg("finding.act.focus_hint", tag=tag), "tag": tag}
 
 
 def unify_action(album_id: int, tag: str, values: list[str], alternatives: list[dict[str, Any]] | None = None) -> dict[str, Any]:

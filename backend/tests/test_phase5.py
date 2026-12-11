@@ -337,3 +337,31 @@ def test_file_removed_between_plan_and_run(client: TestClient, library: Path, se
     assert r.status_code == 409  # state changed -> regenerate the preview
     p2 = plan(client).json()
     assert not p2["ok"]
+
+
+# ------------------------------------------------------------------ album fields of the Edit panel (DESIGN 18.12)
+
+
+def test_album_fields_setting(client: TestClient):
+    g = client.get("/api/settings/general").json()
+    default = ["ALBUM", "ALBUMARTIST", "DATE", "GENRE", "DISCTOTAL", "LABEL", "COMPILATION"]
+    assert g["album_fields"] == default == g["default_album_fields"]
+    # validation: a list of tag names (printable ASCII, no '=')
+    for bad in ("ALBUM", ["A=B"], [1], ["ÀLBUM"]):
+        assert client.put("/api/settings/general", json={"album_fields": bad}).status_code in (400, 422), bad
+    assert client.get("/api/settings/general").json()["album_fields"] == default
+    # stored in order, trimmed, upper-cased, de-duplicated, blanks dropped
+    r = client.put("/api/settings/general", json={"album_fields": [" date ", "Album", "DATE", "", "MYTAG"]})
+    assert r.status_code == 200 and r.json()["album_fields"] == ["DATE", "ALBUM", "MYTAG"]
+    # an empty list is a choice
+    assert client.put("/api/settings/general", json={"album_fields": []}).json()["album_fields"] == []
+    client.put("/api/settings/general", json={"album_fields": ["GENRE", "DATE"]})
+    # export / import
+    doc = client.get("/api/settings/file").json()
+    assert doc["general"]["album_fields"] == ["GENRE", "DATE"]
+    doc["general"]["album_fields"] = ["LABEL", "ALBUM"]
+    r = client.post("/api/settings/file/import", json={"document": doc, "mode": "merge"})
+    assert r.status_code == 200, r.text
+    assert client.get("/api/settings/general").json()["album_fields"] == ["LABEL", "ALBUM"]
+    doc["general"]["album_fields"] = ["A=B"]
+    assert client.post("/api/settings/file/preview", json={"document": doc, "mode": "merge"}).json()["valid"] is False
