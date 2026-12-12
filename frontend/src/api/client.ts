@@ -1,5 +1,6 @@
 import type {
   TagCoverage,
+  ReviewCorrection,
   AutoOptions,
   BackupView,
   AutomaticState,
@@ -205,6 +206,10 @@ export const api = {
   /** a finding's one-click action: POST its endpoint (a path of this API) with its params */
   applyFinding: (endpoint: string, params: Record<string, unknown>) =>
     writeHistory(endpoint.replace(/^\//, ""), { method: "POST", ...json(params) }),
+  previewReviewCorrections: (key: string, album_ids: number[]) =>
+    request<{ items: ReviewCorrection[] }>("api/findings/bulk/preview", { method: "POST", ...json({ key, album_ids }) }),
+  applyReviewCorrections: (key: string, items: { album_id: number; token: string }[]) =>
+    writeHistory("api/findings/bulk/apply", { method: "POST", ...json({ key, items }) }),
   dismissFinding: (albumId: number, key: string) =>
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/dismiss`, { method: "POST" }),
   restoreFinding: (albumId: number, key: string) =>

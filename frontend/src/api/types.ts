@@ -470,6 +470,13 @@ export interface TagDiffEntry {
   new: string[];
 }
 
+export interface ReviewCorrection {
+  album_id: number;
+  token: string;
+  label: MsgText;
+  values: { track_id: number; tags: TagDiffEntry[] }[];
+}
+
 export interface TrackDiff {
   track_id: number;
   filename: string;

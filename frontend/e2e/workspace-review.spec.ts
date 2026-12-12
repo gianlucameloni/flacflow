@@ -98,3 +98,51 @@ test("guided Review navigates by keyboard, resumes from an album and advances af
   await expect(guided).toHaveCount(0);
   await expect(page.getByTestId("review-decisions").getByTestId("status-item")).toHaveCount(1);
 });
+
+test("bulk Review previews album-specific values, rejects stale approvals and applies the selection as one undoable edit", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  const albums = await api.albums();
+  const tracks = new Map<number, number[]>();
+  for (const album of albums) {
+    const data = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album.id}/tracks`);
+    tracks.set(album.id, data.tracks.map((track) => track.id));
+    await api.json("post", "/api/tracks/edit", {
+      items: data.tracks.map((track) => ({ track_id: track.id, ops: [{ op: "set", key: "DISCTOTAL", values: ["99"] }] })),
+    });
+  }
+
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: /^Revisione/ }).click();
+  await page.getByRole("button", { name: /^Anteprima correzioni DISCTOTAL/ }).click();
+  const dialog = page.getByTestId("review-bulk-dialog");
+  const rows = dialog.getByTestId("review-bulk-album");
+  await expect(rows).toHaveCount(albums.length);
+  await expect(rows.filter({ hasText: "Imposta DISCTOTAL a 1" }).first()).toBeVisible();
+  await expect(rows.filter({ hasText: "Imposta DISCTOTAL a 2" }).first()).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Correggi 0 album" })).toBeDisabled();
+  await rows.nth(0).getByRole("checkbox").check();
+  await rows.nth(1).getByRole("checkbox").check();
+
+  await api.json("post", "/api/tracks/edit", {
+    items: [{ track_id: tracks.get(albums[1]!.id)![0], ops: [{ op: "set", key: "DISCTOTAL", values: ["98"] }] }],
+  });
+  const apply = dialog.getByRole("button", { name: "Correggi 2 album" });
+  await apply.click();
+  await expect(dialog.getByRole("alert")).toContainText("Le segnalazioni sono cambiate");
+  const historyAfterStale = await api.json<{ cursor: number }>("get", "/api/history");
+  await dialog.getByRole("button", { name: "Aggiorna anteprima" }).click();
+  await expect(dialog.getByRole("button", { name: "Correggi 0 album" })).toBeDisabled();
+  await expect(rows.nth(0)).toContainText("99");
+  await expect(rows.nth(1)).toContainText("98");
+
+  await rows.nth(0).getByRole("checkbox").check();
+  await rows.nth(1).getByRole("checkbox").check();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  const remaining = page.getByTestId("review-decisions").getByTestId("status-item");
+  await expect(remaining).toHaveCount(albums.length - 2);
+  const historyAfterApply = await api.json<{ cursor: number }>("get", "/api/history");
+  expect(historyAfterApply.cursor).toBe(historyAfterStale.cursor + 1);
+  await page.getByTestId("toast-action").click();
+  await expect(remaining).toHaveCount(albums.length);
+});

@@ -12,6 +12,7 @@ import { isTextEntry } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { albumTitle } from "../lib";
+import { ReviewBulkDialog } from "./ReviewBulkDialog";
 
 export interface ReviewItem {
   album: AlbumSummary;
@@ -71,16 +72,43 @@ function groupFindings(entries: ReviewItem[]) {
   return [...groups];
 }
 
-function FindingGroups({ groups }: { groups: ReturnType<typeof groupFindings> }) {
+function bulkGroups(group: ReviewItem[]) {
+  const cohorts = new Map<string, ReviewItem[]>();
+  for (const entry of group) {
+    const { item } = entry;
+    if (item.action?.type !== "apply" || item.tier !== "decision") continue;
+    if (item.key !== "disc_total" && !item.key.startsWith("consistency:") && !item.key.startsWith("format:")) continue;
+    const cohort = cohorts.get(item.key);
+    if (cohort) cohort.push(entry);
+    else cohorts.set(item.key, [entry]);
+  }
+  return [...cohorts].filter(([, entries]) => entries.length > 1);
+}
+
+function FindingGroups({ groups, onBulk }: {
+  groups: ReturnType<typeof groupFindings>;
+  onBulk?: (key: string, entries: ReviewItem[]) => void;
+}) {
   const t = useT();
   return (
     <div className="card divide-y divide-zinc-200 dark:divide-zinc-800">
       {groups.map(([type, group]) => (
         <div key={type} className="space-y-2 p-3" data-testid="review-group">
-          <h3 className="text-sm font-semibold">{t(type)} ({group.length})</h3>
-          <ul className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{t(type)} ({group.length})</h3>
+            {onBulk && (
+              <div className="flex flex-wrap gap-2">
+                {bulkGroups(group).map(([key, cohort]) => (
+                  <Button size="sm" key={key} onClick={() => onBulk(key, cohort)}>
+                    {t("workspaceReview.bulkPreview", { tag: key === "disc_total" ? "DISCTOTAL" : key.split(":")[1]!, n: cohort.length })}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800 [&>li]:py-2">
             {group.map(({ album, item }) => (
-              <FindingLine key={`${album.id}:${item.key}`} album={album} item={item} context={<AlbumContext album={album} />} />
+              <FindingLine stacked key={`${album.id}:${item.key}`} album={album} item={item} context={<AlbumContext album={album} />} />
             ))}
           </ul>
         </div>
@@ -151,7 +179,7 @@ function GuidedReview({ session, entries, onMove, onClose }: {
             {t("workspaceReview.position", { position: index + 1, total: open.length })}
           </p>
           <ul>
-            <FindingLine key={id} album={item.album} item={item.item} context={<AlbumContext album={item.album} />} onApplied={next ? () => move(next) : undefined} />
+            <FindingLine stacked key={id} album={item.album} item={item.item} context={<AlbumContext album={item.album} />} onApplied={next ? () => move(next) : undefined} />
           </ul>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={!previous} aria-keyshortcuts="K" onClick={() => previous && move(previous)}>
@@ -169,6 +197,7 @@ function GuidedReview({ session, entries, onMove, onClose }: {
 
 export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { workspaceId?: number; flowSlot: HTMLElement | null; albums: AlbumSummary[]; review: ReturnType<typeof workspaceReviewItems> }) {
   const t = useT();
+  const [bulk, setBulk] = useState<{ key: string; entries: ReviewItem[] } | null>(null);
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const pending = albums.some((album) => album.pipeline_pending);
   const [session, setSession] = usePersistentState<ReviewSession | null>("flacflow.review.session", null);
@@ -209,7 +238,7 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { wor
       {!active && review.decision.length > 0 && (
         <section className="space-y-2" aria-labelledby="workspace-review-decisions" data-testid="review-decisions">
           <h2 id="workspace-review-decisions" className="text-sm font-semibold">{t("workspaceReview.decisions")}</h2>
-          <FindingGroups groups={decisions} />
+          <FindingGroups groups={decisions} onBulk={(key, entries) => setBulk({ key, entries })} />
         </section>
       )}
       {!active && entries.length === 0 && (
@@ -225,6 +254,7 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { wor
           </ul>
         </section>
       )}
+      {bulk && <ReviewBulkDialog findingKey={bulk.key} albums={bulk.entries.map(({ album }) => album)} onClose={() => setBulk(null)} />}
       <PipelineDialog request={request} title={t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
     </div>
   );
