@@ -272,6 +272,7 @@ class ExportPlan:
     lossy_albums: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     recovery_signature: str = ""
+    space: dict = field(default_factory=dict)
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
@@ -302,6 +303,7 @@ class ExportPlan:
     def view(self) -> dict[str, Any]:
         return {
             "token": self.token,
+            "space": self.space,
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
             "destinations": self.destinations,
@@ -602,6 +604,7 @@ def make_plan(
     destinations: list[str],
     album_ids: list[int] | None = None,
     force_tracks: list[int] | None = None,
+    *, include_space: bool = False,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
@@ -1110,7 +1113,7 @@ def make_plan(
     )
     outputs = [*items, *covers, *extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items]
     token = _digest([recovery_signature, [output.exists for output in outputs]])
-    return ExportPlan(
+    plan = ExportPlan(
         profile.id,  # type: ignore[arg-type]
         profile.name,
         destinations,
@@ -1133,3 +1136,7 @@ def make_plan(
         lossy_albums,
         recovery_signature,
     )
+    if include_space:
+        from .space import estimate
+        plan.space = estimate(plan, all_tracks, cfgs, enc)
+    return plan
