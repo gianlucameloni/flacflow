@@ -223,7 +223,6 @@ export const it = {
   "common.tools": "Strumenti",
   "common.track": "Traccia",
   "common.trackNotAnalysed": "Analisi spettrale non ancora eseguita per questa traccia.",
-  "common.untilTheNext": "Fino al prossimo riavvio di FlacFlow",
   "common.upOneLevel": "Su di un livello",
   "common.windowsAnalysed": "{n} finestre analizzate",
   "common.workspace": "Workspace",
@@ -1994,6 +1993,13 @@ export const it = {
   "export.noPreviewChoose": "Scegli almeno un album e una destinazione: l'anteprima si calcola da sola.",
 
   // phase 22a
+  "purchases.status": "Stato",
+  "purchases.inbox": "Da elaborare",
+  "purchases.attention": "Richiede attenzione",
+  "purchases.deferred": "Rimandato",
+  "purchases.ignored": "Ignorato",
+  "purchases.held": "Rimandati e ignorati ({n})",
+  "purchases.restore": "Ripristina negli acquisti",
   "purchases.open": "Apri",
   "purchases.browseSource": "Sfoglia la sorgente",
   "purchases.closeWorkspaceFirst": "Chiudi il workspace aperto per aprire un acquisto.",

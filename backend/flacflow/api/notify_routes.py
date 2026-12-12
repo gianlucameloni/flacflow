@@ -61,6 +61,21 @@ def ignore_purchases(
     return watcher.view(session)
 
 
+class InboxRequest(BaseModel):
+    paths: list[str]
+    state: Literal["ignored", "deferred", "attention", "inbox"]
+
+
+@router.post("/purchases/state")
+def purchase_state(
+    body: InboxRequest,
+    session: Session = Depends(get_session),
+    watcher: PurchaseWatcher = Depends(watcher_dep),
+) -> dict[str, Any]:
+    watcher.set_state(session, body.paths, body.state)
+    return watcher.view(session)
+
+
 # ------------------------------------------------------------------ notification targets
 
 

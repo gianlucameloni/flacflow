@@ -6,9 +6,8 @@ touched for a few seconds (a copy in progress is announced when it is over). Wha
 is to be processed: nothing is looked up in the history, and a cleanup that archives or deletes the
 source takes the purchase away. The source is only ever read.
 
-The app keeps no memory of what it announced beyond the running process: announced items live in
-memory, so after a restart the first pass sends one summary notification ("N acquisti da
-processare") instead of one per item.
+The list of candidates is rebuilt on restart. Explicit inbox decisions are saved with source
+fingerprints. The first pass sends one summary notification for previously unmarked candidates.
 
 Level one folders that do not hold FLACs themselves are containers (``Acquisti``, ``Bandcamp``):
 their own folders and ZIPs are the candidates. Containers and empty candidates are remembered (in
@@ -19,6 +18,7 @@ check).
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import re
@@ -44,6 +44,7 @@ from .scan import counts_as_source, disc_number, natural_key
 
 log = logging.getLogger("flacflow.purchases")
 
+INBOX = "purchase_inbox_states"
 SETTING_INTERVAL = "purchases_interval_min"
 DEFAULT_INTERVAL_MIN = 5
 MAX_INTERVAL_MIN = 24 * 60
@@ -71,6 +72,7 @@ class Candidate:
     size: int = 0
     mtime_ns: int = 0
     flac_count: int = 0
+    signature: str = ""
     settled: bool = True
     has_direct: bool = False  # the folder itself is an album (holds FLACs / disc folders)
 
@@ -92,6 +94,7 @@ def _is_dir(e: os.DirEntry[str]) -> bool:
 def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
     """Bounded look at a folder: FLAC count, size and album folders (relative to the source)."""
     cand = Candidate("folder", to_rel(source, root))
+    files = []
     newest = 0
     seen = 0
     with contextlib.suppress(OSError):
@@ -109,6 +112,7 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
                     st = os.stat(os.path.join(dirpath, name))
                 except OSError:
                     continue
+                files.append((str(Path(dirpath, name).relative_to(root)), st.st_size, st.st_mtime_ns))
                 cand.size += st.st_size
                 newest = max(newest, st.st_mtime_ns)
         cand.flac_count += here
@@ -122,6 +126,7 @@ def _walk(root: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate:
                 cand.has_direct = True
         if seen >= WALK_LIMIT:
             break
+    cand.signature = hashlib.sha256(repr(sorted(files)).encode()).hexdigest()
     cand.mtime_ns = newest
     return cand
 
@@ -134,6 +139,7 @@ def _zip_candidate(p: Path, source: Path, disc_re: re.Pattern[str]) -> Candidate
         info = zipimport.browse_info(p, disc_re)
     except zipimport.ZipImportError:
         return cand  # unreadable (or still being written): no FLACs yet
+    cand.signature = f"{st.st_size}:{st.st_mtime_ns}"
     cand.flac_count = int(info["flac_count"])  # type: ignore[call-overload]
     cand.size = max(cand.size, int(info["size"]))  # type: ignore[call-overload]
     return cand
@@ -148,6 +154,7 @@ class Item:
     size: int
     flac_count: int
     found_at: datetime
+    signature: str
 
 
 @dataclass
@@ -167,9 +174,8 @@ class PurchaseWatcher:
     _scan_lock: threading.Lock = field(default_factory=threading.Lock)
     last_check: float | None = None
     last_error: str | None = None
-    # in-memory state (DESIGN 14.6): purchases announced, ignored, and the candidates seen empty
+    # in-memory state (DESIGN 14.6): purchases announced and candidates seen empty
     _items: dict[str, Item] = field(default_factory=dict)
-    _ignored: set[str] = field(default_factory=set)
     _memo: dict[str, tuple[str, int]] = field(default_factory=dict)  # path -> (pending|container, mtime)
     _first_pass: bool = True
 
@@ -228,6 +234,8 @@ class PurchaseWatcher:
         src = source.resolve()
         first = self._first_pass
         with Session(self.engine) as s:
+            states = dict(prof.get_setting(s, INBOX, {}))
+            original = states.copy()
             disc_re = re.compile(general.get_disc_regex(s, self.settings), re.IGNORECASE)
         alive: set[str] = set()
 
@@ -263,7 +271,8 @@ class PurchaseWatcher:
                 mt = p.stat().st_mtime_ns
             except OSError:
                 return
-            if rel in self._items:
+            previous = self._items.get(rel)
+            if previous and not force and rel not in states:
                 return
             memo = self._memo.get(rel)
             if memo is not None and not force and memo[1] == mt:
@@ -274,17 +283,26 @@ class PurchaseWatcher:
             res.checked += 1
             cand = _zip_candidate(p, src, disc_re) if is_zip else _walk(p, src, disc_re)
             if not cand.flac_count:
+                self._items.pop(rel, None)
                 self._memo[rel] = (PENDING, mt)
                 return
             if level == 1 and not is_zip and not cand.has_direct:
+                self._items.pop(rel, None)
                 self._memo[rel] = (CONTAINER, mt)  # holds albums, is not one
                 for c in entries(p):
                     evaluate(c, 2)
                 return
             if not settled(cand):
+                self._items.pop(rel, None)
                 return  # being copied: look again at the next pass
             self._memo.pop(rel, None)
-            self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC))
+            if previous and previous.signature == cand.signature:
+                return
+            self._items[rel] = Item(rel, cand.kind, cand.size, cand.flac_count, datetime.now(UTC), cand.signature)
+            saved = states.get(rel)
+            if saved and saved.get("signature") == cand.signature:
+                return
+            states.pop(rel, None)
             res.found.append(rel)
 
         for e in entries(src):
@@ -292,10 +310,13 @@ class PurchaseWatcher:
         for rel in list(self._items):  # gone from the source (archived, deleted, moved): forget it
             if rel not in alive:
                 del self._items[rel]
-                self._ignored.discard(rel)
         for rel in list(self._memo):
             if rel not in alive:
                 del self._memo[rel]
+        states = {p: v for p, v in states.items() if p in alive}
+        if states != original:
+            with Session(self.engine) as s:
+                prof.set_setting(s, INBOX, states)
         self._first_pass = False
         self.last_check = time.time()
         if res.found:
@@ -316,19 +337,24 @@ class PurchaseWatcher:
 
     # -------------------------------------------------------------- queries / actions
 
-    def items(self, session: Session) -> list[dict[str, Any]]:
+    def items(self, session: Session, *, include_held: bool = False) -> list[dict[str, Any]]:
         """Purchases to process, newest first: not ignored, not the open workspace, still present."""
         # (the internal workspace of an automatic job does not hide its purchase: it shows its state)
         ws = session.exec(
             select(Workspace).where(col(Workspace.automatic).is_(False)).order_by(col(Workspace.id))
         ).first()
+        states = prof.get_setting(session, INBOX, {})
         out: list[tuple[datetime, dict[str, Any]]] = []
         for r in list(self._items.values()):
-            if r.path in self._ignored or (ws is not None and ws.root_rel == r.path):
+            saved = states.get(r.path, {})
+            state = saved.get("state", "inbox")
+            if (not include_held and state in ("ignored", "deferred")) or (ws is not None and ws.root_rel == r.path):
                 continue
             if not (self.settings.source / r.path).exists():
                 continue
             out.append((r.found_at, {
+                "state": state,
+                "reason": saved.get("reason"),
                 "id": r.path,
                 "path": r.path,
                 "name": _name(r.path),
@@ -342,20 +368,37 @@ class PurchaseWatcher:
         return [d for _, d in out]
 
     def ignore(self, session: Session, paths: list[str] | None) -> int:
-        """Ignore the given items until the app restarts (``None`` = every listed one)."""
-        n = 0
-        for it in self.items(session):
-            if paths is None or it["path"] in paths:
-                self._ignored.add(it["path"])
-                n += 1
-        if n:
-            self.bus.publish("purchases.changed", {})
-        return n
+        return self.set_state(session, paths, "ignored")
+
+    def set_state(self, session: Session, paths: list[str] | None, state: str, reason=None) -> int:
+        with self._scan_lock:
+            states = dict(prof.get_setting(session, INBOX, {}))
+            selected = paths if paths is not None else [i["path"] for i in self.items(session)]
+            updated = 0
+            for path in selected:
+                item = self._items.get(path)
+                if item is None:
+                    continue
+                if state == "inbox":
+                    states.pop(path, None)
+                else:
+                    states[path] = {"state": state, "signature": item.signature, "reason": reason}
+                updated += 1
+            if updated:
+                prof.set_setting(session, INBOX, states)
+                self.bus.publish("purchases.changed", {})
+            return updated
+
+    def mark_attention(self, path: str, reason: Any) -> None:
+        with Session(self.engine) as session:
+            self.set_state(session, [path], "attention", reason)
 
     def view(self, session: Session) -> dict[str, Any]:
-        items = self.items(session)
+        all_items = self.items(session, include_held=True)
+        items = [i for i in all_items if i["state"] in ("inbox", "attention")]
         return {
             "items": items,
+            "held": [i for i in all_items if i["state"] in ("ignored", "deferred")],
             "count": len(items),
             "interval_min": get_interval(session),
             "last_check": datetime.fromtimestamp(self.last_check, UTC).isoformat() if self.last_check else None,
