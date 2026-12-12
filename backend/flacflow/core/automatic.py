@@ -61,7 +61,7 @@ from .pipeline_service import (
     tracks_by_album,
 )
 from .providers import AUTO_CLEANUPS, auto_of, load_book
-from .purchases import QUEUE
+from .purchases import INBOX, QUEUE
 from .workspace import WorkspaceBusy, WorkspaceManager
 
 log = logging.getLogger("flacflow.automatic")
@@ -194,9 +194,10 @@ class AutoManager:
         with JOB_SLOT:
             free = not self.manager.is_busy() and not self.exporter.is_running() and not self.others_running()
             with Session(self.engine) as session:
-                manual = path in get_setting(session, QUEUE, [])
+                state = get_setting(session, INBOX, {}).get(path, {}).get("state")
+                held = state in ("ignored", "deferred") or path in get_setting(session, QUEUE, [])
             with self._lock:
-                if manual:
+                if held:
                     self._queue.popleft()
                     self._outcomes.pop(path, None)
                     return None

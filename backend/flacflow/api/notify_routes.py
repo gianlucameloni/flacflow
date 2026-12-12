@@ -58,7 +58,8 @@ def ignore_purchases(
     session: Session = Depends(get_session),
     watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
-    watcher.ignore(session, body.paths)
+    with JOB_SLOT:
+        watcher.ignore(session, body.paths)
     return watcher.view(session)
 
 
@@ -89,7 +90,8 @@ def purchase_state(
     session: Session = Depends(get_session),
     watcher: PurchaseWatcher = Depends(watcher_dep),
 ) -> dict[str, Any]:
-    watcher.set_state(session, body.paths, body.state)
+    with JOB_SLOT:
+        watcher.set_state(session, body.paths, body.state)
     return watcher.view(session)
 
 
