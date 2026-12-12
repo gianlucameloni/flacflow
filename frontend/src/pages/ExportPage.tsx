@@ -689,19 +689,27 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
+// A provider's assisted profile is scoped to the current purchase. Manual
+// exports retain their own preference across workspaces.
+function useExportProfileChoice() {
+  const workspace = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const persistent = usePersistentState<number | null>("flacflow.exportProfile", null);
+  const assisted = workspace.data?.assisted;
+  const [choice, setChoice] = useState<number | null>(null);
+  return assisted ? [choice ?? assisted.profile_id, setChoice] as const : persistent;
+}
+
 function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const search = useSearch({ strict: false }) as { exclude?: string; only?: string };
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
-  const workspace = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   // the file of the preview whose tags are shown (read-only drawer)
   const [tagsOf, setTagsOf] = useState<{ track_id: number; destination: Destination; path: string } | null>(null);
-  const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
-  const [assistedProfileChoice, setAssistedProfileChoice] = useState<number | null>(null);
+  const [profileId, setProfileId] = useExportProfileChoice();
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
@@ -717,9 +725,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   // bumped when something outside the form changes what the plan would be (undo / redo, pipeline, a fix)
   const [tick, setTick] = useState(0);
 
-  const assisted = workspace.data?.assisted;
-  const preferredProfile = assistedProfileChoice ?? assisted?.profile_id ?? profileId;
-  const profile = profiles.data?.find((p) => p.id === preferredProfile) ?? profiles.data?.[0];
+  const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
   useEffect(() => {
     if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
@@ -874,11 +880,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
           <Field label={t("common.exportProfile")}>
-            <select className="select" value={profile.id} onChange={(e) => {
-              const id = Number(e.target.value);
-              if (assisted) setAssistedProfileChoice(id);
-              else setProfileId(id);
-            }}>
+            <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
               {profiles.data!.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
