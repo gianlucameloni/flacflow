@@ -3219,6 +3219,7 @@ export const it = {
   "be.provider.not_found": "Provider non trovato",
   "be.purchases.interval_invalid": "intervallo non valido: indica i minuti (0 = spento, massimo {max})",
   "be.purchases.no_source": "La cartella sorgente non esiste",
+  "be.purchases.queue_changed": "La coda degli acquisti è cambiata. Controlla il primo acquisto e riprova.",
   "be.restore.need_ids": "Specificare track_ids o album_id",
   "be.restructure.analysis_running": "Analisi in corso",
   "be.restructure.automatic_running": "Elaborazione automatica in corso: attendi la fine",
