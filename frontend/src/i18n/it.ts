@@ -508,6 +508,7 @@ export const it = {
   "export.openAWorkspace": "Apri un workspace per scegliere un nome d'esempio.",
   "export.openAWorkspaceToSee": "Apri un workspace per vedere l'anteprima su tracce reali.",
   "export.openAlbum": "Apri album",
+  "export.backToExport": "Torna all’export",
   "export.otherTag": "altro tag…",
   "export.overwriteAndExport": "Sovrascrivi ed esporta",
   "export.overwriteMessage": { one: "{n} file a destinazione verrà sostituito.", other: "{n} file a destinazione verranno sostituiti." },
