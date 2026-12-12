@@ -811,14 +811,14 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     listRestored.current = true;
   });
   useLayoutEffect(() => {
-    if (!restored || pageRestored.current || !albums.isSuccess || !profile) return;
+    if (!restored || pageRestored.current || !albums.isSuccess || !profile || !dests) return;
     if (request && !fresh && currentPreview?.status !== "failed") return;
     const frame = window.requestAnimationFrame(() => {
       window.scrollTo({ top: restored.pageScroll, behavior: "instant" });
       pageRestored.current = true;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [restored, albums.isSuccess, profile, request, fresh, currentPreview?.status]);
+  }, [restored, albums.isSuccess, profile, dests, request, fresh, currentPreview?.status]);
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
     onSuccess: (r) => {
