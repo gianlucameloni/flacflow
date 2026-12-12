@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImageUp, Search } from "lucide-react";
+import { ImageUp, Search, ZoomIn } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { api } from "../api/client";
-import type { CoverCandidate, CoverProbe } from "../api/types";
+import type { CoverCandidate, CoverProbe, CoverSearchResult } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
 import { fmtSize, tMsg, translate, useT } from "../i18n";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
 
 type Real = { width: number; height: number; bytes: number | null };
@@ -57,6 +58,7 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
   const [picked, setPicked] = useState<CoverCandidate | null>(null);
+  const [comparing, setComparing] = useState(false);
   const q = useQuery({
     queryKey: ["cover-search", albumId, submitted],
     queryFn: () => api.coverSearch(albumId, submitted),
@@ -157,6 +159,19 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
     );
   };
 
+  if (comparing && picked) {
+    return (
+      <CoverComparison
+        albumId={albumId}
+        current={data?.current ?? null}
+        candidate={picked}
+        candidateSize={sizeLine({ head: picked, real: realOfCand(picked), n: 1 })}
+        measured={realOfCand(picked) !== null}
+        onClose={() => setComparing(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-full flex-col" data-testid="cover-search-dialog">
       <div className="flex-1 space-y-3">
@@ -209,7 +224,10 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
           </details>
         )}
       </div>
-      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 flex justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 flex flex-wrap justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+        <Button icon={ZoomIn} disabled={!picked || apply.isPending} onClick={() => setComparing(true)} data-testid="cover-compare-open">
+          {t("coverSearch.compare")}
+        </Button>
         <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
           {t("common.cancel")}
         </Button>
@@ -218,5 +236,116 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         </Button>
       </div>
     </div>
+  );
+}
+
+function CoverComparison({ albumId, current, candidate, candidateSize, measured, onClose }: {
+  albumId: number;
+  current: CoverSearchResult["current"];
+  candidate: CoverCandidate;
+  candidateSize: string;
+  measured: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [zoom, setZoom] = useState(100);
+  const album = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: !current });
+  const folder = !current && album.data?.album.cover === "file";
+  const currentUrl = current ? api.pictureUrl(current.hash, 0) : folder ? api.coverUrl(albumId, 0) : undefined;
+  const currentSize = current ? `${current.width}×${current.height} · ${fmtSize(current.size)}` : undefined;
+
+  return (
+    <section className="space-y-4" data-testid="cover-comparison">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">{t("coverSearch.compare")}</h3>
+        <Button size="sm" onClick={onClose} data-testid="cover-compare-back">{t("coverSearch.backToResults")}</Button>
+      </div>
+      <div className="flex items-end gap-3">
+        <Field label={t("coverSearch.sharedZoom")}>
+          <input
+            type="range"
+            min={100}
+            max={400}
+            step={25}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            aria-valuetext={`${zoom}%`}
+          />
+        </Field>
+        <output className="w-12 self-center text-right text-xs tabular-nums">{zoom}%</output>
+        <Button size="sm" onClick={() => setZoom(100)} disabled={zoom === 100}>{t("coverSearch.resetZoom")}</Button>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <ComparisonImage
+          title={t("coverSearch.current")}
+          source={current ? t("coverSearch.embeddedSource") : folder ? t("coverSearch.folderSource") : undefined}
+          size={currentSize}
+          url={currentUrl}
+          zoom={zoom}
+          empty={album.isLoading && !current ? t("common.loading") : t("coverSearch.currentNone")}
+        />
+        <ComparisonImage
+          title={candidate.title}
+          source={providerName(candidate.provider)}
+          size={candidateSize}
+          useNaturalSize={!measured}
+          url={candidate.full_url}
+          fallback={candidate.thumb_url}
+          zoom={zoom}
+        />
+      </div>
+    </section>
+  );
+}
+
+function ComparisonImage({ title, source, size, useNaturalSize, url, fallback, zoom, empty }: {
+  title: string;
+  source?: string;
+  size?: string;
+  useNaturalSize?: boolean;
+  url?: string;
+  fallback?: string;
+  zoom: number;
+  empty?: string;
+}) {
+  const t = useT();
+  const [fullFailed, setFullFailed] = useState(false);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<string>();
+  const usingFallback = fullFailed && !fallbackFailed && !!fallback && fallback !== url;
+  const src = usingFallback ? fallback : fullFailed ? undefined : url;
+
+  return (
+    <figure className="min-w-0 space-y-1">
+      <div className="relative grid aspect-square place-items-center overflow-hidden rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+        {src ? (
+          <img
+            key={src}
+            src={src}
+            alt={title}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-contain"
+            style={{ transform: `scale(${zoom / 100})` }}
+            onLoad={(e) => {
+              if ((!size || useNaturalSize) && !usingFallback) {
+                setNaturalSize(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`);
+              }
+            }}
+            onError={() => {
+              if (usingFallback) setFallbackFailed(true);
+              else setFullFailed(true);
+            }}
+            data-testid="cover-comparison-image"
+          />
+        ) : <p className="px-2 text-center text-sm text-zinc-500">{empty ?? t("coverSearch.imageUnavailable")}</p>}
+      </div>
+      <figcaption className="space-y-0.5 text-sm">
+        <p className="font-medium">{title}</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          {[source, naturalSize ?? size].filter(Boolean).join(" · ")}
+        </p>
+        {usingFallback && src && <p className="text-xs text-zinc-500">{t("coverSearch.thumbnailOnly")}</p>}
+      </figcaption>
+    </figure>
   );
 }

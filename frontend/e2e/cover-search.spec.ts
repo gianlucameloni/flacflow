@@ -156,3 +156,48 @@ test("cover search probe: measuring, real sizes, largest, not square, duplicates
   // the current cover is shown the same way, with the mark when not square
   await expect(dialog.getByTestId("cover-search-current")).toContainText("600×600 · 90 kB");
 });
+
+test("cover comparison shows both sources and zooms them together before applying", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const candidate = CANDIDATES[0]!;
+  const hash = "0".repeat(64);
+  await page.route("**/covers.invalid/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
+  await page.route(`**/api/pictures/${hash}?size=0`, (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
+  await page.route("**/api/albums/*/cover-search?*", (route) => route.fulfill({ json: {
+    candidates: [candidate], errors: [], query: "Night Signals", album_tracks: 6,
+    current: { hash, mime: "image/png", width: 600, height: 600, size: 90000 },
+  } }));
+  await page.route("**/api/cover-search/probe", (route) => route.fulfill({ json: {
+    results: [{ full_url: candidate.full_url, width: 1200, height: 1000, bytes: 280000, format: "jpeg" }],
+  } }));
+  let applied = false;
+  await page.route("**/cover-search/apply", (route) => {
+    applied = true;
+    return route.fulfill({ json: { changeset: null, workspace: {} } });
+  });
+
+  await page.goto(`/#/album/${album!.id}?review=cover`);
+  await page.getByTestId("cover-candidate").click();
+  await page.getByTestId("cover-compare-open").click();
+  const comparison = page.getByTestId("cover-comparison");
+  await expect(comparison).toBeVisible();
+  await expect(comparison).toContainText("Copertina incorporata");
+  await expect(comparison).toContainText("600×600");
+  await expect(comparison).toContainText("iTunes");
+  await expect(comparison).toContainText("1200×1000");
+
+  const images = comparison.getByTestId("cover-comparison-image");
+  await expect(images).toHaveCount(2);
+  const zoom = comparison.getByRole("slider", { name: "Zoom sincronizzato" });
+  await zoom.focus();
+  await zoom.press("End");
+  await expect(images.nth(0)).toHaveCSS("transform", "matrix(4, 0, 0, 4, 0, 0)");
+  await expect(images.nth(1)).toHaveCSS("transform", "matrix(4, 0, 0, 4, 0, 0)");
+  await comparison.getByRole("button", { name: "Azzera zoom" }).click();
+  await expect(zoom).toHaveValue("100");
+  await comparison.getByTestId("cover-compare-back").click();
+  await expect(comparison).toHaveCount(0);
+  await expect(page.getByTestId("cover-search-apply")).toBeEnabled();
+  expect(applied).toBe(false);
+});

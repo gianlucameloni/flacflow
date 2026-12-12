@@ -113,7 +113,9 @@ collected under a collapsed *Other results (n)*, and identical results from the 
 The search is prefilled with the album artist and album and you can change it. Pick a cover and press *Use this cover*: it becomes the front cover of every track of the album
 as one change you can undo (*Undo* or the toast link); the source files are not touched. Nothing is chosen or saved automatically.
 
-The requests are made by the FlacFlow server (not by the browser, except the thumbnails) to iTunes, Deezer and MusicBrainz / Cover Art Archive,
+Select a candidate and choose *Compare covers* to inspect it alongside the current artwork. The shared zoom enlarges both images by the same amount. The captions show their source and available dimensions. If the full candidate image cannot load, the comparison shows its thumbnail when available.
+
+The requests are made by the FlacFlow server (the browser loads the thumbnails and the image you open in Compare covers) to iTunes, Deezer and MusicBrainz / Cover Art Archive,
 with the header `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`; no account or key is needed.
 If a source does not answer, the others are still shown with a note. The measurement and the chosen image's download both go through the server, only to those sources' own image hosts, up to 25 MB, JPEG or PNG.
 
