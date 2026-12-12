@@ -571,3 +571,27 @@ def test_cover_jpg_for_album_split_across_folders(client, library, settings):
     assert all(not c["errors"] for c in covers)
     # the rest of the album keeps its album-level cover; the split-off track gets one in its folder
     assert {c["path"] for c in covers} == {"Yuki/Night/cover.jpg", "Other/Night/Disc 1/cover.jpg"}
+
+
+def test_compare_existing_tracks(client, library, settings):
+    open_ws(client)
+    run_export(client, plan(client))
+    preview = plan(client)
+    body = {key: preview[key] for key in ("profile_id", "destinations", "album_ids", "token")}
+    url = "/api/export/plan/conflicts"
+    assert client.post(url, json={**body, "token": "expired"}).status_code == 409
+    def results():
+        import json
+        response = client.post(url, json=body)
+        assert response.status_code == 200
+        return [json.loads(line) for line in response.text.splitlines()]
+    before = hash_tree(settings.export_flac)
+    rows = results()
+    assert {r["state"] for r in rows if r["destination"] == "flac"} == {"same"}
+    assert {r["state"] for r in rows if r["destination"] == "mp3"} == {"unknown"}
+    assert hash_tree(settings.export_flac) == before
+    row = next(r for r in rows if r["destination"] == "flac")
+    file = FLAC(settings.export_flac / row["path"])
+    file["TITLE"] = ["Another title"]
+    file.save()
+    assert any(r["path"] == row["path"] and r["state"] == "different" for r in results())
