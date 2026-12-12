@@ -89,9 +89,9 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
 
   const apply = useMutation({
     mutationFn: (c: CoverCandidate) => api.coverSearchApply(albumId, { full_url: c.full_url, provider: c.provider }),
-    onSuccess: (_d, c) => {
+    onSuccess: (r, c) => {
       void qc.invalidateQueries();
-      toastUndoable(qc, translate("coverSearch.applied", { provider: providerName(c.provider) }));
+      toastUndoable(qc, r, translate("coverSearch.applied", { provider: providerName(c.provider) }));
       onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),

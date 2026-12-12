@@ -15,6 +15,7 @@ import {
   type MouseEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -79,8 +80,10 @@ export interface GridLayout {
   shown?: string[];
   /** column widths in px set by the user (resize handle); columns without an entry use their default width */
   widths?: Record<string, number>;
+  /** Grouped views created with the Title-first default also keep it after width-only changes. */
+  pathAfterTitle?: true;
 }
-export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [] };
+export const EMPTY_LAYOUT: GridLayout = { order: [], hidden: [], custom: [], pathAfterTitle: true };
 
 /** Columns that start hidden (available in the column chooser): the check results, which only matter when a track
  * is not OK (the File cell shows an icon then). The user opts in from the Columns menu (layout.shown). */
@@ -123,7 +126,9 @@ export interface TrackGridProps {
   /** with grouping on: render album header rows (default) or only the ordered track rows */
   showAlbumHeaders?: boolean;
   selection: ReadonlySet<number>;
-  onSelectionChange: (next: Set<number>) => void;
+  onSelectionChange: (next: Set<number>, explicit?: boolean) => void;
+  /** Lets the workbench dismiss an overlapping drawer before the editor takes focus. */
+  onEditStart: () => void;
   actions: TrackActions;
   layout: GridLayout;
   onLayoutChange: (next: GridLayout) => void;
@@ -216,11 +221,17 @@ function tagWidth(key: string, headerLabel: string): number {
 }
 
 /** Column ids available for the data, in default order. */
-export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[], albumHeaders = false): { id: string; key?: string }[] {
+export function defaultColumnIds(
+  mode: GridMode,
+  keys: string[],
+  layout: Pick<GridLayout, "custom" | "pathAfterTitle">,
+  { grouped, headers }: { grouped?: boolean; headers?: boolean },
+): { id: string; key?: string }[] {
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
+  const pathAfterTitle = mode === "all" && grouped && layout.pathAfterTitle;
   // album group headers already name the album: the rows show the file instead of repeating it (UX review 2, P3)
-  if (mode === "all") out.push(albumHeaders ? { id: "_file" } : { id: "_album" }, { id: "_path" });
-  else out.push({ id: "_file" });
+  out.push({ id: mode === "all" && !(grouped && headers) ? "_album" : "_file" });
+  if (mode === "all" && !pathAfterTitle) out.push({ id: "_path" });
   out.push({ id: "_integrity" }, { id: "_analysis" });
   const seen = new Set<string>();
   const add = (k: string) => {
@@ -229,10 +240,13 @@ export function defaultColumnIds(mode: GridMode, keys: string[], custom: string[
     seen.add(f);
     out.push({ id: tagColId(k), key: k });
   };
-  for (const k of FIXED_TAGS) add(k);
+  for (const k of FIXED_TAGS) {
+    add(k);
+    if (k === "TITLE" && pathAfterTitle) out.push({ id: "_path" });
+  }
   for (const k of REQUIRED_TAGS) add(k);
   for (const k of keys) add(k);
-  for (const k of custom) add(k);
+  for (const k of layout.custom) add(k);
   return out;
 }
 
@@ -349,7 +363,7 @@ function CoverCell({ track, mismatch }: { track: TrackRow; mismatch: boolean }) 
   );
 }
 
-type Move = "down" | "right" | "left" | "none";
+type Move = "down" | "right" | "left" | "none" | "blur";
 
 function CellEditor({
   initial,
@@ -360,10 +374,10 @@ function CellEditor({
 }) {
   const done = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.focus();
+    el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
   const finish = (text: string | null, move: Move) => {
@@ -395,7 +409,7 @@ function CellEditor({
           finish(null, "none");
         } else e.stopPropagation();
       }}
-      onBlur={(e) => finish(e.target.value, "none")}
+      onBlur={(e) => finish(e.target.value, "blur")}
     />
   );
 }
@@ -416,6 +430,7 @@ export function TrackGrid({
   showAlbumHeaders = true,
   selection,
   onSelectionChange,
+  onEditStart,
   actions,
   layout,
   onLayoutChange,
@@ -427,10 +442,10 @@ export function TrackGrid({
 }: TrackGridProps) {
   const t = useT();
   const keysSig = unionKeys(tracks).join("\u0001");
-  const customSig = layout.custom.join("\u0001");
+  const { custom, pathAfterTitle } = layout;
   const defs = useMemo(
-    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], customSig ? customSig.split("\u0001") : [], !!groupByAlbum && showAlbumHeaders),
-    [mode, keysSig, customSig, groupByAlbum, showAlbumHeaders],
+    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], { custom, pathAfterTitle }, { grouped: groupByAlbum, headers: showAlbumHeaders }),
+    [mode, keysSig, custom, pathAfterTitle, groupByAlbum, showAlbumHeaders],
   );
   const metaById = useMemo(() => {
     const m = new Map<string, ColMeta>();
@@ -593,6 +608,9 @@ export function TrackGrid({
   }, [rows, tracks, grouped, showAlbumHeaders, collapsed]);
 
   const visibleIds = useMemo(() => items.flatMap((i) => (i.kind === "row" ? [i.row.original.id] : [])), [items]);
+  useEffect(() => {
+    if (active && (!visibleIds.includes(active.id) || !colIds.includes(active.col))) setActive(null);
+  }, [active, visibleIds, colIds]);
   const rowById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const onOrderRef = useRef(onOrder);
   onOrderRef.current = onOrder;
@@ -633,11 +651,12 @@ export function TrackGrid({
     const b = visibleIds.indexOf(to);
     if (a < 0 || b < 0) return false;
     const range = visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1);
-    onSelectionChange(new Set([...(base ?? []), ...range]));
+    onSelectionChange(new Set([...(base ?? []), ...range]), true);
     return true;
   };
 
   const cellClick = (e: MouseEvent, id: number, col: string) => {
+    focusGrid();
     setActive({ id, col });
     const additive = e.metaKey || e.ctrlKey;
     if (e.shiftKey && anchor.current !== null) {
@@ -648,7 +667,7 @@ export function TrackGrid({
       const next = new Set(selection);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      onSelectionChange(next);
+      onSelectionChange(next, true);
     } else onSelectionChange(new Set([id]));
   };
 
@@ -657,7 +676,7 @@ export function TrackGrid({
     if (next.has(id)) next.delete(id);
     else next.add(id);
     anchor.current = id;
-    onSelectionChange(next);
+    onSelectionChange(next, true);
   };
 
   const toggleGroup = (ids: number[]) => {
@@ -667,10 +686,10 @@ export function TrackGrid({
       if (all) next.delete(i);
       else next.add(i);
     }
-    onSelectionChange(next);
+    onSelectionChange(next, true);
   };
 
-  const toggleAll = () => onSelectionChange(allSelected ? new Set() : new Set(visibleIds));
+  const toggleAll = () => onSelectionChange(allSelected ? new Set() : new Set(visibleIds), true);
 
   // ---------------------------------------------------------------- navigation
 
@@ -726,6 +745,8 @@ export function TrackGrid({
     const meta = metaById.get(pos.col);
     const t = rowById.get(pos.id);
     if (!meta || meta.kind !== "tag" || !t) return;
+    onEditStart();
+    reveal(pos);
     const values = lookup(t.tags, meta.tagKey as string);
     if (seed === undefined && needsListEditor(values)) {
       const el = anchorEl ?? scrollRef.current?.querySelector(`[data-cell="${pos.id}:${CSS.escape(pos.col)}"]`);
@@ -757,7 +778,7 @@ export function TrackGrid({
 
   const finishEdit = (pos: CellPos, text: string | null, move: Move) => {
     setEditing(null);
-    focusGrid();
+    if (move !== "blur") focusGrid();
     if (text !== null) {
       const t = rowById.get(pos.id);
       const meta = metaById.get(pos.col);
@@ -786,17 +807,17 @@ export function TrackGrid({
 
   /** Remove a tag from the given tracks as one undo step, with a toast offering "Annulla modifica". */
   const removeTag = async (ids: number[], key: string) => {
-    const ok = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), { code: "label.op_remove", params: { key } });
-    if (ok) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key, n: ids.length }));
+    const result = await edit(ids.map((id) => ({ track_id: id, ops: [{ op: "remove", key }] })), { code: "label.op_remove", params: { key } });
+    if (result) toastUndoable(qc, result, t("workspace.keyRemovedFromTracks", { key, n: ids.length }));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (editing || multi || isTextEntry(e.target)) return;
+    if (editing || multi || e.target !== e.currentTarget || e.defaultPrevented) return;
     const meta = e.metaKey || e.ctrlKey;
     if (meta) {
       if (e.key.toLowerCase() === "a") {
         e.preventDefault();
-        onSelectionChange(new Set(visibleIds));
+        onSelectionChange(new Set(visibleIds), true);
       }
       return;
     }
@@ -817,10 +838,14 @@ export function TrackGrid({
         e.preventDefault();
         moveActive(0, -1, false);
         break;
-      case "Tab":
+      case "Tab": {
+        const col = active ? colIds.indexOf(active.col) : -1;
+        const direction = e.shiftKey ? -1 : 1;
+        if (col < 0 || !colIds[col + direction]) return;
         e.preventDefault();
-        moveActive(0, e.shiftKey ? -1 : 1, false);
+        moveActive(0, direction, false);
         break;
+      }
       case "Enter":
       case "F2":
         e.preventDefault();
@@ -833,7 +858,14 @@ export function TrackGrid({
         break;
       case "Escape":
         if (copied) setCopied(null);
-        else if (selection.size > 0) onSelectionChange(new Set());
+        else {
+          setActive(null);
+          anchor.current = null;
+          if (selection.size > 0) onSelectionChange(new Set());
+        }
+        break;
+      case "/":
+        // The workbench handles the filter shortcut. CellEditor receives literal slashes.
         break;
       default:
         if (e.key.length === 1 && !e.altKey && active && isEditable(active.col)) {
@@ -908,16 +940,6 @@ export function TrackGrid({
     e.clipboardData.setData("text/plain", text);
   };
 
-  const undoLast = () => {
-    void api.undo().then(
-      () => {
-        toast(t("workspace.pasteUndone"));
-        void qc.invalidateQueries();
-      },
-      (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
-    );
-  };
-
   /** Pastes `cells` into the active column (and the editable ones on its right) as ONE changeset. */
   const pasteCells = async (cells: ClipCell[][]) => {
     if (cells.length === 0 || cells.every((r) => r.length === 0)) return;
@@ -983,8 +1005,8 @@ export function TrackGrid({
     if (skippedReadOnly) toast(t("workspace.readOnlyColumns"), "warn");
     else if (inSel && !fill && cells.length !== targets.length)
       toast(t("workspace.pastedNOnM", { n, m: targets.length }), "warn");
-    const ok = await actions.edit(items, { code: "label.paste_rows", params: { n: items.length } });
-    if (ok) toast(t("workspace.pastedInRows", { n: items.length }), "info", { label: t("workspace.undo"), onClick: undoLast });
+    const result = await actions.edit(items, { code: "label.paste_rows", params: { n: items.length } });
+    if (result) toastUndoable(qc, result, t("workspace.pastedInRows", { n: items.length }), t("workspace.pasteUndone"));
   };
 
   /** Pasting an image from the system clipboard into the cover column: upload, then apply. */

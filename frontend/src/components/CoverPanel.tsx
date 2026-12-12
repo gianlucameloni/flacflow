@@ -68,10 +68,11 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
   const qc = useQueryClient();
   const removeCovers = async (action: "remove" | "remove_all", hash?: string) => {
     const n = wholeAlbum ? new Set(selected.map((t) => t.album_id)).size : ids.length;
-    const ok = await actions.pictures({ track_ids: ids, action, hash, whole_album: wholeAlbum });
-    if (ok)
+    const result = await actions.pictures({ track_ids: ids, action, hash, whole_album: wholeAlbum });
+    if (result)
       toastUndoable(
         qc,
+        result,
         wholeAlbum
           ? t("workspace.coversRemovedFromAlbums", { n })
           : t("workspace.coversRemovedFromTracks", { n: ids.length }),

@@ -279,10 +279,7 @@ def browse_info(path: Path, disc_re: re.Pattern[str]) -> dict[str, object]:
         return {"flac_count": count, "capped": capped, "size": size, "album_dirs": dirs}
 
 
-def count_members(path: Path) -> int:
-    """Number of file entries (not directories) in the ZIP; 0 when unreadable."""
-    try:
-        with zipfile.ZipFile(path) as zf:
-            return sum(1 for i in zf.infolist() if not i.is_dir())
-    except (zipfile.BadZipFile, OSError, ValueError):
-        return 0
+def member_paths(path: Path) -> list[str]:
+    """All file entries for cleanup, including members excluded from import."""
+    with _open(path) as zf:
+        return [normalize_member(i.filename) or "" for i in zf.infolist() if not i.is_dir()]

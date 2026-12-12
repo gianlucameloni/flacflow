@@ -69,7 +69,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "intl-titles" });
       void q.refetch();
-      toastUndoable(qc, t("intlReview.applied", { n: r.tags_written }));
+      toastUndoable(qc, r, t("intlReview.applied", { n: r.tags_written }));
     },
     onError: (e: Error) => toast(e.message, "error"),
   });

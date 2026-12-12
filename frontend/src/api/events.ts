@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { toast } from "../components/Toast";
 import { tMsg, translate, useLang } from "../i18n";
 import { BULK_FILL_REVIEW_HASH } from "../hooks/useBulkFill";
+import { refreshAfterHistory } from "./historyQueue";
 import type { BulkFillState, CleanupJobState, LyricsState, AnalysisState, DestCheckState, FolderCheckState, RestructureState, ExportRun, IntegrityState, Progress, WorkspaceInfo } from "./types";
 
 /** Subscribes to the backend SSE stream and keeps TanStack Query caches fresh. */
@@ -33,12 +34,7 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
     });
-    es.addEventListener("history.changed", () => {
-      void qc.invalidateQueries({ queryKey: ["workspace"] });
-      void qc.invalidateQueries({ queryKey: ["albums"] });
-      void qc.invalidateQueries({ queryKey: ["album-tracks"] });
-      void qc.invalidateQueries({ queryKey: ["all-tracks"] });
-    });
+    es.addEventListener("history.changed", () => refreshAfterHistory(qc));
     // export: the progress event carries the live snapshot of the run
     es.addEventListener("export.progress", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as Partial<ExportRun> & { run_id: number };

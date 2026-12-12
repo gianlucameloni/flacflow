@@ -182,6 +182,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
   const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
   const [ask, setAsk] = useState<"delete" | "overwrite" | null>(null);
+  const [discardIds, setDiscardIds] = useState<number[] | null>(null);
   const [filter, setFilter] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   // the plan must not be recomputed while the job changes the files under it
@@ -221,6 +222,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const start = useMutation({
     mutationFn: (overwriteOk: boolean) =>
       api.cleanup(runId, mode, {
+        discard_album_ids: mode === "keep" ? discardIds ?? [] : undefined,
         confirm_count: mode === "delete" ? Number(confirm) : undefined,
         include_unverified: includeUnverified,
         allow_delete_without_flac: allowNoFlac,
@@ -231,11 +233,14 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
       }),
     onSuccess: (s) => {
       setAsk(null);
+      setDiscardIds(null);
       onStarted(s);
     },
     onError: (e) => {
       setAsk(null);
+      setDiscardIds(null);
       toast(errMsg(e), "error");
+      void preview.refetch();
       if (mode === "archive") void archiveQ.refetch(); // a stale preview is replaced by the current one
     },
   });
@@ -248,9 +253,10 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
       : mode === "archive"
         ? !p.archive.allowed || !archiveReady
         : p.album_ids.length === 0);
-  const busy = start.isPending || running;
+  const busy = start.isPending || running || preview.isFetching || preview.isPlaceholderData;
   const onRun = () => {
-    if (mode === "delete") setAsk("delete");
+    if (mode === "keep" && p?.unexported_album_ids.length) setDiscardIds(p.unexported_album_ids);
+    else if (mode === "delete") setAsk("delete");
     else if (mode === "archive" && ap && ap.conflict_count > 0 && policy === "overwrite") setAsk("overwrite");
     else start.mutate(false);
   };
@@ -276,7 +282,8 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   if (!p) return <Loading />;
 
   // the albums the chosen mode takes, from the preview
-  const modeIds = new Set(mode === "keep" ? p.albums.map((a) => a.album_id) : mode === "archive" ? p.archive.album_ids : p.album_ids);
+  const modeIds = new Set(mode === "keep" ? p.keep_album_ids : mode === "archive" ? p.archive.album_ids : p.album_ids);
+  const unexported = new Set(p.unexported_album_ids);
   const rows = p.albums.filter((a) => modeIds.has(a.album_id));
   const blockedIds = new Map(p.blocked.map((b) => [b.album_id, b]));
   const unverifiedIds = new Set(p.unverified.map((u) => u.album_id));
@@ -292,11 +299,13 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const destinations = groups.filter((g) => !g.do_not_move && !g.error && g.moves.length > 0).length;
   const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? p.archive.file_count : p.file_count;
   const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? p.archive.album_ids.length : p.album_ids.length;
-  const notEligible = [
-    ...p.blocked.map((b) => ({ id: b.album_id, name: b.name, reason: b.reason })),
-    ...(includeUnverified ? [] : p.unverified.map((u) => ({ id: u.album_id, name: u.name, reason: u.reason }))),
-    ...(mode === "delete" ? p.forced_albums.map((f) => ({ id: f.album_id, name: f.name, reason: f.reason })) : []),
-  ];
+  const exclusions = [
+    ...(includeUnverified ? [] : p.unverified),
+    ...(mode === "delete" ? p.forced_albums : []),
+    ...p.blocked.filter((b) => mode === "delete" || b.kind !== "output_unavailable"),
+  ].filter((b) => !modeIds.has(b.album_id));
+  const notEligible = [...new Map(exclusions.map((b) => [b.album_id, b])).values()];
+  const zipReason = mode === "delete" ? p.zip?.reason : mode === "archive" ? p.archive.zip?.reason : null;
   const filterBox = (n: number) =>
     n > MANY && (
       <input
@@ -327,7 +336,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
               albums: p.zip.albums,
             })}
           </p>
-          {p.zip.reason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(p.zip.reason)}</p>}
+          {zipReason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(zipReason)}</p>}
         </div>
       )}
       {p.unverified.length > 0 && (
@@ -381,7 +390,9 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
           {opt(
             "delete",
             LABEL.delete,
-            p.delete_allowed ? (p.zip ? t("export.permanentlyDeletesThe") : t("export.permanentlyDeletesTheSourceFiles")) : t("export.notAvailableNoAlbumCan"),
+            p.delete_allowed
+              ? (p.zip ? t("export.permanentlyDeletesThe") : t("export.permanentlyDeletesTheSourceFiles"))
+              : p.zip?.reason ? t.msg(p.zip.reason) : t("export.notAvailableNoAlbumCan"),
             !p.delete_allowed,
           )}
         </div>
@@ -430,6 +441,10 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
                   <td className="px-2 py-1 text-xs">
                     {job ? (
                       <StatusIcon status={statusOf(a.album_id)} />
+                    ) : mode === "keep" && unexported.has(a.album_id) ? (
+                      <span className="text-amber-700 dark:text-amber-400">{t("cleanup.unexported")}</span>
+                    ) : blockedIds.get(a.album_id)?.kind === "output_unavailable" ? (
+                      <span className="break-all text-amber-700 dark:text-amber-400">{t.msg(blockedIds.get(a.album_id)!.reason)}</span>
                     ) : blockedIds.has(a.album_id) ? (
                       <span className="text-amber-700 dark:text-amber-400">{t("cleanup.statusChanged")}</span>
                     ) : unverifiedIds.has(a.album_id) ? (
@@ -453,7 +468,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
             <summary className="cursor-pointer font-medium">{t("cleanup.notEligible", { n: notEligible.length })}</summary>
             <ul className="mt-1 list-disc pl-4">
               {notEligible.map((b) => (
-                <li key={`${b.id}-${b.name}`}>
+                <li key={b.album_id} className="break-words">
                   {b.name}: {t.msg(b.reason)}
                 </li>
               ))}
@@ -563,9 +578,14 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
             <p className="text-sm" data-testid="cleanup-summary">
               <Summary mode={mode} albums={albumsN} files={files} destinations={destinations} conflicts={ap?.conflict_count ?? 0} policy={policy} />
             </p>
+            {mode === "keep" && unexported.size > 0 && (
+              <Alert tone="warn" data-testid="cleanup-discard-warning">
+                {t("cleanup.discardWarning", { n: unexported.size })}
+              </Alert>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Link to="/export" className="btn" data-testid="cleanup-back">
-                <ArrowLeft size={14} aria-hidden /> {t("cleanup.backToExport")}
+                <ArrowLeft size={14} aria-hidden /> {t(mode === "keep" && unexported.size ? "cleanup.exportAgain" : "cleanup.backToExport")}
               </Link>
               <Button variant={mode === "delete" ? "danger" : "primary"} disabled={nothing || busy} onClick={onRun} data-testid="cleanup-run">
                 {LABEL[mode]}
@@ -575,6 +595,16 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
         )}
       </div>
 
+      <ConfirmDialog
+        open={discardIds !== null}
+        title={t("cleanup.discardTitle")}
+        message={t("cleanup.discardWarning", { n: discardIds?.length ?? 0 })}
+        confirmLabel={t("cleanup.discardConfirm")}
+        danger
+        busy={start.isPending}
+        onConfirm={() => start.mutate(false)}
+        onCancel={() => setDiscardIds(null)}
+      />
       <Dialog
         open={ask === "delete"}
         onClose={() => setAsk(null)}

@@ -29,6 +29,8 @@ The rule types available in provider rules and in the common rules, and how the 
 
 Each rule has its own form and a live test on an album in the workspace.
 
+With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. Put optional identifiers such as `ISRC` in *Keep* to preserve them wherever the store supplied them.
+
 ## Pattern builder
 
 The pattern builder opens from the `tag_from_path` form with *Build from the file name*.

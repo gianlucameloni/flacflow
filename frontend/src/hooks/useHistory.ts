@@ -1,7 +1,8 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../api/client";
-import type { WorkspaceInfo } from "../api/types";
+import { isLatestEdit, pendingHistory, subscribeHistory, refreshAfterHistory } from "../api/historyQueue";
+import type { HistoryResult } from "../api/types";
 import { toast } from "../components/Toast";
 import { isTextEntry } from "../grid/tags";
 import { tMsg, translate } from "../i18n";
@@ -10,55 +11,66 @@ import { tMsg, translate } from "../i18n";
 export const HISTORY_EVENT = "flacflow:history-undone";
 const announce = () => window.dispatchEvent(new Event(HISTORY_EVENT));
 
-/** Toast with an "Annulla modifica" action that undoes the last changeset (mass removals, paste). */
-export function toastUndoable(qc: QueryClient, text: string, undoneText?: string) {
-  toast(text, "info", {
-    label: translate("workspace.undo"),
-    onClick: () => {
-      const label = qc.getQueryData<WorkspaceInfo>(["workspace"])?.undo_label;
-      void api.undo().then(
-        () => {
-          toast(undoneText ?? translate("workspace.undone", { label: label ? tMsg(label) : translate("workspace.lastChange") }));
-          announce();
-          void qc.invalidateQueries();
-        },
-        (err: unknown) => toast(err instanceof Error ? err.message : String(err), "error"),
-      );
-    },
-  });
+let undoToast: { revision: string; revoke: () => void } | undefined;
+
+function retireUndoToast() {
+  undoToast?.revoke();
+  undoToast = undefined;
 }
 
-/** Undo / redo mutations + current history state (labels for tooltips). */
+subscribeHistory(() => {
+  if (pendingHistory()) retireUndoToast();
+});
+
+async function navigate(qc: QueryClient, action: "undo" | "redo", revision?: string | null, undoneText?: string) {
+  if (pendingHistory() === "navigate") return;
+  try {
+    const res = await (action === "undo" ? api.undo(revision) : api.redo());
+    if (!res) return; // the preceding queued write failed or produced no changeset
+    qc.setQueryData(["workspace"], res.workspace);
+    const label = res.changeset ? tMsg(res.changeset.label) : translate("workspace.lastChange");
+    toast(undoneText ?? translate(action === "undo" ? "workspace.undone" : "workspace.redone", { label }));
+    announce();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), "error");
+  } finally {
+    refreshAfterHistory(qc, true);
+  }
+}
+
+/** Only the write that produced this toast may be undone, even if a different tab edits the workspace. */
+export function toastUndoable(qc: QueryClient, result: HistoryResult, text: string, undoneText?: string) {
+  const revision = result.changeset?.revision;
+  if (!revision || !isLatestEdit(result) || result.workspace.undo_revision !== revision) {
+    toast(text);
+    return;
+  }
+  retireUndoToast();
+  qc.setQueryData(["workspace"], result.workspace);
+  const revoke = toast(text, "info", {
+    label: translate("workspace.undo"),
+    onClick: () => {
+      if (isLatestEdit(result) && undoToast?.revision === revision) void navigate(qc, "undo", revision, undoneText);
+    },
+  });
+  undoToast = { revision, revoke };
+}
+
+/** Undo / redo actions + current history state (labels for tooltips). */
 export function useHistory() {
   const qc = useQueryClient();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
-  const refresh = () => void qc.invalidateQueries();
-  const onError = (e: Error) => toast(e.message, "error");
-  const undo = useMutation({
-    mutationFn: api.undo,
-    onSuccess: () => {
-      toast(translate("workspace.undone", { label: tMsg(ws.data?.undo_label) }));
-      announce();
-      refresh();
-    },
-    onError,
-  });
-  const redo = useMutation({
-    mutationFn: api.redo,
-    onSuccess: () => {
-      toast(translate("workspace.redone", { label: tMsg(ws.data?.redo_label) }));
-      announce();
-      refresh();
-    },
-    onError,
-  });
+  const pending = useSyncExternalStore(subscribeHistory, pendingHistory);
   const w = ws.data;
+  useEffect(() => {
+    if (undoToast && w && undoToast.revision !== w.undo_revision) retireUndoToast();
+  }, [w]);
   return {
     workspace: w,
-    canUndo: !!w?.can_undo && !undo.isPending,
-    canRedo: !!w?.can_redo && !redo.isPending,
-    undo: () => undo.mutate(),
-    redo: () => redo.mutate(),
+    canUndo: pending === "edit" || (pending === null && !!w?.can_undo),
+    canRedo: pending === null && !!w?.can_redo,
+    undo: () => void navigate(qc, "undo", w?.undo_revision),
+    redo: () => void navigate(qc, "redo"),
   };
 }
 

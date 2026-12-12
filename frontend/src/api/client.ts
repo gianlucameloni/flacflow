@@ -83,6 +83,7 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
+import { enqueueHistory, pendingHistory } from "./historyQueue";
 import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
@@ -135,6 +136,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+function writeHistory<T extends HistoryResult = HistoryResult>(url: string, init: RequestInit) {
+  return enqueueHistory("edit", () => request<T>(url, init));
+}
+
 export const api = {
   version: () => request<{ version: string }>("api/version"),
   browse: (path: string) =>
@@ -149,10 +154,18 @@ export const api = {
   closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
   albums: () => request<AlbumSummary[]>("api/albums"),
   albumTracks: (id: number) => request<AlbumTracks>(`api/albums/${id}/tracks`),
-  undo: () => request<unknown>("api/workspace/undo", { method: "POST" }),
-  redo: () => request<unknown>("api/workspace/redo", { method: "POST" }),
+  undo: (revision?: string | null) => {
+    const afterEdit = pendingHistory() === "edit";
+    return enqueueHistory("navigate", async (previous) => {
+      const expected = afterEdit ? previous?.changeset?.revision : revision;
+      if (afterEdit && !expected) return null;
+      const query = expected ? `?expected_revision=${encodeURIComponent(expected)}` : "";
+      return request<HistoryResult>(`api/workspace/undo${query}`, { method: "POST" });
+    });
+  },
+  redo: () => enqueueHistory("navigate", () => request<HistoryResult>("api/workspace/redo", { method: "POST" })),
   restoreAlbum: (albumId: number) =>
-    request<unknown>("api/workspace/restore", {
+    writeHistory("api/workspace/restore", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId }),
     }),
@@ -186,12 +199,12 @@ export const api = {
     common_only?: boolean;
   }) => request<AlbumDiff>("api/pipeline/test", { method: "POST", ...json(body) }),
   uniformTag: (albumId: number, tag: string, values: string[]) =>
-    request<unknown>(`api/albums/${albumId}/uniform-tag`, { method: "POST", ...json({ tag, values }) }),
+    writeHistory(`api/albums/${albumId}/uniform-tag`, { method: "POST", ...json({ tag, values }) }),
   setDiscTotal: (albumId: number, total: number) =>
-    request<unknown>(`api/albums/${albumId}/set-disc-total`, { method: "POST", ...json({ total }) }),
+    writeHistory(`api/albums/${albumId}/set-disc-total`, { method: "POST", ...json({ total }) }),
   /** a finding's one-click action: POST its endpoint (a path of this API) with its params */
   applyFinding: (endpoint: string, params: Record<string, unknown>) =>
-    request<unknown>(endpoint.replace(/^\//, ""), { method: "POST", ...json(params) }),
+    writeHistory(endpoint.replace(/^\//, ""), { method: "POST", ...json(params) }),
   dismissFinding: (albumId: number, key: string) =>
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/dismiss`, { method: "POST" }),
   restoreFinding: (albumId: number, key: string) =>
@@ -201,7 +214,7 @@ export const api = {
   previewPipeline: (body: PipelineRequest) =>
     request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
   applyPipeline: (body: PipelineRequest & { token: string }) =>
-    request<unknown>("api/pipeline/apply", { method: "POST", ...json(body) }),
+    writeHistory("api/pipeline/apply", { method: "POST", ...json(body) }),
   assignProvider: (body: { album_ids?: number[]; provider_id?: number | null; use_suggestions?: boolean }) =>
     request<{ changed: number }>("api/albums/assign-provider", { method: "POST", ...json(body) }),
   templatePreview: (body: { template: string; album_id?: number; track_ids?: number[]; limit?: number; ext?: string }) =>
@@ -214,9 +227,9 @@ export const api = {
 
   // --- grid edits
   editTracks: (items: EditItem[], label?: Msg) =>
-    request<HistoryResult>("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
+    writeHistory("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
   bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
-    request<HistoryResult>("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
+    writeHistory("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
   bulkPreview: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
     request<{ preview: BulkPreview }>("api/tracks/bulk", {
       method: "POST",
@@ -241,19 +254,19 @@ export const api = {
   intlTitles: (albumId: number, q: string, release: string) =>
     request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
   intlApply: (albumId: number, edits: IntlEdit[]) =>
-    request<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
+    writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" = "fill") =>
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[]) =>
-    request<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
+    writeHistory<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),
   bulkFillStart: (b: { tags: string[] | null; album_ids?: number[] | null }) =>
     request<{ started: boolean; total: number }>("api/online-fill/job", { method: "POST", ...json(b) }),
   bulkFillCancel: () => request<unknown>("api/online-fill/job/cancel", { method: "POST" }),
   bulkFillApply: (edits: BulkFillEdit[]) =>
-    request<HistoryResult & { tags_written: number; skipped: number }>("api/online-fill/job/apply", { method: "POST", ...json({ edits }) }),
+    writeHistory<HistoryResult & { tags_written: number; skipped: number }>("api/online-fill/job/apply", { method: "POST", ...json({ edits }) }),
   coverSearchApply: (albumId: number, body: { full_url: string; provider: string }) =>
-    request<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
+    writeHistory<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
   albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),
   editPictures: (body: {
     track_ids: number[];
@@ -261,7 +274,7 @@ export const api = {
     hash?: string;
     pic_type?: number;
     whole_album?: boolean;
-  }) => request<HistoryResult>("api/tracks/pictures", { method: "POST", ...json(body) }),
+  }) => writeHistory("api/tracks/pictures", { method: "POST", ...json(body) }),
   /** crop a cover to a square into a new picture (DESIGN 17.7); no box = the largest centred square */
   cropPictures: (body: {
     track_ids: number[];
@@ -271,13 +284,13 @@ export const api = {
     size?: number;
     resize?: number;
     whole_album?: boolean;
-  }) => request<HistoryResult & { picture: UploadedPicture | null }>("api/tracks/pictures/crop", { method: "POST", ...json(body) }),
+  }) => writeHistory<HistoryResult & { picture: UploadedPicture | null }>("api/tracks/pictures/crop", { method: "POST", ...json(body) }),
   mergeAlbums: (album_ids: number[], target_id: number) =>
-    request<HistoryResult>("api/albums/merge", { method: "POST", ...json({ album_ids, target_id }) }),
+    writeHistory("api/albums/merge", { method: "POST", ...json({ album_ids, target_id }) }),
   moveTracks: (track_ids: number[], target_album_id: number | null) =>
-    request<HistoryResult>("api/tracks/move", { method: "POST", ...json({ track_ids, target_album_id }) }),
+    writeHistory("api/tracks/move", { method: "POST", ...json({ track_ids, target_album_id }) }),
   restoreTracks: (track_ids: number[]) =>
-    request<HistoryResult>("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
+    writeHistory("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
 
   // --- export (Phase 4)
   encoderProfiles: () => request<EncoderProfile[]>("api/encoder-profiles"),
@@ -362,7 +375,7 @@ export const api = {
   importSettings: (document: unknown, mode: ImportMode) =>
     request<ImportPreview>("api/settings/file/import", { method: "POST", ...json({ document, mode }) }),
   fixAlbumArtist: (album_id: number) =>
-    request<unknown>("api/export/fix-albumartist", { method: "POST", ...json({ album_id }) }),
+    writeHistory("api/export/fix-albumartist", { method: "POST", ...json({ album_id }) }),
   integrity: () => request<IntegrityState>("api/integrity"),
   integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
     request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),
@@ -461,6 +474,7 @@ export const api = {
       confirm_count?: number;
       include_unverified?: boolean;
       allow_delete_without_flac?: boolean;
+      discard_album_ids?: number[];
       archive?: { groups: ArchiveGroupChoice[]; policy: ConflictPolicy; confirm_overwrite: boolean; token: string };
     } = {},
   ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),

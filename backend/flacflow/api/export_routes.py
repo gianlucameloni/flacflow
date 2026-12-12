@@ -630,6 +630,7 @@ def _overrides(groups: list[ArchiveGroupIn]) -> dict[str, dict[str, Any]]:
 
 class CleanupRequest(BaseModel):
     mode: Literal["keep", "archive", "delete"]
+    discard_album_ids: list[int] = []  # unexported edits explicitly acknowledged for keep
     confirm_count: int | None = None
     # albums with "skipped" (already present, unverifiable) files take part in delete
     include_unverified: bool = False
@@ -708,7 +709,7 @@ def cleanup_run(
         try:
             cleanup_mod.execute_cleanup(
                 session, settings, ws, run, body.mode, body.confirm_count, body.include_unverified,
-                body.allow_delete_without_flac, choice, check_only=True,
+                body.allow_delete_without_flac, choice, check_only=True, discard_album_ids=body.discard_album_ids,
             )
         except cleanup_mod.CleanupError as exc:  # (ConfirmationError is one)
             raise HTTPException(400, detail(exc)) from exc
@@ -733,7 +734,7 @@ def cleanup_run(
                 bus.publish("workspace.changed", {"status": "loaded"})
 
         job.start(ws.id, run.id, body.mode, body.confirm_count, body.include_unverified,  # type: ignore[arg-type]
-                  body.allow_delete_without_flac, choice, finish)
+                  body.allow_delete_without_flac, choice, finish, body.discard_album_ids)
     return job.state()
 
 

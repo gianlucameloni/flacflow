@@ -183,6 +183,8 @@ The album list, the *All tracks* view and the album page share one toolbar row u
 
 ### Columns
 
+- In a new grouped *All tracks* layout, *Path* follows *TITLE* so you can see the track title sooner. Saved layouts retain their column order.
+- Use the arrow keys to navigate cells. Tab and Shift+Tab move between columns and let you leave the grid at its edges. Outside a text field, `/` focuses the filter even with tracks selected. In a text field it inserts a slash.
 - The selection column and the first identity column (Album / File) stay fixed when scrolling horizontally.
 - The grid always has the columns of the required tags. The empty cells are highlighted, and the disc columns are hidden while the album has a single disc.
 - The *Integrity* and *Spectral analysis* columns are off by default (the *Integrity problems* and *Suspects* options of *Show* in the *All tracks* view turn their column on while they are active). The *File* cell shows an icon for a track that is corrupt, whose check failed, or whose analysis is suspect. Turn the columns on from *Columns*.
@@ -194,7 +196,7 @@ Every column header has a drag handle on its right edge: drag to resize, double-
 
 ### Side panel
 
-The side panel is opened and closed with the *Edit* button on the right of the toolbar (the state is remembered). From 1280 px it is inline and open by default; below 1280 px it opens as an overlaid drawer, by default as soon as you select something. *⋯ › Open the panel on selection* overrides that. `E` puts the cursor in the panel's first field (when no cell of the grid is active: with an active cell, typing a letter starts editing the cell) and `/` goes to the filter. The side panel always lists the required tags, an empty one as a highlighted field.
+Use *Edit* on the right of the toolbar to toggle the side panel. From 1280 px it opens inline by default and remembers your preference. On narrower screens it opens as a drawer when you explicitly select tracks, for example with a checkbox. *⋯ › Open the panel on selection* overrides that default. Clicking a cell lets you work in the grid, and starting an in-cell edit closes the drawer. `E` puts the cursor in the panel's first field when no grid cell is active. With an active cell, typing a letter starts editing the cell. The side panel always lists the required tags and highlights empty ones.
 
 With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › Albums and tags › Album fields](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
 

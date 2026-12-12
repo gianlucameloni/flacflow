@@ -75,7 +75,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
       ]),
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "online-fill" });
-      toastUndoable(qc, t("onlineFill.applied", { n: r.tags_written }));
+      toastUndoable(qc, r, t("onlineFill.applied", { n: r.tags_written }));
       onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),

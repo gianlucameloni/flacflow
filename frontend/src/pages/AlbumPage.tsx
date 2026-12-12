@@ -113,7 +113,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           mode="album"
           selection={selection}
           onSelectionChange={setSelection}
-          filters={
+          filter={
             <div className="relative">
               <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
               <input data-filter-input className="input w-56 !pl-7" placeholder={t("workspace.filterTagsFiles")} aria-label={t("workspace.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />

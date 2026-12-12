@@ -56,6 +56,23 @@ def archive(client: TestClient, run: dict):
 # ------------------------------------------------------------------ roots and setting
 
 
+def test_missing_export_and_hidden_track_allow_only_individual_archive_moves(aclient, library, settings, arch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    next(settings.export_flac.rglob("*.flac")).unlink()
+    folder = settings.source / "Acquisti/OTOTOY/Night"
+    private = folder / ".take.flac"
+    private.write_bytes(next(folder.glob("*.flac")).read_bytes())
+    original = private.read_bytes()
+    pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert not pv["delete_allowed"] and pv["archive"]["allowed"]
+    assert {m["kind"] for m in pv["archive"]["moves"]} == {"file"}
+    result = archive(aclient, run)
+    assert result.status_code == 200 and len(result.json()["moved"]) == 4
+    assert private.read_bytes() == original and not (arch / private.relative_to(settings.source)).exists()
+
+
 def test_no_archive_roots_by_default(client, settings):
     assert settings.archive_root_paths == []
     assert client.get("/api/config").json()["archive_roots"] == []
@@ -579,7 +596,7 @@ def test_archive_keeps_an_emptied_container_workspace_root(aclient, library, set
 
 def test_archive_removes_an_album_folder_that_is_the_workspace_root(aclient, library, settings, arch):
     set_archive(aclient, str(arch))
-    for extra in ("cover.jpg", "notes.pdf", "._01 a.flac"):  # leftovers keep a folder alive: remove them
+    for extra in ("cover.jpg", "notes.pdf", "._cover.jpg"):  # leftovers keep a folder alive: remove them
         (settings.source / "Acquisti/Nested/Rina/Blue" / extra).unlink()
     open_ws(aclient, "Acquisti/Nested/Rina/Blue")
     run = export(aclient)

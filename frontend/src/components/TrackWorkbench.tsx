@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Layers, PanelRight, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
@@ -31,6 +31,14 @@ import {
 import { labelMap, useT } from "../i18n";
 
 const NO_SELECTION: ReadonlySet<number> = new Set();
+
+function focusFilter(workbench: HTMLDivElement | null): boolean {
+  const input = workbench?.querySelector<HTMLInputElement>("[data-filter-input]");
+  if (!input) return false;
+  input.focus();
+  input.select();
+  return true;
+}
 
 function columnLabel(id: string, key?: string): string {
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
@@ -64,6 +72,7 @@ export function TrackWorkbench({
   showAlbumHeaders,
   selection,
   onSelectionChange,
+  filter,
   filters,
   countLabel,
   view,
@@ -80,7 +89,9 @@ export function TrackWorkbench({
   showAlbumHeaders?: boolean;
   selection: ReadonlySet<number>;
   onSelectionChange: (next: Set<number>) => void;
-  /** left toolbar zone: search / filter controls of the page */
+  /** Text filter, also shown on demand during selection. */
+  filter: ReactNode;
+  /** Other filter controls of the page. */
   filters?: ReactNode;
   /** muted text next to the filters, e.g. "12 / 40 tracce" */
   countLabel?: ReactNode;
@@ -105,6 +116,8 @@ export function TrackWorkbench({
         : savedLayout,
     [savedLayout, forceColumns],
   );
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const [filterOnSelection, setFilterOnSelection] = useState(false);
   const orderRef = useRef<number[]>([]);
   const [bulk, setBulk] = useState<{ spec: BulkSpec; selectedIds: number[]; visibleIds: number[] } | null>(null);
   const [menu, setMenu] = useState<{ kind: "columns" | "add" | "view"; anchor: Anchor } | null>(null);
@@ -113,7 +126,7 @@ export function TrackWorkbench({
   const wide = useMediaQuery("(min-width: 1280px)");
   const [panelOpen, setPanelOpen] = usePersistentState("flacflow.panelOpen.v2", true);
   const [hintDismissed, setHintDismissed] = usePersistentState("flacflow.hint.editing", false);
-  // null = never chosen: below 1280 px the panel opens on selection (it is a drawer there), on wide screens it is inline
+  // null = never chosen: explicit row selection opens the drawer on narrow screens.
   const [autoOpenChoice, setAutoOpen] = usePersistentState<boolean | null>("flacflow.panelAutoOpen", null);
   const autoOpen = autoOpenChoice ?? !wide;
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -125,16 +138,10 @@ export function TrackWorkbench({
 
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
 
-  // optional: open the side panel as soon as something gets selected
-  const hadSelection = useRef(false);
-  useEffect(() => {
-    if (autoOpen && selection.size > 0 && !hadSelection.current) {
-      if (wide) setPanelOpen(true);
-      else setDrawerOpen(true);
-    }
-    hadSelection.current = selection.size > 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection.size, autoOpen]);
+  const changeGridSelection = (next: Set<number>, explicit?: boolean) => {
+    onSelectionChange(next);
+    if (explicit && autoOpen && next.size > 0 && !open) setOpen(true);
+  };
   useEffect(() => {
     if (!focusRequest) return;
     if (wide) setPanelOpen(true);
@@ -150,7 +157,7 @@ export function TrackWorkbench({
 
   // "Edit in the panel →" and the E key: open the panel and put the cursor in its first field
   const focusPanelField = () => {
-    const root = document.querySelector('[data-testid="side-aside"], [data-testid="side-drawer"]');
+    const root = workbenchRef.current?.querySelector('[data-testid="side-aside"], [data-testid="side-drawer"]');
     const el = root?.querySelector<HTMLElement>('[data-testid^="field-"] input:not([type="checkbox"]), [data-testid^="field-"] textarea');
     if (!el) return;
     el.focus();
@@ -165,17 +172,21 @@ export function TrackWorkbench({
   };
   const focusPanelRef = useRef(openPanelAndFocus);
   focusPanelRef.current = openPanelAndFocus;
-  // "/" focuses the filter, "E" the first field of the panel (the grid's type-to-edit wins on an active cell)
+  useLayoutEffect(() => {
+    if (filterOnSelection) focusFilter(workbenchRef.current);
+  }, [filterOnSelection]);
+  useEffect(() => {
+    if (selection.size === 0) setFilterOnSelection(false);
+  }, [selection.size]);
+  // "/" focuses the filter. "E" opens the panel outside text fields and grid editing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if (isTextEntry(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
       if (e.key === "/") {
-        const el = document.querySelector<HTMLInputElement>("[data-filter-input]");
-        if (!el) return;
         e.preventDefault();
-        el.focus();
-        el.select();
+        setDrawerOpen(false);
+        if (!focusFilter(workbenchRef.current)) setFilterOnSelection(true);
       } else if (e.key === "e" || e.key === "E") {
         e.preventDefault();
         focusPanelRef.current();
@@ -200,7 +211,7 @@ export function TrackWorkbench({
   const openBulk = (spec: BulkSpec) =>
     setBulk({ spec, selectedIds: selectedOrdered(), visibleIds: visibleOrdered() });
 
-  const defs = defaultColumnIds(mode, knownKeys, layout.custom, !!groupByAlbum && showAlbumHeaders !== false);
+  const defs = defaultColumnIds(mode, knownKeys, layout, { grouped: groupByAlbum, headers: showAlbumHeaders !== false });
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
@@ -265,6 +276,7 @@ export function TrackWorkbench({
   const nChanged = useMemo(() => allTracks.filter((x) => x.modified_keys.length > 0).length, [allTracks]);
   const idle = (
     <>
+      {filter}
       {filters}
       {countLabel && (
         <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400" data-testid="track-count">
@@ -298,7 +310,7 @@ export function TrackWorkbench({
   );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" ref={workbenchRef}>
       <WorkspaceActionBar
         idle={idle}
         trailing={trailing}
@@ -319,6 +331,7 @@ export function TrackWorkbench({
         autoOpen={{ value: autoOpen, set: setAutoOpen }}
         onShowHint={() => setHintDismissed(false)}
       />
+      {nSel > 0 && filterOnSelection && filter}
 
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -328,7 +341,8 @@ export function TrackWorkbench({
             groupByAlbum={groupByAlbum}
             showAlbumHeaders={showAlbumHeaders}
             selection={selection}
-            onSelectionChange={onSelectionChange}
+            onSelectionChange={changeGridSelection}
+            onEditStart={() => setDrawerOpen(false)}
             actions={actions}
             layout={layout}
             onLayoutChange={setLayout}

@@ -88,6 +88,31 @@ def test_new_changeset_after_undo_discards_redo_tail(session):
     assert _tags(session)[0] == {"Artist": ["A"], "TITLE": ["t0"], "X": ["1"], "Y": ["3"]}
 
 
+@pytest.mark.parametrize("reset", ["undo", "partial_cleanup"])
+def test_contextual_undo_rejects_replaced_changeset(session, reset):
+    from flacflow.core.cleanup import _forget
+
+    ws, ids = _ws(session), _ids(session)
+    first = overlay.edit_tags(session, ws, [ids[0]], [TagOp("remove", "TITLE")])
+    first_revision = overlay.revision(first)
+    first_id = first.id
+    if reset == "undo":
+        overlay.undo(session, ws, first_revision)
+    else:
+        _forget(session, ws, [ids[0]])
+
+    replacement = overlay.edit_tags(session, ws, [ids[1]], [TagOp("remove", "TITLE")])
+    assert replacement.seq == 1 and replacement.id == first_id
+    target_revision = overlay.revision(replacement)
+    session.expire_all()  # a subsequent API request rebuilds the token from persisted values
+    with pytest.raises(overlay.OverlayError):
+        overlay.undo(session, ws, first_revision)
+    assert ws.undo_cursor == 1
+    assert "TITLE" not in session.get(Track, ids[1]).current_tags
+    assert overlay.undo(session, ws, target_revision)
+    assert session.get(Track, ids[1]).current_tags["TITLE"] == ["t1"]
+
+
 def test_restore_original_is_undoable(session):
     ws, ids = _ws(session), _ids(session)
     overlay.edit_tags(session, ws, ids, [TagOp("remove", "TITLE")])

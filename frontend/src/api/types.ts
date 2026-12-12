@@ -46,6 +46,7 @@ export interface WorkspaceInfo {
   unexported_changes?: { tracks: number; albums: number };
   can_redo?: boolean;
   undo_label?: MsgText;
+  undo_revision?: string | null;
   redo_label?: MsgText;
 }
 
@@ -568,7 +569,7 @@ export interface BulkPreview {
 }
 
 export interface HistoryResult {
-  changeset: { seq: number; label: MsgText } | null;
+  changeset: { seq: number; label: MsgText; revision: string } | null;
   workspace: WorkspaceInfo;
   album_id?: number;
   changed_tracks?: number;
@@ -1303,13 +1304,15 @@ export interface CleanupPreview {
   unverified: { album_id: number; name: string; reason: MsgText; files: string[] }[];
   /** albums "keep" forgets (everything exported, even modified/unverified ones) */
   keep_album_count: number;
+  keep_album_ids: number[];
+  unexported_album_ids: number[];
   /** albums with forced tracks (corrupt sources exported on request): keep only */
   forced_albums: { album_id: number; name: string; reason: MsgText }[];
   delete_allowed: boolean;
   has_flac: boolean;
   extra_files: string[];
   extra_files_more: number;
-  blocked: { album_id: number; name: string; reason: MsgText; kind: "failed" | "modified" }[];
+  blocked: { album_id: number; name: string; reason: MsgText; kind: "failed" | "modified" | "output_unavailable" }[];
   whole_folders: string[];
   files: string[];
   left: string[];
@@ -1382,7 +1385,7 @@ export interface GeneralSettings {
   /** DATE precision (DESIGN 18.17): year only (YYYY), full date (YYYY-MM-DD, year when unknown) or kept as is */
   date_precision: DatePrecision;
   default_date_precision: DatePrecision;
-  /** the tag schema (DESIGN 18.16): required and recommended tags; every other tag is removed by the whitelist rule */
+  /** the tag schema (DESIGN 18.16): required, recommended and Keep tags, plus the ordered album fields */
   tag_schema: TagSchema;
   default_tag_schema: TagSchema;
   /** tags FlacFlow's tools write: the whitelist never removes them */

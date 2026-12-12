@@ -24,9 +24,9 @@ function ApplyButtons({ action, testId }: { action: Extract<Action, { type: "app
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (v: { params: Record<string, unknown>; done?: ApplyAlternative["done"] }) => api.applyFinding(action.endpoint, v.params),
-    onSuccess: (_d, v) => {
+    onSuccess: (r, v) => {
       void qc.invalidateQueries();
-      toastUndoable(qc, tMsg(v.done ?? action.done ?? action.label));
+      toastUndoable(qc, r, tMsg(v.done ?? action.done ?? action.label));
     },
     onError: (e: Error) => toast(e.message, "error"),
   });

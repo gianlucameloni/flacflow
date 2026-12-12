@@ -48,7 +48,7 @@ export function BulkFillReview({ open, onClose }: { open: boolean; onClose: () =
       api.bulkFillApply(selected.map(({ item, f }) => ({ album_id: item.album_id, tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source }))),
     onSuccess: (r) => {
       void qc.invalidateQueries();
-      toastUndoable(qc, t("bulkFill.applied", { n: r.tags_written }));
+      toastUndoable(qc, r, t("bulkFill.applied", { n: r.tags_written }));
       onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),

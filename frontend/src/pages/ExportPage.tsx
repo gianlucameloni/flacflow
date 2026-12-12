@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
@@ -35,6 +35,11 @@ import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type PreviewInput = Parameters<typeof api.exportPlan>[0];
+type PreviewStatus =
+  | { input: PreviewInput; status: "loading" | "ready" }
+  | { input: PreviewInput; status: "failed"; error: string };
 
 const STATUS_LABEL = labelMap("runStatus");
 const HOOK_STATUS = labelMap("hookStatus");
@@ -690,11 +695,10 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
-  /** the request key the plan on screen was computed for: a plan of another key must not be started */
-  const [planKey, setPlanKey] = useState("");
+  const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
   // how to treat files already at the destination: «skip» is preselected (the safe answer)
   const [conflict, setConflict] = useState<"skip" | "overwrite">("skip");
-  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const [confirmOverwrite, setConfirmOverwrite] = useState<ExportPlan | null>(null);
   // corrupt tracks the user chose to export anyway (sent as force_tracks)
   const [forced, setForced] = useState<Set<number>>(new Set());
   const [forceAsk, setForceAsk] = useState<number[] | null>(null);
@@ -734,54 +738,60 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey]);
 
-  // the preview computes itself (UX review 2, C): on open and whenever the albums, destinations, profile or forced
-  // tracks change, debounced; only the latest answer is kept
-  const wantKey = profile && dests ? JSON.stringify([checkKey, [...sel].sort((x, y) => x - y), [...forced].sort((x, y) => x - y), tick]) : "";
-  const seq = useRef(0);
-  const preview = useMutation({
-    mutationFn: async (key: string) => {
-      const n = ++seq.current;
-      const p = await api.exportPlan({
-        profile_id: profile!.id,
-        destinations: activeDests,
-        album_ids: sel.size === allIds.length ? null : [...sel],
-        force_tracks: [...forced],
-      });
-      return { p, key, n };
-    },
-    onSuccess: ({ p, key, n }) => {
-      if (n !== seq.current) return;
-      setPlan(p);
-      setPlanKey(key);
-    },
-    onError: (e) => toast(errMsg(e), "error"),
-  });
-  const canPreview = !!profile && activeDests.length > 0 && sel.size > 0 && albums.isSuccess;
-  useEffect(() => {
-    if (!canPreview || wantKey === "") return;
-    const id = window.setTimeout(() => preview.mutate(wantKey), 350);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantKey, canPreview]);
-  const recompute = () => preview.mutate(wantKey);
-  const fresh = plan !== null && planKey === wantKey;
+  const previewInput = profile && activeDests.length > 0 && sel.size > 0 && albums.isSuccess ? {
+    profile_id: profile.id,
+    destinations: activeDests,
+    album_ids: sel.size === allIds.length ? null : [...sel].sort((x, y) => x - y),
+    force_tracks: [...forced].sort((x, y) => x - y),
+  } : null;
+  const inputKey = previewInput && JSON.stringify([previewInput, checkKey, [...sel].sort((x, y) => x - y), tick]);
+  // The key describes the payload and all external inputs that require a new preview.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const request = useMemo(() => previewInput, [inputKey]);
+  const previewAttempt = useRef(0);
+  const computePreview = useCallback(async (input: PreviewInput) => {
+    const attempt = ++previewAttempt.current;
+    setPreviewStatus({ input, status: "loading" });
+    try {
+      const next = await api.exportPlan(input);
+      if (attempt !== previewAttempt.current) return;
+      setPlan(next);
+      setPreviewStatus({ input, status: "ready" });
+    } catch (error) {
+      if (attempt !== previewAttempt.current) return;
+      setPreviewStatus({ input, status: "failed", error: errMsg(error) });
+    }
+  }, []);
+  useLayoutEffect(() => {
+    if (!request) return;
+    const id = window.setTimeout(() => void computePreview(request), 350);
+    return () => {
+      window.clearTimeout(id);
+      previewAttempt.current++;
+    };
+  }, [computePreview, request]);
+  const currentPreview = previewStatus?.input === request ? previewStatus : null;
+  const recompute = () => {
+    if (request) void computePreview(request);
+  };
+  const fresh = currentPreview?.status === "ready";
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
-    onSuccess: () => {
-      toastUndoable(qc, t("export.albumartistSetOn"), t("export.albumartistRestored"));
+    onSuccess: (r) => {
+      toastUndoable(qc, r, t("export.albumartistSetOn"), t("export.albumartistRestored"));
       void qc.invalidateQueries();
       setTick((n) => n + 1);
     },
     onError: (e) => toast(errMsg(e), "error"),
   });
   const start = useMutation({
-    mutationFn: () =>
+    mutationFn: (current: ExportPlan) =>
       api.startExport({
-        profile_id: plan!.profile_id,
-        destinations: plan!.destinations,
-        album_ids: plan!.album_ids,
-        token: plan!.token,
-        conflict: plan!.existing_count > 0 ? conflict : null,
+        profile_id: current.profile_id,
+        destinations: current.destinations,
+        album_ids: current.album_ids,
+        token: current.token,
+        conflict: current.existing_count > 0 ? conflict : null,
         force_tracks: [...forced],
       }),
     onSuccess: (r) => {
@@ -825,7 +835,11 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const runPipelineFor = (albumId: number) => setPipeAlbum(albumId);
   const selectedAlbums = list.filter((a) => sel.has(a.id));
   const excludeAlbums = (ids: number[]) => setSelected(new Set([...sel].filter((id) => !ids.includes(id))));
-  const canStart = !!plan && fresh && plan.ok && !start.isPending && !preview.isPending;
+  const canStart = !!plan && fresh && plan.ok && !start.isPending;
+  const overwriteCurrent = canStart && confirmOverwrite !== null && confirmOverwrite === plan && conflict === "overwrite";
+  const existingAudio = plan?.items.filter((item) => item.exists).length ?? 0;
+  const existingAccessories = (plan?.existing_count ?? 0) - existingAudio;
+  const audioToSkip = conflict === "skip" ? existingAudio : 0;
   const groups = plan ? groupPlanErrors(plan, list) : [];
   const blockedIds = [...new Set(groups.map((g) => g.albumId))];
   const decisionWarns = plan ? planWarnings(plan, "decision") : [];
@@ -901,25 +915,33 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
         subtitle={t("export.computeWhatWould")}
         testId="export-step-2"
         actions={
-          <button className="link text-sm" disabled={!canPreview || preview.isPending} onClick={recompute} data-testid="recompute">
-            {t("export.recomputePreview")}
+          <button className="link text-sm" disabled={!currentPreview || currentPreview.status === "loading"} onClick={recompute} data-testid="recompute">
+            {currentPreview?.status === "failed" ? t("common.retry") : t("export.recomputePreview")}
           </button>
         }
       >
         {/* the summary and the start button, side by side: nothing else to press */}
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700" data-testid="export-summary">
           <div className="min-w-0 flex-1 space-y-0.5 text-sm">
-            {!canPreview ? (
+            {!request ? (
               <span className="text-zinc-500 dark:text-zinc-400">{t("export.noPreviewChoose")}</span>
-            ) : !plan ? (
-              <span className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400" data-testid="plan-computing">
+            ) : currentPreview?.status === "failed" ? (
+              <Alert tone="error" title={t("export.previewFailed")} data-testid="plan-failed">
+                {currentPreview.error}
+              </Alert>
+            ) : currentPreview?.status === "loading" ? (
+              <span className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400" data-testid="plan-computing" role="status">
                 <Spinner /> {t("export.computingThePreview")}
               </span>
+            ) : !fresh || !plan ? (
+              <span className="text-zinc-500 dark:text-zinc-400" data-testid="plan-waiting">{t("export.previewWaiting")}</span>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="plan-header">
-                  <span>
-                    <strong>{plan.item_count}</strong> {t("export.filesToWrite")}
+                  <span data-testid="plan-workload">
+                    <strong>{t("export.plannedAudioN", { n: plan.item_count })}</strong>
+                    {plan.ok && ` · ${t("export.audioToWriteN", { n: plan.item_count - audioToSkip })}`}
+                    {audioToSkip > 0 && plan.ok && ` · ${t("export.audioToSkipN", { n: audioToSkip })}`}
                   </span>
                   {plan.tiers.block > 0 ? (
                     <span className="font-medium text-red-700 dark:text-red-400" data-testid="plan-errors">
@@ -937,19 +959,12 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                       {t("status.decide", { n: plan.tiers.decision })}
                     </span>
                   )}
-                  {(preview.isPending || !fresh) && (
-                    <span className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      <Spinner /> {t("export.computing")}
-                    </span>
-                  )}
                 </div>
-                <div className="text-zinc-500 dark:text-zinc-400">
-                  {!plan.ok ? t("export.fixTheBlocking") : t("export.readyToWriteN", { n: plan.item_count })}
-                </div>
+                {!plan.ok && <div className="text-zinc-500 dark:text-zinc-400">{t("export.fixTheBlocking")}</div>}
               </>
             )}
           </div>
-          {blockedIds.length > 0 && blockedIds.length < sel.size && (
+          {fresh && blockedIds.length > 0 && blockedIds.length < sel.size && (
             <Button data-testid="export-without-blocked" onClick={() => excludeAlbums(blockedIds)}>
               {t("export.exportWithoutBlocked")}
             </Button>
@@ -959,7 +974,11 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
             icon={Play}
             disabled={!canStart}
             data-testid="start-export"
-            onClick={() => (hasPresent && conflict === "overwrite" ? setConfirmOverwrite(true) : start.mutate())}
+            onClick={() => {
+              if (!plan || !canStart) return;
+              if (hasPresent && conflict === "overwrite") setConfirmOverwrite(plan);
+              else start.mutate(plan);
+            }}
           >
             {start.isPending ? t("export.starting") : t("export.startExport")}
           </Button>
@@ -967,6 +986,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
 
         {plan && (
           <div className={`space-y-3 ${fresh ? "" : "opacity-60"}`} data-testid="plan">
+            {!fresh && <p className="text-sm font-medium" data-testid="plan-previous">{t("export.previousPreview")}</p>}
             <ul className="space-y-0.5 text-sm" data-testid="plan-bases">
               {plan.destinations.map((d) => (
                 <li key={d}>
@@ -1005,6 +1025,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                     <legend className="font-medium">
                       {plan.existing_count > 0 ? t("export.existingAtDestination", { n: plan.existing_count }) : t("export.alreadyAtDestination")}
                     </legend>
+                    {existingAccessories > 0 && <p>{t("export.existingAccessoriesN", { n: existingAccessories })}</p>}
                     <DestCheckWarnings plan={plan} kind="present" />
                     {plan.existing_count > 0 && (
                       <div>
@@ -1119,16 +1140,16 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
         onCancel={() => setForceAsk(null)}
       />
       <ConfirmDialog
-        open={confirmOverwrite}
+        open={overwriteCurrent}
         title={t("export.overwriteTheExisting")}
-        message={t("export.overwriteMessage", { n: plan?.existing_count ?? 0 })}
+        message={t("export.overwriteMessage", { n: confirmOverwrite?.existing_count ?? 0 })}
         confirmLabel={t("export.overwriteAndExport")}
         danger
         onConfirm={() => {
-          setConfirmOverwrite(false);
-          start.mutate();
+          setConfirmOverwrite(null);
+          if (overwriteCurrent && confirmOverwrite) start.mutate(confirmOverwrite);
         }}
-        onCancel={() => setConfirmOverwrite(false)}
+        onCancel={() => setConfirmOverwrite(null)}
       />
     </div>
     </DestLabelCtx.Provider>
@@ -1182,6 +1203,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   const success = r.status === "done" && !problems;
   const outcomeWarnings = r.status === "done" && !problems ? runOutcomeWarnings(r) : 0;
   const exportedSomething = tot.written + tot.verified + tot.skipped > 0;
+  const allSkipped = success && tot.total > 0 && tot.skipped === tot.total;
   const albumsShown = albumsOpen ?? (running || problems || !success);
   const tone = problems || outcomeWarnings > 0 || r.status === "cancelled" || r.status === "interrupted" ? "warn" : success ? "ok" : "info";
   const counters: { key: string; node: React.ReactNode }[] = [
@@ -1214,6 +1236,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
       ),
     });
   if (tot.skipped > 0) counters.push({ key: "skipped", node: <span>{t("export.skippedN", { n: tot.skipped })}</span> });
+  if (allSkipped) counters.push({ key: "all-skipped", node: <strong data-testid="run-no-writes">{t("export.noFilesWritten")}</strong> });
   if (tot.error > 0) counters.push({ key: "error", node: <span className="font-medium text-red-700 dark:text-red-400">{t("count.error", { n: tot.error })}</span> });
   if (tot.cancelled > 0) counters.push({ key: "cancelled", node: <span className="text-amber-700 dark:text-amber-400">{t("export.stoppedN", { n: tot.cancelled })}</span> });
 

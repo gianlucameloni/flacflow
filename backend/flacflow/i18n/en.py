@@ -68,6 +68,9 @@ EN: dict[str, Any] = {
     "auto.profile_missing": "The export profile chosen for this provider no longer exists: choose it again",
     "auto.no_profile": "No export profile",
     # ---- cleanup
+    "cleanup.output_unavailable": "Audio copy missing or unreadable ({path}). Restore the copy and refresh the preview, or export the album again before deleting the originals.",
+    "cleanup.confirm_discard_edits": "Refresh the preview and confirm which albums should lose their unexported edits.",
+    "cleanup.zip_unexported_audio": "The ZIP contains unexported audio ({path}). Keep or archive the ZIP.",
     "cleanup.modified": "modified after the export: export again",
     "cleanup.not_exported": {"one": "{n} file not exported successfully", "other": "{n} files not exported successfully"},
     "cleanup.not_exported_vf": {"one": "{n} file not exported successfully ({vf} with failed verification)", "other": "{n} files not exported successfully ({vf} with failed verification)"},
@@ -778,6 +781,7 @@ EN: dict[str, Any] = {
     "workspace.close_cleanup_running": "Cleanup running: wait for it to finish before closing the workspace",
     "workspace.close_automatic_running": "Automatic processing running: no workspace to close",
     "unexported_changes": "There are unexported changes: closing the workspace loses them.",
+    "history.changed": "History has changed. The selected edit can no longer be undone.",
     "history.nothing_undo": "Nothing to undo",
     "history.nothing_redo": "Nothing to redo",
     "cover.none": "No cover",

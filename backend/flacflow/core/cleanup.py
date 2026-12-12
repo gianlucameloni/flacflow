@@ -5,11 +5,12 @@ moved to the archive folder unchanged (``archive``, DESIGN 12.7) or deleted (``d
 with forced tracks (corrupt sources exported on request) can be kept or archived - moving
 destroys nothing - but never deleted. ``skipped`` items (destination
 already present) count only when the existing FLAC destination provably carries the same audio
-(STREAMINFO MD5); otherwise the album is *unverified* and, like an album whose tags/pictures/source
-changed after the run, is only eligible for ``keep`` (unverified ones also with an explicit opt-in).
+(STREAMINFO MD5). Other skipped outputs require an explicit opt-in for archive or delete. A changed
+source or overlay leaves only ``keep`` available. Forgetting unexported edits requires confirmation.
 
 Conservative by design:
 
+* delete reopens every requested audio copy during preview, validation and execution;
 * an album folder is deleted as a whole only when *every* audio file below it belongs to a
   successfully exported track (anything else - images, PDFs, cue sheets - travels with it);
 * otherwise only the exported track files are deleted and the rest is reported as left;
@@ -54,12 +55,12 @@ from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import archive_rules, general, overlay, sources, zipimport
 from .export import destinations as dst
-from .paths import is_inside, resolve_inside, to_rel
+from .paths import is_inside, logical_rel, resolve_inside, to_rel
+from .scan import SOURCE_EXTS
 from .workspace import discard_session_cache
 
 MODES = ("keep", "archive", "delete")
-AUDIO_EXT = (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".ape", ".wv", ".dsf", ".dff")
-SOURCE_AUDIO = (".flac", ".wav", ".aiff", ".aif", ".dsf", ".dff", ".m4a", ".mp3", ".opus", ".ogg")
+AUDIO_EXT = (*SOURCE_EXTS, ".aac", ".ape", ".wv", ".wma", ".alac", ".aifc", ".m4b", ".caf", ".mka", ".au", ".oga")
 EXTRA_CAP = 200
 
 
@@ -84,6 +85,7 @@ class CleanupPlan:
     track_ids: list[int] = field(default_factory=list)
     unverified: list[dict[str, Any]] = field(default_factory=list)  # skipped, not provably exported
     keep_album_ids: list[int] = field(default_factory=list)  # what "keep" forgets
+    unexported_album_ids: list[int] = field(default_factory=list)  # keep would discard edits
     keep_track_ids: list[int] = field(default_factory=list)
     forced_albums: list[dict[str, Any]] = field(default_factory=list)  # keep-only (DESIGN 12.5)
     has_flac: bool = True  # the run wrote/targets a FLAC destination
@@ -98,6 +100,8 @@ class CleanupPlan:
         return {
             "album_ids": self.album_ids,
             "unverified": self.unverified,
+            "keep_album_ids": self.keep_album_ids,
+            "unexported_album_ids": self.unexported_album_ids,
             "keep_album_count": len(self.keep_album_ids),
             "forced_albums": self.forced_albums,
             "delete_allowed": bool(self.album_ids),
@@ -115,14 +119,37 @@ class CleanupPlan:
         }
 
 
-def _audio_files(folder: Path) -> list[Path]:
-    out: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(folder):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-        # every source format counts (DESIGN 17.2): a folder is removed as a whole only when all its
-        # audio, whatever the format, belongs to exported tracks
-        out += [Path(dirpath) / f for f in filenames if f.lower().endswith(SOURCE_AUDIO) and not f.startswith(".")]
-    return out
+@dataclass
+class _Inventory:
+    audio: set[Path] = field(default_factory=set)
+    extras: list[Path] = field(default_factory=list)
+    uncertain: set[Path] = field(default_factory=set)
+
+
+def _inventory(folder: Path) -> _Inventory:
+    """Inspect hidden entries too. Links, special files and unreadable entries rule out a whole-folder move/delete."""
+    inventory = _Inventory()
+    pending = [folder]
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    path = Path(entry.path)
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(path)
+                        elif not entry.is_file(follow_symlinks=False):
+                            inventory.uncertain.add(path)
+                        elif entry.name.lower().endswith(AUDIO_EXT):
+                            inventory.audio.add(path)
+                        else:
+                            inventory.extras.append(path)
+                    except OSError:
+                        inventory.uncertain.add(path)
+        except OSError:
+            inventory.uncertain.add(directory)
+    return inventory
 
 
 def _all_files(folder: Path) -> int:
@@ -139,14 +166,14 @@ def _flac_md5(path: Path) -> int:
         return 0
 
 
-def _skipped_verified(settings: Settings, item: ExportItem, track: Track | None) -> bool:
+def _skipped_verified(settings: Settings, item: ExportItem, src_rel: str) -> bool:
     """A skipped item counts as exported only if the existing FLAC destination has the same audio."""
-    if item.destination != "flac" or track is None:
+    if item.destination != "flac" or not src_rel:
         return False  # MP3 (re-encoded) files cannot be verified
     try:
         base = Path(item.base_path) if item.base_path else settings.default_base("flac")
         dest = resolve_inside(base, item.path)
-        src = sources.resolve_source(settings, track.rel_path)
+        src = sources.resolve_source(settings, src_rel)
         if not dest.is_file() or not src.is_file():
             return False
         want = _flac_md5(src)
@@ -176,6 +203,38 @@ def counts_as_exported(item: ExportItem) -> bool:
     return item.status == "written" and not item.verify_enabled
 
 
+def _unavailable_output(settings: Settings, item: ExportItem) -> str | None:
+    """Return the expected path when the audio cannot be read at the base recorded by this run."""
+    path = Path(item.base_path) / item.path
+    try:
+        base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
+        path = base / item.path
+        dest = resolve_inside(base, item.path)
+        if dest.is_file() and not dest.is_relative_to(settings.source.resolve()):
+            with dest.open("rb", buffering=0) as stream:
+                if stream.read(1):
+                    return None
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return str(path)
+
+
+def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
+    missing: dict[int, list[str]] = {}
+    names: dict[int, str] = {}
+    for item in items:
+        if item.kind == "track" and item.album_id is not None and item.album_id in album_ids:
+            path = _unavailable_output(settings, item)
+            if path is not None:
+                missing.setdefault(item.album_id, []).append(path)
+                names[item.album_id] = item.album_name
+    return [
+        {"album_id": aid, "name": names[aid], "kind": "output_unavailable",
+         "reason": Msg("cleanup.output_unavailable", path=paths[0]), "files": paths[:20]}
+        for aid, paths in missing.items()
+    ]
+
+
 MODIFIED_REASON = Msg("cleanup.modified")
 
 
@@ -197,6 +256,9 @@ def classify_albums(
     modified: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
     for aid, rows in per_album.items():
+        track_rows = [r for r in rows if r.kind == "track"]
+        if not any(r.track_id in tracks for r in track_rows):
+            continue  # an earlier partial cleanup already forgot this album
         name = rows[0].album_name
         bad = [r for r in rows if r.status != "skipped" and not counts_as_exported(r)]
         if bad:
@@ -204,13 +266,12 @@ def classify_albums(
             reason = Msg("cleanup.not_exported_vf", n=len(bad), vf=vf) if vf else Msg("cleanup.not_exported", n=len(bad))
             failed.append({"album_id": aid, "name": name, "kind": "failed", "reason": reason})
             continue
-        track_rows = [r for r in rows if r.kind == "track"]
         if any(not _unchanged(settings, r, tracks.get(r.track_id)) for r in track_rows):  # type: ignore[arg-type]
             modified.append({"album_id": aid, "name": name, "kind": "modified", "reason": MODIFIED_REASON})
             continue
         skipped = [
             r for r in track_rows
-            if r.status == "skipped" and not _skipped_verified(settings, r, tracks.get(r.track_id))  # type: ignore[arg-type]
+            if r.status == "skipped" and not _skipped_verified(settings, r, tracks[r.track_id].rel_path)  # type: ignore[index]
         ]
         if skipped:
             unverified.append(
@@ -245,22 +306,24 @@ def plan_cleanup(
     ws: Workspace,
     run: ExportRun,
     include_unverified: bool = False,
-    allow_forced: bool = False,
+    mode: str = "delete",
 ) -> CleanupPlan:
-    """``allow_forced``: albums with forced tracks take part in the filesystem plan (archive)."""
+    """Plan filesystem targets for the requested mode. The primary preview shows delete targets."""
     ok, unverified, modified, failed = classify_albums(session, settings, ws, run)
     root = _ws_root(settings, ws)
-    forced_rows = session.exec(
-        select(ExportItem).where(ExportItem.run_id == run.id, col(ExportItem.forced).is_(True))
-    ).all()
+    items = list(session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all())
+    forced_rows = [item for item in items if item.forced]
     forced_ids = {r.album_id for r in forced_rows if r.album_id is not None}
+    candidates = {*ok, *(u["album_id"] for u in unverified)}
+    unavailable = _unavailable_outputs(settings, items, candidates - forced_ids) if mode == "delete" else []
+    unavailable_ids = {row["album_id"] for row in unavailable}
     fs_albums = [
         a
         for a in [*ok, *([u["album_id"] for u in unverified] if include_unverified else [])]
-        if allow_forced or a not in forced_ids
+        if a not in unavailable_ids and (mode == "archive" or a not in forced_ids)
     ]
     plan = CleanupPlan(
-        fs_albums, track_ids=[], blocked=[*failed, *modified], whole_folders=[], files=[], left=[],
+        fs_albums, track_ids=[], blocked=[*failed, *modified, *unavailable], whole_folders=[], files=[], left=[],
         file_count=0, track_count=0, unverified=unverified,
         has_flac="flac" in (run.destinations or []),
     )
@@ -269,21 +332,28 @@ def plan_cleanup(
         {"album_id": a, "name": names.get(a, ""),
          "reason": Msg("cleanup.forced")}
         for a in sorted(forced_ids, key=lambda x: x or 0)
-        if a in {*ok, *(u["album_id"] for u in unverified)}
+        if a in candidates
     ]
     plan.keep_album_ids = [*ok, *(u["album_id"] for u in unverified), *(m["album_id"] for m in modified)]
     keep_set = set(plan.keep_album_ids)
-    plan.keep_track_ids = [
-        i.track_id
-        for i in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
-        if i.kind == "track" and i.album_id in keep_set and i.track_id is not None
-    ]
+    keep_tracks = dict(session.exec(
+        select(ExportItem.track_id, ExportItem.album_id)
+        .join(Track, col(Track.id) == col(ExportItem.track_id))
+        .where(Track.workspace_id == ws.id, ExportItem.run_id == run.id,
+               ExportItem.kind == "track", col(ExportItem.album_id).in_(keep_set))
+    ).all())
+    plan.keep_track_ids = list(keep_tracks)
+    if mode != "archive":
+        dirty_tracks = overlay.unexported_track_albums(session, ws, set(plan.keep_track_ids))
+        plan.unexported_album_ids = sorted({keep_tracks[tid] for tid in dirty_tracks})
+    if mode == "keep":
+        return plan
     if sources.is_zip(ws):
-        return _plan_zip(session, settings, ws, plan, set(fs_albums))
+        return _plan_zip(session, settings, ws, plan, set(fs_albums), mode)
     fs_set = set(fs_albums)
     exported_ids = {
         i.track_id
-        for i in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
+        for i in items
         if i.kind == "track" and i.album_id in fs_set and i.track_id is not None
     }
     tracks = session.exec(
@@ -301,29 +371,26 @@ def plan_cleanup(
         if (f != root or _root_movable(settings, root)) and is_inside(root, f) and f.is_dir():
             folders.add(f)
     whole: list[Path] = []
-    for f in sorted(folders, key=lambda p: len(p.parts)):
-        if any(f.is_relative_to(w) for w in whole):
-            continue
-        audio = _audio_files(f)
-        if audio and all(p.resolve() in exported for p in audio) and not any(
-            p.is_symlink() for p in f.rglob("*")
-        ):
-            whole.append(f)
-    covered = lambda p: any(p.is_relative_to(w) for w in whole)  # noqa: E731
-    loose = sorted(p for p in exported if not covered(p))
-    count = sum(_all_files(w) for w in whole) + sum(1 for p in loose if p.is_file())
-    left: set[str] = set()
-    for p in loose:
-        for sibling in _audio_files(p.parent):
-            if sibling.resolve() not in exported:
-                left.add(to_rel(settings.source, sibling))
+    whole_file_count = 0
+    left: set[Path] = set()
     extras: list[str] = []
-    for w in whole:
-        for dirpath, _dn, filenames in os.walk(w):
-            for fn in filenames:
-                fp = Path(dirpath) / fn
-                if fp.resolve() not in exported:
-                    extras.append(to_rel(settings.source, fp))
+    source = settings.source.resolve()
+    # Also inspect loose tracks' parents when the workspace root itself cannot be moved.
+    inspected: list[Path] = []
+    for folder in sorted(folders | {p.parent for p in exported}, key=lambda p: (len(p.parts), p)):
+        if any(folder.is_relative_to(w) for w in whole):
+            continue
+        if folder not in folders and any(folder.is_relative_to(parent) for parent in inspected):
+            continue
+        inventory = _inventory(folder)
+        inspected.append(folder)
+        unknown_audio = inventory.audio - exported
+        left.update(unknown_audio | inventory.uncertain)
+        if folder in folders and inventory.audio and not unknown_audio and not inventory.uncertain:
+            whole.append(folder)
+            whole_file_count += len(inventory.audio) + len(inventory.extras)
+            extras.extend(p.relative_to(source).as_posix() for p in inventory.extras)
+    loose = sorted(p for p in exported if not any(p.is_relative_to(w) for w in whole))
     extras.sort()
     plan.extra_files = extras[:EXTRA_CAP]
     plan.extra_files_more = max(0, len(extras) - EXTRA_CAP)
@@ -337,30 +404,73 @@ def plan_cleanup(
             plan.target_tracks[to_rel(settings.source, p)] = [by_path[p]]  # type: ignore[list-item]
     plan.whole_folders = [to_rel(settings.source, w) for w in whole]
     plan.files = [to_rel(settings.source, p) for p in loose if p.is_file()]
-    plan.left = sorted(left)
-    plan.file_count = count
+    plan.left = sorted(p.relative_to(source).as_posix() for p in left)
+    plan.file_count = len(plan.files) + whole_file_count
     return plan
 
 
+def _previous_zip_outputs(
+    session: Session, settings: Settings, ws: Workspace, remaining: set[str], plan: CleanupPlan,
+) -> Msg | None:
+    """Members forgotten by an earlier Keep still travel with the ZIP. Recheck that run's outputs too."""
+    kept_runs = [
+        run.id for run in session.exec(select(ExportRun).where(ExportRun.workspace_id == ws.id)).all()
+        if (run.cleanup or {}).get("mode") == "keep"
+    ]
+    rows = session.exec(select(ExportItem).where(
+        col(ExportItem.run_id).in_(kept_runs), ExportItem.kind == "track",
+    ).order_by(col(ExportItem.run_id).desc())).all()
+    by_member: dict[str, list[ExportItem]] = {}
+    for item in rows:
+        member = logical_rel(item.src_rel)
+        if member in remaining:
+            latest = by_member.setdefault(member, [])
+            if not latest or latest[0].run_id == item.run_id:
+                latest.append(item)
+    for member in sorted(remaining):
+        outputs = by_member.get(member, [])
+        if not outputs:
+            return Msg("cleanup.zip_unexported_audio", path=member)
+        for item in outputs:
+            path = _unavailable_output(settings, item)
+            if path is not None:
+                return Msg("cleanup.output_unavailable", path=path)
+            verified_skip = item.status == "skipped" and _skipped_verified(settings, item, item.src_rel)
+            if item.forced or not (counts_as_exported(item) or verified_skip):
+                return Msg("cleanup.zip_unexported_audio", path=member)
+        if not any(item.destination == "flac" for item in outputs):
+            plan.has_flac = False  # deleting older MP3-only originals also needs explicit confirmation
+    return None
+
+
 def _plan_zip(
-    session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, fs_albums: set[int]
+    session: Session, settings: Settings, ws: Workspace, plan: CleanupPlan, fs_albums: set[int], mode: str
 ) -> CleanupPlan:
     """A ZIP is indivisible: archive/delete act on the ZIP file and only when *every* album in it
     is exported and verified (and the ZIP is still the one that was opened); otherwise only
     ``keep`` is possible. The extracted copies are never a target: they always go away."""
     tracks = session.exec(select(Track).where(Track.workspace_id == ws.id)).all()
     albums = {t.album_id for t in tracks}
-    inner = 0
+    members: list[str] = []
     size = 0
+    reason = sources.zip_problem(settings, ws)
     try:
         zp = sources.zip_path(settings, ws)
         size = zp.stat().st_size
-        inner = zipimport.count_members(zp)
-    except (OSError, ValueError):
-        pass
-    reason = sources.zip_problem(settings, ws)
+        members = zipimport.member_paths(zp)
+    except (OSError, ValueError, zipimport.ZipImportError):
+        reason = reason or Msg("zip.invalid")
+    inner = len(members)
+    if reason is None and mode == "delete":
+        reason = next((b["reason"] for b in plan.blocked if b["kind"] == "output_unavailable"), None)
     if reason is None and (not tracks or not albums <= fs_albums):
         reason = Msg("cleanup.zip_indivisible", n=len(albums), eligible=len(albums & fs_albums))
+    if reason is None and mode == "delete":
+        exported_ids = set(plan.keep_track_ids)
+        exported_members = {logical_rel(t.rel_path) for t in tracks if t.id in exported_ids}
+        remaining = {m for m in members if m.lower().endswith(AUDIO_EXT)} - exported_members
+        if remaining:
+            reason = _previous_zip_outputs(session, settings, ws, remaining, plan)
     plan.zip = {
         "rel": ws.root_rel, "name": ws.name, "size": size, "inner_files": inner,
         "albums": len(albums), "eligible": len(albums & fs_albums), "reason": reason,
@@ -393,6 +503,18 @@ def _drop_staging_if_empty(session: Session, ws: Workspace, report: dict[str, An
 # ------------------------------------------------------------------ filesystem operations
 
 
+def _remove_empty_dir(path: Path) -> bool:
+    # On macOS rmdir can also discard a directory containing only AppleDouble-looking files.
+    try:
+        with os.scandir(path) as entries:
+            if next(entries, None) is not None:
+                return False
+        path.rmdir()
+        return True
+    except OSError:
+        return False
+
+
 def _prune_empty(start: Path, root: Path, source: Path | None = None) -> None:
     """Remove now-empty directories from ``start`` upwards, never ``root`` itself. With ``source`` (the
     source root) it also stops at the source root and at its top-level folders (``Qobuz/``): those are the
@@ -402,9 +524,7 @@ def _prune_empty(start: Path, root: Path, source: Path | None = None) -> None:
     while cur != root and is_inside(root, cur) and cur.is_dir():
         if top is not None and (cur == top or cur.parent == top):
             return
-        try:
-            cur.rmdir()  # only succeeds when empty
-        except OSError:
+        if not _remove_empty_dir(cur):
             return
         cur = cur.parent
 
@@ -422,11 +542,8 @@ def _prune_workspace_root(session: Session, settings: Settings, ws: Workspace, p
     source's top-level folder (``HDtracks/``), which stays like the source root. Only empty folders are removed."""
     if sources.is_zip(ws) or not _root_movable(settings, root):
         return
-    if root.exists():
-        try:
-            root.rmdir()  # only succeeds when empty
-        except OSError:
-            return
+    if root.exists() and not _remove_empty_dir(root):
+        return
     _prune_empty(root.parent, settings.source.resolve(), settings.source)
 
 
@@ -687,17 +804,16 @@ def album_rows(session: Session, ws: Workspace, run: ExportRun, plan: CleanupPla
     if not ids:
         return []
     albums = session.exec(select(Album).where(col(Album.id).in_(ids))).all()
-    names = {
-        r.album_id: r.album_name
-        for r in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
-        if r.album_id is not None
-    }
-    counts: dict[int, int] = {}
-    for t in session.exec(select(Track).where(Track.workspace_id == ws.id, col(Track.album_id).in_(ids))).all():
-        counts[t.album_id] = counts.get(t.album_id, 0) + 1  # type: ignore[index]
+    names: dict[int, str] = {}
+    counts: dict[int, set[int]] = {}
+    kept = set(plan.keep_track_ids)
+    for row in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all():
+        if row.kind == "track" and row.album_id is not None and row.track_id in kept:
+            names[row.album_id] = row.album_name
+            counts.setdefault(row.album_id, set()).add(row.track_id)
     return sorted(
         ({"album_id": a.id, "name": names.get(a.id, ""),  # type: ignore[arg-type]
-          "folder": a.folder_rel, "files": counts.get(a.id, 0)}  # type: ignore[arg-type]
+          "folder": a.folder_rel, "files": len(counts.get(a.id, set()))}  # type: ignore[arg-type]
          for a in albums),
         key=lambda r: (r["folder"], r["album_id"]),
     )
@@ -715,7 +831,7 @@ def archive_preview(
     the albums by the rule that matches them, with the destination and the archived path; ``conflicts`` the
     files that already exist at their destination; ``token`` identifies this exact plan."""
     root = _ws_root(settings, ws)
-    plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=True)
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode="archive")
     raw = general.get_archive_dir(session, settings)
     archive_dir, err = general.validate_archive_dir(session, settings, raw, root) if raw else (None, None)
     has_rules = bool(archive_rules.get_rules(session))
@@ -1022,8 +1138,7 @@ def _merge_dir(src: Path, dest: Path, stop: Path, policy: str, src_rel: str, don
                     done.error = Msg("cleanup.merge_partial", n=done.files, error=reason) if done.files else Msg("cleanup.not_moved", error=reason)
                 return done
     for dirpath, _dn, _fn in os.walk(src, topdown=False):  # the folders that were emptied go with the move
-        with contextlib.suppress(OSError):
-            Path(dirpath).rmdir()
+        _remove_empty_dir(Path(dirpath))
     done.whole = not done.skipped
     return done
 
@@ -1241,6 +1356,7 @@ def execute_cleanup(
     archive: ArchiveChoice | None = None,
     progress: Progress | None = None,
     check_only: bool = False,
+    discard_album_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Apply ``mode`` and forget the handled tracks in the workspace. Returns a report.
 
@@ -1250,7 +1366,7 @@ def execute_cleanup(
     say = progress or (lambda **_: None)
     if mode not in MODES:
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
-    plan = plan_cleanup(session, settings, ws, run, include_unverified, allow_forced=mode == "archive")
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode=mode)
     if plan.errors:
         raise CleanupError(join(plan.errors, sep=" "))
     root = _ws_root(settings, ws)
@@ -1259,6 +1375,8 @@ def execute_cleanup(
         "albums": 0, "tracks": 0,
     }
     if mode == "keep":
+        if set(discard_album_ids or []) != set(plan.unexported_album_ids):
+            raise ConfirmationError(Msg("cleanup.confirm_discard_edits"))
         if not plan.keep_track_ids:
             raise CleanupError(Msg("cleanup.nothing_to_keep"))
         if check_only:
@@ -1273,6 +1391,11 @@ def execute_cleanup(
         session.commit()
         return report
     if not plan.album_ids:
+        unavailable = [b["reason"] for b in plan.blocked if b["kind"] == "output_unavailable"]
+        if unavailable:
+            raise CleanupError(join(unavailable, sep=" "))
+        if plan.zip and plan.zip["reason"]:
+            raise CleanupError(plan.zip["reason"])
         raise CleanupError(Msg("cleanup.no_eligible"))
     if mode == "delete" and not plan.has_flac and not allow_delete_without_flac:
         raise ConfirmationError(Msg("cleanup.no_flac_confirm"))
