@@ -297,7 +297,9 @@ def test_policy_keep_both_is_the_default_and_renames_with_a_suffix(aclient, libr
     open_ws(aclient)
     run = export(aclient, ["Night"])
     original = (settings.source / NIGHT / FIRST).read_bytes()
-    rep = archive(aclient, run).json()  # no choices at all: what the automatic mode does
+    r = archive(aclient, run)  # no choices at all: what the automatic mode does
+    assert r.status_code == 200, r.text  # (a refusal would say why instead of failing on a missing key)
+    rep = r.json()
     assert rep["errors"] == [] and rep["renamed_count"] == 1 and rep["skipped_count"] == 0
     assert (dest / FIRST).read_bytes() == b"mine"
     assert (dest / "1_01_T11 (2).flac").read_bytes() == original
