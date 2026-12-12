@@ -1987,6 +1987,12 @@ export const it = {
   // phase 22a
   "export.blockedAlbumsN": { one: "{n} album bloccato", other: "{n} album bloccati" },
   "export.rulesPendingN": { one: "{n} album con regole da applicare", other: "{n} album con regole da applicare" },
+  "export.analyzeConflicts": "Confronta i file audio esistenti",
+  "export.stopAnalysis": "Interrompi confronto",
+  "export.analysis_same": "Audio, tag e copertina coincidono",
+  "export.analysis_different": "Diverso",
+  "export.analysis_unknown": "Non verificato",
+  "export.analysisIncomplete": "Il confronto è terminato prima di controllare tutti i file.",
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 

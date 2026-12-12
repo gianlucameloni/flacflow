@@ -1987,6 +1987,12 @@ export const en: Record<MessageKey, Message> = {
   // phase 22a
   "export.blockedAlbumsN": { one: "{n} blocked album", other: "{n} blocked albums" },
   "export.rulesPendingN": { one: "{n} album with rules not applied", other: "{n} albums with rules not applied" },
+  "export.analyzeConflicts": "Compare existing audio files",
+  "export.stopAnalysis": "Stop comparison",
+  "export.analysis_same": "Audio, tags and cover match",
+  "export.analysis_different": "Different",
+  "export.analysis_unknown": "Unverified",
+  "export.analysisIncomplete": "Comparison ended before all files were checked.",
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 

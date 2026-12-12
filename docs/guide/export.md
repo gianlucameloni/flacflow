@@ -340,3 +340,9 @@ The history is informational only: no function reads it to decide anything (conf
 ## See also
 
 [Destinations](destinations.md), [Export templates](templates.md), [Quality checks](quality.md), [Cleanup](cleanup.md).
+
+### Comparing existing audio files
+
+In the preview, choose *Compare existing audio files* to inspect each conflicting track. Results arrive file by file. A match confirms audio, export tags and embedded artwork. A difference includes the first discrepancy found. Lossy transcodes, reduced-resolution conversions and tags that depend on a new ReplayGain measurement can remain unverified. Stop the comparison at any time. The comparison only reads files and leaves skip/overwrite under your control.
+
+Nell’anteprima scegli *Confronta i file audio esistenti* per controllare le tracce già presenti. Un risultato positivo conferma audio, tag di esportazione e copertina incorporata. Per i file diversi viene indicata la prima differenza. Le conversioni lossy, la riduzione di risoluzione e i tag ReplayGain da calcolare possono rimanere non verificati. Puoi interrompere il confronto in qualsiasi momento. La scelta tra saltare e sovrascrivere resta manuale.

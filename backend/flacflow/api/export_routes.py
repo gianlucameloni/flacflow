@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
@@ -15,7 +16,7 @@ from ..core import dest_check, sources, tiers
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
 from ..core.export import destinations as dst
-from ..core.export import planner
+from ..core.export import conflicts, planner
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.jobslot import JOB_SLOT
@@ -417,6 +418,26 @@ def export_plan(
     )
     view["notes"] = [*view["notes"], *check.get("notes", [])]
     return view
+
+
+class ConflictRequest(PlanRequest):
+    token: str
+
+
+@router.post("/export/plan/conflicts")
+def analyze_conflicts(
+    body: ConflictRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> StreamingResponse:
+    plan, profile = _plan(session, ws, settings, body)
+    if plan.token != body.token:
+        raise fail(409, "export.plan_changed")
+    rows = conflicts.results(session.get_bind(), settings, plan, prof.load_configs(profile),
+                             prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"))
+    return StreamingResponse(rows, media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
 
 def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_errors: bool = True) -> dict[str, Any]:
