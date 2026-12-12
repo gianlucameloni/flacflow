@@ -2101,6 +2101,8 @@ export const en: Record<MessageKey, Message> = {
   "edition.candidateTracks": "Edition tracks ({n})",
   "edition.noTracklist": "This source did not return a track list.",
   "edition.confirm": "Use this edition",
+  "edition.releaseDate": "Edition release date",
+  "edition.originalDate": "First release date",
   "edition.reviewFields": "Select each field you want to apply from this edition.",
   "edition.replaceFields": "Existing values",
   "edition.replaceHelp": "Select a row to replace the current values shown.",

@@ -549,3 +549,34 @@ def test_edition_review_requires_a_pick_and_checks_reviewed_values(client, libra
     assert tags_of(client, ids[0])["LABEL"] == ["Moon Records"]
     assert client.post("/api/workspace/undo").status_code == 200
     assert tags_of(client, ids[0])["LABEL"] == ["New Local Records"]
+
+
+@pytest.mark.parametrize("first_release", ["2019-12-24", ""])
+def test_edition_review_distinguishes_edition_and_original_dates(client, library, monkeypatch, first_release):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    ids = list(english(client, aid, date="2019-12-24").values())
+    use(monkeypatch, itunes_night(), mb_night(date="2020-05-01", first=first_release))
+    picked = f"musicbrainz:{MB_ID}"
+    result = lookup(client, aid, mode="edition", release=picked)
+    edition_date = next(row for row in result["differs"] if row["tag"] == "DATE")
+    assert edition_date["value"] == "2020"  # workspace's year precision
+    assert edition_date["current"] == ["2019-12-24"]
+    originals = [row for row in result["fields"] if row["tag"] == "ORIGINALDATE"]
+    if not first_release:
+        assert not originals
+        return
+    assert [row["value"] for row in originals] == ["2019-12-24"]
+    applied = client.post(f"/api/albums/{aid}/online-fill/apply", json={"release": picked, "edits": originals})
+    assert applied.status_code == 200 and applied.json()["tags_written"] == len(ids)
+    assert tags_of(client, ids[0])["DATE"] == ["2019-12-24"]
+    assert tags_of(client, ids[0])["ORIGINALDATE"] == ["2019-12-24"]
+
+
+def test_discogs_master_date_is_not_an_edition_date():
+    release = of.ident.Release(
+        "discogs", "123", "Night", "Yuki", "2019", 1, "full",
+        of.Msg("intl.detail_bare", where="Discogs"), raw={"rec": {}},
+    )
+    schema = {"required": ["DATE"], "recommended": ["ORIGINALDATE"], "keep": []}
+    assert of.edition_fields({1: {}}, release, None, schema, "keep") == ([], [])
