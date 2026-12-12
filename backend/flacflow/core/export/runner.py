@@ -74,6 +74,7 @@ from .profiles import (
     get_intl_format,
     load_configs,
 )
+from .publication import publish, recovery_write
 from .verify import (
     VerifyCancelled,
     verify_alac,
@@ -265,6 +266,7 @@ class RunConfig:
     forbid: Callable[[Path], str | None] | None = None  # "never write/delete here" guard
     # ReplayGain stage (DESIGN 12.3): per album the tracks to measure; empty when the option is off
     rg_albums: list[rgm.AlbumRequest] = field(default_factory=list)
+    recovering: bool = False
 
 
 def summarize(
@@ -440,13 +442,14 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
+        confirmed: dict[tuple[str, str], tuple[int, int, str]] | None = None,
     ) -> ExportRun:
         # the check and the thread start are one critical section: two parallel POSTs cannot
         # both pass ``is_running()``
         with self._start_lock:
             if self.is_running():
                 raise ExportBusy(Msg("export.busy"))
-            return self._start(session, ws, plan, profile, policy, encoder)
+            return self._start(session, ws, plan, profile, policy, encoder, confirmed)
 
     def _start(
         self,
@@ -456,6 +459,7 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
+        confirmed: dict[tuple[str, str], tuple[int, int, str]] | None = None,
     ) -> ExportRun:
         cfgs = load_configs(profile)
         intl_format = get_intl_format(session)
@@ -485,6 +489,9 @@ class ExportManager:
 
         run = ExportRun(
             workspace_id=ws.id,  # type: ignore[arg-type]
+            recovery_inputs={"profile_id": profile.id, "album_ids": plan.album_ids,
+                             "force_tracks": sorted({i.track_id for i in plan.items if i.forced}),
+                             "signature": plan.recovery_signature},
             profile_name=plan.profile_name,
             destinations=list(plan.destinations),
             policy=policy,
@@ -770,6 +777,24 @@ class ExportManager:
                 )
             )
             rows[row.id] = (ci.album_id, name, ci.destination, "checksum", "pending")  # type: ignore[index]
+        if confirmed is not None:
+            pending = []
+            for job in jobs:
+                fp = confirmed.get((job.destination, job.path))
+                if fp is None:
+                    pending.append(job)
+                    continue
+                # Accessory jobs retain references to these members and can use their checked hashes.
+                job.fp = fp
+                job.status = "verified" if cfgs[job.destination].verify else "written"
+                row = session.get(ExportItem, job.item_id)
+                assert row is not None
+                row.status = "skipped"
+                row.message = Msg("export.recovery_kept")
+                row.output_sha256 = fp[2]
+                rows[job.item_id] = (*rows[job.item_id][:4], "skipped")
+                session.add(row)
+            jobs = pending
         session.commit()
         session.refresh(run)
 
@@ -777,6 +802,7 @@ class ExportManager:
             policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders),
             hist_run_id, dict(plan.bases), dst.Guard(self.settings, sources.guard_dir(self.settings, ws)).dir_problem,
         )
+        cfg.recovering = confirmed is not None
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
             self._rows = rows
@@ -907,7 +933,7 @@ class ExportManager:
             raise Cancelled
 
     def _set_status(
-        self, run_id: int, item_id: int, status: str, message: str | None = None
+        self, run_id: int, item_id: int, status: str, message: str | None = None, sha256: str | None = None
     ) -> None:
         with self._lock:
             row = self._rows.get(item_id)
@@ -918,6 +944,7 @@ class ExportManager:
             if it is not None:
                 it.status = status
                 it.message = message
+                it.output_sha256 = sha256
                 s.add(it)
                 s.commit()
 
@@ -1070,7 +1097,10 @@ class ExportManager:
         status, message = "written", None
         wrote = False
         fp: tuple[int, int, str] | None = None
+        publication = recovery_write.set(cfg.recovering)
         try:
+            if cfg.recovering and job.dest.exists():
+                raise ExportError(Msg("export.recovery_arrived"))
             if job.dest.exists() and cfg.policy != "overwrite":
                 status, message = "skipped", Msg("export.already_present")
             elif isinstance(job, TrackJob):
@@ -1125,12 +1155,14 @@ class ExportManager:
         except Exception as exc:  # noqa: BLE001
             status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
+            recovery_write.reset(publication)
             with self._lock:
                 self._running.pop(job.item_id, None)
         job.fp, job.status, job.message = fp, status, message
         if fp is not None and _counts_as_exported(status, cfg.cfgs[job.destination].verify):
             self._record_history(job, cfg, status, fp)
-        self._set_status(run_id, job.item_id, status, message)
+        self._set_status(run_id, job.item_id, status, message,
+                         fp[2] if fp and status in ("written", "verified") else None)
         self.bus.publish(
             "export.file",
             {"run_id": run_id, "item_id": job.item_id, "destination": job.destination,
@@ -1314,7 +1346,7 @@ class ExportManager:
         try:
             tmp.write_bytes(out)
             self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -1348,7 +1380,7 @@ class ExportManager:
                     digest.update(chunk)
                     fout.write(chunk)
                     self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -1379,7 +1411,7 @@ class ExportManager:
         try:
             tmp.write_bytes(data)
             self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -1410,7 +1442,7 @@ class ExportManager:
         try:
             tmp.write_bytes(data)
             self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -1453,7 +1485,7 @@ class ExportManager:
         try:
             tmp.write_bytes(data)
             self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
@@ -1506,7 +1538,7 @@ class ExportManager:
         try:
             tmp.write_bytes(data)
             self._check_cancel()
-            os.replace(tmp, job.dest)
+            publish(tmp, job.dest)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise

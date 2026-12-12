@@ -595,3 +595,53 @@ def test_compare_existing_tracks(client, library, settings):
     file["TITLE"] = ["Another title"]
     file.save()
     assert any(r["path"] == row["path"] and r["state"] == "different" for r in results())
+
+
+def test_recover_partial_export(client, library, settings):
+    from sqlmodel import select
+
+    from flacflow.db.models import ExportRun
+
+    open_ws(client)
+    original = run_export(client, plan(client))
+    with Session(client.app.state.engine) as session:
+        run = session.exec(select(ExportRun).where(ExportRun.id == original["id"])).one()
+        run.status = "interrupted"
+        session.add(run)
+        session.commit()
+    lost = next(settings.export_mp3.rglob("*.mp3"))
+    lost.unlink()
+    preserved = hash_tree(settings.export_flac)
+    url = f"/api/export/runs/{original['id']}/recovery"
+    review = client.post(url)
+    assert review.status_code == 200, review.text
+    data = review.json()
+    assert data["missing"] == {"mp3": 1}
+    assert data["confirmed"] == original["totals"]["verified"] - 1
+    assert data["conflicts"] == []
+    lost.write_bytes(b"arrived")
+    assert client.post("/api/export/runs", json=data["request"]).status_code == 409
+    assert client.post(url).json()["conflicts"][0]["path"].endswith(lost.name)
+    assert lost.read_bytes() == b"arrived"
+    lost.unlink()
+    resumed = client.post("/api/export/runs", json=client.post(url).json()["request"])
+    assert resumed.status_code == 202, resumed.text
+    final = wait_run(client, resumed.json()["id"])
+    assert final["totals"]["verified"] == 1
+    assert final["totals"]["skipped"] == data["confirmed"]
+    assert hash_tree(settings.export_flac) == preserved
+
+
+def test_recovery_publish_preserves_concurrent_file(tmp_path):
+    from flacflow.core.export.publication import publish, recovery_write
+    tmp = tmp_path / "temporary"
+    dest = tmp_path / "existing"
+    tmp.write_bytes(b"ours")
+    dest.write_bytes(b"concurrent")
+    token = recovery_write.set(True)
+    try:
+        with pytest.raises(FileExistsError):
+            publish(tmp, dest)
+    finally:
+        recovery_write.reset(token)
+    assert dest.read_bytes() == b"concurrent"

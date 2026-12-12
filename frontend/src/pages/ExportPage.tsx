@@ -10,6 +10,7 @@ import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, Exp
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
+import { ExportRecovery } from "../components/ExportRecovery";
 import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
@@ -1225,7 +1226,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   );
 }
 
-function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
+function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void; onStarted: (id: number) => void }) {
   const t = useT();
   const run = useQuery({
     queryKey: ["export-run", runId],
@@ -1293,6 +1294,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   return (
     <DestLabelCtx.Provider value={r.labels ?? {}}>
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
+      {!running && !cleaned && (!success || problems) && <ExportRecovery key={runId} runId={runId} onStarted={onStarted} />}
       {!running && (
         <div className="flex justify-end" data-testid="run-actions">
           <Button onClick={onNew}>{t("export.newExport")}</Button>
@@ -1454,6 +1456,7 @@ function ExportFlow() {
   return shown !== null ? (
     <RunView
       runId={shown}
+      onStarted={setRunId}
       onNew={() => {
         setDismissed(shown);
         setRunId(null);
