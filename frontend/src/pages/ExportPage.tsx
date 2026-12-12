@@ -10,6 +10,10 @@ import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, Exp
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
+import { ExportRecovery } from "../components/ExportRecovery";
+import { ExportSpace } from "../components/ExportSpace";
+import { ExportTree } from "../components/ExportTree";
+import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { FlowSteps } from "../components/FlowSteps";
@@ -375,6 +379,7 @@ function PlanTable({
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
+  const [view, setView] = useState<"list" | "tree">("list");
   useEffect(() => setFilter(initialFilter), [initialFilter]);
   // once the blocking errors are gone (e.g. every corrupt track forced) the "errors" view is empty
   useEffect(() => {
@@ -446,6 +451,9 @@ function PlanTable({
         )}
         <input className="input w-56" placeholder={t("export.filter")} aria-label={t("export.filterTheRows")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
+        items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
+      {view === "tree" ? <ExportTree key={plan.token} rows={rows} plan={plan} onTags={onOpenTags} /> :
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
@@ -522,7 +530,7 @@ function PlanTable({
             {t("export.showMoreRows", { n: Math.min(500, rows.length - limit), hidden: rows.length - limit })}
           </Button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1027,6 +1035,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                     </legend>
                     {existingAccessories > 0 && <p>{t("export.existingAccessoriesN", { n: existingAccessories })}</p>}
                     <DestCheckWarnings plan={plan} kind="present" />
+                    {fresh && request && existingAudio > 0 && <ConflictAnalysis key={plan.token} input={request} token={plan.token} count={existingAudio} />}
                     {plan.existing_count > 0 && (
                       <div>
                         <label className="mr-6 inline-flex items-center gap-2">
@@ -1094,6 +1103,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
               </details>
             )}
 
+            <ExportSpace plan={plan} policy={conflict} />
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
@@ -1175,7 +1185,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   );
 }
 
-function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
+function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void; onStarted: (id: number) => void }) {
   const t = useT();
   const run = useQuery({
     queryKey: ["export-run", runId],
@@ -1243,6 +1253,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   return (
     <DestLabelCtx.Provider value={r.labels ?? {}}>
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
+      {!running && !cleaned && (!success || problems) && <ExportRecovery key={runId} runId={runId} onStarted={onStarted} />}
       {!running && (
         <div className="flex justify-end" data-testid="run-actions">
           <Button onClick={onNew}>{t("export.newExport")}</Button>
@@ -1401,6 +1412,7 @@ function ExportFlow() {
   return shown !== null ? (
     <RunView
       runId={shown}
+      onStarted={setRunId}
       onNew={() => {
         setDismissed(shown);
         setRunId(null);

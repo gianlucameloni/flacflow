@@ -423,7 +423,12 @@ export const api = {
     force_tracks?: number[];
   }) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
+  recoveryPreview: (id: number) => request<{
+    confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
+    request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; token: string; conflict: "skip"; recovery_run_id: number };
+  }>(`api/export/runs/${id}/recovery`, { method: "POST" }),
   startExport: (b: {
+    recovery_run_id?: number;
     profile_id: number;
     destinations: string[];
     album_ids: number[] | null;

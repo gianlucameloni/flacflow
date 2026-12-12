@@ -271,6 +271,9 @@ class ExportPlan:
     # albums with lossy files (DESIGN 18.15): album id -> {kind, summary, exported: [dest], skipped: [dest]}
     lossy_albums: dict[int, dict[str, Any]] = field(default_factory=dict)
 
+    recovery_signature: str = ""
+    space: dict = field(default_factory=dict)
+
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
         and already-existing ones included)."""
@@ -300,6 +303,7 @@ class ExportPlan:
     def view(self) -> dict[str, Any]:
         return {
             "token": self.token,
+            "space": self.space,
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
             "destinations": self.destinations,
@@ -603,6 +607,7 @@ def make_plan(
     *,
     projected_tracks: dict[int, Track] | None = None,
     projected_providers: dict[int, int] | None = None,
+    include_space: bool = False,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
@@ -1087,7 +1092,7 @@ def make_plan(
     if n := len({i.track_id for i in items if i.forced}):
         plan_warnings.append(Msg("plan.forced_n", n=n))
 
-    token = _digest(
+    recovery_signature = _digest(
         {
             "profile": [profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite],
             "enc": None
@@ -1100,18 +1105,20 @@ def make_plan(
             "bases": {d: str(b) for d, b in bases.items()},
             "albums": [a.id for a in albums],
             "tracks": state,
-            "items": [[i.track_id, i.destination, i.path, i.exists, i.errors] for i in items],
-            "covers": [[c.album_id, c.destination, c.path, c.exists, c.errors, c.shared] for c in covers],
-            "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.exists, e.errors]
+            "items": [[i.track_id, i.destination, i.path, i.errors] for i in items],
+            "covers": [[c.album_id, c.destination, c.path, c.errors, c.shared] for c in covers],
+            "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.errors]
                        for e in extra_items],
-            "manifests": [[m.album_id, m.path, m.exists, m.errors] for m in manifest_items],
-            "playlists": [[m.album_id, m.destination, m.path, m.exists, m.errors] for m in playlist_items],
-            "checksums": [[m.album_id, m.destination, m.path, m.fmt, m.exists, m.errors] for m in checksum_items],
-            "lrcs": [[m.track_id, m.destination, m.path, m.exists, m.errors] for m in lrc_items],
+            "manifests": [[m.album_id, m.path, m.errors] for m in manifest_items],
+            "playlists": [[m.album_id, m.destination, m.path, m.errors] for m in playlist_items],
+            "checksums": [[m.album_id, m.destination, m.path, m.fmt, m.errors] for m in checksum_items],
+            "lrcs": [[m.track_id, m.destination, m.path, m.errors] for m in lrc_items],
             "errors": plan_errors,
         }
     )
-    return ExportPlan(
+    outputs = [*items, *covers, *extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items]
+    token = _digest([recovery_signature, [output.exists for output in outputs]])
+    plan = ExportPlan(
         profile.id,  # type: ignore[arg-type]
         profile.name,
         destinations,
@@ -1132,4 +1139,9 @@ def make_plan(
         labels,
         plan_notes,
         lossy_albums,
+        recovery_signature,
     )
+    if include_space:
+        from .space import estimate
+        plan.space = estimate(plan, all_tracks, cfgs, enc)
+    return plan

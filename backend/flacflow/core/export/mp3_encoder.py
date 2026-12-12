@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +18,7 @@ from .flac_writer import Cancelled, tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
 from .profiles import lame_args
+from .publication import publish
 
 LAME_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 
@@ -187,7 +187,7 @@ def write_mp3(
         write_id3(tmp, build_id3(tags, cover, profile.id3_version), profile.id3_version, profile.id3v1)
         if check_cancel:
             check_cancel()
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

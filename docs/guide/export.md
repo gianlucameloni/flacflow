@@ -340,3 +340,17 @@ The history is informational only: no function reads it to decide anything (conf
 ## See also
 
 [Destinations](destinations.md), [Export templates](templates.md), [Quality checks](quality.md), [Cleanup](cleanup.md).
+
+### Comparing existing audio files
+
+In the preview, choose *Compare existing audio files* to inspect each conflicting track. Results arrive file by file. A match confirms audio, export tags and embedded artwork. A difference includes the first discrepancy found. Lossy transcodes, reduced-resolution conversions and tags that depend on a new ReplayGain measurement can remain unverified. Stop the comparison at any time. The comparison only reads files and leaves skip/overwrite under your control.
+
+Nell’anteprima scegli *Confronta i file audio esistenti* per controllare le tracce già presenti. Un risultato positivo conferma audio, tag di esportazione e copertina incorporata. Per i file diversi viene indicata la prima differenza. Le conversioni lossy, la riduzione di risoluzione e i tag ReplayGain da calcolare possono rimanere non verificati. Puoi interrompere il confronto in qualsiasi momento. La scelta tra saltare e sovrascrivere resta manuale.
+
+### Recovering a partial export
+
+Choose *Review recovery* on a cancelled, interrupted or failed report. FlacFlow rebuilds the original plan and checks existing outputs against the SHA-256 recorded when each file was written. Review the missing count for each destination, then choose *Recover missing files*. The new run keeps confirmed outputs and writes missing files. If the settings, source state or paths have changed, a new preview is required. Existing files without a matching recorded hash require a decision in a new export. Older runs without recovery data also require a new export. Recovery publishes files with hard links on the destination filesystem. A filesystem that cannot create hard links reports a write error. The usual cleanup checks still apply to the individual run.
+
+Under *File details*, switch from *List* to *Folder tree* to browse the planned paths below each destination base. Folders contain tracks and accessory files. Select a filename to see its full output path, album, existing-file status and any warnings. A track also offers its read-only tag view. The destination, issue and search filters apply to both layouts.
+
+*Destination space* shows bytes to write under the current skip/overwrite choice and the filesystem’s available space at preview time. Copied extras and lyric sidecars have known sizes. Audio estimates use source size, the resolution change or the encoder bitrate. MP3 VBR uses the midpoint of the configured bitrate range. Cover art, container overhead and compression can affect the final size. Generated files without an estimate are counted separately. Destinations on the same filesystem share the displayed free space. Bytes to write include replacements and describe output volume, not peak temporary space.

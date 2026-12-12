@@ -19,3 +19,22 @@ test("export preview: a click on a file opens its tags (read-only) in a drawer",
   await page.getByTestId("track-tags-close").click();
   await expect(drawer).toHaveCount(0);
 });
+
+test("the planned folder tree opens details of a selected track", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  await api.applyPipeline();
+  await page.goto("/#/export");
+  await page.getByTestId("plan-rows").locator("summary").click();
+  await page.getByText("Albero cartelle", { exact: true }).click();
+  const tree = page.getByTestId("export-tree");
+  const file = tree.getByTestId("tree-file").filter({ hasText: /\.flac$/i }).first();
+  await file.evaluate(node => {
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+  });
+  await file.click();
+  await expect(tree.getByTestId("tree-details")).toContainText((await file.textContent())!);
+  await tree.getByTestId("tree-details").getByRole("button").click();
+  await expect(page.getByTestId("track-tags-drawer")).toBeVisible();
+});

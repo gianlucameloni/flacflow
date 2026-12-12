@@ -1000,7 +1000,14 @@ export interface PlanSplit {
   fixable: boolean;
   hint: MsgText;
 }
+export interface OutputBytes {
+  exact_bytes: number;
+  estimated_bytes: number;
+  estimated_files: number;
+  unknown_files: number;
+}
 export interface ExportPlan {
+  space?: Partial<Record<Destination, { free_bytes: number | null; skip: OutputBytes; overwrite: OutputBytes }>>;
   token: string;
   profile_id: number;
   profile_name: string;
