@@ -58,3 +58,43 @@ test("Review sends a missing required field directly to the focused album editor
   await page.goBack();
   await expect(page.getByTestId("workspace-review")).toBeVisible();
 });
+
+test("guided Review navigates by keyboard, resumes from an album and advances after applying a fix", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  const albums = await api.albums();
+  for (const album of albums.slice(0, 2)) {
+    const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album.id}/tracks`);
+    await api.json("post", "/api/tracks/edit", {
+      items: tracks.map((track) => ({ track_id: track.id, ops: [{ op: "set", key: "DISCTOTAL", values: ["99"] }] })),
+    });
+  }
+
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: /^Revisione/ }).click();
+  await page.getByRole("button", { name: "Avvia la revisione guidata" }).click();
+  const guided = page.getByTestId("guided-review");
+  const position = guided.getByRole("status");
+  await expect(position).toHaveText("1 di 2 aperte");
+  await expect(guided.getByRole("button", { name: "Segnalazione precedente" })).toBeDisabled();
+  await page.keyboard.press("j");
+  await expect(position).toHaveText("2 di 2 aperte");
+  await expect(guided.getByRole("button", { name: "Segnalazione successiva" })).toBeDisabled();
+  await guided.getByRole("link").click();
+  await page.getByTestId("album-header").getByRole("link", { name: "Workspace" }).click();
+  await expect(position).toHaveText("2 di 2 aperte");
+
+  await page.keyboard.press("k");
+  await expect(position).toHaveText("1 di 2 aperte");
+  const apply = guided.getByRole("button", { name: /Imposta DISCTOTAL.*e prosegui/ });
+  await page.route("**/api/albums/*/set-disc-total", (route) => route.fulfill({ status: 409, json: { detail: "Finding changed" } }), { times: 1 });
+  await apply.click();
+  await expect(page.getByText("Finding changed")).toBeVisible();
+  await expect(position).toHaveText("1 di 2 aperte");
+
+  await apply.click();
+  await expect(position).toHaveText("1 di 1 aperte");
+  await expect(guided.getByRole("link")).toHaveAttribute("href", new RegExp(`/album/${albums[1]!.id}$`));
+  await guided.getByRole("button", { name: "Torna all’elenco" }).click();
+  await expect(guided).toHaveCount(0);
+  await expect(page.getByTestId("review-decisions").getByTestId("status-item")).toHaveCount(1);
+});

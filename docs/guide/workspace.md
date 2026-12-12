@@ -113,6 +113,8 @@ Choose *Review* alongside *By album* and *All tracks* to see what needs your att
 
 Optional cover and international-title suggestions appear in their own section below. Review reflects the current rules state for each album. If rules are pending, run *Apply rules…* to see findings from those checks.
 
+Choose *Start guided review* to work through open findings in list order. Use *Previous finding* or *Next finding*, or press `K` or `J` while the Review tab is active. The shortcuts pause while you type or have a dialog open. A one-click fix offers *… and continue* when another finding follows. It advances after the fix succeeds. If you open an album to make a correction, returning to the Workspace resumes at the same finding or the next open one. Choose *Back to the list* to end guided review.
+
 ## The album page
 
 ### Header
