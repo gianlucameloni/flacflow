@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from conftest import cleanup_post, hash_tree, wait_loaded
+import pytest
+from conftest import cleanup_post, hash_tree, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 from test_export import paths as _paths  # noqa: F401
@@ -65,6 +67,132 @@ def test_delete_whole_folder_prunes_and_keeps_others(client, library, settings):
     assert not (src / "Acquisti/OTOTOY").exists()  # emptied parent pruned
     assert (src / "Acquisti").is_dir()  # workspace root kept
     assert hash_tree(src / "Acquisti" / "Qobuz") == others and hash_tree(src / "Acquisti" / "Nested") == blue
+
+
+@pytest.mark.parametrize("when", ["before_preview", "after_preview", "in_worker"])
+def test_missing_flac_preserves_sources_even_with_mp3(client, library, settings, monkeypatch, when):
+    from flacflow.core import cleanup_job
+
+    open_ws(client)
+    aid = album_id(client, "Night")
+    pl = plan(client, ("flac", "mp3"), [aid])
+    run = run_export(client, pl)
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    path = settings.export_flac / _paths(pl, "flac")[0]
+    before = hash_tree(settings.source)
+    if when == "before_preview":
+        path.unlink()
+    pv = client.get(url).json()
+    if when == "before_preview":
+        assert pv["album_ids"] == [] and pv["file_count"] == 0
+        assert pv["keep_album_ids"] == [aid] and pv["archive"]["album_ids"] == [aid]
+        assert pv["blocked"][0]["kind"] == "output_unavailable"
+        assert str(path) in pv["blocked"][0]["reason"]
+    else:
+        assert pv["album_ids"] == [aid] and pv["file_count"] == 4
+    if when == "after_preview":
+        path.unlink()
+    if when == "in_worker":
+        worker = cleanup_job.execute_cleanup
+
+        def remove_before_worker(*args, **kwargs):
+            path.unlink(missing_ok=True)
+            return worker(*args, **kwargs)
+
+        monkeypatch.setattr(cleanup_job, "execute_cleanup", remove_before_worker)
+    result = client.post(url, json={"mode": "delete", "confirm_count": 4, "allow_delete_without_flac": True})
+    if when == "in_worker":
+        assert result.status_code == 202
+        client.app.state.cleanup.join(10)
+        state = client.get(f"{url}/status").json()
+        assert state["phase"] == "error" and str(path) in state["error"]
+    else:
+        assert result.status_code == 400 and str(path) in result.json()["detail"]
+    assert hash_tree(settings.source) == before
+    assert do_cleanup(client, run, "keep").status_code == 200
+
+
+@pytest.mark.parametrize("relative", [".take.flac", ".draft/take.FLAC", "take.flac", "._take.flac", ".draft/take.aac"])
+def test_unexported_audio_is_left_in_place(client, library, settings, relative):
+    open_ws(client)
+    run = export(client, ["Night"])
+    folder = settings.source / "Acquisti/OTOTOY/Night"
+    audio = folder / relative
+    audio.parent.mkdir(exist_ok=True)
+    audio.write_bytes(next(folder.glob("*.flac")).read_bytes())
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert pv["whole_folders"] == [] and pv["extra_files"] == []
+    assert pv["left"] == [str(audio.relative_to(settings.source))]
+    assert len(pv["files"]) == pv["file_count"] == 4
+    assert pv["archive"]["track_count"] == 4
+    assert do_cleanup(client, run, "delete", 4).status_code == 200
+    assert audio.is_file()
+
+
+def test_unreadable_subfolder_excludes_recursive_cleanup(client, library, settings, monkeypatch):
+    open_ws(client)
+    run = export(client, ["Night"])
+    private = settings.source / "Acquisti/OTOTOY/Night/private"
+    private.mkdir()
+    audio = private / "take.flac"
+    audio.write_bytes(b"untouched")
+    scandir = os.scandir
+
+    def denied(path):
+        if path == private or path == str(private):
+            raise PermissionError(os.fspath(private))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", denied)
+    pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert pv["whole_folders"] == [] and pv["file_count"] == 4
+    assert str(private.relative_to(settings.source)) in pv["left"]
+    assert do_cleanup(client, run, "delete", 4).status_code == 200
+    assert audio.read_bytes() == b"untouched"
+
+
+def test_readability_checked_without_export_history(client, library, settings, monkeypatch):
+    open_ws(client)
+    run = export(client, ["Night"])
+    wait_until(lambda: not client.app.state.exporter.is_running())
+    assert client.delete("/api/export-history").status_code == 200
+    output = next(settings.export_flac.rglob("*.flac"))
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    assert client.get(url).json()["delete_allowed"]
+    real_open = Path.open
+
+    def denied(path, *args, **kwargs):
+        if path == output:
+            raise PermissionError(os.fspath(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", denied)
+    pv = client.get(url).json()
+    assert not pv["delete_allowed"] and str(output) in pv["blocked"][0]["files"]
+    assert do_cleanup(client, run, "delete", 4).status_code == 400
+    assert len(list((settings.source / "Acquisti/OTOTOY/Night").glob("*.flac"))) == 4
+
+
+def test_keep_warns_for_regrouped_tracks_only_if_it_would_forget_them(client, library):
+    open_ws(client)
+    run = export(client, ["Night"])
+    night = album_id(client, "Night")
+    live = album_id(client, "Live")
+    tid = client.get(f"/api/albums/{night}/tracks").json()["tracks"][0]["id"]
+    other = client.get(f"/api/albums/{live}/tracks").json()["tracks"][0]["id"]
+    assert client.patch("/api/tracks/tags", json={
+        "track_ids": [other], "ops": [{"op": "set", "key": "TITLE", "values": ["Still working"]}],
+    }).status_code == 200
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    assert client.get(url).json()["unexported_album_ids"] == []
+    assert client.post("/api/tracks/move", json={"track_ids": [tid], "target_album_id": live}).status_code == 200
+    pv = client.get(url).json()
+    assert pv["keep_album_ids"] == [night] and pv["unexported_album_ids"] == [night]
+    assert pv["albums"][0]["files"] == 4  # includes the exported track now grouped under Live
+    assert client.post(url, json={"mode": "keep"}).status_code == 400
+    assert cleanup_post(client, url, json={"mode": "keep", "discard_album_ids": [night]}).status_code == 200
+    remaining = {t["id"] for t in client.get(f"/api/albums/{live}/tracks").json()["tracks"]}
+    assert other in remaining and tid not in remaining
 
 
 def test_move_mode_is_gone(client, library, settings):

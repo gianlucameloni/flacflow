@@ -81,7 +81,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     },
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "intl-titles" });
-      toastUndoable(qc, t("intlReview.applied", { n: r.tags_written }));
+      toastUndoable(qc, r, t("intlReview.applied", { n: r.tags_written }));
       onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),

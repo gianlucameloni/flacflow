@@ -68,6 +68,9 @@ IT: dict[str, Any] = {
     "auto.profile_missing": "Il profilo di export scelto per questo provider non esiste più: sceglilo di nuovo",
     "auto.no_profile": "Nessun profilo di export",
     # ---- cleanup
+    "cleanup.output_unavailable": "Copia audio assente o illeggibile ({path}). Ripristina la copia e aggiorna l’anteprima oppure riesporta l’album prima di eliminare gli originali.",
+    "cleanup.confirm_discard_edits": "Aggiorna l’anteprima e conferma gli album di cui vuoi scartare le modifiche non esportate.",
+    "cleanup.zip_unexported_audio": "Lo ZIP contiene audio non esportato ({path}). Conserva o archivia lo ZIP.",
     "cleanup.modified": "modificato dopo l'export: riesporta",
     "cleanup.not_exported": {"one": "{n} file non esportato con successo", "other": "{n} file non esportati con successo"},
     "cleanup.not_exported_vf": {"one": "{n} file non esportato con successo ({vf} con verifica fallita)", "other": "{n} file non esportati con successo ({vf} con verifica fallita)"},
@@ -778,6 +781,7 @@ IT: dict[str, Any] = {
     "workspace.close_cleanup_running": "Pulizia in corso: attendi la fine prima di chiudere il workspace",
     "workspace.close_automatic_running": "Elaborazione automatica in corso: nessun workspace da chiudere",
     "unexported_changes": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
+    "history.changed": "La cronologia è cambiata. La modifica selezionata non può più essere annullata.",
     "history.nothing_undo": "Niente da annullare",
     "history.nothing_redo": "Niente da ripristinare",
     "cover.none": "Nessuna copertina",

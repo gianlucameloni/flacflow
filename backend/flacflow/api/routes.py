@@ -171,7 +171,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         return {"status": "empty"}
     hist = overlay.history(session, ws)
     album_count = len(set(session.exec(select(Track.album_id).where(Track.workspace_id == ws.id)).all()))
-    undo_label = next((c.label for c in hist if c.seq == ws.undo_cursor), None)
+    undo_head = next((c for c in hist if c.seq == ws.undo_cursor), None)
     unexported = overlay.unexported_changes(session, ws) if ws.status == "loaded" else {}
     redo_label = next((c.label for c in hist if c.seq == ws.undo_cursor + 1), None)
     return {
@@ -189,7 +189,8 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "progress": manager.progress.as_dict() if ws.status == "loading" else None,
         "can_undo": overlay.can_undo(ws),
         "can_redo": overlay.can_redo(session, ws),
-        "undo_label": undo_label,
+        "undo_label": undo_head.label if undo_head else None,
+        "undo_revision": overlay.revision(undo_head) if undo_head else None,
         "redo_label": redo_label,
         # edits no successful export carries (DESIGN 14.1): closing would discard them
         "unexported_changes": {"tracks": sum(unexported.values()), "albums": len(unexported)},
@@ -283,19 +284,23 @@ def _history_result(
     session.refresh(ws)
     bus.publish("history.changed", {})
     return {
-        "changeset": {"seq": cs.seq, "label": cs.label} if cs else None,
+        "changeset": {"seq": cs.seq, "label": cs.label, "revision": overlay.revision(cs)} if cs else None,
         "workspace": _ws_view(session, ws, manager),
     }
 
 
 @router.post("/workspace/undo")
 def undo(
+    expected_revision: str | None = None,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     bus: EventBus = Depends(get_bus),
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
-    cs = overlay.undo(session, ws)
+    try:
+        cs = overlay.undo(session, ws, expected_revision)
+    except overlay.OverlayError as exc:
+        raise HTTPException(409, detail(exc)) from exc
     if cs is None:
         raise fail(409, "history.nothing_undo")
     return _history_result(cs, session, ws, bus, manager)

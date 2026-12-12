@@ -101,9 +101,9 @@ export function CropDialog({
         resize: outNum !== null && outNum !== sel.size ? outNum : undefined,
         whole_album: wholeAlbum,
       }),
-    onSuccess: () => {
+    onSuccess: (r) => {
       void qc.invalidateQueries();
-      toastUndoable(qc, translate("crop.done"));
+      toastUndoable(qc, r, translate("crop.done"));
       onClose();
     },
     onError: (e: Error) => toast(e.message, "error"),

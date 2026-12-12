@@ -11,7 +11,8 @@ from .base import AlbumContext, RuleResult, RuleType, clone_tracks, param
 class Params(BaseModel):
     from_schema: bool = param(
         False, "bool", "Usa lo schema dei tag",
-        "I tag da tenere sono quelli dello schema (Impostazioni › Album e tag › Tag): obbligatori e consigliati.",
+        "La regola conserva i tag obbligatori, consigliati e da tenere di Impostazioni › Album e tag › Tag, "
+        "insieme a quelli gestiti dagli strumenti di FlacFlow.",
     )
     tags: list[str] = param([], "list[string]", "Tag da tenere", "Tutti gli altri vengono rimossi. Ignorato con lo schema dei tag.")
 

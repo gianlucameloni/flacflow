@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from sqlmodel import Session, col, delete, select
 
-from ..db.models import Change, Changeset, ExportItem, Track, Workspace
+from ..db.models import Change, Changeset, ExportItem, ExportRun, Track, Workspace
 from ..i18n import LocalizedValueError, Msg, join
 from . import tags as T
 
@@ -297,9 +297,16 @@ def can_redo(session: Session, ws: Workspace) -> bool:
     return _changeset_at(session, ws, ws.undo_cursor + 1) is not None
 
 
+def revision(cs: Changeset) -> str:
+    """The sequence and SQLite rowid can both be reused after a branch or partial cleanup."""
+    return f"{cs.workspace_id}:{cs.id}:{cs.created_at.isoformat(timespec='microseconds')}"
+
+
 @locked
-def undo(session: Session, ws: Workspace) -> Changeset | None:
+def undo(session: Session, ws: Workspace, expected_revision: str | None = None) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor) if ws.undo_cursor > 0 else None
+    if expected_revision is not None and (cs is None or revision(cs) != expected_revision):
+        raise OverlayError(Msg("history.changed"))
     if cs is None:
         return None
     _apply(session, cs, "before")
@@ -352,21 +359,36 @@ def unexported_changes(session: Session, ws: Workspace) -> dict[int, int]:
     when verification was off), or, when it was never exported, when its tags or pictures differ
     from the originals. Undone changes do not count (the overlay already went back), and edits
     that were exported afterwards do not either: no timestamps are compared."""
+    counts: dict[int, int] = {}
+    for aid in unexported_track_albums(session, ws).values():
+        counts[aid] = counts.get(aid, 0) + 1
+    return counts
+
+
+def unexported_track_albums(
+    session: Session, ws: Workspace, track_ids: set[int] | None = None,
+) -> dict[int, int]:
+    """Current album of each edited track, optionally limited to the tracks about to be forgotten."""
+    tracks = select(Track).where(Track.workspace_id == ws.id)
+    items = select(ExportItem).join(ExportRun).where(
+        ExportRun.workspace_id == ws.id, ExportItem.kind == "track", col(ExportItem.track_digest).is_not(None),
+    )
+    if track_ids is not None:
+        if not track_ids:
+            return {}
+        tracks = tracks.where(col(Track.id).in_(track_ids))
+        items = items.where(col(ExportItem.track_id).in_(track_ids))
     exported: dict[int, str] = {}  # track id -> digest of the newest successful export
-    for it in session.exec(
-        select(ExportItem)
-        .where(ExportItem.kind == "track", col(ExportItem.track_digest).is_not(None))
-        .order_by(col(ExportItem.id))
-    ).all():
+    for it in session.exec(items.order_by(col(ExportItem.id))).all():
         ok = it.status == "verified" or (it.status == "written" and not it.verify_enabled)
         if ok and it.track_id is not None:
             exported[it.track_id] = it.track_digest  # type: ignore[assignment]
     out: dict[int, int] = {}
-    for t in session.exec(select(Track).where(Track.workspace_id == ws.id)).all():
+    for t in session.exec(tracks).all():
         if t.id in exported:
             dirty = track_digest(t) != exported[t.id]
         else:
             dirty = t.current_tags != t.original_tags or t.current_pictures != t.original_pictures
-        if dirty:
-            out[t.album_id] = out.get(t.album_id, 0) + 1
+        if dirty and t.id is not None:
+            out[t.id] = t.album_id
     return out

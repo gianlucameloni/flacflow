@@ -1,13 +1,13 @@
 """The tag schema of the library (DESIGN 18.16): which tags a track is expected to carry.
 
-Two levels, one place to edit them (Settings › Albums and tags › Tags):
+Settings › Albums and tags › Tags defines three levels:
 
-* ``required``    the pipeline warns (a decision) when a track lacks one: ``check_required``;
-* ``recommended`` kept by the whitelist and reported as a note when missing: the tags FlacFlow can fill from
-  online databases, so the library stays uniform (every album has a GENRE, not just some).
+* ``required`` produces a warning when a track lacks the tag.
+* ``recommended`` produces a note when the tag is missing.
+* ``keep`` preserves a tag when present, for example an ISRC supplied by a store.
 
-Every other tag is removed by the ``tag_whitelist`` rule. The tags FlacFlow's own tools write (international
-titles, lyrics, sort keys, COMPILATION) are *managed*: the whitelist never removes them, whatever the schema says.
+With ``from_schema`` enabled, ``tag_whitelist`` preserves tags from all three lists and the tags
+managed by FlacFlow's tools, including international titles, lyrics, sort keys and COMPILATION.
 
 Each tag also has a scope: the ``album`` list (ordered) holds the album-wide tags, the album fields of the Edit panel
 and the tags ``check_consistency`` compares across tracks.

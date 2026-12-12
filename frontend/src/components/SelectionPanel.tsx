@@ -146,8 +146,8 @@ function FieldRow({
         })),
         values.length ? { code: "label.op_set", params: { key: field.key } } : { code: "label.op_remove", params: { key: field.key } },
       )
-      .then((ok) => {
-        if (ok && values.length === 0) toastUndoable(qc, t("workspace.keyRemovedFromTracks", { key: field.key, n: ids.length }));
+      .then((result) => {
+        if (result && values.length === 0) toastUndoable(qc, result, t("workspace.keyRemovedFromTracks", { key: field.key, n: ids.length }));
       });
 
   const commit = () => {

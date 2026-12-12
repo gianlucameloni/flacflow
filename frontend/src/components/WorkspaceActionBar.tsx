@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, AudioLines, Check, ChevronDown, CloudDownload, Languages, Mic2, MoreHorizontal, PanelRight, Play, ShieldCheck, Wrench, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TrackRow } from "../api/types";
 import { hasCjk, INTL_BASES } from "../grid/intl";
 import { isTextEntry, lookup, unionKeys } from "../grid/tags";
@@ -133,7 +133,7 @@ export function WorkspaceActionBar({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (isTextEntry(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
-      if ((e.target as HTMLElement | null)?.closest?.('[data-testid="track-grid"]')) return;
+      if ((e.target as HTMLElement | null)?.matches?.('[data-testid="track-grid"]')) return;
       onClear();
     };
     window.addEventListener("keydown", onKey);
@@ -143,6 +143,19 @@ export function WorkspaceActionBar({
   const menuAt = (kind: "tools" | "more") => (e: { currentTarget: Element }) => setMenu({ kind, anchor: anchorOf(e.currentTarget) });
   const openBulk = (spec: BulkSpec) => setBulk({ spec, selectedIds: selectedTrackIds(), visibleIds: visibleTrackIds() });
   const selecting = nSelected > 0;
+  const hasGrid = !!onOpenPanel;
+  const bar = useRef<HTMLDivElement>(null);
+  // The filters can take several lines in All tracks. A shorter selection bar would
+  // move a different track under the pointer between the clicks of a double click.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el || !hasGrid || selecting) return;
+    const measure = () => el.style.setProperty("--idle-height", `${el.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [selecting, hasGrid]);
 
   const toolsButton = (
     <Button icon={Wrench} data-testid="tools-button" aria-haspopup="menu" disabled={!tracksReady} title={tracksReady ? undefined : t("common.loading")} onClick={menuAt("tools")}>
@@ -155,7 +168,7 @@ export function WorkspaceActionBar({
 
   return (
     <>
-      <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
+      <div ref={bar} style={selecting ? { minHeight: "var(--idle-height, 3rem)" } : undefined} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
         {selecting ? (
           <div
             className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg bg-indigo-50 px-2 py-1 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
@@ -173,7 +186,8 @@ export function WorkspaceActionBar({
             )}
             {toolsButton}
             {selectionExtra}
-            <Button size="sm" data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
+            {/* Move is also in More. Avoid wrapping between the two clicks of a cell edit. */}
+            <Button size="sm" className={onOpenPanel ? "max-xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
               {t("workspace.moveToAlbum")}
             </Button>
             <Button size="sm" icon={Play} data-testid="selection-rules" onClick={onRunPipeline}>

@@ -143,7 +143,7 @@ def _build_library(root: Path, base: Path) -> Path:
         s / "Nested" / "Rina" / "Blue" / "01 a.flac",
         [("artist", "Rina"), ("album", "Blue"), ("title", "E=mc2"), ("TRACKNUMBER", "1/1")],
     )
-    make_flac(s / "Nested" / "Rina" / "Blue" / "._01 a.flac")  # AppleDouble junk, must be ignored
+    (s / "Nested" / "Rina" / "Blue" / "._cover.jpg").write_bytes(b"metadata")
     (s / "Nested" / "Rina" / "Blue" / "cover.jpg").write_bytes(jpeg_bytes((0, 200, 0)))
     (s / "Nested" / "Rina" / "Blue" / "notes.pdf").write_bytes(b"%PDF")
     return s

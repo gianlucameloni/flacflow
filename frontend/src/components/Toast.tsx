@@ -29,6 +29,10 @@ export function toast(text: string, kind: ToastKind = "info", action?: ToastItem
     },
     kind !== "info" || action ? 7000 : 3500,
   );
+  return () => {
+    items = items.map((item) => item.id === id ? { ...item, action: undefined } : item);
+    emit();
+  };
 }
 
 function subscribe(l: () => void) {

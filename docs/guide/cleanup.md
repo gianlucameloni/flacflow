@@ -46,16 +46,27 @@ Safety rules:
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source; skipped MP3 files cannot be verified.
-  Albums with unverified skipped files appear as an information line (“X” was skipped (already at the destination): it stays in the workspace) and are
+  Albums with unverified skipped files appear in a notice and are
   admitted only to *Remove from workspace*, unless you tick *Include these albums anyway in “Archive originals” and “Delete sources and remove” (I accept the risk)* (an explicit opt-in).
 - If tags, covers, album grouping or the source file were modified after the export,
   the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*
-  is always possible.
+  remains available. When it would discard unexported edits to tags, covers or album grouping, the preview lists the affected albums. Export the edits first, or confirm that those albums’ edits may be discarded. Cleanup checks the list again before it forgets the tracks.
+- Before permanent deletion, both the preview and the cleanup job open every requested audio copy at the
+  path recorded by the export and check that it contains readable data. This includes skipped files
+  explicitly accepted above. If a copy is missing or unreadable, cleanup shows its expected path.
+  Restore the copy and refresh the preview, or export again. The other albums can still be deleted.
+  A remaining MP3 cannot authorize deletion when the requested FLAC is unavailable. The availability check
+  uses the workspace export records and reads one byte per file. It does not repeat the export verification.
+  *Remove from workspace* and *Archive originals* remain available under their usual eligibility rules.
 - If the export had no FLAC destination (MP3 only), *Delete sources and remove* requires an extra
   explicit confirmation: the source FLACs would be the only ones.
-- A folder is deleted whole only if every audio file inside it has been
-  exported; the list of non-FLAC files that are deleted with the folder (images, PDFs, cue…) is
-  shown by name (up to 200). Otherwise only the exported tracks are touched.
+- A whole-folder delete or archive requires a complete inventory, including hidden files and directories.
+  Unexported audio such as `.take.flac` or `.draft/take.flac`, an unreadable directory, or a symbolic link
+  limits cleanup to individual exported tracks. The remaining files stay in the source.
+  Ordinary extras in an eligible whole folder (images, PDFs, cue sheets) appear by name in the preview (up to 200).
+- A ZIP can only be deleted as a unit. Cleanup checks audio members ignored during import and rechecks the
+  exported copies of members removed from the workspace by an earlier *Remove from workspace* in this session.
+  If an audio member lacks a qualifying export, keep the ZIP or archive it intact.
 - Only tracks whose files were actually deleted are forgotten by the workspace:
   if an operation fails, those tracks stay.
 
@@ -77,8 +88,8 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   configured (on the Cleanup page the option is disabled with a link to the settings, unless archive rules exist).
   The settings file includes it; imported on an installation where it cannot be used, it becomes empty,
   with a warning (like the base folders). It is the **default** destination: the one used by every album that no archive rule matches.
-- What *Archive originals* does: for eligible albums (the same rules as *Delete*: exported and
-  verified, not modified after the export) it moves the whole source folder, or only the exported files if
+- What *Archive originals* does: for eligible albums (exported and verified, without later edits,
+  including eligible forced tracks) it moves the whole source folder, or only the exported files if
   other tracks remain in the folder, to `<destination>/<path of the album folder from the chosen starting point>`
   (see [Archive rules](#archive-rules)). By default the path is kept **from the source root**:
   `Qobuz/Artist/Album` in the source becomes `<archive>/Qobuz/Artist/Album`.

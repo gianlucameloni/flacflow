@@ -66,6 +66,14 @@ def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, se
     # explicit opt-in lifts the restriction
     pv2 = preview(client, run, include_unverified="true")
     assert len(pv2["album_ids"]) == 1
+    dest.unlink()
+    assert preview(client, run, include_unverified="true")["album_ids"] == []
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    assert client.post(url, json={
+        "mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"],
+    }).status_code == 400
+    assert hash_tree(settings.source) == before
+    dest.write_bytes(b"not the same audio at all")
     r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
         json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"]},
     )
@@ -110,15 +118,20 @@ def test_overlay_edit_after_export_blocks_delete_not_keep(client, library, setti
     before = hash_tree(settings.source)
     assert do_cleanup(client, run, "delete", pv["file_count"]).status_code == 400
     assert hash_tree(settings.source) == before
+    assert pv["unexported_album_ids"] == [night] and pv["keep_album_ids"] == [night]
+    assert do_cleanup(client, run, "keep").status_code == 400
     # undoing the edit makes the state identical again
     assert client.post("/api/workspace/undo").status_code == 200
     assert len(preview(client, run)["album_ids"]) == 1
-    # and keep stays allowed even for a modified album
+    assert preview(client, run)["unexported_album_ids"] == []
+    # keep can now discard the edit only after the user confirms this album
     client.patch(
         "/api/tracks/tags",
         json={"track_ids": [tid], "ops": [{"op": "set", "key": "TITLE", "values": ["again"]}]},
     )
-    assert do_cleanup(client, run, "keep").status_code == 200
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    assert client.post(url, json={"mode": "keep", "discard_album_ids": [night + 99]}).status_code == 400
+    assert cleanup_post(client, url, json={"mode": "keep", "discard_album_ids": [night]}).status_code == 200
 
 
 def test_source_changed_after_export_blocks_delete(client, library, settings):
@@ -380,7 +393,7 @@ def test_whole_folder_extra_files_are_listed_by_name(client, library, settings):
     run = export(client, ["Blue"])
     pv = preview(client, run)
     assert pv["extra_files"] == [
-        "Acquisti/Nested/Rina/Blue/._01 a.flac",
+        "Acquisti/Nested/Rina/Blue/._cover.jpg",
         "Acquisti/Nested/Rina/Blue/cover.jpg",
         "Acquisti/Nested/Rina/Blue/notes.pdf",
     ]

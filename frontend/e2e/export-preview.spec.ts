@@ -1,0 +1,112 @@
+import fs from "node:fs";
+import path from "node:path";
+import { type Api, expect, listFiles, test } from "./fixtures";
+
+async function prepareAlbum(api: Api) {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+}
+
+test("the preview counts audio writes and skips separately from accessory conflicts", async ({ page, api, state }) => {
+  const [profile] = await api.json<{ id: number; flac: Record<string, unknown> }[]>("get", "/api/export-profiles");
+  await api.json("put", `/api/export-profiles/${profile!.id}`, { ...profile, flac: { ...profile!.flac, manifest: true } });
+  await prepareAlbum(api);
+
+  await page.goto("/#/export");
+  const workload = page.getByTestId("plan-workload");
+  const start = page.getByTestId("start-export");
+  const run = page.getByTestId("run-view");
+  await expect(workload).toHaveText("6 file audio previsti · 6 file da scrivere");
+  await start.click();
+  await expect(run).toHaveAttribute("data-status", "done", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Nuovo export" }).click();
+
+  const conflicts = page.getByTestId("plan-conflicts");
+  await expect(conflicts).toContainText("1 file accessorio già presente");
+  await expect(workload).toHaveText("6 file audio previsti · 0 file da scrivere · 6 da saltare");
+  await conflicts.getByRole("radio", { name: "Sovrascrivi" }).check();
+  await expect(workload).toHaveText("6 file audio previsti · 6 file da scrivere");
+  await start.click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Sovrascrivi ed esporta" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await conflicts.getByRole("radio", { name: "Salta i file esistenti" }).check();
+
+  const flac = listFiles(state.exportFlac).find((file) => file.endsWith(".flac"));
+  const target = path.join(state.exportFlac, flac!);
+  const data = fs.readFileSync(target);
+  fs.unlinkSync(target);
+  await page.getByTestId("recompute").click();
+  await expect(workload).toHaveText("6 file audio previsti · 1 file da scrivere · 5 da saltare");
+  await expect(conflicts).toContainText("1 file accessorio già presente");
+
+  fs.writeFileSync(target, data);
+  await page.getByTestId("recompute").click();
+  await expect(workload).toHaveText("6 file audio previsti · 0 file da scrivere · 6 da saltare");
+  await start.click();
+  await expect(run).toHaveAttribute("data-status", "done", { timeout: 30_000 });
+  await expect(run.getByTestId("run-no-writes")).toHaveText("Nessun file scritto");
+});
+
+test("failed export previews stay visible and require a successful retry", async ({ page, api }) => {
+  await prepareAlbum(api);
+  let fail = true;
+  await page.route("**/api/export/plan", (route) => fail ? route.abort("failed") : route.continue());
+
+  await page.goto("/#/export");
+  const start = page.getByTestId("start-export");
+  const error = page.getByTestId("plan-failed");
+  const recompute = page.getByTestId("recompute");
+  await expect(error).toContainText("Impossibile calcolare l’anteprima");
+  await expect(recompute).toHaveText("Riprova");
+  await expect(page.getByTestId("plan-computing")).toHaveCount(0);
+  await expect(page.getByTestId("plan-previous")).toHaveCount(0);
+  await expect(start).toBeDisabled();
+
+  fail = false;
+  await recompute.click();
+  await expect(start).toBeEnabled();
+  await expect(error).toHaveCount(0);
+
+  fail = true;
+  await recompute.click();
+  await expect(error).toBeVisible();
+  await expect(page.getByTestId("plan-previous")).toBeVisible();
+  await expect(page.getByTestId("plan-header")).toHaveCount(0);
+  await expect(start).toBeDisabled();
+
+  fail = false;
+  await recompute.click();
+  await expect(start).toBeEnabled();
+  await expect(page.getByTestId("plan-previous")).toHaveCount(0);
+  await expect(error).toHaveCount(0);
+});
+
+test("a late preview failure cannot replace the preview for a different selection", async ({ page, api }) => {
+  await prepareAlbum(api);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let requests = 0;
+  await page.route("**/api/export/plan", async (route) => {
+    if (++requests === 1) {
+      await pending;
+      await route.abort("failed");
+    } else await route.continue();
+  });
+
+  try {
+    const initialRequest = page.waitForRequest("**/api/export/plan");
+    await page.goto("/#/export");
+    const original = await initialRequest;
+    await expect(page.getByTestId("plan-computing")).toBeVisible();
+    await page.getByTestId("export-step-1").getByRole("checkbox", { name: "MP3", exact: true }).uncheck();
+    await expect(page.getByTestId("plan-workload")).toHaveText("3 file audio previsti · 3 file da scrivere");
+    const aborted = page.waitForEvent("requestfailed", (request) => request === original);
+    release();
+    await aborted;
+    await expect(page.getByTestId("start-export")).toBeEnabled();
+    await expect(page.getByTestId("plan-failed")).toHaveCount(0);
+    await expect(page.getByTestId("plan-workload")).toHaveText("3 file audio previsti · 3 file da scrivere");
+  } finally {
+    release();
+  }
+});

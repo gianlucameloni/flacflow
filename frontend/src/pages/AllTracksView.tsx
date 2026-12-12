@@ -86,19 +86,21 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: (albumsQ.data ?? albums).map((a) => a.id) });
   const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRulesOnAll");
 
+  const textFilter = (
+    <div className="relative">
+      <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
+      <input
+        data-filter-input
+        className="input w-52 !pl-7"
+        placeholder={t("workspace.filterTagsPath")}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        aria-label={t("workspace.filter")}
+      />
+    </div>
+  );
   const filters = (
     <>
-      <div className="relative">
-        <Search size={14} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500" />
-        <input
-          data-filter-input
-          className="input w-52 !pl-7"
-          placeholder={t("workspace.filterTagsPath")}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          aria-label={t("workspace.filter")}
-        />
-      </div>
       <label className="flex items-center gap-1 whitespace-nowrap text-sm text-zinc-600 dark:text-zinc-400">
         {t("workspace.albumLabel")}
         <select
@@ -151,6 +153,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
           showAlbumHeaders={headers}
           selection={selection}
           onSelectionChange={setSelection}
+          filter={textFilter}
           filters={filters}
           countLabel={`${filtered.length} / ${t("count.track", { n: all?.length ?? 0 })}`}
           view={{ group, setGroup, headers, setHeaders }}

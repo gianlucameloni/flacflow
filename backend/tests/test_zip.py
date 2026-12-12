@@ -63,7 +63,7 @@ def bandcamp(mkzip) -> Path:
             "Night/cover.jpg": jpeg_bytes(),
             "Night/booklet.pdf": b"%PDF",
             "Night/notes.exe": b"MZ",
-            "__MACOSX/Night/._01 a.flac": b"junk",
+            "__MACOSX/Night/._cover.jpg": b"junk",
         },
     )
 
@@ -409,6 +409,22 @@ def test_cleanup_delete_zip_confirms_one_plus_inner(client, bandcamp, settings):
     assert client.get("/api/workspace").json()["status"] == "empty"
 
 
+def test_hidden_zip_audio_blocks_deletion_but_can_be_archived(aclient, asettings, mkzip, tmp_path):
+    hidden = "Night/.draft/01.flac"
+    zp = mkzip("Draft.zip", {"Night/01.flac": tags("Night", 1), hidden: tags("Night", 2)})
+    original = zp.read_bytes()
+    arch = tmp_path / "archive"
+    set_archive(aclient, str(arch))
+    open_zip(aclient, "Draft.zip")
+    run = export(aclient)
+    pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert not pv["delete_allowed"] and hidden in pv["zip"]["reason"]
+    assert do_cleanup(aclient, run, "delete", 3).status_code == 400
+    assert zp.read_bytes() == original and pv["archive"]["allowed"]
+    assert archive(aclient, run).status_code == 200
+    assert (arch / "Draft.zip").read_bytes() == original
+
+
 def test_cleanup_archive_zip(aclient, bandcamp, asettings, tmp_path):
     arch = tmp_path / "archive"
     set_archive(aclient, str(arch / "Originali"))
@@ -456,11 +472,15 @@ def two_album_zip(mkzip):
     )
 
 
-def test_zip_is_indivisible_all_or_nothing(aclient, mkzip, tmp_path):
+@pytest.mark.parametrize("skip_existing", [False, True])
+def test_zip_is_indivisible_all_or_nothing(aclient, mkzip, tmp_path, asettings, skip_existing):
     zp = two_album_zip(mkzip)
     set_archive(aclient, str(tmp_path / "archive"))
     open_zip(aclient, "Two.zip")
     run = export(aclient, ["Alpha"])
+    if skip_existing:
+        repeat = plan(aclient, ("flac",), [album_id(aclient, "Alpha")])
+        run = run_export(aclient, repeat, conflict="skip")
     pv = aclient.get(f"/api/export/runs/{run['id']}/cleanup").json()
     assert pv["zip"]["eligible"] == 1 and pv["zip"]["albums"] == 2 and "indivisibile" in pv["zip"]["reason"]
     assert pv["delete_allowed"] is False and pv["archive"]["allowed"] is False and pv["archive"]["moves"] == []
@@ -471,9 +491,14 @@ def test_zip_is_indivisible_all_or_nothing(aclient, mkzip, tmp_path):
     r = do_cleanup(aclient, run, "keep")
     assert r.status_code == 200 and r.json()["workspace_closed"] is False
     assert [a["name"] for a in aclient.get("/api/albums").json()] == ["Beta"]
+    prior_copy = next(asettings.export_flac.rglob("*.flac"))
     run2 = export(aclient, ["Beta"])
     pv2 = aclient.get(f"/api/export/runs/{run2['id']}/cleanup").json()
     assert pv2["zip"]["reason"] is None and pv2["delete_allowed"]
+    prior_copy.unlink()
+    changed = aclient.get(f"/api/export/runs/{run2['id']}/cleanup").json()
+    assert not changed["delete_allowed"] and str(prior_copy) in changed["zip"]["reason"]
+    assert do_cleanup(aclient, run2, "delete", pv2["file_count"]).status_code == 400
     assert do_cleanup(aclient, run2, "keep").json()["workspace_closed"] is True
     assert zp.is_file()
 
