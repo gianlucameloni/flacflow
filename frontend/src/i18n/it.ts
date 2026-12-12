@@ -2708,6 +2708,8 @@ export const it = {
   "be.destcheck.md5_none": "«{name}»: ricerca doppioni non possibile: MD5 mancante nei file sorgente.",
   "be.destcheck.md5_some": { one: "«{name}»: ricerca doppioni parziale: {n} traccia senza MD5.", other: "«{name}»: ricerca doppioni parziale: {n} tracce senza MD5." },
   "be.edit.ops_required": "servono operazioni o immagini",
+  "be.edition.discogs_unavailable": "Discogs richiede un token configurato",
+  "be.edition.invalid_release": "Identificativo edizione non valido",
   "be.encode.failed_lite": "codifica FLAC ridotto fallita (ffmpeg={rc}): {output}",
   "be.encode.failed_lossy": "codifica {label} fallita (ffmpeg={rc}): {output}",
   "be.encode.failed_mp3": "codifica fallita (ffmpeg={ffmpeg}, lame={lame}): {output}",

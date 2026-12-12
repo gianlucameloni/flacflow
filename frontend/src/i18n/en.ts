@@ -2708,6 +2708,8 @@ export const en: Record<MessageKey, Message> = {
   "be.destcheck.md5_none": "“{name}”: duplicate search not possible: the source files have no MD5.",
   "be.destcheck.md5_some": { one: "“{name}”: partial duplicate search: {n} track without MD5.", other: "“{name}”: partial duplicate search: {n} tracks without MD5." },
   "be.edit.ops_required": "ops or pictures required",
+  "be.edition.discogs_unavailable": "Discogs requires a configured token",
+  "be.edition.invalid_release": "Invalid edition identifier",
   "be.encode.failed_lite": "Reduced FLAC encoding failed (ffmpeg={rc}): {output}",
   "be.encode.failed_lossy": "{label} encoding failed (ffmpeg={rc}): {output}",
   "be.encode.failed_mp3": "encoding failed (ffmpeg={ffmpeg}, lame={lame}): {output}",
