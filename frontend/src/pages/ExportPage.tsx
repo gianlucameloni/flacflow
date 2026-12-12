@@ -10,6 +10,7 @@ import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, Exp
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
+import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { FlowSteps } from "../components/FlowSteps";
@@ -1075,6 +1076,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
                     </legend>
                     {existingAccessories > 0 && <p>{t("export.existingAccessoriesN", { n: existingAccessories })}</p>}
                     <DestCheckWarnings plan={plan} kind="present" />
+                    {fresh && request && existingAudio > 0 && <ConflictAnalysis key={plan.token} input={request} token={plan.token} count={existingAudio} />}
                     {plan.existing_count > 0 && (
                       <div>
                         <label className="mr-6 inline-flex items-center gap-2">
