@@ -166,7 +166,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
 }
 
 /** One suggestion line of the «To review» strip (DESIGN 18.12): a note that carries a review action, never counted. */
-export function SuggestionLine({ album, item: it }: { album: AlbumSummary; item: StatusItem }) {
+export function SuggestionLine({ album, item: it, context }: { album: AlbumSummary; item: StatusItem; context?: React.ReactNode }) {
   const t = useT();
   const review = useReview(album.id);
   const keep = useKeepAsIs(album);
@@ -176,7 +176,7 @@ export function SuggestionLine({ album, item: it }: { album: AlbumSummary; item:
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="suggestion-item" data-key={it.key} data-kind={kind}>
       <Icon size={14} aria-hidden className="shrink-0 text-zinc-500 dark:text-zinc-400" />
       <span className="min-w-0">
-        {it.text} <span className="text-zinc-500 dark:text-zinc-400">· {t("status.suggestionTag")}</span>
+        {context}{it.text} <span className="text-zinc-500 dark:text-zinc-400">· {t("status.suggestionTag")}</span>
       </span>
       {kind === "intl_titles" ? (
         <IntlLookup album={album} />
