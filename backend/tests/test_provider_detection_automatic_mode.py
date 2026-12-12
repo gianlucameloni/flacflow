@@ -590,3 +590,52 @@ def test_job_slot_is_atomic_between_the_automatic_claim_and_other_starters(aclie
             if p.is_file():
                 p.unlink()
         auto._outcomes.clear()
+
+
+def test_simulation_uses_projected_tags_and_occupied_paths_without_writing(aclient, aset, make_flac):
+    profile = enable(aclient, allow_warnings=True)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", TITLE=True)
+    assert aclient.post("/api/workspace/open", json={"path": "Acquisti/Glass - Tidal"}).status_code == 202
+    wait_loaded(aclient)
+    status = lambda: aclient.get("/api/integrity").json()["summary"]  # noqa: E731
+    aclient.post("/api/integrity/check", json={"all": True})
+    wait_until(lambda: status()["ok"] == 2, 20, 0.05, "verified source tracks")
+    history = aclient.get("/api/history").json()
+    album = aclient.get("/api/albums").json()[0]
+    tracks = aclient.get(f"/api/albums/{album['id']}/tracks").json()["tracks"]
+    files = {path: path.read_bytes() for path in flacs(src)}
+
+    response = aclient.get("/api/automatic/simulate")
+    assert response.status_code == 200, response.text
+    simulation = response.json()
+    assert simulation["status"] == "ready", simulation
+    assert simulation["profile"] == profile["name"] and simulation["allow_warnings"] is True
+    row, = simulation["albums"]
+    assert row["provider"] == "Bandcamp"
+    assert row["rule_changes"] == 2 and row["items"] == 2
+    assert "Song 1" in row["outputs"][0]["path"]
+    assert not flacs(aset.export_flac)
+    assert not aclient.get("/api/export-history").json()["runs"]
+
+    target = aset.export_flac / row["outputs"][0]["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"existing destination")
+    simulation = aclient.get("/api/automatic/simulate").json()
+    assert simulation["status"] == "blocked"
+    assert simulation["albums"][0]["outputs"][0]["exists"] is True
+    assert target.read_bytes() == b"existing destination"
+    assert aclient.get("/api/history").json() == history
+    assert aclient.get(f"/api/albums/{album['id']}/tracks").json()["tracks"] == tracks
+    assert {path: path.read_bytes() for path in flacs(src)} == files
+
+
+def test_simulation_keeps_mixed_purchases_together(aclient, aset, make_flac):
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Something else", comment="No provider")
+    aclient.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(aclient)
+    result = aclient.get("/api/automatic/simulate").json()
+    assert result["status"] == "blocked"
+    assert len(result["albums"]) == 2 and not any(a["outputs"] for a in result["albums"])
+    assert not flacs(aset.export_flac)

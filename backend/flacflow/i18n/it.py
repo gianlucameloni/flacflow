@@ -66,6 +66,8 @@ IT: dict[str, Any] = {
     "auto.cleanup_errors": "Pulizia con errori: {errors}",
     "auto.done_label": "Elaborato automaticamente ({name})",
     "auto.profile_missing": "Il profilo di export scelto per questo provider non esiste più: sceglilo di nuovo",
+    "auto.simulation_disabled": "La modalità automatica è disattivata per {name}.",
+    "auto.simulation_pending": {"one": "{n} traccia è ancora da verificare", "other": "{n} tracce sono ancora da verificare"},
     "auto.no_profile": "Nessun profilo di export",
     # ---- cleanup
     "cleanup.output_unavailable": "Copia audio assente o illeggibile ({path}). Ripristina la copia e aggiorna l’anteprima oppure riesporta l’album prima di eliminare gli originali.",

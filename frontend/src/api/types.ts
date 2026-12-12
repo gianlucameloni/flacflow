@@ -432,6 +432,25 @@ export interface HintsTest {
 }
 
 /** The automatic job in progress (DESIGN 14.11). */
+export interface AutomaticSimulation {
+  status: "ready" | "blocked" | "manual" | "needs_check";
+  reason: MsgText;
+  profile: string | null;
+  cleanup: "keep" | "archive" | null;
+  allow_warnings: boolean | null;
+  destinations: string[];
+  warnings?: MsgText[];
+  albums: {
+    album_id: number;
+    album: string;
+    provider: string | null;
+    items: number;
+    rule_changes: number;
+    reasons: MsgText[];
+    outputs: { path: string; destination: string; exists: boolean }[];
+  }[];
+}
+
 export interface AutomaticState {
   active: { path: string; name: string; stage: string } | null;
   queued: number;

@@ -35,6 +35,19 @@ export const en: Record<MessageKey, Message> = {
 
 
   // autoStage
+  "autoSimulation.open": "Simulate automatic mode…",
+  "autoSimulation.title": "Automatic mode simulation",
+  "autoSimulation.subtitle": "Preview the current workspace using saved provider and export settings.",
+  "autoSimulation.ready": "Would export",
+  "autoSimulation.blocked": "Would stop",
+  "autoSimulation.manual": "Manual processing",
+  "autoSimulation.needsCheck": "Integrity check needed",
+  "autoSimulation.warningsAllowed": "Export even with warnings",
+  "autoSimulation.warningsStop": "Stop on warnings",
+  "autoSimulation.ruleChanges": { one: "Rules would change {n} track", other: "Rules would change {n} tracks" },
+  "autoSimulation.outputs": { one: "{n} planned audio file", other: "{n} planned audio files" },
+  "autoSimulation.occupied": "Already exists",
+  "autoSimulation.noOutputs": "No compatible destination",
   "autoStage.preview": "destination check",
   "autoStage.opening": "opening",
   "autoStage.loading": "loading",
@@ -2451,6 +2464,8 @@ export const en: Record<MessageKey, Message> = {
   "be.auto.profile_missing": "The export profile chosen for this provider no longer exists: choose it again",
   "be.auto.provider_unknown": "Provider not recognised with certainty for: {names}",
   "be.auto.rules_error": "Rule error: {message}",
+  "be.auto.simulation_disabled": "Automatic mode is off for {name}.",
+  "be.auto.simulation_pending": { one: "{n} track still needs an integrity check", other: "{n} tracks still need an integrity check" },
   "be.auto.unexpected": "Unexpected error: {type}: {error}",
   "be.auto.validation": "Validation: {message}",
   "be.auto.warning_stop": "Warning: {first}. The provider does not allow warnings",

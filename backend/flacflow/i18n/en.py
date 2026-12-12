@@ -66,6 +66,8 @@ EN: dict[str, Any] = {
     "auto.cleanup_errors": "Cleanup with errors: {errors}",
     "auto.done_label": "Processed automatically ({name})",
     "auto.profile_missing": "The export profile chosen for this provider no longer exists: choose it again",
+    "auto.simulation_disabled": "Automatic mode is off for {name}.",
+    "auto.simulation_pending": {"one": "{n} track still needs an integrity check", "other": "{n} tracks still need an integrity check"},
     "auto.no_profile": "No export profile",
     # ---- cleanup
     "cleanup.output_unavailable": "Audio copy missing or unreadable ({path}). Restore the copy and refresh the preview, or export the album again before deleting the originals.",

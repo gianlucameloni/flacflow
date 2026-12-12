@@ -382,18 +382,9 @@ class AutoManager:
                 eplan = planner.make_plan(s, ws, settings, profile, dests, None, [])
             except planner.PlanError as exc:
                 raise Stop(Msg("auto.plan_invalid", error=error_msg(exc))) from exc
-            if eplan.error_count:
-                first = (eplan.errors or [e for i in eplan.items for e in i.errors])[:1]
-                raise Stop(Msg("auto.plan_errors", n=eplan.error_count, first=first[0]) if first else Msg("auto.plan_errors_plain", n=eplan.error_count))
-            if eplan.existing_count:
-                where = next((str(eplan.bases[i.destination] / i.path) for i in eplan.items if i.exists), "")
-                raise Stop(Msg("auto.path_taken", n=eplan.existing_count, where=where))
             warnings.extend(w for w in eplan.warnings if w not in warnings)
-            if warnings and not conf["allow_warnings"]:
-                raise Stop(
-                    Msg("auto.warning_stop_more", first=warnings[0], more=len(warnings) - 1)
-                    if len(warnings) > 1 else Msg("auto.warning_stop", first=warnings[0])
-                )
+            if blocker := _export_blocker(eplan, warnings, conf["allow_warnings"]):
+                raise Stop(blocker)
 
             # ---- export + verification (DESIGN 12.4-A)
             self._stage_to("export")
@@ -444,6 +435,32 @@ class AutoManager:
 
 
 # ------------------------------------------------------------------ helpers
+
+
+def _export_blocker(eplan: planner.ExportPlan, warnings: list[Any], allow_warnings: bool) -> Msg | None:
+    if eplan.error_count:
+        errors = eplan.errors or [
+            error
+            for item in (*eplan.items, *eplan.covers, *eplan.extras, *eplan.manifests,
+                         *eplan.playlists, *eplan.checksums, *eplan.lrcs)
+            for error in item.errors
+        ]
+        return Msg("auto.plan_errors", n=eplan.error_count, first=errors[0]) if errors else Msg(
+            "auto.plan_errors_plain", n=eplan.error_count
+        )
+    if eplan.existing_count:
+        where = next((
+            str(eplan.bases[item.destination] / item.path)
+            for item in (*eplan.items, *eplan.covers, *eplan.extras, *eplan.manifests,
+                         *eplan.playlists, *eplan.checksums, *eplan.lrcs)
+            if item.exists and not getattr(item, "shared", False)
+        ), "")
+        return Msg("auto.path_taken", n=eplan.existing_count, where=where)
+    if warnings and not allow_warnings:
+        return Msg("auto.warning_stop_more", first=warnings[0], more=len(warnings) - 1) if len(warnings) > 1 else Msg(
+            "auto.warning_stop", first=warnings[0]
+        )
+    return None
 
 
 def _profile_of(session: Session, profile_id: int | None) -> ExportProfile:

@@ -3,6 +3,7 @@ import type {
   AutoOptions,
   BackupView,
   AutomaticState,
+  AutomaticSimulation,
   HintsTest,
   AppConfig,
   CompareBrowse,
@@ -181,6 +182,7 @@ export const api = {
     request<ProviderDef>(`api/providers/${id}`, { method: "PATCH", ...json(patch) }),
   testHints: (id: number, hints: Hints | null) =>
     request<HintsTest>(`api/providers/${id}/test-hints`, { method: "POST", ...json({ hints }) }),
+  simulateAutomatic: () => request<AutomaticSimulation>("api/automatic/simulate"),
   automatic: () => request<AutomaticState>("api/automatic"),
   deleteProvider: (id: number) => request<void>(`api/providers/${id}`, { method: "DELETE" }),
   duplicateProvider: (id: number) =>
