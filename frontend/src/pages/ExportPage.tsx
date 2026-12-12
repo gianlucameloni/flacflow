@@ -700,7 +700,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
   // the file of the preview whose tags are shown (read-only drawer)
   const [tagsOf, setTagsOf] = useState<{ track_id: number; destination: Destination; path: string } | null>(null);
   const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
-  const [dests, setDests] = useState<Record<Destination, boolean> | null>(restored?.destinations ?? null);
+  const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
@@ -717,11 +717,12 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
 
   const [chosenProfile, setChosenProfile] = useState(restored?.profileId ?? profileId);
   const profile = profiles.data?.find((p) => p.id === chosenProfile) ?? profiles.data?.[0];
-  const previousProfile = useRef(restored?.profileId);
+  const previousProfile = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!profile || previousProfile.current === profile.id) return;
+    const resume = previousProfile.current === undefined && restored?.profileId === profile.id;
     previousProfile.current = profile.id;
-    setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
+    setDests(resume ? restored.destinations : { flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // an undo / redo changes the tags the plan was computed from: compute it again
