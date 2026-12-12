@@ -2102,8 +2102,6 @@ export const it = {
   "edition.noTracklist": "La fonte non ha restituito l’elenco delle tracce.",
   "edition.confirm": "Usa questa edizione",
   "edition.chosenUnavailable": "L’edizione selezionata non è più disponibile. Scegline un’altra.",
-  "be.edition.invalid_release": "Identificativo edizione non valido",
-  "be.edition.discogs_unavailable": "Discogs richiede un token configurato",
   "onlineFill.byBarcode": "Trovato dal codice a barre {code}.",
   "onlineFill.isYourAlbum": "È il tuo album?",
   "onlineFill.useIt": "Usa questa",

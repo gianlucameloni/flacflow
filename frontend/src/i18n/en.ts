@@ -2102,8 +2102,6 @@ export const en: Record<MessageKey, Message> = {
   "edition.noTracklist": "This source did not return a track list.",
   "edition.confirm": "Use this edition",
   "edition.chosenUnavailable": "The selected edition is no longer available. Choose another edition.",
-  "be.edition.invalid_release": "Invalid edition identifier",
-  "be.edition.discogs_unavailable": "Discogs requires a configured token",
   "onlineFill.byBarcode": "Found by its barcode {code}.",
   "onlineFill.isYourAlbum": "Is this your album?",
   "onlineFill.useIt": "Use it",
