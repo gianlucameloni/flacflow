@@ -1999,6 +1999,9 @@ export const en: Record<MessageKey, Message> = {
   "export.recoveryConflicts": "{n} existing files need review. Use a new export to choose how to handle them.",
   "export.recoveryNoMissing": "All planned outputs are present.",
   "export.recoverMissing": "Recover missing files",
+  "export.outputView": "Preview layout",
+  "export.outputList": "List",
+  "export.outputTree": "Folder tree",
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 
