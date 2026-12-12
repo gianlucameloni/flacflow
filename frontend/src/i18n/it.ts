@@ -1960,6 +1960,11 @@ export const it = {
   "status.levels": "Livelli",
 
   // phase 22a
+  "rules.showTrace": "Mostra modifiche per regola",
+  "rules.hideTrace": "Nascondi modifiche per regola",
+  "rules.traceTitle": "Modifiche ai tag per regola",
+  "rules.traceNoTagChanges": "Nessuna regola ha modificato i tag.",
+  "rules.traceRemoved": "Rimosso",
   "rules.suggestedName": "{name} (suggerito)",
 
   // phase 22a

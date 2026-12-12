@@ -211,7 +211,7 @@ export const api = {
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/restore`, { method: "POST" }),
   testRegex: (body: { pattern: string; source: string; album_id?: number; limit?: number }) =>
     request<RegexTest>("api/pipeline/test-regex", { method: "POST", ...json(body) }),
-  previewPipeline: (body: PipelineRequest) =>
+  previewPipeline: (body: PipelineRequest & { trace?: boolean }) =>
     request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
   applyPipeline: (body: PipelineRequest & { token: string }) =>
     writeHistory("api/pipeline/apply", { method: "POST", ...json(body) }),
