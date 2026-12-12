@@ -561,6 +561,7 @@ export type BulkAction =
   | "totals";
 
 export interface BulkPreview {
+  provider_rule?: { type: "tag_replace"; params: Record<string, unknown> };
   changed_tracks: number;
   changed_values: number;
   matches: number;

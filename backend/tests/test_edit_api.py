@@ -155,6 +155,32 @@ def test_find_replace_all_tags(ws):
     assert all(v["Artist"] == ["Yūki"] for k, v in tags_by_id(ws).items() if k in ids)
 
 
+@pytest.mark.parametrize(
+    ("find", "replacement", "regex"),
+    [("t11", r"New\1", False), (r"^T(\d)(\d)$", "$2-$1", True), ("T11", "", False)],
+)
+def test_find_replace_preview_saves_an_equivalent_provider_rule(ws, find, replacement, regex):
+    album_id = albums(ws)["Night"]["id"]
+    ids = [t["id"] for t in night(ws)]
+    params = {"tag": "TITLE", "find": find, "replace": replacement, "regex": regex}
+    result = bulk(ws, "find_replace", ids, params, preview=True).json()["preview"]
+    assert result["changed_tracks"] > 0
+    candidate = result["provider_rule"]
+    assert candidate["type"] == "tag_replace"
+
+    provider = ws.post("/api/providers", json={"name": "Reusable", "use_common": False}).json()
+    response = ws.post("/api/rules", json={**candidate, "provider_id": provider["id"]})
+    assert response.status_code == 201, response.text
+    preview = ws.post("/api/pipeline/test", json={"album_id": album_id, "provider_id": provider["id"]}).json()
+    actual = {
+        row["track_id"]: [{k: change[k] for k in ("key", "old", "new")} for change in row["tags"]]
+        for row in preview["tracks"]
+    }
+    assert actual == {row["track_id"]: row["changes"] for row in result["items"]}
+    assert history(ws)["items"] == []
+    assert "provider_rule" not in bulk(ws, "find_replace", ids, {**params, "tag": "*"}, preview=True).json()["preview"]
+
+
 def test_set_value_with_template_per_track(ws):
     ts = night(ws)
     ids = [t["id"] for t in ts]

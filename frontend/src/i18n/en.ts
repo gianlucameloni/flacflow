@@ -1960,6 +1960,12 @@ export const en: Record<MessageKey, Message> = {
   "status.levels": "Levels",
 
   // phase 22a
+  "rule.tag_replace.drop_empty.label": "Remove empty values",
+  "workspace.saveProviderRule": "Save as provider rule…",
+  "workspace.confirmProviderRule": "Save provider rule",
+  "workspace.providerRuleSaved": "Rule saved for {name}",
+  "common.chooseProvider": "Choose a provider",
+  "workspace.providerRuleScope": "The saved rule runs on matching tags whenever you run this provider’s rules. Use the preview below to check the replacement on the current rows.",
   "rules.suggestedName": "{name} (suggested)",
 
   // phase 22a

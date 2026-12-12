@@ -1960,6 +1960,12 @@ export const it = {
   "status.levels": "Livelli",
 
   // phase 22a
+  "rule.tag_replace.drop_empty.label": "Rimuovi valori vuoti",
+  "workspace.saveProviderRule": "Salva come regola del provider…",
+  "workspace.confirmProviderRule": "Salva regola del provider",
+  "workspace.providerRuleSaved": "Regola salvata per {name}",
+  "common.chooseProvider": "Scegli un provider",
+  "workspace.providerRuleScope": "La regola salvata si applica ai tag corrispondenti quando esegui le regole del provider. Controlla la sostituzione sulle righe correnti nell’anteprima qui sotto.",
   "rules.suggestedName": "{name} (suggerito)",
 
   // phase 22a
