@@ -660,6 +660,13 @@ export interface IntlTitles {
   sources: { discogs: "ok" | "not_configured" };
 }
 /** Online fill of missing tags (backend api/online_fill_routes.py, DESIGN 18.19). */
+export interface EditionEvidence {
+  release: string;
+  facts: Partial<Record<"BARCODE" | "LABEL" | "PUBLISHER" | "CATALOGNUMBER", string>>;
+  tracks: { disc: number | null; number: number | null; duration: number | null; title: string }[];
+  error: MsgText | null;
+}
+
 export interface OnlineFillField {
   tag: string;
   value: string;

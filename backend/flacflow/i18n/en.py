@@ -1051,6 +1051,8 @@ EN: dict[str, Any] = {
     "intl.detail_bare": "{where}",
     "intl.detail_mb_alias": "MusicBrainz · English alias",
     "intl.detail_mb_sort": "MusicBrainz · sort name (transliteration)",
+    "edition.invalid_release": "Invalid edition identifier",
+    "edition.discogs_unavailable": "Discogs requires a configured token",
     "online_fill.export_running": "Export running: wait for it to finish before filling tags from online sources",
     "online_fill.tag_invalid": "{tag} cannot be filled from online sources (it is not in the tag schema)",
     "online_fill.value_invalid": "not a valid value for {tag}: {value}",
