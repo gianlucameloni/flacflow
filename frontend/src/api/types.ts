@@ -488,6 +488,13 @@ export interface PlanWarning {
   tier: Tier;
 }
 
+export interface RuleTrace {
+  position: number;
+  rule_id: number | null;
+  rule_type: string;
+  tracks: Pick<TrackDiff, "track_id" | "tags">[];
+}
+
 export interface AlbumDiff {
   album_id: number;
   album_name: string;
@@ -500,6 +507,7 @@ export interface AlbumDiff {
   suggested_provider_id: number | null;
   suggestion_reason: MsgText;
   rule_types: string[];
+  rule_trace?: RuleTrace[];
   track_count: number;
   track_names: Record<string, string>;
   tracks: TrackDiff[];

@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { api } from "../api/client";
 import type { AlbumSummary, ApplyAlternative, FindingAction as Action } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
-import { tMsg } from "../i18n";
+import { tMsg, useT } from "../i18n";
 import { toast } from "./Toast";
 import { Button } from "./ui/Button";
 
@@ -20,7 +20,9 @@ export function useReview(albumId: number) {
 }
 
 /** An `apply` action: one POST to the action's endpoint, one undoable changeset. */
-function ApplyButtons({ action, testId }: { action: Extract<Action, { type: "apply" }>; testId: string }) {
+function ApplyButtons({ action, testId, onApplied }: { action: Extract<Action, { type: "apply" }>; testId: string; onApplied?: () => void }) {
+  const t = useT();
+  const label = (text: ApplyAlternative["label"]) => onApplied ? t("workspaceReview.applyAndNext", { action: tMsg(text) }) : tMsg(text);
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (v: { params: Record<string, unknown>; done?: ApplyAlternative["done"] }) => api.applyFinding(action.endpoint, v.params),
@@ -36,16 +38,16 @@ function ApplyButtons({ action, testId }: { action: Extract<Action, { type: "app
         size="sm"
         icon={Wrench}
         disabled={m.isPending}
-        onClick={() => m.mutate({ params: action.params, done: action.done })}
+        onClick={() => m.mutate({ params: action.params, done: action.done }, { onSuccess: onApplied })}
         title={action.hint ? tMsg(action.hint) : undefined}
         data-testid={testId}
         data-action-type="apply"
       >
-        {tMsg(action.label)}
+        {label(action.label)}
       </Button>
       {(action.alternatives ?? []).map((alt, i) => (
-        <Button key={i} size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ params: alt.params, done: alt.done })} data-testid="finding-alternative">
-          {tMsg(alt.label)}
+        <Button key={i} size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ params: alt.params, done: alt.done }, { onSuccess: onApplied })} data-testid="finding-alternative">
+          {label(alt.label)}
         </Button>
       ))}
     </>
@@ -57,12 +59,12 @@ function ApplyButtons({ action, testId }: { action: Extract<Action, { type: "app
  * the review panel, `focus` goes to the field. Rendered the same in the album card, the status popover and the
  * details of the three densities.
  */
-export function FindingAction({ album, action, focus }: { album: AlbumSummary; action: Action; focus: (tag: string) => void }) {
+export function FindingAction({ album, action, focus, onApplied }: { album: AlbumSummary; action: Action; focus: (tag: string) => void; onApplied?: () => void }) {
   return (
     <>
-      <OneAction album={album} action={action} focus={focus} testId="finding-action" />
+      <OneAction album={album} action={action} focus={focus} onApplied={onApplied} testId="finding-action" />
       {(action.secondary ?? []).map((a, i) => (
-        <OneAction key={i} album={album} action={a} focus={focus} testId="finding-action-secondary" />
+        <OneAction key={i} album={album} action={a} focus={focus} onApplied={onApplied} testId="finding-action-secondary" />
       ))}
     </>
   );
@@ -70,9 +72,9 @@ export function FindingAction({ album, action, focus }: { album: AlbumSummary; a
 
 const REVIEW_ICON = { cover: ImageUp, intl_titles: Languages, online_fill: CloudDownload } as const;
 
-function OneAction({ album, action, focus, testId }: { album: AlbumSummary; action: Action; focus: (tag: string) => void; testId: string }) {
+function OneAction({ album, action, focus, testId, onApplied }: { album: AlbumSummary; action: Action; focus: (tag: string) => void; testId: string; onApplied?: () => void }) {
   const review = useReview(album.id);
-  if (action.type === "apply") return <ApplyButtons action={action} testId={testId} />;
+  if (action.type === "apply") return <ApplyButtons action={action} testId={testId} onApplied={onApplied} />;
   if (action.type === "review")
     return (
       <Button size="sm" icon={REVIEW_ICON[action.review_kind as keyof typeof REVIEW_ICON] ?? Maximize2} title={action.hint ? tMsg(action.hint) : undefined} data-testid={testId} data-action-type="review" data-review-kind={action.review_kind} onClick={() => review(action.review_kind, undefined, action.tag)}>
