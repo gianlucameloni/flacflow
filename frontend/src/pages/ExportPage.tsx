@@ -1430,8 +1430,9 @@ function ExportFlow() {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const flow = useFlowStatus();
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
-  const location = useLocation();
-  const resumed = exportReturnForSetup(ws.data?.id, location.state.__TSR_key, location.state.exportResumeKey);
+  // Do not subscribe to the destination entry during the empty-workspace redirect.
+  const entry = useLocation({ select: (loc) => ws.data?.status === "loaded" ? loc.state : undefined });
+  const resumed = exportReturnForSetup(ws.data?.id, entry?.__TSR_key, entry?.exportResumeKey);
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
@@ -1456,7 +1457,7 @@ function ExportFlow() {
       }}
     />
   ) : (
-    <Setup key={location.state.__TSR_key} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
+    <Setup key={entry?.__TSR_key} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 
