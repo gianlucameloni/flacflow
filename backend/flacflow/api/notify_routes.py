@@ -11,6 +11,7 @@ from sqlmodel import Session, col, func, select
 
 from ..core import notifications as nt
 from ..core.export import profiles as prof
+from ..core.jobslot import JOB_SLOT
 from ..core.notifications import Notifier
 from ..core.purchases import PurchaseWatcher
 from ..db.models import NotificationTarget
@@ -59,6 +60,22 @@ def ignore_purchases(
 ) -> dict[str, Any]:
     watcher.ignore(session, body.paths)
     return watcher.view(session)
+
+
+class QueueRequest(BaseModel):
+    paths: list[str]
+    action: Literal["add", "remove"]
+
+
+@router.post("/purchases/queue")
+def edit_purchase_queue(
+    body: QueueRequest,
+    session: Session = Depends(get_session),
+    watcher: PurchaseWatcher = Depends(watcher_dep),
+) -> dict[str, Any]:
+    with JOB_SLOT:
+        watcher.edit_queue(session, body.paths, body.action == "add")
+        return watcher.view(session)
 
 
 class InboxRequest(BaseModel):

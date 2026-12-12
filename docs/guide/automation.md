@@ -184,3 +184,7 @@ there, so keep the folder writable only by you. Do not set `PUID=0`: with root F
 ## See also
 
 [Settings](settings.md), [Export](export.md).
+
+### Manual purchase queue
+
+Select purchases in the inbox and add them to the queue. They appear in selection order and remain queued across restarts. *Open next purchase* opens one workspace. After cleanup closes that workspace, the report offers the next purchase. You can also return to the inbox or remove any queued purchase. If the first item disappears or is deferred or ignored, restore it or remove it to continue.

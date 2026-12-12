@@ -39,6 +39,7 @@ IT: dict[str, Any] = {
     "history.restructure": "Applica struttura e tag: {template}",
     "history.moved": "Spostato",
     "purchases.interval_invalid": "intervallo non valido: indica i minuti (0 = spento, massimo {max})",
+    "purchases.queue_changed": "La coda degli acquisti è cambiata. Controlla il primo acquisto e riprova.",
     "purchases.no_source": "La cartella sorgente non esiste",
     "auto.open_failed": "Impossibile aprire l'acquisto: {error}",
     "auto.unexpected": "Errore imprevisto: {type}: {error}",

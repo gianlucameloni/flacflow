@@ -39,6 +39,7 @@ EN: dict[str, Any] = {
     "history.restructure": "Apply structure and tags: {template}",
     "history.moved": "Moved",
     "purchases.interval_invalid": "invalid interval: give the minutes (0 = off, maximum {max})",
+    "purchases.queue_changed": "This purchase queue has changed. Check the first purchase and try again.",
     "purchases.no_source": "The source folder does not exist",
     "auto.open_failed": "Cannot open the purchase: {error}",
     "auto.unexpected": "Unexpected error: {type}: {error}",

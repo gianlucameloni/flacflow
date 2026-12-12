@@ -1805,6 +1805,7 @@ export interface PurchaseItem {
 }
 export interface PurchasesView {
   held?: PurchaseItem[];
+  queue?: string[];
   items: PurchaseItem[];
   count: number;
   interval_min: number;

@@ -646,3 +646,23 @@ def test_inbox_states_survive_restart_restore_and_source_change(client, watcher,
     next((settings.source / "Two").glob("*.flac")).touch()
     assert fresh.scan().found == ["Two"]
     assert names(client) == ["One", "Three", "Two"]
+
+
+def test_manual_purchase_queue_order_and_workspace_guard(client, watcher, settings, make_flac):
+    for name in ("One", "Two"):
+        mk_folder(make_flac, settings.source, name)
+    watcher.scan()
+    def queue(paths, action):
+        return client.post("/api/purchases/queue", json={"paths": paths, "action": action}).json()["queue"]
+    def open_next(path):
+        return client.post("/api/workspace/open", json={"path": path, "from_queue": True})
+    assert queue(["Two", "One", "Two"], "add") == ["Two", "One"]
+    assert open_next("One").status_code == 409
+    assert open_next("Two").status_code == 202
+    assert open_next("One").status_code == 409
+    assert client.get("/api/purchases").json()["queue"] == ["One"]
+    wait_loaded(client)
+    assert client.delete("/api/workspace").status_code == 204
+    assert open_next("One").status_code == 202
+    wait_loaded(client)
+    assert client.get("/api/purchases").json()["queue"] == []
