@@ -1983,6 +1983,11 @@ export const en: Record<MessageKey, Message> = {
   "status.levels": "Levels",
 
   // phase 22a
+  "rules.showTrace": "Show rule trace",
+  "rules.hideTrace": "Hide rule trace",
+  "rules.traceTitle": "Tag changes by rule",
+  "rules.traceNoTagChanges": "No rules changed tags.",
+  "rules.traceRemoved": "Removed",
   "rules.suggestedName": "{name} (suggested)",
 
   // phase 22a
