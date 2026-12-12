@@ -39,15 +39,16 @@ export function useFocusTag(album: AlbumSummary, onFocusTag?: (tag: string) => v
   };
 }
 
-function ItemLine({ album, item, focus }: { album: AlbumSummary; item: StatusItem; focus: (tag: string) => void }) {
+export function FindingLine({ album, item, focus, context, onApplied }: { album: AlbumSummary; item: StatusItem; focus?: (tag: string) => void; context?: React.ReactNode; onApplied?: () => void }) {
   const t = useT();
   const keep = useKeepAsIs(album);
+  const focusTag = useFocusTag(album, focus);
   const Icon = item.tier === "block" ? XCircle : item.tier === "decision" ? AlertTriangle : null;
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
       {Icon ? <Icon size={14} aria-hidden className={`shrink-0 ${ITEM_TONE[item.tier]}`} /> : <span aria-hidden className="w-3.5 shrink-0 text-center text-zinc-400">·</span>}
-      <span className="min-w-0">{item.text}</span>
-      {item.action && <FindingAction album={album} action={item.action} focus={focus} />}
+      <span className="min-w-0">{context}{item.text}</span>
+      {item.action && <FindingAction album={album} action={item.action} focus={focusTag} onApplied={onApplied} />}
       {item.dismissible && (
         <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
           {t("findings.keepAsIs")}
@@ -359,7 +360,7 @@ function ReviewStrip({ album, onFocusTag, selectionActive }: { album: AlbumSumma
       {!collapsed && (
         <ul className="space-y-1.5" data-testid="status-actions">
           {shown.map((l) =>
-            l.kind === "finding" ? <ItemLine key={l.item.key} album={album} item={l.item} focus={focus} /> : <SuggestionLine key={l.item.key} album={album} item={l.item} />,
+            l.kind === "finding" ? <FindingLine key={l.item.key} album={album} item={l.item} focus={focus} /> : <SuggestionLine key={l.item.key} album={album} item={l.item} />,
           )}
           {!all && lines.length > MAX_ACTIONS && (
             <li>
@@ -425,7 +426,7 @@ function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; densi
             {actions.length > 0 && (
               <ul className="space-y-1.5">
                 {actions.map((it) => (
-                  <ItemLine key={it.key} album={album} item={it} focus={focus} />
+                  <FindingLine key={it.key} album={album} item={it} focus={focus} />
                 ))}
               </ul>
             )}
@@ -435,7 +436,7 @@ function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; densi
                 <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">{t("status.notes", { n: popoverNotes.length })}</summary>
                 <ul className="mt-1 space-y-1 text-zinc-600 dark:text-zinc-400">
                   {popoverNotes.map((n) => (
-                    <ItemLine key={n.key} album={album} item={n} focus={focus} />
+                    <FindingLine key={n.key} album={album} item={n} focus={focus} />
                   ))}
                 </ul>
               </details>
