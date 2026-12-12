@@ -338,3 +338,5 @@ On existing installations, migration 0020 converts the old hints and fills in th
 ## Compare online editions
 
 In an online tag review, use *Compare editions* to open an edition candidate without choosing it. Compare the source and workspace track lists, track durations, barcode, label, publisher and catalogue number when supplied. Select *Use this edition* to confirm the candidate for the tag review.
+
+After choosing an edition, review the selected source's proposed fields. The preview shows missing and existing values on separate rows. Tick each change you want to apply, then select *Apply selected*. FlacFlow writes the checked changes in one undoable edit and asks you to refresh if the selected tags changed after the preview.

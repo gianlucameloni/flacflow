@@ -314,6 +314,45 @@ def differences(
     return out
 
 
+def edition_fields(
+    tags_by_track: dict[int, T.Tags],
+    release: ident.Release,
+    detail: dict[str, Any] | None,
+    schema: Schema,
+    precision: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Build opt-in rows from the explicitly chosen source, retaining exact current values."""
+    facts = facts_of(release, detail)
+    fields: list[dict[str, Any]] = []
+    differs: list[dict[str, Any]] = []
+    for tag in EDITION_TAGS:
+        if tag == "DATE" or not offers(tag, schema) or (value := tag_formats.canonical(tag, facts.get(tag, ""), precision)) is None:
+            continue
+        missing: dict[int, list[str]] = {}
+        existing: dict[int, list[str]] = {}
+        for track_id, tags in tags_by_track.items():
+            current = T.get_values(tags, tag)
+            if blank(tags, tag):
+                missing[track_id] = current
+            elif current != [value]:
+                existing[track_id] = current
+        for expected, is_replacement in ((missing, False), (existing, True)):
+            if not expected:
+                continue
+            row = {
+                "tag": tag, "value": value, "source": release.source, "release": release.ref, "level": level_of(tag),
+                "ticked": False, "track_ids": list(expected), "expected": expected,
+                "scope": "album" if len(expected) == len(tags_by_track) else "tracks",
+                "current": sorted({v for values in expected.values() for v in values if v.strip()}),
+            }
+            if is_replacement:
+                differs.append({**row, "reason": "value_differs", "severity": "info"})
+            else:
+                fields.append(row)
+    return fields, differs
+
+
+
 def lookup(
     album: ident.AlbumIn,
     tags_by_track: dict[int, T.Tags],
@@ -324,6 +363,7 @@ def lookup(
     query: str | None = None,
     release: str | None = None,
     validate: bool = False,
+    edition: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``). ``release``
     (``<source>:<id>``) is the release the user picked or stored for the album."""
@@ -348,8 +388,14 @@ def lookup(
     # a match that is neither confirmed nor the user's pick (low confidence) may be ANOTHER album: no field at all
     # until the user says it is theirs
     unsure = chosen is not None and not confirmed(chosen, picked)
-    fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
-    differs = differences(tags_by_track, rels, details, picked, schema, precision) if validate and not unsure else []
+    if edition:
+        fields, differs = (
+            edition_fields(tags_by_track, chosen, details.get(chosen.ref), schema, precision)
+            if chosen and chosen.ref == release else ([], [])
+        )
+    else:
+        fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
+        differs = differences(tags_by_track, rels, details, picked, schema, precision) if validate and not unsure else []
     return {
         "release_candidates": [r.view() for r in res.releases],
         "chosen": chosen.ref if chosen else None,
@@ -367,12 +413,13 @@ def lookup(
 # ------------------------------------------------------------------ apply
 
 
-def check_edit(tag: str, value: str, schema: Schema, precision: str, replace: bool = False) -> tuple[str, str]:
+def check_edit(tag: str, value: str, schema: Schema, precision: str, replace: bool = False, edition: bool = False) -> tuple[str, str]:
     """``(TAG, canonical value)`` of an edit, or an ``OverlayError`` (a tag outside the schema or that the sources
     cannot fill, a value the tag format refuses). ``replace`` (a row of the validate mode) is allowed for the
     compared tags only, in the schema."""
     up = tag.strip().upper()
-    if not ((up in REPLACEABLE and in_schema(up, schema)) if replace else offers(up, schema)):
+    allowed = up in REPLACEABLE and in_schema(up, schema) if replace and not edition else offers(up, schema)
+    if not allowed:
         raise OverlayError(Msg("online_fill.tag_invalid", tag=tag))
     v = tag_formats.canonical(up, value, precision)
     if v is None:

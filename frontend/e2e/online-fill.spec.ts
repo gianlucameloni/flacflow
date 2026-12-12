@@ -233,3 +233,42 @@ test("comparison inspects evidence without choosing an online edition", async ({
   await expect(comparison).toHaveCount(0);
   await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:22")).toBe(true);
 });
+
+test("choosing an edition lets users tick replacements independently", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  const expected = Object.fromEntries(ids.map((id) => [id, ["Local Records"]]));
+  await mockLookup(page, (params) => {
+    const data = canned(ids);
+    if (params.get("mode") !== "edition") return data;
+    return {
+      ...data,
+      chosen: "musicbrainz:22",
+      fields: [data.fields[1]],
+      differs: [{
+        ...data.fields[0], release: "musicbrainz:22", value: "Edition Records", current: ["Local Records"],
+        expected, severity: "info", reason: "value_differs",
+      }],
+    };
+  }, seen);
+  await page.route("**/edition-evidence?*", (route) => route.fulfill({ json: {
+    release: "musicbrainz:22", facts: {}, tracks: [], error: null,
+  } }));
+  await page.route("**/online-fill/apply", (route) => route.fulfill({ status: 409, json: { detail: "Refresh the preview" } }));
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  await page.getByTestId("compare-editions").click();
+  await page.getByTestId("edition-candidate").selectOption("musicbrainz:22");
+  await page.getByTestId("edition-confirm").click();
+  const replacement = page.getByTestId("of-diff-row").filter({ hasText: "Edition Records" });
+  await expect(replacement).toContainText("Local Records");
+  await expect(replacement.getByTestId("of-diff-check")).not.toBeChecked();
+  await expect(page.getByTestId("of-check")).not.toBeChecked();
+  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  await replacement.getByTestId("of-diff-check").check();
+  const post = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/online-fill/apply"));
+  await page.getByTestId("of-apply").click();
+  expect((await post).postDataJSON()).toEqual({
+    release: "musicbrainz:22",
+    edits: [{ tag: "LABEL", value: "Edition Records", track_ids: ids, source: "musicbrainz", replace: true, expected }],
+  });
+});

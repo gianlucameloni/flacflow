@@ -681,6 +681,7 @@ export interface OnlineFillField {
   scope: "album" | "tracks";
   /** the values other tracks already have */
   current: string[];
+  expected?: Record<number, string[]>;
 }
 /** A present value that probably disagrees with the confirmed release (validate mode): a warning, never ticked. */
 export interface OnlineFillDiff extends OnlineFillField {
@@ -709,6 +710,7 @@ export interface OnlineFillEdit {
   source?: string;
   /** a «looks different» row: replace the value that is there */
   replace?: boolean;
+  expected?: Record<number, string[]>;
 }
 /** Bulk online fill (backend api/online_fill_job_routes.py, DESIGN 18.20). */
 export interface BulkFillItem {

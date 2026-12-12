@@ -45,7 +45,7 @@ def lookup(
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
     picked = release.strip()
-    ref = picked or of.stored_release(session, album.id) or None  # type: ignore[arg-type]
+    ref = picked or (of.stored_release(session, album.id) if mode != "edition" else None) or None  # type: ignore[arg-type]
     if not tracks:
         return {
             "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
@@ -62,6 +62,7 @@ def lookup(
         query=q.strip() or None,
         release=ref,
         validate=mode == "validate",
+        edition=mode == "edition",
     )
 
     if picked and result["chosen"] == picked:
@@ -89,10 +90,12 @@ class Edit(BaseModel):
     track_ids: list[int] = Field(min_length=1)
     source: str | None = None
     replace: bool = False  # a «looks different» row the user ticked: the present value is replaced
+    expected: dict[int, list[str]] | None = None
 
 
 class ApplyRequest(BaseModel):
     edits: list[Edit] = Field(min_length=1)
+    release: str | None = None
 
 
 @router.post("/albums/{album_id}/online-fill/apply")
@@ -109,24 +112,28 @@ def apply(
     (the online fill only fills what is missing) unless the edit says ``replace: true`` (a validate-mode row the
     user ticked): then the present value is replaced."""
     album = _get_album(session, ws, album_id)
-    mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
     try:
         with JOB_SLOT:  # check-and-write is one step (see core/jobslot.py)
             if request.app.state.exporter.is_running():
                 raise fail(409, "online_fill.export_running")
             with overlay.mutation(session):
+                mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
+                if body.release is not None and body.release != of.stored_release(session, album_id):
+                    raise fail(409, "edition.preview_changed")
                 schema = tag_schema.get_schema(session)
                 precision = tag_formats.get_date_precision(session)
                 items: list[tuple[int, list[overlay.TagOp]]] = []
                 sources: list[str] = []
                 skipped = 0
                 for e in body.edits:
-                    tag, value = of.check_edit(e.tag, e.value, schema, precision, e.replace)
+                    tag, value = of.check_edit(e.tag, e.value, schema, precision, e.replace, edition=body.release is not None)
                     wrote = False
                     for tid in dict.fromkeys(e.track_ids):
                         track = mine.get(tid)
                         if track is None:
                             raise overlay.OverlayError(Msg("online_fill.track_not_in_album", id=tid))
+                        if body.release is not None and (e.expected or {}).get(tid) != T.get_values(track.current_tags, tag):
+                            raise fail(409, "edition.preview_changed")
                         if not of.blank(track.current_tags, tag) and (not e.replace or T.get_values(track.current_tags, tag) == [value]):
                             skipped += 1
                             continue
