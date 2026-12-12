@@ -508,6 +508,7 @@ export const en: Record<MessageKey, Message> = {
   "export.openAWorkspace": "Open a workspace to pick a sample name.",
   "export.openAWorkspaceToSee": "Open a workspace to see the preview on real tracks.",
   "export.openAlbum": "Open album",
+  "export.backToExport": "Back to export",
   "export.otherTag": "other tag…",
   "export.overwriteAndExport": "Overwrite and export",
   "export.overwriteMessage": { one: "{n} file at the destination will be replaced.", other: "{n} files at the destination will be replaced." },
@@ -2009,6 +2010,12 @@ export const en: Record<MessageKey, Message> = {
   // phase 22a
   "export.blockedAlbumsN": { one: "{n} blocked album", other: "{n} blocked albums" },
   "export.rulesPendingN": { one: "{n} album with rules not applied", other: "{n} albums with rules not applied" },
+  "export.analyzeConflicts": "Compare existing audio files",
+  "export.stopAnalysis": "Stop comparison",
+  "export.analysis_same": "Audio, tags and cover match",
+  "export.analysis_different": "Different",
+  "export.analysis_unknown": "Unverified",
+  "export.analysisIncomplete": "Comparison ended before all files were checked.",
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 

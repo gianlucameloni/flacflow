@@ -508,6 +508,7 @@ export const it = {
   "export.openAWorkspace": "Apri un workspace per scegliere un nome d'esempio.",
   "export.openAWorkspaceToSee": "Apri un workspace per vedere l'anteprima su tracce reali.",
   "export.openAlbum": "Apri album",
+  "export.backToExport": "Torna all’export",
   "export.otherTag": "altro tag…",
   "export.overwriteAndExport": "Sovrascrivi ed esporta",
   "export.overwriteMessage": { one: "{n} file a destinazione verrà sostituito.", other: "{n} file a destinazione verranno sostituiti." },
@@ -2009,6 +2010,12 @@ export const it = {
   // phase 22a
   "export.blockedAlbumsN": { one: "{n} album bloccato", other: "{n} album bloccati" },
   "export.rulesPendingN": { one: "{n} album con regole da applicare", other: "{n} album con regole da applicare" },
+  "export.analyzeConflicts": "Confronta i file audio esistenti",
+  "export.stopAnalysis": "Interrompi confronto",
+  "export.analysis_same": "Audio, tag e copertina coincidono",
+  "export.analysis_different": "Diverso",
+  "export.analysis_unknown": "Non verificato",
+  "export.analysisIncomplete": "Il confronto è terminato prima di controllare tutti i file.",
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 
