@@ -627,3 +627,25 @@ def test_symlink_out_of_source_is_ignored(client, watcher, settings, make_flac, 
     os.symlink(outside, settings.source / "link")
     client.post("/api/purchases/check")
     assert names(client) == []
+
+
+def test_wait_never_sees_unstarted_delivery(client, monkeypatch):
+    make_target(client, events=["purchases_new"])
+    notifier = client.app.state.notifier
+    notifier.sender = lambda *_: None
+    original = nt.threading.Thread.start
+    started = []
+
+    def start(thread):
+        if thread.name == "notify":
+            # At the precise handoff, wait() cannot take a snapshot containing this thread.
+            assert notifier._lock.locked()
+            assert thread not in notifier._threads
+            started.append(thread)
+        return original(thread)
+
+    monkeypatch.setattr(nt.threading.Thread, "start", start)
+    notifier.notify("purchases_new", {"count": 1, "names": ["one"]})
+    notifier.wait()
+    assert len(started) == 1
+    assert not started[0].is_alive()
