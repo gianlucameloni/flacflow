@@ -396,7 +396,7 @@ export function WorkspacePage() {
         ) : albums.error ? (
           <Alert tone="error">{albums.error.message}</Alert>
         ) : (
-          <WorkspaceReview flowSlot={flowSlot} albums={albums.data ?? []} review={review} />
+          <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review} />
         )}
       </TabPanel>
       {dialog}
