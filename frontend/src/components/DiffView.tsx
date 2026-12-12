@@ -4,7 +4,7 @@ import { tMsg, useT } from "../i18n";
 
 const join = (v: string[]) => v.join(" ; ");
 
-export function TagDiffLine({ e }: { e: TagDiffEntry }) {
+function Entry({ e }: { e: TagDiffEntry }) {
   const t = useT();
   const respelled = e.old_key !== null && e.old_key !== e.key;
   return (
@@ -149,7 +149,7 @@ export function DiffView({
                 </div>
                 <div className="space-y-0.5 border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
                   {tr.tags.map((e) => (
-                    <TagDiffLine key={e.key} e={e} />
+                    <Entry key={e.key} e={e} />
                   ))}
                   {tr.pictures && (
                     <div className="font-mono text-xs">
@@ -171,3 +171,5 @@ export function DiffView({
     </div>
   );
 }
+
+export { Entry as TagDiffLine };
