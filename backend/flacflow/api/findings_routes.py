@@ -12,8 +12,8 @@ from ..core import findings as F
 from ..core import overlay, review_bulk
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
-from ..core.workspace import WorkspaceManager
 from ..core.pipeline_service import album_extras
+from ..core.workspace import WorkspaceManager
 from ..db.models import Track, Workspace
 from ..i18n import Msg, fail
 from .deps import get_bus, get_manager, get_session, require_workspace
