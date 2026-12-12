@@ -90,7 +90,7 @@ function AutoModeTable() {
                   <td className="px-3 py-2 font-medium">{p.name}</td>
                   <td className="px-3 py-2">
                     <Badge tone={p.auto.enabled ? "ok" : "neutral"} data-testid="auto-row-state">
-                      {p.auto.enabled ? t("settingsSec.autoOn") : t("settingsSec.autoOff")}
+                      {t(p.auto.enabled ? (p.auto.assisted ? "autoAssisted.mode" : "settingsSec.autoOn") : "settingsSec.autoOff")}
                     </Badge>
                   </td>
                   <td className="px-3 py-2" data-testid="auto-row-profile">

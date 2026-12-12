@@ -33,6 +33,7 @@ from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
 from . import convert, general, lossy, overlay, sources, zipimport
 from . import tags as T
+from .assisted_workspace import clear_assisted
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
 from .paths import resolve_inside, to_rel
@@ -249,6 +250,7 @@ class WorkspaceManager:
                 for row in s.exec(select(model)).all():
                     s.delete(row)
                 s.flush()
+            clear_assisted(s)
             s.commit()
         self._clear_blobs()
         zipimport.remove_staging(staging0)  # the extracted copies never outlive the workspace

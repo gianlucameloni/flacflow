@@ -45,7 +45,8 @@ from ..db.models import (
 from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import cleanup as cleanup_mod
-from . import history, integrity
+from . import history, integrity, overlay
+from .assisted_workspace import handoff
 from .events import EventBus
 from .export import planner
 from .export import profiles as prof
@@ -64,7 +65,7 @@ from .workspace import WorkspaceBusy, WorkspaceManager
 
 log = logging.getLogger("flacflow.automatic")
 
-QUEUED, RUNNING, DONE, ATTENTION = "queued", "running", "done", "needs_attention"
+QUEUED, RUNNING, DONE, ATTENTION, PREPARED = "queued", "running", "done", "needs_attention", "prepared"
 POLL_SECONDS = 2.0
 
 
@@ -240,7 +241,7 @@ class AutoManager:
             log.exception("elaborazione automatica di %s", path)
             self._finish_attention(path, info, Msg("auto.unexpected", type=type(exc).__name__, error=error_msg(exc)))
         finally:
-            if opened:
+            if opened and self.manager.automatic_active():
                 self._stage_to("closing")
                 try:
                     self.manager.close()  # the automatic workspace is always discarded
@@ -310,6 +311,7 @@ class AutoManager:
             prov_id = next(iter(ids))
             prov = providers[prov_id]  # type: ignore[index]
             info["provider"] = prov.name
+            assisted = bool(auto_of(prov).get("assisted"))
             reasons = {json.dumps(a.provider_reason, sort_keys=True): a.provider_reason for a in albums if a.provider_reason}
             info["reason"] = join([reasons[k] for k in sorted(reasons)], sep=", ") if reasons else ""
             self._set(path, provider=prov.name)
@@ -340,6 +342,18 @@ class AutoManager:
             providers = {p.id: p for p in s.exec(select(Provider)).all()}
             prov = providers[prov_id]
             conf = auto_of(prov)
+            if assisted or conf.get("assisted"):
+                from .automatic_simulation import simulate
+
+                self._stage_to("preview")
+                with JOB_SLOT, overlay.mutation(s):
+                    preparation = simulate(s, ws, settings)
+                    handoff(s, ws, prov.name, preparation)
+                self._set(path, status=PREPARED, provider=prov.name)
+                self.bus.publish("workspace.changed", {"status": "loaded"})
+                return
+            if not conf["enabled"]:
+                raise NotAutomatic
 
             # ---- integrity verdict
             tracks = list(s.exec(select(Track).where(Track.workspace_id == ws_id)).all())

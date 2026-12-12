@@ -342,12 +342,23 @@ export function WorkspacePage() {
         actions={
           <>
             <UndoRedo />
-            <AutoSimulation />
+            {!w.assisted && <AutoSimulation />}
             {closeButton}
           </>
         }
       />
       <FlowSteps />
+      {w.assisted && (
+        <Alert tone="info" title={t("autoAssisted.handoff", { name: w.assisted.provider })} data-testid="assisted-workspace">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p>{t("autoAssisted.instructions")}</p>
+              {w.assisted.reason && <p className="mt-1">{t.msg(w.assisted.reason)}</p>}
+            </div>
+            <AutoSimulation prepared />
+          </div>
+        </Alert>
+      )}
       {w.warnings && w.warnings.length > 0 && (
         <Alert tone="warn" title={`${w.source_kind === "zip" ? t("count.warning", { n: w.warnings.length }) : t("workspace.unreadableFilesN", { n: w.warnings.length })}:`}>
           <ul className="mt-1 list-disc pl-5">

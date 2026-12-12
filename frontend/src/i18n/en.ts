@@ -35,6 +35,15 @@ export const en: Record<MessageKey, Message> = {
 
 
   // autoStage
+  "autoAssisted.mode": "Assisted",
+  "autoAssisted.automatic": "Fully automatic",
+  "autoAssisted.settingHint": "Assisted mode prepares a draft for review. You apply the rules and start the export from the workspace.",
+  "autoAssisted.handoff": "Purchase from {name} prepared for review",
+  "autoAssisted.instructions": "Review the proposed changes, then use Apply rules and Export when you are ready.",
+  "autoAssisted.review": "Review preparation",
+  "autoAssisted.ready": "Ready for review",
+  "autoAssisted.preview": "The proposed rules and paths reflect the current workspace.",
+  "purchaseAuto.prepared": "Prepared for review",
   "autoSimulation.open": "Simulate automatic mode…",
   "autoSimulation.title": "Automatic mode simulation",
   "autoSimulation.subtitle": "Preview the current workspace using saved provider and export settings.",
@@ -3226,6 +3235,7 @@ export const en: Record<MessageKey, Message> = {
   "be.progress.reading": "Reading tags",
   "be.progress.saving": "Saving",
   "be.progress.scanning": "Scanning folders",
+  "be.prov.auto_assisted_bool": "Assisted mode must be true or false.",
   "be.prov.auto_cleanup": "automatic cleanup can only be “Keep” or “Archive”",
   "be.prov.auto_object": "the automatic mode options must be an object",
   "be.prov.auto_profile": "invalid export profile",

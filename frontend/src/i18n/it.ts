@@ -35,6 +35,15 @@ export const it = {
 
 
   // autoStage
+  "autoAssisted.mode": "Assistita",
+  "autoAssisted.automatic": "Completamente automatica",
+  "autoAssisted.settingHint": "La modalità assistita prepara una bozza da rivedere. Applica le regole e avvia l’export dal workspace.",
+  "autoAssisted.handoff": "Acquisto da {name} preparato per la revisione",
+  "autoAssisted.instructions": "Rivedi le modifiche proposte, quindi applica le regole e avvia l’export quando vuoi.",
+  "autoAssisted.review": "Rivedi la preparazione",
+  "autoAssisted.ready": "Pronto per la revisione",
+  "autoAssisted.preview": "Le regole proposte e i percorsi riflettono il workspace attuale.",
+  "purchaseAuto.prepared": "Preparato per la revisione",
   "autoSimulation.open": "Simula la modalità automatica…",
   "autoSimulation.title": "Simulazione della modalità automatica",
   "autoSimulation.subtitle": "Anteprima del workspace con le impostazioni salvate del provider e dell’export.",
@@ -3226,6 +3235,7 @@ export const it = {
   "be.progress.reading": "Lettura tag",
   "be.progress.saving": "Salvataggio",
   "be.progress.scanning": "Scansione cartelle",
+  "be.prov.auto_assisted_bool": "La modalità assistita deve essere vera o falsa.",
   "be.prov.auto_cleanup": "la pulizia automatica può essere solo «Lascia» o «Archivia»",
   "be.prov.auto_object": "le opzioni della modalità automatica devono essere un oggetto",
   "be.prov.auto_profile": "profilo di export non valido",
