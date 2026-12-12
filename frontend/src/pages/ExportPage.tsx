@@ -689,16 +689,6 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
-// A provider's assisted profile is scoped to the current purchase. Manual
-// exports retain their own preference across workspaces.
-function useExportProfileChoice() {
-  const workspace = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
-  const persistent = usePersistentState<number | null>("flacflow.exportProfile", null);
-  const assisted = workspace.data?.assisted;
-  const [choice, setChoice] = useState<number | null>(null);
-  return assisted ? [choice ?? assisted.profile_id, setChoice] as const : persistent;
-}
-
 function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
@@ -1442,4 +1432,14 @@ export function ExportPage() {
       <ExportFlow />
     </div>
   );
+}
+
+// A provider's assisted profile is scoped to the current purchase. Manual
+// exports retain their own preference across workspaces.
+function useExportProfileChoice() {
+  const workspace = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const persistent = usePersistentState<number | null>("flacflow.exportProfile", null);
+  const assisted = workspace.data?.assisted;
+  const [choice, setChoice] = useState<number | null>(null);
+  return assisted ? [choice ?? assisted.profile_id, setChoice] as const : persistent;
 }
