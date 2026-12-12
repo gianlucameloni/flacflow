@@ -1993,6 +1993,12 @@ export const it = {
   "export.analysis_different": "Diverso",
   "export.analysis_unknown": "Non verificato",
   "export.analysisIncomplete": "Il confronto è terminato prima di controllare tutti i file.",
+  "export.reviewRecovery": "Controlla ripresa",
+  "export.recoveryConfirmed": "{n} file esistenti corrispondono alle impronte dell’esportazione originale.",
+  "export.recoveryMissing": "{n} file mancanti",
+  "export.recoveryConflicts": "{n} file esistenti da controllare. Con una nuova esportazione puoi scegliere come gestirli.",
+  "export.recoveryNoMissing": "Tutti i file previsti sono presenti.",
+  "export.recoverMissing": "Recupera i file mancanti",
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 

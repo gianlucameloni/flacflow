@@ -1993,6 +1993,12 @@ export const en: Record<MessageKey, Message> = {
   "export.analysis_different": "Different",
   "export.analysis_unknown": "Unverified",
   "export.analysisIncomplete": "Comparison ended before all files were checked.",
+  "export.reviewRecovery": "Review recovery",
+  "export.recoveryConfirmed": "{n} existing files match their original export hashes.",
+  "export.recoveryMissing": "{n} missing files",
+  "export.recoveryConflicts": "{n} existing files need review. Use a new export to choose how to handle them.",
+  "export.recoveryNoMissing": "All planned outputs are present.",
+  "export.recoverMissing": "Recover missing files",
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 
