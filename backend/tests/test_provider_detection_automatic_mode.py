@@ -452,6 +452,27 @@ def test_not_recognised_or_provider_off_is_left_alone(aclient, aset, make_flac):
     assert db_count(aclient, Workspace) == 0
 
 
+@pytest.mark.parametrize("state", ["ignored", "deferred"])
+def test_automatic_claim_drops_purchase_held_after_discovery(aclient, aset, make_flac, state):
+    enable(aclient)
+    auto = aclient.app.state.automatic
+    auto.stop()
+    auto._stop.clear()  # drive claims explicitly, without the polling thread
+    watcher = aclient.app.state.purchases
+    watcher.settle_seconds = 0
+    for name in ("First", "Second"):
+        make_flac(aset.source / name / "01.flac", [("TITLE", name)])
+    watcher.scan(force=True)
+    assert auto.outcome("First")["status"] == "queued"
+    url = "/api/purchases/ignore" if state == "ignored" else "/api/purchases/state"
+    assert aclient.post(url, json={"paths": ["First"], "state": state}).status_code == 200
+    assert auto._take() is None
+    assert auto.outcome("First") is None
+    assert auto._take() == "Second"
+    assert aclient.post(url, json={"paths": ["Second"], "state": state}).status_code == 200
+    assert auto.view()["active"]["path"] == "Second"
+
+
 def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac, monkeypatch):
     enable(aclient)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
@@ -590,24 +611,3 @@ def test_job_slot_is_atomic_between_the_automatic_claim_and_other_starters(aclie
             if p.is_file():
                 p.unlink()
         auto._outcomes.clear()
-
-
-@pytest.mark.parametrize("state", ["ignored", "deferred"])
-def test_automatic_claim_drops_purchase_held_after_discovery(aclient, aset, make_flac, state):
-    enable(aclient)
-    auto = aclient.app.state.automatic
-    auto.stop()
-    auto._stop.clear()  # drive claims explicitly, without the polling thread
-    watcher = aclient.app.state.purchases
-    watcher.settle_seconds = 0
-    for name in ("First", "Second"):
-        make_flac(aset.source / name / "01.flac", [("TITLE", name)])
-    watcher.scan(force=True)
-    assert auto.outcome("First")["status"] == "queued"
-    url = "/api/purchases/ignore" if state == "ignored" else "/api/purchases/state"
-    assert aclient.post(url, json={"paths": ["First"], "state": state}).status_code == 200
-    assert auto._take() is None
-    assert auto.outcome("First") is None
-    assert auto._take() == "Second"
-    assert aclient.post(url, json={"paths": ["Second"], "state": state}).status_code == 200
-    assert auto.view()["active"]["path"] == "Second"
