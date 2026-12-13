@@ -364,7 +364,12 @@ album and *Close*. There is a single player: starting another track replaces the
 one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. It stops when the workspace is
 closed or changed. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
 In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
-Nothing is written anywhere: the player only reads the same files the app already reads.
+
+### Equalizer
+
+Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock, Jazz, Pop or Classical as a starting point, or start with Flat and add bands. You can use up to 12 bands and edit the filter type, frequency and gain of each. For a peak filter, higher Q narrows the band. Switch EQ off to hear the original without restarting the track.
+
+Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets stay in the current browser. EQ starts off when you reload the app and applies only during playback.
 
 ## Providers and the common rules
 
