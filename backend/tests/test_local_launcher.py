@@ -87,3 +87,48 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
         finally:
             proc.kill()
             proc.wait()
+
+
+@pytest.mark.parametrize("flag", ["--config", "--source", "--export"])
+def test_demo_rejects_user_paths(flag, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        launcher.main(["--demo", flag, str(tmp_path)])
+    assert exc.value.code == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_demo_generates_samples_and_cleans_up_on_sigterm(tmp_path, monkeypatch):
+    import signal
+    import subprocess
+    import sys
+
+    (tmp_path / "index.html").touch()
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
+    user_folder = tmp_path / "real data"
+    user_folder.mkdir()
+    for key in ("CONFIG", "SOURCE", "STAGING", "EXPORT_ROOTS", "ARCHIVE_ROOTS"):
+        monkeypatch.setenv(f"FLACFLOW_{key}", str(user_folder))
+    monkeypatch.setenv("MAX_ENCODERS", "invalid container setting")
+    proc = subprocess.Popen([sys.executable, "-m", "flacflow", "--demo", "--port", "0", "--no-browser"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        log = []
+        for line in proc.stdout:
+            log.append(line)
+            if line.startswith("Open http://127.0.0.1:"):
+                break
+        else:
+            pytest.fail("".join(log))
+        base, = tmp_path.glob("flacflow-demo-*")
+        assert (base / "config/flacflow.db").is_file()
+        assert (base / "export").is_dir()
+        assert list((base / "source/Acquisti").rglob("*.flac"))
+        assert list((base / "source/Acquisti").rglob("*.mp3"))
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=15)
+        assert not base.exists()
+        assert list(user_folder.iterdir()) == []
+    finally:
+        proc.kill()
+        proc.wait()

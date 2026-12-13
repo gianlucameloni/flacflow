@@ -19,3 +19,15 @@ On macOS the default data folder is `~/Library/Application Support/FlacFlow`. On
 If you omit `--source` or `--export`, FlacFlow creates `source` or `export` in the data folder. Place purchases in `source`, or pass the same `--source` and `--export` paths each time you launch. The export profile puts FLAC and MP3 files in separate subfolders. Tag edits stay in the database until you export. The **Delete sources** cleanup action deletes the selected originals after confirmation.
 
 Open **Workspace → Browse source** to load a purchase, then follow [Getting started](getting-started.md#the-main-path) for the first export. Run `python -m flacflow --help` in the project environment for all launcher options.
+
+## Try the sample albums
+
+After building the interface, start a demo from the checkout.
+
+```sh
+uv run --frozen --project backend python -m flacflow --demo
+```
+
+In **Workspace → Browse source**, open `Acquisti/Bandcamp/Glass Harbor - Tidal Maps`. Its four tracks have mixed tag spellings and a separate `cover.jpg`. Preview the rules and export the album to see how FlacFlow handles both.
+
+The demo generates audio, saves edits and writes exports in a new temporary folder. Press Ctrl+C in the terminal to stop FlacFlow and remove that folder, including any exports. Each demo starts with a fresh library. Use `--port 8081` if you already have FlacFlow open on port 8080.
