@@ -1,6 +1,11 @@
-# Local integration test with podman:
-#   podman compose -f compose.dev.yaml up -d --build      (UI + API on http://localhost:8080)
+# Local integration test. Run from the repository root with disposable music files.
+#   uv run --project backend python scripts/make_samples.py
+#   podman compose -f compose.dev.yaml up -d --build
+#   Open http://localhost:8080
 #   podman compose -f compose.dev.yaml down
+#
+# Use this file on its own. It shares ./dev with the local backend, so stop that
+# backend first. The bind mounts keep your files and settings after "down".
 services:
   flacflow:
     build:
@@ -9,27 +14,37 @@ services:
     image: flacflow:dev
     ports:
       - "8080:8080"
+    volumes:
+      # Drop test purchases in ./dev/source, for example ./dev/source/Store/Artist/Album.
+      - ./dev/source:/source
+      - ./dev/config:/config       # Local database, settings, artwork and backups
+
+      # Option A (default). Check the results on the host under ./dev/export.
+      - ./dev/export/flac:/export/flac
+      - ./dev/export/mp3:/export/mp3
+
+      # Option B. Replace BOTH mounts above with this one. Pick /export/flac and
+      # /export/mp3 in the profiles to keep the same output folders on the host.
+      # - ./dev/export:/export
+
+      # Optional. Use separate folders for each test.
+      # - ./dev/archive:/archive          # Move originals here during cleanup
+      # - ./dev/reference:/reference:ro   # Compare with an existing library
+      # - ./dev/staging:/staging          # Extract ZIPs here with FLACFLOW_STAGING below
+
     environment:
-      FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
-      FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
+      # Root inside the development container. Use compose.yaml for a deployment.
       PUID: "0"
       PGID: "0"
       UMASK: "022"
       MAX_ENCODERS: "2"
-      FLACFLOW_ALLOWED_HOSTS: "localhost,127.0.0.1"   # exercises the Host check
-      # allowed export roots (default: the two volumes below); single volume: mount ./dev/export:/export
-      # and set FLACFLOW_EXPORT_ROOTS: "/export"
-      # FLACFLOW_EXPORT_ROOTS: "/export/flac,/export/mp3"
-      # archive of the originals (optional): uncomment this and the ./dev/archive volume below
-      # FLACFLOW_ARCHIVE_ROOTS: "/archive"
-      # ZIP import staging (default /config/staging); a separate volume for big ZIPs
-      # FLACFLOW_STAGING: "/staging"
-    volumes:
-      - ./dev/source:/source
-      - ./dev/export/flac:/export/flac
-      - ./dev/export/mp3:/export/mp3
-      # - ./dev/archive:/archive
-      - ./dev/config:/config
+      FLACFLOW_ALLOWED_HOSTS: "localhost,127.0.0.1"
+
+      # Optional provider credentials. Leave unset to test entry through Settings.
+      FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
+      FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
+      # The standard export, archive and reference mounts are detected automatically.
+      # FLACFLOW_STAGING: "/staging"   # Enable with the staging mount above
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 10s

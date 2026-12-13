@@ -1,54 +1,69 @@
-# FlacFlow - deploy on Unraid / Portainer (stack from this file).
-# There is NO built-in authentication: keep it on the LAN and/or behind a reverse proxy (see README).
+# FlacFlow on Docker, Unraid or Portainer
 #
-# Images are published to GHCR on every release (see README, "Versions and images").
-# Pin an exact version and update it deliberately after reading the release notes.
+# 1. Edit the host paths on the LEFT of each volume. Keep the container paths on the right.
+#    If you already run FlacFlow, keep your current host paths, especially /source and /config.
+# 2. Set PUID and PGID to a user who can read your purchases and write to the output folders.
+# 3. Run docker compose config --quiet, then docker compose up -d.
+#    Open http://localhost:8080 or use your server's LAN address.
+#
+# FlacFlow has no login. Keep the port on a trusted network or use an authenticated proxy.
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.119.0   # pin an exact release
-    # build:                       # alternative: let compose build it (stack from a Git repository)
+    image: ghcr.io/gianlucameloni/flacflow:0.119.0
+    # To build from a checkout instead, replace the image line with these three lines.
+    # build:
     #   context: .
     #   dockerfile: Containerfile
     container_name: flacflow
     restart: unless-stopped
     ports:
       - "8080:8080"
+    volumes:
+      # Purchases/Store/Artist/Album/01 - Track.flac appears under /source/Store/Artist/Album.
+      # Cleanup needs write access here to move or delete originals.
+      - /mnt/user/Music/Purchases:/source
+      # Keep the database, settings, artwork and backups across container upgrades.
+      - /mnt/user/appdata/flacflow:/config
+
+      # Option A (default). Use separate folders for lossless music and portable copies.
+      - /mnt/user/Music/FLAC:/export/flac
+      - /mnt/user/Music/MP3:/export/mp3
+
+      # Option B. Replace BOTH mounts above with the line below. In each export profile,
+      # choose a base folder such as /export/HomeStereo or /export/Phone.
+      # - /mnt/user/Music/Exports:/export
+
+      # Optional. Enable only the mounts you need. Keep these folders separate from
+      # purchases, app data and exports. Never mount their common parent as an export root.
+      # Keep purchased originals after export. Select the archive folder in Settings > Cleanup.
+      # - /mnt/user/Music/OriginalsArchive:/archive
+      # Compare against an existing library without giving FlacFlow write access.
+      # - /mnt/user/Music/ExistingLibrary:/reference:ro
+      # Extract large ZIPs on a separate SSD. Also enable FLACFLOW_STAGING below.
+      # - /mnt/cache/flacflow/ZipStaging:/staging
+
     environment:
+      PUID: "99"                   # Unraid nobody
+      PGID: "100"                  # Unraid users
+      UMASK: "002"                 # Files 664, directories 775
+      MAX_ENCODERS: "2"            # Parallel MP3 encoders
+      TZ: "Europe/Rome"
+
+      # Optional. Set these in .env or enter them in Settings. Nonempty environment values win.
       FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
       FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
-      PUID: "99"                   # Unraid: nobody
-      PGID: "100"                  # Unraid: users
-      UMASK: "002"                 # files 664 / folders 775
-      MAX_ENCODERS: "2"            # parallel MP3 encodes (number of CPU cores to spend)
-      TZ: "Europe/Rome"
-      # Host-header allow-list against DNS rebinding (comma-separated). STRONGLY recommended: the
-      # proxy hostname + the LAN IP/name you type in the browser. Default "*" = no check.
-      # FLACFLOW_ALLOWED_HOSTS: "flacflow.home.lan,192.168.1.10"
-      # ROOT_PATH: ""              # only if served under a sub-path by the proxy
-      # FLACFLOW_DISC_REGEX: ""    # initial default only; edit it in Impostazioni -> Generali
-      # Volumes mounted on /export/flac + /export/mp3 (or one on /export), /archive and /reference are
-      # picked up by convention: no variable needed. To use other container paths, set
-      # FLACFLOW_EXPORT_ROOTS / FLACFLOW_ARCHIVE_ROOTS / FLACFLOW_REFERENCE_ROOTS (see the Deploy guide).
-      # ZIP import: where archives opened as workspace are extracted (default /config/staging).
-      # For big hi-res ZIPs mount a dedicated volume (e.g. a cache SSD) and point this to it.
-      # FLACFLOW_STAGING: "/staging"
-    volumes:
-      - /mnt/user/Music/Acquisti:/source          # purchased albums (written only by "Pulisci workspace")
-      - /mnt/user/Music/FLAC:/export/flac         # FLAC destination (default base path)
-      - /mnt/user/Music/MP3:/export/mp3           # MP3 destination (default base path)
-      # Single-volume alternative: replace the two lines above with ONE mount on /export (then choose
-      # the base paths in the profiles, e.g. /export/Musica for both FLAC and MP3). Do NOT mount a
-      # folder that contains /source (or /config) as an export root: FlacFlow refuses base paths that
-      # overlap them, also when the same disk is mounted twice.
-      # - /mnt/user/Music/Esportati:/export
-      # Optional: dedicated volume for the archived originals: mounting it on /archive enables "Archive originals".
-      # - /mnt/user/Music/Originali:/archive
-      # Optional: read-only reference folders for Compare and Folder check: mounted on /reference.
-      # - /mnt/user/Music/Vecchio:/reference:ro
-      # Optional: staging volume for extracted ZIPs (see FLACFLOW_STAGING above); must be writable
-      # by PUID/PGID and must NOT overlap /source.
-      # - /mnt/cache/flacflow-staging:/staging
-      - /mnt/user/appdata/flacflow:/config        # SQLite db, pictures, thumbnails
+
+      # Recommended. List the hostnames and IP addresses you use to reach FlacFlow.
+      # FLACFLOW_ALLOWED_HOSTS: "localhost,flacflow.home.lan,192.168.1.10"
+      # ROOT_PATH: "/flacflow"     # Only when a proxy serves the app under this prefix
+      # FLACFLOW_DISC_REGEX: ""    # Initial disc folder pattern. Later, edit it in Settings.
+
+      # FlacFlow detects the mounts above. Set roots only for custom container paths.
+      # For example, if you mount two libraries at /music/home and /music/phone, use
+      # FLACFLOW_EXPORT_ROOTS: "/music/home,/music/phone"
+      # FLACFLOW_ARCHIVE_ROOTS: "/archive"
+      # FLACFLOW_REFERENCE_ROOTS: "/reference"
+      # FLACFLOW_STAGING: "/staging"   # Default folder is /config/staging
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 30s
