@@ -384,7 +384,7 @@ A user-triggered job queries LRCLIB with artist, title, album and duration. It t
 
 ### 18.2 Online cover search
 
-The cover picker queries iTunes, Deezer and the Cover Art Archive through MusicBrainz. It ranks candidates by artist, title and track count. Header probes can measure the real image dimensions before a full download. Applying a cover checks the provider host, redirects, file size and image format, then stores the chosen picture as the album's front cover in one undoable edit. Failure of one provider leaves the other results available.
+The cover picker uses one MusicBrainz search to find matching editions and their release groups. It shows edition covers from Cover Art Archive first, then representative group covers. It ranks candidates by artist, title and track count. Header probes can measure the real image dimensions before a full download. Applying a cover checks the provider host, redirects, file size and image format, then stores the chosen picture as the album's front cover in one undoable edit. If one image lookup fails, the other results remain available.
 
 ### 18.3 Apply structure and tags
 
