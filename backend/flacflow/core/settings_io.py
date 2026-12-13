@@ -19,11 +19,12 @@ from ..db.models import (
     Provider,
     Rule,
 )
-from ..i18n import LocalizedValueError, Msg, error_msg, join
+from ..i18n import LocalizedValueError, Msg, error_msg, join, validation_msg
 from ..settings import Settings
 from . import (
     archive_rules,
     backup,
+    eq_presets,
     general,
     history,
     hooks,
@@ -35,6 +36,7 @@ from . import (
 from . import media_servers as ms
 from . import notifications as nt
 from . import providers as providers_mod
+from .eq_presets import EqPreset
 from .export import destinations as dst
 from .export import profiles as prof
 from .providers import COMMON, EMPTY_AUTO, EMPTY_HINTS, auto_of, normalize_auto, normalize_hints
@@ -177,6 +179,7 @@ def export_document(
             ).all()
         ],
         "hooks": hooks.load(session),  # script names and their options: never a command or a path
+        "eq_presets": [preset.model_dump() for preset in eq_presets.get(session).presets],
         "sanitize_replacements": prof.get_replacements(session),
         "providers": [
             {
@@ -208,6 +211,7 @@ class Parsed:
     notifications: list[dict[str, Any]] | None = None
     media_servers: list[dict[str, Any]] | None = None
     hooks: list[dict[str, Any]] | None = None
+    eq_presets: list[EqPreset] | None = None
     errors: list[Any] = field(default_factory=list)
     warnings: list[Any] = field(default_factory=list)
 
@@ -272,6 +276,11 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
     if doc.get("version") != VERSION:
         e.append(Msg("imp.version", version=repr(doc.get("version")), supported=VERSION))
         return p
+    if "eq_presets" in doc:
+        try:
+            p.eq_presets = eq_presets.parse(doc["eq_presets"])
+        except ValidationError as exc:
+            e.append(Msg("imp.at", where="eq_presets", message=validation_msg(exc)))
 
     g = doc.get("general")
     if g is not None:
@@ -540,6 +549,10 @@ def validate_against(session: Session, p: Parsed, mode: Mode, settings: Settings
     folder). An archive folder that cannot be used on this installation is dropped with a warning
     (the document stays portable, like base paths)."""
     e = p.errors
+    if p.eq_presets is not None and mode == "merge":
+        merged = eq_presets.merge(eq_presets.get(session).presets, p.eq_presets)
+        if len(merged) > eq_presets.MAX_PRESETS:
+            e.append(Msg("eq_presets.merge_limit", max=eq_presets.MAX_PRESETS))
     if settings is not None and p.general and p.general.get("archive_dir"):
         raw = p.general["archive_dir"]
         guard = dst.archive_guard(settings, session)
@@ -639,6 +652,8 @@ def preview(session: Session, p: Parsed, mode: Mode, settings: Settings) -> dict
         sec["hooks"] = _diff(
             [x["script"] for x in hooks.load(session)], [x["script"] for x in p.hooks], mode
         )
+    if p.eq_presets is not None:
+        sec["eq_presets"] = eq_presets.changes(eq_presets.get(session).presets, p.eq_presets, mode == "replace")
     if p.replacements is not None:
         cur = prof.get_replacements(session)
         new = {**cur, **p.replacements} if mode == "merge" else p.replacements
@@ -828,6 +843,10 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             _put(session, hooks.SETTING, [*[x for x in hooks.load(session) if x["script"] not in incoming], *p.hooks])
         else:
             _put(session, hooks.SETTING, p.hooks)  # (no commit here: the import is one transaction)
+    if p.eq_presets is not None:
+        current = eq_presets.get(session)
+        incoming = eq_presets.merge(current.presets, p.eq_presets) if mode == "merge" else p.eq_presets
+        eq_presets.stage(session, current, incoming)
     if p.replacements is not None:
         table = {**prof.get_replacements(session), **p.replacements} if mode == "merge" else p.replacements
         _put(session, prof.SETTING_REPLACEMENTS, table)
@@ -868,11 +887,13 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
 
 def import_document(session: Session, doc: Any, mode: Mode, settings: Settings) -> dict[str, Any]:
     p = parse_document(doc, settings)
-    if not p.errors:
-        validate_against(session, p, mode, settings)
-    if p.errors:
-        raise ImportInvalid(p.errors)
     try:
+        if not p.errors:
+            if p.eq_presets is not None:
+                eq_presets.begin_write(session)
+            validate_against(session, p, mode, settings)
+        if p.errors:
+            raise ImportInvalid(p.errors)
         pv = preview(session, p, mode, settings)
         apply(session, p, mode)
         session.commit()
