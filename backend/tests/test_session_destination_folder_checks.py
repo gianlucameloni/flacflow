@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -218,6 +219,26 @@ def wait_check(client: TestClient, timeout: float = 30) -> dict:
 
 def album_row(client: TestClient, name: str) -> dict:
     return next(a for a in client.get("/api/albums").json() if a["name"] == name)
+
+
+@pytest.mark.timeout(10)
+def test_destination_check_can_restart_before_previous_worker_finishes(client, library, monkeypatch):
+    profile = std_profile(client)
+    open_ws(client)
+    wait_check(client)
+    started = threading.Event()
+
+    def wait_for_restart(_state, cancel):
+        if not started.is_set():
+            started.set()
+            cancel.wait(8)
+
+    monkeypatch.setattr(client.app.state.dest_check, "_check", wait_for_restart)
+    body = {"profile_id": profile["id"], "destinations": ["flac"], "force": True}
+    assert client.post("/api/destination-check", json=body).status_code == 202
+    assert started.wait(2)
+    assert client.post("/api/destination-check", json=body).status_code == 202
+    assert wait_check(client)["error"] is None
 
 
 def test_destination_check_runs_at_load_and_flags_a_present_album(client, library, settings):

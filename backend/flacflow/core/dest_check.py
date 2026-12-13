@@ -121,6 +121,7 @@ def index_flacs(
 class DestinationCheckManager:
     def __init__(self, settings: Settings, engine: Engine, bus: EventBus) -> None:
         self.settings, self.engine, self.bus = settings, engine, bus
+        self._restart_lock = threading.Lock()
         self._lock = threading.RLock()
         self._state = _State()
         self._cancel = threading.Event()
@@ -134,9 +135,10 @@ class DestinationCheckManager:
 
     def reset(self) -> None:
         """Forget everything (workspace closed or cleaned up)."""
-        self.cancel(wait=True)
-        with self._lock:
-            self._state = _State(token=self._state.token + 1)
+        with self._restart_lock:
+            self.cancel(wait=True)
+            with self._lock:
+                self._state = _State(token=self._state.token + 1)
         self.bus.publish("destcheck.changed", {})
 
     def cancel(self, wait: bool = False) -> None:
@@ -171,21 +173,25 @@ class DestinationCheckManager:
                 return False
             sig = signature_for(s, profile, destinations, ws.id)  # type: ignore[arg-type]
             ws_id = ws.id
-        with self._lock:
-            st = self._state
-            if not force and st.signature == sig and st.workspace_id == ws_id and st.error is None:
-                return False
+        with self._restart_lock:
+            with self._lock:
+                st = self._state
+                if not force and st.signature == sig and st.workspace_id == ws_id and st.error is None:
+                    return False
+            # The worker needs the state lock to finish. Serialize restarts without holding it
+            # while waiting for the old worker.
             self.cancel(wait=True)
-            self._cancel = threading.Event()
-            self._state = _State(
-                token=st.token + 1, signature=sig, profile_id=profile_id, destinations=destinations,
-                workspace_id=ws_id, running=True,
-            )
-            st = self._state
-            self._thread = threading.Thread(
-                target=self._run, args=(st, self._cancel), name="destination-check", daemon=True
-            )
-            self._thread.start()
+            with self._lock:
+                self._cancel = threading.Event()
+                self._state = _State(
+                    token=st.token + 1, signature=sig, profile_id=profile_id, destinations=destinations,
+                    workspace_id=ws_id, running=True,
+                )
+                st = self._state
+                self._thread = threading.Thread(
+                    target=self._run, args=(st, self._cancel), name="destination-check", daemon=True
+                )
+                self._thread.start()
         self._emit(force=True)
         return True
 
