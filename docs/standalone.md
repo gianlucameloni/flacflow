@@ -24,6 +24,29 @@ The helper’s source archive and license are in `desktop`. The window uses macO
 
 Keep your configuration, exports and music outside the application folder. Extract upgrades into a fresh folder.
 
+## Run the Linux AppImage
+
+Download `flacflow-x86_64.AppImage` and its matching checksum on an x86-64 Linux system compatible with Ubuntu 24.04. Open a terminal in the download folder.
+
+```sh
+sha256sum -c flacflow-x86_64.AppImage.sha256
+chmod +x flacflow-x86_64.AppImage
+./flacflow-x86_64.AppImage --demo --port 0
+```
+
+Open the file or run it without arguments to use your own library. On a system where FUSE mounting is unavailable, use `./flacflow-x86_64.AppImage --appimage-extract-and-run` with the same options. The AppImage includes its runtime's source and license in `FlacFlow/notices`.
+
+## Install on Windows with Scoop
+
+If you use Scoop, install the x64 standalone build from the project's release manifest in PowerShell.
+
+```powershell
+scoop install https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow.json
+flacflow --demo --port 0
+```
+
+You can also open **FlacFlow** from the Start menu. Scoop verifies the ZIP against the SHA-256 digest in the manifest. Each release hosts its own manifest. To install a specific version, use its `releases/download/vX.Y.Z/flacflow.json` URL.
+
 ## Sources and licenses
 
 The top-level `LICENSE` covers FlacFlow. Its [source releases](https://github.com/gianlucameloni/flacflow/releases) include the application and packaging scripts. The audio tools' source archives, checksums, license texts and build script are in `audio/sources` and `audio/licenses`. The `notices` folder contains the Python runtime build recipe and licenses, frontend package notices and the Mutagen source. Python package licenses are included with the installed distributions in `runtime`. See `backend/uv.lock` for dependency versions, source URLs and hashes.
