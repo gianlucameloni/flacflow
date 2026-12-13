@@ -1043,6 +1043,7 @@ export const en: Record<MessageKey, Message> = {
   "spectrum.differenceMonitor": "The difference plays at a reduced level for headroom.",
   "spectrum.reading": "Reading audio…",
   "spectrum.calculating": "Calculating spectrograms…",
+  "spectrum.updating": "Updating spectrograms…",
   "spectrum.failed": "Could not build the spectrograms for this audio.",
   "spectrum.previewTooLarge": "This preview is too large to analyze in the browser.",
   "spectrum.wholeTrack": "Whole track",
