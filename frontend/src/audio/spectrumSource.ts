@@ -42,6 +42,16 @@ export interface PlayerSpectra {
 class SizeLimit extends Error {}
 export class SpectrumPreviewTooLarge extends Error {}
 
+export function spectrumWindow(at: number, duration: number, rate: number, channels?: number) {
+  const windowRate = Math.max(8000, Math.min(192000, rate));
+  const span = Math.min(WINDOW_SECONDS, Math.floor(MAX_WINDOW_BYTES / (windowRate * Math.min(channels || 8, 8) * 4)));
+  const visibleSpan = span - LEAD_IN_SECONDS;
+  const start = Math.max(0, Math.min(at - visibleSpan / 2, duration > 0 ? duration - visibleSpan : Infinity));
+  const decodeStart = Math.max(0, start - LEAD_IN_SECONDS);
+  const end = Math.min(decodeStart + span, duration > 0 ? duration : Infinity);
+  return { start, decodeStart, end, rate: windowRate };
+}
+
 // Web Audio decode and render cannot be interrupted. Finish the current one before allocating another.
 let audioQueue = Promise.resolve();
 function audioWork<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
@@ -121,11 +131,7 @@ export async function loadSpectrumSource(request: SourceRequest, signal: AbortSi
   }
 
   if (!canWindow) throw new SpectrumPreviewTooLarge();
-  const windowRate = Math.max(8000, Math.min(192000, rate));
-  const span = Math.min(WINDOW_SECONDS, Math.floor(MAX_WINDOW_BYTES / (windowRate * Math.min(channels || 8, 8) * 4)));
-  const visibleSpan = span - LEAD_IN_SECONDS;
-  const start = Math.max(0, Math.min(at - visibleSpan / 2, duration > 0 ? duration - visibleSpan : Infinity));
-  const decodeStart = Math.max(0, start - LEAD_IN_SECONDS);
+  const { start, decodeStart, rate: windowRate } = spectrumWindow(at, duration, rate, channels);
   windowUrl.searchParams.set("window_start", decodeStart.toFixed(6));
   windowUrl.searchParams.set("window_rate", String(windowRate));
   const audio = await decode(windowUrl.href, MAX_WINDOW_BYTES + 1024, rate, signal);

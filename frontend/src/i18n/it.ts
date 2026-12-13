@@ -1043,6 +1043,7 @@ export const it = {
   "spectrum.differenceMonitor": "La differenza si ascolta a un livello ridotto per lasciare margine.",
   "spectrum.reading": "Lettura dell'audio…",
   "spectrum.calculating": "Calcolo degli spettrogrammi…",
+  "spectrum.updating": "Aggiornamento degli spettrogrammi…",
   "spectrum.failed": "Impossibile generare gli spettrogrammi per questo audio.",
   "spectrum.previewTooLarge": "Questa anteprima è troppo grande per l'analisi nel browser.",
   "spectrum.wholeTrack": "Traccia intera",

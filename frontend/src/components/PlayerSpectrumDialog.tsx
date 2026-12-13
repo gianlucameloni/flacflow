@@ -1,8 +1,8 @@
 import { Pause, Play, RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EqSettings, ListenMode } from "../audio/equalizer";
 import { frequencyAt, HIGH_DB, LOW_DB, type SpectrumGrid } from "../audio/spectrum";
-import { analyzePlayerSpectra, loadSpectrumSource, SpectrumPreviewTooLarge, type PlayerSpectra, type SpectrumSource } from "../audio/spectrumSource";
+import { analyzePlayerSpectra, loadSpectrumSource, SpectrumPreviewTooLarge, spectrumWindow, type PlayerSpectra, type SpectrumSource } from "../audio/spectrumSource";
 import { fmtNumber, labelMap, useT } from "../i18n";
 import { formatDuration } from "../lib";
 import type { PlayItem } from "./Player";
@@ -19,6 +19,15 @@ const PALETTE = [
 ] as const;
 const GRADIENT = `linear-gradient(to right, ${PALETTE.map((c) => `rgb(${c.join(" ")})`).join(", ")})`; // i18n-ignore (CSS)
 const TIME_TICKS = [0, 0.25, 0.5, 0.75, 1];
+const WINDOW_EDGE_TOLERANCE = 0.05;
+
+interface SpectrumRequest {
+  at?: number;
+}
+
+function coversTime({ start, end }: { start: number; end: number }, time: number) {
+  return time >= start - WINDOW_EDGE_TOLERANCE && time <= end + WINDOW_EDGE_TOLERANCE;
+}
 
 interface Playback {
   eqSettings: EqSettings;
@@ -45,60 +54,72 @@ interface Props {
 export function PlayerSpectrumDialog({ item, url, playback, time, duration, onClose }: Props) {
   const t = useT();
   const { audioReady, audioUnavailable, eqSettings, sampleRate, seek, now, setListenMode, listenMode, playing, toggle } = playback;
-  const trackDuration = item.duration > 0 ? item.duration : duration;
-  const [request, setRequest] = useState(() => ({ at: now(), useWindow: false }));
-  const [source, setSource] = useState<SpectrumSource | null>(null);
-  const [result, setResult] = useState<PlayerSpectra | null>(null);
+  const trackDuration = duration > 0 ? duration : item.duration;
+  const [request, setRequest] = useState<SpectrumRequest>({});
+  const [loaded, setLoaded] = useState<{ request: SpectrumRequest; source: SpectrumSource } | null>(null);
+  const [rendered, setRendered] = useState<{ request: SpectrumRequest; settings: EqSettings; result: PlayerSpectra } | null>(null);
   const [loadError, setLoadError] = useState<"decode" | "large" | null>(null);
   const [analysisError, setAnalysisError] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
+  const source = loaded?.request === request ? loaded.source : null;
+  const result = rendered?.result;
+  const pending = rendered?.request !== request || rendered.settings !== eqSettings;
 
   useEffect(() => () => setListenMode("normal"), [setListenMode]);
   useEffect(() => {
     if (!sampleRate) return;
     const ctl = new AbortController();
     setLoadError(null);
-    setSource(null);
-    setResult(null);
     setAnalysisError(false);
+    setLoaded(null);
     void loadSpectrumSource({
       url, rate: sampleRate, duration: trackDuration, channels: item.channels,
-      sourceRate: item.sampleRate, size: item.size, ...request,
+      sourceRate: item.sampleRate, size: item.size, at: request.at ?? now(), useWindow: request.at !== undefined,
     }, ctl.signal).then((value) => {
-      if (!ctl.signal.aborted) setSource(value);
+      if (!ctl.signal.aborted) setLoaded({ request, source: value });
     }, (error) => {
       if (!ctl.signal.aborted) setLoadError(error instanceof SpectrumPreviewTooLarge ? "large" : "decode");
     });
     return () => ctl.abort();
-  }, [url, item.channels, item.sampleRate, item.size, sampleRate, trackDuration, request]);
+  }, [url, item.channels, item.sampleRate, item.size, sampleRate, trackDuration, request, now]);
 
   useEffect(() => {
     if (!source) return;
     const ctl = new AbortController();
-    setResult(null);
     setAnalysisError(false);
     void analyzePlayerSpectra(source, eqSettings, ctl.signal).then((value) => {
-      if (!ctl.signal.aborted) setResult(value);
+      if (!ctl.signal.aborted) setRendered({ request, settings: eqSettings, result: value });
     }, () => {
       if (!ctl.signal.aborted) setAnalysisError(true);
     });
     return () => ctl.abort();
-  }, [source, eqSettings]);
+  }, [source, eqSettings, request]);
+
+  useEffect(() => {
+    if (!result?.windowed || pending || loadError || analysisError || !sampleRate) return;
+    const outside = !coversTime(result, time);
+    const lead = Math.min(4, (result.end - result.start) / 4);
+    const nearEnd = time >= result.end - lead && result.end < trackDuration - WINDOW_EDGE_TOLERANCE;
+    if (!outside && !(playing && nearEnd)) return;
+    // Load the next overlapping window while the cursor is still in the displayed window.
+    const at = outside ? time : result.end;
+    const next = spectrumWindow(at, trackDuration, sampleRate, item.channels);
+    if (Math.abs(next.start - result.start) > WINDOW_EDGE_TOLERANCE) setRequest({ at });
+  }, [result, pending, loadError, analysisError, sampleRate, item.channels, trackDuration, playing, time]);
 
   const pausedTime = playing ? undefined : time;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = plot.current;
     if (!result || !el) return;
     const { start, end } = result;
     let frame = 0;
-    function draw() {
-      if (!el) return;
+    const draw = () => {
       const current = pausedTime ?? now();
       const fraction = (current - start) / (end - start);
       el.style.setProperty("--spectrum-position", `${100 * Math.max(0, Math.min(1, fraction))}%`);
-      el.style.setProperty("--spectrum-cursor", current >= start && current <= end ? "1" : "0");
+      el.style.setProperty("--spectrum-cursor", coversTime(result, current) ? "1" : "0");
       if (playing) frame = requestAnimationFrame(draw);
-    }
+    };
     draw();
     return () => cancelAnimationFrame(frame);
   }, [result, now, playing, pausedTime]);
@@ -111,6 +132,14 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
   const listen = (mode: Panel) => {
     setListenMode(mode);
     if (!playing) toggle();
+  };
+  const seekTo = (at: number) => {
+    seek(at);
+    if (!result?.windowed || !sampleRate) return;
+    const range = pending && !error && request.at !== undefined
+      ? spectrumWindow(request.at, trackDuration, sampleRate, item.channels)
+      : result;
+    if (!coversTime(range, at)) setRequest({ at });
   };
 
   return (
@@ -131,7 +160,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
           max={seekMax}
           step={0.05}
           value={Math.min(time, seekMax)}
-          onChange={(e) => seek(Number(e.target.value))}
+          onChange={(e) => seekTo(Number(e.target.value))}
           className="min-w-0 flex-1 accent-indigo-600"
           aria-label={t("player.seek")}
           data-testid="spectrum-seek"
@@ -160,28 +189,30 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
         <div className="flex flex-wrap items-center gap-2 text-sm" role="status" data-testid="spectrum-error">
           <span>{error}</span>
           {!audioUnavailable && loadError !== "large" && (
-            <Button size="sm" onClick={() => setRequest((v) => ({ ...v }))}>{t("common.retry")}</Button>
+            <Button size="sm" onClick={() => setRequest({ at: request.at === undefined ? undefined : now() })}>{t("common.retry")}</Button>
           )}
         </div>
       ) : !result ? (
         <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">
           {t(source ? "spectrum.calculating" : "spectrum.reading")}
         </p>
-      ) : (
+      ) : null}
+      {result && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-zinc-500 dark:text-zinc-400">
-              {result.windowed ? t("spectrum.windowRange", { from: formatDuration(result.start), to: formatDuration(result.end) }) : t("spectrum.wholeTrack")}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2 text-zinc-500 dark:text-zinc-400">
+              <span>{result.windowed ? t("spectrum.windowRange", { from: formatDuration(result.start), to: formatDuration(result.end) }) : t("spectrum.wholeTrack")}</span>
+              {pending && !error && <span role="status">{t("spectrum.updating")}</span>}
+            </div>
             <SpectrumLegend />
             {result.windowed && (
-              <Button size="sm" icon={RotateCw} onClick={() => setRequest({ at: now(), useWindow: true })} data-testid="spectrum-refresh">
+              <Button size="sm" icon={RotateCw} onClick={() => setRequest({ at: now() })} data-testid="spectrum-refresh">
                 {t("spectrum.windowAtPlayhead")}
               </Button>
             )}
           </div>
           <div ref={plot} className="space-y-2" data-testid="spectrum-plots">
-            {PANELS.map((pane, i) => <SpectrumPlot key={pane} pane={pane} levels={result.planes[i]!} spectra={result} seek={seek} />)}
+            {PANELS.map((pane, i) => <SpectrumPlot key={pane} pane={pane} levels={result.planes[i]!} spectra={result} seek={seekTo} />)}
             <div className="ml-14 flex justify-between text-xs tabular-nums text-zinc-600 dark:text-zinc-300" data-testid="spectrum-time-axis">
               {TIME_TICKS.map((fraction) => {
                 const seconds = result.start + fraction * (result.end - result.start);
@@ -234,7 +265,7 @@ function SpectrumPlot({ pane, levels, spectra, seek }: { pane: Panel; levels: Fl
     ...(leadIn ? [[t("spectrum.leadIn"), t("spectrum.dspLeadIn", { seconds: fmtNumber(leadIn, 2) })] as [string, string]] : []),
   ];
 
-  useEffect(() => drawSpectrum(canvas.current, grid, levels), [grid, levels]);
+  useLayoutEffect(() => drawSpectrum(canvas.current, grid, levels), [grid, levels]);
 
   function seekPlot(e: React.MouseEvent<HTMLButtonElement>) {
     const rect = e.currentTarget.getBoundingClientRect();

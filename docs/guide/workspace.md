@@ -386,8 +386,10 @@ The difference subtracts each original sample from the corresponding equalized s
 spectrum is calculated. Listening to the difference uses attenuation for headroom. The equalized plot
 uses the configured bands and preamp at the player's sample rate, even with EQ bypassed in normal playback.
 
-The browser shows the whole track when it fits in memory. For larger tracks, it reads a short window
-around playback. Seek elsewhere and choose *Analyze around playhead* to compare that section.
+The browser shows the whole track when it fits in memory. For larger tracks, the three plots follow
+playback together. As the cursor approaches the right edge, the player prepares the next section
+and keeps the current plots visible until it’s ready. Seeking outside the displayed section loads
+the new position automatically. Choose *Analyze around playhead* to center the view yourself.
 Temporary export previews that exceed the memory limit are unavailable for comparison. Analyzing and
 auditioning the audio leave the files on disk intact.
 
