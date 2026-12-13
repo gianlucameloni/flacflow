@@ -1552,6 +1552,7 @@ export interface ImportPreview {
     providers?: NameDiff;
     common?: { current: number; incoming: number; action: "kept" | "replaced" };
     encoder_profiles?: NameDiff;
+    eq_presets?: NameDiff;
     export_profiles?: NameDiff;
     hooks?: NameDiff;
     sanitize_replacements?: { changed: string[] };

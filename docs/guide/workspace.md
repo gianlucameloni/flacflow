@@ -368,7 +368,7 @@ In the spectrogram dialog a vertical cursor follows the playback; click the imag
 
 Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock, Jazz, Pop or Classical as a starting point, or start with Flat and add bands. You can use up to 12 bands and edit the filter type, frequency and gain of each. For a peak filter, higher Q narrows the band. Switch EQ off to hear the original without restarting the track.
 
-Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets stay in the current browser. EQ starts off when you reload the app and applies only during playback.
+Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets appear in [Settings › System › EQ presets](settings.md#eq-presets) on every browser connected to this installation. EQ starts off when you reload the app and applies only during playback.
 
 ### Comparing spectrograms
 

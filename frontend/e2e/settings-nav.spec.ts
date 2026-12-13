@@ -8,7 +8,7 @@ const SECTIONS: Record<string, string[]> = {
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "backup", "transfer", "experimental", "info"],
+  system: ["language", "equalizer", "backup", "transfer", "experimental", "info"],
 };
 
 const content = (page: import("@playwright/test").Page) => page.getByTestId("settings-content");

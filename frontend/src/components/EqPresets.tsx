@@ -1,0 +1,36 @@
+import { useState } from "react";
+import { useEqPresets, type SavedPreset } from "../hooks/useEqPresets";
+import { type EqSettings, DEFAULT_EQ } from "../audio/equalizer";
+import { BrowserPresets } from "./BrowserPresets";
+import { useT } from "../i18n";
+import { PlayerEqualizer } from "./PlayerEqualizer";
+import { SectionShell } from "./SettingsShell";
+import { Alert } from "./ui/Alert";
+import { Button } from "./ui/Button";
+
+export function EqSection() {
+  const t = useT();
+  const store = useEqPresets();
+  const [draft, setDraft] = useState<EqSettings | null>(null);
+  const [name, setName] = useState("");
+  const edit = (preset?: SavedPreset) => {
+    setName(preset?.name ?? "");
+    setDraft(preset ? { enabled: false, bands: preset.bands, preampDb: preset.preampDb } : DEFAULT_EQ);
+  };
+  return <SectionShell testId="section-equalizer" title={t("eqStore.title")} intro={t("eqStore.intro")} effect={t("eqStore.effect")}>
+    <div className="card space-y-3 p-4">
+      <BrowserPresets store={store} />
+      {store.error && <Alert tone="error">{store.error.message}</Alert>}
+      <Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>
+      {!store.presets.length && !store.busy && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("eqStore.empty")}</p>}
+      <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {store.presets.map((p) => <li key={p.name} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+          <button type="button" className="link break-all text-left" onClick={() => edit(p)}>{p.name}</button>
+          <span className="tabular-nums">{t("eqStore.summary", { n: p.bands.length, db: p.preampDb })}</span>
+        </li>)}
+      </ul>
+    </div>
+    {draft && <PlayerEqualizer settings={draft} onChange={setDraft} initialName={name} editing
+      available volume={1} onVolume={() => {}} onClose={() => setDraft(null)} />}
+  </SectionShell>;
+}

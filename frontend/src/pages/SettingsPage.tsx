@@ -9,6 +9,7 @@ import { MediaServerSettingsPanel } from "../components/MediaServerSettings";
 import { NotificationSettingsPanel } from "../components/NotificationSettings";
 import { RulesSection } from "../components/ProviderSettings";
 import { SectionShell, SettingsLink, SettingsNavProvider, useSettingsNav, type SettingsNav } from "../components/SettingsShell";
+import { EqSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
 import { ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
@@ -91,6 +92,8 @@ function Section({ id }: { id: SectionId }): ReactNode {
       );
     case "language":
       return <LanguageSection />;
+    case "equalizer":
+      return <EqSection />;
     case "backup":
       return <BackupSection />;
     case "transfer":

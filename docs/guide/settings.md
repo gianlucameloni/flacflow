@@ -45,6 +45,8 @@ Notifications, media servers and the command after export show an empty state th
 
 **System**
 
+- *EQ presets* lets you edit the player’s saved presets without opening an album.
+
 - *Language*: the interface language (see below).
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
@@ -62,7 +64,7 @@ Update through the same channel you used to install FlacFlow. The check itself i
 A section has an address of the form `/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
 `automation` and `system`; the sections are `rules`, `recognition`, `source`, `fields`, `checks`, `online` (albums),
 `profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
-`hooks` (automation) and `language`, `backup`, `transfer`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+`hooks` (automation) and `language`, `equalizer`, `backup`, `transfer`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
 
 The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
 `export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,
@@ -93,6 +95,18 @@ of what will be added / replaced / removed and then applies it in a single trans
 - *Replace all*: providers and profiles not present in the file are deleted; albums of the
   open workspace assigned to a deleted provider are left without a provider. The confirmation says what is taken away, from
   the preview of that file (for example *This will delete: 3 providers, 2 export profiles*).
+
+## EQ presets
+
+In *Settings › System › EQ presets*, choose *Create preset* or click a name to edit
+it. Anyone who uses this installation can see the saved presets. If you have older
+presets in your browser, choose *Copy to settings* to share them. A preset with a
+name already in use stays in the browser.
+
+The settings file includes your custom presets. *Merge* updates presets with the
+same name and keeps the others. *Replace all* uses the list in the file. Older
+files without an EQ section leave your presets alone. The file never stores the
+player volume or the EQ switch. EQ starts off.
 
 ## Configuration backup
 

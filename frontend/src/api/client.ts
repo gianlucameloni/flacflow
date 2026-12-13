@@ -1,3 +1,4 @@
+import type { PresetCollection } from "../hooks/useEqPresets";
 import type {
   LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches,
   WorkspaceVersions,
@@ -365,6 +366,9 @@ export const api = {
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   checkFanart: (key?: string) =>
     request<{ status: "absent" | "valid" | "invalid" | "unavailable" }>("api/settings/general/test-fanart", { method: "POST", ...json({ key }) }),
+  eqPresets: () => request<PresetCollection>("api/settings/eq-presets"),
+  saveEqPresets: (value: PresetCollection) =>
+    request<PresetCollection>("api/settings/eq-presets", { method: "PUT", ...json(value) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
   putGeneralSettings: (b: {
     disc_regex?: string;
