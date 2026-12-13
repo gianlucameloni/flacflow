@@ -6,6 +6,7 @@ import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExt
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
+import { NamingPresets } from "./NamingPresets";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
@@ -138,6 +139,7 @@ function DestinationEditor<T extends DestinationConfig>({
           aria-label={t("exportSettings.templateOf", { title })}
         />
       </Field>
+      <NamingPresets ext={ext} value={value.template} onChange={(template) => set({ template })} />
       <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
