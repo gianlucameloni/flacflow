@@ -46,6 +46,12 @@ Notifications, media servers and the command after export show an empty state th
 - *Import/export*: a single JSON file (see below).
 - *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
 
+### Check for updates
+
+In **System › Info**, select **Check for updates on GitHub** to compare your version with the latest release and read the release notes. Your browser contacts GitHub only when you click. The request leaves out your library details and installed version. For development builds, FlacFlow shows the latest release without trying to compare versions.
+
+Update through the same channel you used to install FlacFlow. The check itself installs nothing.
+
 ## Links and old addresses
 
 A section has an address of the form `/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,

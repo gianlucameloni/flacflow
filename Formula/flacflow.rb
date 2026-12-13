@@ -1,10 +1,16 @@
 class Flacflow < Formula
   desc "Prepare and export purchased FLAC albums"
   homepage "https://github.com/gianlucameloni/flacflow"
+  url "https://github.com/gianlucameloni/flacflow/releases/download/v0.86.0/flacflow.zip"
+  version "0.86.0"
+  sha256 "8e4f8327488e1dfb9317005181920531cb66a53c8c0d99107d1712e3c73c46cf"
   license "GPL-3.0-only"
-  head "https://github.com/gianlucameloni/flacflow.git", branch: "main"
 
-  depends_on "node@22" => :build
+  head do
+    url "https://github.com/gianlucameloni/flacflow.git", branch: "main"
+    depends_on "node@22" => :build
+  end
+
   depends_on "ffmpeg"
   depends_on "flac"
   depends_on "lame"
@@ -15,9 +21,11 @@ class Flacflow < Formula
   allow_network_access! [:build, :test]
 
   def install
-    cd "frontend" do
-      system "npm", "ci"
-      system "npm", "run", "build"
+    if build.head?
+      cd "frontend" do
+        system "npm", "ci"
+        system "npm", "run", "build"
+      end
     end
 
     (libexec/"frontend").install "frontend/dist"

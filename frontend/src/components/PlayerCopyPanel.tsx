@@ -6,6 +6,7 @@ import { playerCopyRunning, type PlayerCopyFolders, type PlayerCopyPreview } fro
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { PlayerCopyProfiles } from "./PlayerCopyProfiles";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -45,12 +46,19 @@ export function PlayerCopyPanel() {
   const running = playerCopyRunning(job.data);
   const pending = running || check.isPending || start.isPending;
   const enough = !!plan && plan.bytes <= plan.free;
+  const chooseFolders = (next: PlayerCopyFolders) => {
+    setFolders(next);
+    setPlan(null);
+    check.reset();
+    start.reset();
+  };
 
   return (
     <div className="space-y-4">
       <div className="card space-y-4 p-4">
         {job.error && <Alert tone="error">{job.error.message}</Alert>}
         {job.data?.supported === false && <Alert tone="warn">{t("be.player_copy.unsupported")}</Alert>}
+        <PlayerCopyProfiles folders={folders} disabled={pending || !job.data?.supported} onLoad={chooseFolders} />
         <div className="grid gap-3 md:grid-cols-2">
           {(["source", "target"] as const).map((role) => (
             <div key={role} className="space-y-1">
@@ -122,10 +130,7 @@ export function PlayerCopyPanel() {
         onCancel={() => setWhich(null)}
         onPick={(path) => {
           if (!which) return;
-          setFolders({ ...folders, [which]: path });
-          setPlan(null);
-          check.reset();
-          start.reset();
+          chooseFolders({ ...folders, [which]: path });
           setWhich(null);
         }}
       />
