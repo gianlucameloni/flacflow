@@ -432,6 +432,7 @@ export const api = {
   compareRemove: (id: string) => request<void>(`api/compare/session/references/${id}`, { method: "DELETE" }),
   compareMatch: (id: string, body: { track_id?: number | null; included?: boolean; clear?: boolean }) =>
     request<unknown>(`api/compare/session/references/${id}/match`, { method: "PUT", ...json(body) }),
+  compareAudioMatch: () => request<unknown>("api/compare/session/match-audio", { method: "POST" }),
   compareRematch: () => request<unknown>("api/compare/session/rematch", { method: "POST" }),
   compareRun: (profile_id: number | null) => request<unknown>("api/compare/session/run", { method: "POST", ...json({ profile_id }) }),
   compareCancel: () => request<unknown>("api/compare/session/cancel", { method: "POST" }),

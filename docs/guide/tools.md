@@ -13,6 +13,10 @@ Tools › *Compare* validates FlacFlow against what you did before (MP3s produce
 3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus, AAC and ALAC those of the Phone destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
 4. Results: a summary per album and one row per track with an *Audio* and a *Metadata* column; expanding it shows the *Format*, *Tags*, *Cover* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Download JSON report* saves everything; *Discard session* deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
 
+If the reference files have the wrong tags, select **Match by sound**. FlacFlow compares the first 30 seconds locally, looking at how the sound changes across frequency bands. It checks tracks whose durations differ by at most 1.5 seconds. This works across formats, for example an MP3 and its source FLAC.
+
+This replaces automatic matches and clears the previous report. Manual choices stay in place. Tick each suggested pair you want to compare. Similar introductions can be misleading, and silence, short clips or a changed intro can leave a track unmatched. Use the full comparison to check the rest of each track.
+
 What is compared:
 
 - *Format* for MP3: version/layer, sample rate, channels and stereo mode, CRC, Xing (VBR/ABR) or Info (CBR), frames, minimum/maximum/average bitrate and, from the LAME tag, encoder version, VBR method, `-V` level (from the preset field, falling back to the quality field), `-q`, lowpass, minimum bitrate or ABR, encoder delay and padding, tag and music CRC. For FLAC: sample rate, bits, channels, samples, STREAMINFO MD5, vendor.
