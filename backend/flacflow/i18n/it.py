@@ -499,6 +499,8 @@ IT: dict[str, Any] = {
     "analysis.title.fake_24bit": "Falso 24 bit",
     "spectrogram.busy": "Occupato, riprova tra qualche istante",
     "spectrogram.failed": "Spettrogramma non generato: {error}",
+    "player_spectrum.busy": "Il decodificatore audio è occupato. Riprova tra qualche istante.",
+    "player_spectrum.window_failed": "Impossibile leggere l'audio in questo punto.",
     # ---- media
     "media.v.timeout": "tempo massimo non valido (1-{max} secondi)",
     "hooks.v.name": "nome dello script non valido: solo lettere, cifre, punto, trattino e trattino basso",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import struct
+
 import pytest
 from conftest import hash_tree
 from test_cleanup import open_ws
@@ -43,6 +45,26 @@ def test_range_start_end(ws):
     assert r.headers["content-length"] == "16"
     assert r.headers["content-type"] == "audio/flac"
     assert r.content == full[4:20]
+
+
+def test_audio_window_is_seekable_float_wav_and_leaves_files_untouched(ws, settings):
+    t = first_track(ws)
+    url = f"/api/tracks/{t['id']}/audio"
+    rate = t["sample_rate"]
+    before = hash_tree(settings.source)
+    full = ws.get(url, params={"window_start": 0, "window_rate": rate})
+    end = ws.get(url, params={"window_start": 0.1, "window_rate": rate})
+    assert full.status_code == end.status_code == 200
+    assert end.headers["content-type"] == "audio/wav"
+    assert end.headers["x-audio-window-start"] == "0.100000"
+    assert end.content[:4] == b"RIFF" and end.content[8:12] == b"WAVE"
+    assert struct.unpack_from("<HHI", end.content, 20) == (3, t["channels"], rate)
+    assert struct.unpack_from("<I", end.content, 4)[0] == len(end.content) - 8
+    stride = 4 * t["channels"]
+    assert end.content[56:] == full.content[56 + round(rate * 0.1) * stride:]
+    assert hash_tree(settings.source) == before
+    assert ws.get(url, params={"window_start": -1}).status_code == 422
+    assert ws.get(url, params={"window_start": 0, "window_rate": 999999}).status_code == 422
 
 
 def test_range_open_ended_and_suffix(ws):

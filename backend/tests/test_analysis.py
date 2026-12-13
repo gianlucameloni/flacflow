@@ -371,6 +371,8 @@ def test_spectrogram_endpoint(client, alib):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert r.headers["X-Plot-Box"].split(",")[2:] == ["700", "350"]
     assert r.headers["X-Nyquist"] == "48000"
+    assert r.headers["X-FFT-Size"] == "700"
+    assert r.headers["X-Spectrum-Floor"] == "-120"
     assert Image.open(__import__("io").BytesIO(r.content)).size[1] == 350 + 128
     assert client.get("/api/tracks/99999/spectrogram").status_code == 404
     big = client.get(f"/api/tracks/{tid}/spectrogram?w=99999&h=1")

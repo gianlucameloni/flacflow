@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 
 from ..core import sources, spectrogram
 from ..core.analysis_job import AnalysisManager, album_analysis
+from ..core.audio_window import read_audio_window
 from ..core.export.mp3_encoder import ProcessRegistry
 from ..core.paths import UnsafePathError
 from ..db.models import Track, Workspace
@@ -110,6 +111,9 @@ def track_spectrogram(
             "Cache-Control": "private, max-age=3600",
             "X-Plot-Box": f"{x},{y},{pw},{ph}",
             "X-Nyquist": str(t.sample_rate // 2),
+            # showspectrumpic uses twice the plot height at vertical orientation and native range.
+            "X-FFT-Size": str(2 * h),
+            "X-Spectrum-Floor": str(-spectrogram.DYNAMIC_RANGE_DB),
         },
     )
 
@@ -137,6 +141,8 @@ def _range_ok(header: str, size: int) -> bool:
 def track_audio(
     track_id: int,
     request: Request,
+    window_start: float | None = Query(None, ge=0, le=172800),
+    window_rate: int = Query(48000, ge=8000, le=192000),
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -152,6 +158,8 @@ def track_audio(
             raise OSError
     except (OSError, UnsafePathError) as exc:
         raise fail(404, "track.source_unavailable") from exc
+    if window_start is not None:
+        return read_audio_window(src, window_start, window_rate, channels=t.channels, gate=request.app.state.gate)
     size = src.stat().st_size
     if (rng := request.headers.get("range")) and not _range_ok(rng, size):
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})

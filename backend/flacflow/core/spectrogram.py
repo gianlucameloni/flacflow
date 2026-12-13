@@ -140,7 +140,8 @@ def generate(
         flt = (
             "aformat=channel_layouts=mono,"
             f"showspectrumpic=s={w}x{h}:legend=1:mode=combined:scale=log:fscale=lin:"
-            f"color=intensity:drange={DYNAMIC_RANGE_DB}:limit=0"
+            f"color=intensity:drange={DYNAMIC_RANGE_DB}:limit=0:"
+            "win_func=hann:orientation=vertical:gain=1:start=0:stop=0"
         )
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vn", "-lavfi", flt,
                "-frames:v", "1", "-f", "image2", str(tmp)]  # fmt: skip
