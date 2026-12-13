@@ -11,7 +11,6 @@ test("listen to MP3 and the lossless plan before committing any output", async (
   await page.goto("/#/");
   await page.getByTestId("workspace-play").click();
   await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
-  await page.getByTestId("player-close").click();
   await page.goto("/#/export");
   await expect(page.getByTestId("start-export")).toBeEnabled();
   await page.getByTestId("plan-rows").locator("summary").click();
@@ -19,6 +18,9 @@ test("listen to MP3 and the lossless plan before committing any output", async (
   const mp3 = buttons.and(page.getByRole("button", { name: /\.mp3$/i })).first();
   const flac = buttons.and(page.getByRole("button", { name: /\.flac$/i })).first();
   const played = () => page.waitForResponse((r) => r.url().endsWith("/api/export/plan/audio"));
+  // The same source can already be in the player. A FLAC preview still has its own title and queue.
+  await flac.click();
+  await expect(page.getByTestId("player-title")).toContainText(".flac");
   const encoded = played();
   await mp3.click();
   expect((await encoded).headers()["content-type"]).toBe("audio/mpeg");
