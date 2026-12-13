@@ -40,3 +40,6 @@ td, th { padding: .5rem; border: 1px solid #dfe3f0; text-align: left; }
   nav { flex-direction: row; overflow: auto; white-space: nowrap; }
   article { min-width: 0; }
 }
+#install { padding: 1.6rem; background: #eaeaff; border-radius: .75rem; margin-bottom: 3rem; scroll-margin-top: 2rem; }
+#install h2 { margin: 0; }
+#install .actions { margin-top: 1rem; font-size: 1rem; font-weight: 600; }

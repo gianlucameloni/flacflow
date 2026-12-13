@@ -19,11 +19,17 @@ repo = "https://github.com/gianlucameloni/flacflow"
 shutil.copytree(docs / "assets", output / "assets", dirs_exist_ok=True)
 shutil.copyfile(docs / "site/style.css", output / "style.css")
 guides = {}
-for path in sorted((docs / "guide").glob("*.md")):
+install = {"deploy": "Docker", "unraid": "Unraid", "homebrew": "Homebrew",
+           "portable": "Release ZIP", "local": "From source"}
+paths = sorted((docs / "guide").glob("*.md"))
+paths.extend(path for key in install if (path := docs / f"{key}.md").exists())
+for path in paths:
     md = Markdown(extensions=["tables", "fenced_code", "toc"])
     body = md.convert(path.read_text(encoding="utf-8"))
     body = re.sub(r'href="([\w-]+)\.md(?=["#])', r'href="\1.html', body)
-    body = body.replace('href="../', f'href="{repo}/blob/main/docs/')
+    base = "docs/" if path.parent.name == "guide" else ""
+    body = body.replace('href="../', f'href="{repo}/blob/main/{base}')
+    body = re.sub(r'href="guide/([\w-]+)\.md(?=["#])', r'href="\1.html', body)
     title = md.toc_tokens[0]["name"]
     guides[path.stem] = title, body, md.toc
 
@@ -44,8 +50,11 @@ def render(name, title, content):
     return html
 
 
+options = "".join(f'<a href="{key}.html">{label}</a>' for key, label in install.items()
+                  if key in guides)
+home = (docs / "site/home.html").read_text(encoding="utf-8")
 pages = {"index.html": render("index", "Prepare albums for your library",
-                             (docs / "site/home.html").read_text(encoding="utf-8"))}
+                              home.replace("<!-- install -->", options))}
 for key, (title, body, toc) in guides.items():
     links = "".join(
         f'<a href="{slug}.html"' + (' aria-current="page"' if slug == key else "")
