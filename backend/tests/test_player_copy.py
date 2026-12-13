@@ -167,3 +167,12 @@ def test_publish_new_only_moves_player_temps_in_place(tmp_path):
     assert original.read_bytes() == b"keep"
     assert temp.read_bytes() == b"copy"
     assert not list(other.iterdir())
+
+
+def test_preview_identity_matches_open_file_after_edit(tmp_path):
+    path = tmp_path / "Track.flac"
+    path.write_bytes(b"first")
+    path.write_bytes(b"changed")
+    before = player_copy._fingerprint(path.stat(follow_symlinks=False))
+    with path.open("rb") as track:
+        assert player_copy._fingerprint(os.fstat(track.fileno())) == before

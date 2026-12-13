@@ -48,7 +48,10 @@ def _check(stop: threading.Event) -> None:
 
 
 def _fingerprint(st: os.stat_result) -> Fingerprint:
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    # CPython 3.12 on Windows exposes creation time as ctime for stat(path)
+    # but file change time for fstat(fd). Compare the explicit birth time there.
+    stamp = st.st_birthtime_ns if os.name == "nt" else st.st_ctime_ns
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, stamp
 
 
 @dataclass
