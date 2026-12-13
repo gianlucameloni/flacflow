@@ -85,6 +85,8 @@ def test_library_search_cover_playback_and_persistence_without_workspace(client,
     assert rows[0]["size"] == first.stat().st_size and rows[0]["sample_rate"] == 44100
     audio = client.get(f"/api/library/tracks/{track_id}/audio", headers={"Range": "bytes=0-3"})
     assert audio.status_code == 206 and audio.content == b"fLaC"
+    window = client.get(f"/api/library/tracks/{track_id}/audio?window_start=0&window_rate=48000")
+    assert window.status_code == 200 and window.content.startswith(b"RIFF")
     cover = client.get(f"/api/library/albums/{result['id']}/cover")
     assert cover.status_code == 200 and cover.headers["content-type"] == "image/jpeg"
     assert client.get(f"/api/library/tracks/{track_id}/lyrics").json() == {
