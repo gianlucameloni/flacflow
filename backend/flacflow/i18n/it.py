@@ -5,6 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 IT: dict[str, Any] = {
+    # ---- local launcher
+    "launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
+    "launcher.missing_tools": "Installa gli strumenti audio mancanti e aggiungili al PATH: {tools}",
+    "launcher.overlap": "Le cartelle di origine, esportazione e configurazione devono essere separate: {first} si sovrappone a {second}",
+    "launcher.missing_source": "La cartella di origine non esiste: {path}",
+    "launcher.locked": "Un altro processo FlacFlow sta usando {path}",
     # ---- api_misc
     "check.export_running": "Export in corso: attendi la fine prima di verificare",
     "check.restructure_running": "Applica struttura e tag in corso: attendi la fine prima di verificare",
