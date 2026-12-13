@@ -210,6 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bus.listen("export.finished", recheck_destinations)
         bus.listen("player-copy.finished", recheck_destinations)
         bus.listen("restructure.finished", lambda d: None if d.get("phase") == "scan" else recheck_destinations(d))
+        bus.listen("history.changed", lambda d: recheck_destinations(d) if d.get("album_grouping") else None)
 
         def before_close() -> None:
             # the workspace is a session (DESIGN 14.1): its background work and comparisons go too

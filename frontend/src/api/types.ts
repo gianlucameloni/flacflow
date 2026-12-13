@@ -646,6 +646,18 @@ export interface HistoryResult {
   changed_tracks?: number;
 }
 
+export type AlbumGroupingMode = "folder" | "tags";
+
+export interface AlbumGroupingPreview {
+  mode: AlbumGroupingMode;
+  token: string;
+  before: number;
+  after: number;
+  changed: boolean;
+  folders: { path: string; groups: { name: string | null; artist: string | null; tracks: string[] }[] }[];
+  warnings: { path: string; message: MsgText }[];
+}
+
 export interface UploadedPicture {
   hash: string;
   mime: string;
