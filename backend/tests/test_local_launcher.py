@@ -50,6 +50,7 @@ def test_native_paths(monkeypatch, tmp_path):
 
 def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
     import http.client
+    import json
     import re
     import signal
     import subprocess
@@ -58,11 +59,13 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text("FlacFlow browser test")
     source = tmp_path / "purchases"
     source.mkdir()
+    card = tmp_path / "SD music"
+    card.mkdir()
     config = tmp_path / ("state 100%" if os.name == "nt" else "state 100%?")
     monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
     proc = subprocess.Popen(
         [sys.executable, "-m", "flacflow", "--source", str(source), "--export", str(tmp_path / "out"),
-         "--config", str(config), "--no-browser", "--port", "0"],
+         "--extra-export-root", str(card), "--config", str(config), "--no-browser", "--port", "0"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ.copy(),
     )
     try:
@@ -79,6 +82,11 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
                 conn.request("GET", path)
                 response = conn.getresponse()
                 assert response.status == 200 and content in response.read()
+            conn.request("GET", "/api/config")
+            roots = json.loads(conn.getresponse().read())["export_roots"]
+            assert [Path(root["path"]) for root in roots] == [(tmp_path / "out").resolve(), card.resolve()]
+            assert all(root["writable"] for root in roots)
+            assert not list(card.iterdir())
         finally:
             conn.close()
         assert (config / "flacflow.db").is_file()
@@ -95,7 +103,7 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
             proc.wait()
 
 
-@pytest.mark.parametrize("flag", ["--config", "--source", "--export"])
+@pytest.mark.parametrize("flag", ["--config", "--source", "--export", "--extra-export-root"])
 def test_demo_rejects_user_paths(flag, tmp_path):
     with pytest.raises(SystemExit) as exc:
         launcher.main(["--demo", flag, str(tmp_path)])
@@ -165,3 +173,31 @@ def test_lock_rejects_second_launcher(tmp_path):
             launcher.lock_config(second)
     with path.open("ab") as next_launch:
         launcher.lock_config(next_launch)
+
+
+def test_extra_folder_is_optional_and_bound_to_the_original_directory(tmp_path):
+    card = tmp_path / "Lettore, città"
+    card.mkdir()
+    args = launcher.parser().parse_args(["--extra-export-root", str(card)])
+    base = tmp_path / "home"
+    settings = launcher.local_settings(args, base, tmp_path)
+    assert settings.allowed_roots == [base / "export", card]
+    assert settings.default_base("mp3") == base / "export" / "mp3"
+    card.rename(tmp_path / "disconnected")
+    assert settings.allowed_roots == [base / "export"]
+    card.mkdir()
+    assert settings.allowed_roots == [base / "export"]
+
+
+def test_extra_folder_must_exist_and_be_separate(tmp_path):
+    missing = tmp_path / "missing"
+    args = launcher.parser().parse_args(["--extra-export-root", str(missing)])
+    with pytest.raises(ValueError, match="existing folder"):
+        launcher.local_settings(args, tmp_path, tmp_path)
+    assert not missing.exists()
+    for name in ("source", "export", "config"):
+        folder = tmp_path / name / "Music"
+        folder.mkdir(parents=True)
+        args.extra_export_root = folder
+        with pytest.raises(ValueError, match="overlaps"):
+            launcher.local_settings(args, tmp_path, tmp_path)

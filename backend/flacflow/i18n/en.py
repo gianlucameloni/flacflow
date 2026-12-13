@@ -10,6 +10,7 @@ EN: dict[str, Any] = {
     "launcher.missing_frontend": "Missing frontend at {path}. Run npm ci and npm run build in frontend/, or set FLACFLOW_STATIC.",
     "launcher.missing_tools": "Install the missing audio tools and add them to PATH: {tools}",
     "launcher.overlap": "Source, export and config folders must be separate: {first} overlaps {second}",
+    "launcher.extra_directory": "Choose an existing folder for --extra-export-root: {path}",
     "launcher.missing_source": "Source folder does not exist: {path}",
     "launcher.locked": "Another FlacFlow process is using {path}",
     # ---- api_misc
