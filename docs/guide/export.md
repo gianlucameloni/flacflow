@@ -25,6 +25,18 @@ Open *Folder name* next to a selected album to add a suffix for this export. Cho
 
 After applying the suffix, check *Album folders with suffixes* in the preview for the full paths and review any remaining collisions. The suffix applies to the album folder, including its disc subfolders and accessory files. If the profile has no album folder, FlacFlow adds one above the original layout. This changes where the selected album is exported. Its tags and the profile template stay as they were. Your choices are remembered in the current tab while the workspace is open. To clear a suffix, choose *Profile default*.
 
+### Check source and destination tags
+
+Under *File details*, click the filename in *Source* to see the tags read when FlacFlow
+scanned the file. Workspace edits leave those tags alone. *Archive originals* moves the
+original files with their tags intact.
+
+Click the filename in *Destination* to see the tags planned for that particular output.
+For example, your FLAC profile might combine a Japanese title with its English name
+while the MP3 profile keeps just the Japanese title. FlacFlow shows the tag names it
+uses in the workspace, even for ID3 and MP4 files. If the profile calls for a new
+ReplayGain or R128 measurement, the values will be available after export.
+
 ### Listen before exporting
 
 In the workspace, click the play button on an album cover to hear the source tracks.
@@ -388,6 +400,6 @@ Nell’anteprima scegli *Confronta i file audio esistenti* per controllare le tr
 
 Choose *Review recovery* on a cancelled, interrupted or failed report. FlacFlow rebuilds the original plan and checks existing outputs against the SHA-256 recorded when each file was written. Review the missing count for each destination, then choose *Recover missing files*. The new run keeps confirmed outputs and writes missing files. If the settings, source state or paths have changed, a new preview is required. Existing files without a matching recorded hash require a decision in a new export. Older runs without recovery data also require a new export. Recovery publishes files with hard links on the destination filesystem. A filesystem that cannot create hard links reports a write error. The usual cleanup checks still apply to the individual run.
 
-Under *File details*, switch from *List* to *Folder tree* to browse the planned paths below each destination base. Folders contain tracks and accessory files. Select a filename to see its full output path, album, existing-file status and any warnings. A track also offers its read-only tag view. The destination, issue and search filters apply to both layouts.
+Under *File details*, switch from *List* to *Folder tree* to browse the planned paths below each destination base. Folders contain tracks and accessory files. Select a filename to see its full output path, album, existing-file status and any warnings. A track also offers a read-only preview of its destination tags. The destination, issue and search filters apply to both layouts.
 
 *Destination space* shows bytes to write under the current skip/overwrite choice and the filesystem’s available space at preview time. Copied extras and lyric sidecars have known sizes. Audio estimates use source size, the resolution change or the encoder bitrate. MP3 VBR uses the midpoint of the configured bitrate range. Cover art, container overhead and compression can affect the final size. Generated files without an estimate are counted separately. Destinations on the same filesystem share the displayed free space. Bytes to write include replacements and describe output volume, not peak temporary space.

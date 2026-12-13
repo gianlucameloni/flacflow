@@ -18,7 +18,7 @@ from ..core import cleanup as cleanup_mod
 from ..core import dest_check, sources, tiers
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
-from ..core.export import audition, conflicts, planner, recovery
+from ..core.export import audition, conflicts, planner, recovery, tag_preview
 from ..core.export import destinations as dst
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
@@ -430,14 +430,44 @@ class ConflictRequest(PlanRequest):
     token: str
 
 
-class AuditionRequest(ConflictRequest):
+class PlanTrackRequest(ConflictRequest):
     track_id: int
     destination: Literal["flac", "mp3", "opus", "flac_lite"]
 
 
+def _plan_track(
+    session: Session, ws: Workspace, settings: Settings, body: PlanTrackRequest,
+) -> tuple[Track, ExportProfile, planner.PlanItem]:
+    plan, profile = _plan(session, ws, settings, body)
+    if plan.token != body.token:
+        raise fail(409, "export.plan_changed")
+    row = next((r for r in plan.items if r.track_id == body.track_id and r.destination == body.destination), None)
+    track = session.get(Track, body.track_id)
+    if not row or not track or track.workspace_id != ws.id:
+        raise fail(409, "export.plan_changed")
+    return track, profile, row
+
+
+@router.post("/export/plan/tags")
+def preview_tags(
+    body: PlanTrackRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    track, profile, _ = _plan_track(session, ws, settings, body)
+    cfg = prof.load_configs(profile)[body.destination]
+    enc_id = profile.mp3.get("encoder_profile_id")
+    enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
+    values, pending = tag_preview.planned_tags(
+        track, body.destination, cfg, prof.get_intl_format(session), enc.id3_version if enc else "2.4",
+    )
+    return {"tags": values, "gain_pending": pending}
+
+
 @router.post("/export/plan/audio")
 async def audition_track(
-    body: AuditionRequest,
+    body: PlanTrackRequest,
     request: Request,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -446,12 +476,8 @@ async def audition_track(
     cancel = threading.Event()
 
     def prepare() -> Response:
-        plan, profile = _plan(session, ws, settings, body)
-        if plan.token != body.token:
-            raise fail(409, "export.plan_changed")
-        row = next((r for r in plan.items if r.track_id == body.track_id and r.destination == body.destination), None)
-        track = session.get(Track, body.track_id)
-        if not row or not track or track.workspace_id != ws.id or row.errors:
+        track, profile, row = _plan_track(session, ws, settings, body)
+        if row.errors:
             raise fail(409, "audition.unavailable")
         try:
             src = sources.resolve_source(settings, track.rel_path)
