@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Container version="2">
+  <Name>FlacFlow</Name>
+  <Repository>ghcr.io/gianlucameloni/flacflow:0.70.0</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <ExtraParams>--health-cmd=/usr/local/bin/healthcheck.sh --health-interval=30s --health-timeout=5s --health-retries=3 --health-start-period=15s</ExtraParams>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Project>https://github.com/gianlucameloni/flacflow</Project>
+  <Overview>Review and edit tags and covers, then export music to your library.</Overview>
+  <Config Name="Web UI" Target="8080" Default="8080" Mode="tcp" Description="Host port for the FlacFlow interface." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Source" Target="/source" Default="" Mode="rw" Description="Host folder with the purchased albums. Cleanup can move or delete originals after confirmation." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="FLAC library" Target="/export/flac" Default="" Mode="rw" Description="Host folder for FLAC exports, separate from the source." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="MP3 library" Target="/export/mp3" Default="" Mode="rw" Description="Host folder for MP3 exports, separate from the source." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="App data" Target="/config" Default="/mnt/user/appdata/flacflow" Mode="rw" Description="Host folder for the database, covers and workspace data." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/flacflow</Config>
+  <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="User ID FlacFlow runs as. Unraid uses 99 for nobody." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="Group ID FlacFlow runs as. Unraid uses 100 for users." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="File creation mask" Target="UMASK" Default="002" Mode="" Description="002 gives new files mode 664 and folders mode 775." Type="Variable" Display="advanced" Required="true" Mask="false">002</Config>
+  <Config Name="Parallel jobs" Target="MAX_ENCODERS" Default="2" Mode="" Description="Maximum number of parallel encoding and verification processes." Type="Variable" Display="advanced" Required="true" Mask="false">2</Config>
+  <Config Name="Time zone" Target="TZ" Default="Europe/Rome" Mode="" Description="Time zone for schedules and timestamps." Type="Variable" Display="always" Required="false" Mask="false">Europe/Rome</Config>
+  <Config Name="Allowed hosts" Target="FLACFLOW_ALLOWED_HOSTS" Default="" Mode="" Description="Comma-separated LAN IP addresses and hostnames used to open FlacFlow, without ports." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+</Container>

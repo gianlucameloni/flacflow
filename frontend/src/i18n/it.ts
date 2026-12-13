@@ -2,6 +2,47 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  // first export guide
+  "firstExport.title": "Il tuo primo export",
+  "firstExport.dismiss": "Nascondi la guida",
+  "firstExport.sourceTitle": "Apri un acquisto",
+  "firstExport.sourceMissing": "FlacFlow non trova questa cartella sorgente.",
+  "firstExport.sourceHelp": "Scegli un acquisto dall’elenco o cerca una cartella nella sorgente.",
+  "firstExport.destTitle": "Controlla le destinazioni",
+  "firstExport.profile": "Profilo di export: {name}",
+  "firstExport.noFolder": "Cartella non impostata",
+  "firstExport.noDestinations": "Nessuna destinazione di export è attiva.",
+  "firstExport.unavailable": "Alcuni dettagli della configurazione non sono disponibili.",
+  "firstExport.editProfiles": "Modifica i profili di export",
+  "firstExport.previewTitle": "Controlla l’anteprima",
+  "firstExport.previewHelp": "Dopo aver aperto un acquisto, controlla i tag e le eventuali regole suggerite. Vai a Export per controllare i percorsi dei file prima di partire.",
+  "firstExport.mounts": "Questi percorsi sono sul server. Se usi FlacFlow in un container, imposta i volumi nella configurazione del container.",
+
+  // naming presets
+  "namingPresets.title": "Modelli di percorso pronti",
+  "namingPresets.help": "Gli esempi usano un brano del disco 2. Scegli un modello per questa destinazione, poi salva le modifiche.",
+  "namingPresets.year": "Artista e album con anno",
+  "namingPresets.album": "Artista e album",
+  "namingPresets.alphabetical": "Artista e album, raggruppati dalla A alla Z",
+  "namingPresets.use": "Usa il modello",
+  "namingPresets.useNamed": "Usa il modello: {name}",
+  "namingPresets.selected": "Selezionato",
+
+  // starter export profiles
+  "starterProfiles.title": "Crea da un profilo di partenza",
+  "starterProfiles.choose": "Profilo di partenza",
+  "starterProfiles.home": "Server di casa (FLAC)",
+  "starterProfiles.portable": "AAC per dispositivi portatili",
+  "starterProfiles.car": "MP3 per l’auto",
+  "starterProfiles.create": "Crea profilo di export",
+  "starterProfiles.nameUsed": "Scegli un altro nome. Questo è già in uso.",
+  "starterProfiles.vbr": "Qualità VBR {quality}, ID3v{version}",
+  "starterProfiles.bitrate": "{mode} {bitrate} kbps, ID3v{version}",
+  "starterProfiles.bitrateOnly": "{n} kbps",
+  "starterProfiles.coverMax": "Copertina fino a {n} px",
+  "starterProfiles.coverOriginal": "Dimensioni originali della copertina",
+  "starterProfiles.playerHelp": "Controlla quali formati e versioni dei tag supporta il tuo lettore.",
+
   // analysisStatus
   "analysisStatus.done": "Analizzato",
   "analysisStatus.error": "Analisi spettrale non riuscita",
@@ -3086,6 +3127,12 @@ export const it = {
   "be.label.set_albumartist": "Imposta ALBUMARTIST sull'album",
   "be.label.set_disc_total": "Imposta DISCTOTAL a {total}",
   "be.label.unify_tag": "Uniforma {tag} a «{values}»",
+  "be.launcher.locked": "Un altro processo FlacFlow sta usando {path}",
+  "be.launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
+  "be.launcher.missing_generator": "Generatore di esempi assente in {path}. Imposta FLACFLOW_SAMPLE_SCRIPT sul percorso di make_samples.py.",
+  "be.launcher.missing_source": "La cartella di origine non esiste: {path}",
+  "be.launcher.missing_tools": "Installa gli strumenti audio mancanti e aggiungili al PATH: {tools}",
+  "be.launcher.overlap": "Le cartelle di origine, esportazione e configurazione devono essere separate: {first} si sovrappone a {second}",
   "be.lyrics.bad_response": "LRCLIB ha inviato una risposta illeggibile",
   "be.lyrics.busy": "Il recupero dei testi è già in corso",
   "be.lyrics.export_running": "Export in corso: attendi la fine prima di cercare i testi",

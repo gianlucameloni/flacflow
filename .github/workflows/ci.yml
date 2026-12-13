@@ -94,6 +94,73 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Package the browser and Python sources
+        working-directory: .
+        run: python3 packaging/bundle.py "${{ github.sha }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-build
+          path: flacflow.zip
+          retention-days: 1
+
+  local:
+    name: Local demo (${{ matrix.os }})
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-build
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg flac lame
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg flac lame
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-flac mingw-w64-ucrt-x86_64-lame
+      - if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cygpath -w /ucrt64/bin >> "$GITHUB_PATH"
+      - run: python packaging/smoke.py
+
+  attach-archive:
+    name: Attach local build to release
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-build
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          mkdir FlacFlow
+          echo "$VERSION" > FlacFlow/VERSION
+          zip -q flacflow.zip FlacFlow/VERSION
+          sha256sum flacflow.zip > flacflow.zip.sha256
+          gh release upload "v$VERSION" flacflow.zip flacflow.zip.sha256 --repo "$GITHUB_REPOSITORY"
 
   e2e:
     name: End-to-end (Playwright)
@@ -178,7 +245,7 @@ jobs:
   release:
     name: Release (semantic-release)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, container, e2e]
+    needs: [backend, frontend, container, e2e, local]
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
     permissions:
       contents: write        # tags + GitHub Releases

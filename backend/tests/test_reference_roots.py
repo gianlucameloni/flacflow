@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,8 @@ def settings(tmp_path: Path, ref: Path) -> Settings:  # overrides conftest: with
 
 def test_reference_roots_parsing(tmp_path: Path):
     assert Settings(reference_roots="").reference_root_paths == []
-    s = Settings(reference_roots=f" {tmp_path}/a :{tmp_path}/b/:{tmp_path}/a,{tmp_path}/c::")
+    sep = os.pathsep
+    s = Settings(reference_roots=f" {tmp_path}/a {sep}{tmp_path}/b/{sep}{tmp_path}/a,{tmp_path}/c{sep}{sep}")
     assert s.reference_root_paths == [tmp_path / "a", tmp_path / "b", tmp_path / "c"]
 
 
@@ -72,7 +74,7 @@ def test_overlapping_roots_are_ignored_with_warning(tmp_path: Path, caplog):
     cases.append(link)
     s = Settings(
         source=src, config=cfg, export_roots=str(exp), archive_roots=str(arc), staging=stg,
-        reference_roots=":".join(str(c) for c in [*cases, tmp_path / "ok"]),
+        reference_roots=os.pathsep.join(str(c) for c in [*cases, tmp_path / "ok"]),
     )
     status = {x.path: x.error for x in dst.reference_status(s)}
     for c in cases:
