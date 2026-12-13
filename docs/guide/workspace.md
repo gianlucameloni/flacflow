@@ -390,6 +390,12 @@ Open the information button next to any spectrogram to see its analysis settings
 spectrogram uses a separate FFmpeg analysis with a linear frequency axis and its own color scale.
 [FFmpeg showspectrumpic documentation](https://ffmpeg.org/ffmpeg-filters.html#showspectrumpic)
 
+### Repeating a passage
+
+Open *A–B repeat* in the player bar. Move to the start of the passage and choose *Set A here*, then move to the end and choose *Set B here*. The points must be at least half a second apart. Select *Repeat passage* to return to A. During playback the player returns there each time it reaches B, so you can change EQ or follow the lyrics over the same passage.
+
+Choose *Stop A–B repeat* in the player bar to keep playing past B. Seeking outside the passage also stops the repeat and keeps the markers. Playing another track or closing the player clears both markers.
+
 ### Lyrics
 
 Open *Lyrics* from the player bar. Plain lyrics appear as text. Timed lyrics highlight the current line and scroll as the track plays. Select a line to seek to its timestamp, or turn off *Follow playback* to read ahead.

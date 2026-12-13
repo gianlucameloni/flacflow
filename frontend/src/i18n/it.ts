@@ -928,6 +928,18 @@ export const it = {
   "planErr.providerWord": "provider",
 
   // player
+  "player.repeatTitle": "Ripetizione A–B",
+  "player.repeatStop": "Interrompi ripetizione A–B",
+  "player.repeatStartEmpty": "A · Inizio da impostare",
+  "player.repeatEndEmpty": "B · Fine da impostare",
+  "player.repeatStartAt": "A · {time}",
+  "player.repeatEndAt": "B · {time}",
+  "player.repeatSetStart": "Imposta A qui",
+  "player.repeatSetEnd": "Imposta B qui",
+  "player.repeatEnable": "Ripeti passaggio",
+  "player.repeatClear": "Cancella punti",
+  "player.repeatNotReady": "Attendi il caricamento della traccia prima di segnare una posizione.",
+  "player.repeatTooShort": "Imposta B almeno 0,5 secondi dopo A.",
   "player.lyricsTitle": "Testi",
   "player.lyricsFollow": "Segui la riproduzione",
   "player.lyricsEmpty": "Nessun testo per questa traccia.",

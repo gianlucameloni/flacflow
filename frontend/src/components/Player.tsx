@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
-
-
+import { ChartNoAxesCombined, ListMusic, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
 import type { EqSettings, ListenMode } from "../audio/equalizer";
+import { useAbRepeat } from "../audio/useAbRepeat";
 import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
 import { isTextEntry, lookup } from "../grid/tags";
 import { useT } from "../i18n";
@@ -14,6 +13,7 @@ import { PlayerEqualizer } from "./PlayerEqualizer";
 import { PlayerSpectrumDialog } from "./PlayerSpectrumDialog";
 
 import { PlayerLyrics } from "./PlayerLyrics";
+import { PlayerRepeat } from "./PlayerRepeat";
 import { toast } from "./Toast";
 
 /** Height of the player bar (px): the page keeps this much free at the bottom while it is visible. */
@@ -56,6 +56,7 @@ export const albumQueue = (all: readonly TrackRow[], track: TrackRow, albumName?
 
 interface PlayerState {
   prepareAudio: () => void;
+  repeat: ReturnType<typeof useAbRepeat>["controls"];
   current: PlayItem | null;
   playing: boolean;
   hasPrev: boolean;
@@ -108,6 +109,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
     audioReady, audioUnavailable, resumeAudio,
   } = usePlayerEqualizer(audio);
+  const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(audio);
+  const { clear: clearRepeat } = repeat;
   const [current, setCurrent] = useState<PlayItem | null>(null);
   const [queue, setQueue] = useState<PlayItem[]>([]);
   const [playing, setPlaying] = useState(false);
@@ -128,15 +131,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const load = useCallback((item: PlayItem, at?: number) => {
     const a = audio.current;
     if (!a) return;
+    clearRepeat();
     startAt.current = at ?? null;
     a.src = playItemAudioUrl(item);
     setListenMode("normal");
     setCurrent(item);
     setClock({ time: at ?? 0, duration: item.duration });
     startPlayback(a);
-  }, [setListenMode, startPlayback]);
+  }, [clearRepeat, setListenMode, startPlayback]);
 
   const close = useCallback(() => {
+    clearRepeat();
     const a = audio.current;
     if (a) {
       a.pause();
@@ -148,7 +153,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setQueue([]);
     setPlaying(false);
     setClock({ time: 0, duration: 0 });
-  }, [setListenMode]);
+  }, [clearRepeat, setListenMode]);
 
   const currentUrl = audioIdentity(current);
   const idx = queue.findIndex((q) => playItemAudioUrl(q) === currentUrl);
@@ -166,6 +171,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (currentUrl === url && at !== undefined) {
+        beforeSeek(at);
         a.currentTime = at;
         if (a.paused) startPlayback(a);
         return;
@@ -174,7 +180,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setQueue(q && q.some((x) => playItemAudioUrl(x) === url) ? q : [item]);
       load(item, at);
     },
-    [currentUrl, load, startPlayback, ws.data?.id],
+    [beforeSeek, currentUrl, load, startPlayback, ws.data?.id],
   );
 
   const toggle = useCallback(() => {
@@ -187,9 +193,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const seek = useCallback((sec: number) => {
     const a = audio.current;
     if (!a) return;
-    a.currentTime = Math.max(0, sec);
-    setClock((c) => ({ ...c, time: Math.max(0, sec) })); // the slider follows at once
-  }, []);
+    const at = Math.max(0, sec);
+    beforeSeek(at);
+    a.currentTime = at;
+    setClock((c) => ({ ...c, time: at })); // the slider follows at once
+  }, [beforeSeek]);
 
   const next = useCallback(() => {
     const n = queue[idx + 1];
@@ -199,9 +207,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const prev = useCallback(() => {
     const a = audio.current;
     const p = queue[idx - 1];
-    if (a && (a.currentTime > 3 || !p)) a.currentTime = 0;
+    if (a && (a.currentTime > 3 || !p)) seek(0);
     else if (p) load(p);
-  }, [queue, idx, load]);
+  }, [queue, idx, load, seek]);
 
   playRef.current = { current, next: queue[idx + 1], load };
 
@@ -271,6 +279,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const a = audio.current;
     if (!a) return;
     const onEnded = () => {
+      if (restartAtEnd()) {
+        startPlayback(a);
+        return;
+      }
       const n = queue[idx + 1];
       if (n) load(n);
       else {
@@ -280,7 +292,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     a.addEventListener("ended", onEnded);
     return () => a.removeEventListener("ended", onEnded);
-  }, [queue, idx, load]);
+  }, [queue, idx, load, restartAtEnd, startPlayback]);
 
   const previewUrl = current?.previewKey ? current.audioUrl : undefined;
   useEffect(() => () => {
@@ -319,11 +331,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playbackRate = audio.current?.playbackRate ?? 1;
   const state = useMemo<PlayerState>(
     () => ({
-      prepareAudio: resumeAudio, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+      prepareAudio: resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
       audioReady, audioUnavailable, volume, setVolume,
     }),
-    [resumeAudio, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+    [resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
       audioReady, audioUnavailable, volume, setVolume],
   );
@@ -369,10 +381,16 @@ export function PlayerBar() {
   const [spectrumOpen, setSpectrumOpen] = useState(false);
   const hasTrack = p.current !== null;
   useEffect(() => {
-    if (!hasTrack) { setSpectrumOpen(false); setLyricsOpen(false); setEqOpen(false); }
+    if (!hasTrack) { setSpectrumOpen(false); setRepeatOpen(false); setLyricsOpen(false); setEqOpen(false); }
   }, [hasTrack]);
 
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const repeatButton = useRef<HTMLButtonElement>(null);
+  const closeRepeat = () => {
+    setRepeatOpen(false);
+    repeatButton.current?.focus();
+  };
   const lyricsButton = useRef<HTMLButtonElement>(null);
   const closeLyrics = () => {
     setLyricsOpen(false);
@@ -380,6 +398,8 @@ export function PlayerBar() {
   };
   if (!p.current) return null;
   const btn = "btn btn-ghost btn-icon";
+  const repeatActive = p.repeat.range.active;
+  const repeatLabel = t(repeatActive ? "player.repeatStop" : "player.repeatTitle");
   return (
     <div
       role="region"
@@ -423,21 +443,37 @@ export function PlayerBar() {
           aria-haspopup="dialog" data-testid="player-eq-open">
           <SlidersHorizontal size={16} />
         </button>
-        <button type="button" className={btn} onClick={() => setSpectrumOpen(true)}
+        <button type="button" className={btn} onClick={() => { setRepeatOpen(false); setSpectrumOpen(true); }}
           aria-label={t("spectrum.compare")} title={t("spectrum.compare")} aria-haspopup="dialog" data-testid="player-spectrum-open">
           <ChartNoAxesCombined size={16} />
         </button>
-
-
+        <button type="button" ref={repeatButton}
+          className={`${btn} ${repeatActive ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : ""}`}
+          onClick={() => {
+            if (repeatActive) p.repeat.stop();
+            else {
+              setLyricsOpen(false);
+              setRepeatOpen(!repeatOpen);
+            }
+          }}
+          aria-label={repeatLabel} title={repeatLabel} aria-expanded={repeatOpen}
+          aria-controls={repeatOpen ? "player-repeat" : undefined} data-active={repeatActive} data-testid="player-repeat-open">
+          <Repeat2 size={16} />
+        </button>
         <button type="button" className={btn} ref={lyricsButton}
-          onClick={() => setLyricsOpen(!lyricsOpen)} aria-label={t("player.lyricsTitle")} title={t("player.lyricsTitle")}
+          onClick={() => { setRepeatOpen(false); setLyricsOpen(!lyricsOpen); }} aria-label={t("player.lyricsTitle")} title={t("player.lyricsTitle")}
           aria-expanded={lyricsOpen} aria-controls={lyricsOpen ? "player-lyrics" : undefined} data-testid="player-lyrics-open">
           <ListMusic size={16} />
         </button>
-        <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setEqOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
+        <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setEqOpen(false); setRepeatOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
           <X size={16} />
         </button>
       </div>
+      {repeatOpen && (
+        <PlayerRepeat key={p.current.id} start={p.repeat.range.start} end={p.repeat.range.end}
+          onMarkStart={p.repeat.markStart} onMarkEnd={p.repeat.markEnd} onStart={() => { p.repeat.start(); closeRepeat(); }}
+          onClear={p.repeat.clear} onClose={closeRepeat} />
+      )}
       {lyricsOpen && <PlayerLyrics item={p.current} time={time} duration={duration} onSeek={p.seek} onClose={closeLyrics} />}
       {eqOpen && (
         <PlayerEqualizer settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
