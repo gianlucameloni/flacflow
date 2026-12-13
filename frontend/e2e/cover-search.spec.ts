@@ -203,3 +203,44 @@ test("cover comparison shows both sources and zooms them together before applyin
   await expect(page.getByTestId("cover-search-apply")).toBeEnabled();
   expect(applied).toBe(false);
 });
+
+test("cover search shows fanart.tv provenance and applies the selected release-group cover", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const fanart = {
+    ...CANDIDATES[2]!,
+    id: "fanart:release-group:3",
+    provider: "fanart",
+    thumb_url: "https://covers.invalid/fanart/thumb.png",
+    full_url: "https://covers.invalid/fanart/full.jpg",
+  };
+  const candidates = [CANDIDATES[0]!, fanart];
+  const searchUrl = `**/api/albums/${album!.id}/cover-search`;
+  const applyUrl = `${searchUrl}/apply`;
+
+  await page.route("**/covers.invalid/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
+  await page.route(`${searchUrl}?*`, (route) => route.fulfill({
+    json: { candidates, errors: [], query: "Night Signals", current: null, album_tracks: 6 },
+  }));
+  await page.route("**/api/cover-search/probe", (route) => route.fulfill({
+    json: { results: candidates.map((c) => ({ full_url: c.full_url, width: 1000, height: 1000, bytes: 80000, format: "jpeg" })) },
+  }));
+  await page.route(applyUrl, (route) => route.fulfill({
+    json: { changeset: null, workspace: {}, picture: { hash: "0".repeat(64), mime: "image/jpeg", width: 1000, height: 1000, size: 80000 } },
+  }));
+
+  await page.goto(`/#/album/${album!.id}?review=cover`);
+  const cards = page.getByTestId("cover-search-dialog").getByTestId("cover-candidate");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("Cover Art Archive");
+  const fanartCard = cards.filter({ hasText: "fanart.tv" });
+  await expect(fanartCard).toContainText("Gruppo di pubblicazioni");
+  await fanartCard.click();
+
+  const [request] = await Promise.all([
+    page.waitForRequest(applyUrl),
+    page.getByTestId("cover-search-apply").click(),
+  ]);
+  expect(request.postDataJSON()).toEqual({ full_url: fanart.full_url, provider: "fanart" });
+  await expect(page.getByText("Copertina da fanart.tv applicata")).toBeVisible();
+});
