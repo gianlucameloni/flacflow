@@ -1,4 +1,6 @@
-# Run FlacFlow from a release ZIP
+# Run the portable ZIP with your own tools
+
+Use this ZIP if you want to supply uv and the audio tools. The [standalone downloads](standalone.md) include their own runtime.
 
 Download **flacflow.zip** and **flacflow.zip.sha256** from the same [release](https://github.com/gianlucameloni/flacflow/releases). Check the SHA-256 digest before extracting the ZIP into a writable folder. Use `shasum -a 256 -c flacflow.zip.sha256` on macOS, `sha256sum -c flacflow.zip.sha256` on Linux or compare `Get-FileHash .\flacflow.zip` in PowerShell with the text file.
 

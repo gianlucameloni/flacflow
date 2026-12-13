@@ -4,7 +4,7 @@ Start with one album. You’ll check its tags, preview the filenames and export 
 
 ## Before the first run
 
-**On your computer**, follow the [installation guide](https://gianlucameloni.github.io/flacflow/#install) for your system. Try the local launcher with `--demo` to practice on sample albums. The launcher opens your browser and prints the address in the terminal. Press Ctrl+C to stop the demo and discard its files, including any exports.
+**On your computer**, start with the [standalone build](../standalone.md) for your system. Open the ZIP launcher and enter `D`, or start the command-line launcher with `--demo --port 0`, to practice on sample albums. The launcher opens your browser and prints the address in the terminal. Press Ctrl+C to stop the demo and discard its files, including any exports. To use a dedicated window, enter `W` in the standalone ZIP launcher.
 
 **On a server**, [mount the purchase, export and configuration folders](deploy.md#volumes). Open the server’s address in your browser, for example `http://<server>:8080`. The paths you see inside FlacFlow belong to the container.
 

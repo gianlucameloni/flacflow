@@ -2,11 +2,9 @@
 
 Pick the ZIP for your computer from the [FlacFlow releases](https://github.com/gianlucameloni/flacflow/releases). Each contains Python, the web interface, FFmpeg, ffprobe, FLAC and LAME. You can run it offline after downloading it.
 
-| System | Download | Open after extracting |
-| --- | --- | --- |
-| macOS, Apple silicon | `flacflow-macos-arm64.zip` | `FlacFlow.command` |
-| Windows x64 | `flacflow-windows-x64.zip` | `Open FlacFlow.cmd` |
-| Linux x86-64, Ubuntu 24.04 or compatible | `flacflow-linux-x64.zip` | `FlacFlow.desktop` |
+- **macOS on Apple silicon** · [Download ZIP](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-macos-arm64.zip) · [SHA-256](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-macos-arm64.zip.sha256). After extracting, run `FlacFlow.command`.
+- **Windows x64** · [Download ZIP](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-windows-x64.zip) · [SHA-256](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-windows-x64.zip.sha256). After extracting, run `Open FlacFlow.cmd`.
+- **Linux x86-64 (Ubuntu 24.04 or compatible)** · [Download ZIP](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-linux-x64.zip) · [SHA-256](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-linux-x64.zip.sha256). After extracting, run `FlacFlow.desktop`.
 
 Download the matching `.sha256` file from the same release. On macOS, run `shasum -a 256 -c flacflow-macos-arm64.zip.sha256`. On Linux, run `sha256sum -c flacflow-linux-x64.zip.sha256`. On Windows, compare the result of `Get-FileHash .\flacflow-windows-x64.zip` with the digest in the file.
 
@@ -14,7 +12,7 @@ Extract the entire ZIP into a user-owned folder. Open your system's launcher and
 
 The launchers are unsigned. If your desktop declines to open a launcher, open a terminal in the extracted `FlacFlow` folder. Run `sh flacflow.sh --demo --port 0` on macOS and Linux or `.\flacflow.cmd --demo --port 0` in Windows PowerShell. Use `--help` for source and export locations and other options. The normal server uses port 8080. Choose a consistent alternative with `--port` to keep browser preferences between sessions.
 
-### Use a dedicated window
+## Use a dedicated window
 
 Press **W** in the launcher menu, or open a terminal inside the extracted folder and run `sh flacflow.sh --window` on macOS and Linux or `.\flacflow.cmd --window` on Windows. Add `--demo --port 0` to try it with sample albums. Closing the window stops FlacFlow. Finish any exports before closing it. The regular launcher opens your browser.
 
@@ -26,7 +24,7 @@ Keep your configuration, exports and music outside the application folder. Extra
 
 ## Run the Linux AppImage
 
-Download `flacflow-x86_64.AppImage` and its matching checksum on an x86-64 Linux system compatible with Ubuntu 24.04. Open a terminal in the download folder.
+Download [flacflow-x86_64.AppImage](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-x86_64.AppImage) and its [matching checksum](https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow-x86_64.AppImage.sha256) on an x86-64 Linux system compatible with Ubuntu 24.04. Open a terminal in the download folder.
 
 ```sh
 sha256sum -c flacflow-x86_64.AppImage.sha256

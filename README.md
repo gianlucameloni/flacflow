@@ -8,26 +8,29 @@ Edits stay in a local database. You can compare the original filenames with the 
 
 ## Try FlacFlow
 
-Start with the sample albums if you want to try an export before pointing FlacFlow at your music. Open the desktop launcher in the extracted ZIP and enter `D`, or start the command-line launcher with `--demo`. Press Ctrl+C to stop the server and discard the samples and their exports.
+[Install standalone FlacFlow](docs/standalone.md) to try it on your computer. The standalone downloads include Python and the audio tools. Open the ZIP launcher and enter `D` for the demo, or pass `--demo --port 0` to a command-line launcher. Press Ctrl+C in the terminal to stop the demo and discard its sample library and exports.
+
+To open a dedicated desktop window, enter `W` in the standalone ZIP launcher or pass `--window`. Closing the window stops FlacFlow.
 
 | Where you want to run it | How to get started |
 | --- | --- |
-| macOS, Linux or Windows | Download the [release ZIP](https://github.com/gianlucameloni/flacflow/releases/latest) and follow the [setup instructions](docs/portable.md) for uv and the audio tools. Windows support is experimental. |
-| macOS with Homebrew | [Install from the tap](docs/homebrew.md) and run `flacflow --demo`. The tap installs a stable release. |
-| Home server | Use [Docker Compose](#docker-compose) or the [Unraid template](docs/unraid.md). |
-| Source checkout | [Build the interface and launch locally](docs/guide/local.md). |
+| macOS | [Standalone ZIP for Apple silicon](docs/standalone.md) or [Homebrew](docs/homebrew.md). |
+| Windows x64 | [Standalone ZIP or Scoop](docs/standalone.md#install-on-windows-with-scoop). |
+| Linux x86-64 | [Standalone ZIP or AppImage](docs/standalone.md#run-the-linux-appimage) for Ubuntu 24.04 or compatible systems. |
+| Home server | [Docker Compose](#docker-compose) or the [Unraid template](docs/unraid.md). |
+| Your own runtime and audio tools | [Portable release ZIP](docs/portable.md) or [build from source](docs/guide/local.md). |
 
 The [online guide](https://gianlucameloni.github.io/flacflow/) walks through the first purchase and explains how to set up each destination.
 
 ## What you can do
 
-- Open [folders or ZIP downloads](docs/guide/workspace.md#opening-purchases), including ALAC, WAV, AIFF and DSD sources. Use [rules](docs/guide/rules.md) to fix recurring issues with a shop’s tags.
-- Edit tracks in the [tag grid](docs/guide/workspace.md#tag-grid), save [column layouts](docs/guide/workspace.md#column-layouts) and revisit earlier edits in the [timeline](docs/guide/workspace.md#edit-timeline). Press `Ctrl+K` or `⌘K` to [find a command](docs/guide/workspace.md#command-palette).
-- Check covers and audio integrity. Download an [album quality report](docs/guide/quality.md#album-quality-report) with spectral findings, dynamic range, true peak and clipping.
-- Start with a [player profile](docs/guide/export.md#starter-profiles), choose a [folder layout](docs/guide/templates.md#ready-made-naming-templates) and check the preview. Export to FLAC, MP3, Opus, AAC, ALAC or reduced-resolution FLAC and [verify the results](docs/guide/export.md#post-export-verification).
-- [Copy missing tracks](docs/guide/tools.md#copy-to-player) from an export to a mounted player or memory card. Existing files stay in place.
-- Use [Tools](docs/guide/tools.md) to compare folders, check a library or update tags on previously exported copies. Choose what happens to the originals in [Cleanup](docs/guide/cleanup.md).
-- [Automate](docs/guide/automation.md) repeat purchases, send notifications or ask a media server to scan an export.
+- Open [folders or ZIP downloads](docs/guide/workspace.md#opening-purchases), including ALAC, WAV, AIFF and DSD sources. Split a [single-image FLAC using its CUE sheet](docs/guide/workspace.md#cue-sheets-with-one-flac-image) and keep both originals.
+- Fix recurring tag issues with [provider rules](docs/guide/rules.md) or edit tracks in the [tag grid](docs/guide/workspace.md#tag-grid). Save [column layouts](docs/guide/workspace.md#column-layouts), revisit [earlier edits](docs/guide/workspace.md#edit-timeline), and use `Ctrl+K` or `⌘K` to [find a command](docs/guide/workspace.md#command-palette). You can also [look up lyrics](docs/guide/workspace.md#lyrics), [compare cover artwork](docs/guide/quality.md#find-a-better-cover), and [check tags against an online release](docs/guide/workspace.md#compare-online-editions).
+- Download an [album quality report](docs/guide/quality.md#album-quality-report) with integrity, spectral findings, dynamic range, true peak and clipping. Compare [two editions in the same workspace](docs/guide/quality.md#compare-two-editions) or check an eligible CD rip against [an AccurateRip reference file you supply](docs/guide/quality.md#check-a-cd-rip-against-an-accuraterip-reference).
+- Choose a [starter export profile](docs/guide/export.md#starter-profiles), choose a [folder layout](docs/guide/templates.md#ready-made-naming-templates) and check the preview. Export to FLAC, MP3, Opus, AAC, ALAC or reduced-resolution FLAC. [Verify the output](docs/guide/export.md#post-export-verification) or [recover missing files from an interrupted run](docs/guide/export.md#recovering-a-partial-export).
+- [Copy missing tracks](docs/guide/tools.md#copy-to-player) to a mounted player or memory card, or choose albums and playlists. You can opt in to updates of copies that FlacFlow previously verified. On macOS exFAT, you can copy new tracks and leave existing ones in place.
+- Match references [by sound](docs/guide/tools.md#compare), [find identical decoded audio](docs/guide/tools.md#folder-check), or [schedule folder checks](docs/guide/tools.md#scheduled-folder-check). Use [Apply structure and tags](docs/guide/tools.md#apply-structure-and-tags) to bring previously exported libraries up to date.
+- [Automate](docs/guide/automation.md) repeat purchases, send notifications or ask a media server to scan an export. Choose what happens to your originals in [Cleanup](docs/guide/cleanup.md).
 
 ## Docker Compose
 
@@ -36,7 +39,7 @@ Save this example as `compose.yaml`. The [full Compose file](compose.yaml) also 
 ```yaml
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.86.0
+    image: ghcr.io/gianlucameloni/flacflow:0.102.0
     container_name: flacflow
     restart: unless-stopped
     ports:
@@ -68,9 +71,9 @@ The full walk-through is in [Getting started](docs/guide/getting-started.md).
 
 ## Security
 
-- FlacFlow has no built-in authentication: anyone who can reach the port can read and delete the mounted files. Keep it on the LAN or behind a VPN or a reverse proxy.
+- FlacFlow has no built-in authentication. Anyone who can reach the server port can read and delete mounted files. Keep server deployments on your LAN, behind a VPN or behind a reverse proxy that requires authentication.
 - Always set `FLACFLOW_ALLOWED_HOSTS` to the names and IPs you use to open the interface. It protects against DNS rebinding.
-- Details and a Caddy example: [Deploy](docs/guide/deploy.md#reverse-proxy-caddy).
+- The local launcher listens only on your computer. For server deployments, see the [reverse proxy example](docs/guide/deploy.md#reverse-proxy-caddy).
 
 ## License
 
@@ -99,4 +102,4 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.86.0`) and update it after reading the release notes. The tags `0.86`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
+Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.102.0`) and update it after reading the release notes. The tags `0.102`, `0` and `latest` are also published. Open [Settings › System › Info](docs/guide/settings.md#check-for-updates) to check for a release on GitHub. See [Deploy](docs/guide/deploy.md#image-and-versions) for image details.

@@ -82,8 +82,8 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 Each release includes a container image for Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
 
 ```
-ghcr.io/gianlucameloni/flacflow:0.86.0         # exact release
-ghcr.io/gianlucameloni/flacflow:0.86           # latest patch of the 0.86 series
+ghcr.io/gianlucameloni/flacflow:0.102.0         # exact release
+ghcr.io/gianlucameloni/flacflow:0.102           # latest patch of the 0.102 series
 ghcr.io/gianlucameloni/flacflow:0              # latest 0.x
 ghcr.io/gianlucameloni/flacflow:latest
 ```
@@ -96,7 +96,7 @@ The image includes Python 3.12, `lame`, `flac` and a static build of `ffmpeg`.
 ## Portainer stack
 
 1. In Portainer: *Stacks → Add stack*, paste the contents of `compose.yaml` and set the version to use in `image:`
-   (e.g. `ghcr.io/gianlucameloni/flacflow:0.86.0`).
+   (e.g. `ghcr.io/gianlucameloni/flacflow:0.102.0`).
 2. Adapt the four volumes to your paths and, if needed, `PUID` / `PGID` (Unraid: `99` / `100`).
 3. *Deploy the stack*; the interface is at `http://<unraid-ip>:8080`.
 
@@ -124,9 +124,11 @@ If Caddy serves the app under a subpath, set `ROOT_PATH`. Event streaming
 
 - Copy `/config` (in the example `/mnt/user/appdata/flacflow`): it contains the database (settings,
   providers, history, the current workspace with its edits), covers and thumbnails.
+  Keep database backups private. If you entered a Discogs token in Settings, the database copy includes it.
 - In addition, Settings › System › Import/export › *Download settings (JSON)* produces a portable JSON file
   with the configuration only (providers, rules, profiles, sanitization, general settings): useful for
-  versioning it or restoring it on a new installation. The current workspace is not included.
+  restoring it on a new installation. The JSON omits the current workspace and the Discogs token.
+  Check for other credentials before sharing an export, especially if you selected *Include secrets*.
 
 Restoring the configuration and the database from a backup is described in [Configuration backup](settings.md#configuration-backup).
 
