@@ -108,6 +108,23 @@ same name and keeps the others. *Replace all* uses the list in the file. Older
 files without an EQ section leave your presets alone. The file never stores the
 player volume or the EQ switch. EQ starts off.
 
+### Moving just the EQ presets
+
+Choose *Download all presets · JSON* to take your collection to another installation.
+For one preset, click its name and choose *Export preset*. FlacFlow JSON keeps the
+name, preamp and every band. Parametric TXT works with Equalizer APO and AutoEq
+profiles. The filename becomes the preset name when you import TXT.
+
+Choose *Import EQ file* to review the curve before saving. FlacFlow keeps existing
+presets by default. Choose *Replace presets with the same name* to update them.
+The limit is 100 presets, 12 bands per preset and 1 MiB per file.
+
+TXT supports a global preamp and peak (PK), low shelf (LSC) and high shelf (HSC)
+filters. If a shelf has a different Q, the preview shows both curves and asks
+you to accept the difference. TXT export uses the shelf response you hear.
+If the file uses GraphicEQ or another unsupported command, the message points
+to the line to check. For AutoEq, choose the parametric file.
+
 ## Configuration backup
 
 Settings › System › Backup. Every day, and on demand with *Back up now*, FlacFlow saves a copy of the configuration in `/config/backups`.

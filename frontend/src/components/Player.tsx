@@ -476,7 +476,7 @@ export function PlayerBar() {
       )}
       {lyricsOpen && <PlayerLyrics item={p.current} time={time} duration={duration} onSeek={p.seek} onClose={closeLyrics} />}
       {eqOpen && (
-        <PlayerEqualizer sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
+        <PlayerEqualizer key={playItemAudioUrl(p.current)} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
           available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />
       )}
       {spectrumOpen && (
