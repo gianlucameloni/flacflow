@@ -21,9 +21,18 @@ class RuleSpec:
 
 
 @dataclass
+class RuleTrace:
+    position: int
+    rule_id: int | None
+    rule_type: str
+    tracks: list[dict[str, Any]]
+
+
+@dataclass
 class PipelineResult:
     tracks: list[TrackState]
     warnings: list[RuleWarning]
+    rule_trace: list[RuleTrace] | None = None
 
 
 def format_validation_error(exc: ValidationError) -> Msg:
@@ -37,7 +46,8 @@ def format_validation_error(exc: ValidationError) -> Msg:
 
 
 def run_pipeline(
-    ctx: AlbumContext, rules: list[RuleSpec], *, only_checks: bool = False
+    ctx: AlbumContext, rules: list[RuleSpec], *, only_checks: bool = False,
+    trace_tracks: set[int] | None = None,
 ) -> PipelineResult:
     """Apply the rules sequentially; each sees the previous output.
 
@@ -47,7 +57,8 @@ def run_pipeline(
 
     current = ctx
     warnings: list[RuleWarning] = []
-    for spec in rules:
+    trace: list[RuleTrace] | None = [] if trace_tracks is not None else None
+    for position, spec in enumerate(rules, start=1):
         if not spec.enabled:
             continue
         rt = get_rule_type(spec.type)
@@ -66,10 +77,18 @@ def run_pipeline(
         res = rt.run(current, params)
         warnings.extend(res.warnings)
         if not rt.is_check:
+            if trace is not None and trace_tracks:
+                before = {t.id: t.tags for t in current.tracks if t.id in trace_tracks}
+                changes = []
+                for t in res.tracks:
+                    if t.id in before and (entries := _tag_diff(before[t.id], t.tags)):
+                        changes.append({"track_id": t.id, "tags": entries})
+                if changes:
+                    trace.append(RuleTrace(position, spec.id, spec.type, changes))
             current = AlbumContext(
                 current.album_id, current.folder_rel, current.folder_name, current.provider_name, res.tracks
             )
-    return PipelineResult(current.tracks, warnings)
+    return PipelineResult(current.tracks, warnings, trace)
 
 
 # ------------------------------------------------------------------ diff
@@ -79,12 +98,11 @@ def _picture_sig(pics: list[dict[str, Any]]) -> list[tuple[str, int]]:
     return [(p["hash"], p.get("type", 3)) for p in pics]
 
 
-def diff_track(before: TrackState, after: TrackState) -> dict[str, Any] | None:
-    """Per-track diff, or None if nothing changed. Keys are compared case-insensitively;
-    a pure respelling (``Artist`` → ``ARTIST``) is reported as ``changed`` with ``old_key``."""
+def _tag_diff(before: T.Tags, after: T.Tags) -> list[dict[str, Any]]:
+    """Compare tag keys case-insensitively, reporting respellings as changes."""
     entries: list[dict[str, Any]] = []
-    b = {k.casefold(): (k, v) for k, v in before.tags.items()}
-    a = {k.casefold(): (k, v) for k, v in after.tags.items()}
+    b = {k.casefold(): (k, v) for k, v in before.items()}
+    a = {k.casefold(): (k, v) for k, v in after.items()}
     for fold, (k, v) in a.items():
         if fold not in b:
             entries.append({"kind": "added", "key": k, "old_key": None, "old": [], "new": list(v)})
@@ -97,6 +115,12 @@ def diff_track(before: TrackState, after: TrackState) -> dict[str, Any] | None:
     for fold, (k, v) in b.items():
         if fold not in a:
             entries.append({"kind": "removed", "key": k, "old_key": k, "old": list(v), "new": []})
+    return entries
+
+
+def diff_track(before: TrackState, after: TrackState) -> dict[str, Any] | None:
+    """Per-track diff of tags and pictures, or None if nothing changed."""
+    entries = _tag_diff(before.tags, after.tags)
     pictures = None
     if _picture_sig(before.pictures) != _picture_sig(after.pictures):
         pictures = {"before": before.pictures, "after": after.pictures}

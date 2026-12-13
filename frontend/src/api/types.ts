@@ -470,6 +470,13 @@ export interface TagDiffEntry {
   new: string[];
 }
 
+export interface ReviewCorrection {
+  album_id: number;
+  token: string;
+  label: MsgText;
+  values: { track_id: number; tags: TagDiffEntry[] }[];
+}
+
 export interface TrackDiff {
   track_id: number;
   filename: string;
@@ -488,6 +495,13 @@ export interface PlanWarning {
   tier: Tier;
 }
 
+export interface RuleTrace {
+  position: number;
+  rule_id: number | null;
+  rule_type: string;
+  tracks: Pick<TrackDiff, "track_id" | "tags">[];
+}
+
 export interface AlbumDiff {
   album_id: number;
   album_name: string;
@@ -500,6 +514,7 @@ export interface AlbumDiff {
   suggested_provider_id: number | null;
   suggestion_reason: MsgText;
   rule_types: string[];
+  rule_trace?: RuleTrace[];
   track_count: number;
   track_names: Record<string, string>;
   tracks: TrackDiff[];
@@ -561,6 +576,7 @@ export type BulkAction =
   | "totals";
 
 export interface BulkPreview {
+  provider_rule?: { type: "tag_replace"; params: Record<string, unknown> };
   changed_tracks: number;
   changed_values: number;
   matches: number;
@@ -1789,8 +1805,11 @@ export interface RegexTest {
 }
 
 // --- new purchases and notifications (DESIGN 13.6)
+export type PurchaseState = "inbox" | "attention" | "deferred" | "ignored";
 export interface PurchaseItem {
-  id: number;
+  id: string;
+  state?: PurchaseState;
+  reason?: MsgText;
   path: string;
   name: string;
   kind: "folder" | "zip";
@@ -1801,6 +1820,8 @@ export interface PurchaseItem {
   auto: PurchaseAuto | null;
 }
 export interface PurchasesView {
+  held?: PurchaseItem[];
+  queue?: string[];
   items: PurchaseItem[];
   count: number;
   interval_min: number;
