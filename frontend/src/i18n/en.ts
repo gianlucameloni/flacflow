@@ -119,6 +119,10 @@ export const en: Record<MessageKey, Message> = {
   "columnName._path": "Path",
 
   // common
+  "commands.editSelection": "Edit selected tracks",
+  "commands.empty": "No matching commands",
+  "commands.search": "Search commands",
+  "commands.title": "Command palette",
   "common.add": "Add",
   "common.addTag": "Add tag",
   "common.album": "Album",

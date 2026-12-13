@@ -6,6 +6,7 @@ import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isTextEntry, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
+import { useWorkbenchCommands } from "./CommandMenu";
 import { MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
@@ -170,6 +171,11 @@ export function TrackWorkbench({
       window.setTimeout(focusPanelField, 60);
     }
   };
+  const showFilter = () => {
+    setDrawerOpen(false);
+    if (!focusFilter(workbenchRef.current)) setFilterOnSelection(true);
+  };
+  useWorkbenchCommands(showFilter, openPanelAndFocus, selection.size > 0);
   const focusPanelRef = useRef(openPanelAndFocus);
   focusPanelRef.current = openPanelAndFocus;
   useLayoutEffect(() => {
@@ -185,8 +191,7 @@ export function TrackWorkbench({
       if (isTextEntry(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
       if (e.key === "/") {
         e.preventDefault();
-        setDrawerOpen(false);
-        if (!focusFilter(workbenchRef.current)) setFilterOnSelection(true);
+        showFilter();
       } else if (e.key === "e" || e.key === "E") {
         e.preventDefault();
         focusPanelRef.current();

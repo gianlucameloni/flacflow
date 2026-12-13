@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
+import { CommandMenu, WorkbenchCommandsProvider, type CommandAction } from "./CommandMenu";
 import { JobsBar } from "./JobsBar";
 import { PlayerBar, PlayerProvider } from "./Player";
 import { useFlowStatus } from "../hooks/useFlowStatus";
@@ -52,6 +53,7 @@ export function Layout() {
         ? `${t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
         : `${t("count.album", { n: flow.albums })}${flow.modified ? ` · ${t("common.modifiedN", { n: flow.modified })}` : ""}. ${t("common.prepareTheTags")}`;
   const [sheet, setSheet] = useState(false);
+  const [workbenchCommands, setWorkbenchCommands] = useState<CommandAction[]>([]);
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: Infinity });
   // "?" opens the shortcut sheet (never while typing or with another dialog open)
   useEffect(() => {
@@ -140,13 +142,16 @@ export function Layout() {
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
             <PurchasesBell />
+            <CommandMenu path={path} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} />
             <ShortcutButton onClick={() => setSheet(true)} />
           </div>
         </div>
         <JobsBar />
       </header>
       <main id="main-content" tabIndex={-1} className="mx-auto outline-none max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
-        <Outlet />
+        <WorkbenchCommandsProvider value={setWorkbenchCommands}>
+          <Outlet />
+        </WorkbenchCommandsProvider>
       </main>
       <ShortcutSheet open={sheet} onClose={() => setSheet(false)} />
       <PlayerBar />

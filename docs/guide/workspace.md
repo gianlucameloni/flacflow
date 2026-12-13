@@ -2,6 +2,12 @@
 
 How purchases are opened, how albums are listed and edited, and how providers are assigned.
 
+## Command palette
+
+Open the command palette with the command icon in the header or press Ctrl+K (⌘K on Mac). Type part of a command name, use the arrow keys to select it, and press Enter. Press Esc to return to the previous control. Commands depend on where you are. For example, *Go to the filter* appears when a track grid is open.
+
+In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce.
+
 ## Opening purchases
 
 The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a lossless format other than FLAC, are staged first; [lossy purchases](#lossy-sources-mp3-aac-opus) (MP3, AAC, Opus) are loaded as they are.
