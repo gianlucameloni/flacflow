@@ -1,4 +1,4 @@
-"""Online fill of missing tags (DESIGN 18.19): look the missing tags up (MusicBrainz, iTunes, Discogs with a token)
+"""Online fill of missing tags (DESIGN 18.19): look the missing tags up (MusicBrainz and Discogs with a token)
 and write the ticked values as ONE undoable changeset. Never overwrites a value; never runs by itself."""
 
 from __future__ import annotations
@@ -38,13 +38,14 @@ def lookup(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    """The matched release, the release candidates and the proposed fields (the server asks MusicBrainz, iTunes and,
+    """The matched release, the release candidates and the proposed fields (the server asks MusicBrainz and,
     with a token, Discogs). ``release`` (``source:id``) is the release the user picked: it is remembered for the
     album (a workspace row, nothing is written to the files); without it the remembered one is used. ``mode=validate``
     also returns ``differs``: the present values that probably disagree with the confirmed release (warnings)."""
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
     picked = release.strip()
+    picked = picked if of.valid_ref(picked) else ""
     ref = picked or (of.stored_release(session, album.id) if mode != "edition" else None) or None  # type: ignore[arg-type]
     if not tracks:
         return {

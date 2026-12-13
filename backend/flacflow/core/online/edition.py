@@ -18,7 +18,7 @@ def evidence(ref: str, version: str, token: str) -> dict[str, Any]:
     source, _, release_id = ref.partition(":")
     if not (
         source == "musicbrainz" and _MB_ID.fullmatch(release_id)
-        or source in ("itunes", "discogs") and _NUMERIC_ID.fullmatch(release_id)
+        or source == "discogs" and _NUMERIC_ID.fullmatch(release_id)
     ):
         raise fail(422, "edition.invalid_release")
     if source == "discogs" and not token:
@@ -28,10 +28,8 @@ def evidence(ref: str, version: str, token: str) -> dict[str, Any]:
     try:
         if source == "musicbrainz":
             facts, tracks = _musicbrainz(release_id, ua)
-        elif source == "discogs":
-            facts, tracks = _discogs(release_id, token, ua)
         else:
-            facts, tracks = {}, ident.itunes_tracks(release_id, ua)
+            facts, tracks = _discogs(release_id, token, ua)
     except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
         return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
     return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None}
