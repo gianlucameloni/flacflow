@@ -21,7 +21,7 @@ shutil.copyfile(docs / "site/style.css", output / "style.css")
 guides = {}
 install = {"deploy": "Docker", "unraid": "Unraid", "homebrew": "Homebrew",
            "portable": "Release ZIP", "local": "From source"}
-paths = sorted((docs / "guide").glob("*.md"))
+paths = sorted((docs / "guide").glob("*.md"), key=lambda p: (p.stem != "getting-started", p.stem))
 paths.extend(path for key in install if (path := docs / f"{key}.md").exists())
 for path in paths:
     md = Markdown(extensions=["tables", "fenced_code", "toc"])
@@ -61,6 +61,7 @@ for key, (title, body, toc) in guides.items():
         + f'>{label}</a>' for slug, (label, _, _) in guides.items()
     )
     content = f"""<div class="guide"><nav aria-label="Guides">{links}</nav>
+    <details class="chapters"><summary>All guides</summary><nav aria-label="Guides">{links}</nav></details>
     <article><details><summary>On this page</summary>{toc}</details>{body}</article></div>"""
     pages[key + ".html"] = render(key, title, content)
 
