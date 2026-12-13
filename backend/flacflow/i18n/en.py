@@ -712,7 +712,7 @@ EN: dict[str, Any] = {
     "plan.edition_too_long": "The suffix leaves no room for the album name. Shorten it.",
     "plan.same_dest": "Same destination file as {first}",
     "plan.same_dest_more": "Same destination file as {first} (+{more})",
-    "plan.shared_album_folder": "Albums {albums} would share the export folder {path}. Change the profile or album tags so each album has its own folder.",
+    "plan.shared_album_folder": "Albums {albums} would share the export folder {path}. Use Folder name to give each edition a separate folder.",
     "plan.unplanned_folder_audio": "The album folder {path} already contains audio outside this export, including {file}. Check which edition is there before adding tracks.",
     "plan.cover_multi_album": "cover.jpg: several albums in the same destination folder",
     "plan.cover_clash_track": "cover.jpg coincides with a track file",
