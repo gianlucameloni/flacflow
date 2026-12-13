@@ -75,7 +75,8 @@ def export_sample(origin):
 
 
 windows = sys.platform == "win32"
-with tempfile.TemporaryDirectory(prefix="Música test ") as directory:
+prefix = "Música 東京 test " if len(sys.argv) > 1 else "Música test "
+with tempfile.TemporaryDirectory(prefix=prefix) as directory:
     package = Path(sys.argv[1] if len(sys.argv) > 1 else "flacflow.zip").resolve()
     appimage = package.suffix == ".AppImage"
     if appimage:
