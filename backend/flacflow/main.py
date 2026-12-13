@@ -30,6 +30,7 @@ from .api.history_routes import router as history_router
 from .api.hook_routes import router as hook_router
 from .api.integrity_routes import router as integrity_router
 from .api.intl_routes import router as intl_router
+from .api.library_routes import router as library_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
 from .api.notify_routes import router as notify_router
@@ -56,6 +57,7 @@ from .core.folder_check import FolderCheckManager
 from .core.history import RetentionPruner
 from .core.hooks import HookRunner
 from .core.integrity import IntegrityManager
+from .core.library import LibraryIndex
 from .core.lyrics_job import LyricsJob
 from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
@@ -269,6 +271,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.dest_check = dest_check
+        app.state.library = LibraryIndex(settings, engine, bus)
         app.state.gate = gate
         app.state.notifier = notifier
         app.state.media_servers = media_servers
@@ -307,6 +310,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         restructure.cancel(wait=True)
         cleanup_job.join()  # (never cut a move in half)
         dest_check.shutdown()
+        app.state.library.cancel(wait=True)
         pruner.stop()
         compare.shutdown()
         exporter.shutdown()
@@ -340,6 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(accuraterip_router)
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
+    app.include_router(library_router)
     app.include_router(intl_router)
     app.include_router(online_fill_router)
     app.include_router(online_fill_job_router)

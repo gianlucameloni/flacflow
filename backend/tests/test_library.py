@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import shutil
+import threading
+from pathlib import Path
+
+from conftest import hash_tree, jpeg_bytes, wait_until
+from fastapi.testclient import TestClient
+from mutagen.flac import FLAC
+from test_cleanup import open_ws
+
+from flacflow.core import library
+from flacflow.core.export.extras import build_manifest
+from flacflow.main import create_app
+
+
+def done(client):
+    def complete():
+        value = client.get("/api/library/scan").json(raw=True)
+        return value if value["status"] not in ("idle", "running") else None
+
+    return wait_until(complete, what="library scan")
+
+
+def add(client, path):
+    r = client.post("/api/library/folders", json={"path": str(path)})
+    assert r.status_code == 202, r.text
+    result = done(client)
+    assert result["status"] == "done", result
+    return result["folder_id"]
+
+
+def refresh(client, folder_id):
+    r = client.post(f"/api/library/folders/{folder_id}/refresh")
+    assert r.status_code == 202, r.text
+    return done(client)
+
+
+def index(client, **params):
+    r = client.get("/api/library/albums", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def tracks(client, album_id):
+    response = client.get(f"/api/library/albums/{album_id}")
+    assert response.status_code == 200, response.text
+    return response.json()["tracks"]
+
+
+def tagged(make_flac, path: Path, title="Opening", album="Études", **extra):
+    tags = {"ALBUM": album, "ALBUMARTIST": "Künstler", "TITLE": title, "ARTIST": "Künstler",
+            "TRACKNUMBER": "1", "DATE": "2018", "LABEL": "Local Label", **extra}
+    return make_flac(path, list(tags.items()))
+
+
+def test_library_search_cover_playback_and_persistence_without_workspace(client, settings, make_flac):
+    root = settings.export_flac / "Collection"
+    album = root / "Künstler" / "Études"
+    first = tagged(make_flac, album / "Disc 1" / "01.flac", LYRICS="Plain lyrics")
+    tagged(make_flac, album / "Disc 2" / "01.flac", title="Second")
+    (album / "cover.jpg").write_bytes(jpeg_bytes())
+    first.with_suffix(".lrc").write_text("[00:02.30]Synced line\n", encoding="utf-8")
+    (album / "flacflow.json").write_bytes(build_manifest(
+        flacflow_version="0.0.0", exported_at="2026-01-01", provider="Qobuz", source={"path": "Purchase source"},
+        profile="Standard", album={"album": "Études"}, files=[], rules=[],
+    ))
+    before = hash_tree(root)
+    folder_id = add(client, root)
+    [folder] = client.get("/api/library/folders").json()
+    assert folder["available"] and folder["scanned_at"].endswith("+00:00") and folder["kind"] == "export"
+    assert folder["albums"] == 1 and folder["tracks"] == 2
+    for term in ("KÜNSTLER E\u0301TUDES", "Local label", "Qobuz", "Purchase source", "2018", "Collection"):
+        result = index(client, q=term)
+        assert result["total"] == 1 and result["items"][0]["track_count"] == 2, term
+    assert index(client, q="%_")["total"] == 0
+    assert index(client, folder_id=folder_id, offset=1)["items"] == []
+    assert index(client, folder_id=folder_id + 1)["total"] == 0
+    [result] = index(client)["items"]
+    assert result["folder"] == str(album) and result["provider"] == "Qobuz"
+    assert result["cover"] and result["formats"][0].startswith("FLAC ")
+    rows = tracks(client, result["id"])
+    assert [t["disc"] for t in rows] == [1, 2]
+    track_id = rows[0]["id"]
+    assert rows[0]["size"] == first.stat().st_size and rows[0]["sample_rate"] == 44100
+    audio = client.get(f"/api/library/tracks/{track_id}/audio", headers={"Range": "bytes=0-3"})
+    assert audio.status_code == 206 and audio.content == b"fLaC"
+    cover = client.get(f"/api/library/albums/{result['id']}/cover")
+    assert cover.status_code == 200 and cover.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/api/library/tracks/{track_id}/lyrics").json() == {
+        "lyrics": "Plain lyrics", "synced_lyrics": "[00:02.30]Synced line",
+    }
+    assert client.get("/api/library/matches").json() == {"workspace_id": None, "albums": {}}
+    assert hash_tree(root) == before
+    with TestClient(create_app(settings)) as new:
+        assert [x["id"] for x in index(new)["items"]] == [result["id"]]
+        assert [t["id"] for t in tracks(new, result["id"])] == [t["id"] for t in rows]
+
+
+def test_library_refresh_reuses_unchanged_ids_and_retires_changed_or_removed_files(client, settings, make_flac, monkeypatch):
+    root = settings.export_flac / "Library"
+    first = tagged(make_flac, root / "01.flac")
+    folder_id = add(client, root)
+    [album] = index(client)["items"]
+    [old] = tracks(client, album["id"])
+    real_read = library.read_track
+    reads = []
+
+    def record(*args):
+        reads.append(args[0])
+        return real_read(*args)
+
+    monkeypatch.setattr(library, "read_track", record)
+    assert refresh(client, folder_id)["status"] == "done"
+    assert reads == [] and tracks(client, album["id"])[0]["id"] == old["id"]
+    changed = FLAC(first)
+    changed["TITLE"] = ["Updated"]
+    changed.save()
+    assert client.get(f"/api/library/tracks/{old['id']}/audio").status_code == 404
+    assert index(client)["items"][0]["available"] is False
+    assert refresh(client, folder_id)["status"] == "done" and reads == [first]
+    [updated] = tracks(client, album["id"])
+    assert updated["id"] != old["id"] and updated["title"] == "Updated"
+    snapshot = hash_tree(root)
+    assert client.delete(f"/api/library/folders/{folder_id}").status_code == 204
+    assert index(client)["total"] == 0 and hash_tree(root) == snapshot
+    add(client, root)
+    assert client.get(f"/api/library/tracks/{updated['id']}/audio").status_code == 404
+
+
+def test_library_roots_and_symlinks_are_checked_for_each_read(client, settings, make_flac):
+    root = settings.export_flac / "Index"
+    target = tagged(make_flac, settings.source / "private.flac")
+    path = tagged(make_flac, root / "01.flac")
+    (root / "02.flac").symlink_to(target)
+    root_alias = settings.export_flac / "External"
+    root_alias.symlink_to(settings.source, target_is_directory=True)
+    assert client.post("/api/library/folders", json={"path": str(settings.source)}).status_code == 400
+    assert client.post("/api/library/folders", json={"path": str(root_alias)}).status_code == 400
+    folder_id = add(client, root)
+    assert client.post("/api/library/folders", json={"path": str(settings.export_flac)}).status_code == 409
+    [album] = index(client)["items"]
+    [track] = tracks(client, album["id"])
+    path.unlink()
+    path.symlink_to(target)
+    assert client.get(f"/api/library/tracks/{track['id']}/audio").status_code == 404
+    assert client.get(f"/api/library/tracks/{track['id']}/lyrics").status_code == 404
+    assert refresh(client, folder_id)["status"] == "done" and index(client)["total"] == 0
+
+
+def test_read_only_reference_root_and_revoked_permission(settings, make_flac, tmp_path):
+    root = tmp_path / "Reference"
+    tagged(make_flac, root / "Album" / "01.flac")
+    settings.reference_roots = str(root)
+    with TestClient(create_app(settings)) as client:
+        add(client, root)
+        [album] = index(client)["items"]
+        [track] = tracks(client, album["id"])
+        assert album["kind"] == "reference" and track["available"] is True
+        before = hash_tree(root)
+        settings.reference_roots = ""
+        assert index(client)["items"][0]["available"] is False
+        assert client.get(f"/api/library/tracks/{track['id']}/audio").status_code == 404
+        assert hash_tree(root) == before
+
+
+def test_refresh_honors_the_current_disc_folder_setting(client, settings, make_flac):
+    root = settings.export_flac / "Multi-disc"
+    tagged(make_flac, root / "CD1" / "01.flac")
+    tagged(make_flac, root / "CD2" / "01.flac")
+    folder_id = add(client, root)
+    [album] = index(client)["items"]
+    before = {t["id"]: t["disc"] for t in tracks(client, album["id"])}
+    assert sorted(before.values()) == [1, 2]
+    r = client.put("/api/settings/general", json={"disc_regex": r"^Disc (?P<disc>d+)$"})
+    assert r.status_code == 200, r.text
+    assert refresh(client, folder_id)["status"] == "done"
+    albums = index(client)["items"]
+    assert len(albums) == 2
+    after = {t["id"]: t["disc"] for a in albums for t in tracks(client, a["id"])}
+    assert after == dict.fromkeys(before)
+
+
+def test_library_scan_cancellation_preserves_completed_index(client, settings, make_flac, monkeypatch):
+    root = settings.export_flac / "Index"
+    tagged(make_flac, root / "01.flac")
+    folder_id = add(client, root)
+    before = index(client)
+    entered = threading.Event()
+    original = library._scan
+
+    def block(*args):
+        cancel = args[-2]
+        entered.set()
+        assert cancel.wait(10)
+        return original(*args)
+
+    monkeypatch.setattr(library, "_scan", block)
+    assert client.post(f"/api/library/folders/{folder_id}/refresh").status_code == 202
+    assert entered.wait(5)
+    assert client.delete(f"/api/library/folders/{folder_id}").status_code == 409
+    assert client.post("/api/library/scan/cancel").status_code == 200
+    assert done(client)["status"] == "cancelled" and index(client) == before
+    shutil.move(root, settings.export_flac / "Offline")
+    assert client.post(f"/api/library/folders/{folder_id}/refresh").status_code == 404
+    assert index(client)["items"][0]["available"] is False
+
+
+def test_library_matches_exact_audio_and_partial_copies(client, settings, make_flac):
+    voices = settings.source / "Acquisti" / "New purchase"
+    incoming = tagged(make_flac, voices / "01.flac", title="First")
+    tagged(make_flac, voices / "02.flac", title="Second", TRACKNUMBER="2")
+    root = settings.export_flac / "Collection"
+    for subfolder, files in (("Full", [incoming, voices / "02.flac"]), ("Partial", [incoming])):
+        destination = root / subfolder
+        destination.mkdir(parents=True)
+        for path in files:
+            shutil.copyfile(path, destination / path.name)
+    metadata = root / "Different Format" / "01.flac"
+    tagged(make_flac, metadata, title="First")
+    audio = FLAC(metadata)
+    audio.info.sample_rate = 48000  # same audio MD5, different technical format
+    audio.save()
+    add(client, root)
+    open_ws(client)
+    ws = client.get("/api/workspace").json()
+    response = client.get("/api/library/matches").json()
+    assert response["workspace_id"] == ws["id"]
+    [matches] = response["albums"].values()
+    found = {Path(x["album"]["folder"]).name: x for x in matches}
+    assert found["Full"]["kind"] == "audio" and not found["Full"]["partial"] and found["Full"]["matched_tracks"] == 2
+    assert found["Partial"]["kind"] == "audio" and found["Partial"]["partial"] and found["Partial"]["matched_tracks"] == 1
+    assert found["Different Format"]["kind"] == "metadata" and found["Different Format"]["partial"]
+    assert client.delete("/api/workspace").status_code == 204
+    assert index(client)["total"] == 3

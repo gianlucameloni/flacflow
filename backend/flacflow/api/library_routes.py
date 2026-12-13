@@ -1,0 +1,177 @@
+"""Browse and maintain the persistent local music index."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from typing import Any
+
+import mutagen
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse, Response
+from PIL import Image
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, select
+
+from ..core import library, library_matches, library_media
+from ..core.scan import natural_key
+from ..core.workspace import WorkspaceManager
+from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
+from ..i18n import fail
+from ..settings import Settings
+from .analysis_routes import _range_ok
+from .deps import get_manager, get_session, get_settings_dep
+
+router = APIRouter(prefix="/api/library")
+
+
+def index_dep(request: Request) -> library.LibraryIndex:
+    return request.app.state.library
+
+
+@router.get("/folders")
+def list_folders(session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> list[dict[str, Any]]:
+    access = library.Access(settings)
+    folders = session.exec(select(LibraryFolder).order_by(col(LibraryFolder.path)))
+    return [library.folder_view(folder, access) for folder in folders]
+
+
+class FolderRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/folders", status_code=202)
+def add_folder(body: FolderRequest, index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
+    try:
+        return index.start(body.path)
+    except library.LibraryError as exc:
+        raise fail(exc.status, exc.msg) from exc
+
+
+@router.post("/folders/{folder_id}/refresh", status_code=202)
+def refresh_folder(folder_id: int, index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
+    try:
+        return index.start(folder_id=folder_id)
+    except library.LibraryError as exc:
+        raise fail(exc.status, exc.msg) from exc
+
+
+@router.delete("/folders/{folder_id}", status_code=204)
+def remove_folder(folder_id: int, index: library.LibraryIndex = Depends(index_dep)) -> Response:
+    try:
+        index.remove(folder_id)
+    except library.LibraryError as exc:
+        raise fail(exc.status, exc.msg) from exc
+    return Response(status_code=204)
+
+
+@router.get("/scan")
+def scan_state(index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
+    return index.state()
+
+
+@router.post("/scan/cancel")
+def cancel_scan(index: library.LibraryIndex = Depends(index_dep)) -> dict[str, Any]:
+    return index.cancel()
+
+
+@router.get("/albums")
+def list_albums(
+    q: str = Query("", max_length=300), folder_id: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    return library.search(session, library.Access(settings), q, folder_id, offset, limit)
+
+
+def _album_rows(session: Session, album_id: int) -> tuple[LibraryAlbum, LibraryFolder]:
+    rows = session.exec(select(LibraryAlbum, LibraryFolder).join(LibraryFolder).where(LibraryAlbum.id == album_id)).first()
+    if rows is None:
+        raise fail(404, "library.not_found")
+    return rows[0], rows[1]
+
+
+def _track_source(session: Session, access: library.Access, track_id: int) -> tuple[LibraryTrack, Path, Path]:
+    rows = session.exec(
+        select(LibraryTrack, LibraryFolder).join(LibraryAlbum, col(LibraryAlbum.id) == col(LibraryTrack.album_id))
+        .join(LibraryFolder, col(LibraryFolder.id) == col(LibraryAlbum.folder_id)).where(LibraryTrack.id == track_id)
+    ).first()
+    if rows is None:
+        raise fail(404, "library.not_found")
+    track, folder = rows
+    root = access.indexed_root(folder)
+    src = access.file(root, track.path, track.signature)
+    if src is None or root is None:
+        raise fail(404, "library.track_unavailable")
+    return track, src, root
+
+
+@router.get("/albums/{album_id}")
+def get_album(
+    album_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    album, folder = _album_rows(session, album_id)
+    access = library.Access(settings)
+    root = access.indexed_root(folder)
+    tracks = sorted(session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album_id)),
+                    key=lambda t: (t.disc or 1, t.track or 10**9, natural_key(t.path)))
+    views = [library.track_view(track, access.file(root, track.path, track.signature) is not None) for track in tracks]
+    return {"album": library.album_view(album, folder, any(v["available"] for v in views)), "tracks": views}
+
+
+@router.get("/albums/{album_id}/cover")
+def cover(
+    album_id: int, size: int = Query(320, ge=24, le=1024),
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    album, folder = _album_rows(session, album_id)
+    access = library.Access(settings)
+    root = access.indexed_root(folder)
+    data = None
+    if album.cover_path and (path := access.file(root, album.cover_path)) is not None:
+        with contextlib.suppress(OSError, ValueError, Image.DecompressionBombError):
+            data = library_media.folder_cover(path, size)
+    if data is None and album.cover_audio:
+        track = session.exec(select(LibraryTrack).where(
+            LibraryTrack.album_id == album_id, LibraryTrack.path == album.cover_audio,
+        )).first()
+        if track is not None and (path := access.file(root, track.path, track.signature)) is not None:
+            with contextlib.suppress(OSError, ValueError, mutagen.MutagenError, Image.DecompressionBombError):
+                data = library_media.embedded_cover(path, size)
+    if data is None:
+        raise fail(404, "library.cover_unavailable")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+@router.get("/tracks/{track_id}/audio")
+def track_audio(
+    track_id: int, request: Request,
+    window_start: float | None = Query(None, ge=0, le=172800), window_rate: int = Query(48000, ge=8000, le=192000),
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    track, src, _ = _track_source(session, library.Access(settings), track_id)
+    if window_start is not None:
+        from ..core.audio_window import read_audio_window
+
+        return read_audio_window(src, window_start, window_rate, channels=track.channels or 2, gate=request.app.state.gate)
+    if (rng := request.headers.get("range")) and not _range_ok(rng, track.size):
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{track.size}"})
+    return FileResponse(src, media_type=library_media.AUDIO_MIME[src.suffix.lower()],
+                        headers={"Cache-Control": "private, no-cache"})
+
+
+@router.get("/tracks/{track_id}/lyrics")
+def track_lyrics(
+    track_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str | None]:
+    access = library.Access(settings)
+    _, src, root = _track_source(session, access, track_id)
+    return library_media.read_lyrics(src, access.file(root, str(src.with_suffix(".lrc"))))
+
+
+@router.get("/matches")
+def get_matches(
+    session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    return library_matches.matches(session, library.Access(settings), manager.current(session))

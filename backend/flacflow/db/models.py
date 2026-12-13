@@ -432,3 +432,66 @@ class PlayerCopyRecord(SQLModel, table=True):
     rel_path: str = Field(primary_key=True)
     sha256: str
     source_stat: str
+
+
+class LibraryFolder(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    path: str = Field(unique=True)
+    kind: str  # export | reference
+    scanned_at: str | None = None  # ISO UTC, set only after a successful scan
+    identity: str | None = None
+    album_count: int = 0
+    track_count: int = 0
+
+
+class LibraryAlbum(SQLModel, table=True):
+    __table_args__ = (
+        Index("ix_libraryalbum_folder_key", "folder_id", "key", unique=True),
+        Index("ix_libraryalbum_order", "artist_key", "title_key", "id"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    folder_id: int = Field(foreign_key="libraryfolder.id", ondelete="CASCADE")
+    key: str
+    folder: str
+    artist: str = ""
+    title: str
+    artist_key: str = ""
+    title_key: str
+    metadata_key: str | None = Field(default=None, index=True)
+    release_id: str | None = Field(default=None, index=True)
+    release_group_id: str | None = Field(default=None, index=True)
+    edition: str | None = None
+    provider: str | None = None
+    source: str | None = None
+    search_text: str
+    track_count: int
+    formats: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    sample_path: str
+    sample_signature: str
+    cover_path: str | None = None
+    cover_audio: str | None = None
+
+
+class LibraryTrack(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    album_id: int = Field(foreign_key="libraryalbum.id", ondelete="CASCADE", index=True)
+    path: str = Field(unique=True)
+    signature: str  # device, inode, size, and change times of the indexed file
+    title: str
+    artist: str = ""
+    disc: int | None = None
+    track: int | None = None
+    format: str
+    duration: float
+    sample_rate: int | None = None
+    channels: int | None = None
+    size: int
+    audio_key: str | None = Field(default=None, index=True)
+    embedded_cover: bool = False
+    album_tags: dict[str, list[str]] = Field(sa_column=Column(JSON, nullable=False))
