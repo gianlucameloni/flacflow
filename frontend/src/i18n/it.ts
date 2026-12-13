@@ -2039,6 +2039,9 @@ export const it = {
   "export.recoveryConflicts": "{n} file esistenti da controllare. Con una nuova esportazione puoi scegliere come gestirli.",
   "export.recoveryNoMissing": "Tutti i file previsti sono presenti.",
   "export.recoverMissing": "Recupera i file mancanti",
+  "export.outputView": "Vista anteprima",
+  "export.outputList": "Elenco",
+  "export.outputTree": "Albero cartelle",
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 
