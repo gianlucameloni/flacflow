@@ -4,6 +4,7 @@ import type { AlbumSummary, TrackView, Verdict } from "../api/types";
 import { lookup } from "../grid/tags";
 import { fmtDateTime, fmtNumber, formatKhz, type TFn, useT } from "../i18n";
 import { albumTitle, ANALYSIS_STATUS_LABEL, INTEGRITY_LABEL } from "../lib";
+import { AccurateRipPanel } from "./AccurateRipPanel";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -71,7 +72,7 @@ function verdictLabel(verdict: Verdict, t: TFn): string {
 const cell = "px-3 py-2 align-top";
 const detail = "block break-all text-xs font-normal text-zinc-600 dark:text-zinc-400";
 
-export function AlbumQualityReport({ album, tracks, open, onClose }: { album: AlbumSummary; tracks: TrackView[]; open: boolean; onClose: () => void }) {
+export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: { cueSource: boolean; album: AlbumSummary; tracks: TrackView[]; open: boolean; onClose: () => void }) {
   const t = useT();
   const report = useRef<HTMLDivElement>(null);
   const checked = tracks.filter(({ integrity }) => ["ok", "corrupt", "unverifiable"].includes(integrity.status)).length;
@@ -159,6 +160,7 @@ export function AlbumQualityReport({ album, tracks, open, onClose }: { album: Al
           <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("qualityReport.limits")}</p>
         </div>
       )}
+      {open && cueSource && <AccurateRipPanel key={album.id} albumId={album.id} />}
     </Dialog>
   );
 }

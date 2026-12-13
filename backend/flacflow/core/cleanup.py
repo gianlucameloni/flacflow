@@ -299,7 +299,7 @@ def eligible_albums(
 def _ws_root(settings: Settings, ws: Workspace) -> Path:
     """The folder the cleanup works in: the workspace folder or, for a ZIP workspace, the folder
     that holds the ZIP (the ZIP is the target, never the staging copy)."""
-    if sources.is_zip(ws):
+    if sources.has_staged_tree(ws):
         parent = ws.root_rel.rsplit("/", 1)[0] if "/" in ws.root_rel else ""
         return resolve_inside(settings.source, parent) if parent else settings.source.resolve()
     return resolve_inside(settings.source, ws.root_rel) if ws.root_rel else settings.source.resolve()
@@ -352,6 +352,9 @@ def plan_cleanup(
         dirty_tracks = overlay.unexported_track_albums(session, ws, set(plan.keep_track_ids))
         plan.unexported_album_ids = sorted({keep_tracks[tid] for tid in dirty_tracks})
     if mode == "keep":
+        return plan
+    if ws.source_kind == "cue":
+        plan.album_ids = []
         return plan
     if sources.is_zip(ws):
         return _plan_zip(session, settings, ws, plan, set(fs_albums), mode)
@@ -1371,6 +1374,8 @@ def execute_cleanup(
     say = progress or (lambda **_: None)
     if mode not in MODES:
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
+    if ws.source_kind == "cue" and mode != "keep":
+        raise CleanupError(Msg("cue.keep_only"))
     plan = plan_cleanup(session, settings, ws, run, include_unverified, mode=mode)
     if plan.errors:
         raise CleanupError(join(plan.errors, sep=" "))
