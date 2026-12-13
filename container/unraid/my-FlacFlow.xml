@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
   <Name>FlacFlow</Name>
-  <Repository>ghcr.io/gianlucameloni/flacflow:0.82.0</Repository>
+  <Repository>ghcr.io/gianlucameloni/flacflow:0.86.0</Repository>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <ExtraParams>--health-cmd=/usr/local/bin/healthcheck.sh --health-interval=30s --health-timeout=5s --health-retries=3 --health-start-period=15s</ExtraParams>

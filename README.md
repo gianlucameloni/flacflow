@@ -8,7 +8,7 @@ Edits stay in a local database. You can compare the original filenames with the 
 
 ## Try FlacFlow
 
-Start with the sample albums if you want to try an export before pointing FlacFlow at your music. The local launcher creates a temporary collection with `--demo`. Press Ctrl+C to stop the server and discard the samples and their exports.
+Start with the sample albums if you want to try an export before pointing FlacFlow at your music. Open the desktop launcher in the extracted ZIP and enter `D`, or start the command-line launcher with `--demo`. Press Ctrl+C to stop the server and discard the samples and their exports.
 
 | Where you want to run it | How to get started |
 | --- | --- |
@@ -19,18 +19,15 @@ Start with the sample albums if you want to try an export before pointing FlacFl
 
 The [online guide](https://gianlucameloni.github.io/flacflow/) walks through the first purchase and explains how to set up each destination.
 
-## Features
+## What you can do
 
-- Provider detection and rules to normalize tags: [Workspace](docs/guide/workspace.md#provider-detection), [Rules](docs/guide/rules.md).
-- A spreadsheet-style tag grid with side panel, covers, undo and playback: [Workspace](docs/guide/workspace.md#tag-grid).
-- Path templates with variables, conditions and functions: [Templates](docs/guide/templates.md).
-- FLAC and MP3 export, plus Phone (Opus, AAC, ALAC) and Reduced FLAC: [Export](docs/guide/export.md), [Destinations](docs/guide/destinations.md).
-- A preview of every change before anything is written, and verification of each file afterwards: [Export](docs/guide/export.md#post-export-verification).
-- Integrity check, spectral analysis, dynamic range and cover checks: [Quality checks](docs/guide/quality.md).
-- ZIP archives and ALAC, WAV, AIFF and DSD sources: [Workspace](docs/guide/workspace.md#opening-purchases).
-- Compare, Folder check, Export history, and Apply structure and tags (bring exported MP3, Phone and Reduced FLAC files up to date from the processed FLACs): [Tools](docs/guide/tools.md).
-- Cleanup and archiving of the originals: [Cleanup](docs/guide/cleanup.md).
-- New purchase detection, automatic mode, notifications, media servers and a command after export: [Automation](docs/guide/automation.md).
+- Open [folders or ZIP downloads](docs/guide/workspace.md#opening-purchases), including ALAC, WAV, AIFF and DSD sources. Use [rules](docs/guide/rules.md) to fix recurring issues with a shop’s tags.
+- Edit tracks in the [tag grid](docs/guide/workspace.md#tag-grid), save [column layouts](docs/guide/workspace.md#column-layouts) and revisit earlier edits in the [timeline](docs/guide/workspace.md#edit-timeline). Press `Ctrl+K` or `⌘K` to [find a command](docs/guide/workspace.md#command-palette).
+- Check covers and audio integrity. Download an [album quality report](docs/guide/quality.md#album-quality-report) with spectral findings, dynamic range, true peak and clipping.
+- Start with a [player profile](docs/guide/export.md#starter-profiles), choose a [folder layout](docs/guide/templates.md#ready-made-naming-templates) and check the preview. Export to FLAC, MP3, Opus, AAC, ALAC or reduced-resolution FLAC and [verify the results](docs/guide/export.md#post-export-verification).
+- [Copy missing tracks](docs/guide/tools.md#copy-to-player) from an export to a mounted player or memory card. Existing files stay in place.
+- Use [Tools](docs/guide/tools.md) to compare folders, check a library or update tags on previously exported copies. Choose what happens to the originals in [Cleanup](docs/guide/cleanup.md).
+- [Automate](docs/guide/automation.md) repeat purchases, send notifications or ask a media server to scan an export.
 
 ## Docker Compose
 
@@ -39,7 +36,7 @@ Save this example as `compose.yaml`. The [full Compose file](compose.yaml) also 
 ```yaml
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.82.0
+    image: ghcr.io/gianlucameloni/flacflow:0.86.0
     container_name: flacflow
     restart: unless-stopped
     ports:
@@ -102,4 +99,4 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.82.0`) and update it after reading the release notes. The tags `0.82`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
+Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.86.0`) and update it after reading the release notes. The tags `0.86`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
