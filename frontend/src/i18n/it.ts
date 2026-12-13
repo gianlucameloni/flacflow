@@ -28,6 +28,21 @@ export const it = {
   "namingPresets.useNamed": "Usa il modello: {name}",
   "namingPresets.selected": "Selezionato",
 
+  // starter export profiles
+  "starterProfiles.title": "Crea da un profilo di partenza",
+  "starterProfiles.choose": "Profilo di partenza",
+  "starterProfiles.home": "Server di casa (FLAC)",
+  "starterProfiles.portable": "AAC per dispositivi portatili",
+  "starterProfiles.car": "MP3 per l’auto",
+  "starterProfiles.create": "Crea profilo di export",
+  "starterProfiles.nameUsed": "Scegli un altro nome. Questo è già in uso.",
+  "starterProfiles.vbr": "Qualità VBR {quality}, ID3v{version}",
+  "starterProfiles.bitrate": "{mode} {bitrate} kbps, ID3v{version}",
+  "starterProfiles.bitrateOnly": "{n} kbps",
+  "starterProfiles.coverMax": "Copertina fino a {n} px",
+  "starterProfiles.coverOriginal": "Dimensioni originali della copertina",
+  "starterProfiles.playerHelp": "Controlla quali formati e versioni dei tag supporta il tuo lettore.",
+
   // analysisStatus
   "analysisStatus.done": "Analizzato",
   "analysisStatus.error": "Analisi spettrale non riuscita",
