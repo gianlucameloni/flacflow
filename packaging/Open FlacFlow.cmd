@@ -7,13 +7,19 @@ setlocal EnableDelayedExpansion
 echo.
 echo FlacFlow
 echo Enter = open your library    D = try the demo    Q = quit
+if exist "desktop\flacflow-window.exe" echo W = open a desktop window
 set "selection="
 set /p "selection=> "
 if /i "!selection!"=="Q" goto quit
 if /i "!selection!"=="D" goto demo
+if /i "!selection!"=="W" if exist "desktop\flacflow-window.exe" goto window
 if defined selection goto menu
 endlocal
 set "mode="
+goto start
+:window
+endlocal
+set "mode=--window"
 goto start
 :demo
 endlocal

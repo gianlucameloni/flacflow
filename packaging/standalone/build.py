@@ -90,6 +90,7 @@ def build(args, work):
                     "--output-file", str(requirements), "--quiet"], check=True)
     subprocess.run(["uv", "pip", "install", "--no-deps", "--require-hashes", "--only-binary=:all:", "--python", python,
                     "--target", site, "-r", requirements], check=True)
+    subprocess.run([sys.executable, ROOT / "packaging/window/build.py", app / "desktop"], check=True)
     shutil.copytree(args.audio, app / "audio")
     if windows:
         windows_lame_manifest(app)

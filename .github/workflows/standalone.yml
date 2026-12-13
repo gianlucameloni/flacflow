@@ -53,13 +53,21 @@ jobs:
         run: bash packaging/standalone/build-audio.sh audio
       - if: runner.os != 'Windows' && steps.audio.outputs.cache-hit != 'true'
         run: bash packaging/standalone/build-audio.sh audio
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth openbox wmctrl squashfs-tools
       - run: python packaging/standalone/build.py
       - name: Launch and export from the extracted archive
         run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
       - if: runner.os == 'Linux'
+        name: Open and close the native desktop window
+        run: xvfb-run -a sh -ec 'openbox >/dev/null 2>&1 & python3 packaging/window/smoke.py standalone-artifacts/flacflow-linux-x64.zip'
+      - if: runner.os == 'Linux'
         name: Build and test the AppImage
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends squashfs-tools
           bash packaging/appimage/build.sh standalone-artifacts/flacflow-linux-x64.zip flacflow-x86_64.AppImage
           python3 packaging/smoke.py flacflow-x86_64.AppImage
       - if: runner.os == 'Windows'

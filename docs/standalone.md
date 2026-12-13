@@ -14,6 +14,14 @@ Extract the entire ZIP into a user-owned folder. Open your system's launcher and
 
 The launchers are unsigned. If your desktop declines to open a launcher, open a terminal in the extracted `FlacFlow` folder. Run `sh flacflow.sh --demo --port 0` on macOS and Linux or `.\flacflow.cmd --demo --port 0` in Windows PowerShell. Use `--help` for source and export locations and other options. The normal server uses port 8080. Choose a consistent alternative with `--port` to keep browser preferences between sessions.
 
+### Use a dedicated window
+
+Press **W** in the launcher menu, or open a terminal inside the extracted folder and run `sh flacflow.sh --window` on macOS and Linux or `.\flacflow.cmd --window` on Windows. Add `--demo --port 0` to try it with sample albums. Closing the window stops FlacFlow. Finish any exports before closing it. The regular launcher opens your browser.
+
+For report or settings downloads and links that open a new tab, copy the `http://127.0.0.1:…` address from the terminal into your regular browser. Keep the desktop window open while you use that browser session. Both show the same library and server-side edits.
+
+The helper’s source archive and license are in `desktop`. The window uses macOS WebKit, the x64 Microsoft Edge WebView2 Evergreen Runtime on Windows, or GTK 3 and WebKitGTK 4.1 on Linux. The Windows ZIP includes the WebView2 loader and its license. On Ubuntu 24.04 the runtime package is `libwebkit2gtk-4.1-0`. Use a graphical session. If the window cannot start, run the launcher without `--window`.
+
 Keep your configuration, exports and music outside the application folder. Extract upgrades into a fresh folder.
 
 ## Run the Linux AppImage
