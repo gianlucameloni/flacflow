@@ -16,6 +16,7 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { WorkflowButtons } from "../components/WorkflowButtons";
+import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
@@ -108,6 +109,7 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   const coverage = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: wsLoaded && !!missing });
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const assign = useMutation({
     mutationFn: api.assignProvider,
@@ -165,6 +167,7 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
         visibleTrackIds={() => tracks.map((x) => x.id)}
         selectedAlbumIds={() => [...picked]}
         onMergeDone={() => setPicked(new Set())}
+        onGroupAlbums={() => setGrouping(true)}
         actionsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllTracks")}
         controlsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}
         checkRequest={() => scope}
@@ -242,6 +245,12 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
         </table>
       </div>
       <PipelineDialog request={request} title={t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
+      {grouping && (
+        <AlbumGroupingDialog
+          onClose={() => setGrouping(false)}
+          onApplied={() => { setPicked(new Set()); setGrouping(false); }}
+        />
+      )}
     </div>
   );
 }

@@ -406,14 +406,14 @@ def move_timeline(
             cs = overlay.move_history(session, ws, body.cursor, body.head_revision, body.target)
         except overlay.OverlayError as exc:
             raise HTTPException(409, detail(exc)) from exc
-        return _history_result(cs, session, ws, bus, manager)
+        return _history_result(cs, session, ws, bus, manager, recheck=True)
 
 
 def _history_result(
-    cs: Any, session: Session, ws: Workspace, bus: EventBus, manager: WorkspaceManager
+    cs: Any, session: Session, ws: Workspace, bus: EventBus, manager: WorkspaceManager, *, recheck: bool = False
 ) -> dict[str, Any]:
     session.refresh(ws)
-    bus.publish("history.changed", {})
+    bus.publish("history.changed", {"album_grouping": recheck or (cs is not None and cs.kind == "album")})
     return {
         "changeset": {"seq": cs.seq, "label": cs.label, "revision": overlay.revision(cs)} if cs else None,
         "workspace": _ws_view(session, ws, manager),

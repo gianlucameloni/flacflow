@@ -54,6 +54,7 @@ export function WorkspaceActionBar({
   visibleTrackIds,
   selectedAlbumIds,
   onMergeDone,
+  onGroupAlbums,
   actionsHeading,
   controlsHeading,
   checkRequest,
@@ -85,6 +86,7 @@ export function WorkspaceActionBar({
   /** albums "Merge albums…" starts with */
   selectedAlbumIds: () => number[];
   onMergeDone?: () => void;
+  onGroupAlbums?: () => void;
   actionsHeading: string;
   controlsHeading: string;
   checkRequest: () => CheckRequest;
@@ -283,6 +285,11 @@ export function WorkspaceActionBar({
           >
             {t("workspace.mergeAlbums2")}
           </MenuItem>
+          {onGroupAlbums && (
+            <MenuItem onClick={() => { setMenu(null); onGroupAlbums(); }}>
+              {t("albumGrouping.menu")}
+            </MenuItem>
+          )}
           <MenuItem
             disabled={nSelected === 0}
             onClick={() => {

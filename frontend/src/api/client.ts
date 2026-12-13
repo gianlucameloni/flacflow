@@ -15,6 +15,8 @@ import type {
   AlbumDiff,
   RegexTest,
   AlbumSummary,
+  AlbumGroupingMode,
+  AlbumGroupingPreview,
   AlbumTracks,
   AllTracks,
   BrowseResult,
@@ -318,6 +320,10 @@ export const api = {
     writeHistory("api/albums/merge", { method: "POST", ...json({ album_ids, target_id }) }),
   moveTracks: (track_ids: number[], target_album_id: number | null) =>
     writeHistory("api/tracks/move", { method: "POST", ...json({ track_ids, target_album_id }) }),
+  previewAlbumGrouping: (mode: AlbumGroupingMode) =>
+    request<AlbumGroupingPreview>("api/workspace/grouping/preview", { method: "POST", ...json({ mode }) }),
+  applyAlbumGrouping: (mode: AlbumGroupingMode, token: string) =>
+    writeHistory("api/workspace/grouping", { method: "POST", ...json({ mode, token }) }),
   restoreTracks: (track_ids: number[]) =>
     writeHistory("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
 

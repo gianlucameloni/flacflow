@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
 
+from ..core import album_grouping, bulk, covers, overlay
 from ..core import albums as album_ops
-from ..core import bulk, covers, overlay
 from ..core.events import EventBus
+from ..core.jobslot import JOB_SLOT
 from ..core.pictures import clamp_size, thumbnail
 from ..core.workspace import WorkspaceManager
 from ..db.models import Workspace
@@ -305,4 +306,44 @@ def move_tracks(
     except (album_ops.AlbumError, overlay.OverlayError) as exc:
         raise _bad_request(exc) from exc
     return {**_history_result(cs, session, ws, bus, manager), "album_id": album_id}
+
+
+class AlbumGroupingRequest(BaseModel):
+    mode: Literal["folder", "tags"]
+
+
+class ApplyAlbumGroupingRequest(AlbumGroupingRequest):
+    token: str
+
+
+@router.post("/workspace/grouping/preview")
+def preview_album_grouping(
+    body: AlbumGroupingRequest,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        return album_grouping.preview(session, settings, ws, body.mode).view()
+
+
+@router.post("/workspace/grouping")
+def apply_album_grouping(
+    body: ApplyAlbumGroupingRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    manager: WorkspaceManager = Depends(get_manager),
+    bus: EventBus = Depends(get_bus),
+) -> dict[str, Any]:
+    with JOB_SLOT, overlay.mutation(session):
+        if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+            raise fail(409, "album_grouping.busy")
+        ws = require_workspace(session, manager)
+        plan = album_grouping.preview(session, settings, ws, body.mode)
+        if plan.token != body.token:
+            raise fail(409, "album_grouping.stale")
+        cs = album_grouping.apply(session, ws, plan)
+        return _history_result(cs, session, ws, bus, manager)
 

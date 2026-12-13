@@ -147,6 +147,24 @@ closes the comparison and clears the checkboxes. Both purchases stay in the
 workspace. The check runs locally and uses the tags and audio information
 FlacFlow has already read.
 
+## Grouping albums
+
+FlacFlow groups tracks by their source folders when you open a workspace, keeping disc subfolders
+together. If a folder contains several albums, open *By album › More › Group workspace albums…*
+and choose *Album tags within each original folder*. Select *Preview* to see the proposed groups and
+expand a group to review its tracks. Select *Apply* when the grouping is right.
+
+FlacFlow compares the current `ALBUM` and `ALBUMARTIST` tags. It uses `ARTIST` when the album
+artist is missing and the track artists agree. Compilations stay together when their
+track artists differ. Complete MusicBrainz release IDs can separate editions with identical
+names. When tags are ambiguous, the preview shows which folders need review and keeps
+their existing groups within each original folder.
+
+Choose *Original folders* to restore the folder groups. Both choices apply across the
+workspace and leave the source files untouched. Use *Undo* or *Redo* to switch between the
+previous and applied grouping. Export the changed groups again before archiving or deleting
+their source files through Cleanup.
+
 ## Review across albums
 
 Choose *Review* alongside *By album* and *All tracks* to see what needs your attention across the workspace. The tab count combines blocks and decisions. Inside the tab, blocks come first, followed by decisions, with related findings grouped by type. Each row links to its album and offers the same actions as the album's *To review* strip. A fix updates the count and can be undone from the Workspace header. Use *Keep as is* to dismiss a decision, then *Album info › Kept as is* to restore it.
