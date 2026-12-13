@@ -928,6 +928,18 @@ export const en: Record<MessageKey, Message> = {
   "planErr.providerWord": "provider",
 
   // player
+  "player.repeatTitle": "A–B repeat",
+  "player.repeatStop": "Stop A–B repeat",
+  "player.repeatStartEmpty": "A · Start unset",
+  "player.repeatEndEmpty": "B · End unset",
+  "player.repeatStartAt": "A · {time}",
+  "player.repeatEndAt": "B · {time}",
+  "player.repeatSetStart": "Set A here",
+  "player.repeatSetEnd": "Set B here",
+  "player.repeatEnable": "Repeat passage",
+  "player.repeatClear": "Clear markers",
+  "player.repeatNotReady": "Wait for the track to load before marking a position.",
+  "player.repeatTooShort": "Set B at least 0.5 seconds after A.",
   "player.lyricsTitle": "Lyrics",
   "player.lyricsFollow": "Follow playback",
   "player.lyricsEmpty": "No lyrics for this track.",
