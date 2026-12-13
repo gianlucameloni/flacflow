@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { useEffect, useState } from "react";
 import type { ExportRoot } from "../api/types";
 import { setLangChoice, useLangChoice, useT, type LangChoice } from "../i18n";
 import { ReleaseCheck } from "./ReleaseCheck";
-import { Loading, SectionShell } from "./SettingsShell";
+import { Loading, SectionShell, useGeneral, useGeneralForm } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
 
@@ -22,6 +23,50 @@ export function LanguageSection() {
           </select>
         </Field>
       </div>
+    </SectionShell>
+  );
+}
+
+function ExperimentalForm({ saved }: { saved: boolean }) {
+  const t = useT();
+  const [enabled, setEnabled] = useState(saved);
+  useEffect(() => setEnabled(saved), [saved]);
+  const save = useGeneralForm({
+    id: "general:experimental",
+    label: t("settingsNav.experimental"),
+    dirty: enabled !== saved,
+    valid: true,
+    body: () => ({ accuraterip_enabled: enabled }),
+    reset: () => setEnabled(saved),
+  });
+  return (
+    <div className="card space-y-2 p-4">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={save.isPending}
+          onChange={(event) => setEnabled(event.target.checked)}
+          aria-describedby="accuraterip-setting-help"
+        />
+        {t("settingsSec.accurateRipEnable")}
+      </label>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400" id="accuraterip-setting-help">{t("settingsSec.accurateRipHelp")}</p>
+    </div>
+  );
+}
+
+export function ExperimentalSection() {
+  const t = useT();
+  const query = useGeneral();
+  return (
+    <SectionShell
+      testId="section-experimental"
+      title={t("settingsNav.experimental")}
+      intro={t("settingsSec.experimentalIntro")}
+      effect={t("settingsSec.experimentalEffect")}
+    >
+      {query.error ? <Alert tone="error">{query.error.message}</Alert> : query.data ? <ExperimentalForm saved={query.data.accuraterip_enabled === true} /> : <Loading />}
     </SectionShell>
   );
 }

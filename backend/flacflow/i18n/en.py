@@ -712,6 +712,7 @@ EN: dict[str, Any] = {
     "plan.split_hint": "Set ALBUMARTIST on the album to write all the tracks in the same folder.",
     "extras.too_many": "More than {max} extra files: the rest are ignored",
     "extras.bad_name": "Name not usable after sanitization: “{name}”",
+    "accuraterip.disabled": "AccurateRip is off. You can enable it in Settings › System › Experimental features.",
     "accuraterip.ineligible": "Use a complete audio CD CUE import with 44.1 kHz, 16-bit stereo audio and CD-sector-aligned track lengths.",
     "accuraterip.invalid": "The reference is empty, malformed or larger than 1 MiB.",
     "accuraterip.wrong_disc": "This reference file has no records for this disc ID.",

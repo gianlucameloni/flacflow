@@ -12,7 +12,7 @@ export const SECTIONS = {
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "backup", "transfer", "info"],
+  system: ["language", "backup", "transfer", "experimental", "info"],
 } as const satisfies Record<SettingsGroup, readonly string[]>;
 
 export type SectionId = (typeof SECTIONS)[SettingsGroup][number];
@@ -50,6 +50,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   language: "settingsNav.language",
   backup: "settingsNav.backup",
   transfer: "settingsNav.transfer",
+  experimental: "settingsNav.experimental",
   info: "settingsNav.info",
 };
 

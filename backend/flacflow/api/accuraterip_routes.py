@@ -6,13 +6,19 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from ..core import accuraterip, sources
+from ..core import accuraterip, general, sources
 from ..db.models import Track, Workspace
 from ..i18n import detail, fail
 from ..settings import Settings
 from .deps import get_session, get_settings_dep, require_workspace
 
-router = APIRouter(prefix="/api")
+
+def require_accuraterip(session: Session = Depends(get_session)) -> None:
+    if not general.accuraterip_enabled(session):
+        raise fail(403, "accuraterip.disabled")
+
+
+router = APIRouter(prefix="/api", dependencies=[Depends(require_accuraterip)])
 
 
 def _disc(settings: Settings, session: Session, ws: Workspace, album_id: int) -> tuple[list[Path], list[int], accuraterip.Disc]:

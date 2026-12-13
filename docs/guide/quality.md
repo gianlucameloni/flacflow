@@ -107,6 +107,8 @@ FlacFlow first pairs unique tracks that share a title and disc and track numbers
 
 ### Check a CD rip against an AccurateRip reference
 
+This experimental check is off by default. If you have a local AccurateRip reference file, open **Settings › System › Experimental features**, enable **AccurateRip** and save. This applies to everyone using the same server. FlacFlow does not contact the AccurateRip database. You can import and split FLAC images with CUE sheets while the check is off.
+
 For a complete single-image CUE import of a 16-bit stereo audio CD at 44.1 kHz, the album quality report shows the expected `dBAR-….bin` filename. Look for that file in your saved AccurateRip references or in the cache of the application that ripped the disc, if it keeps the original dBAR files. Select it and choose *Check against reference*. FlacFlow runs the check locally using the reference you supply. The database operator sets conditions for third-party access. [AccurateRip access policy](https://www.accuraterip.com/3rdparty-access.htm)
 
 A match means that every track checksum agrees with one record in the supplied file at zero offset. AccurateRip excludes the first 2,939 stereo sample frames and the last 2,940 of the disc. Use a reference you trust. A different pressing, offset or incomplete rip can give no match. [AccurateRip calculation reference](https://forum.dbpoweramp.com/forum/other-topics/developers-corner/20117-accuraterip-crc-calculation)

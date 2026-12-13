@@ -143,7 +143,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           focusRequest={focusReq}
         />
       )}
-      <AlbumQualityReport cueSource={ws.data?.source_kind === "cue"} album={album} tracks={tracks ?? []} open={reportAlbumId === album.id} onClose={() => setReportAlbumId(null)} />
+      <AlbumQualityReport showAccurateRip={ws.data?.source_kind === "cue" && general.data?.accuraterip_enabled === true} album={album} tracks={tracks ?? []} open={reportAlbumId === album.id} onClose={() => setReportAlbumId(null)} />
       <SpectrogramDialog track={(tracks ?? []).find((x) => x.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
       <PipelineDialog request={request} title={t("workspace.runRulesTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
     </div>
