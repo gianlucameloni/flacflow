@@ -1599,6 +1599,20 @@ export interface PlayerCopyFolders {
   target: string;
 }
 
+export interface PlayerCopySelection {
+  albums: string[];
+  playlists: string[];
+}
+
+export interface PlayerCopyCatalog {
+  albums: { path: string; tracks: number }[];
+  playlists: string[];
+}
+
+export interface PlayerCopyRequest extends PlayerCopyFolders {
+  selection?: PlayerCopySelection;
+}
+
 export type PlayerCopyCategory = "missing" | "present" | "conflict";
 
 export interface PlayerCopyPreview {
@@ -1607,6 +1621,7 @@ export interface PlayerCopyPreview {
   samples: Record<PlayerCopyCategory, string[]>;
   bytes: number;
   free: number;
+  ignored_playlist_entries: number;
 }
 
 export interface PlayerCopyState {
