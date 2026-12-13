@@ -160,6 +160,10 @@ export const it = {
   "columnName._path": "Percorso",
 
   // common
+  "commands.editSelection": "Modifica le tracce selezionate",
+  "commands.empty": "Nessun comando corrispondente",
+  "commands.search": "Cerca comandi",
+  "commands.title": "Tavolozza dei comandi",
   "common.add": "Aggiungi",
   "common.addTag": "Aggiungi tag",
   "common.album": "Album",
