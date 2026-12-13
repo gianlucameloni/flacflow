@@ -4,16 +4,21 @@ Use the [Compose file](https://github.com/gianlucameloni/flacflow/blob/main/comp
 
 ## Volumes
 
+The left side of each mount is a folder on your server. The right side is the path FlacFlow sees.
+If you already use FlacFlow, keep your current host folders when updating Compose.
+For instance, replacing your purchases path with the example below would show an empty
+inbox if your albums are still in the old folder.
+
 | Path in the container | Contents | Unraid example |
 |---|---|---|
-| `/source` | Purchased albums (read; modified only by the cleanup: delete or archive) | `/mnt/user/Music/Acquisti` |
+| `/source` | Purchased albums (read; modified only by the cleanup: delete or archive) | `/mnt/user/Music/Purchases` |
 | `/export/flac` | FLAC destination (default root and base folder) | `/mnt/user/Music/FLAC` |
 | `/export/mp3` | MP3 destination (default root and base folder) | `/mnt/user/Music/MP3` |
 | `/config` | SQLite database, covers, thumbnails | `/mnt/user/appdata/flacflow` |
-| `/archive` (optional) | Archived originals (*Archive originals*), separate from source and exports | `/mnt/user/Music/Originali` |
-| `/reference` (optional) | Reference folders, read-only, for *Compare* and *Folder check* | `/mnt/user/Music/Vecchio` (mounted with `:ro`) |
+| `/archive` (optional) | Archived originals (*Archive originals*), separate from source and exports | `/mnt/user/Music/OriginalsArchive` |
+| `/reference` (optional) | Reference folders, read-only, for *Compare* and *Folder check* | `/mnt/user/Music/ExistingLibrary` (mounted with `:ro`) |
 
-Alternatively, a single volume (e.g. `/mnt/user/Music/Esportati:/export`): a volume mounted on `/export` is
+Alternatively, a single volume (e.g. `/mnt/user/Music/Exports:/export`): a volume mounted on `/export` is
 recognised by itself, and the base folders are then chosen in the export profiles.
 
 Don't combine the two. With only `/export/flac` and `/export/mp3` mounted, `/export` is a folder of the image
@@ -24,7 +29,7 @@ List the mounted volumes instead (for example `/export/flac,/export/mp3,/export/
 volume for the phone), or mount a single volume on `/export`.
 
 Optional, for *Archive originals*: a dedicated volume separate from the exports and the source, for
-example `/mnt/user/Music/Originali:/archive` (in `compose.yaml` the line is already there, commented out);
+example `/mnt/user/Music/OriginalsArchive:/archive` (in `compose.yaml` the line is already there, commented out);
 mounting it on `/archive` is all it takes, and the archive folder is then chosen in Settings › Cleanup › Originals archive.
 
 **Roots by convention.** `/export` (a single export volume), `/archive` and `/reference` are used when a volume is

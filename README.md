@@ -51,7 +51,7 @@ services:
       TZ: "Europe/Rome"
       FLACFLOW_ALLOWED_HOSTS: "flacflow.home.lan,192.168.1.10"
     volumes:
-      - /mnt/user/Music/Acquisti:/source
+      - /mnt/user/Music/Purchases:/source
       - /mnt/user/Music/FLAC:/export/flac
       - /mnt/user/Music/MP3:/export/mp3
       - /mnt/user/appdata/flacflow:/config
