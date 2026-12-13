@@ -1,11 +1,11 @@
 # FlacFlow - deploy on Unraid / Portainer (stack from this file).
 # There is NO built-in authentication: keep it on the LAN and/or behind a reverse proxy (see README).
 #
-# Images are published to GHCR on every release (see README, "Immagine e versioni").
+# Images are published to GHCR on every release (see README, "Versions and images").
 # Pin an exact version and update it deliberately after reading the release notes.
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.39.0   # pin an exact release
+    image: ghcr.io/gianlucameloni/flacflow:0.70.0   # pin an exact release
     # build:                       # alternative: let compose build it (stack from a Git repository)
     #   context: .
     #   dockerfile: Containerfile
