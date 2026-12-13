@@ -32,6 +32,22 @@ If you omit `--source` or `--export`, FlacFlow creates `source` or `export` in t
 
 Open **Workspace → Browse source** to load a purchase, then follow [Getting started](getting-started.md#the-main-path) for the first export. Run `python -m flacflow --help` in the project environment for all launcher options.
 
+## Add a second export folder
+
+To keep your usual export folder and also write to a mounted card, plug it in first.
+Create a dedicated music folder on the card. Add the option below to your usual
+launch command, substituting the actual path.
+
+```sh
+--extra-export-root "/Volumes/PLAYER/Music"
+```
+
+On Windows the path might be `"E:\Music"`. Choose a folder separate from the
+source, export and configuration folders. This gives export profiles and folder
+tools access to that folder for the current session. It leaves the default export
+locations unchanged. Stop FlacFlow before ejecting the card. To use another card,
+restart the launcher with its path. Demo mode only uses its own temporary folders.
+
 ## Try the sample albums
 
 After building the interface, start a demo from the checkout.
