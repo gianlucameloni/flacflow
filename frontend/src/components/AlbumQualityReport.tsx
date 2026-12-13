@@ -1,10 +1,12 @@
 import { Download } from "lucide-react";
 import { useRef } from "react";
-import type { AlbumSummary, TrackView, Verdict } from "../api/types";
+import type { AlbumSummary, TrackView } from "../api/types";
 import { lookup } from "../grid/tags";
 import { fmtDateTime, fmtNumber, formatKhz, type TFn, useT } from "../i18n";
 import { albumTitle, ANALYSIS_STATUS_LABEL, INTEGRITY_LABEL } from "../lib";
 import { AccurateRipPanel } from "./AccurateRipPanel";
+import { EditionComparisonPanel } from "./EditionComparisonPanel";
+import { qualityResolution, qualityVerdictLabel } from "./qualityMeasurements";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -63,12 +65,6 @@ function downloadReport(report: HTMLElement, filename: string, t: TFn) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function verdictLabel(verdict: Verdict, t: TFn): string {
-  if (verdict === "hires_ok") return t("qualityReport.highFrequencies");
-  if (verdict === "fake_24bit") return t("qualityReport.paddedBits");
-  return t.dyn("verdict", verdict);
-}
-
 const cell = "px-3 py-2 align-top";
 const detail = "block break-all text-xs font-normal text-zinc-600 dark:text-zinc-400";
 
@@ -99,6 +95,7 @@ export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: 
         </>
       }
     >
+      {open && <EditionComparisonPanel key={album.id} album={album} tracks={tracks} />}
       {open && (
         <div ref={report} className="space-y-3">
           <div>
@@ -124,10 +121,6 @@ export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: 
                   const analysis = track.analysis.status === "done" ? track.analysis.data : null;
                   const levels = analysis?.levels;
                   const missing = track.lossy ? notApplicable : notMeasured;
-                  const rate = track.sample_rate > 0 ? `${rateFormat.format(track.sample_rate / 1000)} kHz` : notMeasured;
-                  const resolution = track.lossy
-                    ? `${track.format_label} · ${rate}`
-                    : track.bit_depth > 0 ? `${track.bit_depth} bit · ${rate}` : rate;
                   return (
                     <tr key={track.id}>
                       <th scope="row" className={`${cell} min-w-40 wrap-anywhere font-medium`}>
@@ -136,11 +129,11 @@ export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: 
                         {album.disc_count > 1 && track.disc !== null && <small className={detail}>{t("qualityReport.disc", { n: track.disc })}</small>}
                       </th>
                       <td className={cell}>{INTEGRITY_LABEL[track.integrity.status]}</td>
-                      <td className={cell}>{resolution}</td>
+                      <td className={cell}>{qualityResolution(track, rateFormat, notMeasured)}</td>
                       <td className={`${cell} min-w-40`}>
                         {analysis ? (
                           <>
-                            {[...new Set([analysis.verdict, ...(analysis.findings ?? [])])].map((verdict) => verdictLabel(verdict, t)).join(" · ")}
+                            {[...new Set([analysis.verdict, ...(analysis.findings ?? [])])].map((verdict) => qualityVerdictLabel(verdict, t)).join(" · ")}
                             <small className="block text-xs text-zinc-600 dark:text-zinc-400">
                               {t("workspace.confidenceLevel", { level: t.dyn("confidence", analysis.confidence) })}
                               {analysis.cutoff_hz !== null && ` · ${t("common.cutoffValue", { value: formatKhz(analysis.cutoff_hz) })}`}
