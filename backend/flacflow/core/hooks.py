@@ -82,9 +82,9 @@ def tmp_dir(settings: Settings) -> Path:
     return settings.config / TMP_NAME
 
 
-def current_euid() -> int:
+def current_euid() -> int | None:
     """The effective user id (a function so that tests can pretend to be root)."""
-    return os.geteuid()
+    return os.geteuid() if os.name == "posix" else None
 
 
 # ------------------------------------------------------------------ listing
@@ -92,7 +92,7 @@ def current_euid() -> int:
 
 def script_usable(folder: Path, name: str) -> bool:
     """A regular, executable file directly in ``folder`` (not a link), with an allowed name."""
-    if not NAME_RE.fullmatch(name):
+    if os.name != "posix" or not NAME_RE.fullmatch(name):
         return False
     p = folder / name
     try:
