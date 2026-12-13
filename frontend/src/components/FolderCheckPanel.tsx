@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { FolderCheckFile, FolderCheckReport } from "../api/types";
 import { fmtDateTime } from "../lib";
+import { AuditSchedule } from "./AuditSchedule";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -209,6 +210,7 @@ export function FolderCheckPanel() {
         </div>
         {running && st.data && <Progress size="sm" done={st.data.done} total={st.data.total} label={t("common.folderCheck")} detail={`${st.data.done}/${st.data.total}`} />}
       </div>
+      <AuditSchedule path={path} duplicates={duplicates} />
       {report.data && !running && (
         <div className="card p-4">
           <Report rep={report.data} />

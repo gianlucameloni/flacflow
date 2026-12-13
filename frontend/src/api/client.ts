@@ -481,6 +481,9 @@ export const api = {
   playerCopyStart: (plan: PlayerCopyFolders & { token: string }) =>
     request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
   playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),
+  auditSchedule: () => request<AuditPlan>("api/folder-check/schedule"),
+  setAuditSchedule: (body: { days: number; path: string; duplicates: boolean }) =>
+    request<AuditPlan>("api/folder-check/schedule", { method: "PUT", ...json(body) }),
   folderCheckState: () => request<FolderCheckState>("api/folder-check"),
   folderCheckStart: (path: string, duplicates = false) =>
     request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path, duplicates }) }),
@@ -518,4 +521,15 @@ export const api = {
     } = {},
   ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
   cleanupJob: () => request<CleanupJobState>("api/export/cleanup-job"),
+};
+
+type AuditPlan = { days: 0; last?: never } | {
+  days: 1 | 7;
+  path: string;
+  due: string;
+  duplicates: boolean;
+  last?: { time: string } & (
+    { status: "done"; files: number; errors: number; warnings: number } |
+    { status: "started" | "cancelled" | "failed" | "empty" | "unavailable" }
+  );
 };
