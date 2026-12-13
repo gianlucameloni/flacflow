@@ -5,6 +5,7 @@ import type { TrackRow } from "../api/types";
 import { useAnalysisRun } from "../hooks/useAnalysis";
 import { CONFIDENCE_LABEL, heuristicNote, VERDICT_LABEL, VERDICT_TONE, formatDuration, formatKhz } from "../lib";
 import { VerdictIcon } from "./StatusIcons";
+import { SpectrumDetails } from "./SpectrumDetails";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -19,6 +20,8 @@ interface Loaded {
   url: string;
   box: [number, number, number, number];
   nyquist: number;
+  fftSize: number;
+  floor: number;
 }
 
 /** The spectrogram of one track (ffmpeg PNG) with a frequency guide and the analysis verdict. */
@@ -27,7 +30,7 @@ export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow 
   const player = usePlayer();
   const { time } = usePlayerClock();
   const cursor = useRef<SVGLineElement | null>(null);
-  const isCurrent = track !== null && player.current?.id === track.id;
+  const isCurrent = track !== null && player.current?.id === track.id && !player.current.audioUrl;
   const dur = track?.duration || 0;
   const [img, setImg] = useState<Loaded | null>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
@@ -54,8 +57,12 @@ export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow 
         }
         const box = (r.headers.get("X-Plot-Box") ?? "").split(",").map(Number) as [number, number, number, number];
         const nyquist = Number(r.headers.get("X-Nyquist"));
-        url = URL.createObjectURL(await r.blob());
-        setImg({ url, box, nyquist });
+        const fftSize = Number(r.headers.get("X-FFT-Size"));
+        const floor = Number(r.headers.get("X-Spectrum-Floor"));
+        const png = await r.blob();
+        if (ctl.signal.aborted) return;
+        url = URL.createObjectURL(png);
+        setImg({ url, box, nyquist, fftSize, floor });
       })
       .catch((e) => {
         if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
@@ -184,6 +191,21 @@ export function SpectrogramDialog({ track, onClose, onPlay }: { track: TrackRow 
               </>
             )}
             <span>{t("common.yellowLinesReference")}</span>
+            {img && (
+              <SpectrumDetails name={t("workspace.spectrogram")} rows={[
+                [t("spectrum.signal"), t("spectrum.legacyMethod")],
+                [t("spectrum.time"), t("spectrum.legacyTime", { duration: fmtNumber(dur, 3), columns: fmtNumber(bw) })],
+                [t("spectrum.format"), t("spectrum.legacyFormat", { rate: fmtNumber(track.sample_rate) })],
+                [t("spectrum.fft"), t("spectrum.dspFft", {
+                  n: fmtNumber(img.fftSize),
+                  window: t("spectrum.hannSymmetric"),
+                  ms: fmtNumber(1000 * img.fftSize / track.sample_rate, 2),
+                  bin: fmtNumber(track.sample_rate / img.fftSize, 2),
+                })],
+                [t("spectrum.frequency"), t("spectrum.legacyFrequency", { max: formatKhz(img.nyquist) })],
+                [t("spectrum.scale"), t("spectrum.legacyScale", { low: img.floor })],
+              ]} />
+            )}
           </div>
 
           <div className="rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700" data-testid="spectro-verdict">

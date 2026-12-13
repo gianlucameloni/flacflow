@@ -371,6 +371,26 @@ Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock
 
 Boosts can clip loud tracks. Lower the preamp to leave headroom and use the playback volume to compare at a similar listening level. To keep a setup, give it a name and choose *Save preset*. Saved presets stay in the current browser. EQ starts off when you reload the app and applies only during playback.
 
+### Comparing spectrograms
+
+Open *Compare spectrograms* from the player bar. *Original*, *Equalized* and *Difference* share the
+same time axis, frequency axis and color scale. Click any plot to seek all three, or use the position
+slider. Use the listening buttons to switch the player at its current position. Closing the comparison
+returns the player to its usual EQ setting.
+
+The difference subtracts each original sample from the corresponding equalized sample before the
+spectrum is calculated. Listening to the difference uses attenuation for headroom. The equalized plot
+uses the configured bands and preamp at the player's sample rate, even with EQ bypassed in normal playback.
+
+The browser shows the whole track when it fits in memory. For larger tracks, it reads a short window
+around playback. Seek elsewhere and choose *Analyze around playhead* to compare that section.
+Temporary export previews that exceed the memory limit are unavailable for comparison. Analyzing and
+auditioning the audio leave the files on disk intact.
+
+Open the information button next to any spectrogram to see its analysis settings. The single-track
+spectrogram uses a separate FFmpeg analysis with a linear frequency axis and its own color scale.
+[FFmpeg showspectrumpic documentation](https://ffmpeg.org/ffmpeg-filters.html#showspectrumpic)
+
 ## Providers and the common rules
 
 A provider stands for a store and has its rules: an ordered list (possibly empty).
