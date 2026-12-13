@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
+import type { EqSettings, ListenMode } from "../audio/equalizer";
+import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
 import { isTextEntry, lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
+import { PlayerEqualizer } from "./PlayerEqualizer";
 import { toast } from "./Toast";
 
 /** Height of the player bar (px): the page keeps this much free at the bottom while it is visible. */
@@ -16,9 +19,13 @@ export interface PlayItem {
   title: string;
   album: string;
   duration: number;
+  /** Explicit same-origin source for a track outside the workspace. */
+  audioUrl?: string;
   /** the integrity check found the file corrupt: a failure to play is explained with it */
   corrupt?: boolean;
 }
+
+export const playItemAudioUrl = (item: PlayItem) => item.audioUrl ?? api.trackAudioUrl(item.id);
 
 export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
   id: t.id,
@@ -37,6 +44,16 @@ interface PlayerState {
   playing: boolean;
   hasPrev: boolean;
   hasNext: boolean;
+  eqSettings: EqSettings;
+  setEqSettings: (settings: EqSettings) => void;
+  listenMode: ListenMode;
+  setListenMode: (mode: ListenMode) => void;
+  audioReady: boolean;
+  audioUnavailable: boolean;
+  sampleRate: number | null;
+  playbackRate: number;
+  volume: number;
+  setVolume: (volume: number) => void;
   /** start (or resume, when it is already the current one) a track; `at` seconds when given */
   play: (item: PlayItem, queue?: PlayItem[], at?: number) => void;
   toggle: () => void;
@@ -65,12 +82,16 @@ export const usePlayerClock = (): PlayerClock => useContext(ClockCtx);
 
 /**
  * The single global player (DESIGN 17.3): one <audio> element living above the router outlet, so playback survives
- * navigation. It stops and clears when the workspace closes or changes.
+ * navigation. Workspace tracks stop when the workspace closes or changes.
  */
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const audio = useRef<HTMLAudioElement | null>(null);
   if (audio.current === null && typeof Audio !== "undefined") audio.current = new Audio();
+  const {
+    eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
+    audioReady, audioUnavailable, resumeAudio,
+  } = usePlayerEqualizer(audio);
   const [current, setCurrent] = useState<PlayItem | null>(null);
   const [queue, setQueue] = useState<PlayItem[]>([]);
   const [playing, setPlaying] = useState(false);
@@ -83,15 +104,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   tRef.current = t;
   const playRef = useRef<{ current: PlayItem | null; next: PlayItem | undefined; load: (i: PlayItem) => void }>({ current: null, next: undefined, load: () => undefined });
 
+  const startPlayback = useCallback((a: HTMLAudioElement) => {
+    resumeAudio();
+    void a.play().catch(() => undefined); // an abort by a newer load is not an error
+  }, [resumeAudio]);
+
   const load = useCallback((item: PlayItem, at?: number) => {
     const a = audio.current;
     if (!a) return;
     startAt.current = at ?? null;
-    a.src = api.trackAudioUrl(item.id);
+    a.src = playItemAudioUrl(item);
+    setListenMode("normal");
     setCurrent(item);
     setClock({ time: at ?? 0, duration: item.duration });
-    void a.play().catch(() => undefined); // an abort by a newer load is not an error
-  }, []);
+    startPlayback(a);
+  }, [setListenMode, startPlayback]);
 
   const close = useCallback(() => {
     const a = audio.current;
@@ -100,11 +127,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       a.removeAttribute("src");
       a.load();
     }
+    setListenMode("normal");
     setCurrent(null);
     setQueue([]);
     setPlaying(false);
     setClock({ time: 0, duration: 0 });
-  }, []);
+  }, [setListenMode]);
 
   const idx = current ? queue.findIndex((q) => q.id === current.id) : -1;
   const hasPrev = idx > 0;
@@ -115,28 +143,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const a = audio.current;
       if (!a) return;
       if (current?.id === item.id && at === undefined) {
-        if (a.paused) void a.play().catch(() => undefined);
+        if (a.paused) startPlayback(a);
         else a.pause();
         return;
       }
       if (current?.id === item.id && at !== undefined) {
         a.currentTime = at;
-        if (a.paused) void a.play().catch(() => undefined);
+        if (a.paused) startPlayback(a);
         return;
       }
       wsId.current = ws.data?.id;
       setQueue(q && q.some((x) => x.id === item.id) ? q : [item]);
       load(item, at);
     },
-    [current?.id, load, ws.data?.id],
+    [current?.id, load, startPlayback, ws.data?.id],
   );
 
   const toggle = useCallback(() => {
     const a = audio.current;
     if (!a || !current) return;
-    if (a.paused) void a.play().catch(() => undefined);
+    if (a.paused) startPlayback(a);
     else a.pause();
-  }, [current]);
+  }, [current, startPlayback]);
 
   const seek = useCallback((sec: number) => {
     const a = audio.current;
@@ -189,18 +217,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               : code === 4
                 ? tr("player.errorFormat")
                 : tr("player.errorUnknown");
+        const reportError = () => {
+          if (playRef.current.current?.id !== item?.id) return;
+          toast(`${tr("player.error", { name: item?.title ?? "" })}: ${why}.${following ? ` ${tr("player.skipping")}` : ""}`, "error");
+          if (!following) return close();
+          // Short pause so the toast can be read, unless another track was chosen meanwhile.
+          setTimeout(() => {
+            if (playRef.current.current?.id === item?.id) loadItem(following);
+          }, 1500);
+        };
+        if (item?.audioUrl) {
+          reportError();
+          return;
+        }
         void qc
           .fetchQuery({ queryKey: ["workspace"], queryFn: api.workspace, staleTime: 0 })
           .then((w) => {
+            if (playRef.current.current?.id !== item?.id) return;
             if (w.status !== "loaded" || w.id !== wsId.current) return close();
-            toast(`${tr("player.error", { name: item?.title ?? "" })}: ${why}.${following ? ` ${tr("player.skipping")}` : ""}`, "error");
-            if (!following) return close();
-            // short pause so the toast can be read, then the next track (unless the user chose another one meanwhile)
-            setTimeout(() => {
-              if (playRef.current.current?.id === item?.id) loadItem(following);
-            }, 1500);
+            reportError();
           })
-          .catch(() => close());
+          .catch(() => {
+            if (playRef.current.current?.id === item?.id) close();
+          });
       },
     };
     for (const [k, f] of Object.entries(on)) a.addEventListener(k, f);
@@ -229,7 +268,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const wsStatus = ws.data?.status;
   const wsNow = ws.data?.id;
   useEffect(() => {
-    if (!current || !ws.data) return;
+    if (!current || current.audioUrl || !ws.data) return;
     if (wsStatus !== "loaded" || (wsId.current !== undefined && wsNow !== wsId.current)) close();
   }, [current, ws.data, wsStatus, wsNow, close]);
 
@@ -254,9 +293,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [current, toggle]);
 
   const now = useCallback(() => audio.current?.currentTime ?? 0, []);
+  const playbackRate = audio.current?.playbackRate ?? 1;
   const state = useMemo<PlayerState>(
-    () => ({ current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now }),
-    [current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now],
+    () => ({
+      current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
+      audioReady, audioUnavailable, volume, setVolume,
+    }),
+    [current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
+      audioReady, audioUnavailable, volume, setVolume],
   );
   return (
     <StateCtx.Provider value={state}>
@@ -294,6 +340,7 @@ export function PlayerBar() {
   const t = useT();
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
+  const [eqOpen, setEqOpen] = useState(false);
   if (!p.current) return null;
   const btn = "btn btn-ghost btn-icon";
   return (
@@ -304,7 +351,7 @@ export function PlayerBar() {
       className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
       style={{ height: PLAYER_H }}
     >
-      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-2 px-4">
+      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-1 px-2 sm:gap-2 sm:px-4">
         <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
           <SkipBack size={16} />
         </button>
@@ -314,7 +361,7 @@ export function PlayerBar() {
         <button type="button" className={btn} onClick={p.next} disabled={!p.hasNext} aria-label={t("player.next")} title={t("player.next")} data-testid="player-next">
           <SkipForward size={16} />
         </button>
-        <div className="mx-2 w-40 min-w-0 shrink-0 leading-tight sm:w-56" data-testid="player-title">
+        <div className="w-40 min-w-0 leading-tight sm:mx-2 sm:w-56" data-testid="player-title">
           <div className="truncate text-sm font-medium">{p.current.title}</div>
           <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{p.current.album}</div>
         </div>
@@ -323,7 +370,7 @@ export function PlayerBar() {
         </span>
         <input
           type="range"
-          className="min-w-0 flex-1 accent-indigo-600"
+          className="min-w-10 flex-1 accent-indigo-600"
           min={0}
           max={duration || 1}
           step={0.1}
@@ -332,11 +379,21 @@ export function PlayerBar() {
           data-testid="player-seek"
           onChange={(e) => p.seek(Number(e.target.value))}
         />
-        <span className="w-10 shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(duration)}</span>
-        <button type="button" className={btn} onClick={p.close} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
+        <span className="hidden w-10 shrink-0 text-xs tabular-nums text-zinc-500 sm:block dark:text-zinc-400">{formatDuration(duration)}</span>
+        <button type="button"
+          className={`${btn} ${p.eqSettings.enabled && p.audioReady ? "text-indigo-700 dark:text-indigo-300" : ""}`}
+          onClick={() => setEqOpen(true)} aria-label={t("player.eqTitle")} title={t("player.eqTitle")}
+          aria-haspopup="dialog" data-testid="player-eq-open">
+          <SlidersHorizontal size={16} />
+        </button>
+        <button type="button" className={btn} onClick={() => { setEqOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
           <X size={16} />
         </button>
       </div>
+      {eqOpen && (
+        <PlayerEqualizer settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
+          available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />
+      )}
     </div>
   );
 }
