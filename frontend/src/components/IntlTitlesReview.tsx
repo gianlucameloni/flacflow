@@ -124,29 +124,31 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     const lowNote = f.candidates.find((c) => c.note)?.note;
     const typedCand = f.candidates.find((c) => c.value === s.value.trim());
     return (
-      <tr key={rowKey(f)} className="align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="intl-row" data-tag={f.tag} data-current={f.current}>
+      <tr key={rowKey(f)} className="[&>td]:align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="intl-row" data-tag={f.tag} data-current={f.current}>
         <td className="py-1.5 pl-1 pr-2">
-          <input type="checkbox" checked={s.checked} aria-label={t("intlReview.selectRow", { name: f.current })} data-testid="intl-check" onChange={(e) => set(f, { checked: e.target.checked })} />
+          <div className="flex h-7.5">
+            <input type="checkbox" checked={s.checked} aria-label={t("intlReview.selectRow", { name: f.current })} data-testid="intl-check" onChange={(e) => set(f, { checked: e.target.checked })} />
+          </div>
         </td>
         <td className="whitespace-nowrap py-1.5 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
-          <span className="font-mono">{f.tag}</span>
+          <span className="flex min-h-7.5 font-mono">{f.tag}</span>
           {label && <div className="tabular-nums">{label}</div>}
         </td>
-        <td className="min-w-[7rem] py-1.5 pr-2" data-testid="intl-current">
-          {f.current}
+        <td className="min-w-[7rem] py-1.5 pr-3 [overflow-wrap:anywhere]" data-testid="intl-current">
+          <div className="flex min-h-7.5">{f.current}</div>
         </td>
-        <td className="min-w-[9rem] space-y-1 py-1.5 pr-2">
+        <td className="min-w-[9rem] space-y-1 py-1.5 pr-4 [overflow-wrap:anywhere]">
           {rec ? (
-            <div data-testid="intl-recommended">
-              <div className="font-medium">{rec.value}</div>
+            <div className="[&_.badge]:max-w-full [&_.badge]:whitespace-normal" data-testid="intl-recommended">
+              <div className="flex min-h-7.5 font-medium">{rec.value}</div>
               <SourceChip c={rec} />
             </div>
           ) : (
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">{f.candidates.length === 0 ? t("intlReview.noCandidates") : t("intlReview.noneRecommended")}</span>
+            <span className="flex min-h-7.5 text-xs text-zinc-500 dark:text-zinc-400">{f.candidates.length === 0 ? t("intlReview.noCandidates") : t("intlReview.noneRecommended")}</span>
           )}
           {others.length > 0 && (
             <select
-              className="select !py-0.5 text-xs"
+              className="select block !py-0.5 text-xs"
               value=""
               aria-label={t("intlReview.otherFor", { name: f.current })}
               data-testid="intl-others"
@@ -171,7 +173,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           )}
         </td>
         <td className="min-w-[10rem] space-y-0.5 py-1.5">
-          <input className="input !py-1" value={s.value} aria-label={t("intlReview.resultFor", { name: f.current })} data-testid="intl-result" onChange={(e) => typed(f, e.target.value)} />
+          <input className="input block !py-1" value={s.value} aria-label={t("intlReview.resultFor", { name: f.current })} data-testid="intl-result" onChange={(e) => typed(f, e.target.value)} />
           {s.value.trim() !== "" && (
             <div className="truncate text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-preview" title={composeIntl(format, f.current, s.value)}>
               {composeIntl(format, f.current, s.value)}
@@ -197,7 +199,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
       <col className="w-24" />
       <col className="w-[24%]" />
       <col />
-      <col className="w-[30%]" />
+      <col className="w-[34%]" />
     </colgroup>
     <thead className="text-left text-xs text-zinc-500 dark:text-zinc-400">
       <tr>

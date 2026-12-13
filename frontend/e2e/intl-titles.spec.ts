@@ -615,3 +615,23 @@ test("community tracklists remain visible and require an explicit choice", async
   await expect(row.getByTestId("intl-check")).toBeChecked();
   await expect(row.getByRole("link")).toHaveAttribute("href", `https://musicbrainz.org/release/${id}`);
 });
+
+test("international names stay aligned with the result even when a row has alternatives", async ({ api, page }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  await mockLookup(page, canned(ids), { gets: [], posts: [] });
+  const panel = await openReviewFromNote(page, album.id, true);
+  await expect(panel.getByTestId("intl-recommended").first()).toBeVisible();
+  for (const width of [1512, 900, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const deltas = await panel.getByTestId("intl-row").evaluateAll((rows) => rows.flatMap((row) => {
+      const bounds = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const input = bounds('[data-testid="intl-result"]');
+      const center = input.y + input.height / 2;
+      const check = bounds('[data-testid="intl-check"]');
+      const current = bounds('[data-testid="intl-current"] > div');
+      const suggestion = bounds('[data-testid="intl-recommended"] > div:first-child, td:nth-child(4) > span:first-child');
+      return [check, current, suggestion].map((r) => r.y + r.height / 2 - center);
+    }));
+    expect(Math.max(...deltas.map(Math.abs))).toBeLessThan(2);
+  }
+});
