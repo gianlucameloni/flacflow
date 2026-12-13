@@ -89,6 +89,14 @@ with only strong resampling images can pass for hi-res; a 24 bit file with its v
 after padding is not recognized as fake. Quiet material or material poor in high frequencies is
 inconclusive by construction.
 
+## Album quality report
+
+Open an album and choose *Album quality report* next to *Album info*. Each track has a row with its integrity status, resolution, spectral finding, DR, true peak and clipped runs. Resolution describes the audio FlacFlow reads, including any conversion at import. Spectral findings are clues about the signal and leave its mastering history uncertain.
+
+The report uses the checks already available for that album. Pending checks, errors and lossy sources have their own status. *Not measured* means a value is missing, for instance when an older spectral result has no DR. To fill in the available measurements, use the usual *Start spectral analysis* action and reopen the report after it finishes.
+
+*Download HTML* saves a copy of the results shown at that moment, with the album name in the filename. Open the file in any browser to read it offline, print it, or save it as a PDF through the browser’s print dialog.
+
 ## Cover checks and cropping
 
 The album warnings flag a front cover (embedded; the front cover, else the first picture) that is smaller than a minimum side
