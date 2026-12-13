@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=FlacFlow
+Comment=Open your music library or try the demo
+Terminal=true
+Categories=AudioVideo;Audio;
+Exec=/bin/sh -c "if [ -f \\"\\$1\\" ]; then exec /bin/sh \\"\\$(dirname \\"\\$1\\")/FlacFlow.command\\"; fi; echo 'Open this launcher from the extracted folder or run sh FlacFlow.command there. Press Enter to close.'; read -r answer" flacflow %k

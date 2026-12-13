@@ -20,7 +20,13 @@ with zipfile.ZipFile("flacflow.zip", "w", zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(dist.rglob("*")):
         if path.is_file():
             archive.write(path, "FlacFlow/" + path.relative_to(root).as_posix())
-    for name in ("flacflow.cmd", "flacflow.sh"):
-        archive.write(root / "packaging" / name, "FlacFlow/" + name)
+    for name in ("flacflow.cmd", "flacflow.sh", "Open FlacFlow.cmd", "FlacFlow.command", "FlacFlow.desktop"):
+        path = root / "packaging" / name
+        entry = zipfile.ZipInfo.from_file(path, "FlacFlow/" + name)
+        entry.create_system = 3  # Store POSIX modes even when building the ZIP on Windows.
+        windows = name.endswith(".cmd")
+        entry.external_attr = (0o100644 if windows else 0o100755) << 16
+        script = path.read_text(encoding="utf-8")
+        archive.writestr(entry, script.replace("\n", "\r\n") if windows else script, zipfile.ZIP_DEFLATED)
     archive.write(root / "docs/portable.md", "FlacFlow/README.md")
     archive.writestr("FlacFlow/VERSION", version + "\n")
