@@ -14,41 +14,15 @@ import { Spinner } from "./ui/Spinner";
 
 type Real = { width: number; height: number; bytes: number | null };
 
-/** One card: the candidates it stands for (identical results of one provider are shown once, with "×n"). */
-type Group = { head: CoverCandidate; n: number; real: Real | null };
-
-const providerName = (p: CoverCandidate["provider"]) => translate(`coverSearch.provider.${p}`);
+const providerName = (p: CoverSearchResult["errors"][number]["provider"]) => translate(`coverSearch.provider.${p}`);
+const scopeName = (c: CoverCandidate) => translate(`coverSearch.scope.${c.scope}`);
 
 const realOf = (p: CoverProbe | undefined): Real | null => (p && "width" in p ? { width: p.width, height: p.height, bytes: p.bytes } : null);
-
-/** Merge candidates that are the same image: same provider and URL, same thumbnail and real size, or same real size and bytes. */
-function group(list: CoverCandidate[], real: (c: CoverCandidate) => Real | null): Group[] {
-  const out: Group[] = [];
-  const seen = new Map<string, Group>();
-  for (const c of list) {
-    const r = real(c);
-    const keys = [`${c.provider}|${c.full_url}`];
-    if (r) {
-      keys.push(`${c.provider}|${r.width}x${r.height}|${c.thumb_url}`);
-      if (r.bytes) keys.push(`${c.provider}|${r.width}x${r.height}|${r.bytes}`);
-    }
-    const hit = keys.map((k) => seen.get(k)).find(Boolean);
-    if (hit) {
-      hit.n += 1;
-      keys.forEach((k) => seen.set(k, hit));
-      continue;
-    }
-    const g: Group = { head: c, n: 1, real: r };
-    out.push(g);
-    keys.forEach((k) => seen.set(k, g));
-  }
-  return out;
-}
 
 const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || (a.bytes ?? 0) - (b.bytes ?? 0);
 
 /**
- * Body of the `cover` review (DESIGN 18.2, 18.9): search cover candidates online (iTunes, Deezer, Cover Art Archive)
+ * Body of the `cover` review (DESIGN 18.2, 18.9): search Cover Art Archive for specific editions and release groups
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
  * Thumbnails load straight from the providers' CDNs.
  */
@@ -82,12 +56,11 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const measuring = !!data && !busy && probeItems.length > 0 && probe.isPending;
   const realByUrl = new Map((probe.data?.results ?? []).map((r) => [r.full_url, realOf(r)] as const));
   const realOfCand = (c: CoverCandidate) => realByUrl.get(c.full_url) ?? null;
-  const groups = group(data?.candidates ?? [], realOfCand);
-  const main = groups.filter((g) => !g.head.unrelated);
-  const others = groups.filter((g) => g.head.unrelated);
-  const measured = main.filter((g) => g.real);
-  const best = measured.reduce<Real | null>((m, g) => (m && bigger(m, g.real!) >= 0 ? m : g.real), null);
-  const isLargest = (g: Group) => measured.length > 1 && !!g.real && !!best && bigger(g.real, best) === 0;
+  const main = (data?.candidates ?? []).filter((c) => !c.unrelated);
+  const others = (data?.candidates ?? []).filter((c) => c.unrelated);
+  const measured = main.map(realOfCand).filter((r) => r !== null);
+  const best = measured.reduce<Real | null>((m, r) => (m && bigger(m, r) >= 0 ? m : r), null);
+  const isLargest = (r: Real | null) => measured.length > 1 && !!r && !!best && bigger(r, best) === 0;
 
   const apply = useMutation({
     mutationFn: (c: CoverCandidate) => api.coverSearchApply(albumId, { full_url: c.full_url, provider: c.provider }),
@@ -110,10 +83,11 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const upTo = (c: CoverCandidate) =>
     c.width && c.height ? (c.exact ? `${c.width}×${c.height}` : t("coverSearch.upTo", { w: c.width, h: c.height })) : "";
   const realLabel = (r: Real) => `${r.width}×${r.height}${r.bytes ? ` · ${fmtSize(r.bytes)}` : ""}`;
-  const sizeLine = (g: Group) => (g.real ? realLabel(g.real) : measuring ? t("coverSearch.measuring") : upTo(g.head) || t("coverSearch.sizeUnknown"));
+  const sizeLine = (c: CoverCandidate, r: Real | null) =>
+    r ? realLabel(r) : measuring ? t("coverSearch.measuring") : upTo(c) || t("coverSearch.sizeUnknown");
 
-  const renderCard = (g: Group, i: number, section: string) => {
-    const c = g.head;
+  const renderCard = (c: CoverCandidate, i: number, section: string) => {
+    const real = realOfCand(c);
     return (
       <button
         key={c.id}
@@ -128,20 +102,16 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         <img src={c.thumb_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="mb-1 aspect-square w-full rounded bg-zinc-200 object-cover dark:bg-zinc-800" />
         <div className="mb-1 flex flex-wrap items-center gap-1">
           <Badge tone="info">{providerName(c.provider)}</Badge>
-          {g.n > 1 && (
-            <span className="font-medium text-zinc-600 dark:text-zinc-300" title={t("coverSearch.copies", { n: g.n, provider: providerName(c.provider) })} data-testid="cover-copies">
-              ×{g.n}
-            </span>
-          )}
-          {isLargest(g) && (
+          <Badge>{scopeName(c)}</Badge>
+          {isLargest(real) && (
             <Badge tone="ok" title={t("coverSearch.largestHint")} data-testid="cover-largest">
               {t("coverSearch.largest")}
             </Badge>
           )}
         </div>
         <div className="mb-1 flex flex-wrap items-center gap-1" data-testid="cover-size">
-          <span className="tabular-nums text-zinc-600 dark:text-zinc-300">{sizeLine(g)}</span>
-          {g.real && g.real.width !== g.real.height && <Badge tone="warn">{t("coverSearch.notSquare")}</Badge>}
+          <span className="tabular-nums text-zinc-600 dark:text-zinc-300">{sizeLine(c, real)}</span>
+          {real && real.width !== real.height && <Badge tone="warn">{t("coverSearch.notSquare")}</Badge>}
         </div>
         <div className="truncate font-medium" title={c.title}>
           {c.title}
@@ -165,7 +135,7 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         albumId={albumId}
         current={data?.current ?? null}
         candidate={picked}
-        candidateSize={sizeLine({ head: picked, real: realOfCand(picked), n: 1 })}
+        candidateSize={sizeLine(picked, realOfCand(picked))}
         measured={realOfCand(picked) !== null}
         onClose={() => setComparing(false)}
       />
@@ -213,14 +183,14 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
         )}
         {data && !busy && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}
         {data && !busy && (
-          <div className="grid grid-cols-2 gap-3">{main.map((g, i) => renderCard(g, i, "main"))}</div>
+          <div className="grid grid-cols-2 gap-3">{main.map((c, i) => renderCard(c, i, "main"))}</div>
         )}
         {data && !busy && others.length > 0 && (
           <details className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700" data-testid="cover-others">
             <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-300" title={t("coverSearch.othersHint")}>
               {t("coverSearch.others", { n: others.length })}
             </summary>
-            <div className="mt-2 grid grid-cols-2 gap-3">{others.map((g, i) => renderCard(g, i, "others"))}</div>
+            <div className="mt-2 grid grid-cols-2 gap-3">{others.map((c, i) => renderCard(c, i, "others"))}</div>
           </details>
         )}
       </div>
@@ -286,7 +256,7 @@ function CoverComparison({ albumId, current, candidate, candidateSize, measured,
         />
         <ComparisonImage
           title={candidate.title}
-          source={providerName(candidate.provider)}
+          source={`${providerName(candidate.provider)} · ${scopeName(candidate)}`}
           size={candidateSize}
           useNaturalSize={!measured}
           url={candidate.full_url}

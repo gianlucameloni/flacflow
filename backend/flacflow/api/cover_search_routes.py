@@ -46,7 +46,7 @@ def cover_search(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    """Cover candidates from iTunes, Deezer and the Cover Art Archive (the server asks, nothing is stored)."""
+    """Cover Art Archive candidates found through MusicBrainz (the server asks, nothing is stored)."""
     album = _get_album(session, ws, album_id)
     tracks = _album_tracks(session, album.id)  # type: ignore[arg-type]
     query = _default_query(tracks)
