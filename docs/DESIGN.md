@@ -15,13 +15,13 @@ FlacFlow prepares purchased albums for a music library. A workspace reads a fold
 
 | Root | Use |
 | --- | --- |
-| Source | Purchases, including ZIP archives. Scanning, editing and exporting read the originals. Archive and delete operations can move or remove them during cleanup. |
+| Source | Purchases, ZIP archives and FLAC images with CUE sheets. Scanning, editing and exporting read the originals. Cleanup can move or remove originals when the workspace and export qualify. |
 | Export | Folders where profiles may publish tracks, covers and sidecar files. Each destination has a base folder within an allowed root. |
 | Config | SQLite database, pictures indexed by content hash, thumbnails, spectrograms, staging, backups and administrator-installed hooks. |
 | Archive | Optional storage for the original purchases. Each archive rule chooses a destination within an allowed archive root. |
 | Reference | Optional read-only music folders available to Compare and Folder check. |
 
-In a container these are paths inside the container. A bind mount can expose a host folder under a different name. The local launcher takes native source, export and config paths and checks that they are separate. See [Deployment](guide/deploy.md#volumes) and [Local setup](guide/local.md).
+In a container these are paths inside the container. A bind mount can expose a host folder under a different name. The local launcher takes native source, export and config paths and checks that they are separate. See [Deployment](guide/deploy.md#volumes) and [Run FlacFlow from source](guide/local.md).
 
 ## 3. Workspace
 
@@ -118,7 +118,7 @@ A long-running job belongs to the server process. The browser issues requests, f
 
 ## 9. Development and local operation
 
-For development, Vite can serve the frontend and proxy API requests to the Python server. For local use, `python -m flacflow` serves the built frontend and API on loopback. `--demo` generates sample purchases and uses temporary configuration and export folders. In a container the entrypoint applies the configured user, group and umask before starting Uvicorn. See [Development](guide/development.md) and [Local setup](guide/local.md).
+For development, Vite can serve the frontend and proxy API requests to the Python server. For local use, `python -m flacflow` serves the built frontend and API on loopback. The standalone packages include the runtime, interface and audio tools. The desktop helper can open the same local interface in a system webview and stop the server when the window closes. `--demo` generates sample purchases and uses temporary configuration and export folders. The container entrypoint applies the configured user, group and umask before starting Uvicorn. See [Development](guide/development.md) and [Standalone downloads](standalone.md).
 
 ## 10. Deployment boundary
 
@@ -144,7 +144,7 @@ A fresh workspace derives the album from its source files. A separate export his
 
 ### 12.2 Spectral analysis
 
-Analysis samples windows of PCM to estimate the spectral cutoff and inspect the low bits of high-bit-depth sources. A sharp cutoff or eight consistently zero low bits can flag a suspected upsample or padded 16-bit recording. These are indications of provenance. They do not establish which master a store used. The spectrogram and levels measurements (§17.6) provide additional evidence. See [Quality](guide/quality.md).
+Analysis samples windows of PCM to estimate the spectral cutoff and inspect the low bits of high-bit-depth sources. A sharp cutoff or eight consistently zero low bits can flag a suspected upsample or padded 16-bit recording. These signal characteristics leave the source and mastering history uncertain. The spectrogram and levels measurements (§17.6) provide additional evidence. See [Quality](guide/quality.md).
 
 ### 12.3 ReplayGain
 
@@ -154,11 +154,11 @@ A destination can write track gain or track and album gain. FFmpeg measures EBU 
 
 Output verification reads the published audio and metadata using checks appropriate to the codec. For example, a lossless FLAC checks the audio MD5 or decoded PCM, tags and pictures. MP3 verification checks decoding, duration within encoder tolerance, ID3 settings and the expected frames. A failed verification appears on the item and restricts cleanup.
 
-Compare matches a reference to a workspace track using tags and duration, with manual correction available. It produces a temporary export under the chosen profile. Besides tags, artwork and codec settings, it compares lossless PCM or aligns decoded lossy audio and measures fidelity against the source. The SNR and loudness tolerances depend on the codec. MP3 uses 1 dB and 0.2 LU, AAC 1.5 dB and 0.2 LU, and Opus 2 dB and 0.3 LU. This permits small differences between encoders and dithered runs. See [Tools](guide/tools.md).
+Compare matches a reference to a workspace track using tags and duration, with manual correction available. *Match by sound* compares short decoded introductions across frequency bands within a 1.5-second duration window. The user confirms those suggested pairs. Compare produces a temporary export under the chosen profile. Besides tags, artwork and codec settings, it compares lossless PCM or aligns decoded lossy audio and measures fidelity against the source. The SNR and loudness tolerances depend on the codec. MP3 uses 1 dB and 0.2 LU, AAC 1.5 dB and 0.2 LU, and Opus 2 dB and 0.3 LU. This permits small differences between encoders and dithered runs. See [Tools](guide/tools.md).
 
 ### 12.5 Run records and cleanup eligibility
 
-Export history records source identities, paths, run dates and file details. Cleanup uses the items from the selected workspace run and checks the current state of the sources and overlay. It can therefore distinguish an album that still matches its export from one that has since been edited. Before permanent deletion, both the preview and the cleanup job open the requested output copies to check that each still contains readable data. A forced track is ineligible for deletion. A whole-folder operation inventories hidden entries too. Unexported audio or an uncertain entry restricts cleanup to individual eligible tracks. ZIP deletion requires qualifying exports for all its audio members. See the [cleanup guide](guide/cleanup.md) for mode-specific conditions and confirmations.
+Export history records source identities, paths, run dates and file details. Cleanup uses the items from the selected workspace run and checks the current state of the sources and overlay. It can therefore distinguish an album that still matches its export from one that has since been edited. Before permanent deletion, both the preview and the cleanup job open the requested output copies to check that each still contains readable data. A forced track is ineligible for deletion. A whole-folder operation inventories hidden entries too. Unexported audio or an uncertain entry restricts cleanup to individual eligible tracks. ZIP deletion requires qualifying exports for all its audio members. CUE cleanup can remove tracks from the workspace and leaves the original sheet and FLAC image in place. See the [cleanup guide](guide/cleanup.md) for mode-specific conditions and confirmations.
 
 ### 12.6 Configurable export folders
 
@@ -171,6 +171,10 @@ Archive roots are separate from export roots. The archive operation preserves or
 ### 12.8 Roots by convention
 
 When the corresponding container variable is empty, the server recognizes a volume mounted exactly at `/export`, `/archive` or `/reference`. On Linux it reads `/proc/self/mountinfo` to detect bind mounts. Elsewhere it falls back to `os.path.ismount`. An ordinary image directory does not enable an optional root. Explicit configuration takes precedence.
+
+### 12.9 Album quality report
+
+The report reads the workspace's saved integrity and analysis results and shows which measurements are available. The browser can download the report as self-contained HTML. The edition view compares the measurements for two albums in the same workspace. It pairs unique title and disc/track matches first, then unique titles, then unique positions. It shows the basis for each suggested pair and keeps unmatched tracks visible. See [Quality checks](guide/quality.md#album-quality-report).
 
 ## 13. Import, enrichment and export artifacts
 
@@ -218,6 +222,12 @@ The destination check looks for matching FLAC audio identifiers on disk (§14.3)
 
 The Phone destination uses the profile key `opus` and supports Opus, AAC and ALAC. It has its own base, template, cover and encoder settings. A destination can write an `.m3u8` playlist using relative paths, including disc subdirectories. Playlists are included in preview and conflict handling.
 
+### 13.12 Single-image FLAC with a CUE sheet
+
+An explicitly opened CUE sheet can name one FLAC image in the same folder. The importer validates the sheet and streams decoded PCM into staging, splitting at integer sample offsets derived from each `INDEX 01` at 75 frames per second. Rate, bit depth and channel count are preserved. The first index starts at zero and the import uses gaps present in the image. Tracks and their checks resolve to the staged FLACs. Cleanup removes workspace tracks and leaves the sheet and image in the source folder.
+
+For an eligible complete CD-format import, the AccurateRip check derives the disc ID from the CD-sector-aligned tracks. It tests v1 and v2 checksums at zero offset against the supplied dBAR file. A disc match requires every track to agree with one record under the same algorithm. See [CUE import](guide/workspace.md#cue-sheets-with-one-flac-image) and [AccurateRip checks](guide/quality.md#check-a-cd-rip-against-an-accuraterip-reference).
+
 ## 14. Workspace services and jobs
 
 ### 14.1 The workspace is a session
@@ -234,7 +244,7 @@ The checker uses the export planner to predict album folders for the active prof
 
 ### 14.4 Folder check
 
-This read-only job can inspect an export or reference folder. It decodes supported audio, checks required tags and cover presence, compares manifest sizes and hashes, and verifies `.ffp` and `.md5` files when present. The downloadable report identifies the affected files and distinguishes missing files from mismatches.
+This read-only job can inspect an export or reference folder. It decodes supported audio, checks required tags and cover presence, compares manifest sizes and hashes, and verifies `.ffp` and `.md5` files when present. The downloadable report identifies the affected files and distinguishes missing files from mismatches. The optional identical-audio pass groups files by decoded PCM hash, sample rate and channel count. A daily or weekly schedule runs when the server is available. The most recent scheduled summary persists, while the detailed report is replaced by the next check.
 
 ### 14.5 History for information only
 
@@ -275,6 +285,10 @@ Assisted mode prepares a recognized purchase and hands the workspace to the oper
 ### 14.13 Reference folders
 
 A reference root makes a separate collection available to Compare and Folder check. It must be readable and clear of the source, configuration, staging, export and archive roots. It never becomes a write destination. A read-only container mount also enforces that boundary at the filesystem level.
+
+### 14.14 Copies for mounted players
+
+The transfer preview inventories audio in approved roots and can take album or playlist selections. A normal copy verifies the new file and publishes it without replacing an existing entry. An update is eligible only when the device folder and previous verified bytes match a stored transfer receipt. On macOS exFAT, new copies may use an exclusive create followed by a second verification. The file may be visible during the write. Updating existing files on that filesystem requires an exclusive rename and is unavailable. See [Copy to player](guide/tools.md#copy-to-player).
 
 ## 15. Interface languages
 
@@ -432,7 +446,7 @@ The settings groups cover albums and tags, export, cleanup, automation and syste
 
 MP3, AAC in M4A, Ogg Opus and Ogg Vorbis are read directly. The workspace records codec, bitrate and available mode information. A mixed lossless/lossy album remains one album. A destination is eligible only when it can accept every lossy track in that album.
 
-MP3 can be copied to the MP3 destination. AAC and Opus can be copied to the matching Phone codec. Vorbis has no matching export destination. For a compatible file the writer copies it and rewrites tags and pictures. Verification compares MPEG frames for MP3, MP4 `mdat` contents for AAC, and decoded PCM for Opus, where rewriting comments can change Ogg page boundaries. Integrity checks decode lossy sources. The high-resolution authenticity analysis applies to lossless sources.
+MP3 can be copied to the MP3 destination. AAC and Opus can be copied to the matching Phone codec. Vorbis has no matching export destination. For a compatible file the writer copies it and rewrites tags and pictures. Verification compares MPEG frames for MP3, MP4 `mdat` contents for AAC, and decoded PCM for Opus, where rewriting comments can change Ogg page boundaries. Integrity checks decode lossy sources. FlacFlow measures spectral characteristics and levels for lossless sources.
 
 ### 18.16 Tag schema
 

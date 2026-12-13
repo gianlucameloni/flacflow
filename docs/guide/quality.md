@@ -25,17 +25,17 @@ most `MAX_ENCODERS` processes, shared with the export and the post-export verifi
 In the export: a corrupt track is a blocking error, unless *Force* is switched on for that row in the
 preview (with confirmation: the copy will have the same defects). Forced tracks are
 recorded in the run (`forced`) and listed in the report. A non-verifiable track produces only an information note in the
-preview (not a warning); if the check has not finished, the preview warns “No conflicts found in the destinations (or check not run yet)”.
+preview. Pending integrity checks remain visible in the Workspace.
 
 ## Lossy sources
 
 For a lossy source ([MP3, AAC, Opus](workspace.md#lossy-sources-mp3-aac-opus)) the integrity check is a complete decode with `ffmpeg -v error`:
 any decoder complaint marks the track *Corrupt*, otherwise it is *ok*. There is no MD5 to compare, so *Not verifiable* never applies and the missing-MD5
-logic is skipped. The spectral analysis, which looks for upsampling and fake hi-res, does not apply to a file that is already lossy: its status is *Not
-applicable* and the album shows the note *Lossy source: spectral analysis not applicable*. The dynamic range, true peak and clipping measures come from
-that analysis, so they are not shown either.
+logic is skipped. Lossy files show *Not applicable* for spectral analysis. The associated dynamic range, true peak and clipping measurements are unavailable for those tracks.
 
-## Spectral analysis and hi-res authenticity
+<a id="spectral-analysis-and-hi-res-authenticity"></a>
+
+## Spectral analysis
 
 On request (the *Start spectral analysis* button, on all albums, the checked albums or the selected tracks;
 or automatically after loading if you switch on *Analyse automatically after loading* in *Settings › Albums and tags › Checks and analysis*,
@@ -51,11 +51,13 @@ off by default because it is heavier than the integrity check), FlacFlow reads, 
 - effective bits (files above 16 bit): share of non-zero samples with the low bits at zero; if the 8
   least significant bits are zero in 99.9% of the samples the file is a 16 bit padded to 24;
 - verdict with high/medium/low confidence and an explanation, one or more of: *Authentic Hi-Res*
-  (content above about 26 kHz in a file of 88.2 kHz or more), *Upsampled?* (sharp cutoff
+  (high-frequency content above about 26 kHz in a file of 88.2 kHz or more), *Upsampled?* (sharp cutoff
   between 15.5 and 27.5 kHz in a file of 88.2 kHz or more), *Possibly lossy* (sharp cutoff between
   15.5 and 20 kHz), *Fake 24-bit?*, *Consistent CD quality* (content up to 20 kHz or more),
   *Inconclusive*. A very weak signal (RMS below -50 dBFS) or one almost without mid frequencies
   (a low sine wave, silence) always gives *Inconclusive*, so a file with no evidence is not flagged as suspect.
+
+The *Authentic Hi-Res* badge describes the measured signal. The mastering history remains uncertain.
 
 The result (JSON) is cached per track, tied to the source's size and mtime. In the UI: a badge in the
 album list (*Authentic Hi-Res*, *Upsampled?*, *Possibly lossy*, *Fake 24-bit?*, *Inconclusive*, with tooltip; same color and icon everywhere), a *Spectral analysis* column
@@ -105,7 +107,7 @@ FlacFlow first pairs unique tracks that share a title and disc and track numbers
 
 ### Check a CD rip against an AccurateRip reference
 
-For a complete single-image CUE import of a 16-bit stereo audio CD at 44.1 kHz, the album quality report shows the expected `dBAR-….bin` filename. Look for that file in your saved AccurateRip references or in the cache of the application that ripped the disc, if it keeps the original dBAR files. Select it and choose *Check against reference*. FlacFlow reads the file locally and makes no requests to the AccurateRip database. The database operator sets conditions for third-party access. [AccurateRip access policy](https://www.accuraterip.com/3rdparty-access.htm)
+For a complete single-image CUE import of a 16-bit stereo audio CD at 44.1 kHz, the album quality report shows the expected `dBAR-….bin` filename. Look for that file in your saved AccurateRip references or in the cache of the application that ripped the disc, if it keeps the original dBAR files. Select it and choose *Check against reference*. FlacFlow runs the check locally using the reference you supply. The database operator sets conditions for third-party access. [AccurateRip access policy](https://www.accuraterip.com/3rdparty-access.htm)
 
 A match means that every track checksum agrees with one record in the supplied file at zero offset. AccurateRip excludes the first 2,939 stereo sample frames and the last 2,940 of the disc. Use a reference you trust. A different pressing, offset or incomplete rip can give no match. [AccurateRip calculation reference](https://forum.dbpoweramp.com/forum/other-topics/developers-corner/20117-accuraterip-crc-calculation)
 
@@ -152,7 +154,7 @@ a partial purchase (only disc 2 of 2) it says *disc 2*: there the button is the 
 
 *Set DISCTOTAL to n* (n = the number of discs present) writes `DISCTOTAL` on every track of the album, `TOTALDISCS` where the track has it, and the
 total of an `n/total` `DISCNUMBER`, as one change you can undo. Once fixed the warning goes away and the template preview loses `Disc N/`.
-It does not depend on any rule, so it needs no setup. Decisions cannot be dismissed today, and this one is no exception.
+The check runs independently of the provider rules.
 
 ## Destination check
 

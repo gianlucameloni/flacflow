@@ -1,6 +1,6 @@
-# Run FlacFlow on your computer
+# Run FlacFlow from source
 
-You can run FlacFlow on macOS, Linux or Windows and open the interface in your browser. From a source checkout, install Python 3.12, uv, Node.js 22 with npm, FFmpeg (including `ffprobe`), FLAC and LAME. Put their executables on your `PATH`.
+For a prebuilt installation, see the [standalone downloads](../standalone.md). To run a source checkout on macOS, Linux or Windows, install Python 3.12, uv, Node.js 22 with npm, FFmpeg (including `ffprobe`), FLAC and LAME. Put their executables on your `PATH`.
 
 From the top of the checkout, build the interface once and start FlacFlow. Replace the source and export paths with your own.
 

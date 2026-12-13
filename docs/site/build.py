@@ -19,23 +19,35 @@ repo = "https://github.com/gianlucameloni/flacflow"
 shutil.copytree(docs / "assets", output / "assets", dirs_exist_ok=True)
 shutil.copyfile(docs / "site/style.css", output / "style.css")
 guides = {}
-install = {"deploy": "Docker", "unraid": "Unraid", "homebrew": "Homebrew",
-           "portable": "Release ZIP", "local": "From source"}
+install = {"standalone": "Standalone downloads", "deploy": "Docker", "unraid": "Unraid", "homebrew": "Homebrew",
+           "portable": "Portable ZIP", "local": "From source"}
 # Only the public chapters listed here are published, in reading order.
 chapters = (
     "guide/getting-started", "guide/workspace", "guide/rules", "guide/templates",
     "guide/export", "guide/destinations", "guide/cleanup", "guide/quality",
     "guide/tools", "guide/automation", "guide/settings", "guide/deploy",
-    "unraid", "homebrew", "portable", "guide/local", "guide/development",
+    "unraid", "standalone", "homebrew", "portable", "guide/local", "guide/development",
 )
 paths = [docs / f"{chapter}.md" for chapter in chapters]
+page_names = {path.resolve(): f"{path.stem}.html" for path in paths}
+
+
+def chapter_link(match, source):
+    url = urlsplit(match[1])
+    if url.scheme or url.netloc or not url.path:
+        return match[0]
+    page = page_names.get((source.parent / url.path).resolve())
+    if page is None:
+        return match[0]
+    return f'href="{url._replace(path=page).geturl()}"'
+
+
 for path in paths:
     md = Markdown(extensions=["tables", "fenced_code", "toc"])
     body = md.convert(path.read_text(encoding="utf-8"))
-    body = re.sub(r'href="([\w-]+)\.md(?=["#])', r'href="\1.html', body)
+    body = re.sub(r'href="([^"]+)"', lambda match: chapter_link(match, path), body)
     base = "docs/" if path.parent.name == "guide" else ""
     body = body.replace('href="../', f'href="{repo}/blob/main/{base}')
-    body = re.sub(r'href="guide/([\w-]+)\.md(?=["#])', r'href="\1.html', body)
     title = md.toc_tokens[0]["name"]
     guides[path.stem] = title, body, md.toc
 
