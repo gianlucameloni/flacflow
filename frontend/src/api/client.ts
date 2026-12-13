@@ -410,6 +410,11 @@ export const api = {
   integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
     request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),
   analysis: () => request<AnalysisState>("api/analysis"),
+  accurateRipDisc: (albumId: number) => request<{ filename: string }>(`api/albums/${albumId}/accuraterip`),
+  accurateRipCheck: (albumId: number, file: File) =>
+    request<{ version: number | null; confidence: number[] }>(`api/albums/${albumId}/accuraterip`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+    }),
   analysisRun: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[]; force?: boolean }) =>
     request<{ queued: number; matched: number }>("api/analysis/run", { method: "POST", ...json(b) }),
   analysisCancel: () => request<unknown>("api/analysis/cancel", { method: "POST" }),

@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .api.accuraterip_routes import router as accuraterip_router
 from .api.analysis_routes import router as analysis_router
 from .api.backup_routes import router as backup_router
 from .api.check_routes import router as check_router
@@ -335,6 +336,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notify_router)
     app.include_router(media_router)
     app.include_router(hook_router)
+    app.include_router(accuraterip_router)
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
     app.include_router(intl_router)
