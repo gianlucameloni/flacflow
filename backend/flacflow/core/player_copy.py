@@ -7,14 +7,16 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import shutil
 import stat
 import threading
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Literal
 from uuid import uuid4
 
@@ -31,6 +33,8 @@ SUPPORTED = DIRECTORY_FDS or os.name == "nt"
 FILE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 Status = Literal["missing", "present", "conflict"]
 Fingerprint = tuple[int, int, int, int, int]
+PLAYLIST_EXTS = {".m3u", ".m3u8"}
+MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
 CHUNK = 1024 * 1024
 
 
@@ -167,6 +171,12 @@ def _folders(settings: Settings, source_raw: str, target_raw: str) -> Iterator[F
         yield Folders(source, target, source_dir, target_dir, protected, source_id, target_id)
 
 
+@dataclass(frozen=True)
+class Selection:
+    albums: tuple[str, ...] = ()
+    playlists: tuple[str, ...] = ()
+
+
 @dataclass
 class Candidate:
     parts: tuple[str, ...]
@@ -185,6 +195,7 @@ class Plan:
     source_dirs: set[dst.Ident]
     token: str
     free: int
+    ignored: int
 
     @property
     def missing(self) -> list[Candidate]:
@@ -198,6 +209,7 @@ class Plan:
         return {
             "token": self.token,
             "free": self.free,
+            "ignored_playlist_entries": self.ignored,
             "bytes": sum(entry.source[2] for entry in groups["missing"]),
             "counts": {key: len(rows) for key, rows in groups.items()},
             "samples": {key: [entry.path for entry in rows[:20]] for key, rows in groups.items()},
@@ -229,9 +241,10 @@ def _digest(file: BinaryIO, stop: threading.Event, output: BinaryIO | None = Non
 
 
 def _source_files(
-    folders: Folders, source_dirs: set[dst.Ident], stop: threading.Event,
+    folders: Folders, source_dirs: set[dst.Ident], stop: threading.Event, *, playlists: bool = False,
 ) -> Iterator[tuple[tuple[str, ...], Fingerprint]]:
     device = folders.source_id[0]
+    suffixes = set(AUDIO_EXTS) | PLAYLIST_EXTS if playlists else AUDIO_EXTS
     pending: list[tuple[str, ...]] = [()]
     while pending:
         _check(stop)
@@ -254,7 +267,7 @@ def _source_files(
                     relative = (*parts, entry.name)
                     if stat.S_ISDIR(st.st_mode):
                         pending.append(relative)
-                    elif Path(entry.name).suffix.lower() in AUDIO_EXTS:
+                    elif Path(entry.name).suffix.lower() in suffixes:
                         if not stat.S_ISREG(st.st_mode) or st.st_dev != device:
                             raise CopyError(Msg("player_copy.unsafe"))
                         yield relative, _fingerprint(st)
@@ -280,9 +293,64 @@ def _compare(
         return Candidate(parts, source, None, "conflict")
 
 
-def _make_plan(folders: Folders, stop: threading.Event) -> Plan:
+def _playlist_paths(
+    folders: Folders, parts: tuple[str, ...], identity: Fingerprint, stop: threading.Event,
+) -> Iterator[str | None]:
+    with (
+        _directory(folders.source_dir, parts[:-1], device=folders.source_id[0], protected=folders.protected) as folder,
+        _file(folder, parts[-1], identity) as file,
+    ):
+        data = file.read(MAX_PLAYLIST_BYTES + 1)
+    if len(data) > MAX_PLAYLIST_BYTES:
+        raise CopyError(Msg("player_copy.playlist_large", path="/".join(parts)))
+    try:
+        lines = data.decode("utf-8-sig").splitlines()
+    except UnicodeDecodeError as exc:
+        raise CopyError(Msg("player_copy.playlist_encoding", path="/".join(parts))) from exc
+    for line in lines:
+        _check(stop)
+        entry = line.strip().replace("\\", "/")
+        if not entry or entry.startswith("#"):
+            continue
+        if entry.startswith("/") or PureWindowsPath(entry).drive or "://" in entry or "\x00" in entry:
+            yield None
+            continue
+        relative = posixpath.normpath(posixpath.join(*parts[:-1], entry))
+        yield relative if relative != ".." and not relative.startswith("../") else None
+
+
+def _select(
+    folders: Folders, files: list[tuple[tuple[str, ...], Fingerprint]],
+    selection: Selection, stop: threading.Event,
+) -> tuple[list[tuple[tuple[str, ...], Fingerprint]], list[tuple[str, Fingerprint]], int]:
+    tracks = {"/".join(parts): (parts, identity) for parts, identity in files if Path(parts[-1]).suffix.lower() in AUDIO_EXTS}
+    lists = {"/".join(parts): (parts, identity) for parts, identity in files if Path(parts[-1]).suffix.lower() in PLAYLIST_EXTS}
+    parents = {"/".join(parts[:-1]) for parts, _ in tracks.values()}
+    if not set(selection.albums) <= parents or not set(selection.playlists) <= lists.keys():
+        raise CopyError(Msg("player_copy.selection_changed"))
+
+    albums = set(selection.albums)
+    picked = {path for path, (parts, _) in tracks.items() if "/".join(parts[:-1]) in albums}
+    chosen_lists = []
+    ignored = 0
+    for playlist in selection.playlists:
+        parts, fingerprint = lists[playlist]
+        chosen_lists.append((playlist, fingerprint))
+        for path in _playlist_paths(folders, parts, fingerprint, stop):
+            if path is not None and path in tracks:
+                picked.add(path)
+            else:
+                ignored += 1
+    return [tracks[path] for path in sorted(picked)], chosen_lists, ignored
+
+
+def _make_plan(folders: Folders, stop: threading.Event, selection: Selection | None = None) -> Plan:
     source_dirs: set[dst.Ident] = set()
-    files = sorted(_source_files(folders, source_dirs, stop))
+    files = sorted(_source_files(folders, source_dirs, stop, playlists=selection is not None))
+    selected_lists: list[tuple[str, Fingerprint]] = []
+    ignored = 0
+    if selection is not None:
+        files, selected_lists, ignored = _select(folders, files, selection, stop)
     protected = source_dirs | folders.protected
     # A portable player may use a case-insensitive filesystem. Ambiguous source paths
     # are conflicts even if the corresponding target slot is currently empty.
@@ -304,10 +372,11 @@ def _make_plan(folders: Folders, stop: threading.Event) -> Plan:
         entries.append(entry)
     state = (
         str(folders.source), folders.source_id, str(folders.target), folders.target_id,
+        (selection.albums, selected_lists) if selection is not None else None,
         [(entry.parts, entry.source, entry.target, entry.status) for entry in entries],
     )
     token = hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()
-    return Plan(entries, source_dirs, token, folders.target_dir.free())
+    return Plan(entries, source_dirs, token, folders.target_dir.free(), ignored)
 
 
 def _same_mount(path: Path, expected: dst.Ident) -> None:
@@ -400,18 +469,34 @@ class PlayerCopyManager:
         if "phase" in fields:
             self.bus.publish("player-copy.changed", {})
 
-    def preview(self, source: str, target: str) -> dict[str, Any]:
+    def catalog(self, source: str, target: str) -> dict[str, Any]:
         with _folders(self.settings, source, target) as folders:
-            return _make_plan(folders, threading.Event()).view()
+            albums: Counter[str] = Counter()
+            playlists = []
+            for parts, _ in _source_files(folders, set(), threading.Event(), playlists=True):
+                if Path(parts[-1]).suffix.lower() in PLAYLIST_EXTS:
+                    playlists.append("/".join(parts))
+                else:
+                    albums["/".join(parts[:-1])] += 1
+            return {
+                "albums": [{"path": path, "tracks": n} for path, n in sorted(albums.items())],
+                "playlists": sorted(playlists),
+            }
 
-    def start(self, source: str, target: str, token: str) -> dict[str, Any]:
+    def preview(self, source: str, target: str, selection: Selection | None = None) -> dict[str, Any]:
+        with _folders(self.settings, source, target) as folders:
+            return _make_plan(folders, threading.Event(), selection).view()
+
+    def start(
+        self, source: str, target: str, token: str, selection: Selection | None = None,
+    ) -> dict[str, Any]:
         if self.is_running():
             raise CopyError(Msg("player_copy.busy"))
         with _folders(self.settings, source, target):
             pass
         self.stop.clear()
         self._update(phase="checking", target=target, done=0, total=0, bytes_copied=0, error=None)
-        self.thread = threading.Thread(target=self._run, args=(source, target, token), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(source, target, token, selection), daemon=True)
         self.thread.start()
         return self.view()
 
@@ -423,12 +508,12 @@ class PlayerCopyManager:
             self.thread.join()
         return True
 
-    def _run(self, source: str, target: str, token: str) -> None:
+    def _run(self, source: str, target: str, token: str, selection: Selection | None) -> None:
         error = None
         phase = "done"
         try:
             with _folders(self.settings, source, target) as folders:
-                plan = _make_plan(folders, self.stop)
+                plan = _make_plan(folders, self.stop, selection)
                 if token != plan.token:
                     raise CopyError(Msg("player_copy.stale"))
                 missing = plan.missing

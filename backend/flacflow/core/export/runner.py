@@ -838,6 +838,8 @@ class ExportManager:
             {"kind": "zip", "path": z[1].strip("/"), "zip": z[0]} if z
             else {"kind": "folder", "path": album.folder_rel}
         )
+        if ws.source_kind == "cue":
+            source = {"kind": "cue", "path": ws.root_rel}
         conv = [t for t in tracks if t.src_format]
         if conv:  # other lossless / DSD sources (DESIGN 17.2): what the files were and what was done
             kinds = ["dsd→pcm" if (t.conversion or {}).get("kind") == "dsd" else "pcm→flac" for t in conv]

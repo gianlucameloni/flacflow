@@ -34,7 +34,9 @@ import type {
   RestructureRequest,
   RestructureState,
   FolderCheckState,
+  PlayerCopyCatalog,
   PlayerCopyFolders,
+  PlayerCopyRequest,
   PlayerCopyPreview,
   PlayerCopyState,
   HistoryRunInfo,
@@ -432,6 +434,7 @@ export const api = {
   compareRemove: (id: string) => request<void>(`api/compare/session/references/${id}`, { method: "DELETE" }),
   compareMatch: (id: string, body: { track_id?: number | null; included?: boolean; clear?: boolean }) =>
     request<unknown>(`api/compare/session/references/${id}/match`, { method: "PUT", ...json(body) }),
+  compareAudioMatch: () => request<unknown>("api/compare/session/match-audio", { method: "POST" }),
   compareRematch: () => request<unknown>("api/compare/session/rematch", { method: "POST" }),
   compareRun: (profile_id: number | null) => request<unknown>("api/compare/session/run", { method: "POST", ...json({ profile_id }) }),
   compareCancel: () => request<unknown>("api/compare/session/cancel", { method: "POST" }),
@@ -476,9 +479,11 @@ export const api = {
     request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
   /** Verifica cartella (DESIGN 14.4) */
   playerCopyState: () => request<PlayerCopyState>("api/player-copy"),
-  playerCopyPreview: (folders: PlayerCopyFolders) =>
+  playerCopyCatalog: (folders: PlayerCopyFolders) =>
+    request<PlayerCopyCatalog>("api/player-copy/catalog", { method: "POST", ...json(folders) }),
+  playerCopyPreview: (folders: PlayerCopyRequest) =>
     request<PlayerCopyPreview>("api/player-copy/preview", { method: "POST", ...json(folders) }),
-  playerCopyStart: (plan: PlayerCopyFolders & { token: string }) =>
+  playerCopyStart: (plan: PlayerCopyRequest & { token: string }) =>
     request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
   playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),
   auditSchedule: () => request<AuditPlan>("api/folder-check/schedule"),

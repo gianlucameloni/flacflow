@@ -176,3 +176,50 @@ def test_preview_identity_matches_open_file_after_edit(tmp_path):
     before = player_copy._fingerprint(path.stat(follow_symlinks=False))
     with path.open("rb") as track:
         assert player_copy._fingerprint(os.fstat(track.fileno())) == before
+
+
+def test_album_and_playlist_selection_copies_the_union(client, settings, make_flac):
+    source, target = settings.export_flac, settings.export_mp3
+    for relative in ("Album A/First.flac", "Album A/Second.flac", "Album B/Chosen.flac", "Album B/Other.flac"):
+        make_flac(source / relative)
+    lists = source / "Lists"
+    lists.mkdir()
+    (lists / "Trip.m3u8").write_text(
+        "#EXTM3U\n../Album A/First.flac\n../Album B/Chosen.flac\n../../private.flac\n"
+        "https://example.test/stream.flac\nC:\\Outside.flac\n../Album B/Unknown.flac\n",
+        encoding="utf-8-sig",
+    )
+    folders = _folders(settings)
+    catalog = client.post("/api/player-copy/catalog", json=folders).json()
+    assert catalog == {
+        "albums": [{"path": "Album A", "tracks": 2}, {"path": "Album B", "tracks": 2}],
+        "playlists": ["Lists/Trip.m3u8"],
+    }
+    selected = {**folders, "selection": {"albums": ["Album A"], "playlists": ["Lists/Trip.m3u8"]}}
+    plan = _preview(client, selected)
+    assert plan["counts"]["missing"] == 3
+    assert plan["ignored_playlist_entries"] == 4
+    _start(client, folders, plan)
+    assert _result(client)["error"]["code"] == "player_copy.stale"
+    assert list(target.iterdir()) == []
+
+    _start(client, selected, plan)
+    assert _result(client)["phase"] == "done"
+    assert sorted(p.relative_to(target).as_posix() for p in target.rglob("*.flac")) == [
+        "Album A/First.flac", "Album A/Second.flac", "Album B/Chosen.flac",
+    ]
+    assert not list(target.rglob("*.m3u8"))
+
+
+def test_playlist_edits_invalidate_preview(client, settings, make_flac):
+    source = settings.export_flac
+    make_flac(source / "First.flac")
+    make_flac(source / "Second.flac")
+    playlist = source / "Selection.m3u8"
+    playlist.write_text("First.flac\n")
+    selected = {**_folders(settings), "selection": {"playlists": [playlist.name]}}
+    plan = _preview(client, selected)
+    playlist.write_text("Second.flac\n")
+    _start(client, selected, plan)
+    assert _result(client)["error"]["code"] == "player_copy.stale"
+    assert list(settings.export_mp3.iterdir()) == []
