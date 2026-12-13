@@ -28,6 +28,21 @@ export const en: Record<MessageKey, Message> = {
   "namingPresets.useNamed": "Use template: {name}",
   "namingPresets.selected": "Selected",
 
+  // starter export profiles
+  "starterProfiles.title": "Create from a starter profile",
+  "starterProfiles.choose": "Starter profile",
+  "starterProfiles.home": "Home server (FLAC)",
+  "starterProfiles.portable": "Portable AAC",
+  "starterProfiles.car": "MP3 for car",
+  "starterProfiles.create": "Create export profile",
+  "starterProfiles.nameUsed": "Choose a different name. A profile already uses this one.",
+  "starterProfiles.vbr": "VBR quality {quality}, ID3v{version}",
+  "starterProfiles.bitrate": "{mode} {bitrate} kbps, ID3v{version}",
+  "starterProfiles.bitrateOnly": "{n} kbps",
+  "starterProfiles.coverMax": "Cover up to {n} px",
+  "starterProfiles.coverOriginal": "Original cover size",
+  "starterProfiles.playerHelp": "Check which formats and tag versions your player supports.",
+
   // analysisStatus
   "analysisStatus.done": "Analysed",
   "analysisStatus.error": "Spectral analysis failed",

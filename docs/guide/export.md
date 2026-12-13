@@ -39,6 +39,12 @@ old leftover `.<name>.flacflow-tmp-*` files are still cleaned up at startup) and
 Any ID3v2/ID3v1 tags present in the source FLACs are not copied into the exported FLACs.
 `cover.jpg` is always a real JPEG (a PNG found in the folder is converted).
 
+### Starter profiles
+
+In *Settings › Export › Export profiles*, use *Create from a starter profile* to create a profile with one destination enabled. *Home server (FLAC)* keeps the original cover size. *Portable AAC* uses AAC at 256 kbps in `.m4a` files with covers up to 600 px. *MP3 for car* uses the MP3 encoder profile you choose and limits covers to 500 px. Check which formats and tag versions your player supports.
+
+The preview shows the settings and an example filename for the selected base folder. Give the profile its own name and choose *Create export profile*. You can edit it afterwards and select it on the Export page when you’re ready to review your tracks.
+
 ### MP3 tags (ID3)
 
 Each tag goes into its standard frame when ID3 has one, with the names MusicBrainz Picard uses:

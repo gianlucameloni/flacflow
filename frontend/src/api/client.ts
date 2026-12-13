@@ -65,6 +65,7 @@ import type {
   LyricsState,
   ExportProfile,
   FolderListing,
+  ExportProfileCreate,
   ExportProfileInput,
   ExportRun,
   ExportSettings,
@@ -313,7 +314,7 @@ export const api = {
     request<EncoderProfile>(`api/encoder-profiles/${id}/duplicate`, { method: "POST" }),
   deleteEncoderProfile: (id: number) => request<void>(`api/encoder-profiles/${id}`, { method: "DELETE" }),
   exportProfiles: () => request<ExportProfile[]>("api/export-profiles"),
-  createExportProfile: (b: ExportProfileInput) =>
+  createExportProfile: (b: ExportProfileCreate) =>
     request<ExportProfile>("api/export-profiles", { method: "POST", ...json(b) }),
   updateExportProfile: (id: number, b: ExportProfileInput) =>
     request<ExportProfile>(`api/export-profiles/${id}`, { method: "PUT", ...json(b) }),

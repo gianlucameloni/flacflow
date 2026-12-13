@@ -7,6 +7,7 @@ import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, Flac
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { NamingPresets } from "./NamingPresets";
+import { StarterExportProfiles } from "./StarterExportProfiles";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
@@ -619,6 +620,10 @@ function ExportProfiles() {
   const [sel, setSel] = useState<number | null>(null);
   const list = profiles.data ?? [];
   const current = list.find((p) => p.id === sel) ?? list[0];
+  const onCreated = (profile: ExportProfile) => {
+    setSel(profile.id);
+    void qc.invalidateQueries({ queryKey: ["export-profiles"] });
+  };
   const create = useMutation({
     mutationFn: (name: string) => {
       const base = current;
@@ -630,10 +635,7 @@ function ExportProfiles() {
         flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, lrc: true, intl_titles: "compose", limit_rate: true, limit_depth: true, compression: 8, fill_md5: true, checksums: "none" } as FlacLiteConfig),
       });
     },
-    onSuccess: (p) => {
-      setSel(p.id);
-      void qc.invalidateQueries({ queryKey: ["export-profiles"] });
-    },
+    onSuccess: onCreated,
     onError: (e) => toast(errMsg(e), "error"),
   });
   if (profiles.isLoading || !settings.data || !encoders.data)
@@ -643,11 +645,14 @@ function ExportProfiles() {
       </p>
     );
   return (
-    <div className="grid gap-4 md:grid-cols-[220px_1fr]">
-      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
-      <section className="min-w-0">
-        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
-      </section>
+    <div className="space-y-4">
+      <StarterExportProfiles profiles={list} encoders={encoders.data} settings={settings.data} onCreated={onCreated} />
+      <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+        <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
+        <section className="min-w-0">
+          {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
+        </section>
+      </div>
     </div>
   );
 }

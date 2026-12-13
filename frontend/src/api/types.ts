@@ -899,6 +899,11 @@ export interface ExportProfile {
 }
 export type ExportProfileInput = { name: string; flac: FlacConfig; mp3: Mp3Config; opus: OpusConfig; flac_lite: FlacLiteConfig };
 
+/** The create endpoint fills omitted destination settings with its defaults. */
+export type ExportProfileCreate = { name: string } & {
+  [D in Destination]: Partial<ExportProfileInput[D]> & { enabled: boolean };
+};
+
 export interface ExportSettings {
   replacements: Record<string, string>;
   default_replacements: Record<string, string>;
