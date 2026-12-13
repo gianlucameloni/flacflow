@@ -1063,6 +1063,7 @@ EN: dict[str, Any] = {
     "intl.detail_bare": "{where}",
     "intl.detail_mb_alias": "MusicBrainz · English alias",
     "intl.detail_mb_sort": "MusicBrainz · sort name (transliteration)",
+    "edition.preview_changed": "Edition or tags changed. Refresh the preview before applying.",
     "edition.invalid_release": "Invalid edition identifier",
     "edition.discogs_unavailable": "Discogs requires a configured token",
     "online_fill.export_running": "Export running: wait for it to finish before filling tags from online sources",
