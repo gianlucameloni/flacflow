@@ -461,11 +461,12 @@ export const api = {
     destinations: string[];
     album_ids: number[] | null;
     force_tracks?: number[];
+    album_folder_suffixes?: Record<number, string>;
   }) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   recoveryPreview: (id: number) => request<{
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
-    request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; token: string; conflict: "skip"; recovery_run_id: number };
+    request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };
   }>(`api/export/runs/${id}/recovery`, { method: "POST" }),
   startExport: (b: {
     recovery_run_id?: number;
@@ -475,6 +476,7 @@ export const api = {
     token: string;
     conflict: "skip" | "overwrite" | null;
     force_tracks?: number[];
+    album_folder_suffixes?: Record<number, string>;
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),

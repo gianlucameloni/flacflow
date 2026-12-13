@@ -276,6 +276,8 @@ class ExportPlan:
 
     recovery_signature: str = ""
     space: dict = field(default_factory=dict)
+    album_folder_suffixes: dict[int, str] = field(default_factory=dict)
+    edition_folders: dict[int, dict[str, list[str]]] = field(default_factory=dict)
 
     def target_paths(self) -> list[str]:
         """Absolute path of every file this plan writes or would write (all destinations, shared
@@ -312,6 +314,8 @@ class ExportPlan:
             "destinations": self.destinations,
             "bases": {d: str(p) for d, p in self.bases.items()},
             "album_ids": self.album_ids,
+            "album_folder_suffixes": self.album_folder_suffixes,
+            "edition_folders": self.edition_folders,
             "albums": {str(k): v for k, v in self.albums.items()},
             "errors": self.errors,
             "warnings": self.warnings,
@@ -622,6 +626,46 @@ def majority_albumartist(tracks: list[Track]) -> list[str]:
     return list(counts.most_common(1)[0][0]) if counts else []
 
 
+def _edition_suffix(
+    template: str, contexts: list[tpl.TemplateContext], cfg: tpl.SanitizeConfig,
+) -> tuple[str, Msg | None]:
+    """Evaluate the album's suffix using the same values and sanitization as the destination."""
+    suffixes: set[str] = set()
+    for ctx in contexts:
+        try:
+            rendered = tpl.render_path(template, ctx, cfg)
+        except tpl.TemplateError as exc:
+            return "", Msg("plan.edition_template", error=error_msg(exc))
+        if rendered.empty_vars:
+            return "", Msg("plan.edition_missing", vars=", ".join(rendered.empty_vars))
+        if (rendered.dropped or len(rendered.segments) != 1
+                or rendered.sanitized_empty or any(c in rendered.path for c in "/\\\x00")):
+            return "", Msg("plan.edition_segment")
+        suffixes.add(rendered.path)
+    if len(suffixes) != 1:
+        return "", Msg("plan.edition_inconsistent")
+    return suffixes.pop(), None
+
+
+def _apply_edition_suffix(
+    path: str, depth: int, album_name: str, suffix: str, cfg: tpl.SanitizeConfig,
+) -> tuple[str, int, Msg | None]:
+    """Append a suffix to the existing album segment, or add an album folder to a flat layout."""
+    segments = path.split("/")
+    prefix = segments[depth - 1] if depth else album_name
+    limit = cfg.max_bytes - len(suffix.encode()) - 1
+    stem = tpl.truncate_bytes(prefix, max(0, limit)).rstrip(" .")
+    if not stem:
+        return path, depth, Msg("plan.edition_too_long")
+    segment = f"{stem} {suffix}"
+    if depth:
+        segments[depth - 1] = segment
+    else:
+        segments.insert(0, segment)
+        depth = 1
+    return "/".join(segments), depth, None
+
+
 def _digest(obj: Any) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -637,6 +681,7 @@ def make_plan(
     *,
     projected_tracks: dict[int, Track] | None = None,
     projected_providers: dict[int, int] | None = None,
+    album_folder_suffixes: dict[int, str] | None = None,
     include_space: bool = False,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
@@ -707,6 +752,11 @@ def make_plan(
     if not albums:
         raise PlanError(Msg("plan.no_albums"))
     all_tracks = [t for a in albums for t in by_album[a.id]]  # type: ignore[index]
+    suffixes = {
+        a.id: suffix for a in albums
+        if (suffix := (album_folder_suffixes or {}).get(a.id, "").strip())
+    }
+    edition_paths: dict[int, dict[str, set[str]]] = {}
 
     book = load_book(session)
     forced_ids = set(force_tracks or [])
@@ -785,6 +835,16 @@ def make_plan(
                 "skipped": [d for d in destinations if d in skipped],
             }
         active = [d for d in destinations if d not in skipped]
+        provider = prov.name if prov else ""
+        suffix_template = suffixes.get(album.id)
+        suffix_by_dest: dict[str, tuple[str, Msg | None]] = {}
+        if suffix_template:
+            for d in active:
+                contexts = [
+                    _track_context(t, album, multidisc, provider, exts[d], cfgs[d].intl_titles, intl_format)
+                    for t in tracks
+                ]
+                suffix_by_dest[d] = _edition_suffix(suffix_template, contexts, cfg)
         for t in tracks:
             # the source must be unchanged since it was loaded
             src_errors: list[str] = [zip_err] if zip_err else []
@@ -808,12 +868,23 @@ def make_plan(
             for d in active:
                 ext = exts[d]
                 ctx = _track_context(
-                    t, album, multidisc, prov.name if prov else "", ext,
-                    getattr(cfgs[d], "intl_titles", "off"), intl_format,
+                    t, album, multidisc, provider, ext, cfgs[d].intl_titles, intl_format,
                 )
                 rendered = tpl.render_path(cfgs[d].template, ctx, cfg, reserve_last=len(ext) + 1)
                 path, errors, warnings = _output_path(rendered, ext)
+                depth = _album_folder_depth(rendered)
+                suffix, suffix_error = suffix_by_dest.get(d, ("", None))
+                if suffix and path and not errors:
+                    album_name = ""
+                    if not depth:
+                        # Without an album segment in the profile, keep the full layout under the new folder.
+                        album_name = tpl.sanitize_segment(
+                            unicodedata.normalize("NFC", summary["name"] or summary["folder_name"]), cfg
+                        ).lstrip(".")
+                    path, depth, suffix_error = _apply_edition_suffix(path, depth, album_name, suffix, cfg)
                 errors = [*src_errors, *errors]
+                if suffix_error:
+                    errors.append(suffix_error)
                 warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
                 if integ == "corrupt" and not is_forced:
                     errors.append(Msg("plan.source_corrupt", detail=t.integrity_message or Msg("plan.integrity_failed_default")))
@@ -840,12 +911,14 @@ def make_plan(
                             item.errors.append(Msg("plan.dir_at_dest"))
                         else:
                             item.exists = True
-                    if not item.errors and (depth := _album_folder_depth(rendered)):
+                    if not item.errors and depth:
                         folder = bases[d] / "/".join(real.split("/")[:depth])
                         if folder not in resolved_folders:
                             resolved_folders[folder] = folder.resolve()
                         resolved = resolved_folders[folder]
                         album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
+                        if suffix:
+                            edition_paths.setdefault(item.album_id, {}).setdefault(d, set()).add(str(folder))
                 items.append(item)
         for d in active:
             sp = detect_split(
@@ -1171,6 +1244,7 @@ def make_plan(
             "checksums": [[m.album_id, m.destination, m.path, m.fmt, m.errors] for m in checksum_items],
             "lrcs": [[m.track_id, m.destination, m.path, m.errors] for m in lrc_items],
             "errors": plan_errors,
+            **({"album_folder_suffixes": suffixes} if suffixes else {}),
         }
     )
     outputs = [*items, *covers, *extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items]
@@ -1197,6 +1271,11 @@ def make_plan(
         plan_notes,
         lossy_albums,
         recovery_signature,
+        album_folder_suffixes=suffixes,
+        edition_folders={
+            album_id: {d: sorted(paths) for d, paths in folders.items()}
+            for album_id, folders in edition_paths.items()
+        },
     )
     if include_space:
         from .space import estimate

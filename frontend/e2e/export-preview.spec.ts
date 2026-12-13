@@ -113,3 +113,31 @@ test("a late preview failure cannot replace the preview for a different selectio
     release();
   }
 });
+
+test("album folder suffixes preview the effective path and survive a reload", async ({ page, api, state }) => {
+  await prepareAlbum(api);
+  await page.goto("/#/export");
+  const start = page.getByTestId("start-export");
+  await expect(start).toBeEnabled();
+
+  const edit = page.getByTestId("edit-album-folder");
+  await edit.click();
+  const dialog = page.getByTestId("album-folder-suffix");
+  const suffix = dialog.getByRole("textbox");
+  await dialog.getByRole("button", { name: "Risoluzione sorgente" }).click();
+  await expect(suffix).toHaveValue("[{bitdepth} bit {samplerate} Hz]");
+  await dialog.getByRole("button", { name: "Applica" }).click();
+  const folders = page.getByTestId("edition-folders");
+  await expect(folders).toContainText("[24 bit 96000 Hz]");
+
+  await edit.click();
+  await suffix.fill("[Collector's edition]");
+  await dialog.getByRole("button", { name: "Applica" }).click();
+  await expect(folders).toContainText("[Collector's edition]");
+  await page.reload();
+  await expect(folders).toContainText("[Collector's edition]");
+  await start.click();
+  await expect(page.getByTestId("run-view")).toHaveAttribute("data-status", "done", { timeout: 30_000 });
+  expect(listFiles(state.exportFlac).filter((file) => file.endsWith(".flac"))).toHaveLength(3);
+  expect(listFiles(state.exportFlac).every((file) => file.includes("[Collector's edition]"))).toBe(true);
+});

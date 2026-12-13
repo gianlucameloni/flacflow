@@ -24,6 +24,7 @@ import os
 import posixpath
 import threading
 import time
+from collections.abc import Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -213,14 +214,18 @@ class DestinationCheckManager:
             # (an MD5-only entry is for the export preview note, not for the album list)
             return e if e and (e["present"] or e["duplicates"]) else None
 
-    def for_plan(self, signature: str, album_ids: list[int]) -> dict[str, Any]:
+    def for_plan(
+        self, signature: str, album_ids: list[int], *, renamed_albums: Set[int] = frozenset()
+    ) -> dict[str, Any]:
         """The check result for an export preview: ``stale`` when it belongs to another profile."""
         with self._lock:
             st = self._state
             if st.signature != signature:
                 return {"state": "stale", "albums": {}, "warnings": [], "notes": []}
+            # Cached folder contents refer to profile paths. Audio duplicate and MD5 notes still apply.
             albums = {
-                str(a): st.albums[a] for a in album_ids
+                str(a): {**st.albums[a], "present": []} if a in renamed_albums else st.albums[a]
+                for a in album_ids
                 if a in st.albums and _shown(st.albums[a])
             }
             state = "running" if st.running else "done"

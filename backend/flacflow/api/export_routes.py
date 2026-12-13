@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -366,6 +366,7 @@ class PlanRequest(BaseModel):
     album_ids: list[int] | None = None
     # tracks whose failed integrity check is accepted (their export is "forced")
     force_tracks: list[int] = Field(default_factory=list)
+    album_folder_suffixes: dict[int, Annotated[str, Field(max_length=500)]] = Field(default_factory=dict)
 
 
 class RunRequest(PlanRequest):
@@ -383,7 +384,7 @@ def _plan(
     try:
         plan = planner.make_plan(
             session, ws, settings, profile, list(body.destinations), body.album_ids,
-            body.force_tracks, include_space=include_space,
+            body.force_tracks, album_folder_suffixes=body.album_folder_suffixes, include_space=include_space,
         )
         return plan, profile
     except planner.PlanError as exc:
@@ -407,6 +408,7 @@ def export_plan(
     check = request.app.state.dest_check.for_plan(
         dest_check.signature_for(session, profile, plan.destinations, ws.id),  # type: ignore[arg-type]
         plan.album_ids,
+        renamed_albums=plan.album_folder_suffixes.keys(),
     )
     view["destination_check"] = check
     view["warnings"] = [*view["warnings"], *check["warnings"]]
