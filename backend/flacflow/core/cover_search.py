@@ -236,7 +236,7 @@ def _cover_subjects(q: Query, track_count: int, ua: str) -> tuple[list[CoverSubj
     _throttle_musicbrainz()
     records = _get_json(MUSICBRAINZ_URL + "?" + params, ua, _allow_musicbrainz)["releases"]
     if not isinstance(records, list):
-        raise ValueError("invalid MusicBrainz releases")
+        raise CoverSearchError(Msg("cover_search.bad_response"))
     matches: dict[str, tuple[CoverSubject, dict[str, Any]]] = {}
     for rel in records[:MAX_RELEASES]:
         if not isinstance(rel, dict) or not (mbid := _mbid(rel.get("id"))) or mbid in matches:
@@ -275,7 +275,7 @@ def _caa_fronts(subject: CoverSubject, ua: str) -> list[tuple[str | None, dict[s
         raise
     images = art["images"]
     if not isinstance(images, list):
-        raise ValueError("invalid CAA images")
+        raise CoverSearchError(Msg("cover_search.bad_response"))
     out = []
     for image in images:
         if not isinstance(image, dict) or image.get("front") is not True:
