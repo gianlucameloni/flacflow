@@ -1,0 +1,31 @@
+import { expect, listFiles, test } from "./fixtures";
+
+test("listen to MP3 and the lossless plan before committing any output", async ({ api, page, state }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  await page.goto("/#/");
+  await page.getByTestId("workspace-play").click();
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
+  await page.getByTestId("player-close").click();
+  await page.goto("/#/export");
+  await expect(page.getByTestId("start-export")).toBeEnabled();
+  await page.getByTestId("plan-rows").locator("summary").click();
+  const buttons = page.getByTestId("listen-export");
+  const mp3 = buttons.and(page.getByRole("button", { name: /\.mp3$/i })).first();
+  const flac = buttons.and(page.getByRole("button", { name: /\.flac$/i })).first();
+  const played = () => page.waitForResponse((r) => r.url().endsWith("/api/export/plan/audio"));
+  const encoded = played();
+  await mp3.click();
+  expect((await encoded).headers()["content-type"]).toBe("audio/mpeg");
+  await expect(page.getByTestId("player-title")).toContainText(".mp3");
+  await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
+  await mp3.click();
+  const unchanged = played();
+  await flac.click();
+  expect((await unchanged).status()).toBe(204);
+  await expect(page.getByTestId("player-title")).toContainText(".flac");
+  await page.getByTestId("player-close").click();
+  await expect(page.getByTestId("start-export")).toBeEnabled();
+  expect(listFiles(state.exportFlac)).toEqual([]);
+  expect(listFiles(state.exportMp3)).toEqual([]);
+});

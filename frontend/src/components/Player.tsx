@@ -31,6 +31,7 @@ export interface PlayItem {
   audioUrl?: string;
   /** Workspace source for an item that plays a different file, such as a staged export preview. */
   sourceTrackId?: number;
+  previewKey?: string;
   /** the integrity check found the file corrupt: a failure to play is explained with it */
   corrupt?: boolean;
 }
@@ -54,6 +55,7 @@ export const albumQueue = (all: readonly TrackRow[], track: TrackRow, albumName?
   all.filter((t) => t.album_id === track.album_id).map((t) => toPlayItem(t, albumName));
 
 interface PlayerState {
+  prepareAudio: () => void;
   current: PlayItem | null;
   playing: boolean;
   hasPrev: boolean;
@@ -280,11 +282,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => a.removeEventListener("ended", onEnded);
   }, [queue, idx, load]);
 
+  const previewUrl = current?.previewKey ? current.audioUrl : undefined;
+  useEffect(() => () => {
+    if (previewUrl?.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
   // the workspace closed or changed: stop and clear
   const wsStatus = ws.data?.status;
   const wsNow = ws.data?.id;
   useEffect(() => {
-    if (!current || current.audioUrl || !ws.data) return;
+    if (!current || (current.audioUrl && !current.previewKey) || !ws.data) return;
     if (wsStatus !== "loaded" || (wsId.current !== undefined && wsNow !== wsId.current)) close();
   }, [current, ws.data, wsStatus, wsNow, close]);
 
@@ -312,11 +319,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playbackRate = audio.current?.playbackRate ?? 1;
   const state = useMemo<PlayerState>(
     () => ({
-      current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+      prepareAudio: resumeAudio, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
       audioReady, audioUnavailable, volume, setVolume,
     }),
-    [current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+    [resumeAudio, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
       audioReady, audioUnavailable, volume, setVolume],
   );

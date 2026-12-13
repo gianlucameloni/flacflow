@@ -22,7 +22,7 @@ function Branch({ node, select }: { node: Folder; select: (r: Row) => void }) {
   </ul>;
 }
 
-export function ExportTree({ rows, plan, onTags }: { rows: Row[]; plan: ExportPlan; onTags: (r: Row) => void }) {
+export function ExportTree({ rows, plan, onTags, listen }: { listen: (row: Row) => React.ReactNode; rows: Row[]; plan: ExportPlan; onTags: (r: Row) => void }) {
   const t = useT();
   const [picked, setPicked] = useState<Row | null>(null);
   const selected = picked && rows.find(r => r.destination === picked.destination && r.path === picked.path && r.track_id === picked.track_id);
@@ -58,6 +58,7 @@ export function ExportTree({ rows, plan, onTags }: { rows: Row[]; plan: ExportPl
       {selected.exists && <p>{t("export.exists")}</p>}
       {selected.shared && <p>{t("export.anotherDestinationAlready")}</p>}
       {[...selected.errors, ...selected.warnings].map((msg, i) => <p key={i}>{t.msg(msg)}</p>)}
+      {selected.kind === "track" && listen(selected)}
       {selected.kind === "track" && <Button size="sm" onClick={() => onTags(selected)}>{t("export.showTags")}</Button>}
     </div>}
   </div>;
