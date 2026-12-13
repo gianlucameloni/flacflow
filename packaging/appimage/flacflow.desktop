@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FlacFlow
+Comment=Organize and export your music library
+Exec=flacflow
+Icon=flacflow
+Categories=AudioVideo;Audio;
+Terminal=true

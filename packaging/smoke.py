@@ -76,36 +76,44 @@ def export_sample(origin):
 
 windows = sys.platform == "win32"
 with tempfile.TemporaryDirectory(prefix="Música test ") as directory:
-    with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else "flacflow.zip") as archive:
-        archive.extractall(directory)
-        for name in ("FlacFlow.command", "FlacFlow.desktop", "flacflow.sh"):
-            entry = archive.getinfo("FlacFlow/" + name)
-            if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != 0o755:
-                sys.exit(f"Launcher lacks executable permissions in the ZIP: {name}")
-        for entry in archive.infolist():
-            if not windows and entry.external_attr >> 16 & 0o111:
-                (Path(directory) / entry.filename).chmod(entry.external_attr >> 16)
-    app = Path(directory) / "FlacFlow"
-    if windows:
-        cli = ["cmd", "/d", "/c", "call", str(app / "flacflow.cmd")]
-        menu = ["cmd", "/d", "/c", "call", str(app / "Open FlacFlow.cmd")]
+    package = Path(sys.argv[1] if len(sys.argv) > 1 else "flacflow.zip").resolve()
+    appimage = package.suffix == ".AppImage"
+    if appimage:
+        # Hosted runners can lack /dev/fuse. Use the runtime's extract-and-run mode.
+        cli = [str(package), "--appimage-extract-and-run"]
+        launch = [*cli, "--demo", "--port", "0"]
     else:
-        cli = [str(app / "flacflow.sh")]
-        menu = [str(app / "FlacFlow.command")]
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(directory)
+            for name in ("FlacFlow.command", "FlacFlow.desktop", "flacflow.sh"):
+                entry = archive.getinfo("FlacFlow/" + name)
+                if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != 0o755:
+                    sys.exit(f"Launcher lacks executable permissions in the ZIP: {name}")
+            for entry in archive.infolist():
+                if not windows and entry.external_attr >> 16 & 0o111:
+                    (Path(directory) / entry.filename).chmod(entry.external_attr >> 16)
+        app = Path(directory) / "FlacFlow"
+        if windows:
+            cli = ["cmd", "/d", "/c", "call", str(app / "flacflow.cmd")]
+            launch = ["cmd", "/d", "/c", "call", str(app / "Open FlacFlow.cmd")]
+        else:
+            cli = [str(app / "flacflow.sh")]
+            launch = [str(app / "FlacFlow.command")]
     # File managers can start the process outside the extracted folder.
     env = {**os.environ, "TEMP": directory, "TMP": directory, "TMPDIR": directory}
-    if (app / "runtime").is_dir():
+    if appimage or (app / "runtime").is_dir():
         env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32") if windows else "/usr/bin:/bin"
     help_text = subprocess.check_output([*cli, "--help"], cwd=directory, env=env, encoding="utf-8")
     if "--demo" not in help_text or "--source" not in help_text:
         sys.exit("Missing command-line launcher options")
     start = time.monotonic()
     proc = subprocess.Popen(
-        [*menu, "--no-browser"], cwd=directory, stdin=subprocess.PIPE,
+        [*launch, "--no-browser"], cwd=directory, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         errors="replace", start_new_session=not windows, env=env,
     )
-    proc.stdin.write("D\n")
+    if not appimage:
+        proc.stdin.write("D\n")
     proc.stdin.close()
     try:
         for line in proc.stdout:
