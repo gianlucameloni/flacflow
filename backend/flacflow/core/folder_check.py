@@ -104,7 +104,7 @@ def required_tags(session: Session) -> tuple[list[str], str]:
 def safe_folder(settings: Settings, raw: str) -> Path:
     """An absolute container path of an existing folder inside an export root or a valid reference root
     (symlinks resolved)."""
-    if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
+    if not dst.is_absolute_path(raw) or ".." in Path(raw).parts:
         raise FolderCheckError(Msg("path.invalid"))
     p = Path(os.path.normpath(raw)).resolve()
     if not any(dst.inside(r.resolve(), p) for r in dst.readable_roots(settings)):
