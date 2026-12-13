@@ -242,6 +242,7 @@ class ExportRun(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     workspace_id: int  # plain int on purpose: rows go away together with the workspace
+    recovery_inputs: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     profile_name: str = ""
     destinations: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     policy: str = "skip"  # skip | overwrite (what to do with existing files)
@@ -279,6 +280,7 @@ class ExportItem(SQLModel, table=True):
     status: str = "pending"
     message: Any = Field(default=None, sa_column=msg_column())
     # state captured when the run started (track items): lets cleanup detect later edits
+    output_sha256: str | None = None
     track_digest: str | None = None
     src_size: int | None = None
     src_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
