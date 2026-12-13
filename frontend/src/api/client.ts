@@ -487,8 +487,8 @@ export const api = {
     request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
   playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),
   folderCheckState: () => request<FolderCheckState>("api/folder-check"),
-  folderCheckStart: (path: string) =>
-    request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path }) }),
+  folderCheckStart: (path: string, duplicates = false) =>
+    request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path, duplicates }) }),
   folderCheckCancel: () => request<{ cancelling: boolean }>("api/folder-check/cancel", { method: "POST" }),
   folderCheckReport: () => request<FolderCheckReport>("api/folder-check/report"),
   /** Applica struttura (DESIGN 14.7) */

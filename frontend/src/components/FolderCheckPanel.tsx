@@ -56,6 +56,20 @@ function Report({ rep }: { rep: FolderCheckReport }) {
           <Download size={14} aria-hidden /> {t("tools.downloadTheReport")}
         </a>
       </div>
+      {rep.duplicates && (
+        <div className="space-y-2" data-testid="audio-duplicates">
+          <h3 className="font-semibold">{t("tools.audioDuplicates", { n: rep.duplicates.length })}</h3>
+          <p className="text-sm">{t("tools.duplicatesHelp")}</p>
+          {rep.duplicates.map((paths) => (
+            <details key={paths[0]} className="text-sm">
+              <summary className="cursor-pointer break-all">{paths[0]} ({paths.length})</summary>
+              <ul className="ml-4 break-all font-mono text-xs">
+                {paths.map((path) => <li key={path}>{path}</li>)}
+              </ul>
+            </details>
+          ))}
+        </div>
+      )}
       {rep.error && <Alert tone="error">{t.msg(rep.error)}</Alert>}
       <p className="text-sm" data-testid="check-totals">
         {t("tools.checkedSummary", { files: t("tools.filesCheckedN", { n: tot.files }), ok: tot.ok, warnings: t("count.warning", { n: tot.warnings }), errors: t("count.error", { n: tot.errors }) })}
@@ -152,13 +166,14 @@ function Report({ rep }: { rep: FolderCheckReport }) {
 export function FolderCheckPanel() {
   const t = useT();
   const qc = useQueryClient();
+  const [duplicates, setDuplicates] = useState(false);
   const [picker, setPicker] = useState(false);
   const [path, setPath] = useState("");
   const st = useQuery({ queryKey: ["folder-check"], queryFn: api.folderCheckState, refetchInterval: (q) => (q.state.data?.running ? 3000 : false) });
   const hasReport = !!st.data?.has_report && !st.data?.running;
   const report = useQuery({ queryKey: ["folder-check-report"], queryFn: api.folderCheckReport, enabled: hasReport });
   const start = useMutation({
-    mutationFn: () => api.folderCheckStart(path),
+    mutationFn: () => api.folderCheckStart(path, duplicates),
     onSuccess: (r) => (toast(t("tools.checkStartedOn", { n: r.total }), "info"), void qc.invalidateQueries({ queryKey: ["folder-check"] })),
     onError: (e) => toast(errMsg(e), "error"),
   });
@@ -170,6 +185,11 @@ export function FolderCheckPanel() {
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t.rich("tools.folderCheckIntro", { flac: <code>flac -t</code>, json: <code>flacflow.json</code> })}
         </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={duplicates} disabled={running || start.isPending}
+            onChange={(e) => setDuplicates(e.target.checked)} />
+          {t("tools.findDuplicates")}
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           <Button icon={FolderOpen} onClick={() => setPicker(true)} disabled={running}>
             {t("tools.chooseFolder")}

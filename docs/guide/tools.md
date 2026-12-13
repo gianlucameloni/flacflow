@@ -46,6 +46,10 @@ The report stays in memory (it is not saved) and downloads as JSON; the view sho
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
 If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
 
+Select **Find identical audio** to group copies across the chosen folder and its subfolders. FlacFlow compares the SHA-256 of every decoded sample in 32-bit PCM, the sample rate and the number of channels. Tags, filenames and covers can differ. This takes an extra decode for FLAC files. A lossy conversion usually changes the samples, so use **Match by sound** in Compare for those pairs.
+
+Expand a group to see every path, or download the report for the full list and fingerprints. A song on both an album and a compilation may belong in both places. These groups count separately from errors and FlacFlow keeps every file.
+
 ## Copy to player
 
 Mount your player or SD card as a drive and open *Tools › Copy to player*. Choose the folder holding the completed export and an existing folder on the player. Both must be in approved export roots and neither can contain the other. When running locally, use `--extra-export-root DIR` to make the mounted folder available in the picker. In a container, mount the card into the container and list that path in `FLACFLOW_EXPORT_ROOTS`.

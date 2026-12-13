@@ -1581,6 +1581,7 @@ export interface FolderCheckChecksum {
   error: MsgText | null;
 }
 export interface FolderCheckReport {
+  duplicates: string[][] | null;
   folder: string;
   started_at: string;
   finished_at: string;

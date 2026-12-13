@@ -38,6 +38,7 @@ from typing import Any
 
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3, ID3NoHeaderError
+from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 from sqlalchemy import Engine
@@ -53,7 +54,7 @@ from .export import checksums as cks
 from .export import destinations as dst
 from .export.mp3_encoder import ProcessRegistry
 from .export.profiles import MANIFEST_NAME
-from .export.verify import VerifyCancelled, VerifyError
+from .export.verify import VerifyCancelled, VerifyError, _decoded_pcm_hash
 from .export.verify import _run as run_cmd
 from .history import streaminfo_md5
 from .integrity import run_flac_test
@@ -328,7 +329,7 @@ class FolderCheckManager:
 
     # -------------------------------------------------------------- control
 
-    def start(self, raw_path: str) -> int:
+    def start(self, raw_path: str, *, duplicates: bool = False) -> int:
         """Start the check of ``raw_path``; returns the number of audio files (0: none, nothing
         started)."""
         folder = safe_folder(self.settings, raw_path)
@@ -347,7 +348,7 @@ class FolderCheckManager:
                 self._folder, self._active, self._report = str(folder), True, None
             self._thread = threading.Thread(
                 target=self._run,
-                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel),
+                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel, duplicates),
                 name="folder-check", daemon=True,
             )
             self._thread.start()
@@ -394,7 +395,7 @@ class FolderCheckManager:
 
     def _one(
         self, root: Path, path: Path, required: list[str], cover_names: list[str],
-        folder_covers: dict[Path, str | None], cancel: threading.Event,
+        folder_covers: dict[Path, str | None], cancel: threading.Event, duplicates: bool,
     ) -> dict[str, Any] | None:
         assert self.gate is not None
         kind = AUDIO_EXTS[path.suffix.lower()]
@@ -405,8 +406,16 @@ class FolderCheckManager:
             if not got or cancel.is_set():
                 return None
             try:
-                status, msg = decode_check(path, kind, self.registry, cancel)
-            except InterruptedError:
+                # For non-FLAC files hashing already performs the full decode. Keep
+                # flac -t as an independent check against the embedded STREAMINFO MD5.
+                status, msg = ("ok", None) if duplicates and kind != "flac" else decode_check(path, kind, self.registry, cancel)
+                if duplicates and status != "error":
+                    digest, size = _decoded_pcm_hash(path, self.registry, cancel)
+                    if size:
+                        info = {"flac": FLAC, "mp3": MP3, "aac": MP4, "opus": OggOpus}[kind](path).info
+                        rate = 48000 if kind == "opus" else info.sample_rate
+                        entry["audio"] = {"rate": rate, "channels": info.channels, "pcm_sha256": digest}
+            except (InterruptedError, VerifyCancelled):
                 return None
             except Exception as exc:  # noqa: BLE001 - one odd file must not stop the check
                 status, msg = "error", Msg("fcheck.check_failed", type=type(exc).__name__, error=str(exc))
@@ -430,7 +439,7 @@ class FolderCheckManager:
 
     def _run(
         self, root: Path, files: list[Path], manifests: list[Path], sums: list[Path],
-        required: list[str], source: str, cover_names: list[str], cancel: threading.Event,
+        required: list[str], source: str, cover_names: list[str], cancel: threading.Event, duplicates: bool,
     ) -> None:
         started = datetime.now(UTC)
         results: list[dict[str, Any]] = []
@@ -442,7 +451,7 @@ class FolderCheckManager:
             n = max(1, self.settings.max_encoders)
             with ThreadPoolExecutor(max_workers=n) as pool:
                 for res in pool.map(
-                    lambda p: self._one(root, p, required, cover_names, folder_covers, cancel), files
+                    lambda p: self._one(root, p, required, cover_names, folder_covers, cancel, duplicates), files
                 ):
                     if res is None:
                         continue
@@ -479,7 +488,13 @@ class FolderCheckManager:
             counts = dict(self._counts)
         results.sort(key=lambda r: ({"error": 0, "warning": 1, "ok": 2}[r["status"]], r["path"]))
         shown = [r for r in results if r["status"] != "ok"] + [r for r in results if r["status"] == "ok"]
+        groups: dict[tuple[int, int, str], list[str]] = {}
+        for item in results:
+            if audio := item.get("audio"):
+                key = (audio["rate"], audio["channels"], audio["pcm_sha256"])
+                groups.setdefault(key, []).append(item["path"])
         report = {
+            "duplicates": sorted(sorted(g) for g in groups.values() if len(g) > 1) if duplicates else None,
             "folder": str(root),
             "started_at": started.isoformat(),
             "finished_at": datetime.now(UTC).isoformat(),
