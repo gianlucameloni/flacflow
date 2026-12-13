@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { playerCopyRunning, type PlayerCopyFolders, type PlayerCopyPreview } from "../api/types";
+import { playerCopyRunning, type PlayerCopyFolders, type PlayerCopyPreview, type PlayerCopySelection } from "../api/types";
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { PlayerCopySelectionDialog } from "./PlayerCopySelectionDialog";
+import { PlayerCopyProfiles } from "./PlayerCopyProfiles";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -23,6 +25,8 @@ export function PlayerCopyPanel() {
   const t = useT();
   const qc = useQueryClient();
   const [folders, setFolders] = useState<PlayerCopyFolders>({ source: "", target: "" });
+  const [selection, setSelection] = useState<PlayerCopySelection>();
+  const [showSelection, setShowSelection] = useState(false);
   const [which, setWhich] = useState<keyof PlayerCopyFolders | null>(null);
   const [plan, setPlan] = useState<PlayerCopyPreview | null>(null);
   const [confirmation, setConfirmation] = useState(false);
@@ -45,12 +49,30 @@ export function PlayerCopyPanel() {
   const running = playerCopyRunning(job.data);
   const pending = running || check.isPending || start.isPending;
   const enough = !!plan && plan.bytes <= plan.free;
+  const resetPreview = () => {
+    setPlan(null);
+    check.reset();
+    start.reset();
+  };
+  const chooseFolders = (next: PlayerCopyFolders) => {
+    setFolders(next);
+    setSelection(undefined);
+    resetPreview();
+  };
+  const pickSelection = (next?: PlayerCopySelection) => {
+    setSelection(next);
+    setShowSelection(false);
+    resetPreview();
+  };
+  const request = { ...folders, selection };
+  const ready = !pending && !!folders.source && !!folders.target;
 
   return (
     <div className="space-y-4">
       <div className="card space-y-4 p-4">
         {job.error && <Alert tone="error">{job.error.message}</Alert>}
         {job.data?.supported === false && <Alert tone="warn">{t("be.player_copy.unsupported")}</Alert>}
+        <PlayerCopyProfiles folders={folders} disabled={pending || !job.data?.supported} onLoad={chooseFolders} />
         <div className="grid gap-3 md:grid-cols-2">
           {(["source", "target"] as const).map((role) => (
             <div key={role} className="space-y-1">
@@ -61,12 +83,23 @@ export function PlayerCopyPanel() {
             </div>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Button disabled={!ready} onClick={() => setShowSelection(true)}>{t("tools.playerSelectionChoose")}</Button>
+          {selection ? (
+            <>
+              <span>{t("tools.playerSelectionSummary", { albums: selection.albums.length, playlists: selection.playlists.length })}</span>
+              <Button variant="ghost" disabled={pending} onClick={() => pickSelection()}>
+                {t("tools.playerSelectionReset")}
+              </Button>
+            </>
+          ) : <span>{t("tools.playerSelectionAll")}</span>}
+        </div>
         <Button
-          disabled={pending || !folders.source || !folders.target}
+          disabled={!ready}
           onClick={() => {
             setPlan(null);
             start.reset();
-            check.mutate(folders);
+            check.mutate(request);
           }}
         >
           {check.isPending && <Spinner />}
@@ -91,6 +124,9 @@ export function PlayerCopyPanel() {
             ))}
           </div>
           <p className="text-sm">{t("tools.playerCopySpace", { copy: fmtSize(plan.bytes), free: fmtSize(plan.free) })}</p>
+          {plan.ignored_playlist_entries > 0 && (
+            <Alert tone="warn">{t("tools.playerSelectionIgnored", { n: plan.ignored_playlist_entries })}</Alert>
+          )}
           {!enough && <Alert tone="warn">{t("be.player_copy.space")}</Alert>}
           <Button variant="primary" disabled={pending || !enough || plan.counts.missing === 0} onClick={() => setConfirmation(true)}>
             {t("tools.playerCopyAction", { n: plan.counts.missing })}
@@ -98,7 +134,7 @@ export function PlayerCopyPanel() {
         </div>
       )}
       {start.error && <Alert tone="error">{start.error.message}</Alert>}
-      {job.data && job.data.phase !== "idle" && (
+      {!start.isPending && job.data && job.data.phase !== "idle" && (
         <div className="card space-y-3 p-4" data-testid="player-copy-result">
           <h2 className="font-semibold">
             {t(job.data.phase === "checking" ? "tools.playerCopyChecking"
@@ -114,6 +150,9 @@ export function PlayerCopyPanel() {
           {running && <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t("common.cancel")}</Button>}
         </div>
       )}
+      {showSelection && (
+        <PlayerCopySelectionDialog folders={folders} selection={selection} onPick={pickSelection} onClose={() => setShowSelection(false)} />
+      )}
       <ExportFolderPicker
         open={which !== null}
         title={t(FOLDERS[which ?? "source"])}
@@ -122,10 +161,7 @@ export function PlayerCopyPanel() {
         onCancel={() => setWhich(null)}
         onPick={(path) => {
           if (!which) return;
-          setFolders({ ...folders, [which]: path });
-          setPlan(null);
-          check.reset();
-          start.reset();
+          chooseFolders({ ...folders, [which]: path });
           setWhich(null);
         }}
       />
@@ -138,7 +174,7 @@ export function PlayerCopyPanel() {
         onConfirm={() => {
           if (!plan || !enough || pending) return;
           cancel.reset();
-          start.mutate({ ...folders, token: plan.token });
+          start.mutate({ ...request, token: plan.token });
           setPlan(null);
           setConfirmation(false);
         }}
