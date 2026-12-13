@@ -1,0 +1,89 @@
+from pathlib import Path
+
+import pytest
+
+from flacflow import __main__ as launcher
+
+
+def test_local_paths_ignore_container_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLACFLOW_EXPORT_ROOTS", "/export")
+    monkeypatch.setenv("FLACFLOW_STAGING", "/somewhere-else")
+    monkeypatch.setenv("FLACFLOW_ALLOWED_HOSTS", "*")
+    args = launcher.parser().parse_args(["--export", str(tmp_path / "Music, sorted")])
+    settings = launcher.local_settings(args, tmp_path, tmp_path / "static")
+    assert settings.allowed_roots == [tmp_path / "Music, sorted"]
+    assert settings.staging_dir == tmp_path / "config/staging"
+    assert settings.allowed_host_list == ["127.0.0.1"]
+    assert settings.archive_root_paths == settings.reference_root_paths == []
+
+
+def test_rejects_overlapping_or_missing_source_before_writing(tmp_path):
+    args = launcher.parser().parse_args(["--source", str(tmp_path)])
+    with pytest.raises(ValueError, match="overlaps"):
+        launcher.local_settings(args, tmp_path, tmp_path)
+    args.source = tmp_path / "missing"
+    with pytest.raises(ValueError, match="does not exist"):
+        launcher.local_settings(args, tmp_path, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_audio_tool(tmp_path, monkeypatch):
+    (tmp_path / "index.html").touch()
+    monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
+    monkeypatch.setattr(launcher.shutil, "which", lambda tool: None if tool == "ffprobe" else tool)
+    with pytest.raises(ValueError, match="ffprobe"):
+        launcher.preflight()
+
+
+def test_native_paths(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(launcher.sys, "platform", "darwin")
+    assert launcher.data_home() == tmp_path / "Library/Application Support/FlacFlow"
+    monkeypatch.setattr(launcher.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", "relative")
+    assert launcher.data_home() == tmp_path / ".local/share/flacflow"
+
+
+def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
+    import http.client
+    import os
+    import re
+    import signal
+    import subprocess
+    import sys
+
+    (tmp_path / "index.html").write_text("FlacFlow browser test")
+    source = tmp_path / "purchases"
+    source.mkdir()
+    config = tmp_path / "state 100%?"
+    monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "flacflow", "--source", str(source), "--export", str(tmp_path / "out"),
+         "--config", str(config), "--no-browser", "--port", "0"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ.copy(),
+    )
+    try:
+        log = []
+        for line in proc.stdout:
+            log.append(line)
+            if match := re.search(r"Open http://127\.0\.0\.1:(\d+)", line):
+                break
+        else:
+            pytest.fail("".join(log))
+        conn = http.client.HTTPConnection("127.0.0.1", int(match[1]), timeout=5)
+        try:
+            for path, content in (("/", b"FlacFlow browser test"), ("/api/health", b"ok")):
+                conn.request("GET", path)
+                response = conn.getresponse()
+                assert response.status == 200 and content in response.read()
+        finally:
+            conn.close()
+        assert (config / "flacflow.db").is_file()
+        assert not list(source.iterdir())
+    finally:
+        proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=15)
+        finally:
+            proc.kill()
+            proc.wait()
