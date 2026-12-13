@@ -3581,7 +3581,7 @@ export const it = {
   "be.plan.same_dest": "Stesso file di destinazione di {first}",
   "be.plan.same_dest_more": "Stesso file di destinazione di {first} (+{more})",
   "be.plan.sentence": "{text}.",
-  "be.plan.shared_album_folder": "Gli album {albums} verrebbero esportati nella stessa cartella {path}. Modifica il profilo o i tag affinché ogni album abbia la propria cartella.",
+  "be.plan.shared_album_folder": "Gli album {albums} verrebbero esportati nella stessa cartella {path}. Usa «Nome cartella» per separare le edizioni.",
   "be.plan.source_changed": "Il file sorgente è cambiato dopo il caricamento",
   "be.plan.source_corrupt": "File sorgente corrotto: {detail} (puoi forzare l'export della traccia)",
   "be.plan.source_missing": "Il file sorgente non è più disponibile",

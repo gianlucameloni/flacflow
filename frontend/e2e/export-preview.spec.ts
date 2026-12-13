@@ -141,3 +141,37 @@ test("album folder suffixes preview the effective path and survive a reload", as
   expect(listFiles(state.exportFlac).filter((file) => file.endsWith(".flac"))).toHaveLength(3);
   expect(listFiles(state.exportFlac).every((file) => file.includes("[Collector's edition]"))).toBe(true);
 });
+
+test("compare purchases, identify the store and resolve the shared folder", async ({ api, page, state }) => {
+  const root = fs.mkdtempSync(path.join(state.source, "purchases-"));
+  try {
+    for (const store of ["OTOTOY", "Qobuz/Yuki"]) {
+      fs.cpSync(path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals"),
+        path.join(root, store, "Night Signals"), { recursive: true });
+    }
+    await api.openWorkspace(path.basename(root));
+    await api.applyPipeline();
+    await page.goto("/#/");
+    await page.getByTestId("compare-versions").click();
+    await page.getByText("Includi tutte le versioni").click();
+    await page.getByTestId("versions-export").click();
+    const start = page.getByTestId("start-export");
+    await expect(page.getByText(/Usa «Nome cartella»/).first()).toBeVisible();
+    await expect(start).toBeDisabled();
+    await expect(page.getByTestId("export-album-row").filter({ hasText: "Qobuz/Yuki" })).toHaveCount(1);
+    await page.getByRole("button", { name: /Nome cartella.*Qobuz/ }).click();
+    const dialog = page.getByTestId("album-folder-suffix");
+    await dialog.getByRole("textbox").fill("[Qobuz]");
+    await dialog.getByRole("button", { name: "Applica" }).click();
+    await expect(page.getByTestId("edition-folders")).toContainText("[Qobuz]");
+    await expect(start).toBeEnabled();
+    await start.click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-status", "done", { timeout: 30_000 });
+    const files = listFiles(state.exportFlac).filter((file) => file.endsWith(".flac"));
+    expect(files).toHaveLength(12);
+    expect(files.filter((file) => file.includes("[Qobuz]"))).toHaveLength(6);
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
