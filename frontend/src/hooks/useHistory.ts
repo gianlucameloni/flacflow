@@ -9,7 +9,10 @@ import { tMsg, translate } from "../i18n";
 
 /** Fired after an undo / redo: pages holding derived state (the export plan) drop it. */
 export const HISTORY_EVENT = "flacflow:history-undone";
-const announce = () => window.dispatchEvent(new Event(HISTORY_EVENT));
+export function applyHistoryResult(qc: QueryClient, result: HistoryResult) {
+  qc.setQueryData(["workspace"], result.workspace);
+  window.dispatchEvent(new Event(HISTORY_EVENT));
+}
 
 let undoToast: { revision: string; revoke: () => void } | undefined;
 
@@ -27,10 +30,9 @@ async function navigate(qc: QueryClient, action: "undo" | "redo", revision?: str
   try {
     const res = await (action === "undo" ? api.undo(revision) : api.redo());
     if (!res) return; // the preceding queued write failed or produced no changeset
-    qc.setQueryData(["workspace"], res.workspace);
+    applyHistoryResult(qc, res);
     const label = res.changeset ? tMsg(res.changeset.label) : translate("workspace.lastChange");
     toast(undoneText ?? translate(action === "undo" ? "workspace.undone" : "workspace.redone", { label }));
-    announce();
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), "error");
   } finally {

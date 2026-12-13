@@ -328,6 +328,26 @@ def redo(session: Session, ws: Workspace) -> Changeset | None:
     return cs
 
 
+@locked
+def move_history(
+    session: Session, ws: Workspace, cursor: int, head_revision: str, target: int
+) -> Changeset:
+    """Apply the consecutive steps to a historical cursor and commit them together."""
+    entries = history(session, ws)
+    if ws.undo_cursor != cursor or not entries or revision(entries[-1]) != head_revision:
+        raise OverlayError(Msg("history.timeline_changed"))
+    steps = [c for c in entries if min(target, cursor) < c.seq <= max(target, cursor)]
+    if not steps or len(steps) != abs(target - cursor):
+        raise OverlayError(Msg("history.timeline_changed"))
+    backwards = target < cursor
+    for cs in reversed(steps) if backwards else steps:
+        _apply(session, cs, "before" if backwards else "after")
+    ws.undo_cursor = target
+    session.add(ws)
+    session.commit()
+    return steps[0] if backwards else steps[-1]
+
+
 def _apply(session: Session, cs: Changeset, side: Literal["before", "after"]) -> None:
     changes = session.exec(select(Change).where(Change.changeset_id == cs.id)).all()
     tracks = {

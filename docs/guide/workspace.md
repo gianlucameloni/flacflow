@@ -8,6 +8,18 @@ Open the command palette with the command icon in the header or press Ctrl+K (�
 
 In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce.
 
+## Column layouts
+
+Open *Columns › Column layouts* to name the current arrangement of columns. A layout keeps the order, visibility, widths and custom tag columns. Column changes are saved in the layout in use. Apply *Working layout* to return to the original arrangement. The album grid and *All tracks* keep their own layouts in this browser.
+
+In italiano, apri *Colonne › Layout delle colonne* per salvare con un nome l'ordine, la visibilità, la larghezza e le colonne personalizzate. Le modifiche vengono salvate nel layout in uso. Applica *Layout di lavoro* per tornare alla disposizione iniziale. La griglia dell'album e *Tutte le tracce* hanno layout distinti, salvati nel browser.
+
+## Edit timeline
+
+Open *Edit timeline* beside Undo and Redo to see the workspace's recorded edits. Select an entry to review its changes, including tag values before and after the edit. The timeline marks the current state and the steps available to redo. Use the Undo or Redo button in the timeline to move to the selected state. All intervening edits are undone or redone together. Making a new edit after going back discards the steps that were available to redo.
+
+In italiano, apri *Cronologia modifiche* accanto ad *Annulla modifica* e *Ripeti*. Seleziona una voce per vedere i dettagli, tra cui i valori dei tag prima e dopo la modifica. La cronologia indica lo stato attuale e le modifiche che puoi ripetere. Usa *Annulla* o *Ripeti* nella finestra per raggiungere lo stato selezionato. Il comando applica tutte le modifiche intermedie in un passaggio. Una nuova modifica dopo un annullamento elimina le modifiche che potevi ripetere.
+
 ## Opening purchases
 
 The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a lossless format other than FLAC, are staged first; [lossy purchases](#lossy-sources-mp3-aac-opus) (MP3, AAC, Opus) are loaded as they are.
