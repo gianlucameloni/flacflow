@@ -1469,6 +1469,7 @@ export interface GeneralSettings {
   cover_names: string[];
   default_cover_names: string[];
   auto_analyze: boolean;
+  accuraterip_enabled: boolean;
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";
   /** warn when the front cover is smaller than this side in px; 0 = no check (DESIGN 17.7) */

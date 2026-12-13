@@ -81,7 +81,8 @@ export function useGeneralForm(opts: { id: string; label: string; dirty: boolean
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: () => api.putGeneralSettings(opts.body()),
-    onSuccess: () => {
+    onSuccess: (settings) => {
+      qc.setQueryData(["general-settings"], settings);
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["general-settings"] });

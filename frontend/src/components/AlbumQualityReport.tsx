@@ -68,7 +68,7 @@ function downloadReport(report: HTMLElement, filename: string, t: TFn) {
 const cell = "px-3 py-2 align-top";
 const detail = "block break-all text-xs font-normal text-zinc-600 dark:text-zinc-400";
 
-export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: { cueSource: boolean; album: AlbumSummary; tracks: TrackView[]; open: boolean; onClose: () => void }) {
+export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClose }: { showAccurateRip: boolean; album: AlbumSummary; tracks: TrackView[]; open: boolean; onClose: () => void }) {
   const t = useT();
   const report = useRef<HTMLDivElement>(null);
   const checked = tracks.filter(({ integrity }) => ["ok", "corrupt", "unverifiable"].includes(integrity.status)).length;
@@ -153,7 +153,7 @@ export function AlbumQualityReport({ album, tracks, cueSource, open, onClose }: 
           <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("qualityReport.limits")}</p>
         </div>
       )}
-      {open && cueSource && <AccurateRipPanel key={album.id} albumId={album.id} />}
+      {open && showAccurateRip && <AccurateRipPanel key={album.id} albumId={album.id} />}
     </Dialog>
   );
 }

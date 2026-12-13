@@ -8,7 +8,7 @@ const SECTIONS: Record<string, string[]> = {
   export: ["profiles", "encoders", "names", "history"],
   cleanup: ["archive"],
   automation: ["purchases", "auto", "notifications", "media", "hooks"],
-  system: ["language", "backup", "transfer", "info"],
+  system: ["language", "backup", "transfer", "experimental", "info"],
 };
 
 const content = (page: import("@playwright/test").Page) => page.getByTestId("settings-content");
@@ -36,6 +36,8 @@ test("the nav is a select on narrow screens", async ({ page }) => {
   await expect(page.getByTestId("settings-nav")).toBeHidden();
   await page.getByTestId("settings-nav-select").selectOption("automation#auto");
   await expect(content(page)).toHaveAttribute("data-section", "automation#auto");
+  await page.getByTestId("settings-nav-select").selectOption("system#experimental");
+  await expect(page.getByTestId("section-experimental")).toBeVisible();
 });
 
 test("the old tab names land on the right section", async ({ page }) => {

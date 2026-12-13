@@ -11,7 +11,7 @@ import { RulesSection } from "../components/ProviderSettings";
 import { SectionShell, SettingsLink, SettingsNavProvider, useSettingsNav, type SettingsNav } from "../components/SettingsShell";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
-import { InfoSection, LanguageSection } from "../components/SystemSettings";
+import { ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useLeave } from "../hooks/useUnsaved";
@@ -104,6 +104,8 @@ function Section({ id }: { id: SectionId }): ReactNode {
           <SettingsFilePanel />
         </SectionShell>
       );
+    case "experimental":
+      return <ExperimentalSection />;
     case "info":
       return <InfoSection />;
   }
