@@ -16,6 +16,7 @@ import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { WorkflowButtons } from "../components/WorkflowButtons";
+import { LibraryNotice } from "../components/LibraryNotice";
 import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -398,6 +399,7 @@ export function WorkspacePage() {
           </ul>
         </Alert>
       )}
+      {w.id != null && <LibraryNotice key={w.id} workspaceId={w.id} albums={albums.data ?? []} />}
       {versions.error && <Alert tone="warn">{t("versions.failed")}</Alert>}
       {matches && compare.size > 1 && (
         <Alert data-testid="versions-notice">

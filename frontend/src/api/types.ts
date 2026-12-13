@@ -2061,3 +2061,62 @@ export interface WorkspaceVersions {
   groups: { album_ids: number[]; reasons: VersionEvidence[] }[];
   albums: Record<number, { bytes: number; cover: [number, number] | null; tracks: EditionTrack[] }>;
 }
+
+export interface LibraryFolder {
+  id: number;
+  path: string;
+  kind: "export" | "reference";
+  available: boolean;
+  scanned_at: string | null;
+  albums: number;
+  tracks: number;
+}
+export interface LibraryScan {
+  status: "idle" | "running" | "done" | "cancelled" | "error";
+  folder_id: number | null;
+  path: string | null;
+  files: number;
+  albums: number;
+  skipped: number;
+  error: MsgText | null;
+}
+export interface LibraryAlbum {
+  source: string | null;
+  id: number;
+  folder_id: number;
+  folder: string;
+  kind: LibraryFolder["kind"];
+  artist: string;
+  title: string;
+  edition: string | null;
+  provider: string | null;
+  track_count: number;
+  formats: string[];
+  cover: boolean;
+  available: boolean;
+}
+export interface LibraryTrack {
+  size: number;
+  channels: number;
+  sample_rate: number;
+  id: number;
+  path: string;
+  title: string;
+  artist: string;
+  disc: number | null;
+  track: number | null;
+  format: string;
+  duration: number;
+  available: boolean;
+}
+export interface LibraryMatches {
+  workspace_id: number | null;
+  albums: Record<string, {
+    album: LibraryAlbum;
+    kind: "audio" | "release" | "metadata";
+    partial: boolean;
+    matched_tracks: number;
+    workspace_tracks: number;
+    library_tracks: number;
+  }[]>;
+}

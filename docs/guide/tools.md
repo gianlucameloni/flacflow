@@ -4,6 +4,24 @@ Use Tools to compare files, check folders, apply structure and tags, copy to a p
 
 Open a tool from the *Tools* menu or see the available tools under *All tools*. The old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect to their current pages.
 
+## Library
+
+Open *Library* in the main menu, even with no workspace open. Choose *Add folder*
+and pick an export or reference folder. If you have a FLAC collection and a
+smaller copy for your phone, start with the FLAC folder. Indexing both gives
+you a separate result for each copy.
+
+Search by artist, album, edition or source. Open an album to see where it
+lives, check its tracks and play it. Under *Indexed folders*, choose *Refresh
+index* after you add or move music. *Remove from index* forgets that folder
+and leaves its files on disk.
+
+When you open a new purchase, the workspace checks the last scan for possible
+matches. Expand the notice to see why an album came up and open the copy you
+already own. The same artist and title can appear on different masters.
+An audio match uses the checksums in the FLAC headers. For a fresh check
+of decoded audio across a folder, use [Folder check](#folder-check).
+
 ## Compare
 
 Tools › *Compare* validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.

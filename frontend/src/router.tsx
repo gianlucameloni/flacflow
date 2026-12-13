@@ -20,6 +20,7 @@ const FolderCheckPage = lazy(() => import("./pages/ToolPages").then((m) => ({ de
 const PlayerCopyPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.PlayerCopyPage })));
 const HistoryPage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.HistoryPage })));
 const ApplyStructurePage = lazy(() => import("./pages/ToolPages").then((m) => ({ default: m.ApplyStructurePage })));
+const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const ToolsPage = lazy(() => import("./pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const lazyPage = (node: ReactNode) => (
@@ -101,6 +102,11 @@ const oldCompareRoute = createRoute({
     throw redirect({ to: "/tools/compare", search: location.search as Record<string, unknown>, replace: true });
   },
 });
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library",
+  component: () => lazyPage(<LibraryPage />),
+});
 const toolsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tools",
@@ -144,7 +150,7 @@ const settingsRoute = createRoute({
   component: () => lazyPage(<SettingsPage />),
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, toolsRoute, compareRoute, folderCheckRoute, playerCopyRoute, historyRoute, applyStructureRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, libraryRoute, toolsRoute, compareRoute, folderCheckRoute, playerCopyRoute, historyRoute, applyStructureRoute, settingsRoute]);
 
 // Hash history keeps every URL relative to the page, so the app works behind any reverse-proxy path.
 export const router = createRouter({ routeTree, history: createHashHistory() });

@@ -1,0 +1,112 @@
+import { useQuery } from "@tanstack/react-query";
+import { Disc3, Play } from "lucide-react";
+import { useState } from "react";
+import { api } from "../api/client";
+import type { AlbumSummary, LibraryAlbum } from "../api/types";
+import { useT } from "../i18n";
+import { albumTitle, formatDuration } from "../lib";
+import { usePlayer } from "./Player";
+import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+
+export function LibraryCover({ album }: { album: LibraryAlbum }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="grid aspect-square w-full place-items-center overflow-hidden rounded-md bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
+      {album.available && album.cover && !failed
+        ? <img src={`api/library/albums/${album.id}/cover`} loading="lazy" alt="" className="h-full w-full object-contain" onError={() => setFailed(true)} />
+        : <Disc3 className="h-1/3 w-1/3" aria-hidden />}
+    </span>
+  );
+}
+
+export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: () => void }) {
+  const t = useT();
+  const player = usePlayer();
+  const detail = useQuery({ queryKey: ["library", "detail", album.id], queryFn: () => api.libraryAlbum(album.id), retry: false });
+  const a = detail.data?.album ?? album;
+  const tracks = detail.data?.tracks ?? [];
+  // Workspace IDs are positive. Keep the two queues distinct even if row IDs coincide.
+  const queue = tracks.filter((tr) => a.available && tr.available).map((tr) => ({
+    id: -tr.id, album: a.title, title: tr.title, duration: tr.duration,
+    channels: tr.channels, size: tr.size, sampleRate: tr.sample_rate, audioUrl: `api/library/tracks/${tr.id}/audio`,
+  }));
+  function play(id: number) {
+    const item = queue.find((q) => q.id === -id);
+    if (item) player.play(item, queue);
+  }
+  return (
+    <Dialog open size="lg" testId="library-detail" title={a.title} subtitle={[a.artist, a.edition, a.provider, a.source].filter(Boolean).join(" · ")}
+      onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
+      <div className="flex items-center gap-4">
+        <div className="w-24 shrink-0"><LibraryCover album={a} /></div>
+        <div className="min-w-0 space-y-1">
+          <div className="text-sm">{t("count.track", { n: a.track_count })} · {a.formats.join(" / ")}</div>
+          <div className="break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder}</div>
+          {queue.length > 0 && <Button icon={Play} size="sm" onClick={() => play(-queue[0]!.id)}>{t("library.play")}</Button>}
+        </div>
+      </div>
+      {detail.isPending && <p role="status">{t("common.loading")}</p>}
+      {detail.error && <Alert tone="error">{detail.error.message}</Alert>}
+      {(!a.available || tracks.length > queue.length) && <Alert tone="warn">{t("library.missing")}</Alert>}
+      <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {tracks.map((tr) => {
+          const active = player.current?.id === -tr.id;
+          return <li key={tr.id}>
+            <button type="button" className="flex w-full items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
+              aria-current={active ? "true" : undefined} disabled={!tr.available || !a.available}
+              title={tr.path} onClick={() => active ? player.toggle() : play(tr.id)}>
+              <span className="w-10 shrink-0 text-right tabular-nums">{[tr.disc, tr.track].filter((n) => n != null).join(".")}</span>
+              <span className="min-w-0 flex-1 break-words">{tr.title}
+                {tr.artist && tr.artist !== a.artist && <span className="block text-xs">{tr.artist}</span>}
+              </span>
+              <span className="hidden text-xs text-zinc-500 sm:block dark:text-zinc-400">{tr.format}</span>
+              <span className="tabular-nums">{formatDuration(tr.duration)}</span>
+              {active && player.playing ? t("player.pause") : t("player.play")}
+            </button>
+          </li>;
+        })}
+      </ol>
+    </Dialog>
+  );
+}
+
+export function LibraryNotice({ workspaceId, albums }: { workspaceId: number; albums: AlbumSummary[] }) {
+  const t = useT();
+  const [selected, setSelected] = useState<LibraryAlbum>();
+  const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
+  const matches = useQuery({
+    queryKey: ["albums", "library", workspaceId], queryFn: api.libraryMatches,
+    enabled: !!folders.data?.length && !!albums.length,
+  });
+  const found = matches.data;
+  if (matches.error || folders.error) return <Alert tone="warn">{t("library.failed")}</Alert>;
+  if (!folders.data?.length || found?.workspace_id !== workspaceId) return null;
+  const matched = albums.filter((a) => found.albums[a.id]?.length);
+  if (!matched.length) return null;
+  return <>
+    <Alert data-testid="library-notice">
+      <details>
+        <summary className="cursor-pointer font-medium">{t("library.notice", { n: matched.length })}</summary>
+        <p className="my-2">{t("library.hints")}</p>
+        {matched.map((a) => <div key={a.id} className="border-t border-current/20 py-2">
+          <strong>{albumTitle(a)}</strong> · <span className="break-all">{a.folder_rel}</span>
+          {found.albums[a.id]!.map((m) => (
+            <div key={m.album.id} className="mt-1 flex flex-wrap items-center gap-2">
+              <Badge tone="info">{m.kind === "audio"
+                ? t(m.partial ? "library.partial" : "library.audio", { n: m.matched_tracks, total: m.workspace_tracks, other: m.library_tracks })
+                : t(m.kind === "release" ? "library.release" : "library.metadata")}</Badge>
+              <button type="button" className="link min-w-0 break-all text-left" onClick={() => setSelected(m.album)}>
+                {m.album.artist} · {m.album.title} · {m.album.folder}
+              </button>
+              {!m.album.available && <Badge tone="warn">{t("library.offline")}</Badge>}
+            </div>
+          ))}
+        </div>)}
+      </details>
+    </Alert>
+    {selected && <LibraryDetail album={selected} close={() => setSelected(undefined)} />}
+  </>;
+}
