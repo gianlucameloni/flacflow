@@ -3689,7 +3689,7 @@ export const en: Record<MessageKey, Message> = {
   "be.plan.same_dest": "Same destination file as {first}",
   "be.plan.same_dest_more": "Same destination file as {first} (+{more})",
   "be.plan.sentence": "{text}.",
-  "be.plan.shared_album_folder": "Albums {albums} would share the export folder {path}. Change the profile or album tags so each album has its own folder.",
+  "be.plan.shared_album_folder": "Albums {albums} would share the export folder {path}. Use Folder name to give each edition a separate folder.",
   "be.plan.source_changed": "The source file changed after loading",
   "be.plan.source_corrupt": "Corrupt source file: {detail} (you can force the export of the track)",
   "be.plan.source_missing": "The source file is no longer available",
