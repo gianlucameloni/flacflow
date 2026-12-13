@@ -5,12 +5,13 @@ import re
 import signal
 import subprocess
 import sys
-import threading
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
 from urllib.request import Request, urlopen
+
 
 def export_sample(origin):
     def api(path, body=None):
