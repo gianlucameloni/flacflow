@@ -19,7 +19,7 @@ def resolve_inside(root: Path, rel: str) -> Path:
         raise UnsafePathError(Msg("path.unsafe_invalid"))
     rel = rel.strip()
     pure = PurePosixPath(rel)
-    if pure.is_absolute() or rel.startswith(("/", "\\")):
+    if Path(rel).drive or pure.is_absolute() or rel.startswith(("/", "\\")):
         raise UnsafePathError(Msg("path.unsafe_absolute"))
     if ".." in pure.parts or ".." in rel.replace("\\", "/").split("/"):
         raise UnsafePathError(Msg("path.unsafe_dotdot"))
