@@ -155,6 +155,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: local-build
@@ -172,7 +175,8 @@ jobs:
             zip -q "$archive" FlacFlow/VERSION
             sha256sum "$archive" > "$archive.sha256"
           done
-          gh release upload "v$VERSION" flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
+          python3 packaging/scoop.py flacflow-windows-x64.zip "$GITHUB_REPOSITORY" "$VERSION"
+          gh release upload "v$VERSION" flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
 
   e2e:
     name: End-to-end (Playwright)
