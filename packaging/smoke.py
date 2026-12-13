@@ -3,6 +3,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,18 +71,35 @@ def export_sample(origin):
 
 
 windows = sys.platform == "win32"
-with tempfile.TemporaryDirectory(prefix="Music test ") as directory:
+with tempfile.TemporaryDirectory(prefix="Música test ") as directory:
     with zipfile.ZipFile("flacflow.zip") as archive:
         archive.extractall(directory)
+        for name in ("FlacFlow.command", "FlacFlow.desktop", "flacflow.sh"):
+            entry = archive.getinfo("FlacFlow/" + name)
+            if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != 0o755:
+                sys.exit(f"Launcher lacks executable permissions in the ZIP: {name}")
+            if not windows:  # Python's extractall ignores POSIX mode bits.
+                (Path(directory) / entry.filename).chmod(entry.external_attr >> 16)
     app = Path(directory) / "FlacFlow"
-    command = ["cmd", "/c", "flacflow.cmd"] if windows else ["sh", "flacflow.sh"]
+    if windows:
+        cli = ["cmd", "/d", "/c", "call", str(app / "flacflow.cmd")]
+        menu = ["cmd", "/d", "/c", "call", str(app / "Open FlacFlow.cmd")]
+    else:
+        cli = [str(app / "flacflow.sh")]
+        menu = [str(app / "FlacFlow.command")]
+    # File managers can start the process outside the extracted folder.
+    env = {**os.environ, "TEMP": directory, "TMP": directory, "TMPDIR": directory}
+    help_text = subprocess.check_output([*cli, "--help"], cwd=directory, env=env, encoding="utf-8")
+    if "--demo" not in help_text or "--source" not in help_text:
+        sys.exit("Missing command-line launcher options")
     start = time.monotonic()
     proc = subprocess.Popen(
-        [*command, "--demo", "--port", "0", "--no-browser"], cwd=app,
+        [*menu, "--no-browser"], cwd=directory, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-        errors="replace", start_new_session=not windows,
-        env={**os.environ, "TEMP": directory, "TMP": directory, "TMPDIR": directory},
+        errors="replace", start_new_session=not windows, env=env,
     )
+    proc.stdin.write("D\n")
+    proc.stdin.close()
     try:
         for line in proc.stdout:
             print(line, end="", flush=True)
