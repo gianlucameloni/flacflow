@@ -1,3 +1,4 @@
+import { EqFiles } from "./EqFiles";
 import { useState } from "react";
 import { useEqPresets, type SavedPreset } from "../hooks/useEqPresets";
 import { type EqSettings, DEFAULT_EQ } from "../audio/equalizer";
@@ -22,6 +23,7 @@ export function EqSection() {
       <BrowserPresets store={store} />
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
       <Button onClick={() => edit()} disabled={store.busy}>{t("eqStore.new")}</Button>
+      <EqFiles />
       {!store.presets.length && !store.busy && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("eqStore.empty")}</p>}
       <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {store.presets.map((p) => <li key={p.name} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">

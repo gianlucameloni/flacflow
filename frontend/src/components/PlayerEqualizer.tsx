@@ -1,5 +1,6 @@
+import { EqFiles } from "./EqFiles";
 import { Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   DEFAULT_BAND, EQ_LIMITS, FILTER_TYPES, MAX_EQ_BANDS, limitEq, type EqBand, type EqSettings,
 } from "../audio/equalizer";
@@ -51,7 +52,8 @@ function EqNumber({ label, value, limits, step, onChange, disabled }: {
   );
 }
 
-export function PlayerEqualizer({ settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+export function PlayerEqualizer({ sampleRate, settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+  sampleRate?: number | null;
   editing?: boolean;
   initialName?: string;
   settings: EqSettings;
@@ -63,6 +65,12 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
 }) {
   const t = useT();
   const store = useEqPresets();
+  const previous = useRef<EqSettings | null>(null);
+  const change = useRef(onChange);
+  change.current = onChange;
+  useEffect(() => () => {
+    if (previous.current) change.current(previous.current);
+  }, []);
   const { presets } = store;
   const [name, setName] = useState(initialName);
   const names = {
@@ -167,6 +175,26 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
       {store.error && <Alert tone="error">{store.error.message}</Alert>}
       <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("eqStore.shared")}</p>
       {!editing && <BrowserPresets store={store} />}
+      <EqFiles editor={{
+        sampleRate,
+        current: {
+          name: presetName || selected?.name || (builtin ? names[builtin as keyof typeof names] : t("player.eqModified")),
+          bands: settings.bands, preampDb: settings.preampDb,
+        },
+        load: (preset) => {
+          setName(preset.name);
+          onChange({ bands: preset.bands, preampDb: preset.preampDb, enabled: false });
+        },
+        monitor: editing || !available ? undefined : (next) => {
+          if (next) {
+            previous.current ??= settings;
+            onChange(next);
+          } else if (previous.current) {
+            onChange(previous.current);
+            previous.current = null;
+          }
+        },
+      }} />
       {!editing && <Field label={t("player.eqVolume", { n: Math.round(volume * 100) })}>
         <input type="range" className="w-full max-w-64 accent-indigo-600" min={0} max={100} step={1}
           value={Math.round(volume * 100)} onChange={(e) => onVolume(Number(e.target.value) / 100)} />

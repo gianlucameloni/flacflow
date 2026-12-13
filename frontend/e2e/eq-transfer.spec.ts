@@ -1,0 +1,64 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "./fixtures";
+import type { PresetCollection } from "../src/hooks/useEqPresets";
+
+test.use({ locale: "en-US" });
+const file = (name: string, text: string) => ({ name, buffer: Buffer.from(text), mimeType: "text/plain" });
+const txt = "Preamp: -4 dB\nFilter 1: ON PK Fc 100 Hz Gain 2 dB Q 1.5";
+
+test("review a shelf, transfer a preset and avoid overwriting the collection", async ({ api, page }) => {
+  const url = "/api/settings/eq-presets";
+  const initial = await api.json<PresetCollection>("get", url);
+  const download = async (name: string) => {
+    const event = page.waitForEvent("download");
+    await page.getByRole("button", { name, exact: true }).click();
+    return readFile(await (await event).path(), "utf8");
+  };
+  try {
+    await page.goto("/#/settings?tab=system&section=equalizer");
+    const input = page.getByTestId("section-equalizer").getByTestId("eq-file");
+    await input.setInputFiles(file("bad.txt", txt + "\nGraphicEQ: 20 1"));
+    await expect(page.getByText(/Line 3/)).toBeVisible();
+    await input.setInputFiles(file("Studio.txt", txt + "\nFilter 2: ON LSC Fc 80 Hz Gain 3 dB Q 1.2"));
+    const preview = page.getByTestId("eq-import");
+    const save = preview.getByRole("button", { name: /Save to settings/ });
+    await expect(save).toBeDisabled();
+    await expect(preview.getByRole("img")).toBeVisible();
+    await preview.getByRole("checkbox").check();
+    await save.click();
+    await expect(preview).toHaveCount(0);
+    const collection = await download("Download all presets · JSON");
+    expect(JSON.parse(collection).kind).toBe("collection");
+    await input.setInputFiles(file("backup.json", collection));
+    await expect(save).toBeDisabled();
+    await preview.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Studio", exact: true }).click();
+    await page.getByRole("button", { name: "Export preset", exact: true }).click();
+    const json = JSON.parse(await download("FlacFlow JSON"));
+    expect(json.preset.bands[1].q).toBeCloseTo(Math.SQRT1_2);
+    await page.getByRole("button", { name: "Export preset", exact: true }).click();
+    expect(await download("Equalizer APO / AutoEq TXT")).toContain("ON LSC Fc 80 Hz Gain 3 dB Q 0.707");
+  } finally {
+    const current = await api.json<PresetCollection>("get", url);
+    await api.json("put", url, { presets: initial.presets, revision: current.revision });
+  }
+});
+
+test("audition is temporary and loading into the editor keeps EQ off", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/");
+  await page.getByTestId("workspace-play").click();
+  await page.getByTestId("player-eq-open").click();
+  const editor = page.getByTestId("player-eq");
+  const input = editor.getByTestId("eq-file");
+  const preview = page.getByTestId("eq-import");
+  await input.setInputFiles(file("Trial.txt", txt));
+  await preview.getByRole("button", { name: "Listen with this preset" }).click();
+  await expect(editor.locator('input[type="checkbox"]').first()).toBeChecked();
+  await preview.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor.getByRole("checkbox")).not.toBeChecked();
+  await input.setInputFiles(file("Trial.txt", txt));
+  await preview.getByRole("button", { name: "Load into editor with EQ off" }).click();
+  await expect(editor.getByLabel("Preset name")).toHaveValue("Trial");
+  await expect(editor.getByRole("checkbox")).not.toBeChecked();
+});
