@@ -24,6 +24,12 @@ Post-export scripts in the `hooks` folder require macOS or Linux.
 
 The source folder must already exist. Choose a separate folder for exports. FlacFlow serves the interface at `http://127.0.0.1:8080` and opens your browser when it’s ready. Use `--no-browser` to open the URL yourself or `--port 8081` if another application uses port 8080. Keep the terminal open while you work and press Ctrl+C there to stop.
 
+## Open a dedicated desktop window
+
+The standalone release includes the native helper. In a source checkout, build it once with `python3 packaging/window/build.py desktop`, then add `--window` to your normal launch command. On macOS use the Xcode command line tools. On Linux use a C++17 compiler, pkg-config, GTK 3 and WebKitGTK 4.1 development files. On Windows run the build with Python 3.12 from an x64 Visual Studio developer prompt. The helper uses the installed system webview and downloads verified build inputs during compilation.
+
+Closing the window stops the server. You can combine `--window` with `--demo --port 0` for a disposable session. See the [standalone guide](../standalone.md#use-a-dedicated-window) for runtime requirements.
+
 ## Where your files go
 
 On macOS the default data folder is `~/Library/Application Support/FlacFlow`. On Windows it is `%LOCALAPPDATA%\FlacFlow`. On Linux it is `$XDG_DATA_HOME/flacflow`, falling back to `~/.local/share/flacflow`. The `config` subfolder holds the database, settings and cache. Use `--config DIR` to choose another location.

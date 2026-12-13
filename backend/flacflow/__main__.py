@@ -38,7 +38,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", type=Path, help="folder for the database, settings and cache")
     p.add_argument("--demo", action="store_true", help="try synthetic purchases in a disposable library")
     p.add_argument("--port", type=int, default=8080, help="local HTTP port (default: 8080)")
-    p.add_argument("--no-browser", action="store_true", help="print the URL without opening a browser")
+    display = p.add_mutually_exclusive_group()
+    display.add_argument("--no-browser", dest="display", action="store_const", const="headless",
+                         help="print the URL without opening a browser")
+    display.add_argument("--window", dest="display", action="store_const", const="window",
+                         help="open a desktop window and stop the server when it closes")
+    p.set_defaults(display="browser")
     p.add_argument("--version", action="version", version="FlacFlow " + os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
     return p
 
@@ -95,7 +100,11 @@ def lock_config(lock) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def serve(settings, port: int, open_browser: bool) -> None:
+def window_helper() -> Path:
+    return REPO / "desktop" / ("flacflow-window.exe" if os.name == "nt" else "flacflow-window")
+
+
+def serve(settings, port: int, display: str) -> None:
     import uvicorn
 
     from .main import create_app
@@ -107,13 +116,28 @@ def serve(settings, port: int, open_browser: bool) -> None:
         sock.listen()
         url = f"http://{HOST}:{sock.getsockname()[1]}"
 
+        window = None
+
         class BrowserServer(uvicorn.Server):
             async def startup(self, sockets=None):
+                nonlocal window
                 await super().startup(sockets=sockets)
                 if self.started:
-                    print(f"Open {url} in your browser. Press Ctrl+C here to stop.", flush=True)
-                    if open_browser:
+                    if display == "window":
+                        profile = settings.config / "webview"
+                        window = subprocess.Popen([window_helper(), url], env={
+                            **os.environ, "WEBVIEW2_USER_DATA_FOLDER": str(profile),
+                        })
+                        print(f"Desktop window at {url}. Close the window to stop.", flush=True)
+                    else:
+                        print(f"Open {url} in your browser. Press Ctrl+C here to stop.", flush=True)
+                    if display == "browser":
                         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+            async def on_tick(self, counter):
+                if window is not None and window.poll() is not None:
+                    return True
+                return await super().on_tick(counter)
 
         settings.config.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (settings.config / ".launcher.lock").open("ab") as lock:
@@ -124,7 +148,18 @@ def serve(settings, port: int, open_browser: bool) -> None:
             settings.source.mkdir(parents=True, exist_ok=True)
             server = BrowserServer(uvicorn.Config(create_app(settings), host=HOST, port=port,
                                                   proxy_headers=False, timeout_graceful_shutdown=5))
-            server.run(sockets=[sock])
+            try:
+                server.run(sockets=[sock])
+                if window is not None and window.poll() not in (0, None):
+                    raise launcher_error(Msg("launcher.window_failed", status=window.returncode))
+            finally:
+                if window is not None and window.poll() is None:
+                    window.terminate()
+                    try:
+                        window.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        window.kill()
+                        window.wait()
 
 
 def run_demo(args: argparse.Namespace, static: Path) -> None:
@@ -147,7 +182,7 @@ def run_demo(args: argparse.Namespace, static: Path) -> None:
             print(f"Creating a disposable demo library in {base}", flush=True)
             subprocess.run([sys.executable, str(script), "--dest", str(settings.source)],
                            env={**os.environ, "TMPDIR": str(base)}, check=True)
-            serve(settings, args.port, not args.no_browser)
+            serve(settings, args.port, args.display)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -162,11 +197,13 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--demo creates its own folders. Omit --source, --export, --extra-export-root and --config.")
     try:
         static = preflight()
+        if args.display == "window" and not window_helper().is_file():
+            raise launcher_error(Msg("launcher.missing_window"))
         if args.demo:
             run_demo(args, static)
             return 0
         settings = local_settings(args, data_home(), static)
-        serve(settings, args.port, not args.no_browser)
+        serve(settings, args.port, args.display)
     except ModuleNotFoundError as exc:
         p.exit(1, f"Missing Python dependency {exc.name}. Run uv sync --frozen --project backend.\n")
     except subprocess.CalledProcessError as exc:

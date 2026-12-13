@@ -6,11 +6,14 @@ if [ ! -x "$root/runtime/bin/python3.12" ]; then
 fi
 
 while :; do
-    printf '\nFlacFlow\nEnter = open your library    D = try the demo    Q = quit\n> '
+    printf '\nFlacFlow\nEnter = open your library    D = try the demo    Q = quit\n'
+    if [ -x "$root/desktop/flacflow-window" ]; then printf 'W = open a desktop window\n'; fi
+    printf '> '
     IFS= read -r selection || exit 0
     case $selection in
         '') break ;;
         d|D) set -- --demo --port 0 "$@"; break ;;
+        w|W) [ -x "$root/desktop/flacflow-window" ] || continue; set -- --window "$@"; break ;;
         q|Q) exit 0 ;;
     esac
 done

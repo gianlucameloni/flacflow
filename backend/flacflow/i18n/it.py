@@ -6,6 +6,8 @@ from typing import Any
 
 IT: dict[str, Any] = {
     # ---- local launcher
+    "launcher.missing_window": "Questa versione non include la finestra desktop. Scarica l’archivio standalone oppure ometti --window per usare il browser.",
+    "launcher.window_failed": "La finestra desktop si è chiusa con il codice {status}. Controlla il runtime webview di sistema oppure ometti --window per usare il browser.",
     "launcher.missing_generator": "Generatore di esempi assente in {path}. Imposta FLACFLOW_SAMPLE_SCRIPT sul percorso di make_samples.py.",
     "launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
     "launcher.missing_tools": "Installa gli strumenti audio mancanti e aggiungili al PATH: {tools}",

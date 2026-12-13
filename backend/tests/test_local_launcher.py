@@ -201,3 +201,17 @@ def test_extra_folder_must_exist_and_be_separate(tmp_path):
         args.extra_export_root = folder
         with pytest.raises(ValueError, match="overlaps"):
             launcher.local_settings(args, tmp_path, tmp_path)
+
+
+def test_window_option_requires_helper_before_demo(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(launcher, "REPO", tmp_path)
+    monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
+    (tmp_path / "index.html").touch()
+    with pytest.raises(SystemExit) as exc:
+        launcher.main(["--window", "--demo"])
+    assert exc.value.code == 1
+    assert "standalone archive" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == [tmp_path / "index.html"]
+    with pytest.raises(SystemExit) as exc:
+        launcher.parser().parse_args(["--no-browser", "--window"])
+    assert exc.value.code == 2
