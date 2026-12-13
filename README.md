@@ -88,3 +88,7 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 ## Versions and images
 
 Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.39.0`) and update it after reading the release notes. The tags `0.39`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
+
+## License
+
+FlacFlow is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only).
