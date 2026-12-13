@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from conftest import txt, wait_loaded, wait_until
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
+from test_integrity import wait_integrity
 
 from flacflow.core import providers as pv
 from flacflow.core.rules import AlbumContext, TrackState
@@ -623,9 +624,8 @@ def test_simulation_uses_projected_tags_and_occupied_paths_without_writing(aclie
     src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", TITLE=True)
     assert aclient.post("/api/workspace/open", json={"path": "Acquisti/Glass - Tidal"}).status_code == 202
     wait_loaded(aclient)
-    status = lambda: aclient.get("/api/integrity").json()["summary"]  # noqa: E731
-    aclient.post("/api/integrity/check", json={"all": True})
-    wait_until(lambda: status()["ok"] == 2, 20, 0.05, "verified source tracks")
+    # Opening the workspace starts integrity checks. Let them finish before snapshotting tracks.
+    assert wait_integrity(aclient)["summary"]["ok"] == 2
     history = aclient.get("/api/history").json()
     album = aclient.get("/api/albums").json()[0]
     tracks = aclient.get(f"/api/albums/{album['id']}/tracks").json()["tracks"]
