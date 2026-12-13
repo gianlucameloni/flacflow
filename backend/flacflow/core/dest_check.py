@@ -89,7 +89,7 @@ def album_files(folder: Path, cancel: threading.Event | None = None) -> tuple[li
                 continue
             total += 1
             if len(out) < MAX_LISTED:
-                out.append(os.path.relpath(os.path.join(dirpath, name), folder))
+                out.append((Path(dirpath) / name).relative_to(folder).as_posix())
         if seen >= MAX_WALK or (cancel is not None and cancel.is_set()):
             break
     return out, total

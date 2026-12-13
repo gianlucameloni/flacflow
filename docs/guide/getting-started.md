@@ -6,7 +6,9 @@ This guide takes a first purchase from the source folder to the export and the c
 
 FlacFlow needs the volumes described in [Deploy](deploy.md#volumes): `/source` for the purchases, the export folders and `/config` for its state. The interface is at `http://<unraid-ip>:8080`.
 
-The default export profile is *Standard* (FLAC and MP3 with the original cover). Profiles and encoder profiles are edited under *Settings › Export › Export profiles* and *MP3 encoder profiles* (see [Export profiles](export.md#export-profiles-and-encoder-profiles)). The initial providers and the Common pipeline are described in [Rules](rules.md#initial-providers-and-common-pipeline).
+The default export profile is *Standard* (FLAC and MP3 with the original cover). Profiles and encoder profiles are edited under *Settings › Export › Export profiles* and *MP3 encoder profiles* (see [Export profiles](export.md#export-profiles-and-encoder-profiles)). The initial providers and the Common pipeline are described in [Rules](rules.md#initial-providers-and-common-rules).
+
+On the empty Workspace, *Your first export* shows the source path and the enabled destinations in your export profile. Use *Browse source* to open a purchase or *Edit export profiles* to change a destination. These paths are on the server. If you use Docker, set the volume mounts in your container configuration. *Hide setup guide* remembers your choice in this browser.
 
 ## How it works
 

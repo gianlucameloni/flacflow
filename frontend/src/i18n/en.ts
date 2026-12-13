@@ -2,6 +2,47 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. Follows the English glossary in docs/UX_REVIEW.md. */
 export const en: Record<MessageKey, Message> = {
+  // first export guide
+  "firstExport.title": "Your first export",
+  "firstExport.dismiss": "Hide setup guide",
+  "firstExport.sourceTitle": "Open a purchase",
+  "firstExport.sourceMissing": "FlacFlow can’t find this source folder.",
+  "firstExport.sourceHelp": "Pick a purchase from the list or browse the source for a folder.",
+  "firstExport.destTitle": "Check the destinations",
+  "firstExport.profile": "Export profile: {name}",
+  "firstExport.noFolder": "Folder not set",
+  "firstExport.noDestinations": "No export destinations are enabled.",
+  "firstExport.unavailable": "Some setup details couldn’t be loaded.",
+  "firstExport.editProfiles": "Edit export profiles",
+  "firstExport.previewTitle": "Review the export",
+  "firstExport.previewHelp": "After opening a purchase, review its tags and any suggested rules. Open Export to check the file paths before you start.",
+  "firstExport.mounts": "These paths are on the server. If you run FlacFlow in a container, set its mounts in your container configuration.",
+
+  // naming presets
+  "namingPresets.title": "Ready-made naming templates",
+  "namingPresets.help": "These examples use a track from disc 2. Choose a template for this destination, then save your changes.",
+  "namingPresets.year": "Artist and album with year",
+  "namingPresets.album": "Artist and album",
+  "namingPresets.alphabetical": "Artist and album, grouped A–Z",
+  "namingPresets.use": "Use template",
+  "namingPresets.useNamed": "Use template: {name}",
+  "namingPresets.selected": "Selected",
+
+  // starter export profiles
+  "starterProfiles.title": "Create from a starter profile",
+  "starterProfiles.choose": "Starter profile",
+  "starterProfiles.home": "Home server (FLAC)",
+  "starterProfiles.portable": "Portable AAC",
+  "starterProfiles.car": "MP3 for car",
+  "starterProfiles.create": "Create export profile",
+  "starterProfiles.nameUsed": "Choose a different name. A profile already uses this one.",
+  "starterProfiles.vbr": "VBR quality {quality}, ID3v{version}",
+  "starterProfiles.bitrate": "{mode} {bitrate} kbps, ID3v{version}",
+  "starterProfiles.bitrateOnly": "{n} kbps",
+  "starterProfiles.coverMax": "Cover up to {n} px",
+  "starterProfiles.coverOriginal": "Original cover size",
+  "starterProfiles.playerHelp": "Check which formats and tag versions your player supports.",
+
   // analysisStatus
   "analysisStatus.done": "Analysed",
   "analysisStatus.error": "Spectral analysis failed",
@@ -3116,6 +3157,12 @@ export const en: Record<MessageKey, Message> = {
   "be.label.set_albumartist": "Set ALBUMARTIST on the album",
   "be.label.set_disc_total": "Set DISCTOTAL to {total}",
   "be.label.unify_tag": "Unify {tag} to “{values}”",
+  "be.launcher.locked": "Another FlacFlow process is using {path}",
+  "be.launcher.missing_frontend": "Missing frontend at {path}. Run npm ci and npm run build in frontend/, or set FLACFLOW_STATIC.",
+  "be.launcher.missing_generator": "Missing sample generator: {path}. Set FLACFLOW_SAMPLE_SCRIPT to make_samples.py.",
+  "be.launcher.missing_source": "Source folder does not exist: {path}",
+  "be.launcher.missing_tools": "Install the missing audio tools and add them to PATH: {tools}",
+  "be.launcher.overlap": "Source, export and config folders must be separate: {first} overlaps {second}",
   "be.lyrics.bad_response": "LRCLIB sent an answer that cannot be read",
   "be.lyrics.busy": "Lyrics are already being fetched",
   "be.lyrics.export_running": "Export running: wait for it to finish before fetching lyrics",

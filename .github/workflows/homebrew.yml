@@ -1,0 +1,62 @@
+name: Homebrew smoke test
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/homebrew.yml
+      - Formula/flacflow.rb
+      - backend/flacflow/__main__.py
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - frontend/package.json
+      - frontend/package-lock.json
+      - scripts/make_samples.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the formula from this checkout
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          tap="$(mktemp -d "$RUNNER_TEMP/flacflow-tap.XXXXXX")"
+          mkdir "$tap/Formula"
+          git branch homebrew-smoke
+          sed "s@^  head .*@  head \"file://$GITHUB_WORKSPACE\", using: :git, branch: \"homebrew-smoke\"@" \
+            Formula/flacflow.rb > "$tap/Formula/flacflow.rb"
+          git -C "$tap" init -b main
+          git -C "$tap" add Formula/flacflow.rb
+          git -C "$tap" -c user.name=CI -c user.email=ci@example.com commit -m "Point the formula at this checkout"
+          brew tap flacflow-ci/flacflow "$tap"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --formula flacflow-ci/flacflow/flacflow
+          fi
+          brew install --HEAD flacflow-ci/flacflow/flacflow
+          brew test flacflow-ci/flacflow/flacflow
+      - name: Launch the demo and check the API and frontend
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/flacflow-cache
+        run: |
+          log="$RUNNER_TEMP/flacflow.log"
+          flacflow --demo --port 0 --no-browser > "$log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat "$log"' EXIT
+          url=""
+          for attempt in {1..120}; do
+            kill -0 "$pid" || exit 1
+            url="$(sed -n 's/^Open \(http:\/\/127\.0\.0\.1:[0-9]*\) in your browser\..*/\1/p' "$log" | head -n 1)"
+            if [ -n "$url" ]; then break; fi
+            sleep 0.25
+          done
+          test -n "$url"
+          curl --fail --silent --show-error "$url/api/health" | grep -q '"status":"ok"'
+          curl --fail --silent --show-error "$url/" | grep -q '<title>FlacFlow</title>'

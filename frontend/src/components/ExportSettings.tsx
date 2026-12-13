@@ -6,6 +6,8 @@ import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExt
 import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
+import { NamingPresets } from "./NamingPresets";
+import { StarterExportProfiles } from "./StarterExportProfiles";
 import { TemplateFunctionsHelp } from "./TemplateFunctionsHelp";
 import { TemplatePreviewList } from "./TemplatePreviewList";
 import { toast } from "./Toast";
@@ -20,6 +22,7 @@ import { Link } from "@tanstack/react-router";
 import { IntlFormatCard } from "./GeneralSections";
 import { SectionShell, SettingsLink } from "./SettingsShell";
 import { useT } from "../i18n";
+import { comparablePath, isAbsolutePath, siblingPath } from "../nativePaths";
 
 
 function Help() {
@@ -70,9 +73,10 @@ function DestinationEditor<T extends DestinationConfig>({
   const t = useT();
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
   const [picking, setPicking] = useState(false);
-  const base = value.base_path.replace(/\/+$/, "");
-  const inRoot = roots.some((r) => base === r.replace(/\/+$/, "") || base.startsWith(r.replace(/\/+$/, "") + "/"));
-  const baseError = !base.startsWith("/") ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
+  const base = value.base_path;
+  const key = comparablePath(base);
+  const inRoot = roots.map(comparablePath).some((root) => key === root || key.startsWith(root + "/"));
+  const baseError = !isAbsolutePath(base) ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
   const [advOpen, setAdvOpen] = usePersistentState<boolean>(`flacflow.exportAdvanced.${ext}`, false);
   const phone = ext === "opus" || ext === "m4a";
   // a disabled destination is one line: its fields are not needed until it is turned on
@@ -136,6 +140,7 @@ function DestinationEditor<T extends DestinationConfig>({
           aria-label={t("exportSettings.templateOf", { title })}
         />
       </Field>
+      <NamingPresets ext={ext} value={value.template} onChange={(template) => set({ template })} />
       <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
@@ -617,6 +622,10 @@ function ExportProfiles() {
   const [sel, setSel] = useState<number | null>(null);
   const list = profiles.data ?? [];
   const current = list.find((p) => p.id === sel) ?? list[0];
+  const onCreated = (profile: ExportProfile) => {
+    setSel(profile.id);
+    void qc.invalidateQueries({ queryKey: ["export-profiles"] });
+  };
   const create = useMutation({
     mutationFn: (name: string) => {
       const base = current;
@@ -628,10 +637,7 @@ function ExportProfiles() {
         flac_lite: base?.flac_lite ?? ({ enabled: false, base_path: settings.data?.default_bases.flac_lite ?? "", template: "{artist}/{album}/{track:02}. {title}", cover_mode: "source", cover_max_px: 1000, jpeg_quality: 90, cover_jpg: false, replaygain: "off", verify: true, playlist: false, lrc: true, intl_titles: "compose", limit_rate: true, limit_depth: true, compression: 8, fill_md5: true, checksums: "none" } as FlacLiteConfig),
       });
     },
-    onSuccess: (p) => {
-      setSel(p.id);
-      void qc.invalidateQueries({ queryKey: ["export-profiles"] });
-    },
+    onSuccess: onCreated,
     onError: (e) => toast(errMsg(e), "error"),
   });
   if (profiles.isLoading || !settings.data || !encoders.data)
@@ -641,11 +647,14 @@ function ExportProfiles() {
       </p>
     );
   return (
-    <div className="grid gap-4 md:grid-cols-[220px_1fr]">
-      <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
-      <section className="min-w-0">
-        {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
-      </section>
+    <div className="space-y-4">
+      <StarterExportProfiles profiles={list} encoders={encoders.data} settings={settings.data} onCreated={onCreated} />
+      <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+        <SideList items={list} selected={current?.id ?? null} onSelect={setSel} onCreate={(n) => create.mutate(n)} placeholder={t("exportSettings.newProfile")} />
+        <section className="min-w-0">
+          {current ? <ProfileEditor profile={current} encoders={encoders.data} settings={settings.data} /> : <EmptyState title={t("exportSettings.noProfiles")}>{t("exportSettings.createOneWith")}</EmptyState>}
+        </section>
+      </div>
     </div>
   );
 }
@@ -926,18 +935,15 @@ function SanitisationCard() {
   );
 }
 
-const trimSlash = (p: string) => p.replace(/\/+$/, "");
-
 /** One-time notice (UX review 2, P2-5): a phone folder equal to the MP3 one is suggested to be separate. Nothing is changed. */
 function PhoneFolderNotice() {
   const t = useT();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const [dismissed, setDismissed] = usePersistentState<boolean>("flacflow.phoneFolderNotice", false);
   if (dismissed) return null;
-  const shared = (profiles.data ?? []).find((p) => p.opus.enabled && trimSlash(p.opus.base_path) !== "" && trimSlash(p.opus.base_path) === trimSlash(p.mp3.base_path));
+  const shared = (profiles.data ?? []).find((p) => p.opus.enabled && p.opus.base_path !== "" && comparablePath(p.opus.base_path) === comparablePath(p.mp3.base_path));
   if (!shared) return null;
-  const mp3 = trimSlash(shared.mp3.base_path);
-  const suggestion = `${mp3.slice(0, Math.max(mp3.lastIndexOf("/"), 0))}/phone`;
+  const suggestion = siblingPath(shared.mp3.base_path, "phone");
   return (
     <Alert tone="info" data-testid="phone-folder-notice">
       <div className="flex flex-wrap items-center gap-2">
