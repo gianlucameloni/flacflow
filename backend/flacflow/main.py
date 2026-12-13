@@ -356,4 +356,10 @@ def app_factory() -> FastAPI:  # for `uvicorn flacflow.main:app`
     return create_app()
 
 
-app = app_factory()
+def __getattr__(name: str) -> FastAPI:
+    # The ASGI entry point reads container settings only when that entry point is requested.
+    if name == "app":
+        app = app_factory()
+        globals()[name] = app
+        return app
+    raise AttributeError(name)
