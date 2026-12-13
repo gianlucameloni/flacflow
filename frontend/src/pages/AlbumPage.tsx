@@ -7,6 +7,7 @@ import type { PipelineRequest } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { AlbumHeader } from "../components/AlbumHeader";
+import { AlbumQualityReport } from "../components/AlbumQualityReport";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ReviewPanel, isReviewKind } from "../components/ReviewPanel";
 import { DEFAULT_ALBUM_FIELDS } from "../components/SelectionPanel";
@@ -48,6 +49,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
   const albumFields = general.data?.album_fields ?? DEFAULT_ALBUM_FIELDS;
   const [focusReq, setFocusReq] = useState<{ tag: string; id: number } | null>(null);
   const [spectroId, setSpectroId] = useState<number | null>(null);
+  const [reportAlbumId, setReportAlbumId] = useState<number | null>(null);
   const askFocus = (tag: string) => {
     setSelection(albumFields.some((k) => k.toUpperCase() === tag.toUpperCase()) ? new Set() : new Set((tracks ?? []).map((x) => x.id)));
     setFocusReq((r) => ({ tag, id: (r?.id ?? 0) + 1 }));
@@ -107,6 +109,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
         onRun={() => runRules([...selection])}
         runTitle={rulesTitle}
         onFocusTag={askFocus}
+        onQualityReport={() => setReportAlbumId(album.id)}
         onSpectrogram={() => {
           const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
           if (sus) setSpectroId(sus.id);
@@ -140,6 +143,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           focusRequest={focusReq}
         />
       )}
+      <AlbumQualityReport album={album} tracks={tracks ?? []} open={reportAlbumId === album.id} onClose={() => setReportAlbumId(null)} />
       <SpectrogramDialog track={(tracks ?? []).find((x) => x.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
       <PipelineDialog request={request} title={t("workspace.runRulesTitle", { name: albumTitle(album) })} onClose={() => setRequest(null)} />
     </div>

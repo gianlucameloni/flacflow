@@ -25,6 +25,7 @@ export function AlbumHeader({
   runTitle,
   exportAction,
   onSpectrogram,
+  onQualityReport,
   onFocusTag,
 }: {
   album: AlbumSummary;
@@ -33,6 +34,7 @@ export function AlbumHeader({
   runTitle: string;
   exportAction?: ReactNode;
   onSpectrogram: () => void;
+  onQualityReport: () => void;
   onFocusTag: (tag: string) => void;
 }) {
   const t = useT();
@@ -74,6 +76,7 @@ export function AlbumHeader({
             <span>{meta.join(" · ")}</span>
             <SourceBadge kind={album.source_kind} summary={album.source_summary} />
             <AlbumInfo album={album} coverInfo={coverInfo} onSpectrogram={onSpectrogram} onFocusTag={onFocusTag} />
+            {tracks.length > 0 && <button className="link" type="button" aria-haspopup="dialog" onClick={onQualityReport}>{t("qualityReport.title")}</button>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -1,0 +1,99 @@
+import { pathToFileURL } from "node:url";
+import type { AlbumTracks } from "../src/api/types";
+import { expect, test } from "./fixtures";
+
+test("quality report shows measured and pending tracks and downloads an offline snapshot", async ({ page, context, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks/Aria Nova - Spectrum");
+  const [album] = await api.albums();
+  const endpoint = `/api/albums/${album!.id}/tracks`;
+  const readTracks = async () => (await api.json<AlbumTracks>("get", endpoint)).tracks;
+  const [first] = await readTracks();
+  await api.json("post", "/api/analysis/run", { track_ids: [first!.id] });
+  await expect.poll(async () => (await readTracks())[0]?.analysis.status).toBe("done");
+  await expect.poll(async () => (await readTracks())[0]?.integrity.status).toBe("ok");
+  const levels = (await readTracks())[0]!.analysis.data!.levels!;
+
+  const checksRequested: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/analysis/run") || path.endsWith("/integrity/check") || path.endsWith("/spectrogram")) checksRequested.push(path);
+  });
+  const longName = `A:B "C" ? <D> / E * | ${"音楽".repeat(64)}`;
+  await api.json("post", "/api/tracks/edit", {
+    items: (await readTracks()).map((track) => ({ track_id: track.id, ops: [{ op: "set", key: "ALBUM", values: [longName] }] })),
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(`/#/album/${album!.id}`);
+  const opener = page.getByRole("button", { name: "Report qualità album" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const report = page.getByRole("dialog", { name: "Report qualità album" });
+  const table = report.getByRole("table", { name: "Misure di qualità per traccia" });
+  const heading = report.getByRole("heading", { name: longName, exact: true });
+  const region = report.getByRole("region", { name: "Misure di qualità per traccia" });
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await report.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const rows = table.getByRole("row");
+  await expect(rows).toHaveCount(4);
+  const measured = table.getByRole("row", { name: /Prism/ });
+  await expect(measured.getByRole("cell")).toHaveText([
+    "Integro",
+    "24 bit · 96 kHz",
+    /confidenza/,
+    String(levels.dr),
+    `${levels.true_peak_db!.toFixed(1).replace(".", ",")} dBTP`,
+    String(levels.clipped_runs),
+  ]);
+  const pending = table.getByRole("row", { name: /Refraction/ });
+  await expect(pending).toContainText("Non analizzato");
+  await expect(pending.getByText("Non misurato", { exact: true })).toHaveCount(3);
+  await expect(report).toContainText("Risultati spettrali disponibili per 1 su 3 tra le tracce analizzabili.");
+
+  const downloading = page.waitForEvent("download");
+  await report.getByRole("button", { name: "Scarica HTML" }).click();
+  const download = await downloading;
+  const filename = download.suggestedFilename();
+  expect(filename).toMatch(/^flacflow-quality-A-B -C- - -D- - E - - 音楽.+\.html$/);
+  expect(filename).not.toMatch(/[<>:"/\\|?*]/);
+  expect(Buffer.byteLength(filename, "utf8")).toBeLessThan(220);
+  expect(filename).not.toContain("音楽".repeat(64));
+  const savedPath = test.info().outputPath(filename);
+  await download.saveAs(savedPath);
+  await page.keyboard.press("Escape");
+  await expect(report).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  const offline = await context.newPage();
+  await offline.setViewportSize({ width: 375, height: 800 });
+  const network: string[] = [];
+  offline.on("request", (request) => {
+    if (/^https?:/.test(request.url())) network.push(request.url());
+  });
+  await offline.goto(pathToFileURL(savedPath).href);
+  await expect(offline.locator("html")).toHaveAttribute("lang", "it");
+  await expect(offline.getByRole("heading", { name: "Report qualità album" })).toBeVisible();
+  const offlineAlbum = offline.getByRole("heading", { name: longName, exact: true });
+  await expect(offlineAlbum).toBeVisible();
+  expect(await offlineAlbum.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await offline.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(offline.getByRole("table")).toContainText("96 kHz");
+  await expect(offline.getByRole("table")).toContainText("Non misurato");
+  expect(network).toEqual([]);
+  expect(checksRequested).toEqual([]);
+});
+
+test("the English report shows that lossy tracks have no spectral or level measurements", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/Amazon/Lena Moss - Paper Boats");
+  const [album] = await api.albums();
+  await page.goto("/#/settings?tab=system&section=language");
+  await page.getByTestId("language-select").selectOption("en");
+  await page.goto(`/#/album/${album!.id}`);
+  await page.getByRole("button", { name: "Album quality report" }).click();
+  const report = page.getByRole("dialog", { name: "Album quality report" });
+  const row = report.getByRole("row", { name: /Folded/ });
+  await expect(row).toContainText("MP3 320 kbps CBR · 44.1 kHz");
+  await expect(row).toContainText("Not applicable (lossy source)");
+  await expect(row.getByText("Not applicable", { exact: true })).toHaveCount(3);
+});
