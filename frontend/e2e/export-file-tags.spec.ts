@@ -1,23 +1,77 @@
+import type { ExportProfile, TrackView } from "../src/api/types";
 import { expect, test } from "./fixtures";
 
-test("export preview: a click on a file opens its tags (read-only) in a drawer", async ({ page, api }) => {
-  await api.openWorkspace("Acquisti");
-  const albums = await api.albums();
-  const first = albums[0]!.id;
-  const plan = await api.json<{ token: string }>("post", "/api/pipeline/preview", { album_ids: [first] });
-  await api.json("post", "/api/pipeline/apply", { album_ids: [first], token: plan.token });
-  await page.goto(`/#/export?only=${first}`);
-  await expect(page.getByTestId("plan-header")).toBeVisible();
+test("export filenames distinguish the scanned source tags from each destination's planned tags", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: TrackView[] }>("get", `/api/albums/${album!.id}/tracks`);
+  const track = tracks[0]!;
+  const sourceTitle = Object.entries(track.original_tags).find(([key]) => key.toUpperCase() === "TITLE")![1][0]!;
+  await api.json("post", "/api/tracks/edit", { items: [{
+    track_id: track.id,
+    ops: [
+      { op: "set", key: "TITLE", values: ["風"] },
+      { op: "set", key: "TITLE_INTL", values: ["Wind"] },
+    ],
+  }] });
+  const [profile] = await api.json<ExportProfile[]>("get", "/api/export-profiles");
+  await api.json("put", `/api/export-profiles/${profile!.id}`, {
+    ...profile,
+    flac: { ...profile!.flac, enabled: true, intl_titles: "compose", replaygain: "track" },
+    mp3: { ...profile!.mp3, enabled: true, intl_titles: "off", replaygain: "off" },
+  });
+  const seen: { track_id: number; destination: string }[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/export/plan/tags") {
+      const { track_id, destination } = request.postDataJSON();
+      seen.push({ track_id, destination });
+    }
+  });
+  await page.goto(`/#/export?only=${album!.id}`);
+  await expect(page.getByTestId("start-export")).toBeEnabled();
   await page.getByTestId("plan-rows").locator("summary").click();
-  const row = page.getByTestId("plan-row-open").first();
-  await expect(row).toBeVisible();
-  await row.click();
+  const table = page.getByTestId("plan-table");
+  const flac = table.getByTestId("plan-destination-tags").filter({ hasText: /風 \(Wind\)\.flac$/ });
+  const mp3 = table.getByTestId("plan-destination-tags").filter({ hasText: /風\.mp3$/ });
+  const source = table.getByRole("row").filter({ has: page.getByRole("button", { name: /tag FLAC.*風 \(Wind\)\.flac$/ }) }).getByTestId("plan-row-open");
   const drawer = page.getByTestId("track-tags-drawer");
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByTestId("track-tags-list").locator("[data-tag=TITLE]")).toHaveCount(1);
-  await expect(drawer.locator("input, textarea")).toHaveCount(0); // read-only
+  const title = drawer.getByTestId("track-tags-list").locator('[data-tag="TITLE" i] dd');
+  await expect(flac.locator("..").getByTestId("listen-export")).toBeVisible();
+  await source.focus();
+  await page.keyboard.press("Enter");
+  await expect(drawer.getByRole("heading", { name: "Tag originali della sorgente" })).toBeFocused();
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await source.textContent())!.trim());
+  await expect(title).toHaveText(sourceTitle);
+  expect(seen).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(source).toBeFocused();
+
+  await flac.click();
+  await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeFocused();
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await flac.textContent())!.trim());
+  await expect(title).toHaveText("風 (Wind)");
+  await expect(drawer).toContainText("I valori ReplayGain o R128 verranno calcolati durante l’esportazione.");
+  await expect(flac).toHaveAttribute("aria-expanded", "true");
+  await mp3.click();
+  await expect(flac).toHaveAttribute("aria-expanded", "false");
+  await expect(mp3).toHaveAttribute("aria-expanded", "true");
+  await expect(drawer.getByTestId("track-tags-path")).toHaveText((await mp3.textContent())!.trim());
+  await expect(title).toHaveText("風");
+  await expect(drawer).not.toContainText("I valori ReplayGain");
+  await expect(drawer.locator("input, textarea")).toHaveCount(0);
+  expect(seen).toEqual([{ track_id: track.id, destination: "flac" }, { track_id: track.id, destination: "mp3" }]);
   await page.getByTestId("track-tags-close").click();
   await expect(drawer).toHaveCount(0);
+  await expect(mp3).toBeFocused();
+
+  await mp3.press("Enter");
+  await expect(title).toHaveText("風");
+  await page.getByTestId("export-step-1").getByRole("checkbox", { name: "FLAC", exact: true }).uncheck();
+  await expect(drawer).toHaveCount(0);
+  await expect(mp3).toBeEnabled();
+  await expect(mp3).toHaveAttribute("aria-expanded", "false");
 });
 
 test("the planned folder tree opens details of a selected track", async ({ page, api }) => {
@@ -37,6 +91,8 @@ test("the planned folder tree opens details of a selected track", async ({ page,
   await expect(tree.getByTestId("tree-details")).toContainText((await file.textContent())!);
   const details = tree.getByTestId("tree-details");
   await expect(details.getByRole("button", { name: /Ascolta in anteprima FLAC/ })).toBeVisible();
-  await details.getByRole("button", { name: "Mostra i tag di questo file" }).click();
-  await expect(page.getByTestId("track-tags-drawer")).toBeVisible();
+  await details.getByRole("button", { name: "Mostra i tag previsti per la destinazione" }).click();
+  const drawer = page.getByTestId("track-tags-drawer");
+  await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeVisible();
+  await expect(drawer.getByTestId("track-tags-list")).toBeVisible();
 });

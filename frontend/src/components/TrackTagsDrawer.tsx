@@ -1,56 +1,78 @@
 import { X } from "lucide-react";
-import type { TrackRow } from "../api/types";
+import { useLayoutEffect, useRef } from "react";
+import type { Tags } from "../api/types";
 import { useT } from "../i18n";
+import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { Spinner } from "./ui/Spinner";
 
-/**
- * Read-only tags of one file of the export preview (the values the file will be written with: the workspace's, edits
- * included), in a drawer like the side panel of the grids. `destination` is the label of the destination it goes to.
- */
-export function TrackTagsDrawer({ track, destination, path, onClose }: { track: TrackRow | undefined; destination: string; path: string; onClose: () => void }) {
+export const TRACK_TAGS_DRAWER_ID = "export-track-tags";
+export type TrackTagsSide = "source" | "destination";
+
+export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, onClose }: {
+  side: TrackTagsSide;
+  label: string | undefined;
+  path: string;
+  tags: Tags | undefined;
+  loading: boolean;
+  error: string | undefined;
+  gainPending?: boolean;
+  onClose: () => void;
+}) {
   const t = useT();
-  const keys = Object.keys(track?.tags ?? {}).sort((a, b) => a.localeCompare(b));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  const keys = Object.keys(tags ?? {}).sort((a, b) => a.localeCompare(b));
+  const source = side === "source";
   return (
     <aside
+      id={TRACK_TAGS_DRAWER_ID}
       className="fixed bottom-[var(--player-h,0px)] right-0 top-[var(--header-h,3.5rem)] z-20 flex w-[min(26rem,100vw)] flex-col border-l border-zinc-200 bg-zinc-50 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
-      aria-label={t("export.trackTags")}
+      aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`}
       data-testid="track-tags-drawer"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <header className="flex items-start justify-between gap-2 border-b border-zinc-200 p-3 dark:border-zinc-800">
-        <div className="min-w-0">
-          <div className="text-sm font-medium">{t("export.trackTags")}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-            <Badge>{destination}</Badge>
-            {track && <Badge>{t("export.trackTagsSource", { format: track.format_label || "FLAC" })}</Badge>}
-          </div>
-          <div className="mt-1 break-all font-mono text-xs text-zinc-600 dark:text-zinc-300" title={path}>
-            {path}
-          </div>
+        <div className="min-w-0 space-y-1">
+          <h2 id={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={-1} ref={heading} className="text-sm font-semibold">
+            {t(source ? "export.sourceTags" : "export.destinationTags")}
+          </h2>
+          {label && <Badge>{label}</Badge>}
+          <div className="wrap-anywhere font-mono text-xs text-zinc-600 dark:text-zinc-300" data-testid="track-tags-path" title={path}>{path}</div>
         </div>
         <Button iconOnly icon={X} variant="ghost" size="sm" label={t("common.close")} onClick={onClose} data-testid="track-tags-close" />
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {!track ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.trackTagsGone")}</p>
-        ) : (
+      <div role="region" aria-labelledby={`${TRACK_TAGS_DRAWER_ID}-title`} tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-3">
+        <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t(source ? "export.sourceTagsHint" : "export.destinationTagsHint")}</p>
+        {loading ? (
+          <p role="status" className="flex items-center gap-2 text-sm"><Spinner /> {t("common.loading")}</p>
+        ) : error ? (
+          <Alert tone="warn" className="wrap-anywhere">{error}</Alert>
+        ) : tags ? (
           <>
-            <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{t("export.trackTagsHint")}</p>
-            <dl className="space-y-2" data-testid="track-tags-list">
-              {keys.map((k) => (
-                <div key={k} data-tag={k}>
-                  <dt className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{k}</dt>
-                  {(track.tags[k] ?? []).map((v, i) => (
-                    <dd key={i} className="break-words text-sm">
-                      {v}
-                    </dd>
-                  ))}
-                </div>
-              ))}
-            </dl>
-            {keys.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.trackTagsNone")}</p>}
+            {gainPending && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t("export.destinationTagsGainPending")}</p>}
+            {keys.length === 0 ? (
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.trackTagsNone")}</p>
+            ) : (
+              <dl className="space-y-2" data-testid="track-tags-list">
+                {keys.map((k) => (
+                  <div key={k} data-tag={k}>
+                    <dt className="wrap-anywhere text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{k}</dt>
+                    {tags[k]?.map((v, i) => <dd key={i} className="wrap-anywhere whitespace-pre-wrap text-sm">{v}</dd>)}
+                  </div>
+                ))}
+              </dl>
+            )}
           </>
+        ) : (
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.trackTagsGone")}</p>
         )}
       </div>
     </aside>
