@@ -1,7 +1,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-// DESIGN 18.20: bulk online fill. The job itself (MusicBrainz, iTunes) is mocked at the API level with answers shaped like
+// DESIGN 18.20: bulk online fill. The job itself (MusicBrainz) is mocked at the API level with answers shaped like
 // the backend's; the final apply goes to the real backend, so the tags written (and their undo) are checked for real.
 
 interface Trk {
@@ -11,8 +11,8 @@ interface Trk {
 
 const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, message: where });
 const release = (tracks: number) => ({
-  source: "itunes", id: "itunes:11", title: "Night Signals", artist: "Aria Nova", date: "2026-12-01", tracks, confidence: "full", detail: msg("itunes"),
-  country: null, formats: [], label: null, catno: null, barcode: null, store: "US", discogs_id: null, provides: null, date_checked: true,
+  source: "musicbrainz", id: "musicbrainz:11", title: "Night Signals", artist: "Aria Nova", date: "2026-12-01", tracks, confidence: "full", detail: msg("musicbrainz"),
+  country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null, provides: null, date_checked: true,
 });
 
 function jobState(state: "idle" | "running" | "done", items: unknown[], total: number) {
@@ -48,7 +48,7 @@ test("coverage dialog -> Fill from online -> jobs bar -> review -> Apply selecte
   });
   const matched = {
     album_id: a!.id, album: "Night Signals", artist: "Aria Nova", status: "matched", reason: null, release: release(ids.length), by_barcode: false, errors: [],
-    fields: [field("GENRE", "Pop", "itunes", "hint", false), field("LABEL", "Moon Records", "musicbrainz", "edition", true)],
+    fields: [field("GENRE", "Pop", "musicbrainz", "hint", false), field("LABEL", "Moon Records", "musicbrainz", "edition", true)],
   };
   const look = { album_id: a!.id + 1000, album: "Mystery", artist: "Nobody", status: "needs_look", reason: "no_match", release: null, by_barcode: false, fields: [], errors: [] };
   let state: "idle" | "running" | "done" = "idle";

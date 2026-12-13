@@ -19,7 +19,7 @@ export const reviewKindOf = (it: StatusItem): string => (it.action?.type === "re
 export const SUGGESTION_ICON = { intl_titles: Languages, cover: ImageUp } as const;
 const iconOf = (kind: string) => SUGGESTION_ICON[kind as keyof typeof SUGGESTION_ICON] ?? Maximize2;
 
-const SOURCES = ["itunes", "discogs", "musicbrainz"] as const;
+const SOURCES = ["musicbrainz", "discogs"] as const;
 
 /**
  * The inline lookup of the international titles (DESIGN 18.10): nothing is asked until «Look up» is pressed, then the
@@ -61,7 +61,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   const preview = rows.find((r) => r.field.tag === "ALBUM") ?? rows.find((r) => r.field.tag !== "TITLE");
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (listedFields(data.fields) ?? []).every((f) => f.candidates.length === 0);
-  const sourcesAsked = ["iTunes", "MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
+  const sourcesAsked = ["MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
   const busy = q.isFetching;
 
   const apply = useMutation({

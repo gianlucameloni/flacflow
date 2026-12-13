@@ -1,7 +1,7 @@
 import { type Page, type Route } from "@playwright/test";
 import { type Api, expect, test } from "./fixtures";
 
-// DESIGN 18.19: guided fill of missing tags. The lookup (MusicBrainz, iTunes, Discogs) is mocked at the API level with
+// DESIGN 18.19: guided fill of missing tags. The lookup (MusicBrainz, Discogs) is mocked at the API level with
 // an answer shaped like the backend's; applying goes to the real backend, so the tags written are checked for real.
 
 interface Trk {
@@ -13,7 +13,7 @@ const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, m
 
 const release = (source: string, id: string, confidence: string, tracks: number) => ({
   source, id: `${source}:${id}`, title: "Night Signals", artist: "Aria Nova", date: "2026-12-01", tracks, confidence, detail: msg(source),
-  country: null, formats: [], label: null, catno: null, barcode: null, store: source === "itunes" ? "US" : null, discogs_id: null,
+  country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null,
   provides: null, date_checked: true,
 });
 
@@ -30,22 +30,22 @@ function canned(ids: number[], opts: { confirmed?: boolean; none?: boolean } = {
   const field = (tag: string, value: string, source: string, level: string, ticked: boolean) => ({
     tag, value, source, release: `${source}:11`, level, ticked, track_ids: ids, scope: "album", current: [],
   });
-  const candidates = opts.none ? [] : [release("itunes", "11", confirmed ? "full" : "low", ids.length), release("musicbrainz", "22", "low", ids.length)];
+  const candidates = opts.none ? [] : [release("musicbrainz", "11", confirmed ? "full" : "low", ids.length), release("musicbrainz", "22", "low", ids.length)];
   return {
     release_candidates: candidates,
-    chosen: opts.none ? null : "itunes:11",
+    chosen: opts.none ? null : "musicbrainz:11",
     confirmed: !opts.none && confirmed,
     by_barcode: false,
     barcode: null,
     fields: opts.none
       ? []
       : confirmed
-        ? [field("LABEL", "Moon Records", "musicbrainz", "edition", true), field("ORIGINALDATE", "2026-11-24", "musicbrainz", "group", true), field("GENRE", "Pop", "itunes", "hint", false)]
+        ? [field("LABEL", "Moon Records", "musicbrainz", "edition", true), field("ORIGINALDATE", "2026-11-24", "musicbrainz", "group", true), field("GENRE", "Pop", "musicbrainz", "hint", false)]
         : [], // a low-confidence match that is not the user's pick: no field at all
     differs: [] as unknown[],
     errors: [{ source: "musicbrainz", error: "MusicBrainz non risponde" }],
     sources: { discogs: "not_configured" },
-    asked: ["iTunes", "MusicBrainz"],
+    asked: ["MusicBrainz"],
   };
 }
 
@@ -95,7 +95,7 @@ test("«Suggest from online» on a missing tag: the field comes first, only cert
   const genre = rows.filter({ hasText: "GENRE" });
   const label = rows.filter({ hasText: "LABEL" });
   await expect(genre.getByTestId("of-check")).not.toBeChecked(); // a genre is a hint: never pre-ticked
-  await expect(genre.getByTestId("of-source")).toContainText("iTunes");
+  await expect(genre.getByTestId("of-source")).toContainText("MusicBrainz");
   await expect(label.getByTestId("of-check")).toBeChecked();
   await expect(label.getByTestId("of-value")).toHaveText("Moon Records");
   await expect(label.getByTestId("of-source")).toHaveText("MusicBrainz");
@@ -111,7 +111,7 @@ test("«Suggest from online» on a missing tag: the field comes first, only cert
   await expect.poll(() => seen.posts.length).toBe(1);
   expect(seen.posts[0]).toEqual({
     edits: [
-      { tag: "GENRE", value: "Pop", track_ids: ids, source: "itunes" },
+      { tag: "GENRE", value: "Pop", track_ids: ids, source: "musicbrainz" },
       { tag: "LABEL", value: "Moon Records", track_ids: ids, source: "musicbrainz" },
     ],
   });
@@ -143,7 +143,7 @@ test("a release that is not certain asks «Is this your album?»; «Use it» ask
   await expect(panel.getByTestId("of-apply")).toBeDisabled();
 
   await panel.getByTestId("of-use-release").click();
-  await expect.poll(() => seen.gets.some((g) => g.get("release") === "itunes:11")).toBe(true);
+  await expect.poll(() => seen.gets.some((g) => g.get("release") === "musicbrainz:11")).toBe(true);
   await expect(panel.getByTestId("of-confirm")).toHaveCount(0);
   await expect(panel.getByTestId("of-row")).toHaveCount(3); // the edition fields appear
   await expect(panel.getByTestId("of-apply")).toHaveText("Applica selezionati (2)");
@@ -161,7 +161,7 @@ test("nothing matched: one line naming the sources asked and a search box that a
   await mockLookup(page, () => canned(ids, { none: true }), seen);
   await page.goto(`/#/album/${a.id}?review=online_fill`);
   const panel = page.getByTestId("review-panel");
-  await expect(panel.getByTestId("of-no-match")).toContainText("iTunes, MusicBrainz");
+  await expect(panel.getByTestId("of-no-match")).toContainText("MusicBrainz");
   await expect(panel.getByTestId("of-row")).toHaveCount(0);
   await expect(panel.getByTestId("of-apply")).toBeDisabled();
   await panel.getByTestId("of-query").fill("Aria N.");
@@ -212,7 +212,7 @@ test("«Check against online databases»: a row that looks different is never ti
 test("comparison inspects evidence without choosing an online edition", async ({ page, api }) => {
   const { album: a, ids } = await album(api);
   const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
-  await mockLookup(page, (params) => ({ ...canned(ids), chosen: params.get("release") || "itunes:11" }), seen);
+  await mockLookup(page, (params) => ({ ...canned(ids), chosen: params.get("release") || "musicbrainz:11" }), seen);
   await page.route("**/edition-evidence?*", (route) => route.fulfill({ json: {
     release: "musicbrainz:22", facts: { BARCODE: "4006381333931", LABEL: "Edition Records", PUBLISHER: "New Publisher" },
     tracks: [{ disc: 1, number: 1, title: "Edition opener", duration: 141 }], error: null,

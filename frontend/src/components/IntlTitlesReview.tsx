@@ -25,7 +25,7 @@ function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
 
 /**
  * Body of the `intl_titles` review (DESIGN 18.10): look the English / Latin names of the artist, album and titles up
- * (iTunes, MusicBrainz, Discogs with a token) and choose which ones to store as the `*_INTL` tags, as one undoable change.
+ * (MusicBrainz, Discogs with a token) and choose which ones to store as the `*_INTL` tags, as one undoable change.
  * Nothing is written until «Apply selected». The dialog closes after a successful apply (the undoable toast says what was written).
  */
 export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: ReviewBodyProps) {
@@ -107,20 +107,20 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
 
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (fields ?? []).every((f) => f.candidates.length === 0);
-  const sourcesAsked = ["iTunes", "MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
+  const sourcesAsked = ["MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
   const albumFields = (fields ?? []).filter((f) => f.tag !== "TITLE");
   const order = ["ALBUMARTIST", "ALBUM", "ARTIST"];
   albumFields.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
   const titleFields = (fields ?? []).filter((f) => f.tag === "TITLE");
   const busy = q.isFetching;
   // the chosen release has no Latin track titles at all (and nothing else recommends any): say so once instead of a column of empty suggestions
-  const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((f) => f.recommended === null);
+  const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((f) => f.recommended === null && !f.candidates.some((c) => c.release));
 
   const fieldRow = (f: IntlField, label: string) => {
     const s = stateOf(f);
     const rec = f.recommended !== null ? f.candidates[f.recommended] : undefined;
     const others = f.candidates.map((c, i) => ({ c, i })).filter(({ i }) => i !== f.recommended);
-    const onlyLow = !rec && f.candidates.length > 0 && !f.existing;
+    const onlyLow = !rec && f.candidates.length > 0 && !f.existing && f.candidates.every((c) => c.confidence === "low");
     const lowNote = f.candidates.find((c) => c.note)?.note;
     const typedCand = f.candidates.find((c) => c.value === s.value.trim());
     return (
@@ -178,6 +178,11 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
             </div>
           )}
           {f.existing && s.value.trim() === f.existing && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("intlReview.stored")}</div>}
+          {typedCand?.release?.startsWith("musicbrainz:") && (
+            <a className="link text-xs" href={`https://musicbrainz.org/release/${encodeURIComponent(typedCand.release.slice(12))}`} target="_blank" rel="noreferrer">
+              {chipText(typedCand)}
+            </a>
+          )}
           {typedCand?.confidence === "low" && <div className="text-xs text-amber-700 dark:text-amber-400">{t("intlReview.low")}</div>}
         </td>
       </tr>

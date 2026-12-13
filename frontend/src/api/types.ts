@@ -681,8 +681,9 @@ export type CoverProbe = { full_url: string } & (
 /** International titles lookup (backend api/intl_routes.py, DESIGN 18.10). */
 export interface IntlCandidate {
   value: string;
-  source: "itunes" | "discogs" | "musicbrainz";
-  kind: "official" | "translation" | "alias" | "transliteration";
+  source: "discogs" | "musicbrainz";
+  release?: string;
+  kind: "official" | "pseudo_release" | "translation" | "alias" | "transliteration";
   confidence: "full" | "low";
   detail: MsgText;
   note?: MsgText;
@@ -701,7 +702,7 @@ export interface IntlField {
   recommended: number | null;
 }
 export interface IntlRelease {
-  source: "itunes" | "discogs" | "musicbrainz";
+  source: "discogs" | "musicbrainz";
   id: string;
   title: string;
   artist: string;
@@ -715,8 +716,6 @@ export interface IntlRelease {
   label: string | null;
   catno: string | null;
   barcode: string | null;
-  /** iTunes: the store (US / JP) */
-  store: string | null;
   discogs_id: string | null;
   /** what this release gives for the album: tracks is null while its tracklist has not been read */
   provides: { album: boolean; artist: boolean; tracks: number | null; tracks_total: number } | null;
@@ -741,7 +740,7 @@ export interface EditionEvidence {
 export interface OnlineFillField {
   tag: string;
   value: string;
-  source: "itunes" | "discogs" | "musicbrainz";
+  source: "discogs" | "musicbrainz";
   /** the release the value comes from (`source:id`) */
   release: string;
   /** edition: needs a confirmed release; group: release group; hint: never pre-ticked (GENRE) */

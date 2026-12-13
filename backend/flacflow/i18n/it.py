@@ -1103,7 +1103,7 @@ IT: dict[str, Any] = {
     "finding.act.focus": "Compila {tag} →",
     "finding.act.focus_hint": "Apre il campo {tag} nel pannello Modifica e ci porta il cursore",
     "finding.act.online_fill": "Suggerisci da online",
-    "finding.act.online_fill_hint": "Cerca {tag} su MusicBrainz e iTunes e scegli cosa scrivere",
+    "finding.act.online_fill_hint": "Cerca {tag} su MusicBrainz e scegli cosa scrivere",
     "intl.finding": "Titoli nella scrittura originale",
     "intl.review_label": "Cerca i titoli internazionali…",
     "intl.format_invalid": "formato non valido: deve contenere {original} e {international}",
