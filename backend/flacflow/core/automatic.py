@@ -41,7 +41,7 @@ from ..db.models import (
     Track,
     Workspace,
 )
-from ..i18n import LocalizedError, Msg, error_msg, join
+from ..i18n import LocalizedError, Msg, code_of, error_msg, join
 from ..settings import Settings
 from . import cleanup as cleanup_mod
 from . import history, integrity, overlay
@@ -474,6 +474,8 @@ def _export_blocker(eplan: planner.ExportPlan, warnings: list[Any], allow_warnin
         return Msg("auto.plan_errors", n=eplan.error_count, first=errors[0]) if errors else Msg(
             "auto.plan_errors_plain", n=eplan.error_count
         )
+    if occupied := next((w for w in eplan.warnings if code_of(w) == "plan.unplanned_folder_audio"), None):
+        return Msg("auto.review_album_folder", warning=occupied)
     if eplan.existing_count:
         where = next((
             str(eplan.bases[item.destination] / item.path)

@@ -47,14 +47,14 @@ def std_profile(client: TestClient) -> dict:
     return prof
 
 
-def plan(client: TestClient, dests=("flac", "mp3"), album_ids=None, profile=None) -> dict:
+def plan(client: TestClient, dests=("flac", "mp3"), album_ids=None, profile=None, *, raw=False) -> dict:
     p = profile or std_profile(client)
     r = client.post(
         "/api/export/plan",
         json={"profile_id": p["id"], "destinations": list(dests), "album_ids": album_ids},
     )
     assert r.status_code == 200, r.text
-    return r.json()
+    return r.json(raw=raw)
 
 
 def run_export(client: TestClient, pl: dict, conflict=None, wait=True, **extra) -> dict:
@@ -183,6 +183,72 @@ def test_plan_nfd_tags_give_nfc_paths_and_nfd_nfc_collide(client, library):
     assert all(unicodedata.is_normalized("NFC", p) for p in paths.values())
     assert paths[a].endswith("Étude.flac")
     assert {i["track_id"] for i in pl["items"] if i["errors"]} == {a, b}  # NFD + case-folded duplicate
+
+
+@pytest.fixture
+def editions(settings, make_flac):
+    for folder, album, title, disc in (
+        ("Original", "Édition?", "Opening", 1),
+        ("Remaster", "e\u0301DITION", "Bonus track", 2),
+    ):
+        make_flac(settings.source / "Acquisti" / folder / "01.flac", [
+            ("ARTIST", folder), ("ALBUMARTIST", "Various Artists"), ("COMPILATION", "1"),
+            ("ALBUM", album), ("TITLE", title), ("TRACKNUMBER", "1"),
+            ("DISCNUMBER", str(disc)), ("DISCTOTAL", "2"),
+        ])
+
+
+def test_plan_blocks_normalized_album_folder_even_with_distinct_disc_paths(client, editions, settings):
+    open_ws(client)
+    profile = std_profile(client)
+    request = {"profile_id": profile["id"], "destinations": ["flac"]}
+    response = client.post("/api/export/plan", json=request, headers={"X-FlacFlow-Lang": "en"})
+    assert response.status_code == 200, response.text
+    pl = response.json(raw=True)
+    assert not pl["ok"] and pl["error_count"] == 1
+    assert paths(pl, "flac") == [
+        "Various Artists/Édition/Disc 1/01. Opening.flac",
+        "Various Artists/Édition/Disc 2/01. Bonus track.flac",
+    ]
+    assert all(not item["errors"] for item in pl["items"])
+    (error,) = pl["errors"]
+    assert error["code"] == "plan.shared_album_folder"
+    assert error["params"]["path"] == str(settings.export_flac.resolve() / "Various Artists/Édition")
+    assert "Acquisti/Original" in error["params"]["albums"]
+    assert "Acquisti/Remaster" in error["params"]["albums"]
+    assert "Change the profile or album tags" in error["message"]
+    r = client.post("/api/export/runs", json={**request, "token": pl["token"], "conflict": "overwrite"})
+    assert r.status_code == 400
+    assert not list(settings.export_flac.rglob("*.flac"))
+
+
+@pytest.mark.parametrize("template", ["{album} - {title}", "{albumartist}/Mix/{album} - {title}"])
+def test_plan_preserves_templates_with_shared_folders(client, editions, template):
+    open_ws(client)
+    profile = std_profile(client)
+    r = client.put(f"/api/export-profiles/{profile['id']}", json={
+        **profile, "flac": {**profile["flac"], "template": template},
+    })
+    assert r.status_code == 200, r.text
+    assert plan(client, ("flac",), profile=r.json())["ok"]
+
+
+def test_plan_warns_about_audio_already_in_album_folder_from_separate_run(client, editions, settings):
+    open_ws(client)
+    original, remaster = client.get("/api/albums").json()
+    first = plan(client, ("flac",), [original["id"]])
+    assert run_export(client, first)["status"] == "done"
+    second = plan(client, ("flac",), [remaster["id"]], raw=True)
+    assert second["ok"] and second["existing_count"] == 0
+    (warning,) = [w for w in second["warnings"] if w["code"] == "plan.unplanned_folder_audio"]
+    assert warning["params"] == {
+        "path": str(settings.export_flac.resolve() / "Various Artists/Édition"),
+        "file": "Disc 1/01. Opening.flac",
+    }
+    remake = plan(client, ("flac",), [original["id"]], raw=True)
+    assert remake["existing_count"] == 1
+    assert not any(w["code"] == "plan.unplanned_folder_audio" for w in remake["warnings"])
+    assert run_export(client, remake, conflict="skip")["totals"]["skipped"] == 1
 
 
 def test_plan_empty_vars_and_required(client, library):
