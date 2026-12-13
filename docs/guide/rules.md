@@ -33,6 +33,10 @@ In the *Apply rules* preview, select *Show rule trace* to see each rule that cha
 
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. Put optional identifiers such as `ISRC` in *Keep* to preserve them wherever the store supplied them.
 
+## Save a replacement from the tag grid
+
+In the grid’s *Find and replace* dialog, choose a single tag and check the preview on the current rows. Select *Save as provider rule…*, choose the provider, and confirm with *Save provider rule*. The rule is added to the end of that provider’s list and runs on the target tag when you next apply the provider’s rules. To edit the current rows immediately, use *Apply* in the replacement dialog.
+
 ## Pattern builder
 
 The pattern builder opens from the `tag_from_path` form with *Build from the file name*.
