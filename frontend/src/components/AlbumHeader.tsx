@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
@@ -22,6 +23,7 @@ export function AlbumHeader({
   tracks,
   onRun,
   runTitle,
+  exportAction,
   onSpectrogram,
   onFocusTag,
 }: {
@@ -29,6 +31,7 @@ export function AlbumHeader({
   tracks: TrackRow[];
   onRun: () => void;
   runTitle: string;
+  exportAction?: ReactNode;
   onSpectrogram: () => void;
   onFocusTag: (tag: string) => void;
 }) {
@@ -81,7 +84,7 @@ export function AlbumHeader({
               {t("settingsSec.editRules")}
             </SettingsLink>
           )}
-          <WorkflowButtons onRun={onRun} title={runTitle} albumId={album.id} />
+          <WorkflowButtons onRun={onRun} title={runTitle} albumId={album.id} exportAction={exportAction} />
         </div>
       </div>
     </div>

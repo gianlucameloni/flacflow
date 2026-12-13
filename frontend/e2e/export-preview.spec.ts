@@ -24,6 +24,9 @@ test("the preview counts audio writes and skips separately from accessory confli
   const conflicts = page.getByTestId("plan-conflicts");
   await expect(conflicts).toContainText("1 file accessorio già presente");
   await expect(workload).toHaveText("6 file audio previsti · 0 file da scrivere · 6 da saltare");
+  await conflicts.getByRole("button", { name: "Confronta i file audio esistenti" }).click();
+  await expect(conflicts.getByRole("status").filter({ hasText: "6 / 6" })).toBeVisible();
+  await expect(conflicts.getByText("Audio, tag e copertina coincidono", { exact: false }).first()).toBeVisible();
   await conflicts.getByRole("radio", { name: "Sovrascrivi" }).check();
   await expect(workload).toHaveText("6 file audio previsti · 6 file da scrivere");
   await start.click();

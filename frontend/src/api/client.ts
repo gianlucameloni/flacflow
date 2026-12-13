@@ -51,6 +51,7 @@ import type {
   NotificationTarget,
   NotificationsView,
   PurchasesView,
+  PurchaseState,
   ImportMode,
   ImportPreview,
   RegexTestResult,
@@ -216,7 +217,7 @@ export const api = {
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/restore`, { method: "POST" }),
   testRegex: (body: { pattern: string; source: string; album_id?: number; limit?: number }) =>
     request<RegexTest>("api/pipeline/test-regex", { method: "POST", ...json(body) }),
-  previewPipeline: (body: PipelineRequest) =>
+  previewPipeline: (body: PipelineRequest & { trace?: boolean }) =>
     request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
   applyPipeline: (body: PipelineRequest & { token: string }) =>
     writeHistory("api/pipeline/apply", { method: "POST", ...json(body) }),
@@ -347,6 +348,7 @@ export const api = {
     request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
   runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
+  purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
   ignorePurchases: (paths: string[] | null) =>
@@ -426,7 +428,12 @@ export const api = {
     force_tracks?: number[];
   }) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
+  recoveryPreview: (id: number) => request<{
+    confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
+    request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; token: string; conflict: "skip"; recovery_run_id: number };
+  }>(`api/export/runs/${id}/recovery`, { method: "POST" }),
   startExport: (b: {
+    recovery_run_id?: number;
     profile_id: number;
     destinations: string[];
     album_ids: number[] | null;

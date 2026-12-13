@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
@@ -14,8 +15,8 @@ from ..core import cleanup as cleanup_mod
 from ..core import dest_check, sources, tiers
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
+from ..core.export import conflicts, planner, recovery
 from ..core.export import destinations as dst
-from ..core.export import planner
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.jobslot import JOB_SLOT
@@ -368,6 +369,7 @@ class PlanRequest(BaseModel):
 
 
 class RunRequest(PlanRequest):
+    recovery_run_id: int | None = None
     token: str
     conflict: Literal["skip", "overwrite"] | None = None
 
@@ -417,6 +419,26 @@ def export_plan(
     )
     view["notes"] = [*view["notes"], *check.get("notes", [])]
     return view
+
+
+class ConflictRequest(PlanRequest):
+    token: str
+
+
+@router.post("/export/plan/conflicts")
+def analyze_conflicts(
+    body: ConflictRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> StreamingResponse:
+    plan, profile = _plan(session, ws, settings, body)
+    if plan.token != body.token:
+        raise fail(409, "export.plan_changed")
+    rows = conflicts.results(session.get_bind(), settings, plan, prof.load_configs(profile),
+                             prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"))
+    return StreamingResponse(rows, media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
 
 def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_errors: bool = True) -> dict[str, Any]:
@@ -526,12 +548,21 @@ def start_run(
             raise fail(400, "export.plan_errors", n=plan.error_count)
         if plan.existing_count and body.conflict is None:
             raise fail(400, "export.existing_files", n=plan.existing_count)
+        confirmed = None
+        if body.recovery_run_id is not None:
+            previous = _run(session, body.recovery_run_id)
+            if previous.workspace_id != ws.id or body.conflict != "skip":
+                raise fail(409, "export.recovery_unavailable")
+            review = recovery.inspect(session, previous, plan)
+            if review.conflicts or not review.missing:
+                raise fail(409, "export.recovery_review")
+            confirmed = review.confirmed
         enc = None
         if "mp3" in plan.destinations:
             enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
         try:
             run = exporter.start(
-                session, ws, plan, profile, body.conflict or "skip", enc,
+                session, ws, plan, profile, body.conflict or "skip", enc, confirmed,
             )
         except ExportBusy as exc:
             raise HTTPException(409, detail(exc)) from exc
@@ -560,6 +591,26 @@ def get_run(
     exporter: ExportManager = Depends(exporter_dep),
 ) -> dict[str, Any]:
     return run_view(session, _run(session, run_id), exporter)
+
+
+@router.post("/export/runs/{run_id}/recovery")
+def preview_recovery(
+    run_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    run = _run(session, run_id)
+    if run.workspace_id != ws.id or not run.recovery_inputs:
+        raise fail(409, "export.recovery_unavailable")
+    inputs = PlanRequest(**run.recovery_inputs, destinations=run.destinations)
+    plan, _ = _plan(session, ws, settings, inputs)
+    review = recovery.inspect(session, run, plan)
+    return {
+        "confirmed": len(review.confirmed), "missing": dict(review.missing),
+        "conflicts": review.conflicts,
+        "request": {**inputs.model_dump(), "token": plan.token, "conflict": "skip", "recovery_run_id": run_id},
+    }
 
 
 @router.get("/export/runs/{run_id}/items")

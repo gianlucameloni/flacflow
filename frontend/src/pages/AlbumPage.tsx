@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
@@ -16,12 +16,28 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import { albumTitle } from "../lib";
 import { useT } from "../i18n";
+import { exportReturnForAlbum } from "./exportReturn";
 
 export function AlbumPage({ albumId, focusTag, review, release, field, mode }: { albumId: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
   const navigate = useNavigate();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const wsLoaded = ws.data?.status === "loaded";
+  const locationKey = useLocation({ select: (location) => location.state.__TSR_key });
+  const [enteredFromExport] = useState(() => exportReturnForAlbum(ws.data?.id, albumId, locationKey));
+  const exportReturn = enteredFromExport?.workspaceId === ws.data?.id && enteredFromExport?.albumId === albumId
+    ? enteredFromExport : undefined;
+  const returnToExport = exportReturn && (
+    <Link
+      to="/export"
+      search={exportReturn.search}
+      state={{ exportResumeKey: exportReturn.albumKey }}
+      className="btn"
+      data-testid="return-to-export"
+    >
+      {t("export.backToExport")}
+    </Link>
+  );
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: wsLoaded });
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
@@ -69,9 +85,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
     return (
       <div className="space-y-3">
         <Alert tone="error">{q.error.message}</Alert>
-        <Link to="/" className="btn">
-          {t("common.workspace")}
-        </Link>
+        {returnToExport ?? <Link to="/" className="btn">{t("common.workspace")}</Link>}
       </div>
     );
   }
@@ -89,6 +103,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
       <AlbumHeader
         album={album}
         tracks={tracks ?? []}
+        exportAction={returnToExport}
         onRun={() => runRules([...selection])}
         runTitle={rulesTitle}
         onFocusTag={askFocus}
