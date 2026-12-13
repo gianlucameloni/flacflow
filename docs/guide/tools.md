@@ -46,6 +46,8 @@ If it finds errors it sends the `audit_problems` notification (*Folder check: pr
 
 Mount your player or SD card as a drive and open *Tools › Copy to player*. Choose the folder holding the completed export and an existing folder on the player. Both must be in approved export roots and neither can contain the other. When running locally, use `--extra-export-root DIR` to make the mounted folder available in the picker. In a container, mount the card into the container and list that path in `FLACFLOW_EXPORT_ROOTS`.
 
+Use *Save as new profile* to name the two folders for a player you use regularly. Later, choose that device profile to fill the folders again. Use *Update profile* to save new paths or rename it. Profiles are stored in the browser, and each transfer starts with a fresh preview and confirmation.
+
 Preview the transfer to see missing files, files with the same path and size, conflicts, and free space. Existing files are skipped, including those marked as conflicts. The preview compares sizes for matching paths. It verifies the bytes of each newly copied file.
 
 Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
