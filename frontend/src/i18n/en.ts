@@ -3084,6 +3084,7 @@ export const en: Record<MessageKey, Message> = {
   "be.label.unify_tag": "Unify {tag} to “{values}”",
   "be.launcher.locked": "Another FlacFlow process is using {path}",
   "be.launcher.missing_frontend": "Missing frontend at {path}. Run npm ci and npm run build in frontend/, or set FLACFLOW_STATIC.",
+  "be.launcher.missing_generator": "Missing sample generator: {path}. Set FLACFLOW_SAMPLE_SCRIPT to make_samples.py.",
   "be.launcher.missing_source": "Source folder does not exist: {path}",
   "be.launcher.missing_tools": "Install the missing audio tools and add them to PATH: {tools}",
   "be.launcher.overlap": "Source, export and config folders must be separate: {first} overlaps {second}",

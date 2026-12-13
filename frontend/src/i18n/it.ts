@@ -3084,6 +3084,7 @@ export const it = {
   "be.label.unify_tag": "Uniforma {tag} a «{values}»",
   "be.launcher.locked": "Un altro processo FlacFlow sta usando {path}",
   "be.launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
+  "be.launcher.missing_generator": "Generatore di esempi assente in {path}. Imposta FLACFLOW_SAMPLE_SCRIPT sul percorso di make_samples.py.",
   "be.launcher.missing_source": "La cartella di origine non esiste: {path}",
   "be.launcher.missing_tools": "Installa gli strumenti audio mancanti e aggiungili al PATH: {tools}",
   "be.launcher.overlap": "Le cartelle di origine, esportazione e configurazione devono essere separate: {first} si sovrappone a {second}",

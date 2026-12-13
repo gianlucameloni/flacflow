@@ -3,8 +3,11 @@
 import argparse
 import os
 import shutil
+import signal
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from itertools import combinations
@@ -28,6 +31,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--source", type=Path, help="existing folder containing your purchases")
     p.add_argument("--export", type=Path, help="folder for exported libraries")
     p.add_argument("--config", type=Path, help="folder for the database, settings and cache")
+    p.add_argument("--demo", action="store_true", help="try synthetic purchases in a disposable library")
     p.add_argument("--port", type=int, default=8080, help="local HTTP port (default: 8080)")
     p.add_argument("--no-browser", action="store_true", help="print the URL without opening a browser")
     p.add_argument("--version", action="version", version="FlacFlow " + os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
@@ -97,17 +101,46 @@ def serve(settings, port: int, open_browser: bool) -> None:
             server.run(sockets=[sock])
 
 
+def run_demo(args: argparse.Namespace, static: Path) -> None:
+    script = Path(os.getenv("FLACFLOW_SAMPLE_SCRIPT", REPO / "scripts" / "make_samples.py")).resolve()
+    if not script.is_file():
+        raise launcher_error(Msg("launcher.missing_generator", path=script))
+
+    def terminate(signum, frame):
+        # Uvicorn replays SIGTERM after shutdown. Unwind the temporary directory context too.
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, terminate)
+    try:
+        with tempfile.TemporaryDirectory(prefix="flacflow-demo-") as temp:
+            base = Path(temp).resolve()
+            settings = local_settings(args, base, static)
+            print(f"Creating a disposable demo library in {base}", flush=True)
+            subprocess.run([sys.executable, str(script), "--dest", str(settings.source)],
+                           env={**os.environ, "TMPDIR": str(base)}, check=True)
+            serve(settings, args.port, not args.no_browser)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
     if not 0 <= args.port <= 65535:
         p.error("--port must be between 0 and 65535")
+    if args.demo and any((args.source, args.export, args.config)):
+        p.error("--demo creates its own folders. Omit --source, --export and --config.")
     try:
         static = preflight()
+        if args.demo:
+            run_demo(args, static)
+            return 0
         settings = local_settings(args, data_home(), static)
         serve(settings, args.port, not args.no_browser)
     except ModuleNotFoundError as exc:
         p.exit(1, f"Missing Python dependency {exc.name}. Run uv sync --frozen --project backend.\n")
+    except subprocess.CalledProcessError as exc:
+        p.exit(1, f"The sample generator exited with status {exc.returncode}.\n")
     except (OSError, ValueError) as exc:
         p.exit(1, f"FlacFlow: {exc}\n")
     except KeyboardInterrupt:
