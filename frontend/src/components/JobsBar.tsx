@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { CircleStop } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "../api/client";
+import { playerCopyRunning } from "../api/types";
 import { fmtSize } from "../lib";
 import { useAnalysisState } from "../hooks/useAnalysis";
 import { useIntegrityState } from "../hooks/useIntegrity";
@@ -78,6 +79,12 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
   });
   const stopRestructure = useMutation({ mutationFn: api.restructureCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["restructure"] }) });
+  const playerCopy = useQuery({
+    queryKey: ["player-copy"],
+    queryFn: api.playerCopyState,
+    refetchInterval: (q) => playerCopyRunning(q.state.data) ? 1500 : false,
+  });
+  const stopPlayerCopy = useMutation({ mutationFn: api.playerCopyCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["player-copy"] }) });
   const wsStatus = useQuery({ queryKey: ["workspace"], queryFn: api.workspace }).data?.status;
   const destCheck = useQuery({
     queryKey: ["dest-check"],
@@ -235,6 +242,16 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
           {t("common.open")}
         </Link>
       ),
+    });
+  if (playerCopy.data && playerCopyRunning(playerCopy.data))
+    jobs.push({
+      key: "player-copy",
+      label: t("tools.playerCopy"),
+      done: playerCopy.data.done,
+      total: playerCopy.data.total,
+      onStop: () => stopPlayerCopy.mutate(),
+      stopping: stopPlayerCopy.isPending,
+      link: <Link to="/tools/player-copy" className="link text-xs">{t("common.open")}</Link>,
     });
   if (destCheck.data?.running)
     jobs.push({

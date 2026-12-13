@@ -288,7 +288,7 @@ def put_export_settings(
 @router.get("/export/folders")
 def export_folders(
     path: str = Query("", description="absolute container path inside a root; empty = roots"),
-    kind: Literal["export", "archive", "reference", "check"] = Query("export"),
+    kind: Literal["export", "archive", "reference", "check", "player"] = Query("export"),
     settings: Settings = Depends(get_settings_dep),
     manager: WorkspaceManager = Depends(get_manager),
     session: Session = Depends(get_session),
@@ -531,6 +531,8 @@ def start_run(
     exporter: ExportManager = Depends(exporter_dep),
 ) -> dict[str, Any]:
     with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+        if request.app.state.player_copy.is_running():
+            raise fail(409, "player_copy.busy")
         if exporter.is_running():
             raise fail(409, "export.running")
         check = getattr(request.app.state, "folder_check", None)
@@ -745,6 +747,8 @@ def cleanup_run(
     app = request.app
     job: CleanupManager = app.state.cleanup
     with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+        if request.app.state.player_copy.is_running():
+            raise fail(409, "player_copy.busy")
         if job.is_running():
             raise fail(409, "cleanup.job_running")
         if exporter.is_running():

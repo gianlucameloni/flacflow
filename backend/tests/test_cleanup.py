@@ -328,7 +328,12 @@ def test_only_cleanup_module_writes_to_source():
             continue
         text = p.read_text()
         assert not pat.search(text), p
-        assert p.name in allowed_tree_ops or not tree_ops.search(text), p
+        if p == pkg / "export" / "publication.py":
+            # The Windows no-replace operation renames a verified .part file within
+            # one player directory. Keep every other tree operation forbidden here.
+            assert [m.group() for m in tree_ops.finditer(text)] == ["os.rename("]
+        else:
+            assert p.name in allowed_tree_ops or not tree_ops.search(text), p
 
 
 def test_cleanup_waits_for_the_export_tail(client, library, settings):

@@ -19,8 +19,8 @@ export function ExportFolderPicker({
   initial: string;
   title: string;
   /** which roots the picker is limited to: export, archive, or "check" (export and reference
-   * roots, read-only: no "new folder", used by Verifica cartella) */
-  kind?: "export" | "archive" | "check";
+   * roots, read-only), or "player" (existing export folders without links). */
+  kind?: "export" | "archive" | "check" | "player";
   onPick: (path: string) => void;
   onCancel: () => void;
 }) {
@@ -46,7 +46,7 @@ export function ExportFolderPicker({
     if (open && q.error && path !== "") setPath("");
   }, [open, q.error, path]);
   const create = useMutation({ meta: { inline: true },
-    mutationFn: () => api.createExportFolder(path, name.trim(), kind),
+    mutationFn: () => api.createExportFolder(path, name.trim(), kind === "archive" ? "archive" : "export"),
     onSuccess: (r) => {
       setName("");
       void qc.invalidateQueries({ queryKey: ["export-folders"] });
@@ -101,7 +101,7 @@ export function ExportFolderPicker({
         ))}
         {data && data.entries.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">{t("common.noSubfolders")}</li>}
       </ul>
-      {!atRoots && kind !== "check" && (
+      {!atRoots && (kind === "export" || kind === "archive") && (
         <form
           className="flex gap-2"
           onSubmit={(e) => {

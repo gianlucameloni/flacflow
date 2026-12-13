@@ -11,6 +11,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -18,8 +19,11 @@ def export_sample(origin):
     def api(path, body=None):
         data = json.dumps(body).encode() if body is not None else None
         request = Request(origin + "/api/" + path, data, {"Content-Type": "application/json", "X-FlacFlow": "1"})
-        with urlopen(request, timeout=30) as response:
-            return json.loads(response.read() or b"null")
+        try:
+            with urlopen(request, timeout=30) as response:
+                return json.loads(response.read() or b"null")
+        except HTTPError as exc:
+            sys.exit(f"{path} returned {exc.code}: {exc.read().decode(errors='replace')}")
 
     def wait(path, expected):
         for _ in range(60):
@@ -48,6 +52,26 @@ def export_sample(origin):
         if not any(folder.rglob("*." + fmt)):
             sys.exit(f"No {fmt} files in {folder}")
     print("Sample album exported to FLAC and MP3")
+
+    source = Path(profile["flac"]["base_path"])
+    player = source.parent / "Player Card"
+    player.mkdir()
+    folders = {"source": str(source), "target": str(player)}
+    plan = api("player-copy/preview", folders)
+    if plan["counts"]["missing"] == 0:
+        sys.exit(f"No files to transfer: {plan}")
+    api("player-copy", {**folders, "token": plan["token"]})
+    for _ in range(60):
+        transfer = api("player-copy")
+        if transfer["phase"] not in ("checking", "copying"):
+            break
+        time.sleep(1)
+    if transfer["phase"] != "done" or transfer["done"] != plan["counts"]["missing"]:
+        sys.exit(f"Player copy failed: {transfer}")
+    for original in source.rglob("*.flac"):
+        if (player / original.relative_to(source)).read_bytes() != original.read_bytes():
+            sys.exit(f"Player copy differs: {original}")
+    print("Sample album copied to the player folder")
 
 
 windows = sys.platform == "win32"

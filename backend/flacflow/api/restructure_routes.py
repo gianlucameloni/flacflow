@@ -114,6 +114,8 @@ def preview(
     """Start the scan job that builds the plan; fetch it with GET /preview when it is done."""
     try:
         with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+            if request.app.state.player_copy.is_running():
+                raise fail(409, "player_copy.busy")
             if request.app.state.automatic.is_active():
                 raise fail(409, "restructure.automatic_running")
             if request.app.state.cleanup.is_running():
@@ -156,6 +158,8 @@ def start(
 ) -> dict[str, Any]:
     try:
         with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+            if request.app.state.player_copy.is_running():
+                raise fail(409, "player_copy.busy")
             if mgr.is_running():
                 raise fail(409, "restructure.busy")
             if request.app.state.automatic.is_active():

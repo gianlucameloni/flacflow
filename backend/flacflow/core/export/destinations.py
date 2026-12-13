@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from collections import deque
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -50,6 +51,13 @@ def walk_up(p: Path) -> Iterator[Path]:
         if cur.parent == cur:
             return
         cur = cur.parent
+
+
+def is_link_stat(st: os.stat_result) -> bool:
+    """Recognize symbolic links and Windows junctions without following them."""
+    return stat.S_ISLNK(st.st_mode) or bool(
+        getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def inside(root: Path, p: Path) -> bool:
@@ -438,6 +446,20 @@ def readable_roots(settings: Settings) -> list[Path]:
     return out
 
 
+def _path_has_links(path: Path) -> bool:
+    return any(is_link_stat(parent.lstat()) for parent in walk_up(path))
+
+
+def _player_root_problem(status: RootStatus) -> Msg | None:
+    if not status.exists:
+        return Msg("path.missing_mount")
+    if _path_has_links(Path(status.path)):
+        return Msg("player_copy.unsafe")
+    if status.error is not None and status.error.code == "path.not_writable":
+        return None  # The source picker must allow an approved read-only export root.
+    return status.error
+
+
 def list_subfolders(
     settings: Settings, guard: Guard, path: str, kind: str = "export"
 ) -> dict[str, object]:
@@ -445,30 +467,36 @@ def list_subfolders(
 
     ``kind`` is ``export``, ``archive``, ``reference`` (the valid reference roots only) or
     ``check`` (export and reference roots: the read-only picker of Verifica cartella)."""
+    player = kind == "player"
     if kind == "reference":
         roots_list = effective_reference_roots(settings)
     elif kind == "check":
         roots_list = readable_roots(settings)
     else:
-        roots_list = settings.roots_for(kind)
+        roots_list = settings.roots_for("export" if player else kind)
     if not path.strip():
         if kind in ("reference", "check"):
             statuses = [s for s in check_roots(settings) if kind == "check"]
             statuses += [s for s in reference_status(settings) if s.error is None]
         else:
-            statuses = check_roots(settings, kind=kind)
+            statuses = check_roots(settings, kind="export" if player else kind)
         return {
             "path": "",
             "parent": None,
             "is_root": False,
             "entries": [
-                {"name": s.path, "path": s.path, "blocked": s.error, "is_root": True}
+                {
+                    "name": s.path, "path": s.path, "is_root": True,
+                    "blocked": _player_root_problem(s) if player else s.error,
+                }
                 for s in statuses
             ],
         }
     p = Path(os.path.normpath(path))
     if not is_absolute_path(path) or ".." in Path(path).parts:
         raise LocalizedValueError(Msg("path.invalid"))
+    if player and _path_has_links(p):
+        raise LocalizedValueError(Msg("player_copy.unsafe"))
     rp = p.resolve()
     roots = [r.resolve() for r in roots_list]
     if not any(inside(r, rp) for r in roots):
@@ -477,7 +505,9 @@ def list_subfolders(
         raise FileNotFoundError(str(rp))
     entries = []
     for e in sorted(os.scandir(rp), key=lambda e: e.name.casefold()):
-        if e.name.startswith(".") or not e.is_dir(follow_symlinks=True):
+        if e.name.startswith(".") or not e.is_dir(follow_symlinks=not player):
+            continue
+        if player and is_link_stat(e.stat(follow_symlinks=False)):
             continue
         child = Path(e.path).resolve()
         if not any(inside(r, child) for r in roots):
