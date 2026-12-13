@@ -1,10 +1,23 @@
 # <img src="docs/assets/flacflow.svg" width="32" alt=""> FlacFlow
 
-Clean up album tags and covers before you add a purchase to your music library. FlacFlow runs in your browser on a server you control. It works with downloads from Bandcamp, OTOTOY, Qobuz and HDtracks, as well as folders of your own.
+Clean up album tags and covers before you add a purchase to your music library. Run FlacFlow on your computer or a home server and open it in your browser. It works with downloads from Bandcamp, OTOTOY, Qobuz and HDtracks, as well as folders of your own.
 
 Edits stay in a local database. You can compare the original filenames with the proposed ones, then export a FLAC copy for your library and a smaller copy for your phone in one pass. The originals stay where they are unless you choose to move or delete them during cleanup.
 
 ![Seven albums in the workspace, five ready to export and two awaiting a decision](docs/assets/workspace.png)
+
+## Try FlacFlow
+
+Start with the sample albums if you want to try an export before pointing FlacFlow at your music. The local launcher creates a temporary collection with `--demo`. Press Ctrl+C to stop the server and discard the samples and their exports.
+
+| Where you want to run it | How to get started |
+| --- | --- |
+| macOS, Linux or Windows | Download the [release ZIP](https://github.com/gianlucameloni/flacflow/releases/latest) and follow the [setup instructions](docs/portable.md) for uv and the audio tools. Windows support is experimental. |
+| macOS with Homebrew | [Install from the tap](docs/homebrew.md) and run `flacflow --demo`. This builds the current `main` branch. |
+| Home server | Use [Docker Compose](#docker-compose) or the [Unraid template](docs/unraid.md). |
+| Source checkout | [Build the interface and launch locally](docs/guide/local.md). |
+
+The [online guide](https://gianlucameloni.github.io/flacflow/) walks through the first purchase and explains how to set up each destination.
 
 ## Features
 
@@ -19,9 +32,9 @@ Edits stay in a local database. You can compare the original filenames with the 
 - Cleanup and archiving of the originals: [Cleanup](docs/guide/cleanup.md).
 - New purchase detection, automatic mode, notifications, media servers and a command after export: [Automation](docs/guide/automation.md).
 
-## Quick start
+## Docker Compose
 
-A minimal `compose.yaml` (the complete one, with the optional volumes and variables, is in the repository):
+Save this example as `compose.yaml`. The [full Compose file](compose.yaml) also lists optional mounts and environment variables.
 
 ```yaml
 services:
@@ -45,7 +58,7 @@ services:
 
 Set the paths, user and group IDs, time zone and host names for your machine. Run `docker compose up -d`, then open `http://<host>:8080`. The Unraid and Portainer steps, every environment variable and the reverse proxy are in [Deploy](docs/guide/deploy.md).
 
-First steps in the interface:
+## Your first export
 
 1. In the Workspace, press *Open* on a purchase from *New purchases*, or pick a subfolder with *Browse source*.
 2. Press *Apply rules…* to apply the provider rules, then fix what the grid flags.
@@ -84,7 +97,8 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 - [Automation](docs/guide/automation.md): new purchases, automatic mode, notifications, media servers, hooks.
 - [Settings](docs/guide/settings.md): settings by workflow phase, import and export, backup.
 - [Deploy](docs/guide/deploy.md): Unraid, Portainer, environment variables, Caddy, upgrades.
-- [Development](docs/guide/development.md): local setup, tests, container build.
+- [Development](docs/guide/development.md) covers local setup, tests and contributions.
+- [Architecture](docs/DESIGN.md) explains how FlacFlow handles your music and stores edits.
 
 ## Versions and images
 

@@ -21,8 +21,14 @@ shutil.copyfile(docs / "site/style.css", output / "style.css")
 guides = {}
 install = {"deploy": "Docker", "unraid": "Unraid", "homebrew": "Homebrew",
            "portable": "Release ZIP", "local": "From source"}
-paths = sorted((docs / "guide").glob("*.md"), key=lambda p: (p.stem != "getting-started", p.stem))
-paths.extend(path for key in install if (path := docs / f"{key}.md").exists())
+# Only the public chapters listed here are published, in reading order.
+chapters = (
+    "guide/getting-started", "guide/workspace", "guide/rules", "guide/templates",
+    "guide/export", "guide/destinations", "guide/cleanup", "guide/quality",
+    "guide/tools", "guide/automation", "guide/settings", "guide/deploy",
+    "unraid", "homebrew", "portable", "guide/local", "guide/development",
+)
+paths = [docs / f"{chapter}.md" for chapter in chapters]
 for path in paths:
     md = Markdown(extensions=["tables", "fenced_code", "toc"])
     body = md.convert(path.read_text(encoding="utf-8"))
@@ -68,6 +74,10 @@ for key, (title, body, toc) in guides.items():
 for name, html in pages.items():
     for link in re.findall(r'(?:href|src)="([^"]+)"', html):
         url = urlsplit(link)
+        if link.startswith(f"{repo}/blob/main/"):
+            source = docs.parent / link.split("/blob/main/", 1)[1].split("#")[0]
+            if not source.is_file():
+                sys.exit(f"Missing repository file in {name}: {link}")
         if url.scheme:
             continue
         target = url.path or name
