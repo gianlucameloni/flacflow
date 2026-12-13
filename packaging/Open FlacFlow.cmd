@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-set "PATH=%PATH%;%USERPROFILE%\.local\bin;%SystemDrive%\msys64\ucrt64\bin"
+if not exist "%~dp0runtime\python.exe" set "PATH=%PATH%;%USERPROFILE%\.local\bin;%SystemDrive%\msys64\ucrt64\bin"
 setlocal EnableDelayedExpansion
 :menu
 echo.
@@ -19,8 +19,10 @@ goto start
 endlocal
 set "mode=--demo --port 0"
 :start
+if exist "%~dp0runtime\python.exe" goto launch
 where uv.exe >nul 2>nul
 if errorlevel 1 goto missing
+:launch
 call flacflow.cmd %mode% %*
 set "status=%errorlevel%"
 if "%status%"=="0" goto done

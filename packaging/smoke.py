@@ -76,13 +76,14 @@ def export_sample(origin):
 
 windows = sys.platform == "win32"
 with tempfile.TemporaryDirectory(prefix="Música test ") as directory:
-    with zipfile.ZipFile("flacflow.zip") as archive:
+    with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else "flacflow.zip") as archive:
         archive.extractall(directory)
         for name in ("FlacFlow.command", "FlacFlow.desktop", "flacflow.sh"):
             entry = archive.getinfo("FlacFlow/" + name)
             if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != 0o755:
                 sys.exit(f"Launcher lacks executable permissions in the ZIP: {name}")
-            if not windows:  # Python's extractall ignores POSIX mode bits.
+        for entry in archive.infolist():
+            if not windows and entry.external_attr >> 16 & 0o111:
                 (Path(directory) / entry.filename).chmod(entry.external_attr >> 16)
     app = Path(directory) / "FlacFlow"
     if windows:
@@ -93,6 +94,8 @@ with tempfile.TemporaryDirectory(prefix="Música test ") as directory:
         menu = [str(app / "FlacFlow.command")]
     # File managers can start the process outside the extracted folder.
     env = {**os.environ, "TEMP": directory, "TMP": directory, "TMPDIR": directory}
+    if (app / "runtime").is_dir():
+        env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32") if windows else "/usr/bin:/bin"
     help_text = subprocess.check_output([*cli, "--help"], cwd=directory, env=env, encoding="utf-8")
     if "--demo" not in help_text or "--source" not in help_text:
         sys.exit("Missing command-line launcher options")
