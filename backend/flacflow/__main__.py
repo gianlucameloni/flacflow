@@ -104,7 +104,7 @@ def serve(settings, port: int, open_browser: bool) -> None:
 def run_demo(args: argparse.Namespace, static: Path) -> None:
     script = Path(os.getenv("FLACFLOW_SAMPLE_SCRIPT", REPO / "scripts" / "make_samples.py")).resolve()
     if not script.is_file():
-        raise ValueError(f"Missing sample generator: {script}. Set FLACFLOW_SAMPLE_SCRIPT to make_samples.py.")
+        raise launcher_error(Msg("launcher.missing_generator", path=script))
 
     def terminate(signum, frame):
         # Uvicorn replays SIGTERM after shutdown. Unwind the temporary directory context too.
