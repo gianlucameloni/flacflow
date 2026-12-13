@@ -2188,6 +2188,8 @@ export const it = {
   "edition.candidateTracks": "Tracce dell’edizione ({n})",
   "edition.noTracklist": "La fonte non ha restituito l’elenco delle tracce.",
   "edition.confirm": "Usa questa edizione",
+  "edition.releaseDate": "Data di questa edizione",
+  "edition.originalDate": "Data della prima pubblicazione",
   "edition.reviewFields": "Seleziona ogni campo che vuoi applicare da questa edizione.",
   "edition.replaceFields": "Valori esistenti",
   "edition.replaceHelp": "Seleziona una riga per sostituire i valori correnti mostrati.",

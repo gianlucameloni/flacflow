@@ -323,10 +323,16 @@ def edition_fields(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Build opt-in rows from the explicitly chosen source, retaining exact current values."""
     facts = facts_of(release, detail)
+    if release.source == "discogs":
+        # The search hit can refer to a different edition. Use dates from this
+        # release's own record, where the source supplied one.
+        record = release.raw.get("rec") or {}
+        released = str(record.get("released") or "")
+        facts["DATE"] = released if tag_formats.canonical("DATE", released, "keep") else str(record.get("year") or "")
     fields: list[dict[str, Any]] = []
     differs: list[dict[str, Any]] = []
-    for tag in EDITION_TAGS:
-        if tag == "DATE" or not offers(tag, schema) or (value := tag_formats.canonical(tag, facts.get(tag, ""), precision)) is None:
+    for tag in (*EDITION_TAGS, ORIGINALDATE):
+        if not offers(tag, schema) or (value := tag_formats.canonical(tag, facts.get(tag, ""), precision)) is None:
             continue
         missing: dict[int, list[str]] = {}
         existing: dict[int, list[str]] = {}

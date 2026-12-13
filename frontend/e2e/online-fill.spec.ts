@@ -245,10 +245,16 @@ test("choosing an edition lets users tick replacements independently", async ({ 
       ...data,
       chosen: "musicbrainz:22",
       fields: [data.fields[1]],
-      differs: [{
-        ...data.fields[0], release: "musicbrainz:22", value: "Edition Records", current: ["Local Records"],
-        expected, severity: "info", reason: "value_differs",
-      }],
+      differs: [
+        {
+          ...data.fields[0], release: "musicbrainz:22", value: "Edition Records", current: ["Local Records"],
+          expected, severity: "info", reason: "value_differs",
+        },
+        {
+          ...data.fields[0], tag: "DATE", release: "musicbrainz:22", value: "2020", current: ["2019"],
+          expected: Object.fromEntries(ids.map((id) => [id, ["2019"]])), severity: "info", reason: "value_differs",
+        },
+      ],
     };
   }, seen);
   await page.route("**/edition-evidence?*", (route) => route.fulfill({ json: {
@@ -263,6 +269,11 @@ test("choosing an edition lets users tick replacements independently", async ({ 
   await expect(replacement).toContainText("Local Records");
   await expect(replacement.getByTestId("of-diff-check")).not.toBeChecked();
   await expect(page.getByTestId("of-check")).not.toBeChecked();
+  const originalDate = page.locator('[data-testid="of-row"][data-tag="ORIGINALDATE"]');
+  await expect(originalDate).toContainText("Data della prima pubblicazione");
+  const editionDate = page.locator('[data-testid="of-diff-row"][data-tag="DATE"]');
+  await expect(editionDate).toContainText("Data di questa edizione");
+  await expect(editionDate.getByTestId("of-diff-check")).not.toBeChecked();
   await expect(page.getByTestId("of-apply")).toBeDisabled();
   await replacement.getByTestId("of-diff-check").check();
   const post = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/online-fill/apply"));

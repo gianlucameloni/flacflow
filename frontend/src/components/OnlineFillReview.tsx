@@ -216,7 +216,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                     </thead>
                     <tbody>
                       {fields.map((f) => (
-                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
+                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} editionMode={editionMode} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
                       ))}
                     </tbody>
                   </table>
@@ -298,12 +298,13 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   );
 }
 
-function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; onChange: (v: boolean) => void }) {
+function FieldRow({ f, total, first, checked, editionMode, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
     <tr className={`${RT.row} ${first ? RT.rowHighlight : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
       <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
+        {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.onTracks", { n: f.track_ids.length, total })}</div>}
       </td>
       <td className={RT.td} data-testid="of-current">
@@ -314,7 +315,7 @@ function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; 
           {f.value}
         </div>
         {f.level === "hint" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.hintNote")}</div>}
-        {f.level === "group" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
+        {f.level === "group" && !editionMode && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
       </td>
       <td className={RT.td}>
         <Badge tone={f.level === "hint" ? "neutral" : "info"} data-testid="of-source" data-source={f.source}>
@@ -335,6 +336,7 @@ function DiffRow({ f, total, checked, editionMode, onChange }: { f: OnlineFillDi
     <tr className={RT.row} data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
       <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
+        {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.differsOnTracks", { n: f.track_ids.length, total })}</div>}
       </td>
       <td className={RT.td} data-testid="of-diff-current">
@@ -358,4 +360,10 @@ function DiffRow({ f, total, checked, editionMode, onChange }: { f: OnlineFillDi
       </td>
     </tr>
   );
+}
+
+function EditionDateContext({ tag }: { tag: string }) {
+  const t = useT();
+  if (tag !== "DATE" && tag !== "ORIGINALDATE") return null;
+  return <div>{t(tag === "DATE" ? "edition.releaseDate" : "edition.originalDate")}</div>;
 }
