@@ -126,22 +126,15 @@ JPEG stays JPEG (quality 95) and PNG stays PNG.
 
 ### Find a better cover
 
-The *Find a better cover…* button (in the side panel's cover area, and next to the small-cover warning) opens the cover review panel
-on the right of the album page (the track grid stays visible). It shows the current cover with its size and, below, candidates found online, each with its source, size ("up to 3000×3000" when only the maximum is known
-before downloading), title, artist and year; a chip warns when the track count differs from the album's, and those come last.
-Real sizes are measured: the server reads only the first bytes of each candidate image from its provider (never more than 64 KiB, 256 KiB at most
-for an image with a large header) and the card shows e.g. "1425×1425 · 1.2 MB" instead of "up to 3000×3000" (*measuring…* while it works; if a
-measurement fails the card keeps the provider's own label). A *not square* mark appears when width and height differ, and the largest measured image is marked *Largest*;
-the cards are never reordered after measuring. Results of an unrelated artist (e.g. another album that merely matched the words) are not hidden but
-collected under a collapsed *Other results (n)*, and identical results from the same source are shown once with "×n".
-The search is prefilled with the album artist and album and you can change it. Pick a cover and press *Use this cover*: it becomes the front cover of every track of the album
-as one change you can undo (*Undo* or the toast link); the source files are not touched. Nothing is chosen or saved automatically.
+Choose *Find a better cover…* in the side panel or next to a small-cover warning. The current cover stays visible above the results. Edit the search if the artist or album name needs correcting.
 
-Select a candidate and choose *Compare covers* to inspect it alongside the current artwork. The shared zoom enlarges both images by the same amount. The captions show their source and available dimensions. If the full candidate image cannot load, the comparison shows its thumbnail when available.
+FlacFlow looks up editions on MusicBrainz and checks Cover Art Archive for their front covers. An **edition** cover belongs to a specific release. The **album** cover represents the release group and may come from a different edition. Check the artwork before replacing a rare pressing or a special edition.
 
-The requests are made by the FlacFlow server (the browser loads the thumbnails and the image you open in Compare covers) to iTunes, Deezer and MusicBrainz / Cover Art Archive,
-with the header `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`; no account or key is needed.
-If a source does not answer, the others are still shown with a note. The measurement and the chosen image's download both go through the server, only to those sources' own image hosts, up to 25 MB, JPEG or PNG.
+The cards show the source, title, artist and available dimensions. A warning flags a different track count. Expand *Other results* to see less likely matches. FlacFlow skips repeated image links and measures the images without changing the order of the cards. *Largest* marks the largest measured image.
+
+Choose *Compare covers* to zoom in on both images together. If the full image fails to load, the comparison uses the thumbnail when available. *Use this cover* changes the front cover of every track in the album. You can undo that change. Your source files stay untouched.
+
+The server sends the search to MusicBrainz and requests artwork from Cover Art Archive. Neither service needs a key. The browser loads previews and comparison images directly. The server checks image dimensions and downloads your selection (JPEG or PNG, up to 25 MB). Artwork remains the property of its rights holders.
 
 ## Disc total larger than the discs present
 

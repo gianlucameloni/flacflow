@@ -1099,7 +1099,7 @@ EN: dict[str, Any] = {
     "finding.act.crop_hint": "The largest square at the centre of the cover",
     "finding.act.crop_done": "Cover cropped to a square",
     "finding.act.cover": "Find a better cover…",
-    "finding.act.cover_hint": "Search iTunes, Deezer and the Cover Art Archive",
+    "finding.act.cover_hint": "Search the Cover Art Archive",
     "finding.act.focus": "Fill {tag} →",
     "finding.act.focus_hint": "Open the {tag} field in the Edit panel and put the cursor in it",
     "finding.act.online_fill": "Suggest from online",

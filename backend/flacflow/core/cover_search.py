@@ -1,4 +1,4 @@
-"""Online cover search (DESIGN 18.2): iTunes, Deezer and the Cover Art Archive, no API keys.
+"""Online cover search through MusicBrainz and the Cover Art Archive, no API key.
 
 Nothing is automatic and nothing is stored but the picture the user picks. The browser loads the
 thumbnails straight from the providers' CDNs; the chosen image is downloaded here, by the server,
@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,23 +27,22 @@ from PIL import Image
 
 from ..i18n import LocalizedValueError, Msg
 
-ITUNES_URL = "https://itunes.apple.com/search"
-DEEZER_URL = "https://api.deezer.com/search/album"
 MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2/release/"
 CAA_URL = "https://coverartarchive.org/release/"
+CAA_GROUP_URL = "https://coverartarchive.org/release-group/"
 
 TIMEOUT = 10.0
 MAX_REDIRECTS = 5
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MB_MIN_INTERVAL = 1.0  # MusicBrainz: at most one request per second
-PROVIDERS = ("itunes", "deezer", "caa")
-PROVIDER_NAMES = {"itunes": "iTunes", "deezer": "Deezer", "caa": "Cover Art Archive"}
+MAX_RELEASES = 5
+MAX_FRONTS_PER_SUBJECT = 3
+CAA_CONCURRENCY = 3
+PROVIDER_NAMES = {"caa": "Cover Art Archive"}
 _PROJECT_URL = "https://github.com/gianlucameloni/flacflow"
 
 # domains (and their subdomains) each provider may serve images from
 _HOSTS: dict[str, tuple[str, ...]] = {
-    "itunes": ("mzstatic.com",),
-    "deezer": ("dzcdn.net",),
     "caa": ("coverartarchive.org", "archive.org"),
 }
 
@@ -159,8 +159,8 @@ def _throttle_musicbrainz() -> None:
         _mb_last = time.monotonic()
 
 
-def _get_json(url: str, ua: str) -> Any:
-    return json.loads(fetch(url, ua, MAX_JSON_BYTES))
+def _get_json(url: str, ua: str, allow: Callable[[str], bool]) -> Any:
+    return json.loads(fetch(url, ua, MAX_JSON_BYTES, allow))
 
 
 # ------------------------------------------------------------------ query and candidates
@@ -177,10 +177,27 @@ class Query:
         return (self.text or f"{self.artist} {self.album}").strip()
 
 
-def _https(url: str | None) -> str | None:
-    if url and url.startswith("http://"):
-        return "https://" + url[len("http://") :]
-    return url
+@dataclass(frozen=True)
+class CoverSubject:
+    mbid: str
+    scope: str
+    title: str
+    artist: str
+    year: str | None
+    tracks: int | None
+
+
+_MBID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", re.IGNORECASE)
+
+
+def _mbid(value: Any) -> str | None:
+    return value.lower() if isinstance(value, str) and _MBID.fullmatch(value) else None
+
+
+def _https(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return "https://" + value[len("http://") :] if value.startswith("http://") else value
 
 
 def _year(value: Any) -> str | None:
@@ -188,99 +205,106 @@ def _year(value: Any) -> str | None:
     return s if s.isdigit() else None
 
 
-def _cand(provider: str, key: Any, title: Any, artist: Any, year: Any, tracks: Any, thumb: str | None,
-          full: str | None, width: int | None, exact: bool) -> dict[str, Any] | None:
-    thumb, full = _https(thumb), _https(full)
-    if not thumb or not full or not host_allowed(provider, thumb) or not host_allowed(provider, full):
-        return None
-    return {
-        "id": f"{provider}:{key}",
-        "provider": provider,
-        "title": str(title or ""),
-        "artist": str(artist or ""),
-        "year": _year(year),
-        "tracks": tracks if isinstance(tracks, int) and tracks > 0 else None,
-        "thumb_url": thumb,
-        "full_url": full,
-        "width": width,
-        "height": width,
-        "exact": exact,
-    }
-
-
-def search_itunes(q: Query, ua: str) -> list[dict[str, Any]]:
-    url = ITUNES_URL + "?" + urllib.parse.urlencode({"term": q.plain, "entity": "album", "limit": 10})
-    out = []
-    for r in _get_json(url, ua).get("results", []):
-        art = r.get("artworkUrl100") or ""
-        if "100x100bb" not in art:
-            continue
-        c = _cand(
-            "itunes", r.get("collectionId"), r.get("collectionName"), r.get("artistName"),
-            r.get("releaseDate"), r.get("trackCount"), art.replace("100x100bb", "300x300bb"),
-            art.replace("100x100bb", "3000x3000bb"), 3000, False,
-        )
-        if c:
-            out.append(c)
-    return out
-
-
-def search_deezer(q: Query, ua: str) -> list[dict[str, Any]]:
-    term = q.text or f'artist:"{q.artist}" album:"{q.album}"'
-    url = DEEZER_URL + "?" + urllib.parse.urlencode({"q": term, "limit": 10})
-    out = []
-    for r in _get_json(url, ua).get("data", []):
-        c = _cand(
-            "deezer", r.get("id"), r.get("title"), (r.get("artist") or {}).get("name"), None,
-            r.get("nb_tracks"), r.get("cover_medium") or r.get("cover_big") or r.get("cover_xl"),
-            r.get("cover_xl"), 1000, True,
-        )
-        if c:
-            out.append(c)
-    return out
+def _artist(record: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for credit in record.get("artist-credit") or []:
+        if isinstance(credit, dict):
+            artist = credit.get("artist")
+            name = credit.get("name") or (artist.get("name") if isinstance(artist, dict) else None)
+            if name:
+                parts.append(str(name) + str(credit.get("joinphrase") or ""))
+    return "".join(parts)
 
 
 def _lucene(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def search_caa(q: Query, ua: str) -> list[dict[str, Any]]:
+def _allow_musicbrainz(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" and parts.netloc == "musicbrainz.org"
+
+
+def _cover_subjects(q: Query, track_count: int, ua: str) -> tuple[list[CoverSubject], list[CoverSubject]]:
+    """One throttled search finds both edition MBIDs and their associated release-group MBIDs."""
     term = q.text or f'release:"{_lucene(q.album)}" AND artist:"{_lucene(q.artist)}"'
+    params = urllib.parse.urlencode({"query": term, "fmt": "json", "limit": MAX_RELEASES})
     _throttle_musicbrainz()
-    url = MUSICBRAINZ_URL + "?" + urllib.parse.urlencode({"query": term, "fmt": "json", "limit": 5})
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for rel in _get_json(url, ua).get("releases", [])[:5]:
-        mbid = rel.get("id")
-        if not mbid:
+    records = _get_json(MUSICBRAINZ_URL + "?" + params, ua, _allow_musicbrainz)["releases"]
+    if not isinstance(records, list):
+        raise CoverSearchError(Msg("cover_search.bad_response"))
+    matches: dict[str, tuple[CoverSubject, dict[str, Any]]] = {}
+    for rel in records[:MAX_RELEASES]:
+        if not isinstance(rel, dict) or not (mbid := _mbid(rel.get("id"))) or mbid in matches:
             continue
-        try:
-            art = _get_json(CAA_URL + urllib.parse.quote(str(mbid)), ua)
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:  # a release without cover art
-                continue
-            raise
-        front = next((i for i in art.get("images", []) if i.get("front")), None)
-        if not front or front.get("image") in seen:
-            continue
-        thumbs = front.get("thumbnails") or {}
-        credit = (rel.get("artist-credit") or [{}])[0]
-        c = _cand(
-            "caa", mbid, rel.get("title"), credit.get("name") or (credit.get("artist") or {}).get("name"),
-            rel.get("date"), rel.get("track-count"),
-            thumbs.get("500") or thumbs.get("small") or front.get("image"), front.get("image"), None, False,
+        tracks = rel.get("track-count")
+        release = CoverSubject(
+            mbid, "release", str(rel.get("title") or ""), _artist(rel), _year(rel.get("date")),
+            tracks if isinstance(tracks, int) and tracks > 0 else None,
         )
-        if c:
-            seen.add(front["image"])
-            out.append(c)
+        matches[mbid] = (release, rel.get("release-group") or {})
+
+    releases = sorted((release for release, _ in matches.values()), key=lambda c: _rank(c, q, track_count))
+    groups: dict[str, CoverSubject] = {}
+    for release in releases:
+        group = matches[release.mbid][1]
+        if not isinstance(group, dict) or not (mbid := _mbid(group.get("id"))) or mbid in groups:
+            continue
+        groups[mbid] = CoverSubject(
+            mbid, "release-group", str(group.get("title") or release.title), _artist(group) or release.artist,
+            _year(group.get("first-release-date")), None,
+        )
+    return releases, list(groups.values())
+
+
+def _allow_caa(url: str) -> bool:
+    return host_allowed("caa", url)
+
+
+def _caa_fronts(subject: CoverSubject, ua: str) -> list[tuple[str | None, dict[str, Any]]]:
+    base = CAA_URL if subject.scope == "release" else CAA_GROUP_URL
+    try:
+        art = _get_json(base + subject.mbid, ua, _allow_caa)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return []
+        raise
+    images = art["images"]
+    if not isinstance(images, list):
+        raise CoverSearchError(Msg("cover_search.bad_response"))
+    out = []
+    for image in images:
+        if not isinstance(image, dict) or image.get("front") is not True:
+            continue
+        full = _https(image.get("image"))
+        if not _allow_caa(full):
+            continue
+        thumbs = image.get("thumbnails")
+        thumb = full
+        if isinstance(thumbs, dict):
+            thumb = next(
+                (url for key in ("500", "small", "250") if _allow_caa(url := _https(thumbs.get(key)))),
+                full,
+            )
+        raw_id = str(image.get("id"))
+        image_id = raw_id if raw_id.isascii() and raw_id.isdecimal() else None
+        out.append((image_id, {
+            "id": f"caa:{subject.scope}:{subject.mbid}:{image_id or full}",
+            "provider": "caa",
+            "scope": subject.scope,
+            "title": subject.title,
+            "artist": subject.artist,
+            "year": subject.year,
+            "tracks": subject.tracks,
+            "thumb_url": thumb,
+            "full_url": full,
+            "width": None,
+            "height": None,
+            "exact": False,
+        }))
+        if len(out) == MAX_FRONTS_PER_SUBJECT:
+            break
     return out
-
-
-_SEARCHERS: dict[str, Callable[[Query, str], list[dict[str, Any]]]] = {
-    "itunes": search_itunes,
-    "deezer": search_deezer,
-    "caa": search_caa,
-}
 
 
 def provider_error(exc: BaseException) -> Msg:
@@ -311,43 +335,68 @@ def _contains(a: str, b: str) -> bool:
     return bool(a and b) and (f" {a} " in f" {b} " or f" {b} " in f" {a} ")
 
 
-def _related(c: dict[str, Any], q: Query) -> bool:
+def _related(artist: str, title: str, q: Query) -> bool:
     """The candidate's artist matches the album's (or the typed text); compilations match by title instead."""
     ref_artist = _norm(q.text) if q.text else _norm(q.artist)
     if not ref_artist:
         return True
-    artist = _norm(c["artist"])
+    artist = _norm(artist)
     if _contains(artist, ref_artist):
         return True
     if artist in _VARIOUS or ref_artist in _VARIOUS:
-        return _contains(_norm(c["title"]), _norm(q.text) if q.text else _norm(q.album))
+        return _contains(_norm(title), _norm(q.text) if q.text else _norm(q.album))
     return False
 
 
-def _rank(c: dict[str, Any], q: Query) -> int:
-    same_title = c["title"].casefold() == q.album.casefold()
-    same_artist = c["artist"].casefold() == q.artist.casefold()
-    return 0 if same_title and same_artist else 1 if same_title or same_artist else 2
+def _tracks_mismatch(tracks: int | None, track_count: int) -> bool:
+    return bool(tracks and track_count and tracks != track_count)
+
+
+def _rank(c: CoverSubject, q: Query, track_count: int) -> tuple[bool, bool, int]:
+    same_title = c.title.casefold() == q.album.casefold()
+    same_artist = c.artist.casefold() == q.artist.casefold()
+    return (
+        not _related(c.artist, c.title, q), _tracks_mismatch(c.tracks, track_count),
+        0 if same_title and same_artist else 1 if same_title or same_artist else 2,
+    )
 
 
 def search(q: Query, track_count: int, version: str) -> dict[str, Any]:
-    """Query the providers one after the other; a failing provider only adds an entry to ``errors``."""
+    """Look up editions before groups. Independent archive failures leave the other covers available."""
     ua = user_agent(version)
+    try:
+        releases, groups = _cover_subjects(q, track_count, ua)
+    except Exception as exc:  # noqa: BLE001 - return a localized lookup error to the review
+        msg = exc.msg if isinstance(exc, CoverSearchError) else provider_error(exc)
+        return {"candidates": [], "errors": [{"provider": "musicbrainz", "error": msg}]}
+
     found: list[dict[str, Any]] = []
-    errors: list[dict[str, Any]] = []
-    for provider in PROVIDERS:
-        try:
-            found.extend(_SEARCHERS[provider](q, ua))
-        except Exception as exc:  # noqa: BLE001 - one provider never fails the whole search
-            errors.append({"provider": provider, "error": provider_error(exc)})
-    for c in found:
-        c["tracks_mismatch"] = bool(c["tracks"] and track_count and c["tracks"] != track_count)
-        c["unrelated"] = not _related(c, q)
-    order = {p: i for i, p in enumerate(PROVIDERS)}
-    found.sort(
-        key=lambda c: (c["unrelated"], c["tracks_mismatch"], _rank(c, q), -(c["width"] or 0), order[c["provider"]])
-    )
-    return {"candidates": found, "errors": errors}
+    error = None
+    seen_urls: set[str] = set()
+    seen_images: set[str] = set()
+    with ThreadPoolExecutor(max_workers=CAA_CONCURRENCY) as pool:
+        for subjects in (releases, groups):
+            requests = [pool.submit(_caa_fronts, subject, ua) for subject in subjects]
+            for request in requests:
+                try:
+                    fronts = request.result()
+                except Exception as exc:  # noqa: BLE001 - one archive failure never discards other results
+                    if error is None:
+                        error = exc.msg if isinstance(exc, CoverSearchError) else provider_error(exc)
+                    continue
+                for image_id, candidate in fronts:
+                    url = candidate["full_url"]
+                    duplicate = url in seen_urls or (image_id is not None and image_id in seen_images)
+                    seen_urls.add(url)
+                    if image_id is not None:
+                        seen_images.add(image_id)
+                    if duplicate:
+                        continue
+                    candidate["tracks_mismatch"] = _tracks_mismatch(candidate["tracks"], track_count)
+                    candidate["unrelated"] = not _related(candidate["artist"], candidate["title"], q)
+                    found.append(candidate)
+    found.sort(key=lambda c: c["unrelated"])
+    return {"candidates": found, "errors": [{"provider": "caa", "error": error}] if error is not None else []}
 
 
 def download(provider: str, url: str, version: str, limit: int) -> bytes:
@@ -425,8 +474,6 @@ def probe(provider: str, url: str, version: str) -> dict[str, Any]:
 
 def probe_many(items: list[tuple[str, str]], version: str) -> list[dict[str, Any]]:
     """Probe ``(provider, url)`` pairs with ``PROBE_CONCURRENCY`` workers (so at most 3 requests per host)."""
-    from concurrent.futures import ThreadPoolExecutor
-
     def one(item: tuple[str, str]) -> dict[str, Any]:
         try:
             return probe(item[0], item[1], version)

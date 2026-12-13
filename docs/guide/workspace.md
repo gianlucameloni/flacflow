@@ -201,7 +201,7 @@ The tag grid is a spreadsheet-style editor, per album or over *All tracks*. It h
 
 ### Covers
 
-The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *Find a better cover…*. The last one searches iTunes, Deezer and the Cover Art Archive
+The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *Find a better cover…*. The last one searches Cover Art Archive via MusicBrainz
 (the server makes the requests, sending `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`) and applies the cover you pick to the whole album
 as one change you can undo. See [Quality](quality.md#find-a-better-cover).
 

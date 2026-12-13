@@ -22,7 +22,7 @@ const EXAMPLES = ["CD1", "CD 2", "Disc 3", "Disk 04", "Disc 1 - Live", "Bonus", 
 const TAG_NAME = /^[\x20-\x3c\x3e-\x7d]+$/;
 
 // i18n-ignore (service names)
-const COVER_SOURCES = "iTunes, Deezer, Cover Art Archive";
+const COVER_SOURCES = "Cover Art Archive";
 // i18n-ignore (service names)
 const INTL_SOURCES = "MusicBrainz";
 // i18n-ignore (service name)

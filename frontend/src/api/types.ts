@@ -656,7 +656,8 @@ export interface UploadedPicture {
 
 export interface CoverCandidate {
   id: string;
-  provider: "itunes" | "deezer" | "caa";
+  provider: "caa";
+  scope: "release" | "release-group";
   title: string;
   artist: string;
   year: string | null;
@@ -818,7 +819,7 @@ export interface IntlEdit {
 
 export interface CoverSearchResult {
   candidates: CoverCandidate[];
-  errors: { provider: CoverCandidate["provider"]; error: MsgText }[];
+  errors: { provider: CoverCandidate["provider"] | "musicbrainz"; error: MsgText }[];
   query: string;
   current: UploadedPicture | null;
   album_tracks: number;
