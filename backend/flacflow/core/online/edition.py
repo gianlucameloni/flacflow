@@ -1,0 +1,88 @@
+"""Track lists and identifying metadata from a specific release."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict
+from typing import Any
+
+from ...i18n import fail
+from .. import cover_search
+from . import identity as ident
+
+_MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_NUMERIC_ID = re.compile(r"[0-9]{1,20}")
+
+
+def evidence(ref: str, version: str, token: str) -> dict[str, Any]:
+    source, _, release_id = ref.partition(":")
+    if not (
+        source == "musicbrainz" and _MB_ID.fullmatch(release_id)
+        or source in ("itunes", "discogs") and _NUMERIC_ID.fullmatch(release_id)
+    ):
+        raise fail(422, "edition.invalid_release")
+    if source == "discogs" and not token:
+        raise fail(422, "edition.discogs_unavailable")
+
+    ua = cover_search.user_agent(version)
+    try:
+        if source == "musicbrainz":
+            facts, tracks = _musicbrainz(release_id, ua)
+        elif source == "discogs":
+            facts, tracks = _discogs(release_id, token, ua)
+        else:
+            facts, tracks = {}, ident.itunes_tracks(release_id, ua)
+    except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
+        return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
+    return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None}
+
+
+def _musicbrainz(release_id: str, ua: str) -> tuple[dict[str, str], list[ident.RemoteTrack]]:
+    query = ident._q(inc="recordings+labels", fmt="json")
+    release = ident._mb_json(f"{ident.MUSICBRAINZ_URL}/release/{release_id}?{query}", ua)
+    if not isinstance(release, dict):
+        return {}, []
+    label = next((item for item in release.get("label-info") or [] if isinstance(item, dict)), {})
+    facts = {
+        "LABEL": ident._clean((label.get("label") or {}).get("name")),
+        "CATALOGNUMBER": ident._clean(label.get("catalog-number")),
+        "BARCODE": ident._clean(release.get("barcode")),
+    }
+    tracks = []
+    for medium in release.get("media") or []:
+        if not isinstance(medium, dict):
+            continue
+        disc = medium.get("position")
+        for track in medium.get("tracks") or []:
+            if not isinstance(track, dict):
+                continue
+            recording = track.get("recording") or {}
+            millis = track.get("length") or recording.get("length")
+            tracks.append(ident.RemoteTrack(
+                disc, track.get("position"),
+                millis / 1000 if isinstance(millis, int | float) else None,
+                ident._clean(track.get("title") or recording.get("title")),
+            ))
+    return facts, tracks
+
+
+def _discogs(release_id: str, token: str, ua: str) -> tuple[dict[str, str], list[ident.RemoteTrack]]:
+    release = ident._discogs_json(f"/releases/{release_id}", token, ua)
+    if not isinstance(release, dict):
+        return {}, []
+    label = next((item for item in release.get("labels") or [] if isinstance(item, dict)), {})
+    barcode = next((
+        item.get("value") for item in release.get("identifiers") or []
+        if isinstance(item, dict) and str(item.get("type")).lower() == "barcode" and item.get("value")
+    ), "")
+    publishers = dict.fromkeys(
+        ident._clean(item["name"]) for item in release.get("companies") or []
+        if isinstance(item, dict) and item.get("entity_type_name") == "Published By" and item.get("name")
+    )
+    facts = {
+        "LABEL": ident._clean(label.get("name")),
+        "CATALOGNUMBER": ident._clean(label.get("catno")),
+        "BARCODE": ident._clean(barcode),
+        "PUBLISHER": " / ".join(publishers),
+    }
+    return facts, ident._discogs_tracks(release)

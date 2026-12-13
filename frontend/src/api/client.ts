@@ -38,6 +38,7 @@ import type {
   GeneralSettings,
   IntlEdit,
   IntlTitles,
+  EditionEvidence,
   OnlineFill,
   OnlineFillEdit,
   BulkFillEdit,
@@ -263,6 +264,8 @@ export const api = {
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" = "fill") =>
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
+  editionEvidence: (albumId: number, release: string) =>
+    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?release=${encodeURIComponent(release)}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[]) =>
     writeHistory<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),

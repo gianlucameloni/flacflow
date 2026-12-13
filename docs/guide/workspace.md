@@ -282,6 +282,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
 - **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
   must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
   artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
+
 - **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
   comes from, always: *iTunes · official title*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
   choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of
@@ -343,3 +344,7 @@ On existing installations, migration 0020 converts the old hints and fills in th
 ## See also
 
 [Rules](rules.md), [Quality checks](quality.md), [Export](export.md).
+
+## Compare online editions
+
+In an online tag review, use *Compare editions* to open an edition candidate without choosing it. Compare the source and workspace track lists, track durations, barcode, label, publisher and catalogue number when supplied. Select *Use this edition* to confirm the candidate for the tag review.
