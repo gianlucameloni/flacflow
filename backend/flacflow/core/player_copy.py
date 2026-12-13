@@ -12,7 +12,7 @@ import stat
 import threading
 import unicodedata
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
@@ -324,40 +324,47 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
     ):
         tmp = f".flacflow-player-{uuid4().hex}.part"
         dest_id = dest.identity()
-        fd = dest.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
-        temp_id = None
-        try:
-            with os.fdopen(fd, "wb") as file:
-                temp_id = _fingerprint(os.fstat(file.fileno()))[:2]
+        fd = dest.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+        with os.fdopen(fd, "w+b") as output:
+            temp_id = _fingerprint(os.fstat(fd))[:2]
+            try:
                 with _file(src, name, entry.source) as original:
-                    source_hash = _digest(original, stop, file)
-                file.flush()
-                os.fsync(file.fileno())
-                written_identity = _fingerprint(os.fstat(file.fileno()))[:3]
-            # Windows can finalize the write timestamp when the last write handle closes.
-            written = _fingerprint(dest.info(tmp))
-            if written[:3] != written_identity:
-                raise CopyError(Msg("player_copy.stale"))
-            with _file(dest, tmp, written) as verified:
-                if _digest(verified, stop) != source_hash or written[2] != entry.source[2]:
-                    raise CopyError(Msg("player_copy.verify"))
-            _same_mount(folders.target, target_id)
-            with _directory(folders.target_dir, parts, device=device, protected=protected) as current:
-                if current.identity() != dest_id:
-                    raise CopyError(Msg("player_copy.stale"))
-                _check(stop)
-                if _fingerprint(dest.info(tmp)) != written:
-                    raise CopyError(Msg("player_copy.stale"))
-                try:
-                    publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
-                except OSError as exc:
-                    if exc.errno not in (errno.ENOTSUP, errno.ENOSYS):
-                        raise
-                    raise CopyError(Msg("player_copy.publish_unsupported")) from exc
-        finally:
-            if temp_id is not None:
+                    source_hash = _digest(original, stop, output)
+                output.flush()
+                os.fsync(fd)
+                written = _fingerprint(os.fstat(fd))
+                if os.name == "nt":
+                    # Windows can finalize the write timestamp when the last write handle closes.
+                    output.close()
+                    closed = _fingerprint(dest.info(tmp))
+                    if closed[:3] != written[:3]:
+                        raise CopyError(Msg("player_copy.stale"))
+                    written = closed
+                    reread = _file(dest, tmp, written)
+                else:
+                    # On macOS FAT32 reports a different inode once the last handle closes.
+                    output.seek(0)
+                    reread = nullcontext(output)
+                with reread as verified:
+                    if _digest(verified, stop) != source_hash or written[2] != entry.source[2]:
+                        raise CopyError(Msg("player_copy.verify"))
+                _same_mount(folders.target, target_id)
+                with _directory(folders.target_dir, parts, device=device, protected=protected) as current:
+                    if current.identity() != dest_id:
+                        raise CopyError(Msg("player_copy.stale"))
+                    _check(stop)
+                    if _fingerprint(dest.info(tmp)) != written:
+                        raise CopyError(Msg("player_copy.stale"))
+                    try:
+                        publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+                    except OSError as exc:
+                        if exc.errno not in (errno.ENOTSUP, errno.ENOSYS):
+                            raise
+                        raise CopyError(Msg("player_copy.publish_unsupported")) from exc
+            finally:
                 with suppress(FileNotFoundError):
                     if dest.fd is None:
+                        output.close()
                         _same_mount(dest.path, dest_id)
                     if _fingerprint(dest.info(tmp))[:2] == temp_id:
                         os.unlink(dest.name(tmp), dir_fd=dest.fd)
