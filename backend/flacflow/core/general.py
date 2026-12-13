@@ -11,7 +11,7 @@ from sqlmodel import Session
 
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
-from . import intl_compose, tag_formats, tag_schema
+from . import fanart, intl_compose, tag_formats, tag_schema
 from .export import destinations as dst
 from .export import profiles as prof
 from .scan import COVER_NAMES, disc_number
@@ -23,6 +23,7 @@ SETTING_ARCHIVE_DIR = "archive_dir"
 SETTING_DSD_RATE = "dsd_rate"  # auto | 88.2 | 176.4 (DESIGN 17.2)
 SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
+SETTING_FANART_KEY = "fanart_api_key"
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
 ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
 SETTING_ALBUM_FIELDS = tag_schema.SETTING_ALBUM_FIELDS  # legacy; the album fields are the schema's album list (18.12)
@@ -129,11 +130,19 @@ def validate_discogs_token(v: Any) -> str:
 
 
 def discogs_token(session: Session | None) -> tuple[str, str]:
+    return _credential(session, ENV_DISCOGS_TOKEN, SETTING_DISCOGS_TOKEN)
+
+
+def fanart_key(session: Session | None) -> tuple[str, str]:
+    return _credential(session, fanart.ENV, SETTING_FANART_KEY)
+
+
+def _credential(session: Session | None, variable: str, setting: str) -> tuple[str, str]:
     """``(token, origin)``: origin is ``env``, ``setting`` or ``none``. The environment value wins."""
-    env = os.environ.get(ENV_DISCOGS_TOKEN, "").strip()
+    env = os.environ.get(variable, "").strip()
     if env:
         return env, "env"
-    val = prof.get_setting(session, SETTING_DISCOGS_TOKEN) if session is not None else None
+    val = prof.get_setting(session, setting) if session is not None else None
     if isinstance(val, str) and val.strip():
         return val.strip(), "setting"
     return "", "none"
@@ -193,6 +202,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "managed_tags": list(tag_schema.MANAGED_TAGS),
         "intl_format": get_intl_format(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,
+        "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "cover_min_side": get_cover_min_side(session),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,

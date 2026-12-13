@@ -1107,6 +1107,8 @@ EN: dict[str, Any] = {
     "intl.finding": "Titles in original script",
     "intl.review_label": "Look up international titles…",
     "intl.format_invalid": "invalid format: it must contain {original} and {international}",
+    "fanart.invalid": "Invalid key",
+    "fanart.unavailable": "Service unavailable. Try again later.",
     "intl.token_invalid": "invalid token: no spaces or line breaks",
     "intl.export_running": "Export running: wait for it to finish before saving international titles",
     "intl.tag_invalid": "not a tag for international titles: {tag}",

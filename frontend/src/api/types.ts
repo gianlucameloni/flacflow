@@ -1490,6 +1490,7 @@ export interface GeneralSettings {
   intl_format: string;
   default_intl_format: string;
   /** Discogs token: never the value, only where it comes from */
+  fanart_api_key: "env" | "setting" | "none";
   discogs_token: "env" | "setting" | "none";
   /** minutes between checks for new purchases (0 = off) */
   purchases_interval_min: number;

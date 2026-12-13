@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -502,65 +502,85 @@ export function ChecksSection() {
 
 // ------------------------------------------------------------------ albums › online services
 
+function CredentialField({ origin, label, help, testId, draft, change, children }: {
+  origin: "env" | "setting" | "none";
+  label: string;
+  help: string;
+  testId: string;
+  draft: string | null;
+  change: (value: string | null) => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  // null marks removal for the save bar. An empty input leaves the stored value alone.
+  const state = draft === null ? t("settingsSec.tokenWillBeRemoved") : origin === "env" ? t("settings.tokenFromEnv") : origin === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet");
+  return (
+    <Field label={label} hint={help}>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className="input w-80 max-w-full font-mono"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={draft ?? ""}
+          disabled={origin === "env" || draft === null}
+          data-testid={testId}
+          aria-label={label}
+          placeholder={origin === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
+          onChange={(e) => change(e.target.value)}
+        />
+        <span className={hint} data-testid={`${testId}-state`}>{state}</span>
+        {origin === "setting" && (draft === null ? (
+          <Button icon={Undo2} onClick={() => change("")} data-testid={`${testId}-keep`}>{t("settingsSec.keepToken")}</Button>
+        ) : (
+          <Button onClick={() => change(null)} data-testid={`${testId}-clear`}>{t("common.remove")}</Button>
+        ))}
+        {children}
+      </div>
+    </Field>
+  );
+}
+
 function OnlineForm({ d }: { d: GeneralSettings }) {
   const t = useT();
   const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig });
-  const [discogs, setDiscogs] = useState("");
-  // «Rimuovi» only marks the token for removal: the save bar (or the leave dialog) makes it real
-  const [clear, setClear] = useState(false);
+  const [discogs, setDiscogs] = useState<string | null>("");
+  const [fanart, setFanart] = useState<string | null>("");
+  const check = useMutation({ mutationFn: () => api.checkFanart(fanart?.trim() || undefined), gcTime: 0 });
   const reset = () => {
     setDiscogs("");
-    setClear(false);
+    setFanart("");
+    check.reset();
   };
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const token = discogs === null ? "" : discogs.trim() || undefined;
+  const key = fanart === null ? "" : fanart.trim() || undefined;
   useGeneralForm({
     id: "general:online",
     label: t("settingsNav.online"),
-    dirty: discogs.trim() !== "" || clear,
+    dirty: token !== undefined || key !== undefined,
     valid: true,
-    body: () => ({ discogs_token: clear ? "" : discogs.trim() }),
+    body: () => ({ discogs_token: token, fanart_api_key: key }),
     reset,
   });
-  const state = clear ? t("settingsSec.tokenWillBeRemoved") : d.discogs_token === "env" ? t("settings.tokenFromEnv") : d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet");
   return (
     <div className="space-y-4" data-testid="intl-settings">
       <div className="card space-y-3 p-4">
         <p className={hint}>{t("settings.intlTitlesHelp")}</p>
-        <Field label={t("settings.discogsToken")} hint={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              className="input w-80 font-mono"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={discogs}
-              disabled={d.discogs_token === "env" || clear}
-              data-testid="discogs-token"
-              aria-label={t("settings.discogsToken")}
-              placeholder={d.discogs_token === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
-              onChange={(e) => setDiscogs(e.target.value)}
-            />
-            <span className={hint} data-testid="discogs-token-state">
-              {state}
-            </span>
-            {d.discogs_token === "setting" &&
-              (clear ? (
-                <Button icon={Undo2} onClick={() => setClear(false)} data-testid="discogs-token-keep">
-                  {t("settingsSec.keepToken")}
-                </Button>
-              ) : (
-                <Button
-                  onClick={() => {
-                    setClear(true);
-                    setDiscogs("");
-                  }}
-                  data-testid="discogs-token-clear"
-                >
-                  {t("common.remove")}
-                </Button>
-              ))}
-          </div>
-        </Field>
+        <CredentialField origin={d.discogs_token} label={t("settings.discogsToken")} testId="discogs-token"
+          help={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}
+          draft={discogs} change={setDiscogs} />
+        <CredentialField origin={d.fanart_api_key} label={t("settings.fanartKey")} testId="fanart-key"
+          help={d.fanart_api_key === "env" ? t("settings.fanartEnv") : t("settings.fanartHint")}
+          draft={fanart} change={(v) => { setFanart(v); check.reset(); }}>
+          <Button onClick={() => check.mutate()} data-testid="fanart-test"
+            disabled={check.isPending || fanart === null || (!key && d.fanart_api_key === "none")}>
+            {t(check.isPending ? "settings.testing" : "settings.test")}
+          </Button>
+          <span role="status" className={hint} data-testid="fanart-result">
+            {check.isError ? t("fanart.unavailable") : check.data && t(`fanart.${check.data.status}`)}
+          </span>
+        </CredentialField>
       </div>
       <div className="card space-y-2 p-4" data-testid="online-status">
         <h3 className="text-base font-semibold">{t("settingsSec.otherServicesTitle")}</h3>

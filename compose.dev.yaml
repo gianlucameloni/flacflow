@@ -10,6 +10,8 @@ services:
     ports:
       - "8080:8080"
     environment:
+      FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
+      FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
       PUID: "0"
       PGID: "0"
       UMASK: "022"

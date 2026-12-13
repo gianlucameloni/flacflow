@@ -344,6 +344,8 @@ export const api = {
   exportSettings: () => request<ExportSettings>("api/settings/export"),
   putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
+  checkFanart: (key?: string) =>
+    request<{ status: "absent" | "valid" | "invalid" | "unavailable" }>("api/settings/general/test-fanart", { method: "POST", ...json({ key }) }),
   generalSettings: () => request<GeneralSettings>("api/settings/general"),
   putGeneralSettings: (b: {
     disc_regex?: string;
@@ -362,6 +364,7 @@ export const api = {
     album_fields?: string[];
     date_precision?: string;
     tag_schema?: { required: string[]; recommended: string[]; keep?: string[]; album?: string[] };
+    fanart_api_key?: string;
     discogs_token?: string;
   }) =>
     request<GeneralSettings>("api/settings/general", { method: "PUT", ...json(b) }),

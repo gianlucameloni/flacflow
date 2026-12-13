@@ -1107,6 +1107,8 @@ IT: dict[str, Any] = {
     "intl.finding": "Titoli nella scrittura originale",
     "intl.review_label": "Cerca i titoli internazionali…",
     "intl.format_invalid": "formato non valido: deve contenere {original} e {international}",
+    "fanart.invalid": "Chiave non valida",
+    "fanart.unavailable": "Servizio non disponibile. Riprova più tardi.",
     "intl.token_invalid": "token non valido: niente spazi o a capo",
     "intl.export_running": "Export in corso: attendi la fine prima di salvare i titoli internazionali",
     "intl.tag_invalid": "tag non valido per i titoli internazionali: {tag}",
