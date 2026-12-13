@@ -3,14 +3,16 @@ import { useState } from "react";
 import {
   DEFAULT_BAND, EQ_LIMITS, FILTER_TYPES, MAX_EQ_BANDS, limitEq, type EqBand, type EqSettings,
 } from "../audio/equalizer";
-import { usePersistentState } from "../hooks/usePersistentState";
+import { BrowserPresets } from "./BrowserPresets";
+import { presetKey, useEqPresets } from "../hooks/useEqPresets";
+import { toast } from "./Toast";
+import { Alert } from "./ui/Alert";
 import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
 
 type Preset = Pick<EqSettings, "bands" | "preampDb">;
-type SavedPreset = Preset & { name: string };
 
 const band = (type: EqBand["type"], frequency: number, gain: number, q = 1): EqBand => ({ type, frequency, gain, q });
 
@@ -49,7 +51,9 @@ function EqNumber({ label, value, limits, step, onChange, disabled }: {
   );
 }
 
-export function PlayerEqualizer({ settings, onChange, volume, onVolume, available, onClose }: {
+export function PlayerEqualizer({ settings, onChange, volume, onVolume, available, onClose, editing = false, initialName = "" }: {
+  editing?: boolean;
+  initialName?: string;
   settings: EqSettings;
   onChange: (settings: EqSettings) => void;
   volume: number;
@@ -58,8 +62,9 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
   onClose: () => void;
 }) {
   const t = useT();
-  const [presets, setPresets] = usePersistentState<SavedPreset[]>("flacflow.player.eqPresets", []);
-  const [name, setName] = useState("");
+  const store = useEqPresets();
+  const { presets } = store;
+  const [name, setName] = useState(initialName);
   const names = {
     flat: t("player.eqFlat"), rock: t("player.eqRock"), jazz: t("player.eqJazz"),
     pop: t("player.eqPop"), classical: t("player.eqClassical"),
@@ -68,9 +73,12 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
     peaking: t("player.eqPeaking"), lowshelf: t("player.eqLowShelf"), highshelf: t("player.eqHighShelf"),
   };
   const matches = (preset: Preset) => preset.preampDb === settings.preampDb
-    && JSON.stringify(preset.bands) === JSON.stringify(settings.bands);
+    && preset.bands.length === settings.bands.length && preset.bands.every((b, i) => {
+      const current = settings.bands[i]!;
+      return b.type === current.type && b.frequency === current.frequency && b.gain === current.gain && b.q === current.q;
+    });
   const presetName = name.trim();
-  const existing = presets.find((p) => p.name === presetName);
+  const existing = presets.find((p) => presetKey(p.name) === presetKey(presetName));
   const selected = presets.find((p) => p.name === presetName && matches(p)) ?? presets.find(matches);
   const builtin = Object.entries(PRESETS).find(([, preset]) => matches(preset))?.[0];
   const presetValue = selected ? `saved:${selected.name}` : builtin ?? "";
@@ -86,19 +94,19 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
   };
   const save = () => {
     const preset = { name: presetName, bands: settings.bands, preampDb: settings.preampDb };
-    setPresets(existing ? presets.map((p) => p === existing ? preset : p) : [...presets, preset]);
+    store.save(existing ? presets.map((p) => p === existing ? preset : p) : [...presets, preset], { onSuccess: () => toast(t("eqStore.saved")) });
   };
   return (
     <Dialog
-      open onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
-      footer={<Button onClick={onClose}>{t("common.close")}</Button>}
+      open busy={store.pending} onClose={onClose} title={t("player.eqTitle")} size="lg" testId="player-eq"
+      footer={<Button disabled={store.pending} onClick={onClose}>{t("common.close")}</Button>}
     >
       <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-        <label className="flex items-center gap-2 pb-1.5 text-sm font-medium">
+        {!editing && <label className="flex items-center gap-2 pb-1.5 text-sm font-medium">
           <input type="checkbox" checked={settings.enabled} disabled={!available}
             onChange={(e) => onChange({ ...settings, enabled: e.target.checked })} />
           {t("player.eqEnabled")}
-        </label>
+        </label>}
         <Field label={t("player.eqPreset")}>
           <select className="select" value={presetValue} onChange={(e) => applyPreset(e.target.value)}>
             <option value="" disabled>{t("player.eqModified")}</option>
@@ -146,21 +154,23 @@ export function PlayerEqualizer({ settings, onChange, volume, onVolume, availabl
       </Button>
       <div className="flex flex-wrap items-end gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <Field label={t("player.eqPresetName")}>
-          <input className="input max-w-full" value={name} maxLength={60}
+          <input className="input max-w-full" value={name} maxLength={80}
             onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Button onClick={save} disabled={!presetName}>{existing ? t("player.eqUpdatePreset") : t("player.eqSavePreset")}</Button>
-        {selected && (
-          <Button onClick={() => {
-            setPresets(presets.filter((p) => p !== selected));
-            if (name === selected.name) setName("");
+        <Button onClick={save} disabled={!presetName || store.busy}>{existing ? t("player.eqUpdatePreset") : t("player.eqSavePreset")}</Button>
+        {selected && selected.name === presetName && (
+          <Button disabled={store.busy} onClick={() => {
+            store.save(presets.filter((p) => p !== selected), { onSuccess: () => setName("") });
           }}>{t("player.eqDeletePreset")}</Button>
         )}
       </div>
-      <Field label={t("player.eqVolume", { n: Math.round(volume * 100) })}>
+      {store.error && <Alert tone="error">{store.error.message}</Alert>}
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("eqStore.shared")}</p>
+      {!editing && <BrowserPresets store={store} />}
+      {!editing && <Field label={t("player.eqVolume", { n: Math.round(volume * 100) })}>
         <input type="range" className="w-full max-w-64 accent-indigo-600" min={0} max={100} step={1}
           value={Math.round(volume * 100)} onChange={(e) => onVolume(Number(e.target.value) / 100)} />
-      </Field>
+      </Field>}
     </Dialog>
   );
 }

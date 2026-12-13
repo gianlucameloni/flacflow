@@ -3,6 +3,7 @@ import { Download, FileUp } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../api/client";
 import type { ImportMode, ImportPreview, NameDiff } from "../api/types";
+import { usePlayer } from "./Player";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
@@ -60,6 +61,7 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
             : t("settings.theFileContains")}
         </div>
       )}
+      <DiffRow label={t("eqStore.title")} d={s.eq_presets} />
       <DiffRow label={t("settings.encoderProfiles")} d={s.encoder_profiles} />
       <DiffRow label={t("common.exportProfiles")} d={s.export_profiles} />
       <DiffRow label={t("hooks.title")} d={s.hooks} />
@@ -89,6 +91,7 @@ function PreviewView({ pv }: { pv: ImportPreview }) {
 export function SettingsFilePanel() {
   const t = useT();
   const qc = useQueryClient();
+  const player = usePlayer();
   const fileRef = useRef<HTMLInputElement>(null);
   const [doc, setDoc] = useState<unknown>(null);
   const [fileName, setFileName] = useState("");
@@ -101,6 +104,10 @@ export function SettingsFilePanel() {
   const run = useMutation({
     mutationFn: () => api.importSettings(doc, mode),
     onSuccess: () => {
+      if (preview.data?.sections?.eq_presets) {
+        player.setListenMode("normal");
+        player.setEqSettings({ ...player.eqSettings, enabled: false });
+      }
       toast(t("settings.settingsImported"));
       setConfirm(false);
       setDoc(null);
@@ -139,6 +146,7 @@ export function SettingsFilePanel() {
     sec?.providers?.removed.length ? t("settingsSec.nProviders", { n: sec.providers.removed.length }) : "",
     sec?.export_profiles?.removed.length ? t("settingsSec.nExportProfiles", { n: sec.export_profiles.removed.length }) : "",
     sec?.encoder_profiles?.removed.length ? t("settingsSec.nEncoderProfiles", { n: sec.encoder_profiles.removed.length }) : "",
+    sec?.eq_presets?.removed.length ? t("eqStore.removed", { n: sec.eq_presets.removed.length }) : "",
     sec?.hooks?.removed.length ? t("settingsSec.nHooks", { n: sec.hooks.removed.length }) : "",
   ]
     .filter(Boolean)

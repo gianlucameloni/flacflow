@@ -72,6 +72,7 @@ test("equalizer switches without restarting the track and remembers custom prese
 
   await dialog.getByLabel("Preset name").fill("My headphones");
   await dialog.getByRole("button", { name: "Save preset" }).click();
+  await expect(dialog.getByRole("button", { name: "Delete preset" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByTestId("player-toggle")).toHaveAccessibleName("Pause");
 
@@ -83,6 +84,8 @@ test("equalizer switches without restarting the track and remembers custom prese
   await expect(bands.last().getByRole("spinbutton", { name: "Frequency (Hz)" })).toHaveValue("1800");
   await expect(bands.last().getByRole("spinbutton", { name: "Gain (dB)" })).toHaveValue("-6");
   await expect(enabled).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Delete preset" }).click();
+  await expect(preset.locator("option", { hasText: "My headphones" })).toHaveCount(0);
 });
 
 test("native playback is available when Web Audio cannot initialize", async ({ page, api }) => {

@@ -7,14 +7,15 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, StrictBool, ValidationError
 from sqlmodel import Session
 
 from ..core import (
     archive_rules,
     cover_search,
+    eq_presets,
     fanart,
     general,
     history,
@@ -28,7 +29,7 @@ from ..core import (
 )
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
-from ..i18n import LocalizedValueError, Msg, detail, error_msg, fail  # noqa: F401
+from ..i18n import LocalizedValueError, Msg, detail, error_msg, fail, validation_msg  # noqa: F401
 from ..settings import Settings
 from .deps import get_manager, get_session, get_settings_dep
 
@@ -191,6 +192,23 @@ def test_regex(body: RegexTest) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ settings file
+
+
+@router.get("/eq-presets")
+def get_eq_presets(session: Session = Depends(get_session)) -> eq_presets.PresetState:
+    return eq_presets.get(session)
+
+
+@router.put("/eq-presets")
+def save_eq_presets(body: Any = Body(), session: Session = Depends(get_session)) -> eq_presets.PresetState:
+    try:
+        incoming = eq_presets.PresetState.model_validate(body)
+    except ValidationError as exc:
+        raise fail(422, "eq_presets.invalid", error=validation_msg(exc)) from exc
+    try:
+        return eq_presets.replace(session, incoming)
+    except eq_presets.Changed as exc:
+        raise fail(409, exc.msg) from exc
 
 
 @router.get("/file")
