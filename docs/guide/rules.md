@@ -29,6 +29,8 @@ The rule types available in provider rules and in the common rules, and how the 
 
 Each rule has its own form and a live test on an album in the workspace.
 
+In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
+
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. Put optional identifiers such as `ISRC` in *Keep* to preserve them wherever the store supplied them.
 
 ## Save a replacement from the tag grid

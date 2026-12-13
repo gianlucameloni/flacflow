@@ -28,6 +28,7 @@ import { Progress } from "../components/ui/Progress";
 import { isBlocked } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
+import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
 import { FolderBrowser } from "./FolderBrowser";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
@@ -249,6 +250,7 @@ export function WorkspacePage() {
     // fallback to polling while loading, in case SSE is blocked by a proxy
     refetchInterval: (q) => (q.state.data?.status === "loading" ? 1500 : false),
   });
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: ws.data?.status === "loaded" });
   const [confirmClose, setConfirmClose] = useState(false);
   const refresh = () => {
     void qc.invalidateQueries();
@@ -267,7 +269,7 @@ export function WorkspacePage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1" };
   const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
-  const [view, setView] = usePersistentState<"albums" | "tracks">("flacflow.viewMode", "albums");
+  const [view, setView] = usePersistentState<"albums" | "tracks" | "review">("flacflow.viewMode", "albums");
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 
@@ -323,6 +325,9 @@ export function WorkspacePage() {
     );
   }
 
+  const review = workspaceReviewItems(albums.data ?? []);
+  const reviewCount = review.block.length + review.decision.length;
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -364,6 +369,7 @@ export function WorkspacePage() {
           items={[
             { value: "albums", label: t("workspace.byAlbum") },
             { value: "tracks", label: t("workspace.allTracks") },
+            { value: "review", label: reviewCount > 0 ? t("workspaceReview.tabWithCount", { n: reviewCount }) : t("workspaceReview.tab") },
           ]}
         />
         <div ref={setFlowSlot} />
@@ -381,6 +387,17 @@ export function WorkspacePage() {
         >
           <AllTracksView flowSlot={flowSlot} />
         </Suspense>
+      </TabPanel>
+      <TabPanel idPrefix="ws-view" value="review" active={view === "review"}>
+        {albums.isLoading ? (
+          <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+            <Spinner /> {t("workspace.loadingAlbums")}
+          </p>
+        ) : albums.error ? (
+          <Alert tone="error">{albums.error.message}</Alert>
+        ) : (
+          <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review} />
+        )}
       </TabPanel>
       {dialog}
       <BulkFillReview open={search.bulkfill === "1"} onClose={() => setSearch(search.missing ? { missing: search.missing } : {})} />

@@ -92,6 +92,7 @@ class AutoManager:
     # other jobs that must not run together with an automatic one
     others_running: Callable[[], bool] = lambda: False
     notify: Callable[[str, dict[str, Any]], None] | None = None
+    on_attention: Callable[[str, Any], None] | None = None
     poll: float = POLL_SECONDS
     _queue: deque[str] = field(default_factory=deque)
     _outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -248,6 +249,9 @@ class AutoManager:
                     log.exception("chiusura del workspace automatico")
 
     def _finish_attention(self, path: str, info: dict[str, Any], reason: Any) -> None:
+        if self.on_attention is not None:
+            with contextlib.suppress(Exception):
+                self.on_attention(path, reason)
         self._set(path, status=ATTENTION, reason=reason, provider=info.get("provider"))
         with contextlib.suppress(Exception):
             history.record_automatic(
