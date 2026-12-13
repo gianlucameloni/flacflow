@@ -18,7 +18,9 @@ The launchers are unsigned. If your desktop declines to open a launcher, open a 
 
 Press **W** in the launcher menu, or open a terminal inside the extracted folder and run `sh flacflow.sh --window` on macOS and Linux or `.\flacflow.cmd --window` on Windows. Add `--demo --port 0` to try it with sample albums. Closing the window stops FlacFlow. Finish any exports before closing it. The regular launcher opens your browser.
 
-The helper’s source archive and license are in `desktop`. The window uses macOS WebKit, Microsoft Edge WebView2 Runtime on Windows, or GTK 3 and WebKitGTK 4.1 on Linux. On Ubuntu 24.04 the runtime package is `libwebkit2gtk-4.1-0`. Use a graphical session. If the window cannot start, run the launcher without `--window`.
+For report or settings downloads and links that open a new tab, copy the `http://127.0.0.1:…` address from the terminal into your regular browser. Keep the desktop window open while you use that browser session. Both show the same library and server-side edits.
+
+The helper’s source archive and license are in `desktop`. The window uses macOS WebKit, the x64 Microsoft Edge WebView2 Evergreen Runtime on Windows, or GTK 3 and WebKitGTK 4.1 on Linux. The Windows ZIP includes the WebView2 loader and its license. On Ubuntu 24.04 the runtime package is `libwebkit2gtk-4.1-0`. Use a graphical session. If the window cannot start, run the launcher without `--window`.
 
 Keep your configuration, exports and music outside the application folder. Extract upgrades into a fresh folder.
 
