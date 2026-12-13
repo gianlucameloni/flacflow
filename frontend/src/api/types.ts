@@ -611,6 +611,34 @@ export interface BulkPreview {
   warnings: MsgText[];
 }
 
+export interface TimelineEntry {
+  seq: number;
+  label: MsgText;
+  created_at: string;
+  revision: string;
+}
+
+export interface EditTimelineState {
+  workspace_id: number;
+  cursor: number;
+  head_revision: string | null;
+  items: TimelineEntry[];
+}
+
+interface TrackPlacement {
+  album_id: number;
+  name: string | null;
+  position: number;
+}
+
+export interface TimelineTrackDiff {
+  track_id: number;
+  rel_path: string;
+  tags: TagDiffEntry[];
+  pictures: TrackDiff["pictures"];
+  album: { before: TrackPlacement; after: TrackPlacement } | null;
+}
+
 export interface HistoryResult {
   changeset: { seq: number; label: MsgText; revision: string } | null;
   workspace: WorkspaceInfo;

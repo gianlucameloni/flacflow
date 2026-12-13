@@ -1,5 +1,6 @@
 import { Redo2, Undo2 } from "lucide-react";
 import { useHistory } from "../hooks/useHistory";
+import { EditTimeline } from "./EditTimeline";
 import { Button } from "./ui/Button";
 import { useT } from "../i18n";
 
@@ -30,6 +31,7 @@ export function UndoRedo() {
       >
         {t("workspace.redo")}
       </Button>
+      {w?.status === "loaded" && w.id !== undefined && <EditTimeline key={w.id} workspaceId={w.id} />}
     </>
   );
 }

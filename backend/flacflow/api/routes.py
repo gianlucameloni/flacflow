@@ -6,12 +6,13 @@ import asyncio
 import json
 import os
 import re
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, func, select
 
 from ..core import general, overlay, sources, zipimport
 from ..core import tags as T
@@ -22,10 +23,11 @@ from ..core.jobslot import JOB_SLOT
 from ..core.paths import UnsafePathError, resolve_inside, to_rel
 from ..core.pictures import clamp_size, thumbnail
 from ..core.pipeline_service import album_extras
+from ..core.rules.pipeline import tag_diff
 from ..core.scan import counts_as_source, natural_key, scan_album_dirs
 from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
-from ..db.models import Album, Picture, Track, Workspace
+from ..db.models import Album, Change, Changeset, Picture, Track, Workspace
 from ..i18n import Msg, detail, fail, get_lang, label_of, localize  # noqa: F401
 from ..settings import Settings
 from .deps import (
@@ -35,7 +37,7 @@ from .deps import (
     get_settings_dep,
     require_workspace,
 )
-from .schemas import EditTagsRequest, OpenWorkspaceRequest, RestoreRequest
+from .schemas import EditTagsRequest, OpenWorkspaceRequest, RestoreRequest, TimelineMoveRequest
 
 router = APIRouter(prefix="/api")
 
@@ -296,6 +298,108 @@ def get_history(
             for c in overlay.history(session, ws)
         ],
     }
+
+
+@router.get("/workspace/timeline")
+def get_timeline(
+    session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
+) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        entries = overlay.history(session, ws)
+        return {
+            "workspace_id": ws.id,
+            "cursor": ws.undo_cursor,
+            "head_revision": overlay.revision(entries[-1]) if entries else None,
+            "items": [
+                {
+                    "seq": c.seq,
+                    "label": c.label,
+                    "created_at": c.created_at.replace(tzinfo=UTC).isoformat(),
+                    "revision": overlay.revision(c),
+                }
+                for c in entries
+            ],
+        }
+
+
+@router.get("/workspace/timeline/{seq}")
+def timeline_details(
+    seq: int,
+    revision: str,
+    offset: int = Query(0, ge=0),
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        cs = session.exec(
+            select(Changeset).where(Changeset.workspace_id == ws.id, Changeset.seq == seq)
+        ).first()
+        if cs is None or overlay.revision(cs) != revision:
+            raise fail(409, "history.timeline_changed")
+        query = select(Change).where(Change.changeset_id == cs.id)
+        total = session.exec(select(func.count()).select_from(query.subquery())).one()
+        rows = session.exec(
+            select(Change, Track.rel_path)
+            .join(Track, col(Change.track_id) == col(Track.id))
+            .where(Change.changeset_id == cs.id)
+            .order_by(col(Track.rel_path), col(Change.id))
+            .offset(offset)
+            .limit(25)
+        ).all()
+        album_ids = {
+            facets["album"]["album_id"]
+            for row, _ in rows
+            for facets in (row.before, row.after)
+            if "album" in facets
+        }
+        albums = {
+            a.id: a.folder_rel for a in session.exec(select(Album).where(col(Album.id).in_(album_ids)))
+        } if album_ids else {}
+
+        def placement(facets: dict[str, Any]) -> dict[str, Any] | None:
+            album = facets.get("album")
+            if album is None:
+                return None
+            return {**album, "name": albums.get(album["album_id"])}
+
+        return {
+            "total": total,
+            "items": [
+                {
+                    "track_id": row.track_id,
+                    "rel_path": rel_path,
+                    "tags": tag_diff(row.before.get("tags", {}), row.after.get("tags", {})),
+                    "pictures": {"before": row.before["pictures"], "after": row.after["pictures"]}
+                    if "pictures" in row.before and "pictures" in row.after else None,
+                    "album": {"before": placement(row.before), "after": placement(row.after)}
+                    if "album" in row.before and "album" in row.after else None,
+                }
+                for row, rel_path in rows
+            ],
+        }
+
+
+@router.post("/workspace/timeline")
+def move_timeline(
+    body: TimelineMoveRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    with JOB_SLOT, overlay.mutation(session):
+        if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+            raise fail(409, "history.timeline_busy")
+        ws = manager.current(session)
+        if ws is None or ws.status != "loaded" or ws.id != body.workspace_id:
+            raise fail(409, "history.timeline_changed")
+        try:
+            cs = overlay.move_history(session, ws, body.cursor, body.head_revision, body.target)
+        except overlay.OverlayError as exc:
+            raise HTTPException(409, detail(exc)) from exc
+        return _history_result(cs, session, ws, bus, manager)
 
 
 def _history_result(

@@ -9,7 +9,7 @@ export function useWorkspaceLoaded(): boolean {
 }
 
 /** Query keys that only exist while a workspace is open. */
-export const WORKSPACE_KEYS = ["albums", "album-tracks", "all-tracks", "integrity", "analysis", "dest-check"];
+export const WORKSPACE_KEYS = ["edit-timeline", "timeline-details", "albums", "album-tracks", "all-tracks", "integrity", "analysis", "dest-check"];
 
 /**
  * The workspace is going away (closed, or removed by the cleanup): mark it empty at once and drop what depended on it,

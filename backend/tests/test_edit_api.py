@@ -655,3 +655,49 @@ def test_migration_0006_mp3_cover_source(tmp_path, modified):
     assert got["cover_max_px"] == mp3["cover_max_px"]
     with Session(engine) as s:  # only "Standard" is considered
         assert s.exec(select(ExportProfile).where(ExportProfile.name == "Other")).one().mp3["cover_mode"] == "max"
+
+
+def test_timeline_move_checks_revision_and_preserves_linear_history(ws):
+    track = night(ws)[0]
+    track_id = track["id"]
+
+    def set_title(title):
+        return edit(ws, [{"track_id": track_id, "ops": [
+            {"op": "set", "key": "TITLE", "values": [title]},
+        ]}])
+
+    def snapshot():
+        return ws.get("/api/workspace/timeline").json()
+
+    def move(state, target):
+        return ws.post("/api/workspace/timeline", json={
+            "workspace_id": state["workspace_id"], "cursor": state["cursor"],
+            "head_revision": state["head_revision"], "target": target,
+        })
+
+    assert snapshot()["items"] == []
+    assert set_title("First").status_code == 200
+    assert set_title("Second").status_code == 200
+    first_branch = snapshot()
+    entry = first_branch["items"][1]
+    result = ws.get("/api/workspace/timeline/2", params={"revision": entry["revision"]})
+    assert result.status_code == 200
+    assert result.json()["items"][0]["tags"] == [
+        {"kind": "changed", "key": "TITLE", "old_key": "TITLE", "old": ["First"], "new": ["Second"]},
+    ]
+
+    assert move(first_branch, 3).status_code == 409
+    assert tags_by_id(ws)[track_id]["TITLE"] == ["Second"]
+    assert move(first_branch, 0).status_code == 200
+    assert tags_by_id(ws)[track_id]["TITLE"] == track["tags"]["TITLE"]
+    assert move(first_branch, 1).status_code == 409
+    assert move(snapshot(), 2).status_code == 200
+    assert tags_by_id(ws)[track_id]["TITLE"] == ["Second"]
+
+    assert ws.post("/api/workspace/undo").status_code == 200
+    assert set_title("Replacement").status_code == 200
+    # The new branch has the same cursor but a different revision.
+    assert snapshot()["cursor"] == first_branch["cursor"]
+    assert move(first_branch, 0).status_code == 409
+    assert tags_by_id(ws)[track_id]["TITLE"] == ["Replacement"]
+    assert ws.get("/api/workspace/timeline/2", params={"revision": entry["revision"]}).status_code == 409

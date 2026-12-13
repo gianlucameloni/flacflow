@@ -23,6 +23,7 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["purchases"] });
       // workspace first: the queries scoped to it are enabled only while it is loaded (no 404 on a closed one)
       void qc.invalidateQueries({ queryKey: ["workspace"] }).then(() => {
+        void qc.invalidateQueries({ queryKey: ["edit-timeline"] });
         void qc.invalidateQueries({ queryKey: ["albums"] });
         void qc.invalidateQueries({ queryKey: ["album-tracks"] });
         void qc.invalidateQueries({ queryKey: ["all-tracks"] });

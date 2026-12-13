@@ -790,6 +790,8 @@ IT: dict[str, Any] = {
     "workspace.close_cleanup_running": "Pulizia in corso: attendi la fine prima di chiudere il workspace",
     "workspace.close_automatic_running": "Elaborazione automatica in corso: nessun workspace da chiudere",
     "unexported_changes": "Ci sono modifiche non esportate: chiudendo il workspace vanno perse.",
+    "history.timeline_busy": "Attendi la fine dell’esportazione o della pulizia prima di cambiare stato.",
+    "history.timeline_changed": "La cronologia delle modifiche è cambiata. Scegli uno stato dalla cronologia aggiornata.",
     "history.changed": "La cronologia è cambiata. La modifica selezionata non può più essere annullata.",
     "history.nothing_undo": "Niente da annullare",
     "history.nothing_redo": "Niente da ripristinare",
