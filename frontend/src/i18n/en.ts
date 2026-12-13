@@ -2042,6 +2042,12 @@ export const en: Record<MessageKey, Message> = {
   "export.outputView": "Preview layout",
   "export.outputList": "List",
   "export.outputTree": "Folder tree",
+  "export.spaceTitle": "Destination space",
+  "export.freeUnknown": "Free space unavailable",
+  "export.freeBytes": "{size} free",
+  "export.writeEstimate": "Estimated bytes to write: {size}",
+  "export.writeKnown": "Known bytes to write: {size}",
+  "export.sizeUnknown": "{n} additional files of unknown size",
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 

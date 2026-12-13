@@ -11,6 +11,7 @@ import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
 import { ExportRecovery } from "../components/ExportRecovery";
+import { ExportSpace } from "../components/ExportSpace";
 import { ExportTree } from "../components/ExportTree";
 import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -1150,6 +1151,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
               </details>
             )}
 
+            <ExportSpace plan={plan} policy={conflict} />
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">

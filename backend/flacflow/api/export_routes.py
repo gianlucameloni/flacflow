@@ -375,7 +375,7 @@ class RunRequest(PlanRequest):
 
 
 def _plan(
-    session: Session, ws: Workspace, settings: Settings, body: PlanRequest
+    session: Session, ws: Workspace, settings: Settings, body: PlanRequest, *, include_space: bool = False
 ) -> tuple[planner.ExportPlan, ExportProfile]:
     profile = session.get(ExportProfile, body.profile_id)
     if profile is None:
@@ -383,7 +383,7 @@ def _plan(
     try:
         plan = planner.make_plan(
             session, ws, settings, profile, list(body.destinations), body.album_ids,
-            body.force_tracks,
+            body.force_tracks, include_space=include_space,
         )
         return plan, profile
     except planner.PlanError as exc:
@@ -400,7 +400,7 @@ def export_plan(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    plan, _ = _plan(session, ws, settings, body)
+    plan, _ = _plan(session, ws, settings, body, include_space=True)
     view = plan.view()
     # DESIGN 14.3: what the destination check found, shown again in the preview (never blocking)
     profile = session.get(ExportProfile, body.profile_id)

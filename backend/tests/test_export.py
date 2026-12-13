@@ -645,3 +645,19 @@ def test_recovery_publish_preserves_concurrent_file(tmp_path):
     finally:
         recovery_write.reset(token)
     assert dest.read_bytes() == b"concurrent"
+
+
+def test_space_estimates_follow_conflict_policy(client, library, settings):
+    open_ws(client)
+    original = plan(client)
+    for dest in original["destinations"]:
+        sizes = original["space"][dest]
+        assert sizes["skip"] == sizes["overwrite"]
+        assert sizes["free_bytes"] > 0
+        assert sizes["skip"]["estimated_bytes"] > 0
+    run_export(client, original)
+    after = plan(client)
+    for dest in after["destinations"]:
+        sizes = after["space"][dest]
+        assert sizes["skip"] == dict(exact_bytes=0, estimated_bytes=0, estimated_files=0, unknown_files=0)
+        assert sizes["overwrite"] == original["space"][dest]["overwrite"]

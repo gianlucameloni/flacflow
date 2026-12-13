@@ -2042,6 +2042,12 @@ export const it = {
   "export.outputView": "Vista anteprima",
   "export.outputList": "Elenco",
   "export.outputTree": "Albero cartelle",
+  "export.spaceTitle": "Spazio nelle destinazioni",
+  "export.freeUnknown": "Spazio libero non disponibile",
+  "export.freeBytes": "{size} liberi",
+  "export.writeEstimate": "Scrittura stimata: {size}",
+  "export.writeKnown": "Dimensione nota da scrivere: {size}",
+  "export.sizeUnknown": "Altri {n} file di dimensione sconosciuta",
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 
