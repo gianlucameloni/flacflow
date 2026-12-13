@@ -1041,6 +1041,7 @@ export const it = {
   "spectrumSignal.equalized": "Equalizzato",
   "spectrumSignal.difference": "Differenza",
   "spectrum.differenceMonitor": "La differenza si ascolta a un livello ridotto per lasciare margine.",
+  "spectrum.eqBypassed": "Equalizzatore disattivato. Lo spettrogramma equalizzato coincide con l’originale e la differenza è silenziosa.",
   "spectrum.reading": "Lettura dell'audio…",
   "spectrum.calculating": "Calcolo degli spettrogrammi…",
   "spectrum.updating": "Aggiornamento degli spettrogrammi…",

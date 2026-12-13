@@ -61,25 +61,43 @@ async function openPlayer(page: Page, api: Api, {
   await expect(page.getByTestId("player-toggle")).toHaveAccessibleName("Pause");
 }
 
-test("compare, seek and audition the residual without leaving it active", async ({ api, page }) => {
-  await openPlayer(page, api);
+async function enableRockEq(page: Page) {
   await page.getByTestId("player-eq-open").click();
   const eq = page.getByTestId("player-eq");
   await eq.getByRole("combobox", { name: "Preset", exact: true }).selectOption({ label: "Rock" });
+  await eq.getByRole("checkbox", { name: "Enable equalizer" }).check();
   await eq.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByTestId("player-spectrum-open").click();
+  return eq;
+}
+
+test("compare and audition the signals with EQ on, then bypass and restore the same preset", async ({ api, page }) => {
+  await openPlayer(page, api);
+  const eq = await enableRockEq(page);
+  const enabled = eq.getByRole("checkbox", { name: "Enable equalizer" });
+  const openSpectrum = page.getByTestId("player-spectrum-open");
+  await openSpectrum.click();
   const dialog = page.getByTestId("player-spectrum-dialog");
+  const closeSpectrum = dialog.getByRole("button", { name: "Close", exact: true });
+  const original = dialog.getByTestId("spectrum-listen-original");
+  const equalized = dialog.getByTestId("spectrum-listen-equalized");
+  const difference = dialog.getByTestId("spectrum-listen-difference");
+  const canvases = () => dialog.locator("canvas").evaluateAll((items) =>
+    items.map((item) => (item as HTMLCanvasElement).toDataURL()));
+  const mix = () => page.evaluate(() => (window as unknown as { spectrumGains: GainNode[] }).spectrumGains
+    .slice(0, 2).map((node) => Math.round(node.gain.value * 100)));
   await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
   await expect(dialog.getByText("Whole track")).toBeVisible();
   await expect(dialog.getByTestId("spectrum-dbfs")).toHaveText("-960 dBFS");
-  const plots = await dialog.locator("canvas").evaluateAll((items) => items.map((item) => (item as HTMLCanvasElement).toDataURL()));
+  const plots = await canvases();
   expect(new Set(plots).size).toBe(3);
 
-  const dryGain = () => page.evaluate(() => (window as unknown as { spectrumGains: GainNode[] }).spectrumGains[0]?.gain.value);
-  await expect.poll(dryGain).toBeCloseTo(1);
-  await dialog.getByTestId("spectrum-listen-difference").click();
-  await expect(dialog.getByTestId("spectrum-listen-difference")).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(dryGain).toBeLessThan(0);
+  await expect(equalized).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(mix).toEqual([0, 100]);
+  await original.click();
+  await expect.poll(mix).toEqual([100, 0]);
+  await difference.click();
+  await expect(difference).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await mix())[0]).toBeLessThan(0);
   await dialog.getByRole("button", { name: "Pause" }).click();
   await dialog.getByTestId("spectrum-plot").first().click();
   expect(Number(await dialog.getByTestId("spectrum-seek").inputValue())).toBeGreaterThan(0);
@@ -93,8 +111,38 @@ test("compare, seek and audition the residual without leaving it active", async 
   await expect(dialog).toBeVisible();
   await details.hover();
   await expect(dialog.getByRole("tooltip")).toBeVisible();
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.poll(dryGain).toBeCloseTo(1);
+  await closeSpectrum.click();
+  await expect.poll(mix).toEqual([0, 100]);
+
+  const openEq = page.getByTestId("player-eq-open");
+  const preset = eq.getByRole("combobox", { name: "Preset", exact: true });
+  const closeEq = eq.getByRole("button", { name: "Close", exact: true });
+  await openEq.click();
+  await enabled.uncheck();
+  await expect(preset).toHaveValue("rock");
+  await closeEq.click();
+  await openSpectrum.click();
+  await expect(dialog.getByTestId("spectrum-plot")).toHaveCount(3);
+  await expect(dialog.getByRole("status")).toContainText("Equalizer off");
+  await expect(original).toHaveAttribute("aria-pressed", "true");
+  await expect(equalized).toBeDisabled();
+  await expect(difference).toBeDisabled();
+  await expect.poll(mix).toEqual([100, 0]);
+  const bypassed = await canvases();
+  expect(bypassed.slice(0, 2)).toEqual([plots[0], plots[0]]);
+  await expect(dialog.getByTestId("spectrum-difference")).toContainText("Below the display range");
+
+  await closeSpectrum.click();
+  await openEq.click();
+  await expect(preset).toHaveValue("rock");
+  await enabled.check();
+  await closeEq.click();
+  await openSpectrum.click();
+  await expect(equalized).toBeEnabled();
+  await expect(difference).toBeEnabled();
+  await expect(equalized).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(mix).toEqual([0, 100]);
+  await expect.poll(canvases).toEqual(plots);
 });
 
 test("large tracks use a bounded audio window and the legacy plot exposes its own settings", async ({ api, page }) => {
@@ -128,6 +176,7 @@ test("the audio window advances during playback and follows a paused seek", asyn
   ]);
   await openPlayer(page, api, { workspace, playbackRate: 3 });
   await page.getByTestId("player-toggle").click();
+  await enableRockEq(page);
   await page.getByTestId("player-spectrum-open").click();
   const dialog = page.getByTestId("player-spectrum-dialog");
   const axis = dialog.getByTestId("spectrum-time-axis").locator("span");

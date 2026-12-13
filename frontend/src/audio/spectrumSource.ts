@@ -143,12 +143,13 @@ export async function analyzePlayerSpectra(
   source: SpectrumSource, settings: EqSettings, signal: AbortSignal,
 ): Promise<PlayerSpectra> {
   const { audio: dry, start, firstFrame, windowed } = source;
-  const wet = await audioWork(signal, () => renderEqualizer(dry, { ...settings, enabled: true }));
+  const wet = settings.enabled ? await audioWork(signal, () => renderEqualizer(dry, settings)) : dry;
   const frames = dry.length - firstFrame;
   const grid = spectrumGrid(dry.sampleRate, frames);
   const end = start + frames / dry.sampleRate;
   const planes = await analyzeTiles(dry, wet, grid, firstFrame, signal);
-  return { grid, planes, start, end, windowed, frames, channels: dry.numberOfChannels, leadIn: firstFrame / dry.sampleRate };
+  const leadIn = settings.enabled ? firstFrame / dry.sampleRate : 0;
+  return { grid, planes, start, end, windowed, frames, channels: dry.numberOfChannels, leadIn };
 }
 
 function analyzeTiles(
