@@ -151,3 +151,19 @@ def test_unsupported_publication_removes_only_the_temporary_file(client, setting
     assert _result(client)["error"]["code"] == "player_copy.publish_unsupported"
     assert list(settings.export_mp3.iterdir()) == [copy_only]
     assert copy_only.read_bytes() == b"keep"
+
+
+def test_publish_new_only_moves_player_temps_in_place(tmp_path):
+    original = tmp_path / "Track.flac"
+    original.write_bytes(b"keep")
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(OSError):
+        player_copy.publish_new(original, tmp_path / "renamed.flac")
+    temp = tmp_path / ".flacflow-player-test.part"
+    temp.write_bytes(b"copy")
+    with pytest.raises(OSError):
+        player_copy.publish_new(temp, other / "Track.flac")
+    assert original.read_bytes() == b"keep"
+    assert temp.read_bytes() == b"copy"
+    assert not list(other.iterdir())

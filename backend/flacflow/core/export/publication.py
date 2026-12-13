@@ -18,7 +18,9 @@ def publish(tmp: Path, dest: Path) -> None:
 
 
 def publish_new(tmp: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:
-    """Publish a verified file without replacing an existing entry, including on FAT/exFAT."""
+    """Publish a verified player transfer within its destination directory."""
+    if Path(tmp).parent != Path(dest).parent or not Path(tmp).match(".flacflow-player-*.part"):
+        raise OSError(errno.EINVAL, "Unexpected player transfer path")
     if os.name == "nt":
         # Windows rename fails when the destination exists.
         os.rename(tmp, dest)

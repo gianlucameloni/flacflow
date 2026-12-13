@@ -241,7 +241,9 @@ def _source_files(
             with os.scandir(fd.path if fd.fd is None else fd.fd) as entries:
                 for entry in entries:
                     _check(stop)
-                    st = entry.stat(follow_symlinks=False)
+                    # Windows DirEntry.stat can omit the device and inode. Use the same
+                    # metadata source as the subsequent mount and fingerprint checks.
+                    st = fd.info(entry.name)
                     if dst.is_link_stat(st):
                         raise CopyError(Msg("player_copy.unsafe"))
                     if entry.name.startswith("."):

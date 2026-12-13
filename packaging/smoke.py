@@ -11,6 +11,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -18,8 +19,11 @@ def export_sample(origin):
     def api(path, body=None):
         data = json.dumps(body).encode() if body is not None else None
         request = Request(origin + "/api/" + path, data, {"Content-Type": "application/json", "X-FlacFlow": "1"})
-        with urlopen(request, timeout=30) as response:
-            return json.loads(response.read() or b"null")
+        try:
+            with urlopen(request, timeout=30) as response:
+                return json.loads(response.read() or b"null")
+        except HTTPError as exc:
+            sys.exit(f"{path} returned {exc.code}: {exc.read().decode(errors='replace')}")
 
     def wait(path, expected):
         for _ in range(60):
