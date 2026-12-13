@@ -135,6 +135,9 @@ export function Layout() {
                   <NavBadge short={String(flow.albums)} long={t("count.album", { n: flow.albums })} testId="nav-badge-workspace" />
                 ))}
             </Link>
+            <Link to="/library" className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>
+              {t("nav.library")}
+            </Link>
             <ToolsMenu className={NAV_LINK} activeClassName={NAV_ACTIVE} />
             <Link to="/settings" activeOptions={{ exact: true }} className={NAV_LINK} activeProps={{ className: NAV_ACTIVE }}>
               {t("nav.settings")}

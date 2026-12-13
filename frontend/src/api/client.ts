@@ -1,4 +1,5 @@
 import type {
+  LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches,
   WorkspaceVersions,
   TagCoverage,
   ReviewCorrection,
@@ -168,6 +169,16 @@ export const api = {
     }),
   /** ``discard``: close although there are unexported changes (DESIGN 14.1) */
   closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
+  libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
+  libraryScan: () => request<LibraryScan>("api/library/scan"),
+  libraryAdd: (path: string) => request<LibraryScan>("api/library/folders", { method: "POST", body: JSON.stringify({ path }) }),
+  libraryRefresh: (id: number) => request<LibraryScan>(`api/library/folders/${id}/refresh`, { method: "POST" }),
+  libraryRemove: (id: number) => request<void>(`api/library/folders/${id}`, { method: "DELETE" }),
+  libraryCancel: () => request<LibraryScan>("api/library/scan/cancel", { method: "POST" }),
+  libraryAlbums: (query: URLSearchParams, signal: AbortSignal) =>
+    request<{ items: LibraryAlbum[]; total: number }>(`api/library/albums?${query}`, { signal }),
+  libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
+  libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   albums: () => request<AlbumSummary[]>("api/albums"),
   albumTracks: (id: number) => request<AlbumTracks>(`api/albums/${id}/tracks`),

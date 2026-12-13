@@ -164,6 +164,10 @@ export function useServerEvents() {
       void qc.invalidateQueries({ queryKey: ["restructure-report"] });
       void qc.invalidateQueries({ queryKey: ["export-history"] });
     });
+    es.addEventListener("library.changed", () => {
+      void qc.invalidateQueries({ queryKey: ["library"] });
+      void qc.invalidateQueries({ queryKey: ["albums", "library"] });
+    });
     // destination check: progress in the jobs bar, results on the albums and in the export preview
     es.addEventListener("destcheck.progress", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as Partial<DestCheckState>;
