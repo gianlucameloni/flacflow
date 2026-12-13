@@ -14,6 +14,7 @@ from ..core import online_fill as of
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
+from ..core.online import edition
 from ..core.online.identity import SOURCE_NAMES
 from ..core.workspace import WorkspaceManager
 from ..db.models import Workspace
@@ -44,8 +45,6 @@ def lookup(
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
     picked = release.strip()
-    if picked:
-        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
     ref = picked or of.stored_release(session, album.id) or None  # type: ignore[arg-type]
     if not tracks:
         return {
@@ -53,7 +52,7 @@ def lookup(
             "fields": [], "differs": [], "errors": [], "sources": {"discogs": "ok"}, "asked": [],
         }
     token, _origin = general.discogs_token(session)
-    return of.lookup(
+    result = of.lookup(
         _album_in(tracks),
         {t.id: t.current_tags for t in tracks},  # type: ignore[misc]
         settings.version,
@@ -64,6 +63,24 @@ def lookup(
         release=ref,
         validate=mode == "validate",
     )
+
+    if picked and result["chosen"] == picked:
+        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
+    return result
+
+
+@router.get("/albums/{album_id}/edition-evidence")
+def edition_evidence(
+    album_id: int,
+    release: str,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    """Inspect one candidate without choosing or storing it."""
+    _get_album(session, ws, album_id)
+    token, _origin = general.discogs_token(session)
+    return edition.evidence(release, settings.version, token)
 
 
 class Edit(BaseModel):

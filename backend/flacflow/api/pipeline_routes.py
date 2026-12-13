@@ -376,6 +376,10 @@ class PipelineRequest(BaseModel):
     providers: dict[int, int | None] | None = None
 
 
+class PreviewRequest(PipelineRequest):
+    trace: bool = False
+
+
 class ApplyRequest(PipelineRequest):
     token: str
 
@@ -413,6 +417,7 @@ def plan_album_view(session: Session, ap: AlbumPlan, only_selected: bool = True)
         "suggested_provider_id": ap.suggested_provider_id,
         "suggestion_reason": ap.suggested_reason,
         "rule_types": ap.rule_types,
+        **({"rule_trace": ap.rule_trace} if ap.rule_trace is not None else {}),
         "track_count": len(ap.selected),
         "track_names": {t.id: t.filename for t in ap.before if t.id in ap.selected},
         "tracks": tracks,
@@ -458,7 +463,7 @@ def test_pipeline(
 
 @router.post("/pipeline/preview")
 def preview_pipeline(
-    body: PipelineRequest,
+    body: PreviewRequest,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -466,7 +471,10 @@ def preview_pipeline(
         raise fail(422, "pipeline.need_ids")
     for pid in {p for p in (body.providers or {}).values() if p is not None}:
         _provider(session, pid)
-    return plan_view(session, make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True))
+    return plan_view(
+        session,
+        make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True, trace=body.trace),
+    )
 
 
 @router.post("/pipeline/apply")

@@ -235,7 +235,14 @@ def open_workspace(
                 raise WorkspaceBusy(Msg("workspace.busy_automatic"))
             if request.app.state.cleanup.is_running():
                 raise WorkspaceBusy(Msg("workspace.busy_cleanup"))
+            watcher = request.app.state.purchases
+            if body.from_queue:
+                queue = watcher.queue(session)
+                if not queue or queue[0] != body.path or body.path not in {i["path"] for i in watcher.items(session)}:
+                    raise fail(409, "purchases.queue_changed")
             ws = manager.open(body.path)
+            if body.path in watcher.queue(session):
+                watcher.edit_queue(session, [body.path], False)
     except WorkspaceBusy as exc:
         raise HTTPException(409, detail(exc)) from exc
     except UnsafePathError as exc:

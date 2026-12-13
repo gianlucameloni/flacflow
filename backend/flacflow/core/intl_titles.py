@@ -60,7 +60,6 @@ from .online.identity import (  # noqa: F401 - re-exported, see above
     _discogs_releases,
     _discogs_tracks,
     _itunes_releases,
-    _itunes_tracks,
     _lucene,
     _mb_releases,
     confidence,
@@ -68,6 +67,7 @@ from .online.identity import (  # noqa: F401 - re-exported, see above
     find_release,
     has_date,
     identity_matches,
+    itunes_tracks,
     match_tracks,
     split_combined,
 )
@@ -117,7 +117,7 @@ def _val(value: str, locals_: list[str] | tuple[str, ...], kind: str) -> tuple[s
 
 
 def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
-    return _itunes_cands_from(album, rel, _itunes_tracks(rel, ua))
+    return _itunes_cands_from(album, rel, itunes_tracks(rel.id, ua))
 
 
 def _itunes_cands_from(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> list[Cand]:

@@ -29,7 +29,13 @@ The rule types available in provider rules and in the common rules, and how the 
 
 Each rule has its own form and a live test on an album in the workspace.
 
+In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
+
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. Put optional identifiers such as `ISRC` in *Keep* to preserve them wherever the store supplied them.
+
+## Save a replacement from the tag grid
+
+In the grid’s *Find and replace* dialog, choose a single tag and check the preview on the current rows. Select *Save as provider rule…*, choose the provider, and confirm with *Save provider rule*. The rule is added to the end of that provider’s list and runs on the target tag when you next apply the provider’s rules. To edit the current rows immediately, use *Apply* in the replacement dialog.
 
 ## Pattern builder
 

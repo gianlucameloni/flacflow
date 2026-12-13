@@ -1,8 +1,11 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { BulkAction, BulkPreview } from "../api/types";
 import { COMMON_KEYS, formatValues, isValidKey } from "../grid/tags";
 import type { TrackActions } from "../hooks/useTrackActions";
+import { toast } from "./Toast";
+import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
@@ -73,7 +76,12 @@ export function BulkDialog({
   const t = useT();
   const [p, setP] = useState<P>({});
   const [scope, setScope] = useState<"selected" | "visible">("selected");
-  const [preview, setPreview] = useState<BulkPreview | null>(null);
+  const qc = useQueryClient();
+  const [previewResult, setPreview] = useState<{ sig: string; data: BulkPreview } | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
+  const [providerId, setProviderId] = useState<number | null>(null);
+  const providers = useQuery({ queryKey: ["providers"], queryFn: api.providers, enabled: savingRule });
+  const provider = providers.data?.providers.find((item) => item.id === providerId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,6 +91,8 @@ export function BulkDialog({
       setScope(selectedIds.length > 0 ? "selected" : "visible");
       setPreview(null);
       setError(null);
+      setSavingRule(false);
+      setProviderId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec]);
@@ -93,6 +103,19 @@ export function BulkDialog({
 
   // live preview (debounced)
   const sig = JSON.stringify([action, p, ids]);
+  const preview = previewResult?.sig === sig ? previewResult.data : null;
+  const saveRule = useMutation({
+    meta: { inline: true },
+    mutationFn: (rule: NonNullable<BulkPreview["provider_rule"]> & { provider_id: number }) => api.createRule(rule),
+    onSuccess: (_saved, rule) => {
+      void qc.invalidateQueries({ queryKey: ["providers"] });
+      void qc.invalidateQueries({ queryKey: ["albums"] });
+      const name = providers.data?.providers.find((item) => item.id === rule.provider_id)?.name ?? "";
+      toast(t("workspace.providerRuleSaved", { name }));
+      setSavingRule(false);
+      setProviderId(null);
+    },
+  });
   useEffect(() => {
     if (!action || ids.length === 0 || !ready(action, p)) {
       setPreview(null);
@@ -104,7 +127,7 @@ export function BulkDialog({
       api
         .bulkPreview(action, ids, p)
         .then((r) => {
-          if (!cancelled) (setPreview(r), setError(null));
+          if (!cancelled) (setPreview({ sig, data: r }), setError(null));
         })
         .catch((e: Error) => {
           if (!cancelled) (setPreview(null), setError(e.message));
@@ -309,19 +332,45 @@ export function BulkDialog({
       onClose={onClose}
       title={title}
       size="md"
-      busy={busy}
+      busy={busy || saveRule.isPending}
       testId="bulk-dialog"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant="primary" disabled={!canApply} onClick={() => void apply()}>
-            {t("common.apply")}
-          </Button>
+          {savingRule ? (
+            <>
+              <Button disabled={saveRule.isPending} onClick={() => { saveRule.reset(); setSavingRule(false); }}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!provider || !preview?.provider_rule || saveRule.isPending}
+                onClick={() => {
+                  if (provider && preview?.provider_rule) saveRule.mutate({ ...preview.provider_rule, provider_id: provider.id });
+                }}
+                data-testid="confirm-provider-rule"
+              >
+                {t("workspace.confirmProviderRule")}
+              </Button>
+            </>
+          ) : (
+            <>
+              {preview?.provider_rule && (
+                <Button className="mr-auto" disabled={busy} onClick={() => setSavingRule(true)} data-testid="save-provider-rule">
+                  {t("workspace.saveProviderRule")}
+                </Button>
+              )}
+              <Button onClick={onClose} disabled={busy}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="primary" disabled={!canApply} onClick={() => void apply()}>
+                {t("common.apply")}
+              </Button>
+            </>
+          )}
         </>
       }
     >
+      <fieldset disabled={saveRule.isPending} className="space-y-3">
       <fieldset className="flex flex-wrap gap-4 text-sm" aria-label={t("workspace.rows")}>
         <label className="flex items-center gap-1.5">
           <input type="radio" checked={scope === "selected"} disabled={selectedIds.length === 0} onChange={() => setScope("selected")} />
@@ -333,6 +382,25 @@ export function BulkDialog({
         </label>
       </fieldset>
       {form}
+      </fieldset>
+      {savingRule && (
+        <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+          <Field label={t("common.provider")}>
+            <select
+              className="select"
+              value={providerId ?? ""}
+              onChange={(e) => setProviderId(e.target.value ? Number(e.target.value) : null)}
+              disabled={providers.isLoading || saveRule.isPending}
+              data-testid="rule-target-provider"
+            >
+              <option value="">{t("common.chooseProvider")}</option>
+              {providers.data?.providers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </Field>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("workspace.providerRuleScope")}</p>
+          {(providers.error || saveRule.error) && <Alert tone="error">{(providers.error ?? saveRule.error)?.message}</Alert>}
+        </section>
+      )}
       <datalist id="bulk-keys">
         {tagOptions.map((k) => (
           <option key={k} value={k} />

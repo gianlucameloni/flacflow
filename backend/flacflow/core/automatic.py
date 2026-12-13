@@ -49,6 +49,7 @@ from . import history, integrity
 from .events import EventBus
 from .export import planner
 from .export import profiles as prof
+from .export.profiles import get_setting
 from .export.runner import ExportBusy, ExportManager
 from .jobslot import JOB_SLOT
 from .pipeline_service import (
@@ -60,6 +61,7 @@ from .pipeline_service import (
     tracks_by_album,
 )
 from .providers import AUTO_CLEANUPS, auto_of, load_book
+from .purchases import INBOX, QUEUE
 from .workspace import WorkspaceBusy, WorkspaceManager
 
 log = logging.getLogger("flacflow.automatic")
@@ -92,6 +94,7 @@ class AutoManager:
     # other jobs that must not run together with an automatic one
     others_running: Callable[[], bool] = lambda: False
     notify: Callable[[str, dict[str, Any]], None] | None = None
+    on_attention: Callable[[str, Any], None] | None = None
     poll: float = POLL_SECONDS
     _queue: deque[str] = field(default_factory=deque)
     _outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -190,7 +193,14 @@ class AutoManager:
         # Verifica cartella, Applica struttura, opening a workspace) cannot interleave with it
         with JOB_SLOT:
             free = not self.manager.is_busy() and not self.exporter.is_running() and not self.others_running()
+            with Session(self.engine) as session:
+                state = get_setting(session, INBOX, {}).get(path, {}).get("state")
+                held = state in ("ignored", "deferred") or path in get_setting(session, QUEUE, [])
             with self._lock:
+                if held:
+                    self._queue.popleft()
+                    self._outcomes.pop(path, None)
+                    return None
                 if not free or self._stop.is_set():
                     return None
                 self._queue.popleft()
@@ -248,6 +258,9 @@ class AutoManager:
                     log.exception("chiusura del workspace automatico")
 
     def _finish_attention(self, path: str, info: dict[str, Any], reason: Any) -> None:
+        if self.on_attention is not None:
+            with contextlib.suppress(Exception):
+                self.on_attention(path, reason)
         self._set(path, status=ATTENTION, reason=reason, provider=info.get("provider"))
         with contextlib.suppress(Exception):
             history.record_automatic(

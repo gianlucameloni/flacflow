@@ -1,5 +1,6 @@
 import type {
   TagCoverage,
+  ReviewCorrection,
   AutoOptions,
   BackupView,
   AutomaticState,
@@ -38,6 +39,7 @@ import type {
   GeneralSettings,
   IntlEdit,
   IntlTitles,
+  EditionEvidence,
   OnlineFill,
   OnlineFillEdit,
   BulkFillEdit,
@@ -51,6 +53,7 @@ import type {
   NotificationTarget,
   NotificationsView,
   PurchasesView,
+  PurchaseState,
   ImportMode,
   ImportPreview,
   RegexTestResult,
@@ -207,13 +210,17 @@ export const api = {
   /** a finding's one-click action: POST its endpoint (a path of this API) with its params */
   applyFinding: (endpoint: string, params: Record<string, unknown>) =>
     writeHistory(endpoint.replace(/^\//, ""), { method: "POST", ...json(params) }),
+  previewReviewCorrections: (key: string, album_ids: number[]) =>
+    request<{ items: ReviewCorrection[] }>("api/findings/bulk/preview", { method: "POST", ...json({ key, album_ids }) }),
+  applyReviewCorrections: (key: string, items: { album_id: number; token: string }[]) =>
+    writeHistory("api/findings/bulk/apply", { method: "POST", ...json({ key, items }) }),
   dismissFinding: (albumId: number, key: string) =>
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/dismiss`, { method: "POST" }),
   restoreFinding: (albumId: number, key: string) =>
     request<unknown>(`api/albums/${albumId}/findings/${encodeURIComponent(key)}/restore`, { method: "POST" }),
   testRegex: (body: { pattern: string; source: string; album_id?: number; limit?: number }) =>
     request<RegexTest>("api/pipeline/test-regex", { method: "POST", ...json(body) }),
-  previewPipeline: (body: PipelineRequest) =>
+  previewPipeline: (body: PipelineRequest & { trace?: boolean }) =>
     request<PipelinePreview>("api/pipeline/preview", { method: "POST", ...json(body) }),
   applyPipeline: (body: PipelineRequest & { token: string }) =>
     writeHistory("api/pipeline/apply", { method: "POST", ...json(body) }),
@@ -259,6 +266,8 @@ export const api = {
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" = "fill") =>
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
+  editionEvidence: (albumId: number, release: string) =>
+    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?release=${encodeURIComponent(release)}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[]) =>
     writeHistory<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),
@@ -344,6 +353,9 @@ export const api = {
     request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
   runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
+  purchaseQueue: (paths: string[], action: "add" | "remove") => request<PurchasesView>("api/purchases/queue", { method: "POST", ...json({ paths, action }) }),
+  openQueuedPurchase: (path: string) => request<WorkspaceInfo>("api/workspace/open", { method: "POST", ...json({ path, from_queue: true }) }),
+  purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
   ignorePurchases: (paths: string[] | null) =>

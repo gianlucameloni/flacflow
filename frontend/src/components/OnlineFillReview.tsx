@@ -6,6 +6,7 @@ import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types"
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
+import { EditionMatch } from "./EditionMatch";
 import { SettingsLink } from "./SettingsLink";
 import { RT } from "./reviewTable";
 import { toast } from "./Toast";
@@ -25,6 +26,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const t = useT();
   const qc = useQueryClient();
   const [release, setRelease] = useState(initialRelease ?? "");
+  const [compareEditions, setCompareEditions] = useState(false);
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [checked, setChecked] = useState<Record<string, boolean>>({});
@@ -45,6 +47,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const trackCount = tracks.data?.tracks.length ?? 0;
   const data = q.data;
   const busy = q.isFetching;
+  const unavailable = !!(release && data && data.chosen !== release);
 
   // the field the finding was for goes first
   const fields = useMemo(() => {
@@ -101,6 +104,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           </p>
         )}
         {q.error && <Alert tone="error">{q.error.message}</Alert>}
+        {unavailable && <Alert tone="warn">{t("edition.chosenUnavailable")}</Alert>}
 
         {data && (
           <>
@@ -144,6 +148,9 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                   {t("onlineFill.noMatch", { sources: sourcesAsked })}
                 </p>
               )}
+              {data.release_candidates.length > 0 && !compareEditions && (
+                <Button size="sm" data-testid="compare-editions" onClick={() => setCompareEditions(true)}>{t("edition.title")}</Button>
+              )}
               {!chosen && (
                 <form className="flex gap-2" onSubmit={submitSearch}>
                   <input className="input min-w-0 flex-1 !py-1" value={qText} placeholder={t("intlReview.searchPlaceholder")} aria-label={t("intlReview.searchLabel")} data-testid="of-query" onChange={(e) => setQText(e.target.value)} />
@@ -166,6 +173,16 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                 </p>
               )}
             </section>
+
+            {compareEditions && (
+              <EditionMatch
+                albumId={albumId}
+                candidates={data.release_candidates}
+                tracks={tracks.data?.tracks ?? []}
+                onChoose={(id) => { setRelease(id); setCompareEditions(false); }}
+                onClose={() => setCompareEditions(false)}
+              />
+            )}
 
             {busy && (
               <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
@@ -265,7 +282,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
             {t("common.close")}
           </Button>
-          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
+          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || exporting || compareEditions || unavailable} onClick={() => apply.mutate()} data-testid="of-apply">
             {t("onlineFill.apply", { n: nSelected })}
           </Button>
         </div>
