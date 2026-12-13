@@ -1,0 +1,65 @@
+name: Standalone builds
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Bundle and export (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, label: macos-arm64}
+          - {runner: windows-2022, label: windows-x64}
+          - {runner: ubuntu-24.04, label: linux-x64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Collect frontend license files
+        run: npm ci --omit=dev --ignore-scripts --prefix frontend
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: audio
+          key: audio-v1-${{ matrix.runner }}-${{ hashFiles('packaging/standalone/build-audio.sh', 'packaging/standalone/audio-sources.txt') }}
+      - if: runner.os == 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make tar diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+      - if: runner.os == 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash packaging/standalone/build-audio.sh audio
+      - if: runner.os != 'Windows' && steps.audio.outputs.cache-hit != 'true'
+        run: bash packaging/standalone/build-audio.sh audio
+      - run: python packaging/standalone/build.py
+      - name: Launch and export from the extracted archive
+        run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ matrix.label }}
+          path: standalone-artifacts/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Terminal entry point for Finder and the Linux desktop launcher.
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
-PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-export PATH
+if [ ! -x "$root/runtime/bin/python3.12" ]; then
+    export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+fi
 
 while :; do
     printf '\nFlacFlow\nEnter = open your library    D = try the demo    Q = quit\n> '
@@ -14,7 +15,7 @@ while :; do
     esac
 done
 
-if command -v uv >/dev/null 2>&1; then
+if [ -x "$root/runtime/bin/python3.12" ] || command -v uv >/dev/null 2>&1; then
     sh "$root/flacflow.sh" "$@"
     status=$?
 else
