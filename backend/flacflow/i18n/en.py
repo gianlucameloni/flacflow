@@ -637,6 +637,8 @@ EN: dict[str, Any] = {
     # ---- planner
     "player_copy.backup_kept": "Could not restore the previous file at {path}. FlacFlow kept it in the same folder as {backup}.",
     "player_copy.busy": "Wait for the current export, transfer or folder job to finish.",
+    "player_copy.direct_incomplete": "Could not remove the incomplete copy of {path}. Check that file after reconnecting the player.",
+    "player_copy.direct_space": "This filesystem needs room for both the verified temporary file and the final copy.",
     "player_copy.folder": "Choose two existing folders.",
     "player_copy.io": "Could not access a folder or file. Check the connection and permissions.",
     "player_copy.overlap": "Choose separate source and player folders that do not contain each other.",
@@ -649,6 +651,7 @@ EN: dict[str, Any] = {
     "player_copy.stale": "The folders changed after the preview. Preview the transfer again.",
     "player_copy.unsafe": "This transfer contains a symbolic link, a junction or an unsafe folder.",
     "player_copy.unsupported": "Copy to player is unavailable on this system.",
+    "player_copy.update_unsupported": "This filesystem cannot safely update existing files. Turn off updates to copy missing files.",
     "player_copy.verify": "The copied file did not match the source.",
     "plan.invalid_segment": "Invalid path segment: “{segment}”",
     "plan.missing_tag": "Required tag missing for the template: {{var}}",

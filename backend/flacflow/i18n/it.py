@@ -637,6 +637,8 @@ IT: dict[str, Any] = {
     # ---- planner
     "player_copy.backup_kept": "Impossibile ripristinare il file precedente in {path}. FlacFlow lo ha conservato nella stessa cartella con il nome {backup}.",
     "player_copy.busy": "Attendi il completamento dell’esportazione, del trasferimento o dell’operazione sulla cartella.",
+    "player_copy.direct_incomplete": "Impossibile rimuovere la copia incompleta di {path}. Controlla il file dopo aver ricollegato il lettore.",
+    "player_copy.direct_space": "Questo file system richiede spazio per il file temporaneo verificato e per la copia finale.",
     "player_copy.folder": "Scegli due cartelle esistenti.",
     "player_copy.io": "Impossibile accedere a una cartella o a un file. Controlla la connessione e i permessi.",
     "player_copy.overlap": "Scegli cartelle distinte per l’origine e il lettore, senza che una contenga l’altra.",
@@ -649,6 +651,7 @@ IT: dict[str, Any] = {
     "player_copy.stale": "Le cartelle sono cambiate dopo l’anteprima. Calcola di nuovo l’anteprima.",
     "player_copy.unsafe": "Il trasferimento contiene un collegamento simbolico, una giunzione o una cartella non sicura.",
     "player_copy.unsupported": "La copia sul lettore non è disponibile su questo sistema.",
+    "player_copy.update_unsupported": "Questo file system non permette di aggiornare i file esistenti in sicurezza. Disattiva gli aggiornamenti per copiare i file mancanti.",
     "player_copy.verify": "Il file copiato non corrisponde al file di origine.",
     "plan.invalid_segment": "Segmento di percorso non valido: «{segment}»",
     "plan.missing_tag": "Tag obbligatorio mancante per il template: {{var}}",
