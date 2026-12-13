@@ -348,6 +348,8 @@ export const api = {
     request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
   runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
+  purchaseQueue: (paths: string[], action: "add" | "remove") => request<PurchasesView>("api/purchases/queue", { method: "POST", ...json({ paths, action }) }),
+  openQueuedPurchase: (path: string) => request<WorkspaceInfo>("api/workspace/open", { method: "POST", ...json({ path, from_queue: true }) }),
   purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),

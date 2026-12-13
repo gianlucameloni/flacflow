@@ -44,6 +44,7 @@ from .scan import counts_as_source, disc_number, natural_key
 
 log = logging.getLogger("flacflow.purchases")
 
+QUEUE = "manual_purchase_queue"
 INBOX = "purchase_inbox_states"
 SETTING_INTERVAL = "purchases_interval_min"
 DEFAULT_INTERVAL_MIN = 5
@@ -393,11 +394,25 @@ class PurchaseWatcher:
         with Session(self.engine) as session:
             self.set_state(session, [path], "attention", reason)
 
+    def queue(self, session: Session) -> list[str]:
+        return list(prof.get_setting(session, QUEUE, []))
+
+    def edit_queue(self, session: Session, paths: list[str], add: bool) -> None:
+        queue = self.queue(session)
+        if add:
+            available = {i["path"] for i in self.items(session)}
+            queue.extend(p for p in dict.fromkeys(paths) if p in available and p not in queue)
+        else:
+            queue = [p for p in queue if p not in paths]
+        prof.set_setting(session, QUEUE, queue)
+        self.bus.publish("purchases.changed", {})
+
     def view(self, session: Session) -> dict[str, Any]:
         all_items = self.items(session, include_held=True)
         items = [i for i in all_items if i["state"] in ("inbox", "attention")]
         return {
             "items": items,
+            "queue": self.queue(session),
             "held": [i for i in all_items if i["state"] in ("ignored", "deferred")],
             "count": len(items),
             "interval_min": get_interval(session),
