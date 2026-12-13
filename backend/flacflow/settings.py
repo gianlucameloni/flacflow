@@ -263,6 +263,9 @@ def get_settings() -> Settings:
 class LocalSettings(Settings):
     """The local launcher supplies native paths independently of container mounts and settings."""
 
+    # Keep removable media tied to the directory present at launch, even if its path is reused.
+    extra_export: tuple[Path, int, int] | None = None
+
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
                                    dotenv_settings, file_secret_settings):
@@ -270,7 +273,16 @@ class LocalSettings(Settings):
 
     @property
     def allowed_roots(self) -> list[Path]:
-        return [self.export_flac.parent]
+        roots = [self.export_flac.parent]
+        if self.extra_export:
+            folder, device, inode = self.extra_export
+            try:
+                stat = folder.lstat()
+            except OSError:
+                return roots
+            if (stat.st_dev, stat.st_ino) == (device, inode):
+                roots.append(folder)
+        return roots
 
     @property
     def archive_root_paths(self) -> list[Path]:

@@ -10,6 +10,7 @@ IT: dict[str, Any] = {
     "launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
     "launcher.missing_tools": "Installa gli strumenti audio mancanti e aggiungili al PATH: {tools}",
     "launcher.overlap": "Le cartelle di origine, esportazione e configurazione devono essere separate: {first} si sovrappone a {second}",
+    "launcher.extra_directory": "Scegli una cartella esistente per --extra-export-root: {path}",
     "launcher.missing_source": "La cartella di origine non esiste: {path}",
     "launcher.locked": "Un altro processo FlacFlow sta usando {path}",
     # ---- api_misc

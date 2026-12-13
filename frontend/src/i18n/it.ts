@@ -3148,6 +3148,7 @@ export const it = {
   "be.label.set_albumartist": "Imposta ALBUMARTIST sull'album",
   "be.label.set_disc_total": "Imposta DISCTOTAL a {total}",
   "be.label.unify_tag": "Uniforma {tag} a «{values}»",
+  "be.launcher.extra_directory": "Scegli una cartella esistente per --extra-export-root: {path}",
   "be.launcher.locked": "Un altro processo FlacFlow sta usando {path}",
   "be.launcher.missing_frontend": "Interfaccia web assente in {path}. Esegui npm ci e npm run build in frontend/ oppure imposta FLACFLOW_STATIC.",
   "be.launcher.missing_generator": "Generatore di esempi assente in {path}. Imposta FLACFLOW_SAMPLE_SCRIPT sul percorso di make_samples.py.",
