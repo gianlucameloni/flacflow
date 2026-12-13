@@ -2,6 +2,22 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. Follows the English glossary in docs/UX_REVIEW.md. */
 export const en: Record<MessageKey, Message> = {
+  // first export guide
+  "firstExport.title": "Your first export",
+  "firstExport.dismiss": "Hide setup guide",
+  "firstExport.sourceTitle": "Open a purchase",
+  "firstExport.sourceMissing": "FlacFlow can’t find this source folder.",
+  "firstExport.sourceHelp": "Pick a purchase from the list or browse the source for a folder.",
+  "firstExport.destTitle": "Check the destinations",
+  "firstExport.profile": "Export profile: {name}",
+  "firstExport.noFolder": "Folder not set",
+  "firstExport.noDestinations": "No export destinations are enabled.",
+  "firstExport.unavailable": "Some setup details couldn’t be loaded.",
+  "firstExport.editProfiles": "Edit export profiles",
+  "firstExport.previewTitle": "Review the export",
+  "firstExport.previewHelp": "After opening a purchase, review its tags and any suggested rules. Open Export to check the file paths before you start.",
+  "firstExport.mounts": "These paths are on the server. If you run FlacFlow in a container, set its mounts in your container configuration.",
+
   // analysisStatus
   "analysisStatus.done": "Analysed",
   "analysisStatus.error": "Spectral analysis failed",

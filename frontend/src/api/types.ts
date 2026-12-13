@@ -934,6 +934,8 @@ export interface ExportRoot {
 /** GET /api/config: the roots carry an error when they are ignored (DESIGN 12.6, 14.13). */
 export interface AppConfig {
   version: string;
+  source_path: string;
+  source_exists: boolean;
   export_roots: ExportRoot[];
   archive_roots: ExportRoot[];
   reference_roots: ExportRoot[];
