@@ -9,11 +9,9 @@ from test_cleanup import album_id, open_ws
 from test_intl_titles import _quiet_network, tags_of, tids, use  # noqa: F401 - autouse fixture
 from test_online_fill import (  # noqa: F401
     BARCODE,
-    EXTENDED,
-    MB_ID,
+    MB_REF,
     edit,
     english,
-    itunes_night,
     lookup,
     mb_night,
     set_schema,
@@ -38,7 +36,7 @@ def diffs(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_a_confirmed_release_lists_what_looks_different_and_never_ticks_it(client, night, monkeypatch):
     ids = english(client, night, date="2015", barcode=BARCODE)  # a barcode hit is the same edition: confirmed
     put(client, ids, LABEL=["Other Label"], ALBUMARTIST=["Yuki"])
-    use(monkeypatch, itunes_night(), mb_night())
+    use(monkeypatch, mb_night())
     body = lookup(client, night, mode="validate")
     assert body["confirmed"] is True
     r = diffs(body)
@@ -53,7 +51,7 @@ def test_a_confirmed_release_lists_what_looks_different_and_never_ticks_it(clien
 def test_a_reissue_is_not_flagged_and_genre_is_never_compared(client, night, monkeypatch):
     ids = english(client, night, date="2019", barcode=BARCODE)  # 2019 = the original year at MusicBrainz
     put(client, ids, GENRE=["Rock"])
-    use(monkeypatch, itunes_night(), mb_night())
+    use(monkeypatch, mb_night())
     assert lookup(client, night, mode="validate")["differs"] == []
     put(client, ids, DATE=["2012"], ORIGINALDATE=["2012"])  # the album's own original year: a reissue is fine
     r = diffs(lookup(client, night, mode="validate"))
@@ -71,18 +69,18 @@ def test_a_missing_remote_value_is_never_a_difference(client, night, monkeypatch
             out = {**out, "releases": [{k: v for k, v in x.items() if k != "label-info"} for x in out["releases"]]} if "releases" in out else {k: v for k, v in out.items() if k != "label-info"}
         return out
 
-    use(monkeypatch, itunes_night(), no_label)
+    use(monkeypatch, no_label)
     assert "LABEL" not in diffs(lookup(client, night, mode="validate"))
 
 
 def test_an_unconfirmed_low_confidence_match_shows_no_field_rows_at_all(client, night, monkeypatch):
     english(client, night, date="1999")  # the stores say 2020: only the track count agrees (low), no barcode
-    use(monkeypatch, itunes_night(), mb_night())
+    use(monkeypatch, mb_night())
     body = lookup(client, night, mode="validate")
-    assert body["chosen"] == "itunes:77" and body["confirmed"] is False
+    assert body["chosen"] == MB_REF and body["confirmed"] is False
     assert body["fields"] == [] and body["differs"] == []
     # the user says it is theirs: the rows appear
-    body = lookup(client, night, mode="validate", release="itunes:77")
+    body = lookup(client, night, mode="validate", release=MB_REF)
     assert body["confirmed"] is True and "DATE" in diffs(body)
 
 

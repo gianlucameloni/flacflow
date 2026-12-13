@@ -24,7 +24,7 @@ const TAG_NAME = /^[\x20-\x3c\x3e-\x7d]+$/;
 // i18n-ignore (service names)
 const COVER_SOURCES = "iTunes, Deezer, Cover Art Archive";
 // i18n-ignore (service names)
-const INTL_SOURCES = "iTunes, MusicBrainz";
+const INTL_SOURCES = "MusicBrainz";
 // i18n-ignore (service name)
 const LRCLIB = "LRCLIB";
 

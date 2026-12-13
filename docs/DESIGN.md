@@ -422,7 +422,7 @@ A finding has a stable key, severity tier, localizable message, scope and option
 
 ### 18.10 International titles
 
-Han, Kana or Hangul text in artist, album or title fields can prompt a lookup for corresponding international names. Users can choose among iTunes, MusicBrainz and, when configured, Discogs results. An accepted value is stored beside the original in an overlay `*_INTL` field. The selected release identity is shared with online fill.
+Han, Kana or Hangul text in artist, album or title fields can prompt a lookup for corresponding international names. Users can choose among MusicBrainz and, when configured, Discogs results. An accepted value is stored beside the original in an overlay `*_INTL` field. The selected release identity is shared with online fill.
 
 A destination can compose the original and international forms for both tags and filenames. The default format is `{original} ({international})`. Templates also expose separate original and international variables. The internal `*_INTL` fields themselves are excluded from the output metadata.
 

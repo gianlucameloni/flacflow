@@ -17,8 +17,6 @@ from typing import Any
 
 from .. import cover_search as cs_
 
-ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
-ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 DISCOGS_URL = "https://api.discogs.com"
 MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2"
 

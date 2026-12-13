@@ -1,4 +1,4 @@
-"""Which remote release (iTunes, Discogs, MusicBrainz) is this local album? (DESIGN 18.10)
+"""Which remote release (MusicBrainz, Discogs) is this local album? (DESIGN 18.10)
 
 ``find_release`` is the shared service; the per-source searches, the confidence of a match and the release order
 are its parts. A release is *full* only when it matches the album on its release date and its track count (an
@@ -21,8 +21,6 @@ from ..intl_compose import same
 from ..scripts import has_cjk, is_latin_script
 from .http import (
     DISCOGS_URL,
-    ITUNES_LOOKUP_URL,
-    ITUNES_SEARCH_URL,
     MUSICBRAINZ_URL,
     _discogs_window,
     _json,
@@ -31,13 +29,12 @@ from .http import (
 )
 
 DURATION_TOLERANCE = 2.0  # seconds
-DATE_TOLERANCE_DAYS = 1  # stores publish the release at midnight of their own time zone
-MAX_ARTISTS = 3  # iTunes artists whose catalogue is read
+DATE_TOLERANCE_DAYS = 1
 MAX_RELEASES = 10  # release candidates listed per source
 MAX_EDITIONS = 5  # Discogs editions whose tracklist is fetched
 
-SOURCES = ("itunes", "discogs", "musicbrainz")
-SOURCE_NAMES = {"itunes": "iTunes", "discogs": "Discogs", "musicbrainz": "MusicBrainz"}
+SOURCES = ("musicbrainz", "discogs")
+SOURCE_NAMES = {"musicbrainz": "MusicBrainz", "discogs": "Discogs"}
 
 
 # ------------------------------------------------------------------ input model
@@ -83,7 +80,7 @@ class Release:
     """A release found at one source (internal; ``view()`` is what the API shows).
 
     ``info`` holds what tells two editions of the same title apart: ``country``, ``formats`` (``[(name, qty)]``),
-    ``label``, ``catno``, ``barcode``, ``store`` (iTunes) and ``discogs_id``. ``provides`` says what the release
+    ``label``, ``catno``, ``barcode`` and ``discogs_id``. ``provides`` says what the release
     gives for this album (``album``, ``artist``, ``tracks`` with a Latin title, ``tracks_total``); ``tracks`` is
     ``None`` while the source's tracklist has not been read.
     """
@@ -113,7 +110,7 @@ class Release:
             "country": i.get("country") or None,
             "formats": [{"name": n, "qty": q} for n, q in i.get("formats", [])],
             "label": i.get("label") or None, "catno": i.get("catno") or None,
-            "barcode": i.get("barcode") or None, "store": i.get("store") or None,
+            "barcode": i.get("barcode") or None,
             "discogs_id": i.get("discogs_id") or None,
             "provides": self.provides, "date_checked": self.date_checked,
         }
@@ -278,106 +275,6 @@ def _formats(items: list[tuple[Any, Any]]) -> list[tuple[str, int]]:
 def _release_order(r: Release) -> tuple[bool, bool, bool, str]:
     """Within a source: full confidence first, then Western editions, then the earliest date (no date last)."""
     return (r.confidence != "full", not r.info.get("western"), not r.date, r.date)
-
-
-def _itunes_artists(album: AlbumIn, names: list[str], ua: str) -> list[str]:
-    """Up to ``MAX_ARTISTS`` iTunes artist ids for the names (the exact name first, then the first hit)."""
-    found: list[str] = []
-    for name in names:
-        data = _json(f"{ITUNES_SEARCH_URL}?{_q(term=name, entity='musicArtist', limit=5, country='us')}", ua)
-        hits = [r for r in data.get("results", []) if isinstance(r, dict) and r.get("artistId")]
-        exact = [r for r in hits if same(str(r.get("artistName") or ""), name)]
-        for r in (exact or hits[:1]):
-            aid = str(r["artistId"])
-            if aid not in found:
-                found.append(aid)
-    return found[:MAX_ARTISTS]
-
-
-def _itunes_catalogue(artist_id: str, ua: str) -> dict[str, dict[str, Any]]:
-    """collectionId -> the album record, the US store's first (its names are the English ones)."""
-    out: dict[str, dict[str, Any]] = {}
-    for country, lang in (("us", None), ("jp", "en_us")):
-        url = f"{ITUNES_LOOKUP_URL}?{_q(id=artist_id, entity='album', limit=200, country=country, lang=lang)}"
-        for r in _json(url, ua).get("results", []):
-            if isinstance(r, dict) and r.get("collectionId") and r.get("wrapperType") in (None, "collection"):
-                rec = dict(r)
-                rec["_store"] = country.upper()
-                out.setdefault(str(r["collectionId"]), rec)
-    return out
-
-
-def _itunes_release(album: AlbumIn, r: dict[str, Any], store: str, conf: str | None = None) -> Release | None:
-    """One iTunes collection record as a release; ``conf`` forces the confidence (a barcode hit is ``full``)."""
-    tracks = r.get("trackCount") if isinstance(r.get("trackCount"), int) else None
-    title, artist = _clean(r.get("collectionName")), _clean(r.get("artistName"))
-    conf = conf or confidence(album, r.get("releaseDate"), tracks, title, artist)
-    if conf is None or not r.get("collectionId"):
-        return None
-    return Release(
-        "itunes", str(r["collectionId"]), title, artist, str(r.get("releaseDate") or "")[:10], tracks, conf,
-        _detail(f"iTunes {store}", r.get("releaseDate"), tracks), {"store": store, "rec": r},
-        {"store": store, "formats": [("digital", 1)]},
-    )
-
-
-def _itunes_releases(album: AlbumIn, names: list[str], ua: str) -> list[Release]:
-    out: list[Release] = []
-    seen: set[str] = set()
-    for aid in _itunes_artists(album, names, ua):
-        for cid, r in _itunes_catalogue(aid, ua).items():
-            if cid in seen:
-                continue
-            rel = _itunes_release(album, r, r["_store"])
-            if rel is None:
-                continue
-            seen.add(cid)
-            out.append(rel)
-        if any(x.confidence == "full" for x in out):
-            break
-    if not out:  # the artist search found nothing usable: the plain "artist album" search of the store
-        out = _itunes_plain(album, names, ua, seen)
-    out.sort(key=_release_order)
-    return out[:MAX_RELEASES]
-
-
-def _itunes_plain(album: AlbumIn, names: list[str], ua: str, seen: set[str]) -> list[Release]:
-    if not album.album.strip() or not names:
-        return []
-    term = f"{names[0]} {album.album}"
-    data = _json(f"{ITUNES_SEARCH_URL}?{_q(term=term, entity='album', limit=10, country='us')}", ua)
-    out: list[Release] = []
-    for r in data.get("results", []):
-        if isinstance(r, dict) and r.get("collectionId") and str(r["collectionId"]) not in seen:
-            rel = _itunes_release(album, r, "US")
-            if rel is not None:
-                seen.add(rel.id)
-                out.append(rel)
-    return out
-
-
-def itunes_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
-    """The iTunes albums with this UPC: a barcode hit is the same edition, so full confidence."""
-    data = _json(f"{ITUNES_LOOKUP_URL}?{_q(upc=barcode, entity='album', country='us')}", ua)
-    out = [_itunes_release(album, r, "US", "full") for r in data.get("results", []) if isinstance(r, dict)]
-    return [r for r in out if r is not None][:MAX_RELEASES]
-
-
-def itunes_tracks(release_id: str, ua: str) -> list[RemoteTrack]:
-    for country, lang in (("us", None), ("jp", "en_us")):
-        url = f"{ITUNES_LOOKUP_URL}?{_q(id=release_id, entity='song', limit=200, country=country, lang=lang)}"
-        tracks = [
-            RemoteTrack(
-                r.get("discNumber"), r.get("trackNumber"),
-                (r["trackTimeMillis"] / 1000.0) if isinstance(r.get("trackTimeMillis"), int | float) else None,
-                _clean(r.get("trackName")), _clean(r.get("artistName")),
-            )
-            for r in _json(url, ua).get("results", [])
-            if isinstance(r, dict) and r.get("wrapperType") == "track"
-        ]
-        if tracks:
-            return tracks
-    return []  # the US store may list an album without its tracks
 
 
 _WESTERN = {"us", "usa", "uk", "europe", "worldwide"}
@@ -556,15 +453,13 @@ def find_release(
     *,
     token: str = "",
     ua: str | None = None,
-    extra_names: Sequence[str] = (),
     on_source: Callable[[str, list[Release], Release | None], None] | None = None,
 ) -> IdentityResult:
     """The shared "which release is this album" service: ask the sources (one after the other) which of their
     releases is the local album and rank what they answer.
 
-    ``sources`` is the subset of ``SOURCES`` to ask (Discogs also needs ``token``). ``query`` replaces the artist
-    name used for the searches (and is the free text of the Discogs search); ``extra_names`` are more artist names
-    for the iTunes search (e.g. MusicBrainz English aliases). ``release`` (``<source>:<id>``) is the release the
+    ``sources`` is the subset of ``SOURCES`` to ask (Discogs also needs ``token``). ``query`` is the free text of the
+    Discogs search and drops the artist filter at MusicBrainz. ``release`` (``<source>:<id>``) is the release the
     user picked: for its source it is the chosen one, and it is "the" match of the result.
 
     Without ``release`` the chosen release of a source is its best one (full confidence first, then Western
@@ -576,7 +471,6 @@ def find_release(
     enrich the releases (the international titles read the tracklist of the chosen one).
     """
     ua = ua if ua is not None else cs_.user_agent("")
-    names = [query.strip()] if query and query.strip() else album.artist_names()
     errors: list[dict[str, Any]] = []
     releases: list[Release] = []
     chosen_by_source: dict[str, Release | None] = {}
@@ -601,12 +495,10 @@ def find_release(
         if found and on_source is not None:
             attempt(source, lambda: on_source(source, found, chosen))
 
-    if "itunes" in sources:
-        pick("itunes", attempt("itunes", lambda: _itunes_releases(album, [*names, *extra_names], ua)) or [])
-    if "discogs" in sources and token:
-        pick("discogs", attempt("discogs", lambda: _discogs_releases(album, query, token, ua)) or [])
     if "musicbrainz" in sources:
         pick("musicbrainz", attempt("musicbrainz", lambda: _mb_releases(album, query, ua)) or [])
+    if "discogs" in sources and token:
+        pick("discogs", attempt("discogs", lambda: _discogs_releases(album, query, token, ua)) or [])
 
     checked = has_date(album)
     for r in releases:

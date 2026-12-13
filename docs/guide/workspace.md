@@ -279,14 +279,12 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. The rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
   whitelists you already have). They are never written as tags in exported files: see [International titles on export](export.md#international-titles).
-- **Where the names come from.** Only when you open the review, FlacFlow asks, one source after the other: **iTunes** (the artist's catalogue in the US and Japanese stores, no key),
-  **Discogs** (only if you give it a token, see below) and **MusicBrainz** (artist aliases in English, the artist's sort name, release group and recording aliases in English). An album is
-  taken for the same release when the release date and the number of tracks both agree (*full* confidence); with only one of the two the match is *low* and is shown but never preselected.
-  Tracks are matched by disc and track number, then by duration within 2 seconds. A name is offered only if it differs from the original and is written in the Latin script.
-  A Discogs title like "(English Version)" or "(Instrumental)" is another recording: it is shown without the qualifier, as low confidence, with a note.
-- **Which one is preselected.** For each field, the first full-confidence name in this order: iTunes official name, Discogs, MusicBrainz English alias, MusicBrainz transliteration. A transliteration
-  is never preselected when there is a translation. With nothing certain, nothing is preselected and you choose or type the value.
-- **Privacy.** The requests go to iTunes (`itunes.apple.com`), MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
+- **Where the names come from.** FlacFlow looks up artist names, aliases and track lists on MusicBrainz. If you have configured a Discogs token, it also checks Discogs.
+  For tracks in Japanese, Chinese or Korean, FlacFlow looks for the same recording on another edition of the album. An official release may use a Latin spelling or an English translation.
+  A community tracklist can supply another spelling even when no such edition was sold. Review these suggestions before choosing one.
+  FlacFlow only offers names in Latin script that differ from the original.
+- **Which one is preselected.** You can choose a release yourself. Otherwise, check the suggested names before applying them. Community tracklists are always a manual choice.
+- **Privacy.** The requests go to MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
   number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
 - **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › Albums and tags › Online services*. The field is write-only (it
@@ -296,7 +294,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 Notes that offer something you can act on (international titles, a better cover) are not buried in *Album info*: on the album page they are lines of the *To review* strip, after the items to decide and labelled *· suggestion*. They are still notes: they do not count in *TO REVIEW (n)*, the status pill or *N to decide*, and *Not needed* moves them to *Album info › Kept as is*.
 
-- **Look up (international titles).** Nothing is asked until you press *Look up*. The row then expands in place: the matched release (source, title, year, tracks, and whether date and track count agree), a *Source* menu with the releases found by iTunes, Discogs and MusicBrainz (Discogs says *not configured* without a token; changing the source asks again), how many fields have a recommended value (and how many of those are transliterations) and a preview of the album name. *Apply recommended (n)* stores exactly what the review panel would preselect, as one undoable change; *Review…* opens the panel on the same release; *Keep original titles* dismisses the suggestion. If nothing is found the row says so (*No international titles found*) and offers *Keep original titles*.
+- **Look up (international titles).** Nothing is asked until you press *Look up*. The row then expands in place: the matched release (source, title, year, tracks, and whether date and track count agree), a *Source* menu with the releases found by MusicBrainz and Discogs (Discogs says *not configured* without a token; changing the source asks again), how many fields have a recommended value (and how many of those are transliterations) and a preview of the album name. *Apply recommended (n)* stores exactly what the review panel would preselect, as one undoable change; *Review…* opens the panel on the same release; *Keep original titles* dismisses the suggestion. If nothing is found the row says so (*No international titles found*) and offers *Keep original titles*.
 - **Better cover.** A single *Review…* button opens the cover search panel.
 - **In the album lists.** In *Workspace › By album* and on the Export page a small icon next to the status pill (the *文A* icon for international titles, an image for the cover) says a suggestion is open. Hover for its name; a click opens the album page with the review panel. It disappears when the suggestion is dismissed.
 
@@ -305,19 +303,19 @@ Notes that offer something you can act on (international titles, a better cover)
 The suggestion *Titles in original script* has the inline *Look up* and the *Review…* button; it opens the review panel (`#/album/<id>?review=intl_titles`), which is wider than the cover panel. The lookup runs when the panel opens
 and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
 
-- **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
+- **Matched release.** The source (MusicBrainz or Discogs), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
   must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
   artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
 
 - **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
-  comes from, always: *iTunes · official title*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
+  comes from, always: *MusicBrainz · official title*, *MusicBrainz · community tracklist*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
   choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of
   *Settings › Export › File names*, for example `君の名は。 (Your Name.)`. Fields already in Latin script are not listed (a note says how many).
 - **What is preselected.** Only rows with a certain suggestion (full confidence, see above). A row with candidates of low confidence only is shown unticked with a note; a row that already has a stored international value
   shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.
 - **Apply selected (n).** Saves the ticked rows as one undoable change (a toast with *Undo*). The panel stays open and shows the stored values. The button is disabled while an export runs, and the server refuses the change
   then too. Esc or *Close* closes the panel.
-- **Keep original titles.** Dismisses the note like *Keep as is* (it moves to *Album info › Kept as is*, nothing is written). When nothing was found the panel says *No international titles found (iTunes, MusicBrainz)*, offers the same
+- **Keep original titles.** Dismisses the note like *Keep as is* (it moves to *Album info › Kept as is*, nothing is written). When nothing was found the panel says *No international titles found (MusicBrainz)*, offers the same
   button, and you can still type the names by hand.
 
 In the side panel, a small chip *International title available* appears next to TITLE, ALBUM, ARTIST and ALBUMARTIST when the album has the open note and that field has text in the original script and no international value;

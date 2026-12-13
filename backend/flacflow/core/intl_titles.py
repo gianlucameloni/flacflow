@@ -1,24 +1,23 @@
-"""International titles lookup (DESIGN 18.10): iTunes, Discogs (optional) and MusicBrainz.
+"""International titles lookup (DESIGN 18.10): MusicBrainz and optional Discogs.
 
 Nothing here runs by itself: the lookup is made when the user opens the review panel, never when a workspace is
 opened and never inside a pipeline rule. Which remote release is the local album is answered by
 ``online.identity.find_release`` (HTTP layer, caches and politeness limits in ``online.http``); this module builds
 the *candidates* from the matched release.
 
-The result is a list of *candidates* per field (ARTIST, ALBUMARTIST, ALBUM, TITLE); the first full-confidence one
-in the order iTunes official, Discogs translation, MusicBrainz alias, MusicBrainz transliteration is the
-recommendation. A candidate is *full* only when the release it comes from matches the album on its release date
-and its track count (an album without DATE: its track count and its title or artist); one criterion alone is
-*low* and is never recommended. When the user picks a release, its candidates come first and are the
-recommended ones whatever the automatic confidence (the user chose that edition).
+The result is a list of *candidates* per field (ARTIST, ALBUMARTIST, ALBUM, TITLE). Automatic recommendations
+prefer official MusicBrainz titles, Discogs translations, English aliases and then transliterations when full
+confidence. Community tracklists are available for review. Titles from different MusicBrainz editions are
+linked by recording ID. An explicit release choice takes precedence over automatic recommendations.
 """
 
 from __future__ import annotations
 
 import re
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ..i18n import Msg
 from . import cover_search as cs_
@@ -28,8 +27,6 @@ from .online.http import (  # noqa: F401 - re-exported: the callers and the test
     CACHE_SIZE,
     DISCOGS_PER_MINUTE,
     DISCOGS_URL,
-    ITUNES_LOOKUP_URL,
-    ITUNES_SEARCH_URL,
     MAX_BYTES,
     MB_RETRIES,
     MUSICBRAINZ_URL,
@@ -46,11 +43,9 @@ from .online.http import (  # noqa: F401 - re-exported: the callers and the test
 from .online.identity import (  # noqa: F401 - re-exported, see above
     DATE_TOLERANCE_DAYS,
     DURATION_TOLERANCE,
-    MAX_ARTISTS,
     MAX_EDITIONS,
     MAX_RELEASES,
     SOURCE_NAMES,
-    SOURCES,
     AlbumIn,
     IdentityResult,
     Release,
@@ -59,7 +54,6 @@ from .online.identity import (  # noqa: F401 - re-exported, see above
     _clean,
     _discogs_releases,
     _discogs_tracks,
-    _itunes_releases,
     _lucene,
     _mb_releases,
     confidence,
@@ -67,13 +61,15 @@ from .online.identity import (  # noqa: F401 - re-exported, see above
     find_release,
     has_date,
     identity_matches,
-    itunes_tracks,
     match_tracks,
     split_combined,
 )
 from .scripts import is_latin_script
 
 FIELDS = T.INTL_BASES  # ARTIST, ALBUMARTIST, ALBUM, TITLE
+MB_BROWSE_LIMIT = 100
+MB_TRACKLIST_LIMIT_PER_STATUS = 2
+_MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 @dataclass
@@ -84,13 +80,14 @@ class Cand:
     scope: str
     value: str
     source: str
-    kind: str  # official | translation | alias | transliteration
+    kind: str  # official | translation | alias | pseudo_release | transliteration
     confidence: str
     detail: Msg
     note: Msg | None = None
     track_id: int | None = None
     names: tuple[str, ...] = ()
     confirmed: bool = False
+    release: str | None = None
 
     def view(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -101,6 +98,8 @@ class Cand:
             out["note"] = self.note
         if self.confirmed:
             out["chosen"] = True
+        if self.release is not None:
+            out["release"] = self.release
         return out
 
 
@@ -114,23 +113,6 @@ def _val(value: str, locals_: list[str] | tuple[str, ...], kind: str) -> tuple[s
         if sp:
             return sp[1], "translation"
     return value, kind
-
-
-def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
-    return _itunes_cands_from(album, rel, itunes_tracks(rel.id, ua))
-
-
-def _itunes_cands_from(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> list[Cand]:
-    title, kind = _val(rel.title, [album.album], "official")
-    cands = [Cand("ALBUM", title, "itunes", kind, rel.confidence, rel.detail)]
-    if rel.artist:
-        name, kind = _val(rel.artist, album.artist_names(), "official")
-        cands.append(Cand("ARTIST", name, "itunes", kind, rel.confidence, rel.detail, names=tuple(album.artist_names())))
-    local = {t.id: t for t in album.tracks}
-    for tid, r in match_tracks(album.tracks, remote).items():
-        value, kind = _val(r.title, [local[tid].title], "official")
-        cands.append(Cand("TITLE", value, "itunes", kind, rel.confidence, rel.detail, track_id=tid))
-    return cands
 
 
 _QUALIFIER = re.compile(
@@ -187,40 +169,133 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
     return out
 
 
-def _mb_release_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
-    """Release-group aliases (album title) and recording aliases (track titles), locale ``en`` only."""
-    rec = _mb_json(
-        f"{MUSICBRAINZ_URL}/release/{urllib.parse.quote(rel.id)}?{_q(inc='recordings+release-groups+aliases', fmt='json')}", ua
-    )
-    detail = Msg("intl.detail_mb_alias")
-    cands = [
-        Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail)
-        for v in _en_aliases(rec.get("release-group") or {})
-    ]
-    remote: list[RemoteTrack] = []
-    for medium in rec.get("media", []):
-        for t in medium.get("tracks", []):
+@dataclass
+class _MBTrack(RemoteTrack):
+    recording_id: str = ""
+
+
+def _mb_id(value: Any) -> str:
+    return value.lower() if isinstance(value, str) and _MB_ID.fullmatch(value) else ""
+
+
+def _mb_tracks(rec: dict[str, Any]) -> list[_MBTrack]:
+    out: list[_MBTrack] = []
+    for medium in rec.get("media") or []:
+        for t in medium.get("tracks") or []:
             recording = t.get("recording") or {}
             number = t.get("number") if str(t.get("number") or "").isdigit() else t.get("position")
-            remote.append(RemoteTrack(
+            length = t.get("length") or recording.get("length")
+            out.append(_MBTrack(
                 medium.get("position"), int(number) if str(number or "").isdigit() else None,
-                (t["length"] / 1000.0) if isinstance(t.get("length"), int | float) else None,
-                _clean(t.get("title")), "", _en_aliases(recording),
+                length / 1000.0 if isinstance(length, int | float) else None,
+                _clean(t.get("title")), aliases=_en_aliases(recording), recording_id=_mb_id(recording.get("id")),
             ))
-    for tid, r in match_tracks(album.tracks, remote).items():
-        cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid) for v in r.aliases)
+    return out
+
+
+def _mb_lookup(release_id: str, ua: str, *, anchor: bool = False) -> dict[str, Any]:
+    include = "recordings+release-groups+aliases" if anchor else "recordings"
+    path = urllib.parse.quote(release_id, safe="")
+    return _mb_json(f"{MUSICBRAINZ_URL}/release/{path}?{_q(inc=include, fmt='json')}", ua)
+
+
+_MB_TRACKLIST_KINDS = {"Official": "official", "Pseudo-Release": "pseudo_release"}
+
+
+def _mb_tracklist_kind(rec: dict[str, Any]) -> str | None:
+    if (rec.get("text-representation") or {}).get("script") == "Latn":
+        return _MB_TRACKLIST_KINDS.get(rec.get("status"))
+    return None
+
+
+def _mb_tracklist_cands(
+    album: AlbumIn,
+    rel: Release,
+    rec: dict[str, Any],
+    release_id: str,
+    kind: str,
+    matched: dict[int, _MBTrack],
+    tracklist: list[_MBTrack],
+) -> list[Cand]:
+    """Transfer titles by recording ID, including across reordered tracklists and new media layouts."""
+    titles: dict[str, set[str]] = {}
+    for t in tracklist:
+        if t.recording_id and t.title:
+            titles.setdefault(t.recording_id, set()).add(t.title)
+    detail = Msg("intl.detail_mb_official" if kind == "official" else "intl.detail_mb_pseudo_release")
+    ref = f"musicbrainz:{release_id}"
+    cands: list[Cand] = []
+    local = {t.id: t.title for t in album.tracks}
+    for tid, t in matched.items():
+        names = titles.get(t.recording_id, set())
+        if len(names) == 1:
+            title = _val(next(iter(names)), [local[tid]], kind)[0]
+            cands.append(Cand("TITLE", title, "musicbrainz", kind, rel.confidence, detail, track_id=tid, release=ref))
+    if release_id == rel.id or any(t.recording_id in titles for t in matched.values()):
+        title = _val(_clean(rec.get("title")), [album.album], kind)[0]
+        if title:
+            cands.append(Cand("ALBUM", title, "musicbrainz", kind, rel.confidence, detail, release=ref))
     return cands
+
+
+def _mb_release_cands(
+    album: AlbumIn, rel: Release, ua: str, on_error: Callable[[Exception], None]
+) -> tuple[list[Cand], list[Cand]]:
+    """Keep the matched edition's names separate from names found on other editions in its release group."""
+    rec = _mb_lookup(rel.id, ua, anchor=True)
+    group = rec.get("release-group") or {}
+    detail = Msg("intl.detail_mb_alias")
+    cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail) for v in _en_aliases(group)]
+    remote = _mb_tracks(rec)
+    matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
+    for tid, r in matched.items():
+        cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid) for v in r.aliases)
+
+    group_id = _mb_id(group.get("id"))
+    alternatives: list[Cand] = []
+    anchor_kind = _mb_tracklist_kind(rec)
+    if group_id and any(t.recording_id for t in matched.values()):
+        query = _q(**{"release-group": group_id}, fmt="json", limit=MB_BROWSE_LIMIT)
+        try:
+            data = _mb_json(f"{MUSICBRAINZ_URL}/release?{query}", ua)
+            releases = (data.get("releases") or [])[:MB_BROWSE_LIMIT]
+        except Exception as exc:  # noqa: BLE001 - optional browse preserves already fetched names
+            on_error(exc)
+            releases = []
+        seen = set()
+        counts = dict.fromkeys(_MB_TRACKLIST_KINDS.values(), 0)
+        for candidate in releases:
+            if not isinstance(candidate, dict):
+                continue
+            candidate_id, kind = _mb_id(candidate.get("id")), _mb_tracklist_kind(candidate)
+            if not candidate_id or kind is None or candidate_id in seen:
+                continue
+            if candidate_id == rel.id:
+                anchor_kind = anchor_kind or kind
+                continue
+            if counts[kind] >= MB_TRACKLIST_LIMIT_PER_STATUS:
+                continue
+            seen.add(candidate_id)
+            counts[kind] += 1
+            try:
+                edition = _mb_lookup(candidate_id, ua)
+                alternatives.extend(_mb_tracklist_cands(album, rel, edition, candidate_id, kind, matched, _mb_tracks(edition)))
+            except Exception as exc:  # noqa: BLE001 - continue after a failing sibling release
+                on_error(exc)
+    if anchor_kind:
+        cands.extend(_mb_tracklist_cands(album, rel, rec, rel.id, anchor_kind, matched, remote))
+    return cands, alternatives
 
 
 # ------------------------------------------------------------------ assembling
 
 
-_RANK = {("itunes", "official"): 0, ("discogs", "translation"): 1, ("musicbrainz", "alias"): 2,
-         ("musicbrainz", "transliteration"): 3}
+_RANK = {("musicbrainz", "official"): 0, ("discogs", "translation"): 1, ("musicbrainz", "alias"): 2,
+         ("musicbrainz", "pseudo_release"): 3, ("musicbrainz", "transliteration"): 4}
 
 
 def _rank(c: Cand) -> int:
-    return _RANK.get((c.source, c.kind), 4)
+    return _RANK.get((c.source, c.kind), len(_RANK))
 
 
 def usable(value: str, original: str) -> bool:
@@ -237,7 +312,9 @@ def recommend(cands: list[Cand], explicit: bool = False) -> int | None:
     for i, c in enumerate(cands):
         if c.confidence != "full" or (explicit and not c.confirmed):
             continue
-        if not explicit and c.kind == "transliteration" and any(x.kind != "transliteration" for x in cands):
+        if not explicit and c.kind == "pseudo_release":
+            continue
+        if not explicit and c.kind == "transliteration" and any(x.kind not in ("transliteration", "pseudo_release") for x in cands):
             return None
         return i
     return None
@@ -304,8 +381,7 @@ def build_fields(rows: list[dict[str, Any]], cands: list[Cand], explicit: bool =
 
 def provides_of(album: AlbumIn, rel: Release, cands: list[Cand] | None) -> dict[str, Any]:
     """What the release gives for this album: a usable (Latin, different) album title, artist and track titles.
-    ``tracks`` is ``None`` while the source's tracklist is unknown (only the picked release of iTunes and
-    MusicBrainz is read; a Discogs release carries its tracklist)."""
+    ``tracks`` is ``None`` while the source's tracklist is unknown. A Discogs release carries its tracklist."""
     names = album.artist_names()
     meta: list[Cand] = [
         Cand("ALBUM", _val(rel.title, [album.album], "x")[0], rel.source, "x", rel.confidence, rel.detail),
@@ -338,6 +414,11 @@ def search(
     ua = cs_.user_agent(version)
     names = [query.strip()] if query and query.strip() else album.artist_names()
     cands: list[Cand] = []
+    errors: list[dict[str, Any]] = []
+
+    def mb_error(exc: Exception) -> None:
+        if not any(e["source"] == "musicbrainz" for e in errors):
+            errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
 
     def add(rel: Release, new: list[Cand]) -> None:
         if rel.ref == release:  # the user picked this edition: its names are confirmed
@@ -349,38 +430,29 @@ def search(
         cands.extend(new)
 
     def enrich(source: str, found: list[Release], chosen: Release | None) -> None:
-        """What each source's answer gives: iTunes reads the tracklist of the chosen release, Discogs already
-        has the tracklist of every edition, MusicBrainz reads the aliases of the chosen release."""
+        """Discogs carries its tracklists. MusicBrainz enrichment starts with the selected release."""
         assert chosen is not None
-        if source == "itunes":
-            add(chosen, _itunes_cands(album, chosen, ua))
-        elif source == "discogs":
+        if source == "discogs":
             for r in found:
                 r.provides = provides_of(album, r, _discogs_cands(album, r))
             add(chosen, _discogs_cands(album, chosen))
         else:
-            add(chosen, _mb_release_cands(album, chosen, ua))
+            direct, alternatives = _mb_release_cands(album, chosen, ua, mb_error)
+            add(chosen, direct)
+            cands.extend(alternatives)
 
-    errors: list[dict[str, Any]] = []
-
-    # MusicBrainz artist names first: their English aliases also feed the iTunes artist search
     try:
-        mb_artist = _mb_artist_cands(album, names, ua)
+        cands.extend(_mb_artist_cands(album, names, ua))
     except Exception as exc:  # noqa: BLE001 - one source never fails the whole lookup
-        errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
-        mb_artist = []
-    cands.extend(mb_artist)
-    aliases = [c.value for c in mb_artist if c.kind == "alias"]
+        mb_error(exc)
 
-    asked = tuple(s for s in SOURCES if s != "discogs" or token)
-    result = find_release(
-        album, asked, release, query, token=token, ua=ua, extra_names=aliases, on_source=enrich
-    )
+    asked = ("musicbrainz", "discogs") if token else ("musicbrainz",)
+    result = find_release(album, asked, release, query, token=token, ua=ua, on_source=enrich)
     # an error of the artist search comes first, and a source reports only its first error
     errors += [e for e in result.errors if not any(x["source"] == e["source"] for x in errors)]
 
     for r in result.releases:
-        if r.provides is None:  # an unpicked iTunes / MusicBrainz release: only its own title and artist are known
+        if r.provides is None:
             r.provides = provides_of(album, r, None)
 
     return {

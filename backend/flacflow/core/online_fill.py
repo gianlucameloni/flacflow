@@ -1,4 +1,4 @@
-"""Guided fill of MISSING tags from MusicBrainz, iTunes and (with a token) Discogs (DESIGN 18.19).
+"""Guided fill of MISSING tags from MusicBrainz and (with a token) Discogs (DESIGN 18.19).
 
 Nothing here runs by itself: the lookup is made when the user opens the review panel, never when a workspace is
 opened and never inside a pipeline rule. Which remote release is the local album is answered by
@@ -40,7 +40,7 @@ FILLABLE = (ORIGINALDATE, *EDITION_TAGS, *HINT_TAGS)
 REPLACEABLE = tag_compare.COMPARED  # the tags a validate-mode row may replace (never GENRE, never a name)
 VARIOUS = "Various Artists"
 MB_VARIOUS_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
-_REF = re.compile(r"^(?:itunes|discogs|musicbrainz):[\w.-]+$")
+_REF = re.compile(r"(?:discogs|musicbrainz):[\w.-]+")
 
 
 def in_schema(tag: str, schema: Schema) -> bool:
@@ -54,7 +54,7 @@ def offers(tag: str, schema: Schema) -> bool:
 
 
 def valid_ref(ref: str) -> bool:
-    return bool(_REF.match(ref))
+    return bool(_REF.fullmatch(ref))
 
 
 def level_of(tag: str) -> str:
@@ -66,7 +66,7 @@ def level_of(tag: str) -> str:
 
 def stored_release(session: Session, album_id: int) -> str | None:
     row = session.exec(select(AlbumRelease).where(AlbumRelease.album_id == album_id)).first()
-    return row.release if row else None
+    return row.release if row and valid_ref(row.release) else None
 
 
 def store_release(session: Session, workspace_id: int, album_id: int, ref: str) -> None:
@@ -109,26 +109,22 @@ def local_barcode(tags_by_track: dict[int, T.Tags]) -> str | None:
 def identify(
     album: ident.AlbumIn, barcode: str | None, release: str | None, query: str | None, token: str, ua: str
 ) -> tuple[ident.IdentityResult, bool]:
-    """``(result, by_barcode)``. An album with a BARCODE tag asks MusicBrainz and iTunes for that barcode first: a
-    hit is the same edition (full confidence). No hit, or a release the user picked that the barcode did not
-    find: the ordinary search."""
+    """Ask MusicBrainz for the barcode first. A hit matches the edition at full confidence.
+    Use the ordinary search when the barcode has no hits or does not identify the user's chosen release."""
     errors: list[dict[str, Any]] = []
-    hits: dict[str, list[ident.Release]] = {}
     if barcode:
-        for source, fn in (("musicbrainz", ident.mb_barcode_releases), ("itunes", ident.itunes_barcode_releases)):
-            try:
-                hits[source] = fn(album, barcode, ua)
-            except Exception as exc:  # noqa: BLE001 - one source never fails the whole lookup
-                errors.append({"source": source, "error": cs_.provider_error(exc)})
-    found = [r for s in ident.SOURCES for r in hits.get(s, [])]
-    if found and (not release or any(r.ref == release for r in found)):
-        for r in found:
-            r.date_checked = ident.has_date(album)
-        by_source: dict[str, ident.Release | None] = {
-            s: next((r for r in rs if r.ref == release), rs[0] if rs else None) for s, rs in hits.items()
-        }
-        main = next((r for r in found if r.ref == release), None) or by_source.get("musicbrainz") or by_source.get("itunes")
-        return ident.IdentityResult(main, found, by_source, errors), True
+        try:
+            found = ident.mb_barcode_releases(album, barcode, ua)
+        except Exception as exc:  # noqa: BLE001 - a failed barcode query still allows the ordinary search
+            errors.append({"source": "musicbrainz", "error": cs_.provider_error(exc)})
+        else:
+            picked = next((r for r in found if r.ref == release), None)
+            if found and (not release or picked):
+                checked = ident.has_date(album)
+                for r in found:
+                    r.date_checked = checked
+                chosen = picked or found[0]
+                return ident.IdentityResult(chosen, found, {"musicbrainz": chosen}, errors), True
     res = ident.find_release(album, tuple(s for s in ident.SOURCES if s != "discogs" or token), release, query, token=token, ua=ua)
     res.errors = [*res.errors, *(e for e in errors if not any(x["source"] == e["source"] for x in res.errors))]
     return res, False
@@ -184,19 +180,8 @@ def facts_of(rel: ident.Release, detail: dict[str, Any] | None) -> dict[str, str
             out["COMPILATION"] = "1"
         elif credit and (aid := (credit[0].get("artist") or {}).get("id")):
             out["MUSICBRAINZ_ARTISTID"] = str(aid)
-    if rel.source in ("musicbrainz", "itunes") and rel.tracks:
-        out["TRACKTOTAL"] = str(rel.tracks)
-    if rel.source == "itunes":
-        rec = rel.raw.get("rec") or {}
-        if rel.date:
-            out["DATE"] = str(rec.get("releaseDate") or rel.date)
-        name = ident._clean(rec.get("collectionArtistName") or rec.get("artistName") or rel.artist)
-        if name:
-            out["ALBUMARTIST"] = VARIOUS if _is_various(name) else name
-        if name and _is_various(name):
-            out["COMPILATION"] = "1"
-        if genre := ident._clean(rec.get("primaryGenreName")):
-            out["GENRE"] = genre
+        if rel.tracks:
+            out["TRACKTOTAL"] = str(rel.tracks)
     elif rel.source == "discogs":
         rec = rel.raw.get("rec") or {}
         released = str(rec.get("released") or "")
@@ -412,7 +397,7 @@ def lookup(
         "differs": differs,
         "errors": errors,
         "sources": {"discogs": "ok" if token else "not_configured"},
-        "asked": [ident.SOURCE_NAMES[s] for s in ident.SOURCES if s != "discogs" or token],
+        "asked": [ident.SOURCE_NAMES[s] for s in ident.SOURCES if s in res.chosen_by_source],
     }
 
 

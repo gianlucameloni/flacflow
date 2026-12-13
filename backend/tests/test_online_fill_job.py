@@ -15,12 +15,13 @@ from fastapi.testclient import TestClient
 from test_cleanup import album_id, open_ws
 from test_intl_titles import _quiet_network, tids, use  # noqa: F401 - _quiet_network is an autouse fixture
 from test_online_fill import (  # noqa: F401
+    BARCODE,
     EXTENDED,
-    MB_ID,
+    MB_REF,
+    configure_discogs,
+    discogs_night,
     english,
-    itunes_night,
     mb_night,
-    no_itunes,
     set_schema,
     tags_of,
 )
@@ -35,17 +36,6 @@ URL = "/api/online-fill/job"
 def lib(client, library):
     open_ws(client)
     return client
-
-
-def only_night(route):
-    """The answers of ``route`` for the albums of 'Yuki', an empty answer for every other artist."""
-
-    def r(url: str) -> Any:
-        if "Yuki" in url or "Night" in url or MB_ID in url:
-            return route(url)
-        return {"results": []} if "itunes.apple.com" in url else {"releases": [], "artists": []}
-
-    return r
 
 
 def start(client: TestClient, **body: Any):
@@ -71,13 +61,14 @@ def test_job_collects_confirmed_matches_lists_the_rest_and_writes_nothing(lib, m
     english(client, night)
     before = snapshot(client)
     history = client.get("/api/workspace").json()["undo_label"]
-    use(monkeypatch, itunes_night(), mb_night())
+    configure_discogs(client)
+    use(monkeypatch, mb_night(), discogs_night())
     r = start(client, tags=None, album_ids=None)
     assert r.status_code == 202 and r.json()["total"] == 3  # every album lacks something of the schema
     job = wait_job(client)
     assert job["state"] == "done" and (job["done"], job["total"]) == (3, 3)
     by = items_by_name(job)
-    assert by["Night"]["status"] == "matched" and by["Night"]["release"]["id"] == "itunes:77"
+    assert by["Night"]["status"] == "matched" and by["Night"]["release"]["id"] == MB_REF
     tags = {f["tag"]: f for f in by["Night"]["fields"]}
     assert set(tags) == {"ORIGINALDATE", "DATE", "ALBUMARTIST", "LABEL", "GENRE"}
     assert tags["GENRE"]["ticked"] is False and tags["LABEL"]["ticked"] is True and tags["DATE"]["value"] == "2020"
@@ -91,7 +82,8 @@ def test_job_filters_by_tag_and_album(lib, monkeypatch):
     client = lib
     night = album_id(client, "Night")
     english(client, night)
-    use(monkeypatch, itunes_night(), mb_night())
+    configure_discogs(client)
+    use(monkeypatch, mb_night(), discogs_night())
     assert start(client, tags=["genre"], album_ids=[night]).json()["total"] == 1
     job = wait_job(client)
     assert [f["tag"] for f in job["items"][0]["fields"]] == ["GENRE"] and job["tags"] == ["GENRE"]
@@ -108,20 +100,18 @@ def test_unconfirmed_match_needs_a_look(lib, monkeypatch):
     client = lib
     night = album_id(client, "Night")
     english(client, night, date="1999-01-01")  # the stores date it 2020: low confidence
-    use(monkeypatch, itunes_night(), mb_night())
+    use(monkeypatch, mb_night())
     start(client, tags=["LABEL"], album_ids=[night])
     item = wait_job(client)["items"][0]
     assert item["status"] == "needs_look" and item["reason"] == "low_confidence" and item["fields"] == []
-    assert item["release"]["id"] == "itunes:77"
+    assert item["release"]["id"] == MB_REF
 
 
 def test_a_barcode_hit_is_confirmed(lib, monkeypatch):
     client = lib
     night = album_id(client, "Night")
-    from test_online_fill import BARCODE
-
     english(client, night, date="1999-01-01", barcode=BARCODE)
-    use(monkeypatch, itunes_night(), mb_night())
+    use(monkeypatch, mb_night())
     start(client, tags=["LABEL"], album_ids=[night])
     item = wait_job(client)["items"][0]
     assert item["status"] == "matched" and item["by_barcode"] is True
@@ -130,8 +120,7 @@ def test_a_barcode_hit_is_confirmed(lib, monkeypatch):
 def test_source_errors_do_not_stop_the_job(lib, monkeypatch):
     client = lib
     english(client, album_id(client, "Night"))
-    net = use(monkeypatch, itunes_night(), mb_night())
-    net.fail["itunes.apple.com"] = urllib.error.URLError("down")
+    net = use(monkeypatch, mb_night())
     net.fail["musicbrainz.org"] = urllib.error.URLError("down")
     start(client, tags=None)
     job = wait_job(client)
@@ -198,8 +187,8 @@ def test_refused_while_an_export_or_cleanup_runs(lib, monkeypatch):
 def test_results_are_cleared_when_the_workspace_closes(lib, monkeypatch):
     client = lib
     english(client, album_id(client, "Night"))
-    use(monkeypatch, itunes_night(), mb_night())
-    start(client, tags=["GENRE"])
+    use(monkeypatch, mb_night())
+    start(client, tags=["LABEL"])
     assert wait_job(client)["items"]
     assert client.delete("/api/workspace", params={"discard": "true"}).status_code == 204
     open_ws(client)
@@ -207,7 +196,7 @@ def test_results_are_cleared_when_the_workspace_closes(lib, monkeypatch):
     assert job["state"] == "idle" and job["items"] == [] and job["total"] == 0
 
 
-def edits_of(client: TestClient, album: int, tag: str, value: str, ids: list[int] | None = None, source: str = "itunes"):
+def edits_of(client: TestClient, album: int, tag: str, value: str, ids: list[int] | None = None, source: str = "discogs"):
     ids = ids if ids is not None else sorted(tids(client, album).values())
     return {"album_id": album, "tag": tag, "value": value, "track_ids": ids, "source": source}
 
@@ -273,7 +262,8 @@ def test_applied_proposals_leave_the_results(lib, monkeypatch):
     client = lib
     night = album_id(client, "Night")
     english(client, night)
-    use(monkeypatch, itunes_night(), mb_night())
+    configure_discogs(client)
+    use(monkeypatch, mb_night(), discogs_night())
     start(client, tags=["GENRE", "LABEL"], album_ids=[night])
     item = wait_job(client)["items"][0]
     label = next(f for f in item["fields"] if f["tag"] == "LABEL")

@@ -6,12 +6,13 @@ import { Badge } from "./ui/Badge";
 
 /** Pieces shared by the international titles review panel and the inline lookup of the Suggestions row (DESIGN 18.10). */
 
-export const SOURCE_NAME = { itunes: "iTunes", discogs: "Discogs", musicbrainz: "MusicBrainz" } as const;
+export const SOURCE_NAME = { discogs: "Discogs", musicbrainz: "MusicBrainz" } as const;
 
-/** «iTunes · official title»: the source and the kind of a candidate are always visible. */
+/** «MusicBrainz · official title»: the source and the kind of a candidate are always visible. */
 const CHIPS = {
-  itunes_official: "intlReview.chip.itunes_official",
+  musicbrainz_official: "intlReview.chip.musicbrainz_official",
   discogs_translation: "intlReview.chip.discogs_translation",
+  musicbrainz_pseudo_release: "intlReview.chip.musicbrainz_pseudo_release",
   musicbrainz_alias: "intlReview.chip.musicbrainz_alias",
   musicbrainz_transliteration: "intlReview.chip.musicbrainz_transliteration",
 } as const;
@@ -79,14 +80,13 @@ export function recommendedRows(fields: IntlField[] | undefined): { field: IntlF
 
 const FORMAT_KEYS = ["cd", "vinyl", "digital", "cassette", "sacd", "dvd", "bluray"] as const;
 
-/** The facts that tell two editions apart: store, country, media, label + catalogue number, barcode / Discogs id. */
+/** The facts that tell two editions apart: country, media, label + catalogue number, barcode / Discogs id. */
 export function releaseFacts(r: IntlRelease): string[] {
   const formats = r.formats.map((f) => {
     const name = (FORMAT_KEYS as readonly string[]).includes(f.name) ? translate(`intlReview.format.${f.name}` as "intlReview.format.cd") : f.name;
     return f.qty > 1 ? `${f.qty}×${name}` : name;
   });
   return [
-    r.store ? translate("intlReview.store", { store: r.store }) : "",
     r.country ?? "",
     formats.join(" + "),
     [r.label, r.catno].filter(Boolean).join(" "),
