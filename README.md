@@ -1,15 +1,10 @@
-# FlacFlow
+# <img src="docs/assets/flacflow.svg" width="32" alt=""> FlacFlow
 
-FlacFlow is a self-hosted web application for tidying purchased FLAC albums (OTOTOY, Bandcamp, HDtracks, Qobuz…) before they go into your library. It is an ETL tool and does not manage your library. Source files are never modified: edited tags and covers live in an overlay in the database, and new files are written only at export.
+Clean up album tags and covers before you add a purchase to your music library. FlacFlow runs in your browser on a server you control. It works with downloads from Bandcamp, OTOTOY, Qobuz and HDtracks, as well as folders of your own.
 
-```
- EXTRACT                     TRANSFORM                          LOAD
- pick a subfolder         →  provider rules + manual edits   →  FLAC export  (template)
- of /source = workspace      in the tag grid                    MP3 export   (template + encoder)
-                                                                 Phone export: Opus, AAC or ALAC (optional)
-                                                                 reduced FLAC, 16 bit and 44.1/48 kHz (optional)
-                                                                 → workspace cleanup, start over
-```
+Edits stay in a local database. You can compare the original filenames with the proposed ones, then export a FLAC copy for your library and a smaller copy for your phone in one pass. The originals stay where they are unless you choose to move or delete them during cleanup.
+
+![Seven albums in the workspace, five ready to export and two awaiting a decision](docs/assets/workspace.png)
 
 ## Features
 
@@ -31,7 +26,7 @@ A minimal `compose.yaml` (the complete one, with the optional volumes and variab
 ```yaml
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.39.0
+    image: ghcr.io/gianlucameloni/flacflow:0.70.0
     container_name: flacflow
     restart: unless-stopped
     ports:
@@ -48,14 +43,16 @@ services:
       - /mnt/user/appdata/flacflow:/config
 ```
 
-Adapt the paths, then open `http://<host>:8080`. The Unraid and Portainer steps, every environment variable and the reverse proxy are in [Deploy](docs/guide/deploy.md).
+Set the paths, user and group IDs, time zone and host names for your machine. Run `docker compose up -d`, then open `http://<host>:8080`. The Unraid and Portainer steps, every environment variable and the reverse proxy are in [Deploy](docs/guide/deploy.md).
 
 First steps in the interface:
 
 1. In the Workspace, press *Open* on a purchase from *New purchases*, or pick a subfolder with *Browse source*.
-2. Press *Run pipeline…* to apply the provider rules, then fix what the grid flags.
-3. Press *Go to export* (or the *Export* step under the title), check the preview and press *Start export*.
-4. Press *Clean up workspace…* (the *Cleanup* step opens it once an export has finished) and choose what happens to the originals.
+2. Press *Apply rules…* to apply the provider rules, then fix what the grid flags.
+3. Select *Export* under the title, check the preview and press *Start export*.
+4. After export, open *Cleanup* if you want to move or remove the originals.
+
+![Export preview showing source files alongside the proposed destination paths](docs/assets/export.png)
 
 The full walk-through is in [Getting started](docs/guide/getting-started.md).
 
@@ -87,4 +84,4 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.39.0`) and update it after reading the release notes. The tags `0.39`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
+Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.70.0`) and update it after reading the release notes. The tags `0.70`, `0` and `latest` are also published. See [Deploy](docs/guide/deploy.md#image-and-versions).
