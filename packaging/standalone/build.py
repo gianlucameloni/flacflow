@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import stat
@@ -48,6 +49,18 @@ def frontend_notices(destination):
                 shutil.copyfile(file, dest / file.name)
 
 
+def windows_lame_manifest(app):
+    # The MinGW LAME frontend uses narrow Win32 paths. Select UTF-8 for this executable.
+    manifest = ROOT / "packaging/standalone/windows-utf8.manifest"
+    kit = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    tools = sorted(kit.glob("10.*/x64/mt.exe"), key=lambda path: tuple(map(int, path.parents[1].name.split("."))))
+    if not tools:
+        sys.exit("Install the Windows 10 or 11 SDK to build the Windows standalone archive.")
+    exe = app / "audio/bin/lame.exe"
+    subprocess.run([tools[-1], "-nologo", "-manifest", manifest, f"-outputresource:{exe};#1"], check=True)
+    shutil.copyfile(manifest, app / "audio/sources" / manifest.name)
+
+
 def build(args, work):
     label, triple, checksum = RUNTIMES[(platform.system(), platform.machine().lower())]
     name = f"cpython-3.12.16+{TAG}-{triple}-install_only_stripped.tar.gz"
@@ -78,6 +91,8 @@ def build(args, work):
     subprocess.run(["uv", "pip", "install", "--no-deps", "--require-hashes", "--only-binary=:all:", "--python", python,
                     "--target", site, "-r", requirements], check=True)
     shutil.copytree(args.audio, app / "audio")
+    if windows:
+        windows_lame_manifest(app)
     for tool in ("flac", "lame", "ffmpeg", "ffprobe"):
         if not (app / "audio/bin" / (tool + (".exe" if windows else ""))).is_file():
             sys.exit(f"Missing native audio tool: {tool}")
