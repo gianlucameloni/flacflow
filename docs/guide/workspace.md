@@ -451,6 +451,13 @@ preview the current match or try another edition without changing the album. *Ca
 back to the review. *Use this edition* selects the source for the review. Only *Apply selected*
 writes the tags you checked.
 
+When the search returns at least two releases, choose *Compare two online editions* to see them
+side by side. For example, compare a Japanese digital release on MusicBrainz with a US vinyl
+pressing on Discogs. Each list disables the release selected on the other side. The tracks
+appear in each source’s order, so check the positions if a bonus track shifts the rows.
+Choose *Use first edition* or *Use second edition* to review tags from that release, or
+*Cancel* to keep your current selection.
+
 After choosing an edition, review the selected source's proposed fields. The preview shows missing and existing values on separate rows. Tick each change you want to apply, then select *Apply selected*. FlacFlow writes the checked changes in one undoable edit and asks you to refresh if the selected tags changed after the preview.
 
 In the edition review, `DATE` is the release date of the edition you chose. `ORIGINALDATE` is the date of the first release and appears only when the chosen source supplies it separately. The two dates are reviewed and applied independently.

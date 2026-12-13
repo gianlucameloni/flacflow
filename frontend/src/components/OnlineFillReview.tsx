@@ -6,7 +6,7 @@ import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types"
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
-import { EditionMatch } from "./EditionMatch";
+import { EditionMatch, type EditionComparison } from "./EditionMatch";
 import { SettingsLink } from "./SettingsLink";
 import { RT } from "./reviewTable";
 import { toast } from "./Toast";
@@ -26,9 +26,10 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const t = useT();
   const qc = useQueryClient();
   const [release, setRelease] = useState(initialRelease ?? "");
-  const [compareEditions, setCompareEditions] = useState(false);
+  const [comparison, setComparison] = useState<EditionComparison | null>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
-  const restoreCompareFocus = useRef(false);
+  const compareOnlineButton = useRef<HTMLButtonElement>(null);
+  const restoreCompareFocus = useRef<EditionComparison | null>(null);
   const [editionRef, setEditionRef] = useState("");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
@@ -95,26 +96,29 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
     else setSubmittedQ(qText.trim());
   };
 
-  const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
+  const candidates = [...new Map(data?.release_candidates.map((r) => [r.id, r]) ?? []).values()];
+  const chosen: IntlRelease | undefined = candidates.find((r) => r.id === data?.chosen);
   const sourcesAsked = (data?.asked ?? []).join(", ");
 
   useEffect(() => {
-    if (!compareEditions && !busy && restoreCompareFocus.current) {
-      restoreCompareFocus.current = false;
-      compareButton.current?.focus();
+    if (!comparison && !busy && restoreCompareFocus.current) {
+      const opener = restoreCompareFocus.current === "online" ? compareOnlineButton : compareButton;
+      restoreCompareFocus.current = null;
+      opener.current?.focus();
     }
-  }, [compareEditions, busy]);
+  }, [comparison, busy]);
 
   const closeComparison = () => {
-    restoreCompareFocus.current = true;
-    setCompareEditions(false);
+    restoreCompareFocus.current = comparison;
+    setComparison(null);
   };
 
-  if (compareEditions && data) {
+  if (comparison && data) {
     return (
       <EditionMatch
         albumId={albumId}
-        candidates={data.release_candidates}
+        comparison={comparison}
+        candidates={candidates}
         matched={chosen}
         confirmed={data.confirmed}
         workspace={tracks.data}
@@ -162,7 +166,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                       </Button>
                     </div>
                   )}
-                  {data.release_candidates.length > 1 && !editionMode && (
+                  {candidates.length > 1 && !editionMode && (
                     <select
                       className="select text-xs"
                       value={data.chosen ?? ""}
@@ -171,7 +175,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                       disabled={busy}
                       onChange={(e) => setRelease(e.target.value)}
                     >
-                      {data.release_candidates.map((r) => (
+                      {candidates.map((r) => (
                         <option key={r.id} value={r.id}>
                           {releaseLabel(r, true)}
                         </option>
@@ -184,8 +188,13 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                   {t("onlineFill.noMatch", { sources: sourcesAsked })}
                 </p>
               )}
-              {data.release_candidates.length > 0 && (
-                <Button ref={compareButton} size="sm" icon={Columns2} disabled={busy || apply.isPending} data-testid="compare-editions" onClick={() => setCompareEditions(true)}>{t("edition.title")}</Button>
+              {candidates.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <Button ref={compareButton} size="sm" icon={Columns2} disabled={busy || apply.isPending} data-testid="compare-editions" onClick={() => setComparison("workspace")}>{t("edition.title")}</Button>
+                  {candidates.length > 1 && (
+                    <Button ref={compareOnlineButton} size="sm" icon={Columns2} disabled={busy || apply.isPending} data-testid="compare-online-editions" onClick={() => setComparison("online")}>{t("edition.onlinePairTitle")}</Button>
+                  )}
+                </div>
               )}
               {!chosen && (
                 <form className="flex gap-2" onSubmit={submitSearch}>

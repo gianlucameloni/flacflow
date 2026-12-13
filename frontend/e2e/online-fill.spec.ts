@@ -275,12 +275,120 @@ test("the single matched edition can be previewed and explicitly chosen for tag 
     release: "musicbrainz:11", facts: {}, tracks: [], error: null,
   } }));
   await page.goto(`/#/album/${a.id}?review=online_fill`);
+  await expect(page.getByTestId("compare-online-editions")).toHaveCount(0);
   await page.getByTestId("compare-editions").click();
   const comparison = page.getByTestId("edition-match");
   await expect(comparison.getByTestId("edition-preview-release")).toContainText("Night Signals");
   await expect(comparison.getByTestId("edition-candidate")).toHaveCount(0);
   await comparison.getByTestId("edition-confirm").click();
   await expect(comparison).toHaveCount(0);
+  await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:11" && params.get("mode") === "edition")).toBe(true);
+  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  expect(seen.posts).toHaveLength(0);
+});
+
+const onlinePairReleases = [
+  { ...release("musicbrainz", "11", "full", 2), title: "Night Signals (original CD)", date: "2016-12-01", country: "JP", formats: [{ name: "cd", qty: 1 }] },
+  { ...release("discogs", "22", "low", 1), title: "Night Signals (deluxe LP)", date: "2020-05-04", country: "Italy", formats: [{ name: "vinyl", qty: 2 }], label: "Moon Records", catno: "MOON 023", barcode: "4006381333931" },
+  { ...release("musicbrainz", "33", "low", 2), title: "Night Signals (digital remaster)", date: "2026-03-26", formats: [{ name: "digital", qty: 1 }] },
+];
+
+test("online comparison previews a distinct pair across sources and only uses the chosen edition", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  await mockLookup(page, (params) => ({
+    ...canned(ids),
+    chosen: params.get("release") || "musicbrainz:11",
+    release_candidates: [...onlinePairReleases, onlinePairReleases[1]],
+  }), seen);
+  await page.route("**/edition-evidence?*", (route) => {
+    const ref = new URL(route.request().url()).searchParams.get("release");
+    const discogs = ref === "discogs:22";
+    return route.fulfill({ json: {
+      release: ref,
+      facts: { LABEL: discogs ? "Moon Records" : "First Press", ...(discogs && { PUBLISHER: "New Publisher" }) },
+      tracks: discogs
+        ? [{ disc: 2, number: 1, title: "Opening (extended mix)", duration: 141 }]
+        : [{ disc: 1, number: 1, title: "Opening", duration: 133 }, { disc: 1, number: 2, title: "Harbor Lights", duration: 200 }],
+      error: null,
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  const compare = page.getByTestId("compare-online-editions");
+  await compare.click();
+  const comparison = page.getByTestId("edition-match");
+  const first = comparison.getByRole("combobox", { name: "Prima edizione online" });
+  const second = comparison.getByRole("combobox", { name: "Seconda edizione online" });
+  await expect(first).toHaveValue("musicbrainz:11");
+  await expect(second).toHaveValue("discogs:22");
+  await expect(first.locator("option")).toHaveCount(3);
+  await expect(first.locator('option[value="discogs:22"]')).toBeDisabled();
+  await expect(second.locator('option[value="musicbrainz:11"]')).toBeDisabled();
+  await expect(comparison.getByTestId("edition-left-release")).toContainText("MusicBrainz");
+  await expect(comparison.getByTestId("edition-preview-release")).toContainText("Discogs");
+
+  const facts = comparison.getByTestId("edition-facts");
+  const tracklist = comparison.getByTestId("edition-tracklist");
+  for (const [label, expected] of [
+    ["Data di questa edizione", ["2016-12-01", "2020-05-04", "Diverso"]],
+    ["Paese", ["JP", "Italy", "Diverso"]],
+    ["Formato", ["CD", "2×Vinile"]],
+    ["Numero di catalogo", ["—", "MOON 023"]],
+    ["Codice a barre", ["4006381333931"]],
+    ["Etichetta", ["First Press", "Moon Records", "Diverso"]],
+    ["Editore", ["—", "New Publisher"]],
+  ] as const) {
+    const row = facts.getByRole("row", { name: new RegExp(`^${label}`) });
+    for (const value of expected) await expect(row).toContainText(value);
+  }
+  await expect(tracklist.getByRole("row").nth(1)).toContainText("Disco 1 · Traccia 1");
+  await expect(tracklist.getByRole("row").nth(1)).toContainText("Disco 2 · Traccia 1");
+  await expect(tracklist.getByRole("row").nth(1)).toContainText("2:13");
+  await expect(tracklist.getByRole("row").nth(1)).toContainText("2:21");
+  await expect(tracklist.getByRole("row").nth(2)).toContainText("Nessuna traccia in questa riga");
+  for (const table of [facts, tracklist]) {
+    await expect.poll(() => table.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+
+  await first.selectOption("musicbrainz:33");
+  await expect(comparison.getByTestId("edition-left-release")).toContainText("digital remaster");
+  await second.selectOption("musicbrainz:11");
+  await expect(comparison.getByTestId("edition-preview-release")).toContainText("original CD");
+  await expect(first.locator('option[value="musicbrainz:11"]')).toBeDisabled();
+  await comparison.getByTestId("edition-cancel").click();
+  await expect(compare).toBeFocused();
+  await expect(page.getByTestId("of-release-select")).toHaveValue("musicbrainz:11");
+  expect(seen.gets).toHaveLength(1);
+  expect(seen.posts).toHaveLength(0);
+
+  await compare.click();
+  await comparison.getByTestId("edition-confirm-second").click();
+  await expect.poll(() => seen.gets.some((params) => params.get("release") === "discogs:22" && params.get("mode") === "edition")).toBe(true);
+  await expect(page.getByTestId("intl-release")).toContainText("deluxe LP");
+  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  expect(seen.posts).toHaveLength(0);
+});
+
+test("online comparison retains available evidence after one source fails", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  await mockLookup(page, () => ({ ...canned(ids), release_candidates: onlinePairReleases.slice(0, 2) }), seen);
+  await page.route("**/edition-evidence?*", (route) => {
+    const ref = new URL(route.request().url()).searchParams.get("release");
+    return route.fulfill({ json: ref === "discogs:22"
+      ? { release: ref, facts: {}, tracks: [], error: msg("Discogs unavailable") }
+      : { release: ref, facts: { LABEL: "First Press" }, tracks: [{ disc: 1, number: 1, title: "Opening", duration: 133 }], error: null },
+    });
+  });
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  await page.getByTestId("compare-online-editions").click();
+  const comparison = page.getByTestId("edition-match");
+  await expect(comparison.getByRole("status").filter({ hasText: "Discogs unavailable" })).toContainText("Seconda edizione online · Discogs unavailable");
+  await expect(comparison.getByTestId("edition-tracklist")).toContainText("Opening");
+  await expect(comparison.getByTestId("edition-tracklist")).not.toContainText("Nessuna traccia in questa riga");
+  await expect(comparison.getByTestId("edition-facts")).toContainText("MOON 023");
+  await comparison.getByTestId("edition-confirm-first").click();
   await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:11" && params.get("mode") === "edition")).toBe(true);
   await expect(page.getByTestId("of-apply")).toBeDisabled();
   expect(seen.posts).toHaveLength(0);
