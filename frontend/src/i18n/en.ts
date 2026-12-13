@@ -1871,6 +1871,7 @@ export const en: Record<MessageKey, Message> = {
   "analysisLevels.noData": "DR and true peak not computed: run the spectral analysis again.",
   "analysisLevels.tip": "DR (dynamic range): gap in dB between the peaks and the level of the loudest passages (DR Meter method). The higher, the more dynamic the track.",
   "analysisLevels.tpShort": "{tp} dBTP",
+  "qualityReport.howToMeasure": "For missing measurements, choose {menu} › {action} on the album page.",
   "qualityReport.title": "Album quality report",
   "qualityReport.download": "Download HTML",
   "qualityReport.resolution": "Resolution",

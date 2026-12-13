@@ -1871,6 +1871,7 @@ export const it = {
   "analysisLevels.noData": "DR e true peak non calcolati: rilancia l'analisi spettrale.",
   "analysisLevels.tip": "DR (gamma dinamica): distanza in dB tra i picchi e il livello dei passaggi più forti (metodo DR Meter). Più è alto, più il brano è dinamico.",
   "analysisLevels.tpShort": "{tp} dBTP",
+  "qualityReport.howToMeasure": "Per le misure mancanti, scegli {menu} › {action} nella pagina dell’album.",
   "qualityReport.title": "Report qualità album",
   "qualityReport.download": "Scarica HTML",
   "qualityReport.resolution": "Risoluzione",

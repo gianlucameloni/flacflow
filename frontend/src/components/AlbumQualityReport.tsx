@@ -107,6 +107,9 @@ export function AlbumQualityReport({ album, tracks, open, onClose }: { album: Al
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {t("qualityReport.integrityCoverage", { checked, total: tracks.length })}{" "}
             {eligible > 0 ? t("qualityReport.analysisCoverage", { analysed, eligible }) : t("analysisStatus.na")}
+            {tracks.some((track) => !track.lossy && track.analysis.status === "pending") && (
+              <span className="block">{t("qualityReport.howToMeasure", { menu: t("workspace.more"), action: t("common.startAnalysis") })}</span>
+            )}
           </p>
           <div role="region" aria-label={t("qualityReport.measurements")} tabIndex={0} className="overflow-x-auto rounded-md border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
             <table className="w-full min-w-[42rem] text-left text-sm">

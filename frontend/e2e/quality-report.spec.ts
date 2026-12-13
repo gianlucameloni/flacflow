@@ -28,6 +28,7 @@ test("quality report shows measured and pending tracks and downloads an offline 
   await opener.focus();
   await page.keyboard.press("Enter");
   const report = page.getByRole("dialog", { name: "Report qualità album" });
+  await expect(report).toContainText("Altro › Avvia analisi spettrale");
   const table = report.getByRole("table", { name: "Misure di qualità per traccia" });
   const heading = report.getByRole("heading", { name: longName, exact: true });
   const region = report.getByRole("region", { name: "Misure di qualità per traccia" });
