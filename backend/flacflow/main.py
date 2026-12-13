@@ -270,6 +270,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         auto.others_running = lambda: folder_check.is_running() or restructure.is_running() or cleanup_job.is_running()
         purchases.on_new = auto.submit
         purchases.auto_state = auto.outcome
+        auto.on_attention = purchases.mark_attention
         app.state.purchases = purchases
         app.state.automatic = auto
         auto.start()

@@ -442,7 +442,7 @@ def test_detects_new_folders_and_zips(client, watcher, settings, make_flac, tmp_
     assert client.post("/api/purchases/check").json()["found"] == 0
 
 
-def test_restart_forgets_and_ignore_is_in_memory(client, watcher, settings, make_flac):
+def test_unmarked_purchases_are_rediscovered_and_ignore_hides_items(client, watcher, settings, make_flac):
     mk_folder(make_flac, settings.source, "One")
     mk_folder(make_flac, settings.source, "Two")
     assert client.post("/api/purchases/check").json()["count"] == 2
@@ -627,3 +627,42 @@ def test_symlink_out_of_source_is_ignored(client, watcher, settings, make_flac, 
     os.symlink(outside, settings.source / "link")
     client.post("/api/purchases/check")
     assert names(client) == []
+
+
+def test_inbox_states_survive_restart_restore_and_source_change(client, watcher, settings, make_flac):
+    for name in ("One", "Two", "Three"):
+        mk_folder(make_flac, settings.source, name)
+    watcher.scan()
+    for path, state in [("One", "ignored"), ("Two", "deferred"), ("Three", "attention")]:
+        assert client.post("/api/purchases/state", json={"paths": [path], "state": state}).status_code == 200
+    fresh = PurchaseWatcher(settings=settings, engine=watcher.engine, bus=watcher.bus, settle_seconds=0)
+    client.app.state.purchases = fresh
+    assert fresh.scan().found == []
+    view = client.get("/api/purchases").json()
+    assert [i["state"] for i in view["items"]] == ["attention"]
+    assert {i["state"] for i in view["held"]} == {"ignored", "deferred"}
+    client.post("/api/purchases/state", json={"paths": ["One"], "state": "inbox"})
+    assert names(client) == ["One", "Three"]
+    next((settings.source / "Two").glob("*.flac")).touch()
+    assert fresh.scan().found == ["Two"]
+    assert names(client) == ["One", "Three", "Two"]
+
+
+def test_manual_purchase_queue_order_and_workspace_guard(client, watcher, settings, make_flac):
+    for name in ("One", "Two"):
+        mk_folder(make_flac, settings.source, name)
+    watcher.scan()
+    def queue(paths, action):
+        return client.post("/api/purchases/queue", json={"paths": paths, "action": action}).json()["queue"]
+    def open_next(path):
+        return client.post("/api/workspace/open", json={"path": path, "from_queue": True})
+    assert queue(["Two", "One", "Two"], "add") == ["Two", "One"]
+    assert open_next("One").status_code == 409
+    assert open_next("Two").status_code == 202
+    assert open_next("One").status_code == 409
+    assert client.get("/api/purchases").json()["queue"] == ["One"]
+    wait_loaded(client)
+    assert client.delete("/api/workspace").status_code == 204
+    assert open_next("One").status_code == 202
+    wait_loaded(client)
+    assert client.get("/api/purchases").json()["queue"] == []
