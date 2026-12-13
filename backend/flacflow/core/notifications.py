@@ -437,8 +437,8 @@ class Notifier:
             )
             with self._lock:
                 self._threads = [t for t in self._threads if t.is_alive()]
+                th.start()
                 self._threads.append(th)
-            th.start()
 
     def send_test(self, target_id: int) -> tuple[bool, Any]:
         """Synchronous test send (the user is waiting for the answer)."""

@@ -497,6 +497,13 @@ export interface TagDiffEntry {
   new: string[];
 }
 
+export interface ReviewCorrection {
+  album_id: number;
+  token: string;
+  label: MsgText;
+  values: { track_id: number; tags: TagDiffEntry[] }[];
+}
+
 export interface TrackDiff {
   track_id: number;
   filename: string;
@@ -515,6 +522,13 @@ export interface PlanWarning {
   tier: Tier;
 }
 
+export interface RuleTrace {
+  position: number;
+  rule_id: number | null;
+  rule_type: string;
+  tracks: Pick<TrackDiff, "track_id" | "tags">[];
+}
+
 export interface AlbumDiff {
   album_id: number;
   album_name: string;
@@ -527,6 +541,7 @@ export interface AlbumDiff {
   suggested_provider_id: number | null;
   suggestion_reason: MsgText;
   rule_types: string[];
+  rule_trace?: RuleTrace[];
   track_count: number;
   track_names: Record<string, string>;
   tracks: TrackDiff[];
@@ -588,6 +603,7 @@ export type BulkAction =
   | "totals";
 
 export interface BulkPreview {
+  provider_rule?: { type: "tag_replace"; params: Record<string, unknown> };
   changed_tracks: number;
   changed_values: number;
   matches: number;
@@ -687,6 +703,13 @@ export interface IntlTitles {
   sources: { discogs: "ok" | "not_configured" };
 }
 /** Online fill of missing tags (backend api/online_fill_routes.py, DESIGN 18.19). */
+export interface EditionEvidence {
+  release: string;
+  facts: Partial<Record<"BARCODE" | "LABEL" | "PUBLISHER" | "CATALOGNUMBER", string>>;
+  tracks: { disc: number | null; number: number | null; duration: number | null; title: string }[];
+  error: MsgText | null;
+}
+
 export interface OnlineFillField {
   tag: string;
   value: string;
@@ -701,6 +724,7 @@ export interface OnlineFillField {
   scope: "album" | "tracks";
   /** the values other tracks already have */
   current: string[];
+  expected?: Record<number, string[]>;
 }
 /** A present value that probably disagrees with the confirmed release (validate mode): a warning, never ticked. */
 export interface OnlineFillDiff extends OnlineFillField {
@@ -729,6 +753,7 @@ export interface OnlineFillEdit {
   source?: string;
   /** a «looks different» row: replace the value that is there */
   replace?: boolean;
+  expected?: Record<number, string[]>;
 }
 /** Bulk online fill (backend api/online_fill_job_routes.py, DESIGN 18.20). */
 export interface BulkFillItem {
@@ -1823,8 +1848,11 @@ export interface RegexTest {
 }
 
 // --- new purchases and notifications (DESIGN 13.6)
+export type PurchaseState = "inbox" | "attention" | "deferred" | "ignored";
 export interface PurchaseItem {
-  id: number;
+  id: string;
+  state?: PurchaseState;
+  reason?: MsgText;
   path: string;
   name: string;
   kind: "folder" | "zip";
@@ -1835,6 +1863,8 @@ export interface PurchaseItem {
   auto: PurchaseAuto | null;
 }
 export interface PurchasesView {
+  held?: PurchaseItem[];
+  queue?: string[];
   items: PurchaseItem[];
   count: number;
   interval_min: number;

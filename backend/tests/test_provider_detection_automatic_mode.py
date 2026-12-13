@@ -452,6 +452,27 @@ def test_not_recognised_or_provider_off_is_left_alone(aclient, aset, make_flac):
     assert db_count(aclient, Workspace) == 0
 
 
+@pytest.mark.parametrize("state", ["ignored", "deferred"])
+def test_automatic_claim_drops_purchase_held_after_discovery(aclient, aset, make_flac, state):
+    enable(aclient)
+    auto = aclient.app.state.automatic
+    auto.stop()
+    auto._stop.clear()  # drive claims explicitly, without the polling thread
+    watcher = aclient.app.state.purchases
+    watcher.settle_seconds = 0
+    for name in ("First", "Second"):
+        make_flac(aset.source / name / "01.flac", [("TITLE", name)])
+    watcher.scan(force=True)
+    assert auto.outcome("First")["status"] == "queued"
+    url = "/api/purchases/ignore" if state == "ignored" else "/api/purchases/state"
+    assert aclient.post(url, json={"paths": ["First"], "state": state}).status_code == 200
+    assert auto._take() is None
+    assert auto.outcome("First") is None
+    assert auto._take() == "Second"
+    assert aclient.post(url, json={"paths": ["Second"], "state": state}).status_code == 200
+    assert auto.view()["active"]["path"] == "Second"
+
+
 def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac, monkeypatch):
     enable(aclient)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
@@ -534,18 +555,23 @@ def test_a_leftover_internal_workspace_is_discarded_at_startup(aset, make_flac):
         assert c.post("/api/workspace/open", json={"path": "Acquisti/A"}).status_code == 202  # slot is free
 
 
-def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac):
+def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac, monkeypatch):
+    from flacflow.core.purchases import PurchaseWatcher
+
+    # Drive each scan explicitly. With settling disabled the startup thread could
+    # otherwise discover a half-written album as well as the completed purchase.
+    monkeypatch.setattr(PurchaseWatcher, "start", lambda self: None)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
     with TestClient(create_app(aset)) as c:
         calls: list[list[str]] = []
         w = c.app.state.purchases
         w.settle_seconds = 0
         w.on_new = calls.append
-        w._first_pass = True  # (as right after a restart)
         w.scan(force=True)
         assert calls == []  # the summary notification only; nothing is processed
         bandcamp_album(make_flac, aset.source / "Acquisti" / "Another")
         w.scan(force=True)
+        w.scan(force=True)  # an unchanged purchase must not be announced twice
         assert calls == [["Acquisti/Another"]]
 
 

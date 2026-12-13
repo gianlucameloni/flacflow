@@ -16,6 +16,7 @@ class Params(BaseModel):
     find: str = param("", "regex", "Cerca (regex)")
     replace: str = param("", "string", "Sostituisci con", "Si possono usare riferimenti come \\1.")
     ignore_case: bool = param(False, "bool", "Ignora maiuscole/minuscole")
+    drop_empty: bool = param(False, "bool", "Rimuovi valori vuoti")
 
     @field_validator("find")
     @classmethod
@@ -37,7 +38,10 @@ def run(ctx: AlbumContext, params: Params) -> RuleResult:
         )
         for key in dict.fromkeys(keys):
             try:
-                t.tags = T.set_values(t.tags, key, [rx.sub(params.replace, v) for v in t.tags[key]])
+                values = [rx.sub(params.replace, v) for v in t.tags[key]]
+                if params.drop_empty:
+                    values = [v for v in values if v != ""]
+                t.tags = T.set_values(t.tags, key, values)
             except (re.error, IndexError) as exc:
                 warnings.append(RuleWarning(t.id, "tag_replace", Msg("rule.replace_invalid", error=str(exc)), "error"))
                 break

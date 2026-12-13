@@ -6,6 +6,7 @@ import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types"
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
+import { EditionMatch } from "./EditionMatch";
 import { SettingsLink } from "./SettingsLink";
 import { RT } from "./reviewTable";
 import { toast } from "./Toast";
@@ -25,19 +26,23 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const t = useT();
   const qc = useQueryClient();
   const [release, setRelease] = useState(initialRelease ?? "");
+  const [compareEditions, setCompareEditions] = useState(false);
+  const [editionRef, setEditionRef] = useState("");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [replace, setReplace] = useState<Record<string, boolean>>({});
   const validate = mode === "validate";
+  const editionMode = release !== "" && editionRef === release;
+  const lookupMode = editionMode ? "edition" : validate ? "validate" : "fill";
 
   const q = useQuery({
-    queryKey: ["online-fill", albumId, submittedQ, release, validate],
-    queryFn: () => api.onlineFill(albumId, submittedQ, release, validate ? "validate" : "fill"),
+    queryKey: ["online-fill", albumId, submittedQ, release, lookupMode],
+    queryFn: () => api.onlineFill(albumId, submittedQ, release, lookupMode),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    placeholderData: (prev, pq) => (pq && pq.queryKey[2] === submittedQ && pq.queryKey[3] === release ? prev : undefined),
+    placeholderData: (prev, pq) => (pq && pq.queryKey[2] === submittedQ && pq.queryKey[3] === release && pq.queryKey[4] === lookupMode ? prev : undefined),
   });
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
   const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0 });
@@ -45,6 +50,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const trackCount = tracks.data?.tracks.length ?? 0;
   const data = q.data;
   const busy = q.isFetching;
+  const unavailable = !!(release && data && data.chosen !== release);
 
   // the field the finding was for goes first
   const fields = useMemo(() => {
@@ -55,8 +61,8 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
 
   // a new lookup starts the ticks again from what the server says is certain
   useEffect(() => {
-    setChecked(Object.fromEntries(fields.map((f) => [f.tag, f.ticked])));
-  }, [fields]);
+    setChecked(Object.fromEntries(fields.map((f) => [f.tag, f.ticked && !editionMode])));
+  }, [fields, editionMode]);
 
   // the «looks different» rows: never ticked by default, a new lookup clears them
   const differs = useMemo(() => data?.differs ?? [], [data]);
@@ -70,9 +76,9 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const apply = useMutation({
     mutationFn: () =>
       api.onlineFillApply(albumId, [
-        ...selected.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source })),
-        ...replaced.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source, replace: true })),
-      ]),
+        ...selected.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source, expected: f.expected })),
+        ...replaced.map((f) => ({ tag: f.tag, value: f.value, track_ids: f.track_ids, source: f.source, replace: true, expected: f.expected })),
+      ], editionMode ? editionRef : undefined),
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "online-fill" });
       toastUndoable(qc, r, t("onlineFill.applied", { n: r.tags_written }));
@@ -101,6 +107,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           </p>
         )}
         {q.error && <Alert tone="error">{q.error.message}</Alert>}
+        {unavailable && <Alert tone="warn">{t("edition.chosenUnavailable")}</Alert>}
 
         {data && (
           <>
@@ -122,7 +129,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                       </Button>
                     </div>
                   )}
-                  {data.release_candidates.length > 1 && (
+                  {data.release_candidates.length > 1 && !editionMode && (
                     <select
                       className="select text-xs"
                       value={data.chosen ?? ""}
@@ -143,6 +150,9 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                 <p className="text-sm" data-testid="of-no-match">
                   {t("onlineFill.noMatch", { sources: sourcesAsked })}
                 </p>
+              )}
+              {data.release_candidates.length > 0 && !compareEditions && (
+                <Button size="sm" data-testid="compare-editions" onClick={() => setCompareEditions(true)}>{t("edition.title")}</Button>
               )}
               {!chosen && (
                 <form className="flex gap-2" onSubmit={submitSearch}>
@@ -167,6 +177,16 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
               )}
             </section>
 
+            {compareEditions && (
+              <EditionMatch
+                albumId={albumId}
+                candidates={data.release_candidates}
+                tracks={tracks.data?.tracks ?? []}
+                onChoose={(id) => { setEditionRef(id); setRelease(id); setCompareEditions(false); }}
+                onClose={() => setCompareEditions(false)}
+              />
+            )}
+
             {busy && (
               <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
                 <Spinner /> {t("onlineFill.loading")}
@@ -174,6 +194,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
             )}
 
             <div className={busy ? "opacity-60" : ""}>
+              {editionMode && <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{t("edition.reviewFields")}</p>}
               {fields.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className={RT.table} data-testid="of-rows">
@@ -195,7 +216,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                     </thead>
                     <tbody>
                       {fields.map((f) => (
-                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
+                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} editionMode={editionMode} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
                       ))}
                     </tbody>
                   </table>
@@ -212,12 +233,12 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                   {validate ? t("onlineFill.unsureHint") : t("onlineFill.confirmFirst")}
                 </p>
               )}
-              {validate && chosen && data.confirmed && (
+              {(validate || editionMode) && chosen && data.confirmed && (
                 <section className="mt-4 space-y-2" data-testid="of-differs">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("onlineFill.diffTitle")}</h3>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(editionMode ? "edition.replaceFields" : "onlineFill.diffTitle")}</h3>
                   {differs.length > 0 ? (
                     <>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.diffHelp")}</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t(editionMode ? "edition.replaceHelp" : "onlineFill.diffHelp")}</p>
                       <div className="overflow-x-auto">
                         <table className={RT.table} data-testid="of-diff-rows">
                           <colgroup>
@@ -238,7 +259,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                           </thead>
                           <tbody>
                             {differs.map((f) => (
-                              <DiffRow key={f.tag} f={f} total={trackCount} checked={!!replace[f.tag]} onChange={(v) => setReplace((c) => ({ ...c, [f.tag]: v }))} />
+                              <DiffRow key={f.tag} f={f} total={trackCount} checked={!!replace[f.tag]} editionMode={editionMode} onChange={(v) => setReplace((c) => ({ ...c, [f.tag]: v }))} />
                             ))}
                           </tbody>
                         </table>
@@ -265,7 +286,10 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
             {t("common.close")}
           </Button>
-          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
+          {apply.error && editionMode && (
+            <Button disabled={busy} onClick={() => { apply.reset(); void q.refetch(); }}>{t("export.regeneratePreview")}</Button>
+          )}
+          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || exporting || compareEditions || unavailable} onClick={() => apply.mutate()} data-testid="of-apply">
             {t("onlineFill.apply", { n: nSelected })}
           </Button>
         </div>
@@ -274,12 +298,13 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   );
 }
 
-function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; onChange: (v: boolean) => void }) {
+function FieldRow({ f, total, first, checked, editionMode, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
     <tr className={`${RT.row} ${first ? RT.rowHighlight : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
       <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
+        {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.onTracks", { n: f.track_ids.length, total })}</div>}
       </td>
       <td className={RT.td} data-testid="of-current">
@@ -290,7 +315,7 @@ function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; 
           {f.value}
         </div>
         {f.level === "hint" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.hintNote")}</div>}
-        {f.level === "group" && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
+        {f.level === "group" && !editionMode && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("onlineFill.groupNote")}</div>}
       </td>
       <td className={RT.td}>
         <Badge tone={f.level === "hint" ? "neutral" : "info"} data-testid="of-source" data-source={f.source}>
@@ -305,12 +330,13 @@ function FieldRow({ f, total, first, checked, onChange }: { f: OnlineFillField; 
   );
 }
 
-function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: number; checked: boolean; onChange: (v: boolean) => void }) {
+function DiffRow({ f, total, checked, editionMode, onChange }: { f: OnlineFillDiff; total: number; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
     <tr className={RT.row} data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
       <td className="whitespace-nowrap px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300">
         <span className="font-mono">{f.tag}</span>
+        {editionMode && <EditionDateContext tag={f.tag} />}
         {f.scope === "tracks" && <div className="tabular-nums">{t("onlineFill.differsOnTracks", { n: f.track_ids.length, total })}</div>}
       </td>
       <td className={RT.td} data-testid="of-diff-current">
@@ -320,9 +346,9 @@ function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: nu
         <div className="font-medium" data-testid="of-diff-value">
           {f.value}
         </div>
-        <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="of-diff-reason">
+        {!editionMode && <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400" data-testid="of-diff-reason">
           <Badge tone={f.severity === "warn" ? "warn" : "neutral"}>{t(`onlineFill.severity.${f.severity}`)}</Badge> {t(`onlineFill.reason.${f.reason}`)}
-        </div>
+        </div>}
       </td>
       <td className={RT.td}>
         <Badge tone="info" data-source={f.source}>
@@ -334,4 +360,10 @@ function DiffRow({ f, total, checked, onChange }: { f: OnlineFillDiff; total: nu
       </td>
     </tr>
   );
+}
+
+function EditionDateContext({ tag }: { tag: string }) {
+  const t = useT();
+  if (tag !== "DATE" && tag !== "ORIGINALDATE") return null;
+  return <div>{t(tag === "DATE" ? "edition.releaseDate" : "edition.originalDate")}</div>;
 }

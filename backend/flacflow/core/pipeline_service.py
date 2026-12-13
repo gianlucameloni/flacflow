@@ -19,7 +19,7 @@ from .paths import folder_name, logical_rel, split_zip_rel
 from .providers import PipelineBook, detect, get_detect_params, load_book
 from .quality import quality_warnings
 from .rules import AlbumContext, RuleWarning, TrackState
-from .rules.pipeline import RuleSpec, changed_facets, diff_track, run_pipeline
+from .rules.pipeline import RuleSpec, RuleTrace, changed_facets, diff_track, run_pipeline
 from .summary import album_cover
 from .tag_formats import get_date_precision
 from .tag_schema import get_schema
@@ -122,6 +122,7 @@ class AlbumPlan:
     provider_source: str = "none"  # assigned | suggested | chosen | none
     suggested_provider_id: int | None = None
     suggested_reason: Any = None
+    rule_trace: list[RuleTrace] | None = None
 
 
 @dataclass
@@ -144,6 +145,8 @@ def make_plan(
     track_ids: list[int] | None,
     providers: dict[int, int | None] | None = None,
     effective: bool = False,
+    *,
+    trace: bool = False,
 ) -> Plan:
     """Run each affected album's pipeline; keep only the changes of the selected tracks.
 
@@ -188,7 +191,7 @@ def make_plan(
             ctx.provider_name = book.providers[eff].name if eff is not None else None
         selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
         rules = book.pipeline_for(eff)
-        res = run_pipeline(ctx, rules)
+        res = run_pipeline(ctx, rules, trace_tracks=selected if trace else None)
         warnings = [w for w in res.warnings if w.track_id is None or w.track_id in selected]
         before = {t.id: t for t in ctx.tracks}
         plan = AlbumPlan(
@@ -203,6 +206,7 @@ def make_plan(
             provider_source=source,
             suggested_provider_id=sug,
             suggested_reason=sug_reason,
+            rule_trace=res.rule_trace,
         )
         for after in res.tracks:
             if after.id in selected:

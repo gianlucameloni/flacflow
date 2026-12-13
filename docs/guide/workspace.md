@@ -107,6 +107,16 @@ and lossy albums.
   can be removed as a whole).
 - **Not supported**: lossy audio inside a ZIP (the ZIP workspace extracts FLACs only), and FLAC in an Ogg container.
 
+## Review across albums
+
+Choose *Review* alongside *By album* and *All tracks* to see what needs your attention across the workspace. The tab count combines blocks and decisions. Inside the tab, blocks come first, followed by decisions, with related findings grouped by type. Each row links to its album and offers the same actions as the album's *To review* strip. A fix updates the count and can be undone from the Workspace header. Use *Keep as is* to dismiss a decision, then *Album info › Kept as is* to restore it.
+
+Optional cover and international-title suggestions appear in their own section below. Review reflects the current rules state for each album. If rules are pending, run *Apply rules…* to see findings from those checks.
+
+Choose *Start guided review* to work through open findings in list order. Use *Previous finding* or *Next finding*, or press `K` or `J` while the Review tab is active. The shortcuts pause while you type or have a dialog open. A one-click fix offers *… and continue* when another finding follows. It advances after the fix succeeds. If you open an album to make a correction, returning to the Workspace resumes at the same finding or the next open one. Choose *Back to the list* to end guided review.
+
+For disc totals, inconsistent values of the same tag, or formatting findings on the same tag, use *Preview … corrections* when several albums have that finding. The preview shows the proposed values and how many tracks each change affects. Select the albums you want to correct and confirm. One *Undo* reverses the batch. If a selected album changes after previewing, refresh the preview and make your selection again.
+
 ## The album page
 
 ### Header
@@ -272,6 +282,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
 - **Matched release.** The source (iTunes, Discogs or MusicBrainz), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
   must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
   artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
+
 - **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
   comes from, always: *iTunes · official title*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
   choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of
@@ -333,3 +344,11 @@ On existing installations, migration 0020 converts the old hints and fills in th
 ## See also
 
 [Rules](rules.md), [Quality checks](quality.md), [Export](export.md).
+
+## Compare online editions
+
+In an online tag review, use *Compare editions* to open an edition candidate without choosing it. Compare the source and workspace track lists, track durations, barcode, label, publisher and catalogue number when supplied. Select *Use this edition* to confirm the candidate for the tag review.
+
+After choosing an edition, review the selected source's proposed fields. The preview shows missing and existing values on separate rows. Tick each change you want to apply, then select *Apply selected*. FlacFlow writes the checked changes in one undoable edit and asks you to refresh if the selected tags changed after the preview.
+
+In the edition review, `DATE` is the release date of the edition you chose. `ORIGINALDATE` is the date of the first release and appears only when the chosen source supplies it separately. The two dates are reviewed and applied independently.

@@ -28,12 +28,16 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
   const providers = useProviders();
   // the provider chosen per album in this dialog; the others run with their effective one (assigned, else suggested)
   const [choices, setChoices] = useState<Record<number, number | null>>({});
-  useEffect(() => setChoices({}), [request]);
+  const [trace, setTrace] = useState(false);
+  useEffect(() => {
+    setChoices({});
+    setTrace(false);
+  }, [request]);
   const full: PipelineRequest | null = request && Object.keys(choices).length > 0 ? { ...request, providers: choices } : request;
 
   const preview = useQuery({
-    queryKey: ["pipeline-preview", full],
-    queryFn: () => api.previewPipeline(full as PipelineRequest),
+    queryKey: ["pipeline-preview", full, trace],
+    queryFn: () => api.previewPipeline({ ...full, ...(trace ? { trace: true } : {}) }),
     enabled: open,
     staleTime: 0,
     gcTime: 0,
@@ -104,10 +108,21 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
         </Alert>
       )}
       {data && (
-        <DiffView
-          albums={data.albums}
-          providers={{ list: providers.data?.providers ?? [], onChange: (albumId, pid) => setChoices({ ...choices, [albumId]: pid }) }}
-        />
+        <>
+          <Button size="sm" aria-pressed={trace} data-testid="pipeline-trace-toggle" onClick={() => setTrace(!trace)}>
+            {t(trace ? "rules.hideTrace" : "rules.showTrace")}
+          </Button>
+          {trace && preview.isFetching && (
+            <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
+              <Spinner /> {t("common.loading")}
+            </p>
+          )}
+          <DiffView
+            albums={data.albums}
+            showTrace={trace && !preview.isPlaceholderData}
+            providers={{ list: providers.data?.providers ?? [], onChange: (albumId, pid) => setChoices({ ...choices, [albumId]: pid }) }}
+          />
+        </>
       )}
     </Dialog>
   );
