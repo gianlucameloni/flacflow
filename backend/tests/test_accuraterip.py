@@ -40,3 +40,27 @@ def test_dbar_validation_and_matches_require_one_complete_record_and_version():
         ar.read_dbar(record(11, 21)[:-1], disc)
     with pytest.raises(ar.AccurateRipError):
         ar.read_dbar(record(11, 21), ar.Disc(2, 1, 2, 3))
+
+
+def test_accuraterip_requires_explicit_opt_in(client):
+    settings = "/api/settings/general"
+    endpoint = "/api/albums/1/accuraterip"
+
+    def assert_disabled():
+        assert client.get(settings).json()["accuraterip_enabled"] is False
+        for response in (client.get(endpoint), client.post(endpoint, content=b"invalid")):
+            assert response.status_code == 403
+            assert "AccurateRip" in response.json()["detail"]
+
+    assert_disabled()
+    assert client.put(settings, json={"accuraterip_enabled": "true"}).status_code == 422
+    assert_disabled()
+    assert client.put(settings, json={"accuraterip_enabled": True}).json()["accuraterip_enabled"] is True
+    assert client.put(settings, json={"auto_analyze": True}).json()["accuraterip_enabled"] is True
+    assert "accuraterip_enabled" not in client.get("/api/settings/file").json()["general"]
+    assert client.put(settings, json={"accuraterip_enabled": False}).is_success
+    assert_disabled()
+    document = client.get("/api/settings/file").json()
+    document["general"]["accuraterip_enabled"] = True
+    assert client.post("/api/settings/file/import", json={"document": document, "mode": "merge"}).is_success
+    assert_disabled()

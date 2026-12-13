@@ -712,6 +712,7 @@ IT: dict[str, Any] = {
     "plan.split_hint": "Imposta ALBUMARTIST sull'album per scrivere tutte le tracce nella stessa cartella.",
     "extras.too_many": "Più di {max} file extra: i restanti sono ignorati",
     "extras.bad_name": "Nome non utilizzabile dopo la sanificazione: «{name}»",
+    "accuraterip.disabled": "AccurateRip è disattivato. Puoi attivarlo in Impostazioni › Sistema › Funzionalità sperimentali.",
     "accuraterip.ineligible": "Usa un’importazione CUE completa di un CD audio con audio stereo a 44,1 kHz e 16 bit e tracce allineate ai settori del CD.",
     "accuraterip.invalid": "Il file di riferimento è vuoto, non valido o supera 1 MiB.",
     "accuraterip.wrong_disc": "Il file di riferimento non contiene record per questo ID del disco.",

@@ -44,6 +44,7 @@ Notifications, media servers and the command after export show an empty state th
 - *Language*: the interface language (see below).
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
+- *Experimental features*: enable [offline AccurateRip verification](quality.md#check-a-cd-rip-against-an-accuraterip-reference) if you have a local `dBAR` file. This setting is off by default, applies to the whole server and stays out of settings JSON files.
 - *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
 
 ### Check for updates
@@ -57,7 +58,7 @@ Update through the same channel you used to install FlacFlow. The check itself i
 A section has an address of the form `/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
 `automation` and `system`; the sections are `rules`, `recognition`, `source`, `fields`, `checks`, `online` (albums),
 `profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
-`hooks` (automation) and `language`, `backup`, `transfer`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+`hooks` (automation) and `language`, `backup`, `transfer`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
 
 The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
 `export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,

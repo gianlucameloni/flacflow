@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlmodel import Session
 
 from ..core import (
@@ -36,6 +36,7 @@ router = APIRouter(prefix="/api/settings")
 class GeneralIn(BaseModel):
     disc_regex: str | None = None
     cover_names: list[str] | None = None
+    accuraterip_enabled: StrictBool | None = None
     auto_analyze: bool | None = None
     dsd_rate: str | None = None
     cover_min_side: int | None = None
@@ -135,6 +136,8 @@ def put_general(
         tag_schema.set_album(session, new_album_fields)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
+    if body.accuraterip_enabled is not None:
+        prof.set_setting(session, general.SETTING_ACCURATERIP_ENABLED, body.accuraterip_enabled)
     if body.auto_analyze is not None:
         prof.set_setting(session, "auto_analyze", bool(body.auto_analyze))
     if new_archive is not None:

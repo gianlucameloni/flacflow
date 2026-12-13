@@ -16,6 +16,7 @@ from .export import destinations as dst
 from .export import profiles as prof
 from .scan import COVER_NAMES, disc_number
 
+SETTING_ACCURATERIP_ENABLED = "accuraterip_enabled"
 SETTING_DISC_REGEX = "disc_regex"
 SETTING_COVER_NAMES = "cover_names"
 SETTING_ARCHIVE_DIR = "archive_dir"
@@ -157,6 +158,10 @@ def validate_archive_dir(
     return dst.validate_archive_dir(settings, dst.archive_guard(settings, session, ws_dir), raw)
 
 
+def accuraterip_enabled(session: Session) -> bool:
+    return prof.get_setting(session, SETTING_ACCURATERIP_ENABLED, False) is True
+
+
 def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> dict[str, Any]:
     from . import (  # (purchases imports this module)
         archive_rules,
@@ -191,6 +196,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "cover_min_side": get_cover_min_side(session),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
+        "accuraterip_enabled": accuraterip_enabled(session),
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "purchases_interval_min": purchases.get_interval(session),
         "default_purchases_interval_min": purchases.DEFAULT_INTERVAL_MIN,

@@ -226,7 +226,7 @@ The Phone destination uses the profile key `opus` and supports Opus, AAC and ALA
 
 An explicitly opened CUE sheet can name one FLAC image in the same folder. The importer validates the sheet and streams decoded PCM into staging, splitting at integer sample offsets derived from each `INDEX 01` at 75 frames per second. Rate, bit depth and channel count are preserved. The first index starts at zero and the import uses gaps present in the image. Tracks and their checks resolve to the staged FLACs. Cleanup removes workspace tracks and leaves the sheet and image in the source folder.
 
-For an eligible complete CD-format import, the AccurateRip check derives the disc ID from the CD-sector-aligned tracks. It tests v1 and v2 checksums at zero offset against the supplied dBAR file. A disc match requires every track to agree with one record under the same algorithm. See [CUE import](guide/workspace.md#cue-sheets-with-one-flac-image) and [AccurateRip checks](guide/quality.md#check-a-cd-rip-against-an-accuraterip-reference).
+The experimental AccurateRip check is off by default. Enabling it in Settings applies to everyone on the same server. For an eligible complete CD-format import, FlacFlow derives the disc ID from the CD-sector-aligned tracks. It tests v1 and v2 checksums at zero offset against the supplied dBAR file. A disc match requires every track to agree with one record under the same algorithm. See [CUE import](guide/workspace.md#cue-sheets-with-one-flac-image) and [AccurateRip checks](guide/quality.md#check-a-cd-rip-against-an-accuraterip-reference).
 
 ## 14. Workspace services and jobs
 
