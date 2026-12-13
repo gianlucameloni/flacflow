@@ -13,6 +13,8 @@ import webbrowser
 from itertools import combinations
 from pathlib import Path
 
+from .i18n import Msg, render
+
 HOST = "127.0.0.1"
 REPO = Path(__file__).resolve().parents[2]
 
@@ -36,13 +38,17 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+def launcher_error(message: Msg) -> ValueError:
+    return ValueError(render(message, "en"))
+
+
 def preflight() -> Path:
     static = Path(os.getenv("FLACFLOW_STATIC", REPO / "frontend" / "dist")).expanduser().resolve()
     if not (static / "index.html").is_file():
-        raise ValueError(f"Missing frontend at {static}. Run npm ci and npm run build in frontend/, or set FLACFLOW_STATIC.")
+        raise launcher_error(Msg("launcher.missing_frontend", path=static))
     missing = [tool for tool in ("ffmpeg", "ffprobe", "flac", "lame") if not shutil.which(tool)]
     if missing:
-        raise ValueError(f"Install the missing audio tools and add them to PATH: {', '.join(missing)}")
+        raise launcher_error(Msg("launcher.missing_tools", tools=", ".join(missing)))
     return static
 
 
@@ -54,9 +60,9 @@ def local_settings(args: argparse.Namespace, base: Path, static: Path):
     config = (args.config or base / "config").expanduser().resolve()
     for first, second in combinations((source, export, config), 2):
         if first.is_relative_to(second) or second.is_relative_to(first):
-            raise ValueError(f"Source, export and config folders must be separate: {first} overlaps {second}")
+            raise launcher_error(Msg("launcher.overlap", first=first, second=second))
     if args.source and not source.is_dir():
-        raise ValueError(f"Source folder does not exist: {source}")
+        raise launcher_error(Msg("launcher.missing_source", path=source))
     return LocalSettings(source=source, export_flac=export / "flac", export_mp3=export / "mp3",
                          config=config, static_dir=static, allowed_hosts=HOST,
                          version=os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
@@ -88,7 +94,7 @@ def serve(settings, port: int, open_browser: bool) -> None:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise ValueError(f"Another FlacFlow process is using {settings.config}") from exc
+                raise launcher_error(Msg("launcher.locked", path=settings.config)) from exc
             settings.source.mkdir(parents=True, exist_ok=True)
             server = BrowserServer(uvicorn.Config(create_app(settings), host=HOST, port=port,
                                                   proxy_headers=False, timeout_graceful_shutdown=5))
