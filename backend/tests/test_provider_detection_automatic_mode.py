@@ -555,18 +555,23 @@ def test_a_leftover_internal_workspace_is_discarded_at_startup(aset, make_flac):
         assert c.post("/api/workspace/open", json={"path": "Acquisti/A"}).status_code == 202  # slot is free
 
 
-def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac):
+def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac, monkeypatch):
+    from flacflow.core.purchases import PurchaseWatcher
+
+    # Drive each scan explicitly. With settling disabled the startup thread could
+    # otherwise discover a half-written album as well as the completed purchase.
+    monkeypatch.setattr(PurchaseWatcher, "start", lambda self: None)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
     with TestClient(create_app(aset)) as c:
         calls: list[list[str]] = []
         w = c.app.state.purchases
         w.settle_seconds = 0
         w.on_new = calls.append
-        w._first_pass = True  # (as right after a restart)
         w.scan(force=True)
         assert calls == []  # the summary notification only; nothing is processed
         bandcamp_album(make_flac, aset.source / "Acquisti" / "Another")
         w.scan(force=True)
+        w.scan(force=True)  # an unchanged purchase must not be announced twice
         assert calls == [["Acquisti/Another"]]
 
 
