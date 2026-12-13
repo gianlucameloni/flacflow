@@ -1,6 +1,6 @@
 # Run FlacFlow on your computer
 
-You can run FlacFlow on macOS or Linux and open the interface in your browser. From a source checkout, install Python 3.12, uv, Node.js 22 with npm, FFmpeg (including `ffprobe`), FLAC and LAME. Put their executables on your `PATH`.
+You can run FlacFlow on macOS, Linux or Windows and open the interface in your browser. From a source checkout, install Python 3.12, uv, Node.js 22 with npm, FFmpeg (including `ffprobe`), FLAC and LAME. Put their executables on your `PATH`.
 
 From the top of the checkout, build the interface once and start FlacFlow. Replace the source and export paths with your own.
 
@@ -10,11 +10,23 @@ uv run --frozen --project backend python -m flacflow \
   --source "$HOME/Music/Purchases" --export "$HOME/Music/FlacFlow Exports"
 ```
 
+In Windows PowerShell, run these commands from the checkout. Use your own purchase and export folders.
+
+```powershell
+Push-Location frontend
+npm ci
+npm run build
+Pop-Location
+uv run --frozen --project backend python -m flacflow --source "$HOME\Music\Purchases" --export "$HOME\Music\FlacFlow Exports"
+```
+
+Post-export scripts in the `hooks` folder require macOS or Linux.
+
 The source folder must already exist. Choose a separate folder for exports. FlacFlow serves the interface at `http://127.0.0.1:8080` and opens your browser when it’s ready. Use `--no-browser` to open the URL yourself or `--port 8081` if another application uses port 8080. Keep the terminal open while you work and press Ctrl+C there to stop.
 
 ## Where your files go
 
-On macOS the default data folder is `~/Library/Application Support/FlacFlow`. On Linux it is `$XDG_DATA_HOME/flacflow`, falling back to `~/.local/share/flacflow`. The `config` subfolder holds the database, settings and cache. Use `--config DIR` to choose another location.
+On macOS the default data folder is `~/Library/Application Support/FlacFlow`. On Windows it is `%LOCALAPPDATA%\FlacFlow`. On Linux it is `$XDG_DATA_HOME/flacflow`, falling back to `~/.local/share/flacflow`. The `config` subfolder holds the database, settings and cache. Use `--config DIR` to choose another location.
 
 If you omit `--source` or `--export`, FlacFlow creates `source` or `export` in the data folder. Place purchases in `source`, or pass the same `--source` and `--export` paths each time you launch. The export profile puts FLAC and MP3 files in separate subfolders. Tag edits stay in the database until you export. The **Delete sources** cleanup action deletes the selected originals after confirmation.
 
