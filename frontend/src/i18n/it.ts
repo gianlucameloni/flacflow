@@ -921,6 +921,10 @@ export const it = {
   "planErr.providerWord": "provider",
 
   // player
+  "player.lyricsTitle": "Testi",
+  "player.lyricsFollow": "Segui la riproduzione",
+  "player.lyricsEmpty": "Nessun testo per questa traccia.",
+  "player.lyricsError": "Impossibile caricare il testo.",
   "player.eqTitle": "Equalizzatore",
   "player.eqEnabled": "Attiva equalizzatore",
   "player.eqPreset": "Preset",

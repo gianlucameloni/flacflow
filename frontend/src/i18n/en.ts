@@ -921,6 +921,10 @@ export const en: Record<MessageKey, Message> = {
   "planErr.providerWord": "provider",
 
   // player
+  "player.lyricsTitle": "Lyrics",
+  "player.lyricsFollow": "Follow playback",
+  "player.lyricsEmpty": "No lyrics for this track.",
+  "player.lyricsError": "Could not load lyrics.",
   "player.eqTitle": "Equalizer",
   "player.eqEnabled": "Enable equalizer",
   "player.eqPreset": "Preset",
