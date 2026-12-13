@@ -20,6 +20,9 @@ REPO = Path(__file__).resolve().parents[2]
 def data_home() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "FlacFlow"
+    if sys.platform == "win32":
+        local = Path(os.environ.get("LOCALAPPDATA", ""))
+        return (local if local.is_absolute() else Path.home() / "AppData" / "Local") / "FlacFlow"
     xdg = Path(os.environ.get("XDG_DATA_HOME", ""))
     return (xdg if xdg.is_absolute() else Path.home() / ".local" / "share") / "flacflow"
 
@@ -62,15 +65,27 @@ def local_settings(args: argparse.Namespace, base: Path, static: Path):
                          version=os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
 
 
-def serve(settings, port: int, open_browser: bool) -> None:
-    import fcntl
+def lock_config(lock) -> None:
+    """Hold the OS lock until the caller closes the file, including after a crash."""
+    if os.name == "nt":
+        import msvcrt
 
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def serve(settings, port: int, open_browser: bool) -> None:
     import uvicorn
 
     from .main import create_app
 
     with socket.socket() as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        option = socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR
+        sock.setsockopt(socket.SOL_SOCKET, option, 1)
         sock.bind((HOST, port))
         sock.listen()
         url = f"http://{HOST}:{sock.getsockname()[1]}"
@@ -84,10 +99,10 @@ def serve(settings, port: int, open_browser: bool) -> None:
                         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
         settings.config.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (settings.config / ".launcher.lock").open("a") as lock:
+        with (settings.config / ".launcher.lock").open("ab") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
+                lock_config(lock)
+            except (BlockingIOError, PermissionError) as exc:
                 raise ValueError(f"Another FlacFlow process is using {settings.config}") from exc
             settings.source.mkdir(parents=True, exist_ok=True)
             server = BrowserServer(uvicorn.Config(create_app(settings), host=HOST, port=port,
@@ -104,7 +119,10 @@ def run_demo(args: argparse.Namespace, static: Path) -> None:
         # Uvicorn replays SIGTERM after shutdown. Unwind the temporary directory context too.
         raise SystemExit(128 + signum)
 
-    previous = signal.signal(signal.SIGTERM, terminate)
+    signals = [signal.SIGTERM]
+    if os.name == "nt":
+        signals.append(signal.SIGBREAK)
+    previous = {sig: signal.signal(sig, terminate) for sig in signals}
     try:
         with tempfile.TemporaryDirectory(prefix="flacflow-demo-") as temp:
             base = Path(temp).resolve()
@@ -114,7 +132,8 @@ def run_demo(args: argparse.Namespace, static: Path) -> None:
                            env={**os.environ, "TMPDIR": str(base)}, check=True)
             serve(settings, args.port, not args.no_browser)
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def main(argv: list[str] | None = None) -> int:

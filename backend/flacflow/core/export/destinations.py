@@ -208,8 +208,8 @@ class Guard:
         return None
 
 
-def _is_posix_abs(raw: str) -> bool:
-    return raw.startswith("/") and "\x00" not in raw
+def is_absolute_path(raw: str) -> bool:
+    return isinstance(raw, str) and "\x00" not in raw and Path(raw).is_absolute()
 
 
 def validate_base(
@@ -225,7 +225,7 @@ def validate_base(
     if not raw and settings.default_base_opt(destination) is None:
         return None, Msg("dest.base_choose", label=label)
     base = settings.default_base(destination) if not raw else Path(raw)
-    if raw and not _is_posix_abs(raw):
+    if raw and not is_absolute_path(raw):
         return None, Msg("dest.base_not_absolute", label=label)
     if ".." in base.parts:
         return None, Msg("dest.base_dotdot", label=label)
@@ -467,7 +467,7 @@ def list_subfolders(
             ],
         }
     p = Path(os.path.normpath(path))
-    if not _is_posix_abs(path) or ".." in Path(path).parts:
+    if not is_absolute_path(path) or ".." in Path(path).parts:
         raise LocalizedValueError(Msg("path.invalid"))
     rp = p.resolve()
     roots = [r.resolve() for r in roots_list]
@@ -522,7 +522,7 @@ def validate_archive_dir(
         return None, None
     if not settings.archive_root_paths:
         return None, Msg("archive.no_root")
-    if not _is_posix_abs(raw):
+    if not is_absolute_path(raw):
         return None, Msg("archive.not_absolute")
     if ".." in Path(raw).parts:
         return None, Msg("archive.dotdot")

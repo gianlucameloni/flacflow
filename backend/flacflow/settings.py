@@ -168,7 +168,7 @@ class Settings(BaseSettings):
         configured = self.reference_roots.strip()
         if not configured and is_mounted(CONVENTION_REFERENCE):
             configured = str(CONVENTION_REFERENCE)
-        for r in configured.replace(",", ":").split(":"):
+        for r in configured.replace(",", os.pathsep).split(os.pathsep):
             if not r.strip():
                 continue
             q = Path(os.path.normpath(Path(r.strip()).absolute()))

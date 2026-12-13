@@ -108,7 +108,7 @@ def restructure_guard(settings: Settings, ws_dir: Path | None) -> dst.Guard:
 def safe_folder(settings: Settings, guard: dst.Guard, raw: str) -> Path:
     """Resolved path of an existing folder inside an *export* root and clear of everything the
     Guard protects. Reference roots (read-only, DESIGN 14.13) are refused with their own message."""
-    if not isinstance(raw, str) or "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
+    if not dst.is_absolute_path(raw) or ".." in Path(raw).parts:
         raise RestructureError(Msg("path.invalid"))
     p = Path(os.path.normpath(raw)).resolve()
     if any(dst.inside(r.resolve(), p) for r in dst.forbidden_reference_roots(settings)):
@@ -159,7 +159,7 @@ def scan_tree(
         for e in entries:
             rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
             try:
-                if e.is_symlink():
+                if e.is_symlink() or os.path.isjunction(e.path):
                     inv.symlinks.append(rel)
                 elif e.is_dir(follow_symlinks=False):
                     if guard is not None and guard.dir_problem(Path(e.path)) is not None:
@@ -663,7 +663,7 @@ def compute_related(plan: Plan, selected: set[str]) -> tuple[list[RelatedMove], 
             if not s or not all(r in moving for r in s) or len({plan.album_of[r] for r in s}) != 1:
                 continue
             dirs = [posixpath.dirname(plan.new_path[r]) for r in s]
-            target = os.path.commonpath(dirs) if all(dirs) else ""
+            target = posixpath.commonpath(dirs) if all(dirs) else ""
             if not target:
                 continue
         if target == d:

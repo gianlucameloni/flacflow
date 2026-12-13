@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -42,11 +43,13 @@ def test_native_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(launcher.sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", "relative")
     assert launcher.data_home() == tmp_path / ".local/share/flacflow"
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert launcher.data_home() == tmp_path / "Local/FlacFlow"
 
 
 def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
     import http.client
-    import os
     import re
     import signal
     import subprocess
@@ -55,7 +58,7 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text("FlacFlow browser test")
     source = tmp_path / "purchases"
     source.mkdir()
-    config = tmp_path / "state 100%?"
+    config = tmp_path / ("state 100%" if os.name == "nt" else "state 100%?")
     monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
     proc = subprocess.Popen(
         [sys.executable, "-m", "flacflow", "--source", str(source), "--export", str(tmp_path / "out"),
@@ -81,7 +84,10 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
         assert (config / "flacflow.db").is_file()
         assert not list(source.iterdir())
     finally:
-        proc.send_signal(signal.SIGINT)
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            proc.send_signal(signal.SIGINT)
         try:
             proc.wait(timeout=15)
         finally:
@@ -97,6 +103,7 @@ def test_demo_rejects_user_paths(flag, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows terminate() bypasses graceful shutdown")
 def test_demo_generates_samples_and_cleans_up_on_sigterm(tmp_path, monkeypatch):
     import signal
     import subprocess
@@ -132,3 +139,29 @@ def test_demo_generates_samples_and_cleans_up_on_sigterm(tmp_path, monkeypatch):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_demo_removes_generated_files_on_return(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
+    (tmp_path / "index.html").touch()
+    generated = []
+
+    def inspect_library(settings, port, open_browser):
+        generated.append(settings.source)
+        assert list(settings.source.rglob("*.flac"))
+        assert settings.config.parent == settings.source.parent == settings.allowed_roots[0].parent
+
+    monkeypatch.setattr(launcher, "serve", inspect_library)
+    assert launcher.main(["--demo", "--no-browser"]) == 0
+    assert len(generated) == 1 and not generated[0].parent.exists()
+
+
+def test_lock_rejects_second_launcher(tmp_path):
+    path = tmp_path / ".launcher.lock"
+    with path.open("ab") as first, path.open("ab") as second:
+        launcher.lock_config(first)
+        with pytest.raises((BlockingIOError, PermissionError)):
+            launcher.lock_config(second)
+    with path.open("ab") as next_launch:
+        launcher.lock_config(next_launch)
