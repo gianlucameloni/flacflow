@@ -275,6 +275,7 @@ def archive_views(session: Session, limit: int = 500) -> list[dict[str, Any]]:
             "to": m.archived_path,
             "kind": "folder" if m.is_dir else "file",
             "files": m.files,
+            **({"archive_only": True} if m.archive_only else {}),
         }
         for m in rows
     ]
