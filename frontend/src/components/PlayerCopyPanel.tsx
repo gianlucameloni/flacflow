@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { playerCopyRunning, type PlayerCopyFolders, type PlayerCopyPreview, type PlayerCopySelection } from "../api/types";
+import { playerCopyRunning, type PlayerCopyCategory, type PlayerCopyFolders, type PlayerCopyPreview, type PlayerCopySelection } from "../api/types";
 import { useT } from "../i18n";
 import { fmtSize } from "../lib";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -19,12 +19,14 @@ const CATEGORIES = {
   missing: "tools.playerCopyMissing",
   present: "tools.playerCopyPresent",
   conflict: "tools.playerCopyConflict",
+  update: "tools.playerSyncChanged",
 } as const;
 
 export function PlayerCopyPanel() {
   const t = useT();
   const qc = useQueryClient();
   const [folders, setFolders] = useState<PlayerCopyFolders>({ source: "", target: "" });
+  const [update, setUpdate] = useState(false);
   const [selection, setSelection] = useState<PlayerCopySelection>();
   const [showSelection, setShowSelection] = useState(false);
   const [which, setWhich] = useState<keyof PlayerCopyFolders | null>(null);
@@ -49,6 +51,13 @@ export function PlayerCopyPanel() {
   const running = playerCopyRunning(job.data);
   const pending = running || check.isPending || start.isPending;
   const enough = !!plan && plan.bytes <= plan.free;
+  const updates = plan?.counts.update ?? 0;
+  const missing = plan?.counts.missing ?? 0;
+  const copies = missing + updates;
+  const categories: PlayerCopyCategory[] = update ? ["missing", "present", "conflict", "update"] : ["missing", "present", "conflict"];
+  const action = updates > 0
+    ? t("tools.playerSyncAction", { n: copies })
+    : t("tools.playerCopyAction", { n: missing });
   const resetPreview = () => {
     setPlan(null);
     check.reset();
@@ -56,6 +65,7 @@ export function PlayerCopyPanel() {
   };
   const chooseFolders = (next: PlayerCopyFolders) => {
     setFolders(next);
+    setUpdate(false);
     setSelection(undefined);
     resetPreview();
   };
@@ -64,7 +74,7 @@ export function PlayerCopyPanel() {
     setShowSelection(false);
     resetPreview();
   };
-  const request = { ...folders, selection };
+  const request = { ...folders, selection, update };
   const ready = !pending && !!folders.source && !!folders.target;
 
   return (
@@ -94,6 +104,13 @@ export function PlayerCopyPanel() {
             </>
           ) : <span>{t("tools.playerSelectionAll")}</span>}
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={update} disabled={!ready} onChange={(e) => {
+            setUpdate(e.currentTarget.checked);
+            resetPreview();
+          }} />
+          {t("tools.playerSyncOptIn")}
+        </label>
         <Button
           disabled={!ready}
           onClick={() => {
@@ -110,8 +127,8 @@ export function PlayerCopyPanel() {
       {plan && !running && (
         <div className="card space-y-3 p-4" data-testid="player-copy-preview">
           <h2 className="font-semibold">{t("tools.playerCopyPreview")}</h2>
-          <div className="grid gap-3 md:grid-cols-3">
-            {(Object.keys(CATEGORIES) as (keyof typeof CATEGORIES)[]).map((category) => (
+          <div className={update ? "grid gap-3 md:grid-cols-4" : "grid gap-3 md:grid-cols-3"}>
+            {categories.map((category) => (
               <details key={category} className="min-w-0 rounded border border-zinc-200 p-2 text-sm dark:border-zinc-700" data-testid={`player-copy-${category}`}>
                 <summary className="cursor-pointer font-medium">{t(CATEGORIES[category], { n: plan.counts[category] })}</summary>
                 <ul className="mt-1 max-h-48 space-y-1 overflow-auto break-all font-mono text-xs">
@@ -128,8 +145,8 @@ export function PlayerCopyPanel() {
             <Alert tone="warn">{t("tools.playerSelectionIgnored", { n: plan.ignored_playlist_entries })}</Alert>
           )}
           {!enough && <Alert tone="warn">{t("be.player_copy.space")}</Alert>}
-          <Button variant="primary" disabled={pending || !enough || plan.counts.missing === 0} onClick={() => setConfirmation(true)}>
-            {t("tools.playerCopyAction", { n: plan.counts.missing })}
+          <Button variant="primary" disabled={pending || !enough || copies === 0} onClick={() => setConfirmation(true)}>
+            {action}
           </Button>
         </div>
       )}
@@ -168,11 +185,13 @@ export function PlayerCopyPanel() {
       <ConfirmDialog
         open={confirmation}
         title={t("tools.playerCopyConfirm")}
-        message={<p className="break-words">{t("tools.playerCopyConfirmBody", { target: folders.target })}</p>}
-        confirmLabel={t("tools.playerCopyAction", { n: plan?.counts.missing ?? 0 })}
+        message={<p className="break-words">{updates > 0
+          ? t("tools.playerSyncConfirm", { target: folders.target, missing, updates })
+          : t("tools.playerCopyConfirmBody", { target: folders.target })}</p>}
+        confirmLabel={action}
         onCancel={() => setConfirmation(false)}
         onConfirm={() => {
-          if (!plan || !enough || pending) return;
+          if (!plan || !enough || pending || copies === 0) return;
           cancel.reset();
           start.mutate({ ...request, token: plan.token });
           setPlan(null);

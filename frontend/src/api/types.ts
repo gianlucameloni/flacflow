@@ -1610,9 +1610,10 @@ export interface PlayerCopyCatalog {
 
 export interface PlayerCopyRequest extends PlayerCopyFolders {
   selection?: PlayerCopySelection;
+  update?: boolean;
 }
 
-export type PlayerCopyCategory = "missing" | "present" | "conflict";
+export type PlayerCopyCategory = "missing" | "present" | "conflict" | "update";
 
 export interface PlayerCopyPreview {
   token: string;

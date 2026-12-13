@@ -635,6 +635,7 @@ EN: dict[str, Any] = {
     "label.set_disc_total": "Set DISCTOTAL to {total}",
     "pipeline.hints_error": "Hints: {error}",
     # ---- planner
+    "player_copy.backup_kept": "Could not restore the previous file at {path}. FlacFlow kept it in the same folder as {backup}.",
     "player_copy.busy": "Wait for the current export, transfer or folder job to finish.",
     "player_copy.folder": "Choose two existing folders.",
     "player_copy.io": "Could not access a folder or file. Check the connection and permissions.",

@@ -635,6 +635,7 @@ IT: dict[str, Any] = {
     "label.set_disc_total": "Imposta DISCTOTAL a {total}",
     "pipeline.hints_error": "Indizi: {error}",
     # ---- planner
+    "player_copy.backup_kept": "Impossibile ripristinare il file precedente in {path}. FlacFlow lo ha conservato nella stessa cartella con il nome {backup}.",
     "player_copy.busy": "Attendi il completamento dell’esportazione, del trasferimento o dell’operazione sulla cartella.",
     "player_copy.folder": "Scegli due cartelle esistenti.",
     "player_copy.io": "Impossibile accedere a una cartella o a un file. Controlla la connessione e i permessi.",

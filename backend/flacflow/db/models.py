@@ -421,3 +421,13 @@ class MediaServer(SQLModel, table=True):
     last_at: datetime | None = None
     last_ok: bool | None = None
     last_message: Any = Field(default=None, sa_column=msg_column())
+
+
+class PlayerCopyRecord(SQLModel, table=True):
+    """Fingerprint of a file whose published player copy was verified."""
+
+    device_id: str = Field(primary_key=True)
+    source_root: str = Field(primary_key=True)
+    rel_path: str = Field(primary_key=True)
+    sha256: str
+    source_stat: str

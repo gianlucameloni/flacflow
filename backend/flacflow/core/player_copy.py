@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import shutil
 import stat
 import threading
@@ -20,18 +21,23 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Literal
 from uuid import uuid4
 
+from sqlalchemy.engine import Engine
+from sqlmodel import Session, select
+
+from ..db.models import PlayerCopyRecord
 from ..i18n import LocalizedValueError, Msg
 from ..settings import Settings
 from .events import EventBus
 from .export import destinations as dst
-from .export.publication import publish_new
+from .export.publication import move_player_backup, publish_new
 from .folder_check import AUDIO_EXTS
 
 log = logging.getLogger(__name__)
 DIRECTORY_FDS = os.open in os.supports_dir_fd and os.scandir in os.supports_fd
 SUPPORTED = DIRECTORY_FDS or os.name == "nt"
 FILE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-Status = Literal["missing", "present", "conflict"]
+Status = Literal["missing", "present", "conflict", "update"]
+DEVICE_MARKER = ".flacflow-player-id"
 Fingerprint = tuple[int, int, int, int, int]
 PLAYLIST_EXTS = {".m3u", ".m3u8"}
 MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
@@ -183,6 +189,8 @@ class Candidate:
     source: Fingerprint
     target: Fingerprint | None
     status: Status
+    baseline: str | None = None
+    checksum: str | None = None
 
     @property
     def path(self) -> str:
@@ -198,26 +206,28 @@ class Plan:
     ignored: int
 
     @property
-    def missing(self) -> list[Candidate]:
-        return [entry for entry in self.entries if entry.status == "missing"]
+    def copies(self) -> list[Candidate]:
+        return [entry for entry in self.entries if entry.status in ("missing", "update")]
 
     def view(self) -> dict[str, Any]:
         groups = {
             status: [entry for entry in self.entries if entry.status == status]
-            for status in ("missing", "present", "conflict")
+            for status in ("missing", "present", "conflict", "update")
         }
         return {
             "token": self.token,
             "free": self.free,
             "ignored_playlist_entries": self.ignored,
-            "bytes": sum(entry.source[2] for entry in groups["missing"]),
+            "bytes": sum(entry.source[2] for entry in self.copies),
             "counts": {key: len(rows) for key, rows in groups.items()},
             "samples": {key: [entry.path for entry in rows[:20]] for key, rows in groups.items()},
         }
 
 
 @contextmanager
-def _file(folder: Directory, name: str, fingerprint: Fingerprint) -> Iterator[BinaryIO]:
+def _file(
+    folder: Directory, name: str, fingerprint: Fingerprint, *, check_after: bool = True,
+) -> Iterator[BinaryIO]:
     if dst.is_link_stat(folder.info(name)):
         raise CopyError(Msg("player_copy.unsafe"))
     flags = os.O_RDONLY | FILE_FLAGS | getattr(os, "O_NONBLOCK", 0)
@@ -226,7 +236,7 @@ def _file(folder: Directory, name: str, fingerprint: Fingerprint) -> Iterator[Bi
         if not stat.S_ISREG(st.st_mode) or _fingerprint(st) != fingerprint:
             raise CopyError(Msg("player_copy.stale"))
         yield file
-        if _fingerprint(os.fstat(file.fileno())) != fingerprint:
+        if check_after and _fingerprint(os.fstat(file.fileno())) != fingerprint:
             raise CopyError(Msg("player_copy.stale"))
 
 
@@ -275,6 +285,7 @@ def _source_files(
 
 def _compare(
     folders: Folders, parts: tuple[str, ...], source: Fingerprint, protected: set[dst.Ident],
+    known: PlayerCopyRecord | None, stop: threading.Event,
 ) -> Candidate:
     try:
         with _directory(
@@ -282,9 +293,24 @@ def _compare(
         ) as dest:
             st = dest.info(parts[-1])
             target = _fingerprint(st)
-            if not dst.is_link_stat(st) and stat.S_ISREG(st.st_mode) and st.st_size == source[2]:
-                return Candidate(parts, source, target, "present")
-            return Candidate(parts, source, target, "conflict")
+            if dst.is_link_stat(st) or not stat.S_ISREG(st.st_mode):
+                return Candidate(parts, source, target, "conflict")
+            if known is not None and known.source_stat != json.dumps(source):
+                with (
+                    _directory(
+                        folders.source_dir, parts[:-1], device=folders.source_id[0], protected=folders.protected,
+                    ) as original,
+                    _file(original, parts[-1], source) as file,
+                ):
+                    source_hash = _digest(file, stop).hex()
+                if source_hash != known.sha256:
+                    with _file(dest, parts[-1], target) as file:
+                        target_hash = _digest(file, stop).hex()
+                    if target_hash == known.sha256:
+                        return Candidate(parts, source, target, "update", known.sha256, source_hash)
+                    return Candidate(parts, source, target, "conflict")
+            status = "present" if target[2] == source[2] else "conflict"
+            return Candidate(parts, source, target, status)
     except FileNotFoundError:
         return Candidate(parts, source, None, "missing")
     except OSError as exc:
@@ -344,7 +370,10 @@ def _select(
     return [tracks[path] for path in sorted(picked)], chosen_lists, ignored
 
 
-def _make_plan(folders: Folders, stop: threading.Event, selection: Selection | None = None) -> Plan:
+def _make_plan(
+    folders: Folders, stop: threading.Event, selection: Selection | None,
+    device: str | None, known: dict[str, PlayerCopyRecord],
+) -> Plan:
     source_dirs: set[dst.Ident] = set()
     files = sorted(_source_files(folders, source_dirs, stop, playlists=selection is not None))
     selected_lists: list[tuple[str, Fingerprint]] = []
@@ -367,13 +396,14 @@ def _make_plan(folders: Folders, stop: threading.Event, selection: Selection | N
         entry = (
             Candidate(parts, source, None, "conflict")
             if any(parts[:n] in ambiguous for n in range(1, len(parts) + 1))
-            else _compare(folders, parts, source, protected)
+            else _compare(folders, parts, source, protected, known.get("/".join(parts)), stop)
         )
         entries.append(entry)
     state = (
         str(folders.source), folders.source_id, str(folders.target), folders.target_id,
         (selection.albums, selected_lists) if selection is not None else None,
-        [(entry.parts, entry.source, entry.target, entry.status) for entry in entries],
+        device,
+        [(entry.parts, entry.source, entry.target, entry.status, entry.baseline, entry.checksum) for entry in entries],
     )
     token = hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()
     return Plan(entries, source_dirs, token, folders.target_dir.free(), ignored)
@@ -385,7 +415,69 @@ def _same_mount(path: Path, expected: dst.Ident) -> None:
             raise CopyError(Msg("player_copy.stale"))
 
 
-def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event) -> None:
+def _device_marker(folders: Folders) -> str | None:
+    try:
+        st = folders.target_dir.info(DEVICE_MARKER)
+    except FileNotFoundError:
+        return None
+    if dst.is_link_stat(st) or not stat.S_ISREG(st.st_mode) or st.st_size != 32:
+        return None
+    with _file(folders.target_dir, DEVICE_MARKER, _fingerprint(st)) as file:
+        marker = file.read(33).decode("ascii", errors="replace")
+    return marker if re.fullmatch(r"[a-f0-9]{32}", marker) else None
+
+
+def _create_marker(folders: Folders) -> str | None:
+    _same_mount(folders.target, folders.target_id)
+    marker = uuid4().hex
+    try:
+        fd = folders.target_dir.open(DEVICE_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+    except FileExistsError:
+        # Keep files created by someone else, including invalid markers.
+        return None
+    with os.fdopen(fd, "wb") as file:
+        file.write(marker.encode("ascii"))
+        file.flush()
+        os.fsync(file.fileno())
+    return marker
+
+
+def _publish_update(dest: Directory, tmp: str, entry: Candidate, stop: threading.Event) -> None:
+    name = entry.parts[-1]
+    if entry.target is None or entry.baseline is None:
+        raise CopyError(Msg("player_copy.stale"))
+    # Keep the original open through the POSIX move so a racing arrival cannot
+    # masquerade as the old entry, even on FAT where a move can change its inode.
+    previous = f"FlacFlow previous {uuid4().hex}.backup"
+    with _file(dest, name, entry.target, check_after=False) as old:
+        if _digest(old, stop).hex() != entry.baseline or _fingerprint(os.fstat(old.fileno())) != entry.target:
+            raise CopyError(Msg("player_copy.stale"))
+        if os.name == "nt":
+            old.close()
+        move_player_backup(dest.name(name), dest.name(previous), dir_fd=dest.fd)
+        try:
+            fingerprint = _fingerprint(dest.info(previous))
+            original_id = entry.target[:2] if old.closed else _fingerprint(os.fstat(old.fileno()))[:2]
+            if fingerprint[:2] != original_id:
+                raise CopyError(Msg("player_copy.stale"))
+            with _file(dest, previous, fingerprint) as displaced:
+                if _digest(displaced, stop).hex() != entry.baseline:
+                    raise CopyError(Msg("player_copy.stale"))
+            _check(stop)
+            publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+        except Exception:
+            # A concurrent arrival wins the name. Preserve the displaced entry for recovery.
+            try:
+                move_player_backup(dest.name(previous), dest.name(name), dir_fd=dest.fd)
+            except OSError as exc:
+                raise CopyError(Msg("player_copy.backup_kept", path=entry.path, backup=previous)) from exc
+            raise
+        if _fingerprint(dest.info(previous)) != fingerprint:
+            raise CopyError(Msg("player_copy.backup_kept", path=entry.path, backup=previous))
+        os.unlink(dest.name(previous), dir_fd=dest.fd)
+
+
+def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event) -> str:
     _check(stop)
     source_id, target_id = folders.source_id, folders.target_id
     _same_mount(folders.source, source_id)
@@ -404,6 +496,8 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
             try:
                 with _file(src, name, entry.source) as original:
                     source_hash = _digest(original, stop, output)
+                if entry.checksum is not None and source_hash.hex() != entry.checksum:
+                    raise CopyError(Msg("player_copy.stale"))
                 output.flush()
                 os.fsync(fd)
                 written = _fingerprint(os.fstat(fd))
@@ -430,11 +524,15 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
                     if _fingerprint(dest.info(tmp)) != written:
                         raise CopyError(Msg("player_copy.stale"))
                     try:
-                        publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+                        if entry.status == "update":
+                            _publish_update(dest, tmp, entry, stop)
+                        else:
+                            publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
                     except OSError as exc:
                         if exc.errno not in (errno.ENOTSUP, errno.ENOSYS):
                             raise
                         raise CopyError(Msg("player_copy.publish_unsupported")) from exc
+                return source_hash.hex()
             finally:
                 with suppress(FileNotFoundError):
                     if dest.fd is None:
@@ -445,8 +543,9 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
 
 
 class PlayerCopyManager:
-    def __init__(self, settings: Settings, bus: EventBus):
+    def __init__(self, settings: Settings, bus: EventBus, engine: Engine):
         self.settings = settings
+        self.engine = engine
         self.bus = bus
         self.lock = threading.Lock()
         self.stop = threading.Event()
@@ -483,12 +582,38 @@ class PlayerCopyManager:
                 "playlists": sorted(playlists),
             }
 
-    def preview(self, source: str, target: str, selection: Selection | None = None) -> dict[str, Any]:
+    def _plan(
+        self, folders: Folders, stop: threading.Event, selection: Selection | None, update: bool,
+    ) -> tuple[Plan, str | None]:
+        device = _device_marker(folders)
+        records: dict[str, PlayerCopyRecord] = {}
+        if device is not None and update:
+            with Session(self.engine) as session:
+                rows = session.exec(select(PlayerCopyRecord).where(
+                    PlayerCopyRecord.device_id == device,
+                    PlayerCopyRecord.source_root == str(folders.source),
+                ))
+                records = {row.rel_path: row for row in rows}
+        return _make_plan(folders, stop, selection, device, records), device
+
+    def _record(self, folders: Folders, device: str, entry: Candidate, checksum: str) -> None:
+        record = PlayerCopyRecord(
+            device_id=device, source_root=str(folders.source), rel_path=entry.path,
+            sha256=checksum, source_stat=json.dumps(entry.source),
+        )
+        with Session(self.engine) as session:
+            session.merge(record)
+            session.commit()
+
+    def preview(
+        self, source: str, target: str, selection: Selection | None = None, update: bool = False,
+    ) -> dict[str, Any]:
         with _folders(self.settings, source, target) as folders:
-            return _make_plan(folders, threading.Event(), selection).view()
+            plan, _device = self._plan(folders, threading.Event(), selection, update)
+            return plan.view()
 
     def start(
-        self, source: str, target: str, token: str, selection: Selection | None = None,
+        self, source: str, target: str, token: str, selection: Selection | None = None, update: bool = False,
     ) -> dict[str, Any]:
         if self.is_running():
             raise CopyError(Msg("player_copy.busy"))
@@ -496,7 +621,7 @@ class PlayerCopyManager:
             pass
         self.stop.clear()
         self._update(phase="checking", target=target, done=0, total=0, bytes_copied=0, error=None)
-        self.thread = threading.Thread(target=self._run, args=(source, target, token, selection), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(source, target, token, selection, update), daemon=True)
         self.thread.start()
         return self.view()
 
@@ -508,24 +633,30 @@ class PlayerCopyManager:
             self.thread.join()
         return True
 
-    def _run(self, source: str, target: str, token: str, selection: Selection | None) -> None:
+    def _run(self, source: str, target: str, token: str, selection: Selection | None, update: bool) -> None:
         error = None
         phase = "done"
         try:
             with _folders(self.settings, source, target) as folders:
-                plan = _make_plan(folders, self.stop, selection)
+                plan, device = self._plan(folders, self.stop, selection, update)
                 if token != plan.token:
                     raise CopyError(Msg("player_copy.stale"))
-                missing = plan.missing
-                if sum(entry.source[2] for entry in missing) > plan.free:
+                copies = plan.copies
+                if sum(entry.source[2] for entry in copies) > plan.free:
                     raise CopyError(Msg("player_copy.space"))
-                self._update(phase="copying", total=len(missing))
+                self._update(phase="copying", total=len(copies))
                 protected = plan.source_dirs | folders.protected
                 written = 0
-                for n, entry in enumerate(missing, start=1):
-                    _copy(folders, entry, protected, self.stop)
+                for n, entry in enumerate(copies, start=1):
+                    if entry.status == "update" and _device_marker(folders) != device:
+                        raise CopyError(Msg("player_copy.stale"))
+                    checksum = _copy(folders, entry, protected, self.stop)
                     written += entry.source[2]
                     self._update(done=n, bytes_copied=written)
+                    if device is None and n == 1:
+                        device = _create_marker(folders)
+                    if device is not None and _device_marker(folders) == device:
+                        self._record(folders, device, entry, checksum)
         except Cancelled:
             phase = "cancelled"
         except CopyError as exc:

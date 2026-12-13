@@ -54,6 +54,10 @@ Preview the transfer to see missing files, files with the same path and size, co
 
 Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
 
+To update changed exports, check *Update changed exports previously copied to this player* before you preview. FlacFlow records verified transfers and identifies the player folder with a small hidden file. An update is offered when an export has changed and the player still holds the exact bytes FlacFlow transferred before. Copies that predate this feature and files you changed on the player are skipped. A transfer with updates asks you to confirm those replacements. Files present only on the player stay there.
+
+When updating a file, FlacFlow moves the verified previous copy aside first. If another file takes that name while the update is running, both files are kept and the report gives the backup name.
+
 The player filesystem must support publishing the verified file without replacing an existing entry. This works with FAT32 on macOS. FlacFlow stops with a filesystem error on exFAT cards using the built-in macOS driver.
 
 

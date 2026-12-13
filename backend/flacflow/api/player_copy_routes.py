@@ -30,6 +30,7 @@ class SelectionRequest(BaseModel):
 
 class TransferRequest(FoldersRequest):
     selection: SelectionRequest | None = None
+    update: bool = False
 
     def scope(self) -> Selection | None:
         return self.selection.value() if self.selection is not None else None
@@ -60,7 +61,7 @@ def catalog(body: FoldersRequest, request: Request) -> dict[str, Any]:
 def preview(body: TransferRequest, request: Request) -> dict[str, Any]:
     manager: PlayerCopyManager = request.app.state.player_copy
     try:
-        return manager.preview(body.source, body.target, body.scope())
+        return manager.preview(body.source, body.target, body.scope(), body.update)
     except CopyError as exc:
         raise HTTPException(400, detail(exc)) from exc
     except OSError as exc:
@@ -78,7 +79,7 @@ def start(body: CopyRequest, request: Request) -> dict[str, Any]:
         ):
             raise fail(409, "player_copy.busy")
         try:
-            return manager.start(body.source, body.target, body.token, body.scope())
+            return manager.start(body.source, body.target, body.token, body.scope(), body.update)
         except CopyError as exc:
             raise HTTPException(400, detail(exc)) from exc
         except OSError as exc:
