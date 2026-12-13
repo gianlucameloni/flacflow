@@ -710,6 +710,7 @@ EN: dict[str, Any] = {
     "prov.regex_bad": "{what}: invalid regex ({error})",
     "prov.what_tag_regex": "tag regex",
     "prov.auto_object": "the automatic mode options must be an object",
+    "prov.auto_assisted_bool": "Assisted mode must be true or false.",
     "prov.auto_cleanup": "automatic cleanup can only be “Keep” or “Archive”",
     "prov.auto_profile": "invalid export profile",
     "prov.fraction": "{what}: give a number between 0 and 1 (0 excluded)",

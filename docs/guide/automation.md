@@ -45,6 +45,12 @@ queued until you close it, and while a job is working you cannot open a workspac
 *Apply structure*. Starting any of these jobs and the automatic job taking the slot all go through a single lock, so they cannot overtake each other. A job starts only if no export, folder check or apply structure is running. The export
 and cleanup notifications of the internal workspace are not sent: only one arrives. Media servers are notified as for any export.
 
+### Assisted mode
+
+Enable the provider's automatic mode and choose *Assisted* under *Mode*. When a new purchase is recognised with certainty, FlacFlow checks integrity, previews the provider and Common rules, and calculates paths with the saved export profile. The purchase opens in the regular Workspace with *Review preparation*, even if the checks found problems. A workspace already in use keeps the purchase queued.
+
+Use *Review preparation* to see the current proposal. Use *Apply rules…* to approve the tag changes and the normal Export page to approve and start the export separately. The Export page initially selects the preparation's export profile. Source cleanup remains a separate choice after export. Preparation itself leaves the tags, destinations, and source files untouched. The per-provider mode is included when exporting and importing settings.
+
 ### Simulate automatic mode
 
 With a workspace open, choose *Simulate automatic mode…* in its header. The preview uses the saved recognition settings, provider and Common rules, warning policy, export profile and current destination paths. It shows the proposed audio paths by album, whether the purchase would proceed and what would stop it. A purchase with mixed or uncertain providers is handled as one purchase, so the automatic job would stop before exporting any of its albums.

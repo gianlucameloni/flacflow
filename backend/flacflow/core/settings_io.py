@@ -103,6 +103,7 @@ def _hints_doc(p: Provider) -> dict[str, Any]:
 def _auto_doc(p: Provider, names: dict[int | None, str]) -> dict[str, Any]:
     a = auto_of(p)
     return {
+        **({"assisted": True} if a.get("assisted") else {}),
         "enabled": a["enabled"], "allow_warnings": a["allow_warnings"],
         "export_profile": names.get(a["export_profile_id"]), "cleanup": a["cleanup"],
     }
@@ -458,7 +459,7 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     name = auto_raw.get("export_profile") if isinstance(auto_raw, dict) else None
                     if name is not None and not isinstance(name, str):
                         raise LocalizedValueError(Msg("imp.export_profile_name"))
-                    auto = {"enabled": chk["enabled"], "allow_warnings": chk["allow_warnings"],
+                    auto = {**({"assisted": True} if chk.get("assisted") else {}), "enabled": chk["enabled"], "allow_warnings": chk["allow_warnings"],
                             "cleanup": chk["cleanup"], "export_profile": name}
                 except ValueError as exc:
                     e.append(Msg("imp.at", where=f"{w}.auto", message=error_msg(exc)))
@@ -798,8 +799,11 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
     profile_ids = {x.name: x.id for x in session.exec(select(ExportProfile)).all()}
     for row, a in auto_rows.values():
         pid = profile_ids.get(a["export_profile"] or "")
-        row.auto = {"enabled": a["enabled"] and pid is not None, "allow_warnings": a["allow_warnings"],
-                    "export_profile_id": pid, "cleanup": a["cleanup"]}
+        row.auto = {
+            **({"assisted": True} if a.get("assisted") else {}),
+            "enabled": a["enabled"] and (a["export_profile"] is None or pid is not None),
+            "allow_warnings": a["allow_warnings"], "export_profile_id": pid, "cleanup": a["cleanup"],
+        }
         session.add(row)
     for row in session.exec(select(Provider)).all():  # providers left alone: no dangling profile
         a = auto_of(row)

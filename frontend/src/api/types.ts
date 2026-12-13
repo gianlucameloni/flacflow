@@ -35,6 +35,12 @@ export interface WorkspaceInfo {
   id?: number;
   root_rel?: string;
   source_kind?: "folder" | "zip";
+  assisted?: {
+    provider: string;
+    profile_id: number | null;
+    status: AutomaticSimulation["status"];
+    reason: MsgText;
+  } | null;
   name?: string;
   error?: MsgText | null;
   warnings?: MsgText[];
@@ -410,6 +416,7 @@ export interface Hints {
 /** Automatic mode of a provider (DESIGN 14.11). */
 export interface AutoOptions {
   enabled: boolean;
+  assisted?: boolean;
   allow_warnings: boolean;
   export_profile_id: number | null;
   cleanup: "keep" | "archive";
@@ -437,6 +444,7 @@ export interface AutomaticSimulation {
   reason: MsgText;
   profile: string | null;
   cleanup: "keep" | "archive" | null;
+  assisted?: boolean;
   allow_warnings: boolean | null;
   destinations: string[];
   warnings?: MsgText[];
@@ -456,7 +464,7 @@ export interface AutomaticState {
   queued: number;
 }
 export interface PurchaseAuto {
-  status: "queued" | "running" | "done" | "needs_attention";
+  status: "queued" | "running" | "done" | "needs_attention" | "prepared";
   reason: MsgText | null;
   provider: string | null;
   at: string;

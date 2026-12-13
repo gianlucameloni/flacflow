@@ -15,26 +15,29 @@ const STATUS = {
   needs_check: "autoSimulation.needsCheck",
 } as const;
 
-export function AutoSimulation() {
+export function AutoSimulation({ prepared = false }: { prepared?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" onClick={() => setOpen(true)}>{t("autoSimulation.open")}</Button>
-      {open && <SimulationDialog onClose={() => setOpen(false)} />}
+      <Button variant={prepared ? "secondary" : "ghost"} onClick={() => setOpen(true)}>
+        {t(prepared ? "autoAssisted.review" : "autoSimulation.open")}
+      </Button>
+      {open && <SimulationDialog prepared={prepared} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function SimulationDialog({ onClose }: { onClose: () => void }) {
+function SimulationDialog({ onClose, prepared }: { onClose: () => void; prepared: boolean }) {
   const t = useT();
   const query = useQuery({ queryKey: ["automatic-simulation"], queryFn: api.simulateAutomatic, gcTime: 0, retry: false });
   const result = query.data;
+  const statusLabel = result?.status === "ready" && (prepared || result.assisted) ? "autoAssisted.ready" : result ? STATUS[result.status] : null;
   return (
     <Dialog
       open
-      title={t("autoSimulation.title")}
-      subtitle={t("autoSimulation.subtitle")}
+      title={t(prepared ? "autoAssisted.review" : "autoSimulation.title")}
+      subtitle={t(prepared ? "autoAssisted.preview" : "autoSimulation.subtitle")}
       size="lg"
       testId="automatic-simulation"
       onClose={onClose}
@@ -42,9 +45,9 @@ function SimulationDialog({ onClose }: { onClose: () => void }) {
     >
       {query.isLoading && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
       {query.error && <Alert tone="error">{query.error.message}</Alert>}
-      {result && (
+      {result && statusLabel && (
         <>
-          <Alert tone={result.status === "blocked" ? "warn" : "info"} title={t(STATUS[result.status])}>
+          <Alert tone={result.status === "blocked" ? "warn" : "info"} title={t(statusLabel)}>
             {result.reason && t.msg(result.reason)}
           </Alert>
           {result.profile && (
@@ -69,7 +72,7 @@ function SimulationDialog({ onClose }: { onClose: () => void }) {
                   <span className="font-semibold">{album.album}</span>
                   <span className="text-zinc-500 dark:text-zinc-400">{album.provider ?? t("common.noProvider")}</span>
                   <Badge tone={result.status === "ready" && album.items ? "ok" : "neutral"}>
-                    {t(result.status === "ready" && !album.items ? "autoSimulation.noOutputs" : STATUS[result.status])}
+                    {t(result.status === "ready" && !album.items ? "autoSimulation.noOutputs" : statusLabel)}
                   </Badge>
                 </div>
                 {album.rule_changes > 0 && <p>{t("autoSimulation.ruleChanges", { n: album.rule_changes })}</p>}

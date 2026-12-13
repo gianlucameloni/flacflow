@@ -47,7 +47,7 @@ def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, A
         }
 
     result: dict[str, Any] = {
-        "status": "blocked", "reason": None, "profile": None, "cleanup": None,
+        "status": "blocked", "reason": None, "profile": None, "profile_id": None, "cleanup": None,
         "allow_warnings": None, "destinations": [], "albums": list(rows.values()),
     }
     if not albums:
@@ -59,7 +59,7 @@ def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, A
         return {**result, "reason": Msg("auto.mixed_providers")}
     provider = book.providers[next(iter(assigned.values()))]
     conf = auto_of(provider)
-    result.update(cleanup=conf["cleanup"], allow_warnings=conf["allow_warnings"])
+    result.update(cleanup=conf["cleanup"], allow_warnings=conf["allow_warnings"], assisted=bool(conf.get("assisted")))
     if not conf["enabled"]:
         return {**result, "status": "manual", "reason": Msg("auto.simulation_disabled", name=provider.name)}
 
@@ -109,7 +109,7 @@ def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, A
 
     try:
         profile = _profile_of(session, conf["export_profile_id"])
-        result["profile"] = profile.name
+        result.update(profile=profile.name, profile_id=profile.id)
         configs = profiles.load_configs(profile)
         dests = [d for d in profiles.DESTINATIONS if configs[d].enabled]
         if not dests:

@@ -127,6 +127,19 @@ export function AutoModeEditor({ auto, onChange }: { auto: AutoOptions; onChange
         <input type="checkbox" checked={auto.enabled} onChange={(e) => onChange({ ...auto, enabled: e.target.checked })} data-testid="auto-enabled" />
         {t("settings.automaticallyProcessNew")}
       </label>
+      {auto.enabled && (
+        <Field label={t("settingsSec.autoColMode")} hint={t("autoAssisted.settingHint")}>
+          <select
+            className="select"
+            data-testid="auto-processing-mode"
+            value={auto.assisted ? "assisted" : "automatic"}
+            onChange={(e) => onChange({ ...auto, assisted: e.target.value === "assisted" })}
+          >
+            <option value="automatic">{t("autoAssisted.automatic")}</option>
+            <option value="assisted">{t("autoAssisted.mode")}</option>
+          </select>
+        </Field>
+      )}
       <div className={`grid gap-3 sm:grid-cols-2 ${auto.enabled ? "" : "opacity-60"}`}>
         <Field label={t("common.exportProfile")} hint={t("settings.ifYouDo")}>
           <select className="select" value={auto.export_profile_id ?? ""} aria-label={t("settings.automaticExportProfile")} data-testid="auto-profile" onChange={(e) => onChange({ ...auto, export_profile_id: e.target.value === "" ? null : Number(e.target.value) })}>
