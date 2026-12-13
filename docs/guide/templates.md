@@ -73,4 +73,4 @@ are checked on case-insensitive NFC keys.
 
 ## See also
 
-[Export](export.md), [Apply structure](tools.md#apply-structure), [Settings](settings.md).
+[Export](export.md), [Apply structure](tools.md#apply-structure-and-tags), [Settings](settings.md).
