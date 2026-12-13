@@ -30,6 +30,7 @@ import { isBlocked } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
+import { VersionComparison } from "./VersionComparison";
 import { FolderBrowser } from "./FolderBrowser";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { labelMap, useT } from "../i18n";
@@ -56,7 +57,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
-function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+function AlbumRow({ a, checked, onToggle, compare }: { compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   const t = useT();
   const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
@@ -79,6 +80,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
         <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
           {albumTitle(a)}
         </Link>
+        {compare && <button className="ml-2" onClick={compare} data-testid="version-badge"><Badge tone="info">{t("versions.badge")}</Badge></button>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
         </div>
@@ -96,7 +98,7 @@ function AlbumRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean;
   );
 }
 
-function AlbumList({ flowSlot, missing, onClearMissing }: { flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
+function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Map<number, () => void>; flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const wsLoaded = useWorkspaceLoaded();
@@ -227,6 +229,7 @@ function AlbumList({ flowSlot, missing, onClearMissing }: { flowSlot: HTMLElemen
                 key={a.id}
                 a={a}
                 checked={picked.has(a.id)}
+                compare={compare.get(a.id)}
                 onToggle={() => {
                   const next = new Set(picked);
                   if (next.has(a.id)) next.delete(a.id);
@@ -257,6 +260,12 @@ export function WorkspacePage() {
   const refresh = () => {
     void qc.invalidateQueries();
   };
+  const versions = useQuery({
+    queryKey: ["albums", "versions", ws.data?.id],
+    queryFn: api.workspaceVersions,
+    enabled: ws.data?.status === "loaded" && (albums.data?.length ?? 0) > 1,
+  });
+  const [comparison, setComparison] = useState<number | null>(null);
   const pending = ws.data?.unexported_changes?.tracks ?? 0;
   const close = useMutation({
     // with unexported changes the user has just confirmed "Scarta le modifiche" (DESIGN 14.1)
@@ -327,6 +336,11 @@ export function WorkspacePage() {
     );
   }
 
+  const matches = versions.data?.workspace_id === w.id && (albums.data?.length ?? 0) > 1 ? versions.data : undefined;
+  const compare = new Map<number, () => void>();
+  matches?.groups.forEach((g, index) => {
+    for (const id of g.album_ids) if (!compare.has(id)) compare.set(id, () => setComparison(index));
+  });
   const review = workspaceReviewItems(albums.data ?? []);
   const reviewCount = review.block.length + review.decision.length;
 
@@ -375,6 +389,17 @@ export function WorkspacePage() {
           </ul>
         </Alert>
       )}
+      {versions.error && <Alert tone="warn">{t("versions.failed")}</Alert>}
+      {matches && compare.size > 1 && (
+        <Alert data-testid="versions-notice">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("versions.notice", { n: compare.size })}</span>
+            <Button size="sm" onClick={() => setComparison(0)} data-testid="compare-versions">{t("versions.compare")}</Button>
+          </div>
+        </Alert>
+      )}
+      {matches && compare.size > 1 && comparison !== null && <VersionComparison key={w.id} albums={albums.data ?? []} data={matches}
+            initial={comparison} onClose={() => setComparison(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
           label={t("workspace.workspaceView")}
@@ -390,7 +415,7 @@ export function WorkspacePage() {
         <div ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
+        <AlbumList compare={compare} flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
         <Suspense

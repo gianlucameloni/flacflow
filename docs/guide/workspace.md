@@ -133,6 +133,20 @@ The sheet must name one FLAC image in the same folder and list consecutive audio
 
 Review and export the split tracks as usual. Cleanup offers *Remove from workspace*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
 
+## Compare versions
+
+Bought the same album from two stores? Open the folder that contains both purchases.
+If FlacFlow finds a possible match, choose **Compare versions**. The labels above
+the table tell you why the albums came up together. A shared artist and title
+can mean two different masters. **Compare tracks** lets you check the lengths
+and see which tracks have the same audio MD5 in their FLAC headers.
+
+Check the copies you want to take to the export preview. If there are several
+groups, your choices carry over as you switch between them. **Decide later**
+closes the comparison and clears the checkboxes. Both purchases stay in the
+workspace. The check runs locally and uses the tags and audio information
+FlacFlow has already read.
+
 ## Review across albums
 
 Choose *Review* alongside *By album* and *All tracks* to see what needs your attention across the workspace. The tab count combines blocks and decisions. Inside the tab, blocks come first, followed by decisions, with related findings grouped by type. Each row links to its album and offers the same actions as the album's *To review* strip. A fix updates the count and can be undone from the Workspace header. Use *Keep as is* to dismiss a decision, then *Album info › Kept as is* to restore it.

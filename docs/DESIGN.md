@@ -25,6 +25,13 @@ In a container these are paths inside the container. A bind mount can expose a h
 
 ## 3. Workspace
 
+The workspace compares albums locally after loading. It indexes complete audio
+checksum sets with their formats, release identifiers, selected editions,
+barcodes with ordered titles, and artist/title pairs independently. A match
+on one criterion never extends a group formed by another. Duration agreement
+adds context to an existing match. The user chooses which copies to preview.
+The export planner checks destination paths independently of these hints.
+
 ### 3.1 Lifecycle
 
 One workspace owns the current purchase. Opening it starts a background load that scans tracks, stages files requiring extraction or conversion, reads their tags and audio properties, and saves the results. After loading, the server evaluates provider hints and queues integrity and destination checks. An interrupted load is reported on restart. A successfully loaded manual workspace can be reopened in its saved state.
