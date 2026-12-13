@@ -1,6 +1,6 @@
 import { Pause, Play, RotateCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { EqSettings, ListenMode } from "../audio/equalizer";
+import { effectiveListenMode, type EqSettings, type ListenMode } from "../audio/equalizer";
 import { frequencyAt, HIGH_DB, LOW_DB, type SpectrumGrid } from "../audio/spectrum";
 import { analyzePlayerSpectra, loadSpectrumSource, SpectrumPreviewTooLarge, spectrumWindow, type PlayerSpectra, type SpectrumSource } from "../audio/spectrumSource";
 import { fmtNumber, labelMap, useT } from "../i18n";
@@ -62,7 +62,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
   const [analysisError, setAnalysisError] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
   const source = loaded?.request === request ? loaded.source : null;
-  const result = rendered?.result;
+  const result = rendered?.settings.enabled === eqSettings.enabled ? rendered.result : undefined;
   const pending = rendered?.request !== request || rendered.settings !== eqSettings;
 
   useEffect(() => () => setListenMode("normal"), [setListenMode]);
@@ -124,7 +124,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
     return () => cancelAnimationFrame(frame);
   }, [result, now, playing, pausedTime]);
 
-  const active = listenMode === "normal" ? (eqSettings.enabled ? "equalized" : "original") : listenMode;
+  const active = effectiveListenMode(eqSettings.enabled, listenMode);
   const error = audioUnavailable ? t("player.eqUnavailable")
     : loadError === "large" ? t("spectrum.previewTooLarge")
       : loadError || analysisError ? t("spectrum.failed") : null;
@@ -175,7 +175,7 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
             key={mode}
             size="sm"
             variant={active === mode ? "primary" : "secondary"}
-            disabled={!audioReady}
+            disabled={!audioReady || (!eqSettings.enabled && mode !== "original")}
             aria-pressed={active === mode}
             onClick={() => listen(mode)}
             data-testid={`spectrum-listen-${mode}`}
@@ -183,6 +183,9 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
             {NAMES[mode]}
           </Button>
         ))}
+        {audioReady && !eqSettings.enabled && (
+          <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.eqBypassed")}</span>
+        )}
         {active === "difference" && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("spectrum.differenceMonitor")}</span>}
       </div>
       {error ? (
@@ -212,7 +215,9 @@ export function PlayerSpectrumDialog({ item, url, playback, time, duration, onCl
             )}
           </div>
           <div ref={plot} className="space-y-2" data-testid="spectrum-plots">
-            {PANELS.map((pane, i) => <SpectrumPlot key={pane} pane={pane} levels={result.planes[i]!} spectra={result} seek={seekTo} />)}
+            {PANELS.map((pane, i) => (
+              <SpectrumPlot key={pane} pane={pane} levels={result.planes[i]!} spectra={result} eqEnabled={eqSettings.enabled} seek={seekTo} />
+            ))}
             <div className="ml-14 flex justify-between text-xs tabular-nums text-zinc-600 dark:text-zinc-300" data-testid="spectrum-time-axis">
               {TIME_TICKS.map((fraction) => {
                 const seconds = result.start + fraction * (result.end - result.start);
@@ -242,15 +247,22 @@ function frequencyText(hz: number) {
   return hz >= 1000 ? `${fmtNumber(hz / 1000, hz % 1000 ? 2 : 0)} kHz` : `${fmtNumber(hz, 0)} Hz`;
 }
 
-function SpectrumPlot({ pane, levels, spectra, seek }: { pane: Panel; levels: Float32Array; spectra: PlayerSpectra; seek: (time: number) => void }) {
+function SpectrumPlot({ pane, levels, spectra, eqEnabled, seek }: {
+  pane: Panel;
+  levels: Float32Array;
+  spectra: PlayerSpectra;
+  eqEnabled: boolean;
+  seek: (time: number) => void;
+}) {
   const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const { grid, start, end, frames, channels, leadIn } = spectra;
   const { sampleRate, fftSize, minHz, maxHz } = grid;
   const silent = useMemo(() => levels.every((x) => x <= LOW_DB), [levels]);
   const name = NAMES[pane];
-  const method = pane === "difference" ? t("spectrum.methodDifference")
-    : pane === "equalized" ? t("spectrum.methodEqualized") : t("spectrum.methodOriginal");
+  const method = pane === "original" ? t("spectrum.methodOriginal")
+    : !eqEnabled ? t("spectrum.eqBypassed")
+      : pane === "difference" ? t("spectrum.methodDifference") : t("spectrum.methodEqualized");
   const rows: [string, string][] = [
     [t("spectrum.signal"), method],
     [t("spectrum.time"), t("spectrum.dspTime", { from: fmtNumber(start, 3), to: fmtNumber(end, 3), frames: fmtNumber(frames) })],

@@ -2,7 +2,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { createLiveEqualizer, DEFAULT_EQ, type EqSettings, type ListenMode } from "./equalizer";
 
 export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
-  const [eqSettings, setEqSettings] = useState<EqSettings>(DEFAULT_EQ);
+  const [eqSettings, updateEqSettings] = useState<EqSettings>(DEFAULT_EQ);
   const [listenMode, setListenMode] = useState<ListenMode>("normal");
   const [volume, setVolume] = useState(1);
   const [sampleRate, setSampleRate] = useState<number | null>(null);
@@ -11,6 +11,11 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
   const graph = useRef<ReturnType<typeof createLiveEqualizer> | null>(null);
   const values = useRef({ eqSettings, listenMode, volume });
   values.current = { eqSettings, listenMode, volume };
+
+  const setEqSettings = useCallback((settings: EqSettings) => {
+    updateEqSettings(settings);
+    if (!settings.enabled) setListenMode("normal");
+  }, []);
 
   // Run from the gesture that starts or resumes the player. Keep native playback until the
   // context is running, since attaching a media source reroutes the element permanently.

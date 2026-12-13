@@ -13,6 +13,11 @@ export type EqSettings = {
 
 export type ListenMode = "normal" | "original" | "equalized" | "difference";
 
+export function effectiveListenMode(enabled: boolean, mode: ListenMode): Exclude<ListenMode, "normal"> {
+  if (!enabled) return "original";
+  return mode === "normal" ? "equalized" : mode;
+}
+
 export const MAX_EQ_BANDS = 12;
 export const EQ_LIMITS = {
   frequency: { min: 20, max: 20_000 },
@@ -102,9 +107,10 @@ export function createLiveEqualizer(context: AudioContext) {
     },
     configure(settings: EqSettings, mode: ListenMode, level: number, smooth = true) {
       chain.configure(settings, smooth);
-      let dryLevel = Number(mode === "original" || (mode === "normal" && !settings.enabled));
+      const active = effectiveListenMode(settings.enabled, mode);
+      let dryLevel = Number(active === "original");
       let wetLevel = 1 - dryLevel;
-      if (mode === "difference") {
+      if (active === "difference") {
         // Keep both sides of the subtraction at the same level. Allow headroom for positive EQ gains.
         const boost = settings.bands.slice(0, MAX_EQ_BANDS).reduce(
           (sum, band) => sum + Math.max(0, limitEq(band.gain, EQ_LIMITS.gain, 0)), 0,

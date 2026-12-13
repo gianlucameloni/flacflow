@@ -384,7 +384,8 @@ returns the player to its usual EQ setting.
 
 The difference subtracts each original sample from the corresponding equalized sample before the
 spectrum is calculated. Listening to the difference uses attenuation for headroom. The equalized plot
-uses the configured bands and preamp at the player's sample rate, even with EQ bypassed in normal playback.
+uses the active bands and preamp at the player's sample rate. With EQ off, *Equalized* matches
+*Original* and *Difference* is silent. Switch EQ back on to compare your last settings again.
 
 The browser shows the whole track when it fits in memory. For larger tracks, the three plots follow
 playback together. As the cursor approaches the right edge, the player prepares the next section

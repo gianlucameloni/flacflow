@@ -1041,6 +1041,7 @@ export const en: Record<MessageKey, Message> = {
   "spectrumSignal.equalized": "Equalized",
   "spectrumSignal.difference": "Difference",
   "spectrum.differenceMonitor": "The difference plays at a reduced level for headroom.",
+  "spectrum.eqBypassed": "Equalizer off. The equalized plot matches the original and the difference is silent.",
   "spectrum.reading": "Reading audio…",
   "spectrum.calculating": "Calculating spectrograms…",
   "spectrum.updating": "Updating spectrograms…",
