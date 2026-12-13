@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { ExportRoot } from "../api/types";
 import { setLangChoice, useLangChoice, useT, type LangChoice } from "../i18n";
+import { ReleaseCheck } from "./ReleaseCheck";
 import { Loading, SectionShell } from "./SettingsShell";
 import { Alert } from "./ui/Alert";
 import { Field } from "./ui/Field";
@@ -58,6 +59,7 @@ export function InfoSection() {
             <div>
               {t("settingsSec.version")}: <code data-testid="info-version">{c.version}</code>
             </div>
+            <ReleaseCheck version={c.version} />
           </div>
           <div className="card space-y-3 p-4">
             <h3 className="text-base font-semibold">{t("settingsSec.envConfig")}</h3>

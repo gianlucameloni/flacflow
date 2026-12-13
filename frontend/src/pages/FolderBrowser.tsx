@@ -102,7 +102,17 @@ export function FolderBrowser() {
               <li className="px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{t("common.noSubfolders")}</li>
             )}
             {data.entries.map((e) =>
-              e.kind === "zip" ? (
+              e.kind === "cue" ? (
+                <li key={e.path} className="flex items-center justify-between gap-2 px-4 py-1.5" data-testid="cue-entry">
+                  <div className="flex min-w-0 items-center gap-2 text-sm">
+                    <span className="break-all font-medium">{e.name}</span>
+                    <Badge tone="info">{t("cue.label")}</Badge>
+                  </div>
+                  <Button disabled={open.isPending} onClick={() => open.mutate(e.path)}>
+                    {t("cue.open")}
+                  </Button>
+                </li>
+              ) : e.kind === "zip" ? (
                 <li key={e.path} className="flex items-center gap-2 px-4 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60" data-testid="zip-entry">
                   <div className="flex flex-1 flex-wrap items-center gap-2 py-1 text-sm">
                     <Archive size={16} aria-hidden className="text-zinc-500 dark:text-zinc-400" />

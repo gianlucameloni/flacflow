@@ -34,7 +34,9 @@ import type {
   RestructureRequest,
   RestructureState,
   FolderCheckState,
+  PlayerCopyCatalog,
   PlayerCopyFolders,
+  PlayerCopyRequest,
   PlayerCopyPreview,
   PlayerCopyState,
   HistoryRunInfo,
@@ -477,9 +479,11 @@ export const api = {
     request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
   /** Verifica cartella (DESIGN 14.4) */
   playerCopyState: () => request<PlayerCopyState>("api/player-copy"),
-  playerCopyPreview: (folders: PlayerCopyFolders) =>
+  playerCopyCatalog: (folders: PlayerCopyFolders) =>
+    request<PlayerCopyCatalog>("api/player-copy/catalog", { method: "POST", ...json(folders) }),
+  playerCopyPreview: (folders: PlayerCopyRequest) =>
     request<PlayerCopyPreview>("api/player-copy/preview", { method: "POST", ...json(folders) }),
-  playerCopyStart: (plan: PlayerCopyFolders & { token: string }) =>
+  playerCopyStart: (plan: PlayerCopyRequest & { token: string }) =>
     request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
   playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),
   folderCheckState: () => request<FolderCheckState>("api/folder-check"),
