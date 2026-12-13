@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, func, select
 
-from ..core import cueimport, general, overlay, sources, zipimport
+from ..core import cueimport, general, overlay, sources, versions, zipimport
 from ..core import tags as T
 from ..core.assisted_workspace import assisted_view
 from ..core.events import EventBus
@@ -469,6 +469,14 @@ def _get_album(session: Session, ws: Workspace, album_id: int) -> Album:
     if album is None or album.workspace_id != ws.id:
         raise fail(404, "album.not_found")
     return album
+
+
+@router.get("/workspace/versions")
+def workspace_versions(
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    return versions.comparison(session, ws)
 
 
 @router.get("/albums")

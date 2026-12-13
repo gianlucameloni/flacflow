@@ -2029,3 +2029,17 @@ export interface MediaServerInput {
   path_map: { from: string; to: string }[];
   timeout: number;
 }
+
+export type VersionEvidence = "audio" | "release" | "group" | "selection" | "barcode" | "metadata" | "durations";
+export interface EditionTrack {
+  disc: number;
+  number: number | null;
+  title: string;
+  duration: number;
+  audio: number | null;
+}
+export interface WorkspaceVersions {
+  workspace_id: number;
+  groups: { album_ids: number[]; reasons: VersionEvidence[] }[];
+  albums: Record<number, { bytes: number; cover: [number, number] | null; tracks: EditionTrack[] }>;
+}

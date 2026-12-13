@@ -1,4 +1,5 @@
 import type {
+  WorkspaceVersions,
   TagCoverage,
   ReviewCorrection,
   AutoOptions,
@@ -165,6 +166,7 @@ export const api = {
     }),
   /** ``discard``: close although there are unexported changes (DESIGN 14.1) */
   closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
+  workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   albums: () => request<AlbumSummary[]>("api/albums"),
   albumTracks: (id: number) => request<AlbumTracks>(`api/albums/${id}/tracks`),
   undo: (revision?: string | null) => {
