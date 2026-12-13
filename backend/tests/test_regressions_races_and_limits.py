@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from conftest import wait_until
 from test_cleanup import album_id, open_ws
 from test_export import plan, run_export
 from test_export_roots import client1, one_root, put_bases, root  # noqa: F401
@@ -150,6 +151,8 @@ def test_forget_history_refused_while_export_runs(client, library, monkeypatch):
     assert client.delete("/api/export-history/1").status_code == 409
     client.post(f"/api/export/runs/{run['id']}/cancel")
     wait_run(client, run["id"])
+    # The terminal run status is committed before the worker finishes the history record.
+    wait_until(lambda: not client.app.state.exporter.is_running(), what="export worker shutdown")
     assert client.delete("/api/export-history").status_code == 200
 
 
