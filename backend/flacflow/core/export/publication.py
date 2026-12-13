@@ -17,17 +17,34 @@ def publish(tmp: Path, dest: Path) -> None:
         os.replace(tmp, dest)
 
 
+def _move_new(source: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:
+    """Atomically move an entry when the destination name is unoccupied."""
+    if os.name == "nt":
+        # Windows rename fails when the destination exists.
+        os.rename(source, dest)
+    elif dir_fd is None or not _rename_new(dir_fd, os.fsencode(source), os.fsencode(dest)):
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+
+def move_player_backup(source: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:
+    """Reserve or restore a player backup in the same directory without replacing a file."""
+    if Path(source).parent != Path(dest).parent or not any(
+        p.match("FlacFlow previous *.backup") for p in (Path(source), Path(dest))
+    ):
+        raise OSError(errno.EINVAL, "Unexpected player backup path")
+    _move_new(source, dest, dir_fd=dir_fd)
+
+
 def publish_new(tmp: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:
     """Publish a verified player transfer within its destination directory."""
     if Path(tmp).parent != Path(dest).parent or not Path(tmp).match(".flacflow-player-*.part"):
         raise OSError(errno.EINVAL, "Unexpected player transfer path")
-    if os.name == "nt":
-        # Windows rename fails when the destination exists.
-        os.rename(tmp, dest)
-        return
-    if dir_fd is not None and _rename_new(dir_fd, os.fsencode(tmp), os.fsencode(dest)):
-        return
-    os.link(tmp, dest, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
+    try:
+        _move_new(tmp, dest, dir_fd=dir_fd)
+    except OSError as exc:
+        if exc.errno != errno.ENOTSUP or os.name == "nt":
+            raise
+        os.link(tmp, dest, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
 
 
 def _rename_new(fd: int, source: bytes, dest: bytes) -> bool:
