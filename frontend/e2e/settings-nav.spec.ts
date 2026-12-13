@@ -167,6 +167,77 @@ test("the Discogs token is removed through the save bar", async ({ page, api }) 
   await expect.poll(async () => (await api.json<{ discogs_token: string }>("get", "/api/settings/general")).discogs_token).toBe("none");
 });
 
+test("the fanart.tv key can be tested, saved, and removed independently of Discogs", async ({ page, api }) => {
+  const key = "x".repeat(32);
+  const settings = "/api/settings/general";
+  const checkPath = `${settings}/test-fanart`;
+  const credentials = () => api.json<{ fanart_api_key: string; discogs_token: string }>("get", settings);
+  const nextSave = () => page.waitForRequest((request) =>
+    request.method() === "PUT" && new URL(request.url()).pathname === settings,
+  );
+  await page.route(`**${checkPath}`, (route) => route.fulfill({ json: { status: "valid" } }));
+  await api.json("put", settings, { discogs_token: "e2e-token", fanart_api_key: "" });
+  try {
+    await page.goto("/#/settings?tab=albums&section=online");
+    const input = page.getByTestId("fanart-key");
+    const testKey = page.getByTestId("fanart-test");
+    await expect(input).toHaveAttribute("type", "password");
+    await expect(testKey).toBeDisabled();
+    await input.fill(` ${key} `);
+    const verifying = page.waitForRequest(`**${checkPath}`);
+    await testKey.click();
+    const verification = await verifying;
+    expect(verification.method()).toBe("POST");
+    expect(verification.postDataJSON()).toEqual({ key });
+    await expect(page.getByTestId("fanart-result")).toHaveText("Chiave valida");
+    expect(await credentials()).toMatchObject({ fanart_api_key: "none", discogs_token: "setting" });
+
+    const saving = nextSave();
+    await page.getByTestId("unsaved-save").click();
+    expect((await saving).postDataJSON()).toEqual({ fanart_api_key: key });
+    await expect(page.getByTestId("fanart-key-state")).toHaveText("impostato");
+    await expect(input).toHaveValue("");
+    await expect.poll(credentials).toMatchObject({ fanart_api_key: "setting", discogs_token: "setting" });
+
+    await page.getByTestId("fanart-key-clear").click();
+    await expect(page.getByTestId("unsaved-bar")).toBeVisible();
+    await expect(testKey).toBeDisabled();
+    expect(await credentials()).toMatchObject({ fanart_api_key: "setting", discogs_token: "setting" });
+    const removing = nextSave();
+    await page.getByTestId("unsaved-save").click();
+    expect((await removing).postDataJSON()).toEqual({ fanart_api_key: "" });
+    await expect(page.getByTestId("fanart-key-state")).toHaveText("non impostato");
+    await expect.poll(credentials).toMatchObject({ fanart_api_key: "none", discogs_token: "setting" });
+  } finally {
+    await api.json("put", settings, { fanart_api_key: "", discogs_token: "" });
+  }
+});
+
+test("the environment fanart.tv key can be tested from its read-only field", async ({ page }) => {
+  const settings = "/api/settings/general";
+  const checkPath = `${settings}/test-fanart`;
+  await page.route(`**${settings}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), fanart_api_key: "env" } });
+  });
+  await page.route(`**${checkPath}`, (route) => route.fulfill({ json: { status: "valid" } }));
+  await page.goto("/#/settings?tab=albums&section=online");
+
+  const input = page.getByTestId("fanart-key");
+  await expect(page.getByTestId("fanart-key-state")).toHaveText("da variabile d'ambiente");
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("fanart-key-clear")).toHaveCount(0);
+
+  const verifying = page.waitForRequest(`**${checkPath}`);
+  await page.getByTestId("fanart-test").click();
+  const verification = await verifying;
+  expect(verification.method()).toBe("POST");
+  expect(verification.postDataJSON()).toEqual({});
+  await expect(page.getByTestId("fanart-result")).toHaveText("Chiave valida");
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+});
+
 test("System › Info shows the version and the environment configuration", async ({ page }) => {
   await page.goto("/#/settings?tab=system&section=info");
   await expect(page.getByTestId("info-version")).not.toBeEmpty();
