@@ -16,6 +16,17 @@ The launchers are unsigned. If your desktop declines to open a launcher, open a 
 
 Keep your configuration, exports and music outside the application folder. Extract upgrades into a fresh folder.
 
+## Install on Windows with Scoop
+
+If you use Scoop, install the x64 standalone build from the project's release manifest in PowerShell.
+
+```powershell
+scoop install https://github.com/gianlucameloni/flacflow/releases/latest/download/flacflow.json
+flacflow --demo --port 0
+```
+
+You can also open **FlacFlow** from the Start menu. Scoop verifies the ZIP against the SHA-256 digest in the manifest. Each release hosts its own manifest. To install a specific version, use its `releases/download/vX.Y.Z/flacflow.json` URL.
+
 ## Sources and licenses
 
 The top-level `LICENSE` covers FlacFlow. Its [source releases](https://github.com/gianlucameloni/flacflow/releases) include the application and packaging scripts. The audio tools' source archives, checksums, license texts and build script are in `audio/sources` and `audio/licenses`. The `notices` folder contains the Python runtime build recipe and licenses, frontend package notices and the Mutagen source. Python package licenses are included with the installed distributions in `runtime`. See `backend/uv.lock` for dependency versions, source URLs and hashes.
