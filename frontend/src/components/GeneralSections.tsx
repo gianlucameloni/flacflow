@@ -513,7 +513,8 @@ function CredentialField({ origin, label, help, testId, draft, change, children 
 }) {
   const t = useT();
   // null marks removal for the save bar. An empty input leaves the stored value alone.
-  const state = draft === null ? t("settingsSec.tokenWillBeRemoved") : origin === "env" ? t("settings.tokenFromEnv") : origin === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet");
+  const placeholder = t(origin === "none" ? "settings.tokenNotSet" : "settings.tokenSet");
+  const state = draft === null ? t("settingsSec.tokenWillBeRemoved") : origin === "env" ? t("settings.tokenFromEnv") : placeholder;
   return (
     <Field label={label} hint={help}>
       <div className="flex flex-wrap items-center gap-2">
@@ -526,7 +527,7 @@ function CredentialField({ origin, label, help, testId, draft, change, children 
           disabled={origin === "env" || draft === null}
           data-testid={testId}
           aria-label={label}
-          placeholder={origin === "setting" ? t("settings.tokenSet") : t("settings.tokenNotSet")}
+          placeholder={placeholder}
           onChange={(e) => change(e.target.value)}
         />
         <span className={hint} data-testid={`${testId}-state`}>{state}</span>

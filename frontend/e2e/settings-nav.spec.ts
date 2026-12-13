@@ -245,3 +245,19 @@ test("System › Info shows the version and the environment configuration", asyn
   await expect(page.getByTestId("info-lrclib")).toContainText("http");
   await expect(page.getByTestId("info-hosts")).not.toBeEmpty();
 });
+
+test("environment credentials show set without exposing the values", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await page.route("**/api/settings/general", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), discogs_token: "env", fanart_api_key: "env" } });
+  });
+  await page.goto("/#/settings?tab=albums&section=online");
+  for (const id of ["discogs-token", "fanart-key"]) {
+    const field = page.getByTestId(id);
+    await expect(field).toBeDisabled();
+    await expect(field).toHaveValue("");
+    await expect(field).toHaveAttribute("placeholder", "set");
+    await expect(page.getByTestId(`${id}-state`)).toHaveText("from environment");
+  }
+});
