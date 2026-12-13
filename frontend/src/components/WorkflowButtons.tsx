@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Play } from "lucide-react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
@@ -18,7 +19,7 @@ import { Button } from "./ui/Button";
  * («Not applied»), never of the library; the other albums still waiting go in the tooltip. «Go to export» is the
  * same: no library count, and the Export page opens with that album alone selected (`?only=`).
  */
-export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => void; title: string; slot?: HTMLElement | null; albumId?: number }) {
+export function WorkflowButtons({ onRun, title, slot, albumId, exportAction }: { onRun: () => void; title: string; slot?: HTMLElement | null; albumId?: number; exportAction?: ReactNode }) {
   const t = useT();
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
@@ -62,7 +63,7 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
               </Badge>
             )}
       </Button>
-      <Link
+      {exportAction ?? <Link
         to="/export"
         search={albumId !== undefined ? { only: String(albumId) } : notReady.length > 0 ? { exclude: notReady.map((a) => a.id).join(",") } : {}}
         className={`btn ${stage === "export" ? "btn-primary" : ""}`}
@@ -70,7 +71,7 @@ export function WorkflowButtons({ onRun, title, slot, albumId }: { onRun: () => 
         title={albumId !== undefined ? t("workspace.exportThisAlbum") : t("workspace.nextStepWrite")}
       >
         {exportLabel} <ArrowRight size={16} aria-hidden />
-      </Link>
+      </Link>}
     </div>
   );
   if (slot === null) return null; // the slot is not mounted yet

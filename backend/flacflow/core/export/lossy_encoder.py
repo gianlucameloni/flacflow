@@ -17,7 +17,6 @@ the tags and the cover afterwards.
 from __future__ import annotations
 
 import base64
-import os
 import re
 import shutil
 import subprocess
@@ -39,6 +38,7 @@ from .flac_writer import Cancelled, tmp_path_for
 from .images import PreparedImage
 from .mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
 from .profiles import OPUS_SAMPLE_RATE, OpusConfig
+from .publication import publish
 
 ITUNES = "com.apple.iTunes"
 
@@ -371,7 +371,7 @@ def write_lossy(
             write_mp4_tags(tmp, tags, cover)
         if check_cancel:
             check_cancel()
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
