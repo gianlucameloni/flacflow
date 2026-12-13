@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import jpeg_bytes, txt
+from conftest import jpeg_bytes, txt, wait_until
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC, Picture
 from mutagen.mp4 import MP4
@@ -457,12 +457,19 @@ def hook(script_name: str, **kw):
     return {"script": script_name, "enabled": True, **kw}
 
 
+def wait_for_export_hooks(client):
+    # The run is committed before the exporter dispatches scripts. Wait for that
+    # handoff before taking the hook runner's snapshot of worker threads.
+    wait_until(lambda: not client.app.state.exporter.is_running(), what="export finalization")
+    client.app.state.hooks.wait()
+
+
 def run_hooked(client, library, names=("Blue",), automatic=False, dests=("flac",)):
     open_ws(client)
     pl = plan(client, dests, [album_id(client, n) for n in names])
     assert pl["ok"], pl
     run = run_export(client, pl)
-    client.app.state.hooks.wait()
+    wait_for_export_hooks(client)
     return client.get(f"/api/export/runs/{run['id']}").json()
 
 
@@ -716,7 +723,7 @@ def test_hooks_never_run_for_a_failed_or_cancelled_run(client, library, settings
     prof = put(client, flac={"replaygain": "track"})
     pl = plan(client, ("flac",), [album_id(client, "Blue")], profile=prof)
     run = run_export(client, pl)
-    client.app.state.hooks.wait()
+    wait_for_export_hooks(client)
     assert run["status"] == "error" and not marker.exists()
 
 
