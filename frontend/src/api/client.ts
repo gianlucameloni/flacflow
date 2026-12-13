@@ -34,6 +34,9 @@ import type {
   RestructureRequest,
   RestructureState,
   FolderCheckState,
+  PlayerCopyFolders,
+  PlayerCopyPreview,
+  PlayerCopyState,
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
@@ -332,7 +335,7 @@ export const api = {
     request<ExportProfile>(`api/export-profiles/${id}/duplicate`, { method: "POST" }),
   deleteExportProfile: (id: number) =>
     request<{ auto_disabled: string[] }>(`api/export-profiles/${id}`, { method: "DELETE" }),
-  exportFolders: (path: string, kind: "export" | "archive" | "reference" | "check" = "export") =>
+  exportFolders: (path: string, kind: "export" | "archive" | "reference" | "check" | "player" = "export") =>
     request<FolderListing>(`api/export/folders?path=${encodeURIComponent(path)}&kind=${kind}`),
   createExportFolder: (parent: string, name: string, kind: "export" | "archive" | "check" = "export") =>
     request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name, kind }) }),
@@ -472,6 +475,12 @@ export const api = {
   exportHistoryFiles: (id: number, offset = 0) =>
     request<{ total: number; files: HistoryFileInfo[] }>(`api/export-history/${id}/files?limit=200&offset=${offset}`),
   /** Verifica cartella (DESIGN 14.4) */
+  playerCopyState: () => request<PlayerCopyState>("api/player-copy"),
+  playerCopyPreview: (folders: PlayerCopyFolders) =>
+    request<PlayerCopyPreview>("api/player-copy/preview", { method: "POST", ...json(folders) }),
+  playerCopyStart: (plan: PlayerCopyFolders & { token: string }) =>
+    request<PlayerCopyState>("api/player-copy", { method: "POST", ...json(plan) }),
+  playerCopyCancel: () => request<{ cancelling: boolean }>("api/player-copy/cancel", { method: "POST" }),
   folderCheckState: () => request<FolderCheckState>("api/folder-check"),
   folderCheckStart: (path: string) =>
     request<{ started: boolean; total: number }>("api/folder-check", { method: "POST", ...json({ path }) }),

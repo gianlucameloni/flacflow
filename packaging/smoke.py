@@ -48,6 +48,26 @@ def export_sample(origin):
             sys.exit(f"No {fmt} files in {folder}")
     print("Sample album exported to FLAC and MP3")
 
+    source = Path(profile["flac"]["base_path"])
+    player = source.parent / "Player Card"
+    player.mkdir()
+    folders = {"source": str(source), "target": str(player)}
+    plan = api("player-copy/preview", folders)
+    if plan["counts"]["missing"] == 0:
+        sys.exit(f"No files to transfer: {plan}")
+    api("player-copy", {**folders, "token": plan["token"]})
+    for _ in range(60):
+        transfer = api("player-copy")
+        if transfer["phase"] not in ("checking", "copying"):
+            break
+        time.sleep(1)
+    if transfer["phase"] != "done" or transfer["done"] != plan["counts"]["missing"]:
+        sys.exit(f"Player copy failed: {transfer}")
+    for original in source.rglob("*.flac"):
+        if (player / original.relative_to(source)).read_bytes() != original.read_bytes():
+            sys.exit(f"Player copy differs: {original}")
+    print("Sample album copied to the player folder")
+
 
 windows = sys.platform == "win32"
 with tempfile.TemporaryDirectory(prefix="Music test ") as directory:

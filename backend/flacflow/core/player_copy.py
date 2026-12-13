@@ -1,0 +1,434 @@
+"""Incremental, verified copies to a mounted export folder."""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import logging
+import os
+import shutil
+import stat
+import threading
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO, Literal
+from uuid import uuid4
+
+from ..i18n import LocalizedValueError, Msg
+from ..settings import Settings
+from .events import EventBus
+from .export import destinations as dst
+from .export.publication import publish_new
+from .folder_check import AUDIO_EXTS
+
+log = logging.getLogger(__name__)
+DIRECTORY_FDS = os.open in os.supports_dir_fd and os.scandir in os.supports_fd
+SUPPORTED = DIRECTORY_FDS or os.name == "nt"
+FILE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+Status = Literal["missing", "present", "conflict"]
+Fingerprint = tuple[int, int, int, int, int]
+CHUNK = 1024 * 1024
+
+
+class CopyError(LocalizedValueError):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _check(stop: threading.Event) -> None:
+    if stop.is_set():
+        raise Cancelled
+
+
+def _fingerprint(st: os.stat_result) -> Fingerprint:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+@dataclass
+class Directory:
+    path: Path
+    fd: int | None
+
+    def name(self, part: str) -> str | Path:
+        return self.path / part if self.fd is None else part
+
+    def info(self, part: str) -> os.stat_result:
+        return os.stat(self.name(part), dir_fd=self.fd, follow_symlinks=False)
+
+    def open(self, part: str, flags: int, mode: int = 0o666) -> int:
+        return os.open(self.name(part), flags, mode, dir_fd=self.fd)
+
+    def identity(self) -> dst.Ident:
+        st = self.path.lstat() if self.fd is None else os.fstat(self.fd)
+        if dst.is_link_stat(st):
+            raise CopyError(Msg("player_copy.unsafe"))
+        if not stat.S_ISDIR(st.st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), self.path)
+        return st.st_dev, st.st_ino
+
+    def free(self) -> int:
+        if self.fd is None:
+            return shutil.disk_usage(self.path).free
+        stats = os.fstatvfs(self.fd)
+        return stats.f_bavail * stats.f_frsize
+
+
+@contextmanager
+def _directory(
+    start: Directory, parts: tuple[str, ...], *, device: int | None = None,
+    protected: set[dst.Ident] | None = None, create: bool = False,
+) -> Iterator[Directory]:
+    current = Directory(start.path, None if start.fd is None else os.dup(start.fd))
+    try:
+        for part in parts:
+            if current.fd is None:
+                current.identity()
+            if create:
+                with suppress(FileExistsError):
+                    os.mkdir(current.name(part), dir_fd=current.fd)
+            child = current.path / part
+            if current.fd is None:
+                current = Directory(child, None)
+            else:
+                fd = current.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                os.close(current.fd)
+                current = Directory(child, fd)
+            identity = current.identity()
+            if device is not None and (identity[0] != device or identity in (protected or ())):
+                raise CopyError(Msg("player_copy.unsafe"))
+        yield current
+    finally:
+        if current.fd is not None:
+            os.close(current.fd)
+
+
+@contextmanager
+def _absolute(path: Path) -> Iterator[Directory]:
+    fd = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY) if DIRECTORY_FDS else None
+    try:
+        with _directory(Directory(Path(path.anchor), fd), path.parts[1:]) as child:
+            yield child
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _path(settings: Settings, raw: str) -> Path:
+    path = Path(raw)
+    if not dst.is_absolute_path(raw) or ".." in path.parts:
+        raise CopyError(Msg("player_copy.folder"))
+    if not any(dst.inside(root, path) for root in settings.allowed_roots):
+        raise CopyError(Msg("player_copy.roots"))
+    return path
+
+
+@dataclass
+class Folders:
+    source: Path
+    target: Path
+    source_dir: Directory
+    target_dir: Directory
+    protected: set[dst.Ident]
+    source_id: dst.Ident
+    target_id: dst.Ident
+
+
+@contextmanager
+def _folders(settings: Settings, source_raw: str, target_raw: str) -> Iterator[Folders]:
+    if not SUPPORTED:
+        raise CopyError(Msg("player_copy.unsupported"))
+    source, target = _path(settings, source_raw), _path(settings, target_raw)
+    if dst.inside(source, target) or dst.inside(target, source):
+        raise CopyError(Msg("player_copy.overlap"))
+    with _absolute(source) as source_dir, _absolute(target) as target_dir:
+        source_id, target_id = source_dir.identity(), target_dir.identity()
+        if (
+            source_id in {dst.ident(p) for p in dst.walk_up(target)}
+            or target_id in {dst.ident(p) for p in dst.walk_up(source)}
+        ):
+            raise CopyError(Msg("player_copy.overlap"))
+        guard = dst.Guard(settings, extra=(("staging", settings.staging_dir),))
+        for path in (source, target):
+            if problem := guard.static_problem(path):
+                raise CopyError(problem)
+        if not os.access(target, os.W_OK | os.X_OK):
+            raise CopyError(Msg("path.not_writable"))
+        protected = {identity for _, _, identity in guard.entries if identity is not None}
+        yield Folders(source, target, source_dir, target_dir, protected, source_id, target_id)
+
+
+@dataclass
+class Candidate:
+    parts: tuple[str, ...]
+    source: Fingerprint
+    target: Fingerprint | None
+    status: Status
+
+    @property
+    def path(self) -> str:
+        return "/".join(self.parts)
+
+
+@dataclass
+class Plan:
+    entries: list[Candidate]
+    source_dirs: set[dst.Ident]
+    token: str
+    free: int
+
+    @property
+    def missing(self) -> list[Candidate]:
+        return [entry for entry in self.entries if entry.status == "missing"]
+
+    def view(self) -> dict[str, Any]:
+        groups = {
+            status: [entry for entry in self.entries if entry.status == status]
+            for status in ("missing", "present", "conflict")
+        }
+        return {
+            "token": self.token,
+            "free": self.free,
+            "bytes": sum(entry.source[2] for entry in groups["missing"]),
+            "counts": {key: len(rows) for key, rows in groups.items()},
+            "samples": {key: [entry.path for entry in rows[:20]] for key, rows in groups.items()},
+        }
+
+
+@contextmanager
+def _file(folder: Directory, name: str, fingerprint: Fingerprint) -> Iterator[BinaryIO]:
+    if dst.is_link_stat(folder.info(name)):
+        raise CopyError(Msg("player_copy.unsafe"))
+    flags = os.O_RDONLY | FILE_FLAGS | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(folder.open(name, flags), "rb") as file:
+        st = os.fstat(file.fileno())
+        if not stat.S_ISREG(st.st_mode) or _fingerprint(st) != fingerprint:
+            raise CopyError(Msg("player_copy.stale"))
+        yield file
+        if _fingerprint(os.fstat(file.fileno())) != fingerprint:
+            raise CopyError(Msg("player_copy.stale"))
+
+
+def _digest(file: BinaryIO, stop: threading.Event, output: BinaryIO | None = None) -> bytes:
+    sha = hashlib.sha256()
+    while data := file.read(CHUNK):
+        _check(stop)
+        sha.update(data)
+        if output is not None:
+            output.write(data)
+    return sha.digest()
+
+
+def _source_files(
+    folders: Folders, source_dirs: set[dst.Ident], stop: threading.Event,
+) -> Iterator[tuple[tuple[str, ...], Fingerprint]]:
+    device = folders.source_id[0]
+    pending: list[tuple[str, ...]] = [()]
+    while pending:
+        _check(stop)
+        parts = pending.pop()
+        with _directory(folders.source_dir, parts, device=device, protected=folders.protected) as fd:
+            identity = fd.identity()
+            if identity in source_dirs or identity == folders.target_id:
+                raise CopyError(Msg("player_copy.overlap"))
+            source_dirs.add(identity)
+            with os.scandir(fd.path if fd.fd is None else fd.fd) as entries:
+                for entry in entries:
+                    _check(stop)
+                    st = entry.stat(follow_symlinks=False)
+                    if dst.is_link_stat(st):
+                        raise CopyError(Msg("player_copy.unsafe"))
+                    if entry.name.startswith("."):
+                        continue
+                    relative = (*parts, entry.name)
+                    if stat.S_ISDIR(st.st_mode):
+                        pending.append(relative)
+                    elif Path(entry.name).suffix.lower() in AUDIO_EXTS:
+                        if not stat.S_ISREG(st.st_mode) or st.st_dev != device:
+                            raise CopyError(Msg("player_copy.unsafe"))
+                        yield relative, _fingerprint(st)
+
+
+def _compare(
+    folders: Folders, parts: tuple[str, ...], source: Fingerprint, protected: set[dst.Ident],
+) -> Candidate:
+    try:
+        with _directory(
+            folders.target_dir, parts[:-1], device=folders.target_id[0], protected=protected,
+        ) as dest:
+            st = dest.info(parts[-1])
+            target = _fingerprint(st)
+            if not dst.is_link_stat(st) and stat.S_ISREG(st.st_mode) and st.st_size == source[2]:
+                return Candidate(parts, source, target, "present")
+            return Candidate(parts, source, target, "conflict")
+    except FileNotFoundError:
+        return Candidate(parts, source, None, "missing")
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTDIR, errno.ELOOP):
+            raise
+        return Candidate(parts, source, None, "conflict")
+
+
+def _make_plan(folders: Folders, stop: threading.Event) -> Plan:
+    source_dirs: set[dst.Ident] = set()
+    files = sorted(_source_files(folders, source_dirs, stop))
+    protected = source_dirs | folders.protected
+    # A portable player may use a case-insensitive filesystem. Ambiguous source paths
+    # are conflicts even if the corresponding target slot is currently empty.
+    spellings: dict[tuple[str, ...], set[tuple[str, ...]]] = {}
+    for parts, _source in files:
+        for n in range(1, len(parts) + 1):
+            prefix = parts[:n]
+            folded = tuple(unicodedata.normalize("NFC", part).casefold() for part in prefix)
+            spellings.setdefault(folded, set()).add(prefix)
+    ambiguous = {prefix for variants in spellings.values() if len(variants) > 1 for prefix in variants}
+    entries = []
+    for parts, source in files:
+        _check(stop)
+        entry = (
+            Candidate(parts, source, None, "conflict")
+            if any(parts[:n] in ambiguous for n in range(1, len(parts) + 1))
+            else _compare(folders, parts, source, protected)
+        )
+        entries.append(entry)
+    state = (
+        str(folders.source), folders.source_id, str(folders.target), folders.target_id,
+        [(entry.parts, entry.source, entry.target, entry.status) for entry in entries],
+    )
+    token = hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()
+    return Plan(entries, source_dirs, token, folders.target_dir.free())
+
+
+def _same_mount(path: Path, expected: dst.Ident) -> None:
+    with _absolute(path) as current:
+        if current.identity() != expected:
+            raise CopyError(Msg("player_copy.stale"))
+
+
+def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event) -> None:
+    _check(stop)
+    source_id, target_id = folders.source_id, folders.target_id
+    _same_mount(folders.source, source_id)
+    _same_mount(folders.target, target_id)
+    parts, name = entry.parts[:-1], entry.parts[-1]
+    device = target_id[0]
+    with (
+        _directory(folders.source_dir, parts, device=entry.source[0], protected=folders.protected) as src,
+        _directory(folders.target_dir, parts, device=device, protected=protected, create=True) as dest,
+    ):
+        tmp = f".flacflow-player-{uuid4().hex}.part"
+        dest_id = dest.identity()
+        fd = dest.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+        try:
+            with os.fdopen(fd, "wb") as file, _file(src, name, entry.source) as original:
+                source_hash = _digest(original, stop, file)
+                file.flush()
+                os.fsync(file.fileno())
+                written_identity = _fingerprint(os.fstat(file.fileno()))[:3]
+            # Windows can finalize the write timestamp when the last write handle closes.
+            written = _fingerprint(dest.info(tmp))
+            if written[:3] != written_identity:
+                raise CopyError(Msg("player_copy.stale"))
+            with _file(dest, tmp, written) as verified:
+                if _digest(verified, stop) != source_hash or written[2] != entry.source[2]:
+                    raise CopyError(Msg("player_copy.verify"))
+            _same_mount(folders.target, target_id)
+            with _directory(folders.target_dir, parts, device=device, protected=protected) as current:
+                if current.identity() != dest_id:
+                    raise CopyError(Msg("player_copy.stale"))
+                _check(stop)
+                if _fingerprint(dest.info(tmp)) != written:
+                    raise CopyError(Msg("player_copy.stale"))
+                publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+        finally:
+            with suppress(FileNotFoundError):
+                if dest.fd is not None or dest.identity() == dest_id:
+                    os.unlink(dest.name(tmp), dir_fd=dest.fd)
+
+
+class PlayerCopyManager:
+    def __init__(self, settings: Settings, bus: EventBus):
+        self.settings = settings
+        self.bus = bus
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+        self.state: dict[str, Any] = {
+            "supported": SUPPORTED, "phase": "idle", "done": 0, "total": 0,
+            "target": "", "bytes_copied": 0, "error": None,
+        }
+
+    def view(self) -> dict[str, Any]:
+        with self.lock:
+            return dict(self.state)
+
+    def is_running(self) -> bool:
+        return self.view()["phase"] in ("checking", "copying")
+
+    def _update(self, **fields: Any) -> None:
+        with self.lock:
+            self.state.update(fields)
+        if "phase" in fields:
+            self.bus.publish("player-copy.changed", {})
+
+    def preview(self, source: str, target: str) -> dict[str, Any]:
+        with _folders(self.settings, source, target) as folders:
+            return _make_plan(folders, threading.Event()).view()
+
+    def start(self, source: str, target: str, token: str) -> dict[str, Any]:
+        if self.is_running():
+            raise CopyError(Msg("player_copy.busy"))
+        with _folders(self.settings, source, target):
+            pass
+        self.stop.clear()
+        self._update(phase="checking", target=target, done=0, total=0, bytes_copied=0, error=None)
+        self.thread = threading.Thread(target=self._run, args=(source, target, token), daemon=True)
+        self.thread.start()
+        return self.view()
+
+    def cancel(self, wait: bool = False) -> bool:
+        if not self.is_running():
+            return False
+        self.stop.set()
+        if wait and self.thread is not None:
+            self.thread.join()
+        return True
+
+    def _run(self, source: str, target: str, token: str) -> None:
+        error = None
+        phase = "done"
+        try:
+            with _folders(self.settings, source, target) as folders:
+                plan = _make_plan(folders, self.stop)
+                if token != plan.token:
+                    raise CopyError(Msg("player_copy.stale"))
+                missing = plan.missing
+                if sum(entry.source[2] for entry in missing) > plan.free:
+                    raise CopyError(Msg("player_copy.space"))
+                self._update(phase="copying", total=len(missing))
+                protected = plan.source_dirs | folders.protected
+                written = 0
+                for n, entry in enumerate(missing, start=1):
+                    _copy(folders, entry, protected, self.stop)
+                    written += entry.source[2]
+                    self._update(done=n, bytes_copied=written)
+        except Cancelled:
+            phase = "cancelled"
+        except CopyError as exc:
+            phase, error = "error", exc.msg
+        except OSError as exc:
+            msg = "player_copy.stale" if exc.errno in (errno.ENOENT, errno.EEXIST) else "player_copy.io"
+            phase, error = "error", Msg(msg)
+        except Exception:
+            log.exception("Player copy failed")
+            phase, error = "error", Msg("player_copy.io")
+        finally:
+            self._update(phase=phase, error=error)
+            if self.view()["done"]:
+                self.bus.publish("player-copy.finished", {})

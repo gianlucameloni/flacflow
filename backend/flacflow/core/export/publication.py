@@ -1,5 +1,8 @@
 """Publish a finished temporary file; recovery must never replace a concurrent arrival."""
+import ctypes
+import errno
 import os
+import sys
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -12,3 +15,31 @@ def publish(tmp: Path, dest: Path) -> None:
         tmp.unlink()
     else:
         os.replace(tmp, dest)
+
+
+def publish_new(tmp: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:
+    """Publish a verified file without replacing an existing entry, including on FAT/exFAT."""
+    if os.name == "nt":
+        # Windows rename fails when the destination exists.
+        os.rename(tmp, dest)
+        return
+    if dir_fd is not None and _rename_new(dir_fd, os.fsencode(tmp), os.fsencode(dest)):
+        return
+    os.link(tmp, dest, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
+
+
+def _rename_new(fd: int, source: bytes, dest: bytes) -> bool:
+    """Use a native no-replace rename when supported by the filesystem."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    name, flags = ("renameatx_np", 0x4) if sys.platform == "darwin" else ("renameat2", 0x1)
+    rename = getattr(libc, name, None)
+    if rename is None:
+        return False
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(fd, source, fd, dest, flags) == 0:
+        return True
+    error = ctypes.get_errno()
+    if error in (errno.ENOSYS, errno.ENOTSUP, errno.EINVAL):
+        return False
+    raise OSError(error, os.strerror(error), os.fsdecode(dest))

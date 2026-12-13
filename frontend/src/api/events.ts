@@ -52,6 +52,7 @@ export function useServerEvents() {
       const d = JSON.parse((e as MessageEvent).data) as { run_id: number };
       void qc.invalidateQueries({ queryKey: ["export-run", d.run_id] });
     });
+    es.addEventListener("player-copy.changed", () => void qc.invalidateQueries({ queryKey: ["player-copy"] }));
     es.addEventListener("export.started", () => void qc.invalidateQueries({ queryKey: ["export-runs"] }));
     es.addEventListener("export.finished", (e) => {
       const d = JSON.parse((e as MessageEvent).data) as { run_id: number };

@@ -35,6 +35,7 @@ from .api.notify_routes import router as notify_router
 from .api.online_fill_job_routes import router as online_fill_job_router
 from .api.online_fill_routes import router as online_fill_router
 from .api.pipeline_routes import router as pipeline_router
+from .api.player_copy_routes import router as player_copy_router
 from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
@@ -58,6 +59,7 @@ from .core.media_servers import MediaServerHub, Trigger
 from .core.notifications import Notifier
 from .core.online_fill_job import OnlineFillJob
 from .core.pipeline_service import auto_assign_providers
+from .core.player_copy import PlayerCopyManager
 from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
@@ -204,6 +206,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             threading.Thread(target=lambda: dest_check.start_default(force=True), daemon=True).start()
 
         bus.listen("export.finished", recheck_destinations)
+        bus.listen("player-copy.finished", recheck_destinations)
         bus.listen("restructure.finished", lambda d: None if d.get("phase") == "scan" else recheck_destinations(d))
 
         def before_close() -> None:
@@ -227,6 +230,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.on_event = user_notify
         folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
         folder_check.on_event = notifier.notify
+        player_copy = PlayerCopyManager(settings, bus)
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
@@ -258,6 +262,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lyrics = lyrics
         app.state.online_fill_job = online_fill_job
         app.state.folder_check = folder_check
+        app.state.player_copy = player_copy
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.dest_check = dest_check
@@ -267,7 +272,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.hooks = hook_runner
         purchases = PurchaseWatcher(settings=settings, engine=engine, bus=bus, notify=notifier.notify)
         auto.notify = notifier.notify
-        auto.others_running = lambda: folder_check.is_running() or restructure.is_running() or cleanup_job.is_running()
+        auto.others_running = lambda: (
+            folder_check.is_running() or restructure.is_running() or cleanup_job.is_running()
+            or player_copy.is_running()
+        )
         purchases.on_new = auto.submit
         purchases.auto_state = auto.outcome
         auto.on_attention = purchases.mark_attention
@@ -289,6 +297,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lyrics.cancel(wait=True, discard=True)
         online_fill_job.cancel(wait=True, discard=True)
         folder_check.cancel(wait=True)
+        player_copy.cancel(wait=True)
         restructure.cancel(wait=True)
         cleanup_job.join()  # (never cut a move in half)
         dest_check.shutdown()
@@ -331,6 +340,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(history_router)
     app.include_router(compare_router)
     app.include_router(check_router)
+    app.include_router(player_copy_router)
     app.include_router(coverage_router)
     app.include_router(restructure_router)
     app.include_router(backup_router)

@@ -47,6 +47,8 @@ def folder_check_start(
 ) -> dict[str, Any]:
     """Check a folder inside the export roots (read-only on the files)."""
     with JOB_SLOT:
+        if request.app.state.player_copy.is_running():
+            raise fail(409, "player_copy.busy")
         if request.app.state.exporter.is_running():
             raise fail(409, "check.export_running")
         if request.app.state.restructure.is_running():

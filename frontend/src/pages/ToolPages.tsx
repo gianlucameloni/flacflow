@@ -1,5 +1,6 @@
 import { HistoryPanel } from "../components/HistoryPanel";
 import { FolderCheckPanel } from "../components/FolderCheckPanel";
+import { PlayerCopyPanel } from "../components/PlayerCopyPanel";
 import { RestructurePanel } from "../components/RestructurePanel";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useT } from "../i18n";
@@ -42,6 +43,21 @@ export function HistoryPage() {
         breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("tools.exportHistory") }]}
       />
       <HistoryPanel />
+    </div>
+  );
+}
+
+
+export function PlayerCopyPage() {
+  const t = useT();
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={t("tools.playerCopy")}
+        subtitle={t("tools.playerCopyDesc")}
+        breadcrumb={[{ label: t("common.tools"), to: "/tools" }, { label: t("tools.playerCopy") }]}
+      />
+      <PlayerCopyPanel />
     </div>
   );
 }

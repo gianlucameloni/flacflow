@@ -1,8 +1,8 @@
 # Tools
 
-Compare, Folder check, Apply structure and tags and Export history, and the reference folders they can read.
+Use Tools to compare files, check folders, apply structure and tags, copy to a player or open export history.
 
-The *Tools* menu opens a dropdown with *Compare*, *Folder check*, *Apply structure and tags* and *Export history*, each with a one-line description, and *All tools* (an index page with the same four as cards). Each tool has its own page: `#/tools/compare`, `#/tools/folder-check`, `#/tools/apply-structure` and `#/tools/history` (the old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect there).
+Open a tool from the *Tools* menu or see the available tools under *All tools*. The old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect to their current pages.
 
 ## Compare
 
@@ -41,6 +41,14 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
 The report stays in memory (it is not saved) and downloads as JSON; the view shows the files with problems first. The job uses the same
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
 If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
+
+## Copy to player
+
+Mount your player or SD card as a drive and open *Tools › Copy to player*. Choose the folder holding the completed export and an existing folder on the player. Both must be in approved export roots and neither can contain the other. When running locally, use `--extra-export-root DIR` to make the mounted folder available in the picker. In a container, mount the card into the container and list that path in `FLACFLOW_EXPORT_ROOTS`.
+
+Preview the transfer to see missing files, files with the same path and size, conflicts, and free space. Existing files are skipped, including those marked as conflicts. The preview compares sizes for matching paths. It verifies the bytes of each newly copied file.
+
+Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
 
 ## Apply structure and tags
 

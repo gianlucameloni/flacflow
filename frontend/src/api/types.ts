@@ -1593,6 +1593,34 @@ export interface FolderCheckReport {
   manifests: FolderCheckManifest[];
   checksums: FolderCheckChecksum[];
 }
+export interface PlayerCopyFolders {
+  source: string;
+  target: string;
+}
+
+export type PlayerCopyCategory = "missing" | "present" | "conflict";
+
+export interface PlayerCopyPreview {
+  token: string;
+  counts: Record<PlayerCopyCategory, number>;
+  samples: Record<PlayerCopyCategory, string[]>;
+  bytes: number;
+  free: number;
+}
+
+export interface PlayerCopyState {
+  supported: boolean;
+  phase: "idle" | "checking" | "copying" | "done" | "cancelled" | "error";
+  target: string;
+  done: number;
+  total: number;
+  bytes_copied: number;
+  error: MsgText;
+}
+
+export const playerCopyRunning = (state?: PlayerCopyState) =>
+  state?.phase === "checking" || state?.phase === "copying";
+
 export interface FolderCheckState {
   running: boolean;
   done: number;

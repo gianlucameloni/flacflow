@@ -1,0 +1,136 @@
+import os
+import threading
+import time
+
+import pytest
+
+from flacflow.core import player_copy
+
+
+def _folders(settings):
+    return {"source": str(settings.export_flac), "target": str(settings.export_mp3)}
+
+
+def _preview(client, folders):
+    result = client.post("/api/player-copy/preview", json=folders)
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+def _start(client, folders, preview):
+    result = client.post("/api/player-copy", json={**folders, "token": preview["token"]})
+    assert result.status_code == 202, result.text
+
+
+def _result(client):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        state = client.get("/api/player-copy", headers={"X-FlacFlow-Lang": "en"}).json(raw=True)
+        if state["phase"] in ("done", "cancelled", "error"):
+            return state
+        time.sleep(0.01)
+    pytest.fail("Player copy did not finish")
+
+
+def test_preview_copy_and_repeat_preserve_existing_files(client, settings, make_flac):
+    source, target = settings.export_flac, settings.export_mp3
+    album = make_flac(source / "Artist" / "Album" / "Track.flac")
+    present = make_flac(source / "Present.flac")
+    make_flac(source / "Conflict.flac")
+    make_flac(source / "Blocked" / "Track.flac")
+    (source / "notes.txt").write_text("extra")
+    (source / "unfinished.flac.part").write_bytes(b"unfinished")
+    (target / "Present.flac").write_bytes(b"0" * present.stat().st_size)
+    (target / "Conflict.flac").write_bytes(b"keep")
+    (target / "Blocked").write_bytes(b"keep this too")
+    (target / "Only on player.mp3").write_bytes(b"keep this too")
+
+    folders = _folders(settings)
+    plan = _preview(client, folders)
+    assert plan["counts"] == {"missing": 1, "present": 1, "conflict": 2}
+    assert plan["samples"]["missing"] == ["Artist/Album/Track.flac"]
+    assert plan["bytes"] == album.stat().st_size
+    assert plan["free"] > 0
+    assert not (target / "Artist").exists()
+    _start(client, folders, plan)
+    assert _result(client)["phase"] == "done"
+    assert (target / "Artist" / "Album" / "Track.flac").read_bytes() == album.read_bytes()
+    assert (target / "Present.flac").read_bytes() == b"0" * present.stat().st_size
+    assert (target / "Conflict.flac").read_bytes() == b"keep"
+    assert (target / "Blocked").read_bytes() == b"keep this too"
+    assert (target / "Only on player.mp3").read_bytes() == b"keep this too"
+    assert not (target / "notes.txt").exists()
+    assert _preview(client, folders)["counts"] == {"missing": 0, "present": 2, "conflict": 2}
+
+
+def test_paths_links_and_mount_swap_are_refused(client, settings, make_flac):
+    folders = _folders(settings)
+    make_flac(settings.export_flac / "Track.flac")
+    assert client.post("/api/player-copy/preview", json={**folders, "target": folders["source"]}).status_code == 400
+    assert client.post("/api/player-copy/preview", json={**folders, "target": str(settings.source)}).status_code == 400
+
+    target = settings.export_mp3
+    path = target / "link"
+    path.symlink_to(settings.export_flac, target_is_directory=True)
+    listing = client.get("/api/export/folders", params={"path": str(target), "kind": "player"}).json()
+    assert all(entry["name"] != "link" for entry in listing["entries"])
+    assert client.post("/api/player-copy/preview", json={**folders, "target": str(path)}).status_code == 400
+    path.unlink()
+
+    plan = _preview(client, folders)
+    target.rename(target.with_name("disconnected"))
+    target.mkdir()
+    _start(client, folders, plan)
+    state = _result(client)
+    assert state["error"]["code"] == "player_copy.stale"
+    assert list(target.iterdir()) == []
+
+
+def test_after_preview_arrival_and_copy_cancellation(client, settings, make_flac, monkeypatch):
+    make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    root = settings.export_mp3
+    real_publish = player_copy.publish_new
+
+    def concurrent_arrival(temp, name, *, dir_fd=None):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666, dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as existing:
+            existing.write(b"arrived during transfer")
+        real_publish(temp, name, dir_fd=dir_fd)
+
+    monkeypatch.setattr(player_copy, "publish_new", concurrent_arrival)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["error"]["code"] == "player_copy.stale"
+    existing = root / "Track.flac"
+    assert existing.read_bytes() == b"arrived during transfer"
+    assert not list(root.glob(".flacflow-player-*"))
+    existing.unlink()
+
+    ready, resume = threading.Event(), threading.Event()
+    real_digest = player_copy._digest
+
+    def delayed_digest(file, stop, output=None):
+        if output is not None:
+            ready.set()
+            assert resume.wait(5)
+        return real_digest(file, stop, output)
+
+    monkeypatch.setattr(player_copy, "_digest", delayed_digest)
+    _start(client, folders, _preview(client, folders))
+    try:
+        assert ready.wait(5)
+        assert client.post("/api/player-copy/cancel").json() == {"cancelling": True}
+    finally:
+        resume.set()
+    assert _result(client)["phase"] == "cancelled"
+    assert list(root.iterdir()) == []
+
+
+def test_insufficient_space_before_copy(client, settings, make_flac, monkeypatch):
+    make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    plan = _preview(client, folders)
+    monkeypatch.setattr(player_copy.Directory, "free", lambda self: 0)
+    _start(client, folders, plan)
+    assert _result(client)["error"]["code"] == "player_copy.space"
+    assert list(settings.export_mp3.iterdir()) == []
