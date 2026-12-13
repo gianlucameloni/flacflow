@@ -22,7 +22,11 @@ export CFLAGS='-O2 -std=gnu11'
 jobs=${BUILD_JOBS:-4}
 platform=$(uname -s)
 case "$platform" in
-    MINGW*|MSYS*) export LDFLAGS="$LDFLAGS -static -static-libgcc" ;;
+    MINGW*|MSYS*)
+        export LDFLAGS="$LDFLAGS -static -static-libgcc"
+        # UCRT lacks nl_langinfo. FlacFlow writes ID3 tags through Mutagen.
+        export am_cv_func_iconv=no
+        ;;
 esac
 (
     cd zlib-1.3.1
@@ -45,11 +49,6 @@ esac
     cd lame-3.100
     # The release predates Apple Silicon. Use the config scripts from the pinned Opus archive.
     cp ../opus-1.5.2/config.guess ../opus-1.5.2/config.sub .
-    if [[ $platform == MINGW* || $platform == MSYS* ]]; then
-        # The optional CLI tag converter assumes nl_langinfo, which UCRT lacks.
-        # FlacFlow writes its ID3 tags through Mutagen after encoding.
-        export am_cv_func_iconv=no
-    fi
     ./configure --prefix="$prefix" --disable-shared --enable-static --disable-decoder --disable-gtktest
     make -j"$jobs" install
 )
@@ -57,7 +56,15 @@ esac
     cd flac-1.5.0
     ./configure --prefix="$prefix" --disable-shared --enable-static --disable-ogg --disable-cpplibs \
         --disable-examples --disable-doxygen-docs --disable-nls
-    make -j"$jobs" install
+    if [[ $platform == MINGW* || $platform == MSYS* ]]; then
+        # Libtool requires -all-static to link winpthreads into the executable.
+        make -j"$jobs" install AM_LDFLAGS=-all-static
+        cp "$MINGW_PREFIX/share/licenses/winpthreads/COPYING" "$out/licenses/COPYING.winpthreads"
+        pacman -Q "$MINGW_PACKAGE_PREFIX-winpthreads" > "$out/sources/winpthreads.txt"
+        echo 'https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-winpthreads' >> "$out/sources/winpthreads.txt"
+    else
+        make -j"$jobs" install
+    fi
 )
 (
     cd ffmpeg-7.1.3
