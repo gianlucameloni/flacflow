@@ -648,8 +648,8 @@ function RunOutcomes({ r }: { r: ExportRun }) {
 
 // ------------------------------------------------------------------ section 1: profile and albums
 
-function AlbumChoiceRow({ a, checked, suffix, onToggle, onEditFolder }: {
-  a: AlbumSummary; checked: boolean; suffix?: string; onToggle: () => void; onEditFolder: () => void;
+function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder }: {
+  a: AlbumSummary; showSource: boolean; checked: boolean; suffix?: string; onToggle: () => void; onEditFolder: () => void;
 }) {
   const t = useT();
   const editLabel = t(suffix ? "export.editionControlSet" : "export.editionControl");
@@ -659,6 +659,7 @@ function AlbumChoiceRow({ a, checked, suffix, onToggle, onEditFolder }: {
         <input type="checkbox" checked={checked} onChange={onToggle} />
         <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
+          {showSource && <span className="block whitespace-normal break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>}
         </span>
         <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
         <SourceBadge kind={a.source_kind} summary={a.source_summary} compact />
@@ -677,7 +678,7 @@ function AlbumChoiceRow({ a, checked, suffix, onToggle, onEditFolder }: {
         className="link mr-3 shrink-0 text-xs disabled:opacity-40"
         disabled={!checked}
         title={suffix}
-        aria-label={`${editLabel} · ${albumTitle(a)}`}
+        aria-label={`${editLabel} · ${albumTitle(a)} · ${a.folder_rel}`}
         data-testid="edit-album-folder"
         onClick={onEditFolder}
       >
@@ -920,6 +921,12 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     setForced(n); // the plan token depends on the forced set: the preview follows
   };
   const list = albums.data ?? [];
+  const titleCounts = new Map<string, number>();
+  const titleKey = (a: AlbumSummary) => albumTitle(a).normalize("NFKC").trim().toLowerCase();
+  for (const album of list) {
+    const key = titleKey(album);
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
   const folderAlbum = list.find((a) => a.id === editingFolder);
   const applySuffix = (albumId: number, value: string) => {
     const next = { ...albumSuffixes };
@@ -1006,7 +1013,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
           <SelectionSummary albums={selectedAlbums} />
           <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
             {list.map((a) => (
-              <AlbumChoiceRow key={a.id} a={a} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} />
+              <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} />
             ))}
           </ul>
         </div>
@@ -1104,7 +1111,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
                 <ul className="space-y-1">
                   {Object.entries(plan.edition_folders).map(([id, folders]) => (
                     <li key={id}>
-                      <div>{plan.albums[id]}</div>
+                      <div>{plan.albums[id]} · {list.find((a) => a.id === Number(id))?.folder_rel}</div>
                       <ul className="space-y-0.5">
                         {plan.destinations.flatMap((d) => (folders[d] ?? []).map((folder) => (
                           <li key={d + folder}>
