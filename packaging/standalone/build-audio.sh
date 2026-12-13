@@ -45,6 +45,11 @@ esac
     cd lame-3.100
     # The release predates Apple Silicon. Use the config scripts from the pinned Opus archive.
     cp ../opus-1.5.2/config.guess ../opus-1.5.2/config.sub .
+    if [[ $platform == MINGW* || $platform == MSYS* ]]; then
+        # The optional CLI tag converter assumes nl_langinfo, which UCRT lacks.
+        # FlacFlow writes its ID3 tags through Mutagen after encoding.
+        export am_cv_func_iconv=no
+    fi
     ./configure --prefix="$prefix" --disable-shared --enable-static --disable-decoder --disable-gtktest
     make -j"$jobs" install
 )
