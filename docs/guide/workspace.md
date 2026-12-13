@@ -8,6 +8,12 @@ Open the command palette with the command icon in the header or press Ctrl+K (�
 
 In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce.
 
+## Column layouts
+
+Open *Columns › Column layouts* to name the current arrangement of columns. A layout keeps the order, visibility, widths and custom tag columns. Column changes are saved in the layout in use. Apply *Working layout* to return to the original arrangement. The album grid and *All tracks* keep their own layouts in this browser.
+
+In italiano, apri *Colonne › Layout delle colonne* per salvare con un nome l'ordine, la visibilità, la larghezza e le colonne personalizzate. Le modifiche vengono salvate nel layout in uso. Applica *Layout di lavoro* per tornare alla disposizione iniziale. La griglia dell'album e *Tutte le tracce* hanno layout distinti, salvati nel browser.
+
 ## Opening purchases
 
 The Workspace opens from the *New purchases* list or from *Browse source*, as described in [Getting started](getting-started.md#the-main-path). Purchases that arrive as ZIP files, or in a lossless format other than FLAC, are staged first; [lossy purchases](#lossy-sources-mp3-aac-opus) (MP3, AAC, Opus) are loaded as they are.

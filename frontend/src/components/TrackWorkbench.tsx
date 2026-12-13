@@ -6,6 +6,7 @@ import type { TrackRow } from "../api/types";
 import { COMMON_KEYS, FIXED_LABELS, isTextEntry, isValidKey, unionKeys } from "../grid/tags";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
+import { GridLayouts, useGridLayouts } from "./GridLayouts";
 import { useWorkbenchCommands } from "./CommandMenu";
 import { MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
@@ -109,7 +110,9 @@ export function TrackWorkbench({
 }) {
   const t = useT();
   const actions = useTrackActions();
-  const [savedLayout, setLayout] = usePersistentState<GridLayout>(`flacflow.grid.layout.${mode}`, EMPTY_LAYOUT);
+  const gridLayouts = useGridLayouts(mode);
+  const { layout: savedLayout, edit: setLayout } = gridLayouts;
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
   const layout = useMemo<GridLayout>(
     () =>
       forceColumns && forceColumns.length > 0
@@ -220,14 +223,23 @@ export function TrackWorkbench({
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
-  const setHidden = (id: string, hidden: boolean) => setLayout({ ...withHidden(layout, id, hidden), order });
+  const setHidden = (id: string, hidden: boolean) => setLayout({ ...withHidden(savedLayout, id, hidden), order });
+  // TrackGrid emits the displayed layout, which includes temporary visibility overrides.
+  const saveGridLayout = (next: GridLayout) => {
+    for (const id of forceColumns ?? []) {
+      if (next.hidden.includes(id)) continue; // An explicit hide is a user preference.
+      if (savedLayout.hidden.includes(id)) next = withHidden(next, id, true);
+      else if (!savedLayout.shown?.includes(id)) next = { ...next, shown: next.shown?.filter((s) => s !== id) };
+    }
+    setLayout(next);
+  };
   const shift = (id: string, dir: -1 | 1) => {
     const i = order.indexOf(id);
     const j = i + dir;
     if (i < 0 || j < 0 || j >= order.length) return;
     const next = [...order];
     [next[i], next[j]] = [next[j] as string, next[i] as string];
-    setLayout({ ...layout, order: next });
+    setLayout({ ...savedLayout, order: next });
   };
 
   const addColumn = () => {
@@ -240,10 +252,9 @@ export function TrackWorkbench({
     const id = tagColId(key);
     const exists = defById.has(id);
     setLayout({
-      ...layout,
+      ...withHidden(savedLayout, id, false),
       order,
-      custom: exists ? layout.custom : [...layout.custom, key],
-      hidden: layout.hidden.filter((h) => h !== id),
+      custom: exists ? savedLayout.custom : [...savedLayout.custom, key],
     });
     setNewCol("");
     setMenu(null);
@@ -350,7 +361,7 @@ export function TrackWorkbench({
             onEditStart={() => setDrawerOpen(false)}
             actions={actions}
             layout={layout}
-            onLayoutChange={setLayout}
+            onLayoutChange={saveGridLayout}
             onColumnAction={(action, tagKey) => openBulk({ action, tagKey })}
             onRowAction={(a) => a === "move" && setMoveIds(selectedOrdered())}
             onSpectrogram={setSpectroId}
@@ -397,7 +408,7 @@ export function TrackWorkbench({
             return (
               <div key={id} className="flex items-center gap-2 px-3 py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-2">
-                  <input type="checkbox" checked={!hidden} onChange={(e) => setHidden(id, !e.target.checked)} />
+                  <input type="checkbox" checked={!hidden} disabled={forceColumns?.includes(id)} onChange={(e) => setHidden(id, !e.target.checked)} />
                   <span className="truncate">{columnLabel(id, d?.key)}</span>
                 </label>
                 <Button variant="ghost" size="sm" iconOnly icon={ArrowUp} label={t("workspace.moveLeftNamed", { name: columnLabel(id, d?.key) })} onClick={() => shift(id, -1)} />
@@ -406,11 +417,15 @@ export function TrackWorkbench({
             );
           })}
           <MenuSep />
+          <MenuItem onClick={() => {
+            setMenu(null);
+            setLayoutsOpen(true);
+          }}>{t("gridLayouts.title")}</MenuItem>
           <MenuItem onClick={() => setMenu({ kind: "add", anchor: menu.anchor })}>{t("workspace.addColumn")}</MenuItem>
           <MenuItem
             disabled={!layout.widths || Object.keys(layout.widths).length === 0}
             onClick={() => {
-              const { widths: _w, ...rest } = layout;
+              const { widths: _w, ...rest } = savedLayout;
               setLayout(rest);
               setMenu(null);
             }}
@@ -461,6 +476,7 @@ export function TrackWorkbench({
         </Popover>
       )}
 
+      <GridLayouts open={layoutsOpen} onClose={() => setLayoutsOpen(false)} layouts={gridLayouts} />
       <BulkDialog
         spec={bulk?.spec ?? null}
         selectedIds={bulk?.selectedIds ?? []}
