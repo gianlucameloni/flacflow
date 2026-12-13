@@ -12,10 +12,7 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 - The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
   them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
   automatic one is off). With a workspace open the Workspace says how many are waiting.
-- Interval in Settings › Automation › New purchases (default 5 minutes, `0` = off). Purchases already announced (and those ignored) are
-  remembered only in memory: after a container restart the list is rebuilt from `/source` and a single summary notification
-  is sent, “N purchases to process” (if there is at least one purchase and the *New purchases found* notification is on for a destination),
-  instead of one per folder. *Ignore* lasts until the next restart.
+- The inbox keeps *Ignored*, *Deferred* and *Needs attention* states across restarts. Expand *Deferred and ignored* to restore an item. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs are treated as new purchases after they settle. The periodic interval is in Settings › Automation › New purchases (default 5 minutes, `0` = off). The first scan sends one summary of active new purchases.
 - A top-level container (`Acquisti`, `Bandcamp`) with no FLACs of its own is not a purchase: its folders and its
   ZIPs are. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
   without FLACs is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.
@@ -39,7 +36,7 @@ on, a job processes it in an internal workspace, which your workspace does not s
 
 It never overwrites: an occupied path, a corrupt file, an error, a warning that is not allowed, a failed export or a failed cleanup
 stops the job. In that case the source is not touched (nothing was written before the export), the
-notification *Needs attention* arrives with the reason, and the purchase stays in the bell with that reason (in memory, until restart).
+notification *Needs attention* arrives with the reason, and the purchase stays in the bell with that reason until its inbox state or source changes.
 The outcome also shows in the bell (queued, processing, processed, needs attention) and in the history (informational only).
 While the job is working, the job bar shows *Automatic mode* with the phase.
 
@@ -47,6 +44,18 @@ The app has a single workspace at a time, so the job uses that same space, marke
 queued until you close it, and while a job is working you cannot open a workspace (a message explains why), nor start *Folder check* or
 *Apply structure*. Starting any of these jobs and the automatic job taking the slot all go through a single lock, so they cannot overtake each other. A job starts only if no export, folder check or apply structure is running. The export
 and cleanup notifications of the internal workspace are not sent: only one arrives. Media servers are notified as for any export.
+
+### Assisted mode
+
+Enable the provider's automatic mode and choose *Assisted* under *Mode*. When a new purchase is recognised with certainty, FlacFlow checks integrity, previews the provider and Common rules, and calculates paths with the saved export profile. The purchase opens in the regular Workspace with *Review preparation*, even if the checks found problems. A workspace already in use keeps the purchase queued.
+
+Use *Review preparation* to see the current proposal. Use *Apply rules…* to approve the tag changes and the normal Export page to approve and start the export separately. The Export page initially selects the preparation's export profile. Source cleanup remains a separate choice after export. Preparation itself leaves the tags, destinations, and source files untouched. The per-provider mode is included when exporting and importing settings.
+
+### Simulate automatic mode
+
+With a workspace open, choose *Simulate automatic mode…* in its header. The preview uses the saved recognition settings, provider and Common rules, warning policy, export profile and current destination paths. It shows the proposed audio paths by album, whether the purchase would proceed and what would stop it. A purchase with mixed or uncertain providers is handled as one purchase, so the automatic job would stop before exporting any of its albums.
+
+The simulation calculates changes in memory and uses the latest available integrity results. If a check is still needed, run *Verify integrity* and reopen the simulation. It shows the configured cleanup policy. Destination contents and source integrity can still change before a real run.
 
 ## Notifications
 
@@ -187,3 +196,9 @@ there, so keep the folder writable only by you. Do not set `PUID=0`: with root F
 ## See also
 
 [Settings](settings.md), [Export](export.md).
+
+### Manual purchase queue
+
+Select purchases in the inbox and add them to the queue. They appear in selection order and remain queued across restarts. *Open next purchase* opens one workspace. After cleanup closes that workspace, the report offers the next purchase. You can also return to the inbox or remove any queued purchase. If the first item disappears or is deferred or ignored, restore it or remove it to continue.
+
+Deferring or ignoring a purchase while it waits for automatic processing removes it at the next automatic claim. An automatic job already processing that purchase continues.

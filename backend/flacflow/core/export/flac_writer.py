@@ -6,7 +6,6 @@ Audio frames are never touched: only metadata blocks are rewritten (mutagen).
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +20,7 @@ from mutagen.flac import FLAC, Picture
 from ...i18n import LocalizedError, Msg
 from .. import tags as T
 from .images import CoverOptions, PreparedImage, prepare
+from .publication import publish
 
 if TYPE_CHECKING:
     from .mp3_encoder import ProcessRegistry
@@ -212,7 +212,7 @@ def write_flac(
         rewrite_metadata(tmp, tags, pictures, cover)
         if check_cancel:
             check_cancel()
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

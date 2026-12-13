@@ -483,3 +483,100 @@ def test_migration_0030_up_and_down(tmp_path):
     assert "albumrelease" not in inspect(engine).get_table_names()
     run_migrations(engine)
     assert "albumrelease" in inspect(engine).get_table_names()
+
+
+def test_edition_evidence_reads_tracklist_without_storing_release(client, library, monkeypatch):
+    open_ws(client)
+    aid = album_id(client, "Night")
+
+    def mb_edition(url: str) -> Any:
+        if urlsplit(url).path.endswith("/release/" + MB_ID):
+            return {
+                "barcode": BARCODE,
+                "label-info": [{"catalog-number": "N-1", "label": {"name": "Edition Records"}}],
+                "media": [{"position": 1, "tracks": [
+                    {"position": 1, "title": "Version one", "recording": {"length": 101250}},
+                    {"position": 2, "recording": {"title": "Version two"}},
+                ]}],
+            }
+        return None
+
+    use(monkeypatch, mb_edition)
+    response = client.get(f"/api/albums/{aid}/edition-evidence", params={"release": f"musicbrainz:{MB_ID}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["facts"] == {"BARCODE": BARCODE, "CATALOGNUMBER": "N-1", "LABEL": "Edition Records"}
+    assert [(r["disc"], r["number"], r["title"], r["duration"]) for r in data["tracks"]] == [
+        (1, 1, "Version one", 101.25), (1, 2, "Version two", None),
+    ]
+    assert data["error"] is None
+    engine = client.app.state.engine
+    with Session(engine) as session:
+        assert of.stored_release(session, aid) is None
+    assert client.get(f"/api/albums/{aid}/edition-evidence", params={"release": "itunes:../2"}).status_code == 422
+
+
+def test_edition_review_requires_a_pick_and_checks_reviewed_values(client, library, monkeypatch):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    ids = list(english(client, aid, date="2020-05-01").values())
+    edit(client, ids[0], [{"op": "set", "key": "LABEL", "values": ["Current Records"]}])
+    use(monkeypatch, itunes_night(), mb_night())
+
+    assert not lookup(client, aid, mode="edition")["fields"]
+    picked = f"musicbrainz:{MB_ID}"
+    result = lookup(client, aid, mode="edition", release=picked)
+    missing = next(f for f in result["fields"] if f["tag"] == "LABEL")
+    replace = next(f for f in result["differs"] if f["tag"] == "LABEL")
+    assert result["chosen"] == picked
+    assert not any(row["ticked"] for row in result["fields"] + result["differs"])
+    assert missing["track_ids"] == ids[1:]
+    assert replace["expected"] == {str(ids[0]): ["Current Records"]}
+    assert replace["value"] == "Moon Records"
+    assert all(row["source"] == "musicbrainz" for row in result["fields"] + result["differs"])
+
+    payload = {"release": picked, "edits": [missing, {**replace, "replace": True}]}
+    edit(client, ids[0], [{"op": "set", "key": "LABEL", "values": ["New Local Records"]}])
+    refused = client.post(f"/api/albums/{aid}/online-fill/apply", json=payload)
+    assert refused.status_code == 409
+    assert "LABEL" not in tags_of(client, ids[1])
+
+    result = lookup(client, aid, mode="edition", release=picked)
+    replace = next(f for f in result["differs"] if f["tag"] == "LABEL")
+    payload["edits"] = [{**replace, "replace": True}]
+    applied = client.post(f"/api/albums/{aid}/online-fill/apply", json=payload)
+    assert applied.status_code == 200 and applied.json()["tags_written"] == 1
+    assert tags_of(client, ids[0])["LABEL"] == ["Moon Records"]
+    assert client.post("/api/workspace/undo").status_code == 200
+    assert tags_of(client, ids[0])["LABEL"] == ["New Local Records"]
+
+
+@pytest.mark.parametrize("first_release", ["2019-12-24", ""])
+def test_edition_review_distinguishes_edition_and_original_dates(client, library, monkeypatch, first_release):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    ids = list(english(client, aid, date="2019-12-24").values())
+    use(monkeypatch, itunes_night(), mb_night(date="2020-05-01", first=first_release))
+    picked = f"musicbrainz:{MB_ID}"
+    result = lookup(client, aid, mode="edition", release=picked)
+    edition_date = next(row for row in result["differs"] if row["tag"] == "DATE")
+    assert edition_date["value"] == "2020"  # workspace's year precision
+    assert edition_date["current"] == ["2019-12-24"]
+    originals = [row for row in result["fields"] if row["tag"] == "ORIGINALDATE"]
+    if not first_release:
+        assert not originals
+        return
+    assert [row["value"] for row in originals] == ["2019-12-24"]
+    applied = client.post(f"/api/albums/{aid}/online-fill/apply", json={"release": picked, "edits": originals})
+    assert applied.status_code == 200 and applied.json()["tags_written"] == len(ids)
+    assert tags_of(client, ids[0])["DATE"] == ["2019-12-24"]
+    assert tags_of(client, ids[0])["ORIGINALDATE"] == ["2019-12-24"]
+
+
+def test_discogs_master_date_is_not_an_edition_date():
+    release = of.ident.Release(
+        "discogs", "123", "Night", "Yuki", "2019", 1, "full",
+        of.Msg("intl.detail_bare", where="Discogs"), raw={"rec": {}},
+    )
+    schema = {"required": ["DATE"], "recommended": ["ORIGINALDATE"], "keep": []}
+    assert of.edition_fields({1: {}}, release, None, schema, "keep") == ([], [])

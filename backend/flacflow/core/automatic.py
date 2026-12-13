@@ -45,10 +45,12 @@ from ..db.models import (
 from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import cleanup as cleanup_mod
-from . import history, integrity
+from . import history, integrity, overlay
+from .assisted_workspace import handoff
 from .events import EventBus
 from .export import planner
 from .export import profiles as prof
+from .export.profiles import get_setting
 from .export.runner import ExportBusy, ExportManager
 from .jobslot import JOB_SLOT
 from .pipeline_service import (
@@ -60,11 +62,12 @@ from .pipeline_service import (
     tracks_by_album,
 )
 from .providers import AUTO_CLEANUPS, auto_of, load_book
+from .purchases import INBOX, QUEUE
 from .workspace import WorkspaceBusy, WorkspaceManager
 
 log = logging.getLogger("flacflow.automatic")
 
-QUEUED, RUNNING, DONE, ATTENTION = "queued", "running", "done", "needs_attention"
+QUEUED, RUNNING, DONE, ATTENTION, PREPARED = "queued", "running", "done", "needs_attention", "prepared"
 POLL_SECONDS = 2.0
 
 
@@ -92,6 +95,7 @@ class AutoManager:
     # other jobs that must not run together with an automatic one
     others_running: Callable[[], bool] = lambda: False
     notify: Callable[[str, dict[str, Any]], None] | None = None
+    on_attention: Callable[[str, Any], None] | None = None
     poll: float = POLL_SECONDS
     _queue: deque[str] = field(default_factory=deque)
     _outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -190,7 +194,14 @@ class AutoManager:
         # Verifica cartella, Applica struttura, opening a workspace) cannot interleave with it
         with JOB_SLOT:
             free = not self.manager.is_busy() and not self.exporter.is_running() and not self.others_running()
+            with Session(self.engine) as session:
+                state = get_setting(session, INBOX, {}).get(path, {}).get("state")
+                held = state in ("ignored", "deferred") or path in get_setting(session, QUEUE, [])
             with self._lock:
+                if held:
+                    self._queue.popleft()
+                    self._outcomes.pop(path, None)
+                    return None
                 if not free or self._stop.is_set():
                     return None
                 self._queue.popleft()
@@ -240,7 +251,7 @@ class AutoManager:
             log.exception("elaborazione automatica di %s", path)
             self._finish_attention(path, info, Msg("auto.unexpected", type=type(exc).__name__, error=error_msg(exc)))
         finally:
-            if opened:
+            if opened and self.manager.automatic_active():
                 self._stage_to("closing")
                 try:
                     self.manager.close()  # the automatic workspace is always discarded
@@ -248,6 +259,9 @@ class AutoManager:
                     log.exception("chiusura del workspace automatico")
 
     def _finish_attention(self, path: str, info: dict[str, Any], reason: Any) -> None:
+        if self.on_attention is not None:
+            with contextlib.suppress(Exception):
+                self.on_attention(path, reason)
         self._set(path, status=ATTENTION, reason=reason, provider=info.get("provider"))
         with contextlib.suppress(Exception):
             history.record_automatic(
@@ -310,6 +324,7 @@ class AutoManager:
             prov_id = next(iter(ids))
             prov = providers[prov_id]  # type: ignore[index]
             info["provider"] = prov.name
+            assisted = bool(auto_of(prov).get("assisted"))
             reasons = {json.dumps(a.provider_reason, sort_keys=True): a.provider_reason for a in albums if a.provider_reason}
             info["reason"] = join([reasons[k] for k in sorted(reasons)], sep=", ") if reasons else ""
             self._set(path, provider=prov.name)
@@ -340,6 +355,18 @@ class AutoManager:
             providers = {p.id: p for p in s.exec(select(Provider)).all()}
             prov = providers[prov_id]
             conf = auto_of(prov)
+            if assisted or conf.get("assisted"):
+                from .automatic_simulation import simulate
+
+                self._stage_to("preview")
+                with JOB_SLOT, overlay.mutation(s):
+                    preparation = simulate(s, ws, settings)
+                    handoff(s, ws, prov.name, preparation)
+                self._set(path, status=PREPARED, provider=prov.name)
+                self.bus.publish("workspace.changed", {"status": "loaded"})
+                return
+            if not conf["enabled"]:
+                raise NotAutomatic
 
             # ---- integrity verdict
             tracks = list(s.exec(select(Track).where(Track.workspace_id == ws_id)).all())
@@ -382,18 +409,9 @@ class AutoManager:
                 eplan = planner.make_plan(s, ws, settings, profile, dests, None, [])
             except planner.PlanError as exc:
                 raise Stop(Msg("auto.plan_invalid", error=error_msg(exc))) from exc
-            if eplan.error_count:
-                first = (eplan.errors or [e for i in eplan.items for e in i.errors])[:1]
-                raise Stop(Msg("auto.plan_errors", n=eplan.error_count, first=first[0]) if first else Msg("auto.plan_errors_plain", n=eplan.error_count))
-            if eplan.existing_count:
-                where = next((str(eplan.bases[i.destination] / i.path) for i in eplan.items if i.exists), "")
-                raise Stop(Msg("auto.path_taken", n=eplan.existing_count, where=where))
             warnings.extend(w for w in eplan.warnings if w not in warnings)
-            if warnings and not conf["allow_warnings"]:
-                raise Stop(
-                    Msg("auto.warning_stop_more", first=warnings[0], more=len(warnings) - 1)
-                    if len(warnings) > 1 else Msg("auto.warning_stop", first=warnings[0])
-                )
+            if blocker := _export_blocker(eplan, warnings, conf["allow_warnings"]):
+                raise Stop(blocker)
 
             # ---- export + verification (DESIGN 12.4-A)
             self._stage_to("export")
@@ -444,6 +462,32 @@ class AutoManager:
 
 
 # ------------------------------------------------------------------ helpers
+
+
+def _export_blocker(eplan: planner.ExportPlan, warnings: list[Any], allow_warnings: bool) -> Msg | None:
+    if eplan.error_count:
+        errors = eplan.errors or [
+            error
+            for item in (*eplan.items, *eplan.covers, *eplan.extras, *eplan.manifests,
+                         *eplan.playlists, *eplan.checksums, *eplan.lrcs)
+            for error in item.errors
+        ]
+        return Msg("auto.plan_errors", n=eplan.error_count, first=errors[0]) if errors else Msg(
+            "auto.plan_errors_plain", n=eplan.error_count
+        )
+    if eplan.existing_count:
+        where = next((
+            str(eplan.bases[item.destination] / item.path)
+            for item in (*eplan.items, *eplan.covers, *eplan.extras, *eplan.manifests,
+                         *eplan.playlists, *eplan.checksums, *eplan.lrcs)
+            if item.exists and not getattr(item, "shared", False)
+        ), "")
+        return Msg("auto.path_taken", n=eplan.existing_count, where=where)
+    if warnings and not allow_warnings:
+        return Msg("auto.warning_stop_more", first=warnings[0], more=len(warnings) - 1) if len(warnings) > 1 else Msg(
+            "auto.warning_stop", first=warnings[0]
+        )
+    return None
 
 
 def _profile_of(session: Session, profile_id: int | None) -> ExportProfile:

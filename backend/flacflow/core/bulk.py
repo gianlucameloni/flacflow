@@ -127,6 +127,7 @@ class Plan:
     names: dict[int, str]
     warnings: list[str] = field(default_factory=list)
     matches: int = 0  # find/replace: number of replaced occurrences
+    provider_rule: dict[str, Any] | None = None
 
     def preview(self) -> dict[str, Any]:
         items = []
@@ -142,6 +143,7 @@ class Plan:
             "matches": self.matches,
             "items": items,
             "warnings": self.warnings[:50],
+            **({"provider_rule": self.provider_rule} if self.provider_rule and self.after else {}),
         }
 
 
@@ -203,6 +205,7 @@ def make_plan(
     new_tags: dict[int, T.Tags] = {}
     warnings: list[str] = []
     matches = 0
+    provider_rule = None
 
     if action == "set_value":
         ctxs = _album_contexts(session, ws, tracks)
@@ -224,15 +227,34 @@ def make_plan(
 
     elif action == "find_replace":
         flags = 0 if params.case_sensitive else re.IGNORECASE
+        pattern = params.find if params.regex else re.escape(params.find)
         try:
-            rx = re.compile(params.find if params.regex else re.escape(params.find), flags)
+            rx = re.compile(pattern, flags)
         except re.error as exc:
             raise BulkError(Msg("bulk.invalid_regex", error=str(exc))) from exc
-        repl: Any
-        if params.regex:
-            repl = re.sub(r"\$(\d+)", r"\\g<\1>", params.replace)  # $1 -> \g<1>
-        else:
-            repl = lambda _m: params.replace  # noqa: E731 - literal text, no backslash escapes
+        # In literal mode only backslashes need escaping in a substitution template.
+        # The resulting pattern and replacement also work in the reusable rule.
+        repl = (
+            re.sub(r"\$(\d+)", r"\\g<\1>", params.replace)
+            if params.regex else params.replace.replace("\\", "\\\\")
+        )
+
+        if params.tag.strip() not in ("", "*"):
+            try:
+                key = overlay.validate_key(params.tag)
+            except overlay.OverlayError:
+                pass
+            else:
+                provider_rule = {
+                    "type": "tag_replace",
+                    "params": {
+                        "tags": [key],
+                        "find": pattern,
+                        "replace": repl,
+                        "ignore_case": not params.case_sensitive,
+                        "drop_empty": True,
+                    },
+                }
 
         for t in tracks:
             cur = copy.deepcopy(t.current_tags)
@@ -316,7 +338,7 @@ def make_plan(
         label = Msg("label.bulk_with_tag", base=label, tag=params.tag)
     elif action == "rename_tag":
         label = Msg("label.bulk_rename", base=label, key=params.key, new_key=params.new_key)
-    return Plan(action, label, before, after, {t.id: _name(t) for t in tracks}, warnings, matches)  # type: ignore[misc]
+    return Plan(action, label, before, after, {t.id: _name(t) for t in tracks}, warnings, matches, provider_rule)  # type: ignore[misc]
 
 
 @overlay.locked

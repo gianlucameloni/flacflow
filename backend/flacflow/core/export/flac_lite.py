@@ -15,7 +15,6 @@ source as they are.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +28,7 @@ from .flac_writer import PictureSpec, rewrite_metadata, tmp_path_for, write_flac
 from .images import CoverOptions
 from .mp3_encoder import EncodeError, ProcessRegistry, has_soxr
 from .profiles import FlacLiteConfig, OpusConfig
+from .publication import publish
 
 RATE_CAP = 48000
 DEPTH_CAP = 16
@@ -165,7 +165,7 @@ def write_flac_lite(
         rewrite_metadata(tmp, tags, pictures, cover)
         if check_cancel:
             check_cancel()
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

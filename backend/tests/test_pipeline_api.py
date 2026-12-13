@@ -522,3 +522,42 @@ def test_test_regex_endpoint(client, store):
     assert client.post("/api/pipeline/test-regex", json={"pattern": rx, "album_id": 9999}).status_code == 404
     folder = client.post("/api/pipeline/test-regex", json={"pattern": "^(?P<album>.+)$", "source": "folder", "album_id": night["id"]}).json()
     assert folder["items"][0]["groups"]["album"] == "Night Signals"
+
+
+def test_rule_trace_shows_intermediate_changes_for_selected_tracks(client, store):
+    open_ws(client)
+    album = albums_by_name(client)["Aria Nova - Spectrum"]
+    track_id = tracks_of(client, album["id"])[0]["id"]
+    provider = client.post("/api/providers", json={"name": "Trace test", "use_common": False}).json()
+    provider_id = provider["id"]
+    rules = [
+        ("tag_set", {"tag": "COMMENT", "value": "First"}, True),
+        ("tag_set", {"tag": "COMMENT", "value": "Skipped"}, False),
+        ("tag_set", {"tag": "COMMENT", "value": "Second", "mode": "overwrite"}, True),
+        ("tag_blacklist", {"tags": ["COMMENT"]}, True),
+    ]
+    rule_ids = []
+    for rule_type, params, enabled in rules:
+        response = client.post("/api/rules", json={
+            "provider_id": provider_id, "type": rule_type, "params": params, "enabled": enabled,
+        })
+        assert response.status_code == 201, response.text
+        rule_ids.append(response.json()["id"])
+
+    selection = {"track_ids": [track_id], "providers": {album["id"]: provider_id}}
+    assert provider["use_common"] is False
+    normal = client.post("/api/pipeline/preview", json=selection).json()
+    traced = client.post("/api/pipeline/preview", json={**selection, "trace": True}).json()
+    assert "rule_trace" not in normal["albums"][0]
+    assert traced["token"] == normal["token"]
+    assert traced["changed_tracks"] == normal["changed_tracks"] == 0
+    trace = traced["albums"][0]["rule_trace"]
+    assert [step["rule_id"] for step in trace] == [rule_ids[i] for i in [0, 2, 3]]
+    assert [step["position"] for step in trace] == [1, 3, 4]
+    assert all([track["track_id"] for track in step["tracks"]] == [track_id] for step in trace)
+    changes = [step["tracks"][0]["tags"][0] for step in trace]
+    assert [(change["kind"], change["old"], change["new"]) for change in changes] == [
+        ("added", [], ["First"]),
+        ("changed", ["First"], ["Second"]),
+        ("removed", ["Second"], []),
+    ]

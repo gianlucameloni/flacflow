@@ -452,6 +452,27 @@ def test_not_recognised_or_provider_off_is_left_alone(aclient, aset, make_flac):
     assert db_count(aclient, Workspace) == 0
 
 
+@pytest.mark.parametrize("state", ["ignored", "deferred"])
+def test_automatic_claim_drops_purchase_held_after_discovery(aclient, aset, make_flac, state):
+    enable(aclient)
+    auto = aclient.app.state.automatic
+    auto.stop()
+    auto._stop.clear()  # drive claims explicitly, without the polling thread
+    watcher = aclient.app.state.purchases
+    watcher.settle_seconds = 0
+    for name in ("First", "Second"):
+        make_flac(aset.source / name / "01.flac", [("TITLE", name)])
+    watcher.scan(force=True)
+    assert auto.outcome("First")["status"] == "queued"
+    url = "/api/purchases/ignore" if state == "ignored" else "/api/purchases/state"
+    assert aclient.post(url, json={"paths": ["First"], "state": state}).status_code == 200
+    assert auto._take() is None
+    assert auto.outcome("First") is None
+    assert auto._take() == "Second"
+    assert aclient.post(url, json={"paths": ["Second"], "state": state}).status_code == 200
+    assert auto.view()["active"]["path"] == "Second"
+
+
 def test_automatic_job_waits_for_the_user_workspace_and_is_isolated(aclient, aset, make_flac, monkeypatch):
     enable(aclient)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
@@ -534,18 +555,23 @@ def test_a_leftover_internal_workspace_is_discarded_at_startup(aset, make_flac):
         assert c.post("/api/workspace/open", json={"path": "Acquisti/A"}).status_code == 202  # slot is free
 
 
-def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac):
+def test_only_new_purchases_trigger_a_job_not_the_first_pass(aset, make_flac, monkeypatch):
+    from flacflow.core.purchases import PurchaseWatcher
+
+    # Drive each scan explicitly. With settling disabled the startup thread could
+    # otherwise discover a half-written album as well as the completed purchase.
+    monkeypatch.setattr(PurchaseWatcher, "start", lambda self: None)
     bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
     with TestClient(create_app(aset)) as c:
         calls: list[list[str]] = []
         w = c.app.state.purchases
         w.settle_seconds = 0
         w.on_new = calls.append
-        w._first_pass = True  # (as right after a restart)
         w.scan(force=True)
         assert calls == []  # the summary notification only; nothing is processed
         bandcamp_album(make_flac, aset.source / "Acquisti" / "Another")
         w.scan(force=True)
+        w.scan(force=True)  # an unchanged purchase must not be announced twice
         assert calls == [["Acquisti/Another"]]
 
 
@@ -590,3 +616,104 @@ def test_job_slot_is_atomic_between_the_automatic_claim_and_other_starters(aclie
             if p.is_file():
                 p.unlink()
         auto._outcomes.clear()
+
+
+def test_simulation_uses_projected_tags_and_occupied_paths_without_writing(aclient, aset, make_flac):
+    profile = enable(aclient, allow_warnings=True)
+    src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal", TITLE=True)
+    assert aclient.post("/api/workspace/open", json={"path": "Acquisti/Glass - Tidal"}).status_code == 202
+    wait_loaded(aclient)
+    status = lambda: aclient.get("/api/integrity").json()["summary"]  # noqa: E731
+    aclient.post("/api/integrity/check", json={"all": True})
+    wait_until(lambda: status()["ok"] == 2, 20, 0.05, "verified source tracks")
+    history = aclient.get("/api/history").json()
+    album = aclient.get("/api/albums").json()[0]
+    tracks = aclient.get(f"/api/albums/{album['id']}/tracks").json()["tracks"]
+    files = {path: path.read_bytes() for path in flacs(src)}
+
+    response = aclient.get("/api/automatic/simulate")
+    assert response.status_code == 200, response.text
+    simulation = response.json()
+    assert simulation["status"] == "ready", simulation
+    assert simulation["profile"] == profile["name"] and simulation["allow_warnings"] is True
+    row, = simulation["albums"]
+    assert row["provider"] == "Bandcamp"
+    assert row["rule_changes"] == 2 and row["items"] == 2
+    assert "Song 1" in row["outputs"][0]["path"]
+    assert not flacs(aset.export_flac)
+    assert not aclient.get("/api/export-history").json()["runs"]
+
+    target = aset.export_flac / row["outputs"][0]["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"existing destination")
+    simulation = aclient.get("/api/automatic/simulate").json()
+    assert simulation["status"] == "blocked"
+    assert simulation["albums"][0]["outputs"][0]["exists"] is True
+    assert target.read_bytes() == b"existing destination"
+    assert aclient.get("/api/history").json() == history
+    assert aclient.get(f"/api/albums/{album['id']}/tracks").json()["tracks"] == tracks
+    assert {path: path.read_bytes() for path in flacs(src)} == files
+
+
+def test_simulation_keeps_mixed_purchases_together(aclient, aset, make_flac):
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Something else", comment="No provider")
+    aclient.post("/api/workspace/open", json={"path": "Acquisti"})
+    wait_loaded(aclient)
+    result = aclient.get("/api/automatic/simulate").json()
+    assert result["status"] == "blocked"
+    assert len(result["albums"]) == 2 and not any(a["outputs"] for a in result["albums"])
+    assert not flacs(aset.export_flac)
+
+
+def test_assisted_purchase_hands_off_verified_workspace_for_explicit_approval(aclient, aset, make_flac):
+    profile = enable(aclient, assisted=True, cleanup="archive", allow_warnings=True)
+    rel = "Acquisti/Glass - Tidal"
+    root = bandcamp_album(make_flac, aset.source / rel, TITLE=True)
+    files = {path: path.read_bytes() for path in flacs(root)}
+    assert submit(aclient, rel) == 1
+    assert wait_outcome(aclient, rel, {"prepared", "needs_attention"})["status"] == "prepared"
+    ws = aclient.get("/api/workspace").json()
+    assert ws["status"] == "loaded" and ws["root_rel"] == rel
+    assert ws["assisted"] == {
+        "provider": "Bandcamp", "profile_id": profile["id"], "status": "ready", "reason": None,
+    }
+    assert db_count(aclient, Workspace) == 1
+    assert aclient.get("/api/integrity").json()["summary"]["ok"] == 2
+    assert aclient.get("/api/history").json() == {"cursor": 0, "items": []}
+    assert aclient.get("/api/export/runs").json() == []
+    assert aclient.get("/api/export-history").json()["runs"] == []
+    assert not flacs(aset.export_flac)
+    assert {path: path.read_bytes() for path in flacs(root)} == files
+
+    [album] = aclient.get("/api/albums").json()
+    scope = {"album_ids": [album["id"]]}
+    draft = aclient.post("/api/pipeline/preview", json=scope).json()
+    assert draft["changed_tracks"] == 2
+    assert aclient.post("/api/pipeline/apply", json={**scope, "token": draft["token"]}).status_code == 200
+    assert not flacs(aset.export_flac)
+    request = {"profile_id": profile["id"], "destinations": ["flac"], **scope}
+    preview = aclient.post("/api/export/plan", json=request).json()
+    assert preview["ok"]
+    run = aclient.post("/api/export/runs", json={**request, "token": preview["token"]})
+    assert run.status_code == 202, run.text
+    wait_until(lambda: not aclient.app.state.exporter.is_running(), 20, 0.05, "approved export")
+    assert len(flacs(aset.export_flac)) == 2
+    assert {path: path.read_bytes() for path in flacs(root)} == files
+    assert aclient.delete("/api/workspace?discard=true").status_code == 204
+    assert aclient.get("/api/workspace").json()["status"] == "empty"
+
+
+def test_assisted_settings_round_trip_with_default_export_profile(client):
+    pid = next(p["id"] for p in client.get("/api/providers").json()["providers"] if p["name"] == "Bandcamp")
+    body = {"enabled": True, "assisted": True, "export_profile_id": None}
+    assert client.patch(f"/api/providers/{pid}", json={"auto": body}).status_code == 200
+    doc = client.get("/api/settings/file").json()
+    row = next(p for p in doc["providers"] if p["name"] == "Bandcamp")
+    assert row["auto"]["assisted"] and row["auto"]["export_profile"] is None
+    assert client.patch(f"/api/providers/{pid}", json={"auto": {"enabled": False}}).status_code == 200
+    assert client.post("/api/settings/file/import", json={"document": doc, "mode": "replace"}).status_code == 200
+    saved = next(p for p in client.get("/api/providers").json()["providers"] if p["name"] == "Bandcamp")
+    assert {key: saved["auto"][key] for key in body} == body
+    assert client.patch(f"/api/providers/{pid}", json={"auto": {"assisted": "false"}}).status_code == 422

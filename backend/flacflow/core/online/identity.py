@@ -363,9 +363,9 @@ def itunes_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Relea
     return [r for r in out if r is not None][:MAX_RELEASES]
 
 
-def _itunes_tracks(rel: Release, ua: str) -> list[RemoteTrack]:
+def itunes_tracks(release_id: str, ua: str) -> list[RemoteTrack]:
     for country, lang in (("us", None), ("jp", "en_us")):
-        url = f"{ITUNES_LOOKUP_URL}?{_q(id=rel.id, entity='song', limit=200, country=country, lang=lang)}"
+        url = f"{ITUNES_LOOKUP_URL}?{_q(id=release_id, entity='song', limit=200, country=country, lang=lang)}"
         tracks = [
             RemoteTrack(
                 r.get("discNumber"), r.get("trackNumber"),

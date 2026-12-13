@@ -91,7 +91,11 @@ def normalize_auto(raw: Any) -> dict[str, Any]:
     pid = raw.get("export_profile_id")
     if pid is not None and (isinstance(pid, bool) or not isinstance(pid, int)):
         raise LocalizedValueError(Msg("prov.auto_profile"))
+    assisted = raw.get("assisted", False)
+    if not isinstance(assisted, bool):
+        raise LocalizedValueError(Msg("prov.auto_assisted_bool"))
     return {
+        **({"assisted": True} if assisted else {}),
         "enabled": bool(raw.get("enabled", False)),
         "allow_warnings": bool(raw.get("allow_warnings", False)),
         "export_profile_id": pid,

@@ -10,7 +10,6 @@ other export.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from .flac_writer import tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
 from .lossy_encoder import write_mp4_tags, write_opus_tags
+from .publication import publish
 
 CHUNK = 1 << 20
 
@@ -69,7 +69,7 @@ def write_lossy_copy(
             raise ValueError(f"no_writer:{codec}")
         if check_cancel:
             check_cancel()
-        os.replace(tmp, dest)
+        publish(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
