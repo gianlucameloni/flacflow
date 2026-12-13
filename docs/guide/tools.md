@@ -50,6 +50,9 @@ Preview the transfer to see missing files, files with the same path and size, co
 
 Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
 
+The player filesystem must support publishing the verified file without replacing an existing entry. This works with FAT32 on macOS. FlacFlow stops with a filesystem error on exFAT cards using the built-in macOS driver.
+
+
 ## Apply structure and tags
 
 Tools › *Apply structure and tags* brings files that were already exported up to date, without going through the workspace and without the originals. The processed FLACs (the output of the FLAC destination) are the single source of truth for tags and paths. It does not use the history: it looks only at the files that are there. Nothing is remembered between runs.

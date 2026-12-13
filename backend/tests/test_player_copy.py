@@ -1,3 +1,4 @@
+import errno
 import os
 import threading
 import time
@@ -134,3 +135,19 @@ def test_insufficient_space_before_copy(client, settings, make_flac, monkeypatch
     _start(client, folders, plan)
     assert _result(client)["error"]["code"] == "player_copy.space"
     assert list(settings.export_mp3.iterdir()) == []
+
+
+def test_unsupported_publication_removes_only_the_temporary_file(client, settings, make_flac, monkeypatch):
+    make_flac(settings.export_flac / "Track.flac")
+    copy_only = settings.export_mp3 / "Keep.flac"
+    copy_only.write_bytes(b"keep")
+    folders = _folders(settings)
+
+    def unsupported(*args, **kwargs):
+        raise OSError(errno.ENOTSUP, "exclusive publication unavailable")
+
+    monkeypatch.setattr(player_copy, "publish_new", unsupported)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["error"]["code"] == "player_copy.publish_unsupported"
+    assert list(settings.export_mp3.iterdir()) == [copy_only]
+    assert copy_only.read_bytes() == b"keep"

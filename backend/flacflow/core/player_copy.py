@@ -348,7 +348,12 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
                 _check(stop)
                 if _fingerprint(dest.info(tmp)) != written:
                     raise CopyError(Msg("player_copy.stale"))
-                publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+                try:
+                    publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOTSUP, errno.ENOSYS):
+                        raise
+                    raise CopyError(Msg("player_copy.publish_unsupported")) from exc
         finally:
             if temp_id is not None:
                 with suppress(FileNotFoundError):

@@ -3390,6 +3390,7 @@ export const en: Record<MessageKey, Message> = {
   "be.player_copy.folder": "Choose two existing folders.",
   "be.player_copy.io": "Could not access a folder or file. Check the connection and permissions.",
   "be.player_copy.overlap": "Choose separate source and player folders that do not contain each other.",
+  "be.player_copy.publish_unsupported": "The player filesystem does not support publishing a verified copy without replacing existing files.",
   "be.player_copy.roots": "Both folders must be inside an approved export root.",
   "be.player_copy.space": "The player folder has too little free space for this transfer.",
   "be.player_copy.stale": "The folders changed after the preview. Preview the transfer again.",

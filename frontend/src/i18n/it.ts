@@ -3390,6 +3390,7 @@ export const it = {
   "be.player_copy.folder": "Scegli due cartelle esistenti.",
   "be.player_copy.io": "Impossibile accedere a una cartella o a un file. Controlla la connessione e i permessi.",
   "be.player_copy.overlap": "Scegli cartelle distinte per l’origine e il lettore, senza che una contenga l’altra.",
+  "be.player_copy.publish_unsupported": "Il file system del lettore non permette di salvare una copia verificata senza sostituire i file esistenti.",
   "be.player_copy.roots": "Entrambe le cartelle devono trovarsi in una radice di export consentita.",
   "be.player_copy.space": "Lo spazio libero sul lettore non basta per il trasferimento.",
   "be.player_copy.stale": "Le cartelle sono cambiate dopo l’anteprima. Calcola di nuovo l’anteprima.",
