@@ -107,6 +107,16 @@ and lossy albums.
   can be removed as a whole).
 - **Not supported**: lossy audio inside a ZIP (the ZIP workspace extracts FLACs only), and FLAC in an Ogg container.
 
+## Review across albums
+
+Choose *Review* alongside *By album* and *All tracks* to see what needs your attention across the workspace. The tab count combines blocks and decisions. Inside the tab, blocks come first, followed by decisions, with related findings grouped by type. Each row links to its album and offers the same actions as the album's *To review* strip. A fix updates the count and can be undone from the Workspace header. Use *Keep as is* to dismiss a decision, then *Album info › Kept as is* to restore it.
+
+Optional cover and international-title suggestions appear in their own section below. Review reflects the current rules state for each album. If rules are pending, run *Apply rules…* to see findings from those checks.
+
+Choose *Start guided review* to work through open findings in list order. Use *Previous finding* or *Next finding*, or press `K` or `J` while the Review tab is active. The shortcuts pause while you type or have a dialog open. A one-click fix offers *… and continue* when another finding follows. It advances after the fix succeeds. If you open an album to make a correction, returning to the Workspace resumes at the same finding or the next open one. Choose *Back to the list* to end guided review.
+
+For disc totals, inconsistent values of the same tag, or formatting findings on the same tag, use *Preview … corrections* when several albums have that finding. The preview shows the proposed values and how many tracks each change affects. Select the albums you want to correct and confirm. One *Undo* reverses the batch. If a selected album changes after previewing, refresh the preview and make your selection again.
+
 ## The album page
 
 ### Header
