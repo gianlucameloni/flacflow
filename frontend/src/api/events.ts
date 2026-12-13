@@ -145,6 +145,7 @@ export function useServerEvents() {
     es.addEventListener("foldercheck.finished", () => {
       void qc.invalidateQueries({ queryKey: ["folder-check"] });
       void qc.invalidateQueries({ queryKey: ["folder-check-report"] });
+      void qc.invalidateQueries({ queryKey: ["folder-check-schedule"] });
     });
     // cleanup (a background job): live progress on the cleanup page and in the jobs bar; the report comes with the final state
     es.addEventListener("cleanup.progress", (e) => {

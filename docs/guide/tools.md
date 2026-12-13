@@ -13,6 +13,10 @@ Tools › *Compare* validates FlacFlow against what you did before (MP3s produce
 3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus, AAC and ALAC those of the Phone destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
 4. Results: a summary per album and one row per track with an *Audio* and a *Metadata* column; expanding it shows the *Format*, *Tags*, *Cover* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Download JSON report* saves everything; *Discard session* deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
 
+If the reference files have the wrong tags, select **Match by sound**. FlacFlow compares the first 30 seconds locally, looking at how the sound changes across frequency bands. It checks tracks whose durations differ by at most 1.5 seconds. This works across formats, for example an MP3 and its source FLAC.
+
+This replaces automatic matches and clears the previous report. Manual choices stay in place. Tick each suggested pair you want to compare. Similar introductions can be misleading, and silence, short clips or a changed intro can leave a track unmatched. Use the full comparison to check the rest of each track.
+
 What is compared:
 
 - *Format* for MP3: version/layer, sample rate, channels and stereo mode, CRC, Xing (VBR/ABR) or Info (CBR), frames, minimum/maximum/average bitrate and, from the LAME tag, encoder version, VBR method, `-V` level (from the preset field, falling back to the quality field), `-q`, lowpass, minimum bitrate or ABR, encoder delay and padding, tag and music CRC. For FLAC: sample rate, bits, channels, samples, STREAMINFO MD5, vendor.
@@ -42,13 +46,33 @@ The report stays in memory (it is not saved) and downloads as JSON; the view sho
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
 If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
 
+Select **Find identical audio** to group copies across the chosen folder and its subfolders. FlacFlow compares the SHA-256 of every decoded sample in 32-bit PCM, the sample rate and the number of channels. Tags, filenames and covers can differ. This takes an extra decode for FLAC files. A lossy conversion usually changes the samples, so use **Match by sound** in Compare for those pairs.
+
+Expand a group to see every path, or download the report for the full list and fingerprints. A song on both an album and a compilation may belong in both places. These groups count separately from errors and FlacFlow keeps every file.
+
+### Scheduled folder check
+
+Choose a folder and decide whether to look for identical audio. Open **Scheduled folder check**, choose a daily or weekly interval and save. This sets one schedule for the server. Select **Turn off schedule** to stop future checks. Use **Stop** to interrupt a running check.
+
+The first check starts 24 hours or seven days after you save. Leave FlacFlow running. If the server was off or busy, FlacFlow runs one overdue check when it can. An empty or unavailable folder is reported here and checked again at the next interval. As with a manual check, you can get [notifications](automation.md#notifications) for problems.
+
+The latest scheduled summary survives a restart. Download the detailed report before the next manual or scheduled check replaces it.
+
 ## Copy to player
 
 Mount your player or SD card as a drive and open *Tools › Copy to player*. Choose the folder holding the completed export and an existing folder on the player. Both must be in approved export roots and neither can contain the other. When running locally, use `--extra-export-root DIR` to make the mounted folder available in the picker. In a container, mount the card into the container and list that path in `FLACFLOW_EXPORT_ROOTS`.
 
+Use *Save as new profile* to name the two folders for a player you use regularly. Later, choose that device profile to fill the folders again. Use *Update profile* to save new paths or rename it. Profiles are stored in the browser, and each transfer starts with a fresh preview and confirmation.
+
+To transfer part of an export, open *Choose albums or playlists*. Select exported album folders, .m3u or .m3u8 playlists, or both. An album folder adds its audio files. A playlist adds the audio files it references within the selected export folder. Files selected more than once are copied once, and the playlist files themselves stay in the export folder. The preview reports skipped playlist entries.
+
 Preview the transfer to see missing files, files with the same path and size, conflicts, and free space. Existing files are skipped, including those marked as conflicts. The preview compares sizes for matching paths. It verifies the bytes of each newly copied file.
 
 Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
+
+To update changed exports, check *Update changed exports previously copied to this player* before you preview. FlacFlow records verified transfers and identifies the player folder with a small hidden file. An update is offered when an export has changed and the player still holds the exact bytes FlacFlow transferred before. Copies that predate this feature and files you changed on the player are skipped. A transfer with updates asks you to confirm those replacements. Files present only on the player stay there.
+
+When updating a file, FlacFlow moves the verified previous copy aside first. If another file takes that name while the update is running, both files are kept and the report gives the backup name.
 
 The player filesystem must support publishing the verified file without replacing an existing entry. This works with FAT32 on macOS. FlacFlow stops with a filesystem error on exFAT cards using the built-in macOS driver.
 

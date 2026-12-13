@@ -1581,6 +1581,7 @@ export interface FolderCheckChecksum {
   error: MsgText | null;
 }
 export interface FolderCheckReport {
+  duplicates: string[][] | null;
   folder: string;
   started_at: string;
   finished_at: string;
@@ -1599,7 +1600,22 @@ export interface PlayerCopyFolders {
   target: string;
 }
 
-export type PlayerCopyCategory = "missing" | "present" | "conflict";
+export interface PlayerCopySelection {
+  albums: string[];
+  playlists: string[];
+}
+
+export interface PlayerCopyCatalog {
+  albums: { path: string; tracks: number }[];
+  playlists: string[];
+}
+
+export interface PlayerCopyRequest extends PlayerCopyFolders {
+  selection?: PlayerCopySelection;
+  update?: boolean;
+}
+
+export type PlayerCopyCategory = "missing" | "present" | "conflict" | "update";
 
 export interface PlayerCopyPreview {
   token: string;
@@ -1607,6 +1623,7 @@ export interface PlayerCopyPreview {
   samples: Record<PlayerCopyCategory, string[]>;
   bytes: number;
   free: number;
+  ignored_playlist_entries: number;
 }
 
 export interface PlayerCopyState {
