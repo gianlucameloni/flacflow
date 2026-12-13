@@ -216,7 +216,7 @@ def test_plan_blocks_normalized_album_folder_even_with_distinct_disc_paths(clien
     assert error["params"]["path"] == str(settings.export_flac.resolve() / "Various Artists/Édition")
     assert "Acquisti/Original" in error["params"]["albums"]
     assert "Acquisti/Remaster" in error["params"]["albums"]
-    assert "Change the profile or album tags" in error["message"]
+    assert "Use Folder name" in error["message"]
     r = client.post("/api/export/runs", json={**request, "token": pl["token"], "conflict": "overwrite"})
     assert r.status_code == 400
     assert not list(settings.export_flac.rglob("*.flac"))

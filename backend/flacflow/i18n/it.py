@@ -714,7 +714,7 @@ IT: dict[str, Any] = {
     "plan.edition_too_long": "Il suffisso occupa tutto lo spazio del nome della cartella. Accorcialo.",
     "plan.same_dest": "Stesso file di destinazione di {first}",
     "plan.same_dest_more": "Stesso file di destinazione di {first} (+{more})",
-    "plan.shared_album_folder": "Gli album {albums} verrebbero esportati nella stessa cartella {path}. Modifica il profilo o i tag affinché ogni album abbia la propria cartella.",
+    "plan.shared_album_folder": "Gli album {albums} verrebbero esportati nella stessa cartella {path}. Usa «Nome cartella» per separare le edizioni.",
     "plan.unplanned_folder_audio": "La cartella dell’album {path} contiene già file audio estranei a questa esportazione, tra cui {file}. Controlla quale edizione è presente prima di aggiungere tracce.",
     "plan.cover_multi_album": "cover.jpg: più album nella stessa cartella di destinazione",
     "plan.cover_clash_track": "cover.jpg coincide con il file di una traccia",
