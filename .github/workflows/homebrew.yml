@@ -19,6 +19,9 @@ permissions:
 jobs:
   install:
     runs-on: macos-15
+    strategy:
+      matrix:
+        channel: [stable, head]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +34,7 @@ jobs:
           tap="$(mktemp -d "$RUNNER_TEMP/flacflow-tap.XXXXXX")"
           mkdir "$tap/Formula"
           git branch homebrew-smoke
-          sed "s@^  head .*@  head \"file://$GITHUB_WORKSPACE\", using: :git, branch: \"homebrew-smoke\"@" \
+          sed "s@^    url .*@    url \"file://$GITHUB_WORKSPACE\", using: :git, branch: \"homebrew-smoke\"@" \
             Formula/flacflow.rb > "$tap/Formula/flacflow.rb"
           git -C "$tap" init -b main
           git -C "$tap" add Formula/flacflow.rb
@@ -40,7 +43,13 @@ jobs:
           if brew help trust >/dev/null 2>&1; then
             brew trust --formula flacflow-ci/flacflow/flacflow
           fi
-          brew install --HEAD flacflow-ci/flacflow/flacflow
+          if [ "${{ matrix.channel }}" = head ]; then
+            brew install --HEAD flacflow-ci/flacflow/flacflow
+          else
+            brew install flacflow-ci/flacflow/flacflow
+            version="$(awk -F'"' '/^  version / {print $2}' Formula/flacflow.rb)"
+            flacflow --version | grep -F "$version"
+          fi
           brew test flacflow-ci/flacflow/flacflow
       - name: Launch the demo and check the API and frontend
         env:

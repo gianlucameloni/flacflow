@@ -13,7 +13,7 @@ Start with the sample albums if you want to try an export before pointing FlacFl
 | Where you want to run it | How to get started |
 | --- | --- |
 | macOS, Linux or Windows | Download the [release ZIP](https://github.com/gianlucameloni/flacflow/releases/latest) and follow the [setup instructions](docs/portable.md) for uv and the audio tools. Windows support is experimental. |
-| macOS with Homebrew | [Install from the tap](docs/homebrew.md) and run `flacflow --demo`. This builds the current `main` branch. |
+| macOS with Homebrew | [Install from the tap](docs/homebrew.md) and run `flacflow --demo`. The tap installs a stable release. |
 | Home server | Use [Docker Compose](#docker-compose) or the [Unraid template](docs/unraid.md). |
 | Source checkout | [Build the interface and launch locally](docs/guide/local.md). |
 

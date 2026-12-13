@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .api.accuraterip_routes import router as accuraterip_router
 from .api.analysis_routes import router as analysis_router
 from .api.backup_routes import router as backup_router
 from .api.check_routes import router as check_router
@@ -40,6 +41,7 @@ from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
+from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
 from .core.backup import BackupManager
 from .core.cleanup_job import CleanupManager
@@ -230,7 +232,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.on_event = user_notify
         folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
         folder_check.on_event = notifier.notify
-        player_copy = PlayerCopyManager(settings, bus)
+        player_copy = PlayerCopyManager(settings, bus, engine)
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
@@ -288,7 +290,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backups = BackupManager(settings, engine, notifier.notify)  # DESIGN 14.12
         app.state.backups = backups
         backups.start()
+        app.state.audits = AuditSchedule(app.state)
+        app.state.audits.thread.start()
         yield
+        app.state.audits.stop()
         backups.stop()
         purchases.stop()
         auto.stop()
@@ -331,6 +336,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notify_router)
     app.include_router(media_router)
     app.include_router(hook_router)
+    app.include_router(accuraterip_router)
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
     app.include_router(intl_router)
