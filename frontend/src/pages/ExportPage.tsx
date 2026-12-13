@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
-import { TrackTagsDrawer } from "../components/TrackTagsDrawer";
+import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
 import { AlbumFolderSuffix } from "../components/AlbumFolderSuffix";
 import { AlbumStatus } from "../components/AlbumStatus";
@@ -48,6 +48,12 @@ type PreviewInput = Parameters<typeof api.exportPlan>[0];
 type PreviewStatus =
   | { input: PreviewInput; status: "loading" | "ready" }
   | { input: PreviewInput; status: "failed"; error: string };
+type TagsItem = Pick<PlanItem, "track_id" | "destination" | "src_rel" | "path">;
+type TagsSelection = { item: TagsItem; side: TrackTagsSide; token: string; profileId: number };
+
+function showsTags(selected: TagsSelection | null, side: TrackTagsSide, item: TagsItem) {
+  return selected?.side === side && selected.item.track_id === item.track_id && selected.item.destination === item.destination;
+}
 
 const STATUS_LABEL = labelMap("runStatus");
 const HOOK_STATUS = labelMap("hookStatus");
@@ -376,14 +382,15 @@ function PlanTable({
   albumNames,
   onForce,
   onOpenTags,
+  openTags,
   initialFilter,
 }: {
   plan: ExportPlan;
   albumNames: Record<string, string>;
   listenInput: PreviewInput | null;
   onForce: (trackId: number, on: boolean) => void;
-  /** a click on a file opens its tags (read-only) in a drawer */
-  onOpenTags: (r: { track_id: number; destination: Destination; path: string }) => void;
+  onOpenTags: (side: TrackTagsSide, item: TagsItem, opener: HTMLButtonElement) => void;
+  openTags: TagsSelection | null;
   initialFilter: "all" | "errors" | "existing";
 }) {
   const t = useT();
@@ -466,7 +473,17 @@ function PlanTable({
       </div>
       <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
         items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
-      {view === "tree" ? <ExportTree listen={listen} key={plan.token} rows={rows} plan={plan} onTags={onOpenTags} /> :
+      {view === "tree" ? (
+        <ExportTree
+          listen={listen}
+          key={plan.token}
+          rows={rows}
+          plan={plan}
+          onTags={(row, opener) => onOpenTags("destination", row, opener)}
+          tagsAvailable={!!listenInput}
+          tagsOpen={(row) => showsTags(openTags, "destination", row)}
+        />
+      ) :
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
@@ -490,42 +507,75 @@ function PlanTable({
                     </code>
                   </td>
                 </tr>
-                {list.map((r, idx) => (
-                  <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
-                    <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
-                      {r.kind === "track" && listen(r)}
-                      <button type="button" className="text-left hover:underline" data-testid="plan-row-open" title={t("export.showTags")} onClick={() => onOpenTags({ track_id: r.track_id, destination: r.destination, path: r.path })}>
-                        {r.src_rel}
-                      </button>
-                    </td>
-                    <td className="px-2 py-1 font-mono">
-                      {r.path ? <span data-testid="plan-path">{r.path}</span> : <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>}
-                      {r.errors.map((e, i) => (
-                        <PlanMessage key={i} msg={e} tone="error" />
-                      ))}
-                      {r.warnings.map((e, i) => (
-                        <PlanMessage key={i} msg={e} tone="warn" />
-                      ))}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1">
-                      {r.exists && <Badge>{t("export.exists")}</Badge>}
-                      {r.shared && (
-                        <Badge title={t("export.anotherDestinationAlready")}>{t("export.shared")}</Badge>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1">
-                      {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
-                        <label
-                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
-                          title={t("export.exportThisCorrupt")}
-                        >
-                          <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
-                          {t("export.force2")}
-                        </label>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {list.map((r, idx) => {
+                  const sourceOpen = showsTags(openTags, "source", r);
+                  const destinationOpen = showsTags(openTags, "destination", r);
+                  const destinationPath = r.kind === "track" && r.path ? (
+                    <button
+                      type="button"
+                      className="link min-w-0 wrap-anywhere text-left aria-expanded:font-semibold"
+                      data-testid="plan-destination-tags"
+                      title={t("export.showDestinationTags")}
+                      aria-label={t("export.showDestinationTagsFor", { path: r.path, destination: label(d) })}
+                      aria-expanded={destinationOpen}
+                      aria-controls={destinationOpen ? TRACK_TAGS_DRAWER_ID : undefined}
+                      disabled={!listenInput}
+                      onClick={(e) => onOpenTags("destination", r, e.currentTarget)}
+                    >
+                      <span data-testid="plan-path">{r.path}</span>
+                    </button>
+                  ) : r.path ? (
+                    <span data-testid="plan-path">{r.path}</span>
+                  ) : (
+                    <em className="text-red-700 dark:text-red-400">{t("export.noPath")}</em>
+                  );
+                  return (
+                    <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
+                      <td className="wrap-anywhere px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
+                        {r.kind === "track" ? (
+                          <button
+                            type="button"
+                            className="link wrap-anywhere text-left aria-expanded:font-semibold"
+                            data-testid="plan-row-open"
+                            title={t("export.showSourceTags")}
+                            aria-label={t("export.showSourceTagsFor", { path: r.src_rel })}
+                            aria-expanded={sourceOpen}
+                            aria-controls={sourceOpen ? TRACK_TAGS_DRAWER_ID : undefined}
+                            onClick={(e) => onOpenTags("source", r, e.currentTarget)}
+                          >
+                            {r.src_rel}
+                          </button>
+                        ) : r.src_rel}
+                      </td>
+                      <td className="wrap-anywhere px-2 py-1 font-mono">
+                        {r.kind === "track" ? <div className="flex items-start gap-1">{listen(r)}{destinationPath}</div> : destinationPath}
+                        {r.errors.map((e, i) => (
+                          <PlanMessage key={i} msg={e} tone="error" />
+                        ))}
+                        {r.warnings.map((e, i) => (
+                          <PlanMessage key={i} msg={e} tone="warn" />
+                        ))}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1">
+                        {r.exists && <Badge>{t("export.exists")}</Badge>}
+                        {r.shared && (
+                          <Badge title={t("export.anotherDestinationAlready")}>{t("export.shared")}</Badge>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1">
+                        {r.kind === "track" && (r.integrity === "corrupt" || r.forced) && (
+                          <label
+                            className="inline-flex cursor-pointer items-center gap-1 rounded border border-red-300 bg-white px-1.5 py-0.5 font-sans text-red-700 dark:border-red-800 dark:bg-zinc-900 dark:text-red-400"
+                            title={t("export.exportThisCorrupt")}
+                          >
+                            <input type="checkbox" data-testid="force-toggle" checked={r.forced} onChange={(e) => onForce(r.track_id, e.target.checked)} />
+                            {t("export.force2")}
+                          </label>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             );
           })}
@@ -733,8 +783,8 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
-  // the file of the preview whose tags are shown (read-only drawer)
-  const [tagsOf, setTagsOf] = useState<{ track_id: number; destination: Destination; path: string } | null>(null);
+  const [tagsOf, setTagsOf] = useState<TagsSelection | null>(null);
+  const tagsOpener = useRef<HTMLButtonElement>(null);
   const [profileId, setProfileId] = useExportProfileChoice();
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
@@ -835,6 +885,44 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     if (request) void computePreview(request);
   };
   const fresh = currentPreview?.status === "ready";
+  const planToken = plan?.token;
+  const planProfileId = plan?.profile_id;
+  const openTags = tagsOf && tagsOf.token === planToken && tagsOf.profileId === planProfileId && (tagsOf.side === "source" || fresh)
+    ? tagsOf
+    : null;
+  const tagsRequest = openTags?.side === "destination" && fresh && request
+    ? { ...request, token: openTags.token, track_id: openTags.item.track_id, destination: openTags.item.destination }
+    : null;
+  const destinationTags = useQuery({
+    queryKey: ["export-plan-tags", workspaceId, tagsRequest?.profile_id, tagsRequest?.token, tagsRequest?.track_id, tagsRequest?.destination],
+    queryFn: ({ signal }) => api.exportPlanTags(tagsRequest!, signal),
+    enabled: !!tagsRequest,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const sourceTrack = openTags?.side === "source" ? allTracks.data?.tracks.find((track) => track.id === openTags.item.track_id) : undefined;
+  useEffect(() => {
+    setTagsOf((selection) => {
+      if (selection?.token !== planToken || selection?.profileId !== planProfileId || (selection?.side === "destination" && !fresh)) return null;
+      return selection;
+    });
+  }, [planToken, planProfileId, fresh]);
+
+  const closeTags = () => {
+    setTagsOf(null);
+    if (tagsOpener.current?.isConnected) tagsOpener.current.focus({ preventScroll: true });
+    tagsOpener.current = null;
+  };
+  const selectTags = (side: TrackTagsSide, item: TagsItem, opener: HTMLButtonElement) => {
+    if (!plan || (side === "destination" && !fresh)) return;
+    if (showsTags(openTags, side, item)) {
+      closeTags();
+      return;
+    }
+    tagsOpener.current = opener;
+    setTagsOf({ item, side, token: plan.token, profileId: plan.profile_id });
+  };
 
   // Capture before the album route replaces the page, including links inside
   // the status popover. The preview and its token are always computed anew.
@@ -1235,7 +1323,8 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
                   plan={plan}
                   albumNames={plan.albums}
                   onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}
-                  onOpenTags={setTagsOf}
+                  onOpenTags={selectTags}
+                  openTags={openTags}
                   initialFilter={plan.error_count ? "errors" : "all"}
                 />
               </div>
@@ -1248,12 +1337,17 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
         <AlbumFolderSuffix key={folderAlbum.id} album={folderAlbum} suffix={albumSuffixes[folderAlbum.id] ?? ""}
           onApply={(value) => applySuffix(folderAlbum.id, value)} onClose={() => setEditingFolder(null)} />
       )}
-      {tagsOf && (
+      {openTags && (
         <TrackTagsDrawer
-          track={allTracks.data?.tracks.find((x) => x.id === tagsOf.track_id)}
-          destination={destLabel(tagsOf.destination, undefined, profile.opus)}
-          path={tagsOf.path}
-          onClose={() => setTagsOf(null)}
+          key={`${openTags.profileId}:${openTags.token}:${openTags.side}:${openTags.item.track_id}:${openTags.item.destination}`}
+          side={openTags.side}
+          label={openTags.side === "source" ? sourceTrack?.format_label : destLabel(openTags.item.destination, plan?.labels)}
+          path={openTags.side === "source" ? openTags.item.src_rel : openTags.item.path}
+          tags={openTags.side === "source" ? sourceTrack?.original_tags : destinationTags.data?.tags}
+          loading={openTags.side === "source" ? allTracks.isPending : destinationTags.isPending}
+          error={openTags.side === "source" ? allTracks.error?.message : destinationTags.error?.message}
+          gainPending={openTags.side === "destination" && destinationTags.data?.gain_pending}
+          onClose={closeTags}
         />
       )}
       <PipelineDialog

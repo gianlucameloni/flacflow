@@ -29,6 +29,7 @@ import type {
   ArchiveMoveInfo,
   ArchivePreview,
   ConflictPolicy,
+  Destination,
   CleanupPreview,
   CleanupJobState,
   HistoryFileInfo,
@@ -69,6 +70,7 @@ import type {
   RegexTestResult,
   EncoderProfileInput,
   ExportPlan,
+  Tags,
   IntegrityState,
   AnalysisState,
   LyricsRequest,
@@ -105,6 +107,14 @@ import { enqueueHistory, pendingHistory } from "./historyQueue";
 import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
+
+type ExportPlanInput = {
+  profile_id: number;
+  destinations: string[];
+  album_ids: number[] | null;
+  force_tracks?: number[];
+  album_folder_suffixes?: Record<number, string>;
+};
 
 // Relative URLs on purpose: the app may be served behind a reverse proxy / under a path.
 export class ApiError extends Error {
@@ -479,14 +489,10 @@ export const api = {
   trackAudioUrl: (trackId: number) => `api/tracks/${trackId}/audio`,
   spectrogramUrl: (trackId: number, w = 1000, h = 500) => `api/tracks/${trackId}/spectrogram?w=${w}&h=${h}`,
   integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),
-  exportPlan: (b: {
-    profile_id: number;
-    destinations: string[];
-    album_ids: number[] | null;
-    force_tracks?: number[];
-    album_folder_suffixes?: Record<number, string>;
-  }) =>
+  exportPlan: (b: ExportPlanInput) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
+  exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>
+    request<{ tags: Tags; gain_pending: boolean }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
   recoveryPreview: (id: number) => request<{
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
     request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };

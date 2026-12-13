@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Destination, ExportPlan } from "../api/types";
 import { destLabel } from "../api/types";
 import { useT, type MsgText } from "../i18n";
+import { TRACK_TAGS_DRAWER_ID } from "./TrackTagsDrawer";
 import { Button } from "./ui/Button";
 
 const kinds = { track: "common.track", cover: "tools.cover", extra: "tools.extra", manifest: "tools.manifest",
@@ -22,7 +23,14 @@ function Branch({ node, select }: { node: Folder; select: (r: Row) => void }) {
   </ul>;
 }
 
-export function ExportTree({ rows, plan, onTags, listen }: { listen: (row: Row) => React.ReactNode; rows: Row[]; plan: ExportPlan; onTags: (r: Row) => void }) {
+export function ExportTree({ rows, plan, onTags, listen, tagsAvailable, tagsOpen }: {
+  listen: (row: Row) => ReactNode;
+  rows: Row[];
+  plan: ExportPlan;
+  onTags: (row: Row, opener: HTMLButtonElement) => void;
+  tagsAvailable: boolean;
+  tagsOpen: (row: Row) => boolean;
+}) {
   const t = useT();
   const [picked, setPicked] = useState<Row | null>(null);
   const selected = picked && rows.find(r => r.destination === picked.destination && r.path === picked.path && r.track_id === picked.track_id);
@@ -59,7 +67,17 @@ export function ExportTree({ rows, plan, onTags, listen }: { listen: (row: Row) 
       {selected.shared && <p>{t("export.anotherDestinationAlready")}</p>}
       {[...selected.errors, ...selected.warnings].map((msg, i) => <p key={i}>{t.msg(msg)}</p>)}
       {selected.kind === "track" && listen(selected)}
-      {selected.kind === "track" && <Button size="sm" onClick={() => onTags(selected)}>{t("export.showTags")}</Button>}
+      {selected.kind === "track" && (
+        <Button
+          size="sm"
+          disabled={!tagsAvailable}
+          aria-expanded={tagsOpen(selected)}
+          aria-controls={tagsOpen(selected) ? TRACK_TAGS_DRAWER_ID : undefined}
+          onClick={(e) => onTags(selected, e.currentTarget)}
+        >
+          {t("export.showDestinationTags")}
+        </Button>
+      )}
     </div>}
   </div>;
 }
