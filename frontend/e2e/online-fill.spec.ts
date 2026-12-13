@@ -209,29 +209,81 @@ test("«Check against online databases»: a row that looks different is never ti
   for (const t of after.tracks) expect(t.tags["DATE"]).toEqual(["2031"]);
 });
 
-test("comparison inspects evidence without choosing an online edition", async ({ page, api }) => {
+test("comparison opens on the used edition and cancel preserves the tag review", async ({ page, api }) => {
   const { album: a, ids } = await album(api);
   const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
-  await mockLookup(page, (params) => ({ ...canned(ids), chosen: params.get("release") || "musicbrainz:11" }), seen);
+  const longName = "Edition title with a long subtitle " + "Unbroken".repeat(12);
+  const longTrackTitle = "Edition opener " + "Unbroken".repeat(12);
+  await mockLookup(page, () => {
+    const data = canned(ids);
+    return { ...data, release_candidates: [data.release_candidates[0], { ...data.release_candidates[1], title: longName }] };
+  }, seen);
+  const evidenceRequests: string[] = [];
+  await page.route("**/edition-evidence?*", (route) => {
+    const release = new URL(route.request().url()).searchParams.get("release")!;
+    evidenceRequests.push(release);
+    return route.fulfill({ json: {
+      release, facts: { BARCODE: "4006381333931", LABEL: "Edition Records", PUBLISHER: "New Publisher" },
+      tracks: [{ disc: 2, number: 1, title: longTrackTitle, duration: 141 }], error: null,
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  const opener = page.getByTestId("compare-editions");
+  const label = page.getByTestId("of-row").filter({ hasText: "LABEL" }).getByTestId("of-check");
+  await expect(label).toBeChecked();
+  await label.uncheck();
+  await opener.click();
+  const comparison = page.getByTestId("edition-match");
+  const previewRelease = comparison.getByTestId("edition-preview-release");
+  const selector = comparison.getByRole("combobox", { name: "Edizione online da esaminare" });
+  await expect(page.getByTestId("review-panel").getByRole("combobox")).toHaveCount(1);
+  await expect(selector).toHaveValue("musicbrainz:11");
+  await expect(previewRelease).toContainText("Edizione usata per i tag");
+  await expect.poll(() => evidenceRequests).toEqual(["musicbrainz:11"]);
+  await selector.selectOption("musicbrainz:22");
+  await expect(previewRelease).toContainText(longName);
+  await expect(previewRelease).not.toContainText("Edizione usata per i tag");
+  await expect(comparison).toContainText("4006381333931");
+  await expect(comparison).toContainText("New Publisher");
+  const tracklist = comparison.getByTestId("edition-tracklist");
+  const onlineTrack = tracklist.getByRole("row").nth(1).getByRole("cell").nth(1);
+  await expect(onlineTrack).toContainText(longTrackTitle);
+  await expect(onlineTrack).toContainText("Disco 2 · Traccia 1");
+  await expect(onlineTrack).toContainText("2:21");
+  for (const table of [comparison.getByTestId("edition-facts"), tracklist]) {
+    await expect.poll(() => table.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await expect(page.getByTestId("of-apply")).toBeHidden();
+  await comparison.getByTestId("edition-cancel").click();
+  await expect(comparison).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(label).not.toBeChecked();
+  await expect(page.getByTestId("of-release-select")).toHaveValue("musicbrainz:11");
+  expect(seen.gets).toHaveLength(1);
+  expect(seen.posts).toHaveLength(0);
+});
+
+test("the single matched edition can be previewed and explicitly chosen for tag review", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  await mockLookup(page, () => {
+    const data = canned(ids);
+    return { ...data, release_candidates: data.release_candidates.slice(0, 1) };
+  }, seen);
   await page.route("**/edition-evidence?*", (route) => route.fulfill({ json: {
-    release: "musicbrainz:22", facts: { BARCODE: "4006381333931", LABEL: "Edition Records", PUBLISHER: "New Publisher" },
-    tracks: [{ disc: 1, number: 1, title: "Edition opener", duration: 141 }], error: null,
+    release: "musicbrainz:11", facts: {}, tracks: [], error: null,
   } }));
   await page.goto(`/#/album/${a.id}?review=online_fill`);
   await page.getByTestId("compare-editions").click();
   const comparison = page.getByTestId("edition-match");
-  await expect(comparison.getByTestId("edition-confirm")).toHaveCount(0);
-  await comparison.getByTestId("edition-candidate").selectOption("musicbrainz:22");
-  await expect(comparison).toContainText("4006381333931");
-  await expect(comparison).toContainText("New Publisher");
-  const tracklist = comparison.getByTestId("edition-tracklist");
-  await expect(tracklist).toContainText("Edition opener");
-  await expect(tracklist).toContainText("2:21");
-  expect(seen.gets.every((params) => !params.get("release"))).toBe(true);
-  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  await expect(comparison.getByTestId("edition-preview-release")).toContainText("Night Signals");
+  await expect(comparison.getByTestId("edition-candidate")).toHaveCount(0);
   await comparison.getByTestId("edition-confirm").click();
   await expect(comparison).toHaveCount(0);
-  await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:22")).toBe(true);
+  await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:11" && params.get("mode") === "edition")).toBe(true);
+  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  expect(seen.posts).toHaveLength(0);
 });
 
 test("choosing an edition lets users tick replacements independently", async ({ page, api }) => {
