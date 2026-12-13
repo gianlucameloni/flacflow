@@ -18,6 +18,8 @@ jobs:
           - {runner: ubuntu-24.04, label: linux-x64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
         with:
