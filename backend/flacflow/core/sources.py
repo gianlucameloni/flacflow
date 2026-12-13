@@ -14,7 +14,7 @@ from pathlib import Path
 from ..db.models import Workspace
 from ..i18n import Msg
 from ..settings import Settings
-from .paths import UnsafePathError, join_zip_rel, resolve_inside, split_zip_rel, to_rel
+from .paths import UnsafePathError, join_zip_rel, resolve_inside, split_staged_rel, to_rel
 
 _lock = threading.Lock()
 _active: dict[str, Path] = {}  # zip rel -> staging directory (at most the open workspace)
@@ -66,6 +66,10 @@ def is_zip(ws: Workspace | None) -> bool:
     return ws is not None and ws.source_kind == "zip"
 
 
+def has_staged_tree(ws: Workspace | None) -> bool:
+    return ws is not None and ws.source_kind in {"zip", "cue"}
+
+
 def resolve_source(settings: Settings, rel: str) -> Path:
     """Real path of a workspace file/folder identity (plain relative path or ``zip!inner``)."""
     return resolve_in(settings.source, rel)
@@ -75,13 +79,13 @@ def resolve_in(source: Path, rel: str) -> Path:
     staged = converted_staged(rel)
     if staged is not None:  # a converted source reads from its FLAC in staging
         return staged
-    z = split_zip_rel(rel)
+    z = split_staged_rel(rel)
     if z is None:
         return resolve_inside(source, rel)
     zip_rel, inner = z
     staging = staging_of(zip_rel)
     if staging is None:
-        raise UnsafePathError(Msg("zip.not_extracted"))
+        raise UnsafePathError(Msg("workspace.staging_missing" if zip_rel.lower().endswith(".cue") else "zip.not_extracted"))
     return resolve_inside(staging, inner) if inner.strip("/") else staging.resolve()
 
 
@@ -106,7 +110,7 @@ def source_rel_in(source: Path, path: Path) -> str:
 
 def ws_root(settings: Settings, ws: Workspace) -> Path:
     """The folder that plays the workspace root: the source folder, or the staging directory."""
-    if is_zip(ws):
+    if has_staged_tree(ws):
         if not ws.staging_dir:
             raise UnsafePathError(Msg("zip.not_extracted"))
         return Path(ws.staging_dir).resolve()
@@ -118,7 +122,7 @@ def guard_dir(settings: Settings, ws: Workspace | None) -> Path | None:
     folder holding the ZIP (None when that is the source root, which is guarded anyway)."""
     if ws is None or not ws.root_rel:
         return None
-    if is_zip(ws):
+    if has_staged_tree(ws):
         parent = ws.root_rel.rsplit("/", 1)[0] if "/" in ws.root_rel else ""
         return settings.source / parent if parent else None
     return settings.source / ws.root_rel

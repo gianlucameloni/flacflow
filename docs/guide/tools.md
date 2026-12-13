@@ -13,6 +13,10 @@ Tools › *Compare* validates FlacFlow against what you did before (MP3s produce
 3. Comparison: you choose an export profile (for MP3 references the profile's MP3 settings apply, for FLAC the FLAC ones, for Opus, AAC and ALAC those of the Phone destination, cover and ReplayGain included). For Opus and AAC the verdict uses wider fidelity thresholds (ΔSNR 2.0 dB for Opus and 1.5 dB for AAC against 1.0 dB for MP3) and an average bitrate within 15%. FlacFlow produces each track's output with the same code as the export, within the `MAX_ENCODERS` limit, and compares it. The job runs in the background with progress and *Stop comparison*.
 4. Results: a summary per album and one row per track with an *Audio* and a *Metadata* column; expanding it shows the *Format*, *Tags*, *Cover* and *Audio* tabs (format, tags, cover, audio; the last with the chart of the average spectrum of reference, FlacFlow and source). *Download JSON report* saves everything; *Discard session* deletes the temporary files (sessions expire after 24 hours anyway, and leftovers are deleted at startup).
 
+If the reference files have the wrong tags, select **Match by sound**. FlacFlow compares the first 30 seconds locally, looking at how the sound changes across frequency bands. It checks tracks whose durations differ by at most 1.5 seconds. This works across formats, for example an MP3 and its source FLAC.
+
+This replaces automatic matches and clears the previous report. Manual choices stay in place. Tick each suggested pair you want to compare. Similar introductions can be misleading, and silence, short clips or a changed intro can leave a track unmatched. Use the full comparison to check the rest of each track.
+
 What is compared:
 
 - *Format* for MP3: version/layer, sample rate, channels and stereo mode, CRC, Xing (VBR/ABR) or Info (CBR), frames, minimum/maximum/average bitrate and, from the LAME tag, encoder version, VBR method, `-V` level (from the preset field, falling back to the quality field), `-q`, lowpass, minimum bitrate or ABR, encoder delay and padding, tag and music CRC. For FLAC: sample rate, bits, channels, samples, STREAMINFO MD5, vendor.
@@ -41,6 +45,18 @@ exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are acc
 The report stays in memory (it is not saved) and downloads as JSON; the view shows the files with problems first. The job uses the same
 `MAX_ENCODERS` slots as the others, stops with *Stop*, shows progress in the job bar and does not start during an export.
 If it finds errors it sends the `audit_problems` notification (*Folder check: problems found*, folder check: problems found).
+
+Select **Find identical audio** to group copies across the chosen folder and its subfolders. FlacFlow compares the SHA-256 of every decoded sample in 32-bit PCM, the sample rate and the number of channels. Tags, filenames and covers can differ. This takes an extra decode for FLAC files. A lossy conversion usually changes the samples, so use **Match by sound** in Compare for those pairs.
+
+Expand a group to see every path, or download the report for the full list and fingerprints. A song on both an album and a compilation may belong in both places. These groups count separately from errors and FlacFlow keeps every file.
+
+### Scheduled folder check
+
+Choose a folder and decide whether to look for identical audio. Open **Scheduled folder check**, choose a daily or weekly interval and save. This sets one schedule for the server. Select **Turn off schedule** to stop future checks. Use **Stop** to interrupt a running check.
+
+The first check starts 24 hours or seven days after you save. Leave FlacFlow running. If the server was off or busy, FlacFlow runs one overdue check when it can. An empty or unavailable folder is reported here and checked again at the next interval. As with a manual check, you can get [notifications](automation.md#notifications) for problems.
+
+The latest scheduled summary survives a restart. Download the detailed report before the next manual or scheduled check replaces it.
 
 ## Copy to player
 
