@@ -1084,6 +1084,8 @@ export interface ExportPlan {
   bases: Partial<Record<Destination, string>>;
   album_ids: number[];
   albums: Record<string, string>;
+  album_folder_suffixes: Record<number, string>;
+  edition_folders: Record<number, Partial<Record<Destination, string[]>>>;
   errors: MsgText[];
   warnings: MsgText[];
   /** tier of each warning, same order */

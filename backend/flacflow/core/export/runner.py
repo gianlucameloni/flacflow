@@ -491,6 +491,7 @@ class ExportManager:
             workspace_id=ws.id,  # type: ignore[arg-type]
             recovery_inputs={"profile_id": profile.id, "album_ids": plan.album_ids,
                              "force_tracks": sorted({i.track_id for i in plan.items if i.forced}),
+                             "album_folder_suffixes": plan.album_folder_suffixes,
                              "signature": plan.recovery_signature},
             profile_name=plan.profile_name,
             destinations=list(plan.destinations),

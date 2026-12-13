@@ -2,7 +2,7 @@ import type { AlbumSummary, Destination, ExportPlan } from "../api/types";
 import { msgCode, msgParamOf, msgText, translate, type MsgText } from "../i18n";
 import { albumTitle, flacSummary } from "../lib";
 
-export type CauseKind = "missing-tag" | "corrupt" | "empty-name" | "empty-segment" | "collision" | "source" | "other";
+export type CauseKind = "missing-tag" | "corrupt" | "empty-name" | "empty-segment" | "collision" | "edition-suffix" | "source" | "other";
 
 export interface ErrorGroup {
   key: string;
@@ -56,6 +56,12 @@ export function classify(msg: MsgText): Classified {
     case "plan.same_dest":
     case "plan.same_dest_more":
       return { kind: "collision", key: "collision", phrase: (n) => translate("planErr.collision", { n }) };
+    case "plan.edition_template":
+    case "plan.edition_missing":
+    case "plan.edition_segment":
+    case "plan.edition_inconsistent":
+    case "plan.edition_too_long":
+      return { kind: "edition-suffix", key: msgCode(msg), phrase: () => msgText(msg) };
     case "plan.source_changed":
     case "plan.source_missing":
       return { kind: "source", key: `src:${msgCode(msg)}`, phrase: (n) => `${translate("count.track", { n })}: ${lowerFirst(msgText(msg))}` };
@@ -139,7 +145,7 @@ export function groupPlanErrors(plan: ExportPlan, albums: AlbumSummary[]): Error
     void _d;
     out.push(rest);
   }
-  const order: CauseKind[] = ["corrupt", "missing-tag", "empty-segment", "empty-name", "collision", "source", "other"];
+  const order: CauseKind[] = ["corrupt", "missing-tag", "empty-segment", "empty-name", "collision", "edition-suffix", "source", "other"];
   return out.sort((a, b) => a.albumName.localeCompare(b.albumName) || order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 

@@ -7,6 +7,7 @@ import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TrackTagsDrawer } from "../components/TrackTagsDrawer";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
+import { AlbumFolderSuffix } from "../components/AlbumFolderSuffix";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
@@ -37,6 +38,7 @@ import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { exportReturnForSetup, rememberExportReturn } from "./exportReturn";
+import { readExportSuffixes, saveExportSuffixes } from "./exportSuffixes";
 import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -101,6 +103,7 @@ function ErrorGroups({
   onForce,
   onExclude,
   onShowRows,
+  onEditFolder,
 }: {
   groups: ErrorGroup[];
   albums: AlbumSummary[];
@@ -108,6 +111,7 @@ function ErrorGroups({
   onForce: (trackIds: number[]) => void;
   onExclude: (albumIds: number[]) => void;
   onShowRows: () => void;
+  onEditFolder: (albumId: number) => void;
 }) {
   const t = useT();
   const byAlbum = new Map<number, ErrorGroup[]>();
@@ -132,6 +136,9 @@ function ErrorGroups({
                   <Button size="sm" icon={Play} data-testid="run-pipeline-album" title={sug ? t("export.assignSuggestedTitle", { name: sug }) : undefined} onClick={() => onRunPipeline(albumId)}>
                     {sug ? t("export.assignAndRun", { name: sug }) : t("common.runRules2")}
                   </Button>
+                )}
+                {a && gs.some((g) => g.kind === "collision" || g.kind === "edition-suffix") && (
+                  <Button size="sm" onClick={() => onEditFolder(albumId)}>{t("export.editionControl")}</Button>
                 )}
                 <Button size="sm" data-testid="exclude-album" onClick={() => onExclude([albumId])}>
                   {t("export.excludeAlbum")}
@@ -305,7 +312,8 @@ function destCheckEntries(plan: ExportPlan, live: DestCheckState | undefined): {
   const albums = useLive ? live!.albums : plan.destination_check.albums;
   return plan.album_ids.flatMap((id) => {
     const check = albums[String(id)];
-    return check ? [{ id: String(id), check }] : [];
+    if (!check) return [];
+    return [{ id: String(id), check: plan.album_folder_suffixes[id] ? { ...check, present: [] } : check }];
   });
 }
 
@@ -635,14 +643,18 @@ function RunOutcomes({ r }: { r: ExportRun }) {
 
 // ------------------------------------------------------------------ section 1: profile and albums
 
-function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder }: {
+  a: AlbumSummary; showSource: boolean; checked: boolean; suffix?: string; onToggle: () => void; onEditFolder: () => void;
+}) {
   const t = useT();
+  const editLabel = t(suffix ? "export.editionControlSet" : "export.editionControl");
   return (
-    <li>
-      <label className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
+    <li className="flex items-center">
+      <label className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-testid="export-album-row">
         <input type="checkbox" checked={checked} onChange={onToggle} />
         <span className="min-w-0 truncate">
           <span className="font-medium">{albumTitle(a)}</span> <span className="text-zinc-500 dark:text-zinc-400">— {a.artist ?? "?"}</span>
+          {showSource && <span className="block whitespace-normal break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>}
         </span>
         <span className="whitespace-nowrap text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{t("count.track", { n: a.track_count })}</span>
         <SourceBadge kind={a.source_kind} summary={a.source_summary} compact />
@@ -656,6 +668,17 @@ function AlbumChoiceRow({ a, checked, onToggle }: { a: AlbumSummary; checked: bo
           <AlbumStatus album={a} density="cell" />
         </span>
       </label>
+      <button
+        type="button"
+        className="link mr-3 shrink-0 text-xs disabled:opacity-40"
+        disabled={!checked}
+        title={suffix}
+        aria-label={`${editLabel} · ${albumTitle(a)} · ${a.folder_rel}`}
+        data-testid="edit-album-folder"
+        onClick={onEditFolder}
+      >
+        {editLabel}
+      </button>
     </li>
   );
 }
@@ -710,6 +733,8 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
   const [profileId, setProfileId] = useExportProfileChoice();
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
+  const [albumSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
+  const [editingFolder, setEditingFolder] = useState<number | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
   // how to treat files already at the destination: «skip» is preselected (the safe answer)
@@ -761,13 +786,20 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkKey]);
 
+  const selectedSuffixes = Object.fromEntries(Object.entries(albumSuffixes).filter(([id]) => sel.has(Number(id))));
   const previewInput = profile && activeDests.length > 0 && sel.size > 0 && albums.isSuccess ? {
     profile_id: profile.id,
     destinations: activeDests,
     album_ids: sel.size === allIds.length ? null : [...sel].sort((x, y) => x - y),
     force_tracks: [...forced].sort((x, y) => x - y),
+    album_folder_suffixes: selectedSuffixes,
   } : null;
-  const inputKey = previewInput && JSON.stringify([previewInput, checkKey, [...sel].sort((x, y) => x - y), tick]);
+  const suffixMetadata = (albums.data ?? []).filter((a) => selectedSuffixes[a.id])
+    .map((a) => [a.id, a.provider_name, a.folder_rel]);
+  const inputKey = previewInput && JSON.stringify([
+    previewInput, checkKey, [...sel].sort((x, y) => x - y), tick,
+    suffixMetadata, suffixMetadata.length > 0 ? allTracks.dataUpdatedAt : null,
+  ]);
   // The key describes the payload and all external inputs that require a new preview.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const request = useMemo(() => previewInput, [inputKey]);
@@ -845,6 +877,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
         token: current.token,
         conflict: current.existing_count > 0 ? conflict : null,
         force_tracks: [...forced],
+        album_folder_suffixes: current.album_folder_suffixes,
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
@@ -883,6 +916,21 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     setForced(n); // the plan token depends on the forced set: the preview follows
   };
   const list = albums.data ?? [];
+  const titleCounts = new Map<string, number>();
+  const titleKey = (a: AlbumSummary) => albumTitle(a).normalize("NFKC").trim().toLowerCase();
+  for (const album of list) {
+    const key = titleKey(album);
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
+  const folderAlbum = list.find((a) => a.id === editingFolder);
+  const applySuffix = (albumId: number, value: string) => {
+    const next = { ...albumSuffixes };
+    if (value) next[albumId] = value;
+    else delete next[albumId];
+    setAlbumSuffixes(next);
+    saveExportSuffixes(workspaceId, next);
+    setEditingFolder(null);
+  };
   /** «Esegui pipeline…» from the plan: the dialog runs it with the effective provider and assigns it on Apply */
   const runPipelineFor = (albumId: number) => setPipeAlbum(albumId);
   const selectedAlbums = list.filter((a) => sel.has(a.id));
@@ -960,7 +1008,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
           <SelectionSummary albums={selectedAlbums} />
           <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
             {list.map((a) => (
-              <AlbumChoiceRow key={a.id} a={a} checked={sel.has(a.id)} onToggle={() => toggleAlbum(a.id)} />
+              <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} />
             ))}
           </ul>
         </div>
@@ -1052,6 +1100,27 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
               ))}
             </ul>
 
+            {Object.keys(plan.edition_folders).length > 0 && (
+              <div className="space-y-1 text-sm" data-testid="edition-folders">
+                <p className="font-medium">{t("export.editionFolders")}</p>
+                <ul className="space-y-1">
+                  {Object.entries(plan.edition_folders).map(([id, folders]) => (
+                    <li key={id}>
+                      <div>{plan.albums[id]} · {list.find((a) => a.id === Number(id))?.folder_rel}</div>
+                      <ul className="space-y-0.5">
+                        {plan.destinations.flatMap((d) => (folders[d] ?? []).map((folder) => (
+                          <li key={d + folder}>
+                            <Badge className="mr-2">{destLabel(d, plan.labels)}</Badge>
+                            <code className="break-all">{folder}</code>
+                          </li>
+                        )))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <ExtrasSummary plan={plan} />
 
             {/* tier 1: blocks the export (red) */}
@@ -1061,7 +1130,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
               </Alert>
             ))}
             {groups.length > 0 && (
-              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onExclude={excludeAlbums} onShowRows={() => setRowsOpen(true)} />
+              <ErrorGroups groups={groups} albums={list} onRunPipeline={runPipelineFor} onForce={(ids) => setForceAsk(ids)} onExclude={excludeAlbums} onShowRows={() => setRowsOpen(true)} onEditFolder={setEditingFolder} />
             )}
 
             {/* tier 2: needs a decision (amber, always open, one-click fix) */}
@@ -1168,6 +1237,10 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
         )}
       </Section>
 
+      {folderAlbum && (
+        <AlbumFolderSuffix key={folderAlbum.id} album={folderAlbum} suffix={albumSuffixes[folderAlbum.id] ?? ""}
+          onApply={(value) => applySuffix(folderAlbum.id, value)} onClose={() => setEditingFolder(null)} />
+      )}
       {tagsOf && (
         <TrackTagsDrawer
           track={allTracks.data?.tracks.find((x) => x.id === tagsOf.track_id)}
@@ -1470,7 +1543,7 @@ function ExportFlow() {
       }}
     />
   ) : (
-    <Setup key={entry?.__TSR_key} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
+    <Setup key={`${ws.data.id}:${entry?.__TSR_key}`} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 
