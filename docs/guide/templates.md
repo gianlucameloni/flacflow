@@ -32,6 +32,12 @@ Default template and result:
 - `{year?[{year}] }` adds `[1983] ` only if the year is present.
 - `{multidisc?Disc {disc}/}` creates the `Disc N` subfolder only for albums with more than one disc.
 
+## Ready-made naming templates
+
+In *Settings › Export › Export profiles*, open *Ready-made naming templates* under a destination’s path template. The examples show the same track with and without the year at the start of the album folder name. The third option adds an A–Z folder above the artist. Each example includes a disc folder because the sample album has two discs.
+
+*Use template* puts the selected template in that destination’s draft. Edit it in the path template field if needed, then save. With a workspace open, the live preview also shows how it renders on your tracks.
+
 ## Functions
 
 A variable can be followed by functions after a pipe, chained left to right (`{artist|initial|upper}`).

@@ -18,6 +18,16 @@ export const en: Record<MessageKey, Message> = {
   "firstExport.previewHelp": "After opening a purchase, review its tags and any suggested rules. Open Export to check the file paths before you start.",
   "firstExport.mounts": "These paths are on the server. If you run FlacFlow in a container, set its mounts in your container configuration.",
 
+  // naming presets
+  "namingPresets.title": "Ready-made naming templates",
+  "namingPresets.help": "These examples use a track from disc 2. Choose a template for this destination, then save your changes.",
+  "namingPresets.year": "Artist and album with year",
+  "namingPresets.album": "Artist and album",
+  "namingPresets.alphabetical": "Artist and album, grouped A–Z",
+  "namingPresets.use": "Use template",
+  "namingPresets.useNamed": "Use template: {name}",
+  "namingPresets.selected": "Selected",
+
   // analysisStatus
   "analysisStatus.done": "Analysed",
   "analysisStatus.error": "Spectral analysis failed",

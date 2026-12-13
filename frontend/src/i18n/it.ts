@@ -18,6 +18,16 @@ export const it = {
   "firstExport.previewHelp": "Dopo aver aperto un acquisto, controlla i tag e le eventuali regole suggerite. Vai a Export per controllare i percorsi dei file prima di partire.",
   "firstExport.mounts": "Questi percorsi sono sul server. Se usi FlacFlow in un container, imposta i volumi nella configurazione del container.",
 
+  // naming presets
+  "namingPresets.title": "Modelli di percorso pronti",
+  "namingPresets.help": "Gli esempi usano un brano del disco 2. Scegli un modello per questa destinazione, poi salva le modifiche.",
+  "namingPresets.year": "Artista e album con anno",
+  "namingPresets.album": "Artista e album",
+  "namingPresets.alphabetical": "Artista e album, raggruppati dalla A alla Z",
+  "namingPresets.use": "Usa il modello",
+  "namingPresets.useNamed": "Usa il modello: {name}",
+  "namingPresets.selected": "Selezionato",
+
   // analysisStatus
   "analysisStatus.done": "Analizzato",
   "analysisStatus.error": "Analisi spettrale non riuscita",
