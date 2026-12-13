@@ -17,6 +17,7 @@ export const SHORTCUT_GROUPS: Group[] = [
     title: "shortcuts.general",
     rows: [
       ["?", "shortcuts.openList"],
+      ["⌘K", "commands.title"],
       ["⌘Z", "shortcuts.undo"],
       ["⇧⌘Z", "shortcuts.redo"],
       ["Esc", "shortcuts.escape"],
