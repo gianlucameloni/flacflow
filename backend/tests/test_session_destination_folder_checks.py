@@ -676,3 +676,24 @@ def test_loader_stores_the_audio_md5_used_by_the_destination_check(client, libra
     with Session(client.app.state.engine) as s:
         assert all(t.audio_md5 for t in s.exec(select(Track)).all())
     _ = (json, pytest, wait_loaded)
+
+
+def test_folder_duplicate_groups_ignore_tags_and_covers(client, settings):
+    root = settings.export_flac
+    original = unique_flac(root / "album" / "track.flac", 440, [("TITLE", "song")], jpeg_bytes())
+    unique_flac(root / "different.flac", 880, [("TITLE", "song")])
+    copy = root / "mislabelled.flac"
+    copy.write_bytes(original.read_bytes())
+    changed = FLAC(copy)
+    changed["TITLE"] = ["other title"]
+    changed.clear_pictures()
+    changed.save()
+    assert start_check(client, root).status_code == 202
+    wait_folder(client)
+    assert report(client)["duplicates"] is None
+    assert client.post("/api/folder-check", json={"path": str(root), "duplicates": True}).status_code == 202
+    wait_folder(client)
+    rep = report(client)
+    assert rep["duplicates"] == [sorted([copy.name, original.relative_to(root).as_posix()])]
+    assert len({item["audio"]["pcm_sha256"] for item in rep["files"]}) == 2
+    assert FLAC(copy)["TITLE"] == ["other title"]

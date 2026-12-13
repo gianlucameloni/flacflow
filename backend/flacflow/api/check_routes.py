@@ -34,6 +34,7 @@ def dest_dep(request: Request) -> DestinationCheckManager:
 
 class FolderCheckRequest(BaseModel):
     path: str
+    duplicates: bool = False
 
 
 @router.get("/folder-check")
@@ -58,7 +59,7 @@ def folder_check_start(
         if request.app.state.automatic.is_active():
             raise fail(409, "check.automatic_running")
         try:
-            n = mgr.start(body.path)
+            n = mgr.start(body.path, duplicates=body.duplicates)
         except FolderCheckBusy as exc:
             raise HTTPException(409, detail(exc)) from exc
         except FolderCheckError as exc:
