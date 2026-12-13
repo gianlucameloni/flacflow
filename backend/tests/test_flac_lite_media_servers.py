@@ -670,6 +670,8 @@ def test_prova_endpoint(client, fake):
 
 
 def finish_scans(client: TestClient) -> None:
+    # The exporter dispatches scans after committing the completed run.
+    wait_until(lambda: not client.app.state.exporter.is_running(), what="export finalization")
     client.app.state.media_servers.wait(20)
 
 
