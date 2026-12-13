@@ -470,6 +470,8 @@ export const api = {
   compareReport: () => request<CompareReport>("api/compare/session/report"),
   compareReportDownloadUrl: "api/compare/session/report?download=1",
   compareCoverUrl: (id: string, side: "ref" | "ours") => `api/compare/session/references/${id}/cover?side=${side}&t=${Date.now() >> 14}`,
+  libraryTrackLyrics: (id: number, signal?: AbortSignal) =>
+    request<{ lyrics: string | null; synced_lyrics: string | null }>(`api/library/tracks/${id}/lyrics`, { signal }),
   trackAudioUrl: (trackId: number) => `api/tracks/${trackId}/audio`,
   spectrogramUrl: (trackId: number, w = 1000, h = 500) => `api/tracks/${trackId}/spectrogram?w=${w}&h=${h}`,
   integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),

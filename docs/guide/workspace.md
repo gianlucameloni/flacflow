@@ -361,8 +361,7 @@ selected and in the spectrogram dialog plays the track in the browser (FLAC is s
 is immediate; a converted WAV, AIFF, ALAC or DSD source plays its staged FLAC). A slim player bar appears at the bottom of
 the page with play/pause, the position (a slider with the time), the title and album, previous / next track within the
 album and *Close*. There is a single player: starting another track replaces the current one, a track that ends moves to the next
-one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. It stops when the workspace is
-closed or changed. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
+one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. Workspace playback stops when you close or change the workspace. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
 In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
 
 ### Equalizer
@@ -390,6 +389,12 @@ auditioning the audio leave the files on disk intact.
 Open the information button next to any spectrogram to see its analysis settings. The single-track
 spectrogram uses a separate FFmpeg analysis with a linear frequency axis and its own color scale.
 [FFmpeg showspectrumpic documentation](https://ffmpeg.org/ffmpeg-filters.html#showspectrumpic)
+
+### Lyrics
+
+Open *Lyrics* from the player bar. Plain lyrics appear as text. Timed lyrics highlight the current line and scroll as the track plays. Select a line to seek to its timestamp, or turn off *Follow playback* to read ahead.
+
+The player reads the working tags for workspace tracks. For Library tracks it uses any matching `.lrc` file or lyrics embedded in the indexed audio file.
 
 ## Providers and the common rules
 

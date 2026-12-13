@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+import { ChartNoAxesCombined, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+
+
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { TrackRow } from "../api/types";
@@ -10,6 +12,8 @@ import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { PlayerEqualizer } from "./PlayerEqualizer";
 import { PlayerSpectrumDialog } from "./PlayerSpectrumDialog";
+
+import { PlayerLyrics } from "./PlayerLyrics";
 import { toast } from "./Toast";
 
 /** Height of the player bar (px): the page keeps this much free at the bottom while it is visible. */
@@ -25,6 +29,8 @@ export interface PlayItem {
   size?: number;
   /** Explicit same-origin source for a track outside the workspace. */
   audioUrl?: string;
+  /** Workspace source for an item that plays a different file, such as a staged export preview. */
+  sourceTrackId?: number;
   /** the integrity check found the file corrupt: a failure to play is explained with it */
   corrupt?: boolean;
 }
@@ -356,8 +362,15 @@ export function PlayerBar() {
   const [spectrumOpen, setSpectrumOpen] = useState(false);
   const hasTrack = p.current !== null;
   useEffect(() => {
-    if (!hasTrack) setSpectrumOpen(false);
+    if (!hasTrack) { setSpectrumOpen(false); setLyricsOpen(false); setEqOpen(false); }
   }, [hasTrack]);
+
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const lyricsButton = useRef<HTMLButtonElement>(null);
+  const closeLyrics = () => {
+    setLyricsOpen(false);
+    lyricsButton.current?.focus();
+  };
   if (!p.current) return null;
   const btn = "btn btn-ghost btn-icon";
   return (
@@ -407,10 +420,18 @@ export function PlayerBar() {
           aria-label={t("spectrum.compare")} title={t("spectrum.compare")} aria-haspopup="dialog" data-testid="player-spectrum-open">
           <ChartNoAxesCombined size={16} />
         </button>
-        <button type="button" className={btn} onClick={() => { setEqOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
+
+
+        <button type="button" className={btn} ref={lyricsButton}
+          onClick={() => setLyricsOpen(!lyricsOpen)} aria-label={t("player.lyricsTitle")} title={t("player.lyricsTitle")}
+          aria-expanded={lyricsOpen} aria-controls={lyricsOpen ? "player-lyrics" : undefined} data-testid="player-lyrics-open">
+          <ListMusic size={16} />
+        </button>
+        <button type="button" className={btn} onClick={() => { setLyricsOpen(false); setEqOpen(false); setSpectrumOpen(false); p.close(); }} aria-label={t("player.close")} title={t("player.close")} data-testid="player-close">
           <X size={16} />
         </button>
       </div>
+      {lyricsOpen && <PlayerLyrics item={p.current} time={time} duration={duration} onSeek={p.seek} onClose={closeLyrics} />}
       {eqOpen && (
         <PlayerEqualizer settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
           available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />
