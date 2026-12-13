@@ -48,6 +48,7 @@ class FakeNet:
 
 @pytest.fixture
 def net(monkeypatch):
+    monkeypatch.delenv("FLACFLOW_FANART_API_KEY", raising=False)
     n = FakeNet()
     monkeypatch.setattr(cs, "_http_open", n)
     monkeypatch.setattr(cs, "_throttle_musicbrainz", lambda: None)
@@ -483,3 +484,54 @@ def test_http_range_sends_range_and_reads_total(monkeypatch):
         status, loc, body, tot = cs._http_range("https://x", "ua", 65536)
         assert seen["range"] == "bytes=0-65535" and seen["read"] == 65536 and len(body) <= 65536
         assert tot == total
+
+
+def test_fanart_uses_shared_groups_and_keeps_caa_when_key_fails(client, library, net, monkeypatch):
+    from flacflow.core import fanart
+
+    key = "x" * 32
+    image = "https://assets.fanart.tv/fanart/music/artist/albumcover/front.jpg"
+    monkeypatch.delenv(fanart.ENV, raising=False)
+    monkeypatch.setattr(fanart, "_verified", None)
+    musicbrainz(net, release(1, group=11), release(2, group=11))
+    archive(net, 1, front(CAA_IMG))
+    archive(net, 2, front(CAA_IMG))
+    archive(net, 11, front(CAA_IMG), group=True)
+    open_ws(client)
+    aid = album(client)["id"]
+    apply_url = f"/api/albums/{aid}/cover-search/apply"
+    body = {"full_url": image, "provider": "fanart"}
+    calls = []
+
+    def request(group, ua, supplied):
+        calls.append(group)
+        assert supplied == key
+        return 200, json.dumps({"albums": [{
+            "release_group_id": group, "albumcover": [{"url": image}, {"url": image}],
+        }]}).encode()
+
+    monkeypatch.setattr(fanart, "_request", request)
+    assert len(search(client, aid).json()["candidates"]) == 1
+    assert client.post(apply_url, json=body).status_code == 403
+    assert not calls
+    assert client.put("/api/settings/general", json={"fanart_api_key": key}).status_code == 200
+    r = search(client, aid)
+    assert key not in r.text and calls == [mbid(11)]
+    caa, extra = r.json()["candidates"]
+    assert caa["provider"] == "caa"
+    assert extra["full_url"] == image and extra["scope"] == "release-group"
+    assert extra["thumb_url"] == image.replace("/fanart/", "/preview/")
+    net.routes[image] = (200, None, BIG)
+    applied = client.post(apply_url, json=body)
+    assert applied.status_code == 200 and calls == [mbid(11)]
+    assert applied.json(raw=True)["changeset"]["label"]["params"]["provider"] == "fanart.tv"
+    monkeypatch.setattr(fanart, "_request", lambda *_: (401, key.encode()))
+    rejected = search(client, aid)
+    assert key not in rejected.text
+    assert rejected.json(raw=True)["errors"][0]["error"]["code"] == "fanart.invalid"
+    assert [c["provider"] for c in rejected.json()["candidates"]] == ["caa"]
+    assert client.post(apply_url, json=body).status_code == 403
+    monkeypatch.setattr(fanart, "_request", lambda *_: (404, b""))
+    assert search(client, aid).json()["errors"] == []
+    monkeypatch.setattr(fanart, "_request", lambda *_: (503, b""))
+    assert search(client, aid).json(raw=True)["errors"][0]["error"]["code"] == "fanart.unavailable"

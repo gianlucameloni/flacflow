@@ -1,4 +1,4 @@
-"""Online cover search through MusicBrainz and the Cover Art Archive, no API key.
+"""Online cover search through MusicBrainz, Cover Art Archive and optional fanart.tv.
 
 Nothing is automatic and nothing is stored but the picture the user picks. The browser loads the
 thumbnails straight from the providers' CDNs; the chosen image is downloaded here, by the server,
@@ -26,6 +26,7 @@ from typing import Any
 from PIL import Image
 
 from ..i18n import LocalizedValueError, Msg
+from . import fanart
 
 MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2/release/"
 CAA_URL = "https://coverartarchive.org/release/"
@@ -38,11 +39,12 @@ MB_MIN_INTERVAL = 1.0  # MusicBrainz: at most one request per second
 MAX_RELEASES = 5
 MAX_FRONTS_PER_SUBJECT = 3
 CAA_CONCURRENCY = 3
-PROVIDER_NAMES = {"caa": "Cover Art Archive"}
+PROVIDER_NAMES = {"caa": "Cover Art Archive", "fanart": "fanart.tv"}
 _PROJECT_URL = "https://github.com/gianlucameloni/flacflow"
 
 # domains (and their subdomains) each provider may serve images from
 _HOSTS: dict[str, tuple[str, ...]] = {
+    "fanart": ("assets.fanart.tv",),
     "caa": ("coverartarchive.org", "archive.org"),
 }
 
@@ -61,6 +63,8 @@ def user_agent(version: str) -> str:
 
 def host_allowed(provider: str, url: str) -> bool:
     """HTTPS only, no credentials or odd port, host = a provider domain or one of its subdomains."""
+    if provider == "fanart":
+        return fanart.image_allowed(url)
     suffixes = _HOSTS.get(provider)
     if not suffixes:
         return False
@@ -361,7 +365,36 @@ def _rank(c: CoverSubject, q: Query, track_count: int) -> tuple[bool, bool, int]
     )
 
 
-def search(q: Query, track_count: int, version: str) -> dict[str, Any]:
+def _fanart_covers(
+    groups: list[CoverSubject], ua: str, key: str
+) -> tuple[list[dict[str, Any]], Msg | None]:
+    """Reuse the matched groups. Stop on a rejected key or a service error."""
+    covers: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in groups:
+        status, urls = fanart.lookup(group.mbid, ua, key)
+        if status == "invalid":
+            return [], Msg("fanart.invalid")
+        if status == "unavailable":
+            return covers, Msg("fanart.unavailable")
+        for url in urls[:20]:
+            if url in seen:
+                continue
+            seen.add(url)
+            covers.append({
+                "id": f"fanart:{group.mbid}:{len(covers)}",
+                "provider": "fanart", "scope": group.scope, "title": group.title,
+                "artist": group.artist, "year": group.year, "tracks": None,
+                "thumb_url": url.replace("/fanart/music/", "/preview/music/", 1),
+                "full_url": url, "width": None, "height": None, "exact": False,
+                "tracks_mismatch": False,
+            })
+            if len(covers) >= 20:
+                return covers, None
+    return covers, None
+
+
+def search(q: Query, track_count: int, version: str, *, fanart_key: str = "") -> dict[str, Any]:
     """Look up editions before groups. Independent archive failures leave the other covers available."""
     ua = user_agent(version)
     try:
@@ -374,7 +407,8 @@ def search(q: Query, track_count: int, version: str) -> dict[str, Any]:
     error = None
     seen_urls: set[str] = set()
     seen_images: set[str] = set()
-    with ThreadPoolExecutor(max_workers=CAA_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(max_workers=CAA_CONCURRENCY + bool(fanart_key)) as pool:
+        extra = pool.submit(_fanart_covers, groups, ua, fanart_key) if fanart_key and groups else None
         for subjects in (releases, groups):
             requests = [pool.submit(_caa_fronts, subject, ua) for subject in subjects]
             for request in requests:
@@ -395,8 +429,16 @@ def search(q: Query, track_count: int, version: str) -> dict[str, Any]:
                     candidate["tracks_mismatch"] = _tracks_mismatch(candidate["tracks"], track_count)
                     candidate["unrelated"] = not _related(candidate["artist"], candidate["title"], q)
                     found.append(candidate)
+    errors = [{"provider": "caa", "error": error}] if error is not None else []
+    if extra:
+        alternatives, issue = extra.result()
+        if issue:
+            errors.append({"provider": "fanart", "error": issue})
+        for candidate in alternatives:
+            candidate["unrelated"] = not _related(candidate["artist"], candidate["title"], q)
+            found.append(candidate)
     found.sort(key=lambda c: c["unrelated"])
-    return {"candidates": found, "errors": [{"provider": "caa", "error": error}] if error is not None else []}
+    return {"candidates": found, "errors": errors}
 
 
 def download(provider: str, url: str, version: str, limit: int) -> bytes:

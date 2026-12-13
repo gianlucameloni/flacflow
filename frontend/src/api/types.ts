@@ -656,7 +656,7 @@ export interface UploadedPicture {
 
 export interface CoverCandidate {
   id: string;
-  provider: "caa";
+  provider: "caa" | "fanart";
   scope: "release" | "release-group";
   title: string;
   artist: string;
