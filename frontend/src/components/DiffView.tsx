@@ -44,6 +44,8 @@ function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
   );
 }
 
+export { Entry as TagDiffLine };
+
 const SEV: Record<string, string> = {
   error: "text-red-700 dark:text-red-400",
   warning: "text-amber-700 dark:text-amber-400",

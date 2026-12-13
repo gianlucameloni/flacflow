@@ -39,20 +39,31 @@ export function useFocusTag(album: AlbumSummary, onFocusTag?: (tag: string) => v
   };
 }
 
-export function FindingLine({ album, item, focus, context, onApplied }: { album: AlbumSummary; item: StatusItem; focus?: (tag: string) => void; context?: React.ReactNode; onApplied?: () => void }) {
+export function FindingLine({ album, item, focus, context, onApplied, stacked }: {
+  album: AlbumSummary;
+  item: StatusItem;
+  focus?: (tag: string) => void;
+  context?: React.ReactNode;
+  onApplied?: () => void;
+  stacked?: boolean;
+}) {
   const t = useT();
   const keep = useKeepAsIs(album);
   const focusTag = useFocusTag(album, focus);
   const Icon = item.tier === "block" ? XCircle : item.tier === "decision" ? AlertTriangle : null;
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="status-item" data-tier={item.tier} data-key={item.key}>
-      {Icon ? <Icon size={14} aria-hidden className={`shrink-0 ${ITEM_TONE[item.tier]}`} /> : <span aria-hidden className="w-3.5 shrink-0 text-center text-zinc-400">·</span>}
-      <span className="min-w-0">{context}{item.text}</span>
-      {item.action && <FindingAction album={album} action={item.action} focus={focusTag} onApplied={onApplied} />}
-      {item.dismissible && (
-        <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
-          {t("findings.keepAsIs")}
-        </Button>
+    <li className={`gap-x-2 gap-y-1 text-sm ${stacked ? "grid grid-cols-[auto_minmax(0,1fr)] items-start" : "flex flex-wrap items-center"}`} data-testid="status-item" data-tier={item.tier} data-key={item.key}>
+      {Icon ? <Icon size={14} aria-hidden className={`shrink-0 ${stacked ? "mt-0.5 " : ""}${ITEM_TONE[item.tier]}`} /> : <span aria-hidden className="w-3.5 shrink-0 text-center text-zinc-400">·</span>}
+      <span className="min-w-0 break-words">{context}{item.text}</span>
+      {(item.action || item.dismissible) && (
+        <div className={stacked ? "col-start-2 flex flex-wrap items-center gap-1" : "contents"}>
+          {item.action && <FindingAction album={album} action={item.action} focus={focusTag} onApplied={onApplied} />}
+          {item.dismissible && (
+            <Button size="sm" variant="ghost" disabled={keep.isPending} title={t("findings.keepAsIsHint")} data-testid="finding-keep" onClick={() => keep.mutate({ key: item.key })}>
+              {t("findings.keepAsIs")}
+            </Button>
+          )}
+        </div>
       )}
     </li>
   );
