@@ -74,6 +74,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "version": settings.version,
         "source_name": settings.source.name or "source",
         "source_exists": settings.source.is_dir(),
+        "source_path": str(settings.source),
         "max_encoders": settings.max_encoders,
         "disc_regex": settings.disc_regex,
         "export_roots": [r.view() for r in dst.check_roots(settings)],

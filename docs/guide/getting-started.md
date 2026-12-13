@@ -8,6 +8,8 @@ FlacFlow needs the volumes described in [Deploy](deploy.md#volumes): `/source` f
 
 The default export profile is *Standard* (FLAC and MP3 with the original cover). Profiles and encoder profiles are edited under *Settings › Export › Export profiles* and *MP3 encoder profiles* (see [Export profiles](export.md#export-profiles-and-encoder-profiles)). The initial providers and the Common pipeline are described in [Rules](rules.md#initial-providers-and-common-pipeline).
 
+On the empty Workspace, *Your first export* shows the source path and the enabled destinations in your export profile. Use *Browse source* to open a purchase or *Edit export profiles* to change a destination. These paths are on the server. If you use Docker, set the volume mounts in your container configuration. *Hide setup guide* remembers your choice in this browser.
+
 ## How it works
 
 - Source files are never modified. Edited tags and covers live in an *overlay* in the database;

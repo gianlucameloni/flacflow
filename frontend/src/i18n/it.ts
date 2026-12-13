@@ -2,6 +2,22 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  // first export guide
+  "firstExport.title": "Il tuo primo export",
+  "firstExport.dismiss": "Nascondi la guida",
+  "firstExport.sourceTitle": "Apri un acquisto",
+  "firstExport.sourceMissing": "FlacFlow non trova questa cartella sorgente.",
+  "firstExport.sourceHelp": "Scegli un acquisto dall’elenco o cerca una cartella nella sorgente.",
+  "firstExport.destTitle": "Controlla le destinazioni",
+  "firstExport.profile": "Profilo di export: {name}",
+  "firstExport.noFolder": "Cartella non impostata",
+  "firstExport.noDestinations": "Nessuna destinazione di export è attiva.",
+  "firstExport.unavailable": "Alcuni dettagli della configurazione non sono disponibili.",
+  "firstExport.editProfiles": "Modifica i profili di export",
+  "firstExport.previewTitle": "Controlla l’anteprima",
+  "firstExport.previewHelp": "Dopo aver aperto un acquisto, controlla i tag e le eventuali regole suggerite. Vai a Export per controllare i percorsi dei file prima di partire.",
+  "firstExport.mounts": "Questi percorsi sono sul server. Se usi FlacFlow in un container, imposta i volumi nella configurazione del container.",
+
   // analysisStatus
   "analysisStatus.done": "Analizzato",
   "analysisStatus.error": "Analisi spettrale non riuscita",

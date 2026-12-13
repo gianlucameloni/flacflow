@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArrowUp, Folder } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Spinner } from "../components/ui/Spinner";
+import { FirstExportGuide } from "../components/FirstExportGuide";
 import { PurchaseList } from "../components/PurchaseList";
 import { fmtSize } from "../lib";
 import { useT } from "../i18n";
@@ -27,6 +28,7 @@ export function FolderBrowser() {
   const data = browse.data;
   // new purchases first (UX review 2, E); the source browser below is a disclosure, open from the start
   const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
+  const browseSummary = useRef<HTMLElement>(null);
   const browseShown = browseOpen ?? true; // open from the start, also next to new purchases
 
   return (
@@ -37,9 +39,13 @@ export function FolderBrowser() {
       />
 
       <PurchaseList />
+      <FirstExportGuide onBrowse={() => {
+        setBrowseOpen(true);
+        browseSummary.current?.focus();
+      }} />
 
       <details open={browseShown} onToggle={(e) => setBrowseOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="browse-source">
-      <summary className="mb-2 cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("purchases.browseSource")}</summary>
+      <summary ref={browseSummary} className="mb-2 cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">{t("purchases.browseSource")}</summary>
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
           <button className="rounded px-1.5 py-0.5 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setPath("")}>
