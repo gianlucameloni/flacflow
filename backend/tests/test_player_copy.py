@@ -48,7 +48,7 @@ def test_preview_copy_and_repeat_preserve_existing_files(client, settings, make_
 
     folders = _folders(settings)
     plan = _preview(client, folders)
-    assert plan["counts"] == {"missing": 1, "present": 1, "conflict": 2}
+    assert plan["counts"] == {"missing": 1, "present": 1, "conflict": 2, "update": 0}
     assert plan["samples"]["missing"] == ["Artist/Album/Track.flac"]
     assert plan["bytes"] == album.stat().st_size
     assert plan["free"] > 0
@@ -61,7 +61,7 @@ def test_preview_copy_and_repeat_preserve_existing_files(client, settings, make_
     assert (target / "Blocked").read_bytes() == b"keep this too"
     assert (target / "Only on player.mp3").read_bytes() == b"keep this too"
     assert not (target / "notes.txt").exists()
-    assert _preview(client, folders)["counts"] == {"missing": 0, "present": 2, "conflict": 2}
+    assert _preview(client, folders)["counts"] == {"missing": 0, "present": 2, "conflict": 2, "update": 0}
 
 
 def test_paths_links_and_mount_swap_are_refused(client, settings, make_flac):
@@ -223,3 +223,75 @@ def test_playlist_edits_invalidate_preview(client, settings, make_flac):
     _start(client, selected, plan)
     assert _result(client)["error"]["code"] == "player_copy.stale"
     assert list(settings.export_mp3.iterdir()) == []
+
+
+def test_sync_requires_opt_in_and_verified_copy_history(client, settings, make_flac):
+    source, target = settings.export_flac, settings.export_mp3
+    tracked = make_flac(source / "Copied.flac")
+    edited = make_flac(source / "Edited on player.flac")
+    make_flac(source / "Untracked.flac", tags=[("TITLE", "New export")])
+    untracked_target = target / "Untracked.flac"
+    untracked_target.write_bytes(b"this copy predates the ledger")
+    folders = _folders(settings)
+    watched = {**folders, "update": True}
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+
+    previous = tracked.read_bytes()
+    make_flac(tracked, tags=[("TITLE", "Updated export")])
+    make_flac(edited, tags=[("TITLE", "Edited export")])
+    foreign = b"0" * (target / edited.name).stat().st_size
+    (target / edited.name).write_bytes(foreign)
+    assert _preview(client, folders)["counts"]["update"] == 0
+    plan = _preview(client, watched)
+    assert plan["samples"]["update"] == [tracked.name]
+    assert set(plan["samples"]["conflict"]) == {edited.name, untracked_target.name}
+    assert (target / tracked.name).read_bytes() == previous
+
+    _start(client, watched, plan)
+    assert _result(client)["phase"] == "done"
+    assert (target / tracked.name).read_bytes() == tracked.read_bytes()
+    assert (target / edited.name).read_bytes() == foreign
+    assert untracked_target.read_bytes() == b"this copy predates the ledger"
+    assert _preview(client, watched)["counts"]["update"] == 0
+
+
+def test_sync_keeps_an_arrival_and_displaced_audio(client, settings, make_flac, monkeypatch):
+    source, target = settings.export_flac, settings.export_mp3
+    track = make_flac(source / "Track.flac")
+    before = track.read_bytes()
+    folders = _folders(settings)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+
+    make_flac(track, tags=[("TITLE", "New export")])
+    real_publish = player_copy.publish_new
+
+    def arrival(tmp, name, *, dir_fd=None):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666, dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as file:
+            file.write(b"arrived during replacement")
+        real_publish(tmp, name, dir_fd=dir_fd)
+
+    monkeypatch.setattr(player_copy, "publish_new", arrival)
+    watched = {**folders, "update": True}
+    _start(client, watched, _preview(client, watched))
+    assert _result(client)["error"]["code"] == "player_copy.backup_kept"
+    assert (target / track.name).read_bytes() == b"arrived during replacement"
+    backup, = list(target.glob("FlacFlow previous *.backup"))
+    assert backup.read_bytes() == before
+
+
+def test_sync_history_does_not_follow_the_mount_path_to_another_player(client, settings, make_flac):
+    track = make_flac(settings.export_flac / "Track.flac")
+    folders = _folders(settings)
+    content = track.read_bytes()
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    target = settings.export_mp3
+    target.rename(target.with_name("disconnected"))
+    target.mkdir()
+    (target / track.name).write_bytes(content)
+    make_flac(track, tags=[("TITLE", "New export")])
+    assert _preview(client, {**folders, "update": True})["counts"]["update"] == 0
+    assert (target / track.name).read_bytes() == content

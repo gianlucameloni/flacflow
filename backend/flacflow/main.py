@@ -232,7 +232,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrity.on_event = user_notify
         folder_check = FolderCheckManager(settings=settings, engine=engine, bus=bus, gate=gate)
         folder_check.on_event = notifier.notify
-        player_copy = PlayerCopyManager(settings, bus)
+        player_copy = PlayerCopyManager(settings, bus, engine)
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
