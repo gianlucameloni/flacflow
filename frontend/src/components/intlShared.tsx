@@ -80,15 +80,18 @@ export function recommendedRows(fields: IntlField[] | undefined): { field: IntlF
 
 const FORMAT_KEYS = ["cd", "vinyl", "digital", "cassette", "sacd", "dvd", "bluray"] as const;
 
-/** The facts that tell two editions apart: country, media, label + catalogue number, barcode / Discogs id. */
-export function releaseFacts(r: IntlRelease): string[] {
-  const formats = r.formats.map((f) => {
+export function releaseFormats(r: IntlRelease): string {
+  return r.formats.map((f) => {
     const name = (FORMAT_KEYS as readonly string[]).includes(f.name) ? translate(`intlReview.format.${f.name}` as "intlReview.format.cd") : f.name;
     return f.qty > 1 ? `${f.qty}×${name}` : name;
-  });
+  }).join(" + ");
+}
+
+/** The facts that tell two editions apart: country, media, label + catalogue number, barcode / Discogs id. */
+export function releaseFacts(r: IntlRelease): string[] {
   return [
     r.country ?? "",
-    formats.join(" + "),
+    releaseFormats(r),
     [r.label, r.catno].filter(Boolean).join(" "),
     r.discogs_id ? translate("intlReview.discogsId", { id: r.discogs_id }) : "",
     r.barcode ? translate("intlReview.barcode", { code: r.barcode }) : "",

@@ -5,7 +5,7 @@ import type { AlbumTracks, EditionEvidence, IntlRelease, TrackView } from "../ap
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
-import { releaseFacts, releaseLabel, SOURCE_NAME } from "./intlShared";
+import { releaseFacts, releaseFormats, releaseLabel, SOURCE_NAME } from "./intlShared";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -17,6 +17,12 @@ const FACTS = {
   PUBLISHER: "edition.factPublisher",
   CATALOGNUMBER: "edition.factCatalogNumber",
 } as const;
+const RELEASE_DETAILS = {
+  date: "edition.releaseDate",
+  country: "edition.country",
+  format: "edition.format",
+  id: "edition.releaseId",
+} as const;
 const TABLE = "w-full table-fixed text-left text-sm";
 const HEADER = "bg-zinc-50 dark:bg-zinc-800/50";
 const CELL = "wrap-anywhere px-2 py-2 align-top sm:px-3";
@@ -26,6 +32,7 @@ const MUTED = "text-xs text-zinc-600 dark:text-zinc-400";
 const DIFFERENT = "font-semibold text-amber-800 dark:text-amber-300";
 
 type EvidenceTrack = EditionEvidence["tracks"][number];
+export type EditionComparison = "workspace" | "online";
 
 function localTrack(track: TrackView): EvidenceTrack {
   return {
@@ -40,10 +47,15 @@ function comparable(value: string) {
   return value.trim().normalize("NFC").toLowerCase().replace(/\s+/gu, " ");
 }
 
-function TrackCell({ track, other, online }: { track: EvidenceTrack | undefined; other: EvidenceTrack | undefined; online?: boolean }) {
+function TrackCell({ track, other, right, unavailable }: {
+  track: EvidenceTrack | undefined;
+  other: EvidenceTrack | undefined;
+  right?: boolean;
+  unavailable: boolean;
+}) {
   const t = useT();
-  const className = `${CELL}${online ? ` ${DIVIDER}` : ""}`;
-  if (!track) return <td className={`${className} ${MUTED}`}>{t("edition.noTrack")}</td>;
+  const className = `${CELL}${right ? ` ${DIVIDER}` : ""}`;
+  if (!track) return <td className={`${className} ${MUTED}`}>{unavailable ? "—" : t("edition.noTrack")}</td>;
 
   const position = [
     track.disc === null ? null : t("edition.disc", { n: track.disc }),
@@ -67,8 +79,139 @@ function TrackCell({ track, other, online }: { track: EvidenceTrack | undefined;
   );
 }
 
-export function EditionMatch({ albumId, candidates, matched, confirmed, workspace, workspaceError, onChoose, onClose }: {
+function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined) {
+  const t = useT();
+  const candidateId = candidate?.id ?? "";
+  const evidence = useQuery({
+    queryKey: ["edition-evidence", albumId, candidateId],
+    queryFn: () => api.editionEvidence(albumId, candidateId),
+    enabled: !!candidate,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const facts: EditionEvidence["facts"] = {
+    BARCODE: candidate?.barcode ?? undefined,
+    LABEL: candidate?.label ?? undefined,
+    CATALOGNUMBER: candidate?.catno ?? undefined,
+    ...Object.fromEntries(Object.entries(evidence.data?.facts ?? {}).filter(([, value]) => !!value)),
+  };
+  return {
+    facts,
+    tracks: evidence.data?.tracks ?? [],
+    loading: evidence.isFetching,
+    error: evidence.error?.message ?? (evidence.data?.error ? t.msg(evidence.data.error) : null),
+  };
+}
+
+function releaseDetails(release: IntlRelease) {
+  return {
+    date: release.date,
+    country: release.country,
+    format: releaseFormats(release),
+    id: release.id.split(":")[1],
+  };
+}
+
+function EditionPicker({ title, testId, candidates, value, other, onChange }: {
+  title: string;
+  testId: string;
+  candidates: IntlRelease[];
+  value: string;
+  other?: string;
+  onChange: (id: string) => void;
+}) {
+  const labels = candidates.map((release) => releaseLabel(release, true));
+  return (
+    <label className="block min-w-0 space-y-1 text-sm font-medium">
+      <span>{title}</span>
+      <select className="select truncate" value={value} onChange={(e) => {
+        if (e.target.value !== other) onChange(e.target.value);
+      }} data-testid={testId}>
+        {candidates.map((release, i) => (
+          <option key={release.id} value={release.id} disabled={release.id === other}>
+            {labels.indexOf(labels[i]!) === labels.lastIndexOf(labels[i]!) ? labels[i] : `${labels[i]} · ${release.id.split(":")[1]}`}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ReleaseHeading({ release, title, matched, confirmed, includeDetails }: {
+  release: IntlRelease;
+  title: string;
+  matched: IntlRelease | undefined;
+  confirmed: boolean;
+  includeDetails?: boolean;
+}) {
+  const t = useT();
+  const details = includeDetails ? [release.date, ...releaseFacts(release)] : [];
+  return (
+    <>
+      <p className={MUTED}>{title}</p>
+      <p>{release.title}</p>
+      <p className={MUTED}>{[release.artist, SOURCE_NAME[release.source], ...details].filter(Boolean).join(" · ")}</p>
+      {release.id === matched?.id && <Badge className="mt-1 whitespace-normal" tone={confirmed ? "info" : "neutral"}>{t(confirmed ? "edition.inUse" : "edition.suggested")}</Badge>}
+    </>
+  );
+}
+
+function FactRow({ label, left, right, identifier }: {
+  label: string;
+  left: string | null | undefined;
+  right: string | null | undefined;
+  identifier?: boolean;
+}) {
+  const t = useT();
+  const differs = !!(!identifier && left && right && comparable(left) !== comparable(right));
+  return (
+    <tr>
+      <th scope="row" className={`${CELL} ${MUTED} font-medium`}>
+        {label}
+        {differs && <span className={`block ${DIFFERENT}`}>{t("edition.different")}</span>}
+      </th>
+      <td className={`${CELL} ${DIVIDER}${differs ? ` ${DIFFERENT}` : ""}`}>{left || "—"}</td>
+      <td className={`${CELL} ${DIVIDER}${differs ? ` ${DIFFERENT}` : ""}`}>{right || "—"}</td>
+    </tr>
+  );
+}
+
+function TrackLists({ left, right, leftLabel, rightLabel }: {
+  left: EvidenceTrack[];
+  right: EvidenceTrack[];
+  leftLabel: string;
+  rightLabel: string;
+}) {
+  const t = useT();
+  if (left.length === 0 && right.length === 0) return null;
+  return (
+    <div className="space-y-1">
+      <p className={MUTED}>{t("edition.tracklistHelp")}</p>
+      <div role="region" tabIndex={0} aria-label={t("edition.tracklist")} className="max-h-72 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
+        <table className={TABLE} data-testid="edition-tracklist">
+          <thead className={`sticky top-0 ${HEADER} dark:bg-zinc-800`}>
+            <tr>
+              <th scope="col" className={`${CELL} font-medium`}>{leftLabel}</th>
+              <th scope="col" className={`${CELL} ${DIVIDER} font-medium`}>{rightLabel}</th>
+            </tr>
+          </thead>
+          <tbody className={ROWS}>
+            {Array.from({ length: Math.max(left.length, right.length) }, (_, index) => (
+              <tr key={index}>
+                <TrackCell track={left[index]} other={right[index]} unavailable={left.length === 0} />
+                <TrackCell track={right[index]} other={left[index]} unavailable={right.length === 0} right />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function EditionMatch({ albumId, comparison, candidates, matched, confirmed, workspace, workspaceError, onChoose, onClose }: {
   albumId: number;
+  comparison: EditionComparison;
   candidates: IntlRelease[];
   matched: IntlRelease | undefined;
   confirmed: boolean;
@@ -79,43 +222,47 @@ export function EditionMatch({ albumId, candidates, matched, confirmed, workspac
 }) {
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [candidateId, setCandidateId] = useState(matched?.id ?? candidates[0]?.id ?? "");
-  const candidate = candidates.find((r) => r.id === candidateId);
-  const evidence = useQuery({
-    queryKey: ["edition-evidence", albumId, candidateId],
-    queryFn: () => api.editionEvidence(albumId, candidateId),
-    enabled: !!candidate,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+  const onlinePair = comparison === "online";
+  const defaultId = matched?.id ?? candidates[0]?.id ?? "";
+  const [leftId, setLeftId] = useState(defaultId);
+  const [rightId, setRightId] = useState(() => onlinePair ? (candidates.find((release) => release.id !== defaultId)?.id ?? "") : defaultId);
+  const leftRelease = onlinePair ? candidates.find((r) => r.id === leftId) : undefined;
+  const rightRelease = candidates.find((r) => r.id === rightId);
+  const leftEvidence = useEditionEvidence(albumId, leftRelease);
+  const rightEvidence = useEditionEvidence(albumId, rightRelease);
   useEffect(() => { heading.current?.focus(); }, []);
 
-  const remote = evidence.data?.tracks ?? [];
-  const local = workspace?.tracks.map(localTrack) ?? [];
-  const facts: EditionEvidence["facts"] = {
-    BARCODE: candidate?.barcode ?? undefined,
-    LABEL: candidate?.label ?? undefined,
-    CATALOGNUMBER: candidate?.catno ?? undefined,
-    ...Object.fromEntries(Object.entries(evidence.data?.facts ?? {}).filter(([, value]) => !!value)),
-  };
-  const error = evidence.error?.message ?? (evidence.data?.error ? t.msg(evidence.data.error) : null);
-  const waiting = evidence.isFetching || (!workspace && !workspaceError);
+  const leftDetails = leftRelease && releaseDetails(leftRelease);
+  const rightDetails = rightRelease && releaseDetails(rightRelease);
+  const leftTracks = onlinePair ? leftEvidence.tracks : (workspace?.tracks.map(localTrack) ?? []);
+  const rightTracks = rightEvidence.tracks;
+  const leftLabel = t(onlinePair ? "edition.first" : "edition.local");
+  const rightLabel = t(onlinePair ? "edition.second" : "edition.candidate");
+  const waiting = leftEvidence.loading || rightEvidence.loading || (!onlinePair && !workspace && !workspaceError);
+  const trackLabel = (label: string, count: number) => count ? t("edition.trackCount", { label, n: count }) : label;
 
   return (
     <section className="space-y-4" data-testid="edition-match">
       <div>
-        <h3 ref={heading} tabIndex={-1} className="font-semibold focus:outline-none">{t("edition.title")}</h3>
-        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("edition.previewHelp")}</p>
+        <h3 ref={heading} tabIndex={-1} className="font-semibold focus:outline-none">{t(onlinePair ? "edition.onlinePairTitle" : "edition.title")}</h3>
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t(onlinePair ? "edition.onlinePairHelp" : "edition.previewHelp")}</p>
       </div>
-      {candidates.length > 1 && (
-        <label className="block min-w-0 max-w-3xl space-y-1 text-sm font-medium">
-          <span>{t("edition.chooseCandidate")}</span>
-          <select className="select truncate" value={candidateId} onChange={(e) => setCandidateId(e.target.value)} data-testid="edition-candidate">
-            {candidates.map((r) => <option key={r.id} value={r.id}>{releaseLabel(r, true)}</option>)}
-          </select>
-        </label>
+      {onlinePair && candidates.length > 2 && (
+        <div className="grid min-w-0 gap-2 sm:grid-cols-[20%_minmax(0,1fr)_minmax(0,1fr)] sm:gap-0">
+          <div className="min-w-0 sm:col-start-2 sm:px-3">
+            <EditionPicker title={leftLabel} testId="edition-first-candidate" candidates={candidates} value={leftId} other={rightId} onChange={setLeftId} />
+          </div>
+          <div className="min-w-0 sm:px-3">
+            <EditionPicker title={rightLabel} testId="edition-second-candidate" candidates={candidates} value={rightId} other={leftId} onChange={setRightId} />
+          </div>
+        </div>
       )}
-      {candidate && (
+      {!onlinePair && candidates.length > 1 && (
+        <div className="max-w-3xl">
+          <EditionPicker title={t("edition.chooseCandidate")} testId="edition-candidate" candidates={candidates} value={rightId} onChange={setRightId} />
+        </div>
+      )}
+      {rightRelease && (
         <>
           <div className="overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-700">
             <table className={TABLE} data-testid="edition-facts">
@@ -124,68 +271,64 @@ export function EditionMatch({ albumId, candidates, matched, confirmed, workspac
               <thead className={HEADER}>
                 <tr>
                   <th scope="col" className={`${CELL} font-medium`}>{t("onlineFill.colField")}</th>
-                  <th scope="col" className={`${CELL} ${DIVIDER} font-medium`}>
-                    <p className={MUTED}>{t("edition.local")}</p>
-                    {workspace && <><p>{albumTitle(workspace.album)}</p><p className={MUTED}>{workspace.album.artist}</p></>}
+                  <th scope="col" className={`${CELL} ${DIVIDER} font-medium`} data-testid="edition-left-release">
+                    {leftRelease ? (
+                      <ReleaseHeading release={leftRelease} title={leftLabel} matched={matched} confirmed={confirmed} />
+                    ) : (
+                      <>
+                        <p className={MUTED}>{leftLabel}</p>
+                        {workspace && <><p>{albumTitle(workspace.album)}</p><p className={MUTED}>{workspace.album.artist}</p></>}
+                      </>
+                    )}
                   </th>
                   <th scope="col" className={`${CELL} ${DIVIDER} bg-indigo-50 font-medium dark:bg-indigo-950/30`} data-testid="edition-preview-release">
-                    <p className={MUTED}>{t("edition.candidate")}</p>
-                    <p>{candidate.title}</p>
-                    <p className={MUTED}>{[candidate.artist, SOURCE_NAME[candidate.source], candidate.date, ...releaseFacts(candidate)].filter(Boolean).join(" · ")}</p>
-                    {candidate.id === matched?.id && <Badge className="mt-1 whitespace-normal" tone={confirmed ? "info" : "neutral"}>{t(confirmed ? "edition.inUse" : "edition.suggested")}</Badge>}
+                    <ReleaseHeading release={rightRelease} title={rightLabel} matched={matched} confirmed={confirmed} includeDetails={!onlinePair} />
                   </th>
                 </tr>
               </thead>
               <tbody className={ROWS}>
+                {leftDetails && rightDetails && (Object.keys(RELEASE_DETAILS) as (keyof typeof RELEASE_DETAILS)[]).map((field) => (
+                  <FactRow key={field} label={t(RELEASE_DETAILS[field])} left={leftDetails[field]} right={rightDetails[field]} identifier={field === "id"} />
+                ))}
                 {(Object.keys(FACTS) as (keyof typeof FACTS)[]).map((tag) => {
-                  const workspaceValues = [...new Set(workspace?.tracks.flatMap((track) => lookup(track.tags, tag) ?? []))].filter(Boolean).join(" / ");
-                  const onlineValue = facts[tag];
-                  const differs = !!(workspaceValues && onlineValue && comparable(workspaceValues) !== comparable(onlineValue));
-                  return (
-                    <tr key={tag}>
-                      <th scope="row" className={`${CELL} ${MUTED} font-medium`}>
-                        {t(FACTS[tag])}
-                        {differs && <span className={`block ${DIFFERENT}`}>{t("edition.different")}</span>}
-                      </th>
-                      <td className={`${CELL} ${DIVIDER}`}>{workspaceValues || "—"}</td>
-                      <td className={`${CELL} ${DIVIDER}${differs ? ` ${DIFFERENT}` : ""}`}>{onlineValue || "—"}</td>
-                    </tr>
-                  );
+                  const workspaceValues = onlinePair ? undefined : [...new Set(workspace?.tracks.flatMap((track) => lookup(track.tags, tag) ?? []))].filter(Boolean).join(" / ");
+                  return <FactRow key={tag} label={t(FACTS[tag])} left={onlinePair ? leftEvidence.facts[tag] : workspaceValues} right={rightEvidence.facts[tag]} />;
                 })}
               </tbody>
             </table>
           </div>
           {waiting && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
-          {workspaceError && <Alert tone="warn">{workspaceError}</Alert>}
-          {error && <Alert tone="warn">{error}</Alert>}
-          {!evidence.isFetching && !error && remote.length === 0 && <p className={MUTED}>{t("edition.noTracklist")}</p>}
-          {workspace && remote.length > 0 && (
-            <div className="space-y-1">
-              <p className={MUTED}>{t("edition.tracklistHelp")}</p>
-              <div role="region" tabIndex={0} aria-label={t("edition.tracklist")} className="max-h-72 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-700">
-                <table className={TABLE} data-testid="edition-tracklist">
-                  <thead className={`sticky top-0 ${HEADER} dark:bg-zinc-800`}>
-                    <tr>
-                      <th scope="col" className={`${CELL} font-medium`}>{t("edition.localTracks", { n: local.length })}</th>
-                      <th scope="col" className={`${CELL} ${DIVIDER} font-medium`}>{t("edition.candidateTracks", { n: remote.length })}</th>
-                    </tr>
-                  </thead>
-                  <tbody className={ROWS}>
-                    {Array.from({ length: Math.max(local.length, remote.length) }, (_, index) => (
-                      <tr key={index}><TrackCell track={local[index]} other={remote[index]} /><TrackCell track={remote[index]} other={local[index]} online /></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          {!onlinePair && workspaceError && <Alert tone="warn">{workspaceError}</Alert>}
+          {leftEvidence.error && <Alert tone="warn">{leftLabel} · {leftEvidence.error}</Alert>}
+          {rightEvidence.error && <Alert tone="warn">{onlinePair ? `${rightLabel} · ` : ""}{rightEvidence.error}</Alert>}
+          {leftRelease && !leftEvidence.loading && !leftEvidence.error && leftTracks.length === 0 && (
+            <p className={MUTED}>{leftLabel} · {t("edition.noTracklist")}</p>
+          )}
+          {!rightEvidence.loading && !rightEvidence.error && rightTracks.length === 0 && (
+            <p className={MUTED}>{onlinePair ? `${rightLabel} · ` : ""}{t("edition.noTracklist")}</p>
+          )}
+          {(onlinePair || (workspace && rightTracks.length > 0)) && (
+            <TrackLists
+              left={leftTracks}
+              right={rightTracks}
+              leftLabel={onlinePair ? trackLabel(leftLabel, leftTracks.length) : t("edition.localTracks", { n: leftTracks.length })}
+              rightLabel={onlinePair ? trackLabel(rightLabel, rightTracks.length) : t("edition.candidateTracks", { n: rightTracks.length })}
+            />
           )}
         </>
       )}
       <div className="sticky -bottom-4 -mx-5 -mb-4 flex flex-wrap justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
         <Button onClick={onClose} data-testid="edition-cancel">{t("common.cancel")}</Button>
-        <Button variant="primary" disabled={!candidate || evidence.isFetching} onClick={() => candidate && onChoose(candidate.id)} data-testid="edition-confirm">
-          {t("edition.confirm")}
-        </Button>
+        {leftRelease && (
+          <Button variant="primary" disabled={leftEvidence.loading} onClick={() => onChoose(leftRelease.id)} data-testid="edition-confirm-first">
+            {t("edition.useFirst")}
+          </Button>
+        )}
+        {rightRelease && (
+          <Button variant="primary" disabled={rightEvidence.loading} onClick={() => onChoose(rightRelease.id)} data-testid={onlinePair ? "edition-confirm-second" : "edition-confirm"}>
+            {t(onlinePair ? "edition.useSecond" : "edition.confirm")}
+          </Button>
+        )}
       </div>
     </section>
   );
