@@ -11,6 +11,7 @@ import posixpath
 import re
 import shutil
 import stat
+import sys
 import threading
 import unicodedata
 from collections import Counter
@@ -35,6 +36,7 @@ from .folder_check import AUDIO_EXTS
 log = logging.getLogger(__name__)
 DIRECTORY_FDS = os.open in os.supports_dir_fd and os.scandir in os.supports_fd
 SUPPORTED = DIRECTORY_FDS or os.name == "nt"
+DIRECT_COPY_FALLBACK = sys.platform == "darwin" and DIRECTORY_FDS
 FILE_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 Status = Literal["missing", "present", "conflict", "update"]
 DEVICE_MARKER = ".flacflow-player-id"
@@ -477,6 +479,48 @@ def _publish_update(dest: Directory, tmp: str, entry: Candidate, stop: threading
         os.unlink(dest.name(previous), dir_fd=dest.fd)
 
 
+def _copy_exclusively(
+    folders: Folders, dest: Directory, tmp: str, entry: Candidate,
+    staged: Fingerprint, checksum: bytes, stop: threading.Event,
+) -> None:
+    """Finish a verified copy on macOS filesystems without exclusive rename or hard links."""
+    _check(stop)
+    if entry.source[2] > dest.free():
+        raise CopyError(Msg("player_copy.direct_space"))
+    name = entry.parts[-1]
+    expected_dir = dest.identity()
+    # Claim the final path with O_EXCL. An arrival between the preview and this
+    # open wins, even on a case-insensitive mounted volume.
+    fd = dest.open(name, os.O_RDWR | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+    with os.fdopen(fd, "w+b") as output:
+        identity = _fingerprint(os.fstat(fd))[:2]
+        try:
+            with _file(dest, tmp, staged) as finished:
+                if _digest(finished, stop, output) != checksum:
+                    raise CopyError(Msg("player_copy.verify"))
+            output.flush()
+            os.fsync(fd)
+            copied = _fingerprint(os.fstat(fd))
+            output.seek(0)
+            if _digest(output, stop) != checksum or copied[2] != entry.source[2]:
+                raise CopyError(Msg("player_copy.verify"))
+            _same_mount(folders.target, folders.target_id)
+            with _directory(folders.target_dir, entry.parts[:-1], device=folders.target_id[0]) as current:
+                if current.identity() != expected_dir or _fingerprint(current.info(name)) != copied:
+                    raise CopyError(Msg("player_copy.stale"))
+            _check(stop)
+        except Exception:
+            try:
+                # The open handle keeps the FAT inode stable through verification and cleanup.
+                if _fingerprint(dest.info(name))[:2] == identity:
+                    os.unlink(dest.name(name), dir_fd=dest.fd)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                raise CopyError(Msg("player_copy.direct_incomplete", path=entry.path)) from exc
+            raise
+
+
 def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: threading.Event) -> str:
     _check(stop)
     source_id, target_id = folders.source_id, folders.target_id
@@ -531,7 +575,11 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
                     except OSError as exc:
                         if exc.errno not in (errno.ENOTSUP, errno.ENOSYS):
                             raise
-                        raise CopyError(Msg("player_copy.publish_unsupported")) from exc
+                        if entry.status == "update":
+                            raise CopyError(Msg("player_copy.update_unsupported")) from exc
+                        if not DIRECT_COPY_FALLBACK:
+                            raise CopyError(Msg("player_copy.publish_unsupported")) from exc
+                        _copy_exclusively(folders, dest, tmp, entry, written, source_hash, stop)
                 return source_hash.hex()
             finally:
                 with suppress(FileNotFoundError):

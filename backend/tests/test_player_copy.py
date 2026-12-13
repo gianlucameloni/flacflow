@@ -147,6 +147,7 @@ def test_unsupported_publication_removes_only_the_temporary_file(client, setting
         raise OSError(errno.ENOTSUP, "exclusive publication unavailable")
 
     monkeypatch.setattr(player_copy, "publish_new", unsupported)
+    monkeypatch.setattr(player_copy, "DIRECT_COPY_FALLBACK", False)
     _start(client, folders, _preview(client, folders))
     assert _result(client)["error"]["code"] == "player_copy.publish_unsupported"
     assert list(settings.export_mp3.iterdir()) == [copy_only]
@@ -295,3 +296,101 @@ def test_sync_history_does_not_follow_the_mount_path_to_another_player(client, s
     make_flac(track, tags=[("TITLE", "New export")])
     assert _preview(client, {**folders, "update": True})["counts"]["update"] == 0
     assert (target / track.name).read_bytes() == content
+
+
+def _no_exclusive_rename(*args, **kwargs):
+    raise OSError(errno.ENOTSUP, "exclusive rename unavailable")
+
+
+def test_direct_copy_verifies_new_files_and_keeps_arrivals(client, settings, make_flac, monkeypatch):
+    folder, target = settings.export_flac, settings.export_mp3
+    first = make_flac(folder / "First.flac")
+    folders = _folders(settings)
+    monkeypatch.setattr(player_copy, "DIRECT_COPY_FALLBACK", True)
+    monkeypatch.setattr(player_copy, "publish_new", _no_exclusive_rename)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+    assert (target / first.name).read_bytes() == first.read_bytes()
+
+    make_flac(folder / "Second.flac")
+
+    def arrival(tmp, name, *, dir_fd=None):
+        fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666, dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as file:
+            file.write(b"arrived before the fallback")
+        _no_exclusive_rename()
+
+    monkeypatch.setattr(player_copy, "publish_new", arrival)
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["error"]["code"] == "player_copy.stale"
+    assert (target / "Second.flac").read_bytes() == b"arrived before the fallback"
+    assert not list(target.glob("*flacflow-player-*.part"))
+
+
+def test_bad_direct_copy_is_never_reported_as_verified(client, settings, make_flac, monkeypatch):
+    track = make_flac(settings.export_flac / "Track.flac")
+    target = settings.export_mp3 / track.name
+    folders = _folders(settings)
+    monkeypatch.setattr(player_copy, "DIRECT_COPY_FALLBACK", True)
+    monkeypatch.setattr(player_copy, "publish_new", _no_exclusive_rename)
+    digest = player_copy._digest
+
+    def corrupt_direct_write(source, stop, output=None):
+        result = digest(source, stop, output)
+        if output is not None and target.exists() and os.fstat(output.fileno()).st_ino == target.stat().st_ino:
+            output.write(b"unexpected extra bytes")
+        return result
+
+    monkeypatch.setattr(player_copy, "_digest", corrupt_direct_write)
+    _start(client, folders, _preview(client, folders))
+    state = _result(client)
+    assert state["error"]["code"] == "player_copy.verify"
+    assert state["done"] == 0
+    assert list(target.parent.iterdir()) == []
+
+
+def test_direct_copy_cancellation_removes_the_partial_file(client, settings, make_flac, monkeypatch):
+    track = make_flac(settings.export_flac / "Track.flac")
+    target = settings.export_mp3 / track.name
+    folders = _folders(settings)
+    monkeypatch.setattr(player_copy, "DIRECT_COPY_FALLBACK", True)
+    monkeypatch.setattr(player_copy, "publish_new", _no_exclusive_rename)
+    start, resume = threading.Event(), threading.Event()
+    digest = player_copy._digest
+
+    def delay_direct_write(source, stop, output=None):
+        if output is not None and target.exists():
+            output.write(b"partial")
+            output.flush()
+            start.set()
+            assert resume.wait(5)
+        return digest(source, stop, output)
+
+    monkeypatch.setattr(player_copy, "_digest", delay_direct_write)
+    _start(client, folders, _preview(client, folders))
+    try:
+        assert start.wait(5)
+        assert client.post("/api/player-copy/cancel").json() == {"cancelling": True}
+    finally:
+        resume.set()
+    assert _result(client)["phase"] == "cancelled"
+    assert list(target.parent.iterdir()) == []
+
+
+def test_direct_copy_fallback_does_not_replace_existing_files(client, settings, make_flac, monkeypatch):
+    track = make_flac(settings.export_flac / "Track.flac")
+    original = track.read_bytes()
+    folders = _folders(settings)
+    watched = {**folders, "update": True}
+    _start(client, folders, _preview(client, folders))
+    assert _result(client)["phase"] == "done"
+
+    make_flac(track, tags=[("TITLE", "New export")])
+    monkeypatch.setattr(player_copy, "DIRECT_COPY_FALLBACK", True)
+    monkeypatch.setattr(player_copy, "move_player_backup", _no_exclusive_rename)
+    _start(client, watched, _preview(client, watched))
+    assert _result(client)["error"]["code"] == "player_copy.update_unsupported"
+    player = settings.export_mp3
+    assert (player / track.name).read_bytes() == original
+    assert not list(player.glob("*flacflow-player-*.part"))
+    assert not list(player.glob("FlacFlow previous *.backup"))

@@ -74,7 +74,7 @@ To update changed exports, check *Update changed exports previously copied to th
 
 When updating a file, FlacFlow moves the verified previous copy aside first. If another file takes that name while the update is running, both files are kept and the report gives the backup name.
 
-The player filesystem must support publishing the verified file without replacing an existing entry. This works with FAT32 on macOS. FlacFlow stops with a filesystem error on exFAT cards using the built-in macOS driver.
+On macOS, the built-in exFAT driver needs a different copy method. FlacFlow verifies a temporary copy, then creates the final file at an unused path and verifies it again. The final filename may be visible during the transfer, and the card needs enough space for both copies of the current file. Wait for the transfer to finish before playing the files or ejecting the card. If the card disconnects during a write, check the last file after reconnecting. Updates to existing files require an exclusive rename and are unavailable on macOS exFAT.
 
 
 ## Apply structure and tags
