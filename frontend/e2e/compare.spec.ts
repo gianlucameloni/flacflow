@@ -44,3 +44,16 @@ test("compare: reference folder -> results with Audio and Metadata badges -> Tag
   await detail.getByRole("tab", { name: "Tag" }).click();
   await expect(page.getByTestId("cmp-tags")).toBeVisible();
 });
+
+test("match by sound leaves the decision to the listener", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/tools");
+  await page.getByRole("link", { name: /^Confronto/ }).click();
+  const browser = page.getByTestId("cmp-browser");
+  await browser.getByRole("button").first().click();
+  await browser.getByLabel("Seleziona Aria Nova - Spectrum").check();
+  await page.getByTestId("cmp-add-selected").click();
+  await page.getByRole("button", { name: "Abbina per audio" }).click();
+  await expect(page.getByTestId("cmp-step-2")).toContainText(/audio simile|nessun abbinamento audio/);
+  await expect(page.getByTestId("cmp-run")).toBeDisabled();
+});

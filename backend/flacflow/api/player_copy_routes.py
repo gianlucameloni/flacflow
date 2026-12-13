@@ -1,12 +1,12 @@
 """Preview and run incremental audio transfers between approved export folders."""
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..core.jobslot import JOB_SLOT
-from ..core.player_copy import CopyError, PlayerCopyManager
+from ..core.player_copy import CopyError, PlayerCopyManager, Selection
 from ..i18n import detail, fail
 
 router = APIRouter(prefix="/api/player-copy")
@@ -17,7 +17,26 @@ class FoldersRequest(BaseModel):
     target: str = Field(min_length=1, max_length=4096)
 
 
-class CopyRequest(FoldersRequest):
+Relative = Annotated[str, Field(max_length=4096)]
+
+
+class SelectionRequest(BaseModel):
+    albums: list[Relative] = Field(default_factory=list, max_length=10000)
+    playlists: list[Relative] = Field(default_factory=list, max_length=10000)
+
+    def value(self) -> Selection:
+        return Selection(tuple(sorted(set(self.albums))), tuple(sorted(set(self.playlists))))
+
+
+class TransferRequest(FoldersRequest):
+    selection: SelectionRequest | None = None
+    update: bool = False
+
+    def scope(self) -> Selection | None:
+        return self.selection.value() if self.selection is not None else None
+
+
+class CopyRequest(TransferRequest):
     token: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -27,11 +46,22 @@ def state(request: Request) -> dict[str, Any]:
     return manager.view()
 
 
-@router.post("/preview")
-def preview(body: FoldersRequest, request: Request) -> dict[str, Any]:
+@router.post("/catalog")
+def catalog(body: FoldersRequest, request: Request) -> dict[str, Any]:
     manager: PlayerCopyManager = request.app.state.player_copy
     try:
-        return manager.preview(body.source, body.target)
+        return manager.catalog(body.source, body.target)
+    except CopyError as exc:
+        raise HTTPException(400, detail(exc)) from exc
+    except OSError as exc:
+        raise fail(400, "player_copy.io") from exc
+
+
+@router.post("/preview")
+def preview(body: TransferRequest, request: Request) -> dict[str, Any]:
+    manager: PlayerCopyManager = request.app.state.player_copy
+    try:
+        return manager.preview(body.source, body.target, body.scope(), body.update)
     except CopyError as exc:
         raise HTTPException(400, detail(exc)) from exc
     except OSError as exc:
@@ -49,7 +79,7 @@ def start(body: CopyRequest, request: Request) -> dict[str, Any]:
         ):
             raise fail(409, "player_copy.busy")
         try:
-            return manager.start(body.source, body.target, body.token)
+            return manager.start(body.source, body.target, body.token, body.scope(), body.update)
         except CopyError as exc:
             raise HTTPException(400, detail(exc)) from exc
         except OSError as exc:

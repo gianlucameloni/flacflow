@@ -125,6 +125,14 @@ and lossy albums.
   can be removed as a whole).
 - **Not supported**: lossy audio inside a ZIP (the ZIP workspace extracts FLACs only), and FLAC in an Ogg container.
 
+### CUE sheets with one FLAC image
+
+In *Browse source*, go to the folder containing the `.cue` sheet and its FLAC image, then choose *Open CUE sheet*. FlacFlow reads the image into separate temporary FLAC tracks. It splits at each `INDEX 01` on a 1/75-second frame boundary and preserves the PCM sample rate, bit depth and channels. Audio between `INDEX 00` and `INDEX 01` stays at the end of the preceding track. FlacFlow uses the album and track titles and performers from the sheet when available.
+
+The sheet must name one FLAC image in the same folder and list consecutive audio tracks, each with an `INDEX 01`. The first track must start at `00:00:00`. Sheets that generate gaps with `PREGAP` or `POSTGAP` need to be prepared separately. Open the CUE entry to split the album. Opening the folder reads the image as one file.
+
+Review and export the split tracks as usual. Cleanup offers *Remove from workspace*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
+
 ## Review across albums
 
 Choose *Review* alongside *By album* and *All tracks* to see what needs your attention across the workspace. The tab count combines blocks and decisions. Inside the tab, blocks come first, followed by decisions, with related findings grouped by type. Each row links to its album and offers the same actions as the album's *To review* strip. A fix updates the count and can be undone from the Workspace header. Use *Keep as is* to dismiss a decision, then *Album info › Kept as is* to restore it.
