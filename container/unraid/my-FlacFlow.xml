@@ -18,5 +18,7 @@
   <Config Name="File creation mask" Target="UMASK" Default="002" Mode="" Description="002 gives new files mode 664 and folders mode 775." Type="Variable" Display="advanced" Required="true" Mask="false">002</Config>
   <Config Name="Parallel jobs" Target="MAX_ENCODERS" Default="2" Mode="" Description="Maximum number of parallel encoding and verification processes." Type="Variable" Display="advanced" Required="true" Mask="false">2</Config>
   <Config Name="Time zone" Target="TZ" Default="Europe/Rome" Mode="" Description="Time zone for schedules and timestamps." Type="Variable" Display="always" Required="false" Mask="false">Europe/Rome</Config>
+  <Config Name="fanart.tv personal API key" Target="FLACFLOW_FANART_API_KEY" Default="" Mode="" Description="Optional album artwork. Overrides the key saved in Online services." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Discogs personal token" Target="FLACFLOW_DISCOGS_TOKEN" Default="" Mode="" Description="Optional album metadata. Overrides the token saved in Online services." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
   <Config Name="Allowed hosts" Target="FLACFLOW_ALLOWED_HOSTS" Default="" Mode="" Description="Comma-separated LAN IP addresses and hostnames used to open FlacFlow, without ports." Type="Variable" Display="always" Required="false" Mask="false"></Config>
 </Container>

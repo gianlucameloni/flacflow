@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import cover_search as cs_
-from ..core import covers, overlay
+from ..core import covers, fanart, general, overlay
 from ..core import tags as T
 from ..core.events import EventBus
 from ..core.quality import front_hash
@@ -62,7 +62,7 @@ def cover_search(
     query_text = query.plain
     if not query_text:
         return {"candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
-    result = cs_.search(query, len(tracks), settings.version)
+    result = cs_.search(query, len(tracks), settings.version, fanart_key=general.fanart_key(session)[0])
     return {**result, "query": query_text, "current": current, "album_tracks": len(tracks)}
 
 
@@ -76,9 +76,17 @@ class ProbeRequest(BaseModel):
 
 
 @router.post("/cover-search/probe")
-def cover_search_probe(body: ProbeRequest, settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
+def cover_search_probe(
+    body: ProbeRequest,
+    settings: Settings = Depends(get_settings_dep),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
     """Real size of each candidate, read from the first bytes of the image (same host guard as the apply)."""
-    answers = cs_.probe_many([(i.provider, i.full_url) for i in body.items], settings.version)
+    allowed = not any(i.provider == "fanart" for i in body.items) or fanart.authorized(
+        general.fanart_key(session)[0], cs_.user_agent(settings.version)
+    )
+    items = [(i.provider if allowed or i.provider != "fanart" else "", i.full_url) for i in body.items]
+    answers = cs_.probe_many(items, settings.version)
     return {"results": [{"full_url": i.full_url, **a} for i, a in zip(body.items, answers, strict=True)]}
 
 
@@ -99,6 +107,8 @@ def cover_search_apply(
 ) -> dict[str, Any]:
     """Download the picked cover and make it the front cover of every track of the album (one changeset)."""
     album = _get_album(session, ws, album_id)
+    if body.provider == "fanart" and not fanart.authorized(general.fanart_key(session)[0], cs_.user_agent(settings.version)):
+        raise HTTPException(403, detail(Msg("fanart.unavailable")))
     try:
         data = cs_.download(body.provider, body.full_url, settings.version, covers.MAX_IMAGE_BYTES)
         covers.inspect_image(data)

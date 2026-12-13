@@ -43,10 +43,18 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const data = q.data;
   const busy = q.isFetching;
   // the real size of every candidate, read by the server from the start of each image (one request)
-  const probeItems = (data?.candidates ?? []).slice(0, 30).map((c) => ({ provider: c.provider, full_url: c.full_url }));
+  const probeItems = (data?.candidates ?? []).map((c) => ({ provider: c.provider, full_url: c.full_url }));
   const probe = useQuery({
     queryKey: ["cover-probe", probeItems.map((i) => i.full_url)],
-    queryFn: () => api.coverProbe(probeItems),
+    queryFn: async () => {
+      // The server accepts at most 30 images per probe. Measure the remaining variants too.
+      const results: CoverProbe[] = [];
+      for (let i = 0; i < probeItems.length; i += 30) {
+        const batch = await api.coverProbe(probeItems.slice(i, i + 30));
+        results.push(...batch.results);
+      }
+      return { results };
+    },
     enabled: !!data && !busy && probeItems.length > 0,
     retry: false,
     gcTime: 0,

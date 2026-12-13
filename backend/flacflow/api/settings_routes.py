@@ -14,6 +14,8 @@ from sqlmodel import Session
 
 from ..core import (
     archive_rules,
+    cover_search,
+    fanart,
     general,
     history,
     intl_compose,
@@ -26,7 +28,7 @@ from ..core import (
 )
 from ..core.export import profiles as prof
 from ..core.workspace import WorkspaceManager
-from ..i18n import Msg, detail, error_msg, fail  # noqa: F401
+from ..i18n import LocalizedValueError, Msg, detail, error_msg, fail  # noqa: F401
 from ..settings import Settings
 from .deps import get_manager, get_session, get_settings_dep
 
@@ -50,12 +52,29 @@ class GeneralIn(BaseModel):
     album_fields: list[str] | None = None
     date_precision: str | None = None
     tag_schema: dict[str, Any] | None = None
+    fanart_api_key: str | None = None  # write-only; "" clears it
     discogs_token: str | None = None  # write-only; "" clears it
 
 
 def _ws_dir(settings: Settings, session: Session, manager: WorkspaceManager) -> Path | None:
     ws = manager.current(session)
     return sources.guard_dir(settings, ws)
+
+
+class FanartCheck(BaseModel):
+    key: str | None = None
+
+
+@router.post("/general/test-fanart")
+def test_fanart(
+    body: FanartCheck,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str]:
+    key, origin = general.fanart_key(session)
+    if origin != "env" and body.key is not None:
+        key = body.key.strip()
+    return {"status": fanart.check(cover_search.user_agent(settings.version), key)}
 
 
 @router.get("/general")
@@ -110,6 +129,9 @@ def put_general(
             new_tag_schema = tag_schema.keep_album(new_tag_schema, tag_schema.get_album_fields(session))
         if new_tag_schema is not None and "keep" not in body.tag_schema:  # an older client: keep the keep list
             new_tag_schema = tag_schema.keep_keep(new_tag_schema, tag_schema.get_schema(session)["keep"])
+        new_fanart = None if body.fanart_api_key is None else body.fanart_api_key.strip()
+        if new_fanart and fanart.configuration(new_fanart) == "invalid":
+            raise LocalizedValueError(Msg("fanart.invalid"))
         new_token = None if body.discogs_token is None else general.validate_discogs_token(body.discogs_token)
         new_cover_min = None if body.cover_min_side is None else general.validate_cover_min_side(body.cover_min_side)
     except ValueError as exc:
@@ -134,6 +156,8 @@ def put_general(
         prof.set_setting(session, tag_schema.SETTING_TAG_SCHEMA, new_tag_schema)
     if new_album_fields is not None:  # the old way to set the album fields: the schema's album list
         tag_schema.set_album(session, new_album_fields)
+    if new_fanart is not None and general.fanart_key(session)[1] != "env":
+        prof.set_setting(session, general.SETTING_FANART_KEY, new_fanart)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
     if body.accuraterip_enabled is not None:

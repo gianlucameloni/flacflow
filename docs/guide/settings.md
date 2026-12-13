@@ -15,7 +15,11 @@ takes effect, with a link to that place.
 - *Reading the source*: the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
 - *Album fields*: the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
 - *Checks and analysis*: the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
-- *Online services*: the Discogs token (write-only, never in the settings file; the `FLACFLOW_DISCOGS_TOKEN` variable wins and is shown as *from environment*). *Remove* only marks the token for removal: the *Save* bar makes it real. Below, the read-only status of LRCLIB (with the server address) and of the cover search and international titles sources, which need no key. See [International titles](workspace.md#international-titles).
+- *Online services* lets you add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
+
+  On desktop or in a container, paste the personal key into the fanart.tv field. *Test* checks it against a known public album without saving it. *Save* stores it in the local database. To delete it, choose *Remove* and then *Save*. Neither credential appears in the settings JSON, even if you include secrets. Protect your database backups.
+
+  A nonempty `FLACFLOW_FANART_API_KEY` or `FLACFLOW_DISCOGS_TOKEN` overrides the corresponding field. The supplied Compose files pass both variables through. If a field says *from environment*, change or unset that variable and restart the app or recreate the container. Removing an override restores any previously saved value.
 
 **2 · Export**
 

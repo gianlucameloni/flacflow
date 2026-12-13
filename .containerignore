@@ -11,3 +11,5 @@ docs/
 scripts/
 *.md
 compose*.yaml
+
+.env

@@ -14,6 +14,8 @@ services:
     ports:
       - "8080:8080"
     environment:
+      FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
+      FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
       PUID: "99"                   # Unraid: nobody
       PGID: "100"                  # Unraid: users
       UMASK: "002"                 # files 664 / folders 775

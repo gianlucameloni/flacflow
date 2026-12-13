@@ -134,6 +134,8 @@ The cards show the source, title, artist and available dimensions. A warning fla
 
 Choose *Compare covers* to zoom in on both images together. If the full image fails to load, the comparison uses the thumbnail when available. *Use this cover* changes the front cover of every track in the album. You can undo that change. Your source files stay untouched.
 
+With a [personal fanart.tv key](settings.md), the server also requests alternative covers using MusicBrainz release group IDs. The key goes only to fanart.tv. If the key is missing, rejected or the service is down, you can still choose an archive cover. The fanart.tv badge identifies these extra images.
+
 The server sends the search to MusicBrainz and requests artwork from Cover Art Archive. Neither service needs a key. The browser loads previews and comparison images directly. The server checks image dimensions and downloads your selection (JPEG or PNG, up to 25 MB). Artwork remains the property of its rights holders.
 
 ## Disc total larger than the discs present
