@@ -68,11 +68,11 @@ export function SpectrumDetails({ name, rows }: { name: string; rows: [string, s
       >
         <Info size={15} aria-hidden />
       </button>
-      <span ref={tooltip} id={id} role="tooltip" hidden={!open} className="fixed z-20 w-72 max-w-[72vw]">
-        <span className="block rounded-md border border-zinc-200 bg-white p-2 text-xs font-normal text-zinc-700 shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+      <span ref={tooltip} id={id} role="tooltip" hidden={!open} className="fixed z-20 w-80 max-w-[80vw] max-h-[85dvh] overflow-y-auto">
+        <span className="block space-y-1 rounded-md border border-zinc-200 bg-white p-3 text-xs font-normal text-zinc-700 shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
           {rows.map(([label, value]) => (
             <span className="block" key={label}>
-              <span className="font-medium">{label}</span> <span>{value}</span>
+              <span className="font-semibold">{label}</span> · <span>{value}</span>
             </span>
           ))}
         </span>

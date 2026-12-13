@@ -259,7 +259,7 @@ function SpectrumPlot({ pane, levels, spectra, seek }: { pane: Panel; levels: Fl
         </div>
         <button
           type="button"
-          className="relative h-24 cursor-crosshair overflow-hidden rounded-sm bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500 md:h-28"
+          className="relative h-[clamp(4.5rem,calc(29dvh_-_8rem),10rem)] cursor-crosshair overflow-hidden rounded-sm bg-[#0a0f1d] focus-visible:ring-2 focus-visible:ring-indigo-500"
           aria-label={t("spectrum.seekPlot", { name })}
           onClick={seekPlot}
           data-testid="spectrum-plot"
