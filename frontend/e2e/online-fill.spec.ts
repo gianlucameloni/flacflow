@@ -208,3 +208,28 @@ test("«Check against online databases»: a row that looks different is never ti
   const after = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${a.id}/tracks`);
   for (const t of after.tracks) expect(t.tags["DATE"]).toEqual(["2031"]);
 });
+
+test("comparison inspects evidence without choosing an online edition", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  await mockLookup(page, (params) => ({ ...canned(ids), chosen: params.get("release") || "itunes:11" }), seen);
+  await page.route("**/edition-evidence?*", (route) => route.fulfill({ json: {
+    release: "musicbrainz:22", facts: { BARCODE: "4006381333931", LABEL: "Edition Records", PUBLISHER: "New Publisher" },
+    tracks: [{ disc: 1, number: 1, title: "Edition opener", duration: 141 }], error: null,
+  } }));
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  await page.getByTestId("compare-editions").click();
+  const comparison = page.getByTestId("edition-match");
+  await expect(comparison.getByTestId("edition-confirm")).toHaveCount(0);
+  await comparison.getByTestId("edition-candidate").selectOption("musicbrainz:22");
+  await expect(comparison).toContainText("4006381333931");
+  await expect(comparison).toContainText("New Publisher");
+  const tracklist = comparison.getByTestId("edition-tracklist");
+  await expect(tracklist).toContainText("Edition opener");
+  await expect(tracklist).toContainText("2:21");
+  expect(seen.gets.every((params) => !params.get("release"))).toBe(true);
+  await expect(page.getByTestId("of-apply")).toBeDisabled();
+  await comparison.getByTestId("edition-confirm").click();
+  await expect(comparison).toHaveCount(0);
+  await expect.poll(() => seen.gets.some((params) => params.get("release") === "musicbrainz:22")).toBe(true);
+});

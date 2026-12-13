@@ -1,10 +1,11 @@
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import type { AlbumDiff, PlanWarning, TagDiffEntry } from "../api/types";
+import { ruleTypeLabel } from "../lib";
 import { tMsg, useT } from "../i18n";
 
 const join = (v: string[]) => v.join(" ; ");
 
-function Entry({ e }: { e: TagDiffEntry }) {
+function Entry({ e, showRemoval }: { e: TagDiffEntry; showRemoval?: boolean }) {
   const t = useT();
   const respelled = e.old_key !== null && e.old_key !== e.key;
   return (
@@ -24,7 +25,10 @@ function Entry({ e }: { e: TagDiffEntry }) {
         </span>
       )}
       {e.kind === "removed" && (
-        <span className="text-red-700 line-through dark:text-red-400">{join(e.old) || t("workspace.emptyParen")}</span>
+        <>
+          <span className="text-red-700 line-through dark:text-red-400">{join(e.old) || t("workspace.emptyParen")}</span>
+          {showRemoval && <span className="text-zinc-500 dark:text-zinc-400">→ {t("rules.traceRemoved")}</span>}
+        </>
       )}
       {e.kind === "changed" && join(e.old) !== join(e.new) && (
         <>
@@ -39,6 +43,8 @@ function Entry({ e }: { e: TagDiffEntry }) {
     </div>
   );
 }
+
+export { Entry as TagDiffLine };
 
 const SEV: Record<string, string> = {
   error: "text-red-700 dark:text-red-400",
@@ -104,8 +110,10 @@ function WarningList({ warnings, names }: { warnings: PlanWarning[]; names: Reco
 export function DiffView({
   albums,
   providers,
+  showTrace,
 }: {
   albums: AlbumDiff[];
+  showTrace?: boolean;
   /** the provider each album's pipeline runs with, changeable per album (the pipeline dialog) */
   providers?: { list: { id: number; name: string }[]; onChange: (albumId: number, providerId: number | null) => void };
 }) {
@@ -164,10 +172,34 @@ export function DiffView({
                 </div>
               </div>
             ))}
+            {showTrace && a.rule_trace && <Trace album={a} />}
             <Warnings warnings={a.warnings} names={a.track_names} />
           </div>
         </section>
       ))}
     </div>
+  );
+}
+
+function Trace({ album }: { album: AlbumDiff }) {
+  const t = useT();
+  return (
+    <section className="space-y-2 border-t border-zinc-200 pt-2 dark:border-zinc-700" data-testid="pipeline-rule-trace">
+      <h4 className="text-sm font-semibold">{t("rules.traceTitle")}</h4>
+      {album.rule_trace?.length === 0 && <p className="text-sm text-zinc-500">{t("rules.traceNoTagChanges")}</p>}
+      <ol className="space-y-2">
+        {album.rule_trace?.map((rule) => (
+          <li key={rule.position} className="space-y-1">
+            <h5 className="text-sm font-medium">{rule.position}. {ruleTypeLabel({ type: rule.rule_type, label: rule.rule_type })}</h5>
+            {rule.tracks.map((track) => (
+              <div key={track.track_id} className="border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">{album.track_names[track.track_id]}</p>
+                {track.tags.map((entry) => <Entry key={entry.key} e={entry} showRemoval />)}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

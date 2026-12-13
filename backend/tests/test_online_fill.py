@@ -483,3 +483,34 @@ def test_migration_0030_up_and_down(tmp_path):
     assert "albumrelease" not in inspect(engine).get_table_names()
     run_migrations(engine)
     assert "albumrelease" in inspect(engine).get_table_names()
+
+
+def test_edition_evidence_reads_tracklist_without_storing_release(client, library, monkeypatch):
+    open_ws(client)
+    aid = album_id(client, "Night")
+
+    def mb_edition(url: str) -> Any:
+        if urlsplit(url).path.endswith("/release/" + MB_ID):
+            return {
+                "barcode": BARCODE,
+                "label-info": [{"catalog-number": "N-1", "label": {"name": "Edition Records"}}],
+                "media": [{"position": 1, "tracks": [
+                    {"position": 1, "title": "Version one", "recording": {"length": 101250}},
+                    {"position": 2, "recording": {"title": "Version two"}},
+                ]}],
+            }
+        return None
+
+    use(monkeypatch, mb_edition)
+    response = client.get(f"/api/albums/{aid}/edition-evidence", params={"release": f"musicbrainz:{MB_ID}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["facts"] == {"BARCODE": BARCODE, "CATALOGNUMBER": "N-1", "LABEL": "Edition Records"}
+    assert [(r["disc"], r["number"], r["title"], r["duration"]) for r in data["tracks"]] == [
+        (1, 1, "Version one", 101.25), (1, 2, "Version two", None),
+    ]
+    assert data["error"] is None
+    engine = client.app.state.engine
+    with Session(engine) as session:
+        assert of.stored_release(session, aid) is None
+    assert client.get(f"/api/albums/{aid}/edition-evidence", params={"release": "itunes:../2"}).status_code == 422

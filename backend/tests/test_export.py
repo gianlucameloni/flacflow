@@ -571,3 +571,93 @@ def test_cover_jpg_for_album_split_across_folders(client, library, settings):
     assert all(not c["errors"] for c in covers)
     # the rest of the album keeps its album-level cover; the split-off track gets one in its folder
     assert {c["path"] for c in covers} == {"Yuki/Night/cover.jpg", "Other/Night/Disc 1/cover.jpg"}
+
+
+def test_compare_existing_tracks(client, library, settings):
+    open_ws(client)
+    run_export(client, plan(client))
+    preview = plan(client)
+    body = {key: preview[key] for key in ("profile_id", "destinations", "album_ids", "token")}
+    url = "/api/export/plan/conflicts"
+    assert client.post(url, json={**body, "token": "expired"}).status_code == 409
+    def results():
+        import json
+        response = client.post(url, json=body)
+        assert response.status_code == 200
+        return [json.loads(line) for line in response.text.splitlines()]
+    before = hash_tree(settings.export_flac)
+    rows = results()
+    assert {r["state"] for r in rows if r["destination"] == "flac"} == {"same"}
+    assert {r["state"] for r in rows if r["destination"] == "mp3"} == {"unknown"}
+    assert hash_tree(settings.export_flac) == before
+    row = next(r for r in rows if r["destination"] == "flac")
+    file = FLAC(settings.export_flac / row["path"])
+    file["TITLE"] = ["Another title"]
+    file.save()
+    assert any(r["path"] == row["path"] and r["state"] == "different" for r in results())
+
+
+def test_recover_partial_export(client, library, settings):
+    from sqlmodel import select
+
+    from flacflow.db.models import ExportRun
+
+    open_ws(client)
+    original = run_export(client, plan(client))
+    with Session(client.app.state.engine) as session:
+        run = session.exec(select(ExportRun).where(ExportRun.id == original["id"])).one()
+        run.status = "interrupted"
+        session.add(run)
+        session.commit()
+    lost = next(settings.export_mp3.rglob("*.mp3"))
+    lost.unlink()
+    preserved = hash_tree(settings.export_flac)
+    url = f"/api/export/runs/{original['id']}/recovery"
+    review = client.post(url)
+    assert review.status_code == 200, review.text
+    data = review.json()
+    assert data["missing"] == {"mp3": 1}
+    assert data["confirmed"] == original["totals"]["verified"] - 1
+    assert data["conflicts"] == []
+    lost.write_bytes(b"arrived")
+    assert client.post("/api/export/runs", json=data["request"]).status_code == 409
+    assert client.post(url).json()["conflicts"][0]["path"].endswith(lost.name)
+    assert lost.read_bytes() == b"arrived"
+    lost.unlink()
+    resumed = client.post("/api/export/runs", json=client.post(url).json()["request"])
+    assert resumed.status_code == 202, resumed.text
+    final = wait_run(client, resumed.json()["id"])
+    assert final["totals"]["verified"] == 1
+    assert final["totals"]["skipped"] == data["confirmed"]
+    assert hash_tree(settings.export_flac) == preserved
+
+
+def test_recovery_publish_preserves_concurrent_file(tmp_path):
+    from flacflow.core.export.publication import publish, recovery_write
+    tmp = tmp_path / "temporary"
+    dest = tmp_path / "existing"
+    tmp.write_bytes(b"ours")
+    dest.write_bytes(b"concurrent")
+    token = recovery_write.set(True)
+    try:
+        with pytest.raises(FileExistsError):
+            publish(tmp, dest)
+    finally:
+        recovery_write.reset(token)
+    assert dest.read_bytes() == b"concurrent"
+
+
+def test_space_estimates_follow_conflict_policy(client, library, settings):
+    open_ws(client)
+    original = plan(client)
+    for dest in original["destinations"]:
+        sizes = original["space"][dest]
+        assert sizes["skip"] == sizes["overwrite"]
+        assert sizes["free_bytes"] > 0
+        assert sizes["skip"]["estimated_bytes"] > 0
+    run_export(client, original)
+    after = plan(client)
+    for dest in after["destinations"]:
+        sizes = after["space"][dest]
+        assert sizes["skip"] == dict(exact_bytes=0, estimated_bytes=0, estimated_files=0, unknown_files=0)
+        assert sizes["overwrite"] == original["space"][dest]["overwrite"]

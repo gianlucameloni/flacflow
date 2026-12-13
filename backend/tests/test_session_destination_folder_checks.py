@@ -137,7 +137,9 @@ def test_unexported_changes_survive_a_restart(settings, library):
 # ------------------------------------------------------------------ 14.2 export without history
 
 
-def test_plan_and_cleanup_are_identical_with_and_without_history(client, library, settings):
+def test_plan_and_cleanup_are_identical_with_and_without_history(client, library, settings, monkeypatch):
+    # Disk usage varies independently of history, even between two consecutive requests.
+    monkeypatch.setattr("flacflow.core.export.space._free", lambda base: 10**10)
     open_ws(client)
     pl0, run = export_blue(client, ("flac", "mp3"))
     assert hist_rows(client)
