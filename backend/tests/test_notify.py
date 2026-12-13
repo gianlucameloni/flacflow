@@ -367,6 +367,28 @@ def test_interrupted_run_is_announced_at_startup(settings, rx):
     assert len(rx.requests) == 1 and "interrotto" in rx.requests[0]["body"].decode().lower()
 
 
+def test_wait_never_sees_unstarted_delivery(client, monkeypatch):
+    make_target(client, events=["purchases_new"])
+    notifier = client.app.state.notifier
+    notifier.sender = lambda *_: None
+    original = nt.threading.Thread.start
+    started = []
+
+    def start(thread):
+        if thread.name == "notify":
+            # At the precise handoff, wait() cannot take a snapshot containing this thread.
+            assert notifier._lock.locked()
+            assert thread not in notifier._threads
+            started.append(thread)
+        return original(thread)
+
+    monkeypatch.setattr(nt.threading.Thread, "start", start)
+    notifier.notify("purchases_new", {"count": 1, "names": ["one"]})
+    notifier.wait()
+    assert len(started) == 1
+    assert not started[0].is_alive()
+
+
 def test_integrity_problem_event(client, library, settings, rx):
     from test_integrity import corrupt_audio, wait_integrity
 
@@ -442,7 +464,7 @@ def test_detects_new_folders_and_zips(client, watcher, settings, make_flac, tmp_
     assert client.post("/api/purchases/check").json()["found"] == 0
 
 
-def test_restart_forgets_and_ignore_is_in_memory(client, watcher, settings, make_flac):
+def test_unmarked_purchases_are_rediscovered_and_ignore_hides_items(client, watcher, settings, make_flac):
     mk_folder(make_flac, settings.source, "One")
     mk_folder(make_flac, settings.source, "Two")
     assert client.post("/api/purchases/check").json()["count"] == 2
@@ -627,3 +649,42 @@ def test_symlink_out_of_source_is_ignored(client, watcher, settings, make_flac, 
     os.symlink(outside, settings.source / "link")
     client.post("/api/purchases/check")
     assert names(client) == []
+
+
+def test_inbox_states_survive_restart_restore_and_source_change(client, watcher, settings, make_flac):
+    for name in ("One", "Two", "Three"):
+        mk_folder(make_flac, settings.source, name)
+    watcher.scan()
+    for path, state in [("One", "ignored"), ("Two", "deferred"), ("Three", "attention")]:
+        assert client.post("/api/purchases/state", json={"paths": [path], "state": state}).status_code == 200
+    fresh = PurchaseWatcher(settings=settings, engine=watcher.engine, bus=watcher.bus, settle_seconds=0)
+    client.app.state.purchases = fresh
+    assert fresh.scan().found == []
+    view = client.get("/api/purchases").json()
+    assert [i["state"] for i in view["items"]] == ["attention"]
+    assert {i["state"] for i in view["held"]} == {"ignored", "deferred"}
+    client.post("/api/purchases/state", json={"paths": ["One"], "state": "inbox"})
+    assert names(client) == ["One", "Three"]
+    next((settings.source / "Two").glob("*.flac")).touch()
+    assert fresh.scan().found == ["Two"]
+    assert names(client) == ["One", "Three", "Two"]
+
+
+def test_manual_purchase_queue_order_and_workspace_guard(client, watcher, settings, make_flac):
+    for name in ("One", "Two"):
+        mk_folder(make_flac, settings.source, name)
+    watcher.scan()
+    def queue(paths, action):
+        return client.post("/api/purchases/queue", json={"paths": paths, "action": action}).json()["queue"]
+    def open_next(path):
+        return client.post("/api/workspace/open", json={"path": path, "from_queue": True})
+    assert queue(["Two", "One", "Two"], "add") == ["Two", "One"]
+    assert open_next("One").status_code == 409
+    assert open_next("Two").status_code == 202
+    assert open_next("One").status_code == 409
+    assert client.get("/api/purchases").json()["queue"] == ["One"]
+    wait_loaded(client)
+    assert client.delete("/api/workspace").status_code == 204
+    assert open_next("One").status_code == 202
+    wait_loaded(client)
+    assert client.get("/api/purchases").json()["queue"] == []

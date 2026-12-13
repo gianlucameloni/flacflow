@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Info, Play, Square, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -10,6 +10,10 @@ import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, Exp
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
+import { ExportRecovery } from "../components/ExportRecovery";
+import { ExportSpace } from "../components/ExportSpace";
+import { ExportTree } from "../components/ExportTree";
+import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CleanupReportView } from "../components/CleanupReportView";
 import { FlowSteps } from "../components/FlowSteps";
@@ -32,6 +36,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
+import { exportReturnForSetup, rememberExportReturn } from "./exportReturn";
 import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -375,6 +380,7 @@ function PlanTable({
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
+  const [view, setView] = useState<"list" | "tree">("list");
   useEffect(() => setFilter(initialFilter), [initialFilter]);
   // once the blocking errors are gone (e.g. every corrupt track forced) the "errors" view is empty
   useEffect(() => {
@@ -446,6 +452,9 @@ function PlanTable({
         )}
         <input className="input w-56" placeholder={t("export.filter")} aria-label={t("export.filterTheRows")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
+      <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
+        items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
+      {view === "tree" ? <ExportTree key={plan.token} rows={rows} plan={plan} onTags={onOpenTags} /> :
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
@@ -522,7 +531,7 @@ function PlanTable({
             {t("export.showMoreRows", { n: Math.min(500, rows.length - limit), hidden: rows.length - limit })}
           </Button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -681,10 +690,17 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
-function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
+function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number | undefined; onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const search = useSearch({ strict: false }) as { exclude?: string; only?: string };
+  const router = useRouter();
+  const location = useLocation();
+  const locationKey = location.state.__TSR_key;
+  const [restored] = useState(() => exportReturnForSetup(workspaceId, locationKey, location.state.exportResumeKey));
+  const albumList = useRef<HTMLUListElement>(null);
+  const pageRestored = useRef(false);
+  const listRestored = useRef(false);
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const wsLoaded = useWorkspaceLoaded();
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
@@ -693,23 +709,28 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const [tagsOf, setTagsOf] = useState<{ track_id: number; destination: Destination; path: string } | null>(null);
   const [profileId, setProfileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
-  const [selected, setSelected] = useState<Set<number> | null>(null);
+  const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
   // how to treat files already at the destination: «skip» is preselected (the safe answer)
-  const [conflict, setConflict] = useState<"skip" | "overwrite">("skip");
+  const [conflict, setConflict] = useState<"skip" | "overwrite">(restored?.conflict ?? "skip");
   const [confirmOverwrite, setConfirmOverwrite] = useState<ExportPlan | null>(null);
   // corrupt tracks the user chose to export anyway (sent as force_tracks)
-  const [forced, setForced] = useState<Set<number>>(new Set());
+  const [forced, setForced] = useState<Set<number>>(() => new Set(restored?.forced));
   const [forceAsk, setForceAsk] = useState<number[] | null>(null);
   const [pipeAlbum, setPipeAlbum] = useState<number | null>(null);
-  const [rowsOpen, setRowsOpen] = useState(false);
+  const [rowsOpen, setRowsOpen] = useState(restored?.rowsOpen ?? false);
   // bumped when something outside the form changes what the plan would be (undo / redo, pipeline, a fix)
   const [tick, setTick] = useState(0);
 
-  const profile = profiles.data?.find((p) => p.id === profileId) ?? profiles.data?.[0];
+  const [chosenProfile, setChosenProfile] = useState(restored?.profileId ?? profileId);
+  const profile = profiles.data?.find((p) => p.id === chosenProfile) ?? profiles.data?.[0];
+  const previousProfile = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (profile) setDests({ flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
+    if (!profile || previousProfile.current === profile.id) return;
+    const resume = previousProfile.current === undefined && restored?.profileId === profile.id;
+    previousProfile.current = profile.id;
+    setDests(resume ? restored.destinations : { flac: profile.flac.enabled, mp3: profile.mp3.enabled, opus: profile.opus?.enabled ?? false, flac_lite: profile.flac_lite?.enabled ?? false });
     setPlan(null);
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // an undo / redo changes the tags the plan was computed from: compute it again
@@ -722,7 +743,9 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
   const only = search.only ? Number(search.only) : null;
-  const sel = selected ?? new Set(only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
+  const sel = new Set(selected
+    ? allIds.filter((id) => selected.has(id))
+    : only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   // international titles (DESIGN 18.10): stored in the workspace but a selected destination does not add them
   const intlOff = hasAnyIntl(allTracks.data?.tracks ?? []) ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];
@@ -775,6 +798,35 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
     if (request) void computePreview(request);
   };
   const fresh = currentPreview?.status === "ready";
+
+  // Capture before the album route replaces the page, including links inside
+  // the status popover. The preview and its token are always computed anew.
+  useLayoutEffect(() => router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
+    const album = /^\/album\/(\d+)$/.exec(toLocation.pathname);
+    const albumKey = toLocation.state.__TSR_key;
+    if (fromLocation?.pathname !== "/export" || !album || !albumKey || !locationKey || workspaceId === undefined || !profile || !dests) return;
+    rememberExportReturn({
+      workspaceId, exportKey: locationKey, albumKey, albumId: Number(album[1]),
+      search: { only: search.only, exclude: search.exclude },
+      profileId: profile.id, destinations: dests, selected: [...sel], forced: [...forced], conflict, rowsOpen,
+      pageScroll: window.scrollY, listScroll: albumList.current?.scrollTop ?? 0,
+    });
+  }), [router, workspaceId, locationKey, search.only, search.exclude, profile, dests, sel, forced, conflict, rowsOpen]);
+
+  useLayoutEffect(() => {
+    if (!restored || listRestored.current || !albumList.current || !albums.isSuccess) return;
+    albumList.current.scrollTop = restored.listScroll;
+    listRestored.current = true;
+  });
+  useLayoutEffect(() => {
+    if (!restored || pageRestored.current || !albums.isSuccess || !profile || !dests) return;
+    if (request && !fresh && currentPreview?.status !== "failed") return;
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: restored.pageScroll, behavior: "instant" });
+      pageRestored.current = true;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [restored, albums.isSuccess, profile, dests, request, fresh, currentPreview?.status]);
   const fix = useMutation({
     mutationFn: (albumId: number) => api.fixAlbumArtist(albumId),
     onSuccess: (r) => {
@@ -862,7 +914,11 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
           <Field label={t("common.exportProfile")}>
-            <select className="select" value={profile.id} onChange={(e) => setProfileId(Number(e.target.value))}>
+            <select className="select" value={profile.id} onChange={(e) => {
+              const id = Number(e.target.value);
+              setChosenProfile(id);
+              setProfileId(id);
+            }}>
               {profiles.data!.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -902,7 +958,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
             </button>
           </div>
           <SelectionSummary albums={selectedAlbums} />
-          <ul className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
+          <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
             {list.map((a) => (
               <AlbumChoiceRow key={a.id} a={a} checked={sel.has(a.id)} onToggle={() => toggleAlbum(a.id)} />
             ))}
@@ -1027,6 +1083,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
                     </legend>
                     {existingAccessories > 0 && <p>{t("export.existingAccessoriesN", { n: existingAccessories })}</p>}
                     <DestCheckWarnings plan={plan} kind="present" />
+                    {fresh && request && existingAudio > 0 && <ConflictAnalysis key={plan.token} input={request} token={plan.token} count={existingAudio} />}
                     {plan.existing_count > 0 && (
                       <div>
                         <label className="mr-6 inline-flex items-center gap-2">
@@ -1094,6 +1151,7 @@ function Setup({ onStarted, onShowReport }: { onStarted: (id: number) => void; /
               </details>
             )}
 
+            <ExportSpace plan={plan} policy={conflict} />
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
@@ -1175,7 +1233,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
   );
 }
 
-function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
+function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void; onStarted: (id: number) => void }) {
   const t = useT();
   const run = useQuery({
     queryKey: ["export-run", runId],
@@ -1243,6 +1301,7 @@ function RunView({ runId, onNew }: { runId: number; onNew: () => void }) {
   return (
     <DestLabelCtx.Provider value={r.labels ?? {}}>
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
+      {!running && !cleaned && (!success || problems) && <ExportRecovery key={runId} runId={runId} onStarted={onStarted} />}
       {!running && (
         <div className="flex justify-end" data-testid="run-actions">
           <Button onClick={onNew}>{t("export.newExport")}</Button>
@@ -1383,6 +1442,9 @@ function ExportFlow() {
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const flow = useFlowStatus();
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: ws.data?.status === "loaded" });
+  // Do not subscribe to the destination entry during the empty-workspace redirect.
+  const entry = useLocation({ select: (loc) => ws.data?.status === "loaded" ? loc.state : undefined });
+  const resumed = exportReturnForSetup(ws.data?.id, entry?.__TSR_key, entry?.exportResumeKey);
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
@@ -1397,17 +1459,18 @@ function ExportFlow() {
   const latest = runs.data?.[0];
   // tags changed after the last finished run: a new export is what is wanted, the old report stays one click away
   const staleReport = !!latest && latest.status !== "running" && flow.stale && !reportShown;
-  const shown = runId ?? (latest && latest.id !== dismissed && !staleReport ? latest.id : null);
+  const shown = runId ?? (latest && latest.id !== dismissed && !staleReport && (!resumed || reportShown || latest.status === "running") ? latest.id : null);
   return shown !== null ? (
     <RunView
       runId={shown}
+      onStarted={setRunId}
       onNew={() => {
         setDismissed(shown);
         setRunId(null);
       }}
     />
   ) : (
-    <Setup onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
+    <Setup key={entry?.__TSR_key} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 

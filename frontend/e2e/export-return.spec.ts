@@ -1,0 +1,74 @@
+import { expect, test } from "./fixtures";
+
+test("opening an album preserves export choices and returns to a fresh preview", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti");
+  await api.applyPipeline();
+  const album = (await api.json<{ id: number; name: string | null }[]>("get", "/api/albums")).find((a) => a.name?.includes("Spectrum"))!;
+  const { tracks } = await api.json<{ tracks: { id: number; tags: Record<string, string[]> }[] }>(
+    "get", `/api/albums/${album.id}/tracks`,
+  );
+  const track = tracks[0]!;
+  await api.json("post", "/api/tracks/edit", { items: [{ track_id: track.id, ops: [{ op: "remove", key: "TRACKNUMBER" }] }] });
+  const [standard] = await api.json<{ id: number }[]>("get", "/api/export-profiles");
+  const alternate = await api.json<{ id: number }>("post", `/api/export-profiles/${standard!.id}/duplicate`);
+
+  try {
+    await page.setViewportSize({ width: 1100, height: 550 });
+    await page.goto("/#/export");
+    const setup = page.getByTestId("export-step-1");
+    const profile = setup.locator("select");
+    const mp3 = setup.getByRole("checkbox", { name: "MP3", exact: true });
+    const albumRows = page.getByTestId("export-album-row");
+    await profile.selectOption(String(alternate.id));
+    await mp3.uncheck();
+    await setup.getByRole("button", { name: "Nessuno", exact: true }).click();
+    await albumRows.filter({ hasText: "Spectrum" }).getByRole("checkbox").check();
+
+    const openAlbum = page.getByTestId("open-album");
+    await openAlbum.scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => window.scrollY);
+    expect(scroll).toBeGreaterThan(0);
+    await openAlbum.click();
+    const returnLink = page.getByTestId("return-to-export");
+    await expect(returnLink).toHaveText("Torna all’export");
+
+    await page.goBack();
+    await expect(openAlbum).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
+    await expect(profile).toHaveValue(String(alternate.id));
+    await expect(mp3).not.toBeChecked();
+    await expect(albumRows.getByRole("checkbox", { checked: true })).toHaveCount(1);
+
+    await openAlbum.click();
+    await expect(returnLink).toBeVisible();
+    await api.json("post", "/api/tracks/edit", {
+      items: [{ track_id: track.id, ops: [{ op: "set", key: "TRACKNUMBER", values: track.tags.TRACKNUMBER }] }],
+    });
+
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/export/plan", async (route) => {
+      await hold;
+      await route.continue();
+    });
+    try {
+      await returnLink.click();
+      await expect(page.getByTestId("plan-computing")).toBeVisible();
+      await expect(page.getByTestId("start-export")).toBeDisabled();
+      await expect(profile).toHaveValue(String(alternate.id));
+      await expect(mp3).not.toBeChecked();
+      await expect(albumRows.getByRole("checkbox", { checked: true })).toHaveCount(1);
+    } finally {
+      release();
+    }
+    await expect(page.getByTestId("start-export")).toBeEnabled();
+
+    await page.getByTestId("flow-step-albums").getByRole("link").click();
+    await expect(page).toHaveURL(/#\/$/);
+    await page.goto(`/#/album/${album.id}`);
+    await expect(page.getByTestId("go-export")).toBeVisible();
+    await expect(returnLink).toHaveCount(0);
+  } finally {
+    await api.json("delete", `/api/export-profiles/${alternate.id}`);
+  }
+});

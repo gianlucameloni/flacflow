@@ -203,6 +203,17 @@ def automatic_state(request: Request) -> dict[str, Any]:
     return request.app.state.automatic.view()
 
 
+@router.get("/automatic/simulate")
+def automatic_simulation(
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    from ..core.automatic_simulation import simulate
+
+    return simulate(session, ws, settings)
+
+
 @router.get("/workspace")
 def get_workspace(
     session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
@@ -224,7 +235,14 @@ def open_workspace(
                 raise WorkspaceBusy(Msg("workspace.busy_automatic"))
             if request.app.state.cleanup.is_running():
                 raise WorkspaceBusy(Msg("workspace.busy_cleanup"))
+            watcher = request.app.state.purchases
+            if body.from_queue:
+                queue = watcher.queue(session)
+                if not queue or queue[0] != body.path or body.path not in {i["path"] for i in watcher.items(session)}:
+                    raise fail(409, "purchases.queue_changed")
             ws = manager.open(body.path)
+            if body.path in watcher.queue(session):
+                watcher.edit_queue(session, [body.path], False)
     except WorkspaceBusy as exc:
         raise HTTPException(409, detail(exc)) from exc
     except UnsafePathError as exc:
