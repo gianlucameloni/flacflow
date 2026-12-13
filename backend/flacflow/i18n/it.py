@@ -1117,6 +1117,8 @@ IT: dict[str, Any] = {
     "intl.detail_no_year": {"one": "{where} · {n} traccia", "other": "{where} · {n} tracce"},
     "intl.detail_bare": "{where}",
     "intl.detail_mb_alias": "MusicBrainz · alias inglese",
+    "intl.detail_mb_official": "MusicBrainz · pubblicazione ufficiale",
+    "intl.detail_mb_pseudo_release": "MusicBrainz · scaletta della community",
     "intl.detail_mb_sort": "MusicBrainz · nome di ordinamento (traslitterazione)",
     "edition.preview_changed": "L’edizione o i tag sono cambiati. Aggiorna l’anteprima prima di applicare.",
     "edition.invalid_release": "Identificativo edizione non valido",

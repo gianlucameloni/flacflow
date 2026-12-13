@@ -66,15 +66,17 @@ def lookup(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    """Candidates for the international titles of the album (the server asks iTunes, MusicBrainz and, with a
-    token, Discogs; nothing is stored). ``q`` replaces the artist searched, ``release`` (``source:id``)
-    switches the matched release."""
+    """Look up international titles on MusicBrainz and, with a configured token, Discogs.
+
+    ``q`` replaces the artist searched. ``release`` (``source:id``) switches and remembers the matched release.
+    """
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
     picked = release.strip()
-    if picked:  # the user picked an edition: the online fill starts from it too (DESIGN 18.19)
+    if of.valid_ref(picked):
         of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
-    release = picked or of.stored_release(session, album.id) or ""  # type: ignore[arg-type]
+    else:
+        picked = of.stored_release(session, album.id) or ""  # type: ignore[arg-type]
     if not tracks:
         return {"release_candidates": [], "chosen": None, "fields": [], "errors": [], "sources": {"discogs": "ok"}}
     token, _origin = general.discogs_token(session)
@@ -84,7 +86,7 @@ def lookup(
         settings.version,
         token=token,
         query=q.strip() or None,
-        release=release.strip() or None,
+        release=picked or None,
     )
 
 

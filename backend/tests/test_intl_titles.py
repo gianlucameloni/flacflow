@@ -1,8 +1,7 @@
 """International titles (DESIGN 18.10): detection, lookup engine, apply, pipeline, whitelist, export composition.
 
-No real network: ``intl_titles._open`` is replaced by a router over ``data/intl_real.json``, answers captured from the
-real iTunes and MusicBrainz services for the owner's examples (RADWIMPS 君の名は。, 十明 変身のレシピ, 宇宙コンビニ
-染まる音を確認したら). Discogs needs a token, so its answers are written by hand in the shape of its documented API.
+The HTTP fixture serves recorded MusicBrainz responses and hand-written release and Discogs fixtures.
+Recorded Japanese tracklists supply the local tags for RADWIMPS, Toaka, and Uchu Conbini.
 """
 
 from __future__ import annotations
@@ -40,7 +39,7 @@ REAL: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "intl_real.j
 
 
 class Net:
-    """Replacement of ``intl_titles._open``: routes by host, records every request."""
+    """Replacement of the online HTTP layer: routes by host, records every request."""
 
     def __init__(self, *routes: Any) -> None:
         self.routes = list(routes)
@@ -71,31 +70,7 @@ def _q(url: str) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
 
 
-ITUNES_SEARCH = {
-    "RADWIMPS": "rad_search", "十明": "toaka_search", "Toaka": "toaka_search",
-    "宇宙コンビニ": "uchu_search", "Uchu Conbini": "uchu_search",
-}
-ITUNES_ARTISTS = {91160335: "rad", 1574639083: "toaka", 724331290: "uchu"}
-ITUNES_SONGS = {
-    (1434005560, "us"): "rad_songs_us", (1440719364, "jp"): "rad_songs_jp",
-    (1781882697, "us"): "toaka_songs_us", (1781882697, "jp"): "toaka_songs_jp",
-    (724330814, "us"): "uchu_songs_us", (724330814, "jp"): "uchu_songs_jp",
-}
 MB_ARTISTS = {"十明": "mb_toaka", "宇宙コンビニ": "mb_uchu", "RADWIMPS": "mb_rad"}
-
-
-def itunes(url: str) -> Any:
-    u = urlsplit(url)
-    if u.netloc != "itunes.apple.com":
-        return None
-    q = _q(url)
-    if u.path == "/search":
-        return REAL.get(ITUNES_SEARCH.get(q["term"], ""), {"resultCount": 0, "results": []})
-    aid, country = int(q["id"]), q.get("country", "us")
-    if q["entity"] == "album":
-        return REAL[f"{ITUNES_ARTISTS[aid]}_cat_{country}"]
-    key = ITUNES_SONGS.get((aid, country))
-    return REAL[key] if key else {"resultCount": 0, "results": []}
 
 
 def musicbrainz(url: str) -> Any:
@@ -107,8 +82,10 @@ def musicbrainz(url: str) -> Any:
         name = q["query"].split('"')[1]
         return REAL[MB_ARTISTS[name]] if name in MB_ARTISTS else {"artists": []}
     if u.path.endswith("/release"):
-        return REAL["mb_rad_release"] if "君の名は。" in q["query"] else {"releases": []}
-    if u.path.endswith("/release/db4ef117-ba81-435a-b1a6-e395998c10b8"):
+        return REAL["mb_rad_release"] if "君の名は。" in q.get("query", "") else {"releases": []}
+    if u.path.rsplit("/", 1)[-1] in (
+        "db4ef117-ba81-435a-b1a6-e395998c10b8", "2b2f2c00-e8e7-4999-a6a2-2832b604ed9b",
+    ):
         return REAL["mb_rad_release_lookup"]
     return None
 
@@ -131,7 +108,7 @@ def use(monkeypatch: pytest.MonkeyPatch, *routes: Any) -> Net:
 
 
 def album_from(songs_key: str, artist: str, album: str, date: str) -> tuple[it.AlbumIn, dict[int, T.Tags]]:
-    """A local album shaped after an iTunes tracklist (the Japanese store lists the original titles)."""
+    """A local album based on a recorded Japanese tracklist."""
     rows = REAL[songs_key]["results"][1:]
     tracks = [
         it.TrackIn(i, r.get("discNumber") or 1, r["trackNumber"], r["trackTimeMillis"] / 1000.0, r["trackName"])
@@ -187,7 +164,7 @@ def test_intl_finding_shape_and_rules():
 
 
 def test_finding_is_not_part_of_the_lookup_pipeline(monkeypatch):
-    net = use(monkeypatch, itunes)
+    net = use(monkeypatch)
     intl_finding([{"TITLE": ["夢灯籠"]}])
     assert net.calls == []  # detection is offline
 
@@ -221,81 +198,45 @@ def test_tracks_match_by_number_then_duration():
 # ------------------------------------------------------------------ the owner's three examples
 
 
-def test_radwimps_itunes_full_match_with_tracks_and_musicbrainz_aliases(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz)
+def test_radwimps_musicbrainz_release_and_recording_aliases(monkeypatch):
+    net = use(monkeypatch, musicbrainz)
     album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
     res = go(album, tags)
     assert res["errors"] == [] and res["sources"] == {"discogs": "not_configured"}
-    refs = [r["id"] for r in res["release_candidates"]]
-    assert refs[:2] == ["itunes:1434005560", "itunes:1440719364"]  # the 2017 deluxe (26 tracks) is no candidate
-    assert "itunes:1523037769" not in refs and len(refs) == len(set(refs))
-    assert res["chosen"] == "itunes:1434005560"
-    first = res["release_candidates"][0]
-    assert first["confidence"] == "full" and first["tracks"] == 27 and first["title"] == "Your Name."
-    assert first["detail"]["code"] == "intl.detail" and first["detail"]["params"]["where"] == "iTunes US"
-    assert first["detail"]["params"]["year"] == "2016" and first["detail"]["params"]["n"] == 27
-    mb = [r for r in res["release_candidates"] if r["source"] == "musicbrainz"]
-    assert {r["confidence"] for r in mb} == {"full", "low"}  # 2016-12-27 and 2017-02-22 editions: track count only
+    releases = res["release_candidates"]
+    assert res["chosen"] == "musicbrainz:db4ef117-ba81-435a-b1a6-e395998c10b8"
+    assert {r["source"] for r in releases} == {"musicbrainz"}
+    assert {r["confidence"] for r in releases} == {"full", "low"}
+    assert releases[0]["tracks"] == 27 and releases[0]["title"] == "君の名は。"
     album_row = field(res, "ALBUM", "君の名は。")
     assert values(album_row) == [
-        ("Your Name.", "itunes", "official", "full"),
         ("Kimi no Na wa.", "musicbrainz", "alias", "full"),
         ("Your Name", "musicbrainz", "alias", "full"),
     ]
     assert album_row["recommended"] == 0
     t1 = field(res, "TITLE", "夢灯籠")
-    assert values(t1) == [
-        ("Dream Lantern", "itunes", "official", "full"),
-        ("Yumetourou", "musicbrainz", "alias", "full"),
-    ]
+    assert values(t1) == [("Yumetourou", "musicbrainz", "alias", "full")]
     assert t1["recommended"] == 0 and t1["track_ids"] == [1] and t1["intl_tag"] == "TITLE_INTL"
-    assert len([f for f in res["fields"] if f["tag"] == "TITLE"]) == 27  # one row per track
-    assert field(res, "ARTIST", "RADWIMPS")["candidates"] == []  # already Latin and identical
+    assert len([f for f in res["fields"] if f["tag"] == "TITLE"]) == 27
+    assert field(res, "ARTIST", "RADWIMPS")["candidates"] == []
     assert field(res, "ALBUMARTIST", "RADWIMPS")["recommended"] is None
-    # politeness: User-Agent without personal data, MusicBrainz questions only the needed number of times
     assert all(h["User-Agent"] == "FlacFlow/9.9.9 ( https://github.com/gianlucameloni/flacflow )" for h in net.headers)
-    assert not net.hosts("api.discogs.com")
+    assert net.calls == net.hosts("musicbrainz.org")
 
 
-def test_radwimps_itunes_urls_and_stores(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz)
-    album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
-    go(album, tags)
-    cats = [_q(c) for c in net.hosts("itunes.apple.com") if "/lookup" in c and _q(c)["entity"] == "album"]
-    assert [(c["country"], c.get("lang")) for c in cats] == [("us", None), ("jp", "en_us")]
-    assert all(c["limit"] == "200" and c["id"] == "91160335" for c in cats)
-    search = [_q(c) for c in net.hosts("itunes.apple.com") if "/search" in c]
-    assert search[0]["entity"] == "musicArtist" and search[0]["term"] == "RADWIMPS"
-
-
-def test_toaka_album_from_the_catalogue_without_translated_tracks(monkeypatch):
-    use(monkeypatch, itunes, musicbrainz)
+def test_toaka_musicbrainz_artist_aliases_with_no_release(monkeypatch):
+    use(monkeypatch, musicbrainz)
     album, tags = album_from("toaka_songs_jp", "十明", "変身のレシピ", "2024-12-11")
     res = go(album, tags)
-    assert res["errors"] == [] and res["chosen"] == "itunes:1781882697"
-    # the iTunes artist is found by the MusicBrainz English alias "Toaka" (the Japanese name finds it too, as 1st hit)
-    alb = field(res, "ALBUM", "変身のレシピ")
-    assert values(alb)[0] == ("Recipe of revolution", "itunes", "official", "full") and alb["recommended"] == 0
+    assert res["errors"] == [] and res["chosen"] is None
     artist = field(res, "ARTIST", "十明")
-    got = values(artist)
-    assert got[0] == ("Toaka", "itunes", "official", "full")
-    assert ("Toaka", "musicbrainz", "alias", "full") in got and ("Toaka", "musicbrainz", "transliteration", "full") in got
-    assert {v for v, s, _, _ in got if s == "musicbrainz"} == {"Toaka"}  # "Jumei" (no locale), "Toaka Desu" (ja): ignored
+    assert values(artist) == [
+        ("Toaka", "musicbrainz", "alias", "full"),
+        ("Toaka", "musicbrainz", "transliteration", "full"),
+    ]
     assert artist["recommended"] == 0
-    # the US store lists the album without tracks: the titles come from the JP store, which has none in Latin
     titles = [f for f in res["fields"] if f["tag"] == "TITLE" and has_cjk(f["current"])]
     assert titles and all(f["candidates"] == [] and f["recommended"] is None for f in titles)
-
-
-def test_toaka_musicbrainz_alias_is_recommended_when_itunes_is_down(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz)
-    net.fail["itunes.apple.com"] = urllib.error.HTTPError("u", 500, "boom", {}, None)  # type: ignore[arg-type]
-    album, tags = album_from("toaka_songs_jp", "十明", "変身のレシピ", "2024-12-11")
-    res = go(album, tags)
-    assert [e["source"] for e in res["errors"]] == ["itunes"] and res["errors"][0]["error"]["code"] == "cover_search.http"
-    artist = field(res, "ARTIST", "十明")
-    assert values(artist)[0] == ("Toaka", "musicbrainz", "alias", "full") and artist["recommended"] == 0
-    assert res["chosen"] is None or res["chosen"].startswith("musicbrainz:")
 
 
 def discogs(url: str) -> Any:
@@ -319,48 +260,31 @@ def discogs(url: str) -> Any:
 
 
 def test_uchu_discogs_us_edition_and_musicbrainz_sort_name(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz, discogs)
+    net = use(monkeypatch, musicbrainz, discogs)
     album, tags = album_from("uchu_songs_jp", "宇宙コンビニ", "染まる音を確認したら", "2013-10-30")
     res = go(album, tags, token="SECRET")
     assert res["errors"] == [] and res["sources"] == {"discogs": "ok"}
-    assert {r["source"] for r in res["release_candidates"]} == {"itunes", "discogs"}
-    d = next(r for r in res["release_candidates"] if r["source"] == "discogs")
+    assert {r["source"] for r in res["release_candidates"]} == {"discogs"}
+    d = res["release_candidates"][0]
     assert d["id"] == "discogs:5002" and d["title"] == "Feel the Dyeing Note" and d["confidence"] == "full"
-    assert d["tracks"] == 7  # the "heading" row is no track
+    assert d["tracks"] == 7
     assert all(h.get("Authorization") == "Discogs token=SECRET" for c, h in zip(net.calls, net.headers, strict=False) if "discogs" in c)
-    assert not any("Authorization" in h for c, h in zip(net.calls, net.headers, strict=False) if "discogs" not in c)  # token goes to Discogs only
+    assert not any("Authorization" in h for c, h in zip(net.calls, net.headers, strict=False) if "discogs" not in c)
     alb = field(res, "ALBUM", "染まる音を確認したら")
-    assert values(alb) == [("Feel the Dyeing Note", "itunes", "official", "full"),
-                           ("Feel the Dyeing Note", "discogs", "translation", "full")]
+    assert values(alb) == [("Feel the Dyeing Note", "discogs", "translation", "full")]
     artist = field(res, "ARTIST", "宇宙コンビニ")
-    got = values(artist)
-    assert got[0] == ("Uchu Conbini", "itunes", "official", "full") and artist["recommended"] == 0
-    assert ("Uchū Konbini", "musicbrainz", "transliteration", "full") in got
-    assert got.index(("Uchū Konbini", "musicbrainz", "transliteration", "full")) == len(got) - 1  # the last choice
-    # the tracks only the Japanese store has in Japanese: English from iTunes, and Discogs for the same recording
-    t = field(res, "TITLE", "裁判にかけられた男")
-    assert values(t)[0] == ("A Man in a Court", "itunes", "official", "full") and t["recommended"] == 0
-    assert (n := [c for c in t["candidates"] if c["source"] == "discogs"])[0]["value"] == "A Man in a Court"
-    assert n[0]["confidence"] == "low" and n[0]["kind"] == "translation"
-    assert n[0]["note"]["code"] == "intl.note_version"  # "(English Version)" stripped and flagged
-    w = field(res, "TITLE", "体温")
-    assert [v[0] for v in values(w)] == ["Tenderness", "Warmth"]
-
-
-def test_discogs_version_qualifier_is_never_recommended(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz, discogs)
-    net.fail["itunes.apple.com"] = urllib.error.URLError("down")
-    album, tags = album_from("uchu_songs_jp", "宇宙コンビニ", "染まる音を確認したら", "2013-10-30")
-    res = go(album, tags, token="SECRET")
-    assert [e["source"] for e in res["errors"]] == ["itunes"]
+    assert values(artist)[0] == ("Uchu Conbini", "discogs", "translation", "full")
+    assert ("Uchu Conbini", "musicbrainz", "alias", "full") in values(artist)
+    assert values(artist)[-1] == ("Uchū Konbini", "musicbrainz", "transliteration", "full")
+    assert artist["recommended"] == 0
     t = field(res, "TITLE", "裁判にかけられた男")
     assert values(t) == [("A Man in a Court", "discogs", "translation", "low")] and t["recommended"] is None
     assert t["candidates"][0]["note"]["code"] == "intl.note_version"
-    assert field(res, "TITLE", "体温")["recommended"] == 0  # "Warmth": full
+    assert field(res, "TITLE", "体温")["recommended"] == 0
 
 
 def test_discogs_not_configured_makes_no_discogs_call(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz, discogs)
+    net = use(monkeypatch, musicbrainz, discogs)
     album, tags = album_from("uchu_songs_jp", "宇宙コンビニ", "染まる音を確認したら", "2013-10-30")
     res = go(album, tags, token="")
     assert res["sources"]["discogs"] == "not_configured" and not net.hosts("api.discogs.com")
@@ -368,12 +292,12 @@ def test_discogs_not_configured_makes_no_discogs_call(monkeypatch):
 
 
 def test_low_confidence_is_listed_but_never_recommended(monkeypatch):
-    use(monkeypatch, itunes, musicbrainz)
+    use(monkeypatch, musicbrainz)
     album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
     album.date = "2016-08-24"
     album.tracks = album.tracks[:5]  # 5 tracks: no release has that count, the date alone matches
     res = go(album, tags)
-    assert res["release_candidates"] and all(r["confidence"] == "low" for r in res["release_candidates"] if r["source"] == "itunes")
+    assert res["release_candidates"] and all(r["confidence"] == "low" for r in res["release_candidates"])
     for f in res["fields"]:
         assert f["recommended"] is None or f["candidates"][f["recommended"]]["confidence"] == "full"
     t1 = field(res, "TITLE", "夢灯籠")
@@ -381,11 +305,13 @@ def test_low_confidence_is_listed_but_never_recommended(monkeypatch):
 
 
 def test_release_param_switches_the_matched_release(monkeypatch):
-    use(monkeypatch, itunes, musicbrainz)
+    use(monkeypatch, musicbrainz)
     album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
-    res = go(album, tags, release="itunes:1440719364")
-    assert res["chosen"] == "itunes:1440719364"
-    assert field(res, "ALBUM", "君の名は。")["candidates"][0]["detail"]["params"]["where"] == "iTunes JP"
+    release = "musicbrainz:2b2f2c00-e8e7-4999-a6a2-2832b604ed9b"
+    res = go(album, tags, release=release)
+    assert res["chosen"] == release
+    first = field(res, "ALBUM", "君の名は。")["candidates"][0]
+    assert first["chosen"] is True and first["confidence"] == "full"
 
 
 # ------------------------------------------------------------------ recommendation order
@@ -398,13 +324,13 @@ def C(source: str, kind: str, conf: str, value: str = "x") -> it.Cand:
 def test_recommendation_follows_the_source_order():
     cands = it.order([
         C("musicbrainz", "transliteration", "full", "d"), C("musicbrainz", "alias", "full", "c"),
-        C("discogs", "translation", "full", "b"), C("itunes", "official", "full", "a"),
+        C("discogs", "translation", "full", "b"), C("musicbrainz", "official", "full", "a"),
     ])
     assert [c.value for c in cands] == ["a", "b", "c", "d"] and it.recommend(cands) == 0
     # the first FULL candidate in that order, not the first one
-    low_first = it.order([C("itunes", "official", "low", "a"), C("discogs", "translation", "full", "b")])
+    low_first = it.order([C("musicbrainz", "official", "low", "a"), C("discogs", "translation", "full", "b")])
     assert it.recommend(low_first) == 1
-    assert it.recommend(it.order([C("itunes", "official", "low")])) is None and it.recommend([]) is None
+    assert it.recommend(it.order([C("musicbrainz", "official", "low")])) is None and it.recommend([]) is None
 
 
 def test_a_transliteration_is_never_preferred_to_a_translation():
@@ -425,19 +351,19 @@ def test_candidates_are_kept_only_when_different_and_latin():
 
 
 def test_results_are_cached_per_query_and_errors_are_not(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz)
+    net = use(monkeypatch, musicbrainz)
     album, tags = album_from("toaka_songs_jp", "十明", "変身のレシピ", "2024-12-11")
     go(album, tags)
     n = len(net.calls)
     go(album, tags)
     assert len(net.calls) == n  # every query answered from the in-process cache
     it.clear_cache()
-    net2 = use(monkeypatch, itunes, musicbrainz)
-    net2.fail["itunes.apple.com"] = [urllib.error.URLError("flaky")]  # fails once, then works
+    net2 = use(monkeypatch, musicbrainz)
+    net2.fail["musicbrainz.org"] = [urllib.error.URLError("flaky")]  # fails once, then works
     first = go(album, tags)
-    assert [e["source"] for e in first["errors"]] == ["itunes"]
+    assert [e["source"] for e in first["errors"]] == ["musicbrainz"]
     second = go(album, tags)
-    assert second["errors"] == [] and second["chosen"] == "itunes:1781882697"  # the error was not cached
+    assert second["errors"] == [] and values(field(second, "ARTIST", "十明"))[0][0] == "Toaka"  # the error was not cached
 
 
 def test_musicbrainz_busy_is_retried_and_throttled(monkeypatch):
@@ -445,7 +371,7 @@ def test_musicbrainz_busy_is_retried_and_throttled(monkeypatch):
     gate: list[int] = []
     monkeypatch.setattr(oh, "_sleep", sleeps.append)
     monkeypatch.setattr(cs_, "_throttle_musicbrainz", lambda: gate.append(1))
-    net = use(monkeypatch, itunes, musicbrainz)
+    net = use(monkeypatch, musicbrainz)
     busy = urllib.error.HTTPError("u", 503, "busy", {}, None)  # type: ignore[arg-type]
     net.fail["musicbrainz.org"] = [busy, busy]
     album, tags = album_from("toaka_songs_jp", "十明", "変身のレシピ", "2024-12-11")
@@ -453,17 +379,19 @@ def test_musicbrainz_busy_is_retried_and_throttled(monkeypatch):
     assert res["errors"] == []
     assert len(sleeps) == 2  # waited before each retry
     assert len(gate) == len(net.hosts("musicbrainz.org"))  # one throttle slot per MusicBrainz request, retries included
-    assert values(field(res, "ARTIST", "十明"))[1][1] == "musicbrainz"
+    assert values(field(res, "ARTIST", "十明"))[0][1] == "musicbrainz"
 
 
 def test_musicbrainz_gives_up_after_three_busy_answers(monkeypatch):
-    net = use(monkeypatch, itunes, musicbrainz)
+    net = use(monkeypatch, musicbrainz)
     busy = urllib.error.HTTPError("u", 503, "busy", {}, None)  # type: ignore[arg-type]
     net.fail["musicbrainz.org"] = [busy] * 50
-    album, tags = album_from("toaka_songs_jp", "十明", "変身のレシピ", "2024-12-11")
-    res = go(album, tags)
-    assert [e["source"] for e in res["errors"]] == ["musicbrainz"]  # reported once, the other sources still answered
-    assert res["errors"][0]["error"]["params"]["code"] == 503 and res["chosen"] == "itunes:1781882697"
+    net.routes.append(discogs)
+    album, tags = album_from("uchu_songs_jp", "宇宙コンビニ", "染まる音を確認したら", "2013-10-30")
+    res = go(album, tags, token="T")
+    assert [e["source"] for e in res["errors"]] == ["musicbrainz"]
+    assert len(net.hosts("musicbrainz.org")) == 6  # three attempts each for the artist and release
+    assert res["errors"][0]["error"]["params"]["code"] == 503 and res["chosen"] == "discogs:5002"
 
 
 def test_discogs_requests_are_limited_to_sixty_a_minute(monkeypatch):
@@ -586,25 +514,114 @@ def test_migration_0027_appends_and_removes_the_intl_tags(tmp_path):
 # ------------------------------------------------------------------ API: lookup and apply
 
 
-def tiny_itunes(date: str = "2020-05-01T07:00:00Z", count: int = 4, titles: tuple[str, ...] = ("One", "Two", "Three", "Four")):
-    songs = {"resultCount": 5, "results": [{"wrapperType": "collection", "collectionId": 77, "collectionName": "Night"}] + [
-        {"wrapperType": "track", "discNumber": 1 if i < 2 else 2, "trackNumber": i % 2 + 1, "trackName": n,
-         "trackTimeMillis": 300, "artistName": "Yuki"} for i, n in enumerate(titles)]}
+def mb_id(n: int) -> str:
+    return f"00000000-0000-4000-8000-{n:012d}"
+
+
+def mb_release(
+    number: int,
+    title: str,
+    tracks: list[list[tuple[int, str]]],
+    *,
+    status: str = "Official",
+    script: str = "Latn",
+    date: str = "2020-05-01",
+    group: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": mb_id(number), "title": title, "status": status, "text-representation": {"script": script},
+        "track-count": sum(len(disc) for disc in tracks), "date": date, "country": "JP",
+        "media": [
+            {"format": "CD", "position": disc, "tracks": [
+                {"position": i, "number": str(i), "title": value, "length": 300,
+                 "recording": {"id": mb_id(recording) if recording else None}}
+                for i, (recording, value) in enumerate(tracklist, 1)
+            ]} for disc, tracklist in enumerate(tracks, 1)
+        ],
+        "release-group": {"id": mb_id(group)} if group else {},
+    }
+
+
+def mb_releases(
+    search: list[dict[str, Any]], variants: list[dict[str, Any]] | None = None, *, broken: frozenset[str] = frozenset()
+):
+    details = {r["id"]: r for r in [*search, *(variants or [])]}
 
     def route(url: str) -> Any:
         u = urlsplit(url)
-        if u.netloc != "itunes.apple.com":
+        if u.netloc != "musicbrainz.org":
             return None
-        q = _q(url)
-        if u.path == "/search":
-            return {"results": [{"wrapperType": "artist", "artistId": 5, "artistName": "ユキ"}]}
-        if q["entity"] == "album":
-            return {"results": [{"wrapperType": "artist", "artistId": 5}, {
-                "wrapperType": "collection", "collectionId": 77, "artistName": "Yuki", "collectionName": "Night",
-                "releaseDate": date, "trackCount": count}]}
-        return songs
+        if u.path.endswith("/artist"):
+            return {"artists": [{"name": "ユキ", "aliases": [{"name": "Yuki", "locale": "en"}]}]}
+        if u.path.endswith("/release"):
+            releases = variants or [] if "release-group" in _q(url) else search
+            return {"releases": [{k: v for k, v in r.items() if k != "media"} for r in releases]}
+        release_id = u.path.rsplit("/", 1)[-1]
+        if release_id in broken:
+            raise urllib.error.URLError("variant unavailable")
+        return details.get(release_id)
 
     return route
+
+
+def test_musicbrainz_latin_tracklists_match_recordings_and_preserve_explicit_choices(monkeypatch):
+    album, tags = jyocho_album("2016")
+    tags[1]["TITLE_INTL"] = ["My spring title"]
+    anchor = mb_release(88, album.album, [list(enumerate(JY_TRACKS, 101))], script="Jpan", date="2016-05-01", group=90)
+    anchor["media"][0]["tracks"][1]["recording"]["aliases"] = [{"locale": "en", "name": "Evening Window"}]
+    official = mb_release(89, "Happy Becoming", [[(102, "Night Window")], [(101, "Spring Song"), (404, "Other Recording")]])
+    community = mb_release(91, "Shiawase ni Narō", [[(101, "Haru no Uta"), (103, "Owari no Asa")]], status="Pseudo-Release")
+    other_script = mb_release(92, "Other Script", [[(103, "Wrong Script")]], script="Cyrl")
+    bootleg = mb_release(93, "Bootleg", [[(103, "Wrong Status")]], status="Bootleg")
+    net = use(monkeypatch, mb_releases([anchor], [other_script, community, official, bootleg, official]))
+    result = go(album, tags)
+
+    assert result["errors"] == [] and result["chosen"] == f"musicbrainz:{mb_id(88)}"
+    assert len(result["release_candidates"]) == 1
+    spring, window, morning = [field(result, "TITLE", t) for t in JY_TRACKS]
+    assert spring["current"] == "春の歌" and spring["existing"] == "My spring title"
+    assert values(spring) == [
+        ("Spring Song", "musicbrainz", "official", "full"), ("Haru no Uta", "musicbrainz", "pseudo_release", "full"),
+    ]
+    assert spring["recommended"] == window["recommended"] == 0
+    assert [c["release"] for c in spring["candidates"]] == [f"musicbrainz:{mb_id(89)}", f"musicbrainz:{mb_id(91)}"]
+    assert [c["detail"]["code"] for c in spring["candidates"]] == ["intl.detail_mb_official", "intl.detail_mb_pseudo_release"]
+    assert [v[0] for v in values(window)] == ["Night Window", "Evening Window"]
+    assert values(morning) == [("Owari no Asa", "musicbrainz", "pseudo_release", "full")]
+    assert morning["recommended"] is None
+    assert values(field(result, "ALBUM", album.album))[0] == ("Happy Becoming", "musicbrainz", "official", "full")
+    assert len(net.calls) == 6 and net.calls == net.hosts("musicbrainz.org")
+    browse = next(_q(c) for c in net.calls if "release-group=" in c)
+    assert browse == {"release-group": mb_id(90), "fmt": "json", "limit": str(it.MB_BROWSE_LIMIT)}
+
+    picked = go(album, tags, release=f"musicbrainz:{mb_id(88)}")
+    assert field(picked, "TITLE", JY_TRACKS[0])["recommended"] is None
+    window = field(picked, "TITLE", JY_TRACKS[1])
+    assert window["recommended"] == 0 and window["candidates"][0]["chosen"] is True
+    assert window["candidates"][0]["value"] == "Evening Window"
+
+
+def test_musicbrainz_variant_lookup_is_bounded_and_fails_softly(monkeypatch):
+    album, tags = jyocho_album("2016")
+    anchor = mb_release(88, album.album, [list(enumerate(JY_TRACKS, 101))], script="Jpan", date="2016-05-01", group=90)
+    anchor["release-group"]["aliases"] = [{"locale": "en", "name": "Album Alias"}]
+    official = [mb_release(i, f"Edition {i}", [[(101, f"Official {i}")]]) for i in range(10, 15)]
+    community = [
+        mb_release(i, f"Community {i}", [[(102, f"Community Track {i}")]], status="Pseudo-Release")
+        for i in range(20, 25)
+    ]
+    net = use(monkeypatch, mb_releases([anchor], [*official, *community], broken=frozenset({mb_id(10)})))
+    res = go(album, tags)
+
+    assert [e["source"] for e in res["errors"]] == ["musicbrainz"]
+    lookups = [urlsplit(c).path.rsplit("/", 1)[-1] for c in net.calls if "/release/" in c]
+    assert lookups == [mb_id(i) for i in (88, 10, 11, 20, 21)]
+    assert [v[0] for v in values(field(res, "TITLE", JY_TRACKS[0]))] == ["Official 11"]
+    assert any(v[0] == "Album Alias" for v in values(field(res, "ALBUM", album.album)))
+
+
+def tiny_mb():
+    return mb_releases([mb_release(77, "Night", [[(1, "One"), (2, "Two")], [(3, "Three"), (4, "Four")]])])
 
 
 def empty_mb(url: str) -> Any:
@@ -642,44 +659,40 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     open_ws(client)
     aid = album_id(client, "Night")
     ids = japanese(client, aid)
-    net = use(monkeypatch, tiny_itunes(), empty_mb)
+    net = use(monkeypatch, tiny_mb())
     assert net.calls == []  # opening the workspace and editing never touch the network
     r = client.get(f"/api/albums/{aid}/intl-titles")
     assert r.status_code == 200, r.text
     body = r.json(raw=True)
     assert set(body) == {"release_candidates", "chosen", "fields", "errors", "sources"}
     assert body["sources"] == {"discogs": "not_configured"} and body["errors"] == []
-    assert body["chosen"] == "itunes:77"
+    assert body["chosen"] == f"musicbrainz:{mb_id(77)}"
     rel = body["release_candidates"][0]
-    assert set(rel) == {
+    assert set(rel) - {"store"} == {
         "source", "id", "title", "artist", "date", "tracks", "confidence", "detail", "country", "formats", "label",
-        "catno", "barcode", "store", "discogs_id", "provides", "date_checked",
+        "catno", "barcode", "discogs_id", "provides", "date_checked",
     }
-    assert rel["confidence"] == "full" and rel["store"] == "US" and rel["formats"] == [{"name": "digital", "qty": 1}]
+    assert rel["confidence"] == "full" and rel["formats"] == []
     assert rel["date_checked"] is True
     rows = body["fields"]
     assert [f["tag"] for f in rows] == ["ARTIST", "ALBUM", "TITLE", "TITLE", "TITLE", "TITLE"]  # ALBUMARTIST: none tagged
     title = next(f for f in rows if f["current"] == "三")
     assert title["track_ids"] == [ids["三"]] and title["candidates"][0]["value"] == "Three" and title["recommended"] == 0
-    assert set(title["candidates"][0]) == {"value", "source", "kind", "confidence", "detail"}
+    assert set(title["candidates"][0]) == {"value", "source", "kind", "confidence", "detail", "release"}
     artist = rows[0]
     assert artist["track_ids"] == sorted(ids.values()) and artist["candidates"][0]["value"] == "Yuki"
-    assert it_calls(net) > 0
+    assert net.calls and net.calls == net.hosts("musicbrainz.org")
     # ?release= and ?q= are passed on
-    r2 = client.get(f"/api/albums/{aid}/intl-titles", params={"q": "Yuki", "release": "itunes:77"})
-    assert r2.status_code == 200 and r2.json(raw=True)["chosen"] == "itunes:77"
+    r2 = client.get(f"/api/albums/{aid}/intl-titles", params={"q": "Yuki", "release": f"musicbrainz:{mb_id(77)}"})
+    assert r2.status_code == 200 and r2.json(raw=True)["chosen"] == f"musicbrainz:{mb_id(77)}"
     assert client.get("/api/albums/99999/intl-titles").status_code == 404
-
-
-def it_calls(net: Net) -> int:
-    return len(net.hosts("itunes.apple.com"))
 
 
 def test_api_lookup_asks_discogs_only_with_a_token(client, library, monkeypatch):
     open_ws(client)
     aid = album_id(client, "Night")
     japanese(client, aid)
-    net = use(monkeypatch, tiny_itunes(), empty_mb, lambda url: {"results": []} if "discogs" in url else None)
+    net = use(monkeypatch, tiny_mb(), lambda url: {"results": []} if "discogs" in url else None)
     client.get(f"/api/albums/{aid}/intl-titles")
     assert not net.hosts("api.discogs.com")
     assert client.put("/api/settings/general", json={"discogs_token": "tok"}).status_code == 200
@@ -694,8 +707,8 @@ def test_api_apply_writes_intl_tags_as_one_undoable_changeset(client, library):
     ids = japanese(client, aid)
     before = client.get("/api/workspace").json()
     body = {"edits": [
-        {"tag": "ARTIST", "track_ids": sorted(ids.values()), "value": "Yuki", "source": "itunes"},
-        {"tag": "album", "track_ids": sorted(ids.values()), "value": "Night", "source": "itunes"},
+        {"tag": "ARTIST", "track_ids": sorted(ids.values()), "value": "Yuki", "source": "discogs"},
+        {"tag": "album", "track_ids": sorted(ids.values()), "value": "Night", "source": "discogs"},
         {"tag": "TITLE_INTL", "track_ids": [ids["一"]], "value": "One", "source": "musicbrainz"},
         {"tag": "TITLE", "track_ids": [ids["二"]], "value": "Two"},
     ]}
@@ -703,8 +716,8 @@ def test_api_apply_writes_intl_tags_as_one_undoable_changeset(client, library):
     assert r.status_code == 200, r.text
     label = r.json(raw=True)["changeset"]["label"]
     label_text = r.json()["changeset"]["label"]
-    assert label_text == "Titoli internazionali da iTunes, MusicBrainz (10 tag)"
-    assert (label["code"], label["params"]) == ("cs.intl_titles", {"source": "iTunes, MusicBrainz", "n": 10})
+    assert label_text == "Titoli internazionali da Discogs, MusicBrainz (10 tag)"
+    assert (label["code"], label["params"]) == ("cs.intl_titles", {"source": "Discogs, MusicBrainz", "n": 10})
     assert r.json()["tags_written"] == 10  # 4 artist + 4 album + 2 titles
     one = tags_of(client, ids["一"])
     assert one["TITLE"] == ["一"] and one["TITLE_INTL"] == ["One"] and one["ARTIST_INTL"] == ["Yuki"]
@@ -766,13 +779,14 @@ def test_messages_exist_in_both_languages():
 
     codes = ["intl.finding", "intl.review_label", "intl.format_invalid", "intl.token_invalid", "intl.export_running",
              "intl.tag_invalid", "intl.track_not_in_album", "intl.note_version", "intl.source_manual", "intl.detail",
-             "intl.detail_no_year", "intl.detail_bare", "intl.detail_mb_alias", "intl.detail_mb_sort", "cs.intl_titles"]
+             "intl.detail_no_year", "intl.detail_bare", "intl.detail_mb_alias", "intl.detail_mb_sort",
+             "intl.detail_mb_official", "intl.detail_mb_pseudo_release", "cs.intl_titles"]
     for c in codes:
         assert c in CATALOGS["it"] and c in CATALOGS["en"], c
-    m = Msg("cs.intl_titles", source="iTunes", n=1)
+    m = Msg("cs.intl_titles", source="MusicBrainz", n=1)
     assert "1 tag" in render(m, "en") and "(1 tag)" in render(m, "it")
-    assert render(Msg("intl.detail", where="iTunes US", year="2016", n=27), "en") == "iTunes US · 2016 · 27 tracks"
-    assert render(Msg("intl.detail", where="iTunes US", year="2016", n=27), "it") == "iTunes US · 2016 · 27 tracce"
+    assert render(Msg("intl.detail", where="MusicBrainz", year="2016", n=27), "en") == "MusicBrainz · 2016 · 27 tracks"
+    assert render(Msg("intl.detail", where="MusicBrainz", year="2016", n=27), "it") == "MusicBrainz · 2016 · 27 tracce"
 
 
 # ------------------------------------------------------------------ settings
@@ -1062,16 +1076,7 @@ def test_musicbrainz_release_has_country_format_label_barcode_and_duplicates_col
     r = mb_rel[0]
     assert (r["country"], r["label"], r["catno"], r["barcode"]) == ("JP", "Some Label", "ABC-1", "4988000000")
     assert r["formats"] == [{"name": "cd", "qty": 1}, {"name": "digital", "qty": 1}]
-    assert r["store"] is None and r["discogs_id"] is None
-
-
-def test_itunes_release_names_its_store(monkeypatch):
-    use(monkeypatch, itunes, musicbrainz)
-    album, tags = album_from("rad_songs_jp", "RADWIMPS", "君の名は。", "2016-08-24")
-    res = go(album, tags)
-    first, second = res["release_candidates"][:2]
-    assert (first["store"], second["store"]) == ("US", "JP")
-    assert first["formats"] == [{"name": "digital", "qty": 1}]
+    assert r["discogs_id"] is None
 
 
 def test_chosen_release_drives_the_recommendations_and_reports_what_it_provides(monkeypatch):
@@ -1080,55 +1085,39 @@ def test_chosen_release_drives_the_recommendations_and_reports_what_it_provides(
         7001: _rel(7001, "Japan", "CD", "Toy's Factory", "TFCC-86001", JY_TRACKS),
         7002: _rel(7002, "US", "File", "Bandcamp", "", combined),
     }
-    use(monkeypatch, empty_mb, jyocho(eds), tiny_itunes_jy())
+    use(monkeypatch, jyocho(eds), mb_jyocho())
     album, tags = jyocho_album("2016")
     auto = go(album, tags, token="T")
     by_id = {r["id"]: r for r in auto["release_candidates"]}
     assert by_id["discogs:7002"]["provides"] == {"album": False, "artist": False, "tracks": 3, "tracks_total": 3}
-    assert by_id["itunes:88"]["provides"]["tracks"] == 3 and by_id["itunes:88"]["provides"]["album"] is True
-    # automatic: iTunes first
-    assert field(auto, "ALBUM", album.album)["candidates"][0]["source"] == "itunes"
+    assert by_id[f"musicbrainz:{mb_id(88)}"]["provides"]["tracks"] == 3
+    assert by_id[f"musicbrainz:{mb_id(88)}"]["provides"]["album"] is True
+    assert field(auto, "ALBUM", album.album)["candidates"][0]["source"] == "musicbrainz"
     picked = go(album, tags, token="T", release="discogs:7002")
     assert picked["chosen"] == "discogs:7002"
     t1 = field(picked, "TITLE", "春の歌")
     got = values(t1)
     assert got[0] == ("Spring Song", "discogs", "translation", "full") and t1["candidates"][0]["chosen"] is True
     assert t1["recommended"] == 0
-    assert any(s == "itunes" for _, s, _, _ in got)  # the other sources stay as other names
-    # the album: the Discogs release has no Latin album title, iTunes does -> available, but not recommended
+    assert any(s == "musicbrainz" for _, s, _, _ in got)
     alb = field(picked, "ALBUM", album.album)
-    assert alb["recommended"] is None and any(s == "itunes" for _, s, _, _ in values(alb))
+    assert alb["recommended"] is None and any(s == "musicbrainz" for _, s, _, _ in values(alb))
 
 
-def tiny_itunes_jy():
-    def route(url: str) -> Any:
-        u = urlsplit(url)
-        if u.netloc != "itunes.apple.com":
-            return None
-        q = _q(url)
-        if u.path == "/search":
-            return {"results": [{"wrapperType": "artist", "artistId": 6, "artistName": "JYOCHO"}]}
-        if q["entity"] == "album":
-            return {"results": [{"wrapperType": "artist", "artistId": 6}, {
-                "wrapperType": "collection", "collectionId": 88, "artistName": "JYOCHO", "collectionName": "Happy Becoming",
-                "releaseDate": "2016-05-01T07:00:00Z", "trackCount": 3}]}
-        return {"results": [{"wrapperType": "collection", "collectionId": 88}] + [
-            {"wrapperType": "track", "discNumber": 1, "trackNumber": n, "trackName": f"Song {n}", "trackTimeMillis": 1000,
-             "artistName": "JYOCHO"} for n in (1, 2, 3)]}
-
-    return route
+def mb_jyocho():
+    return mb_releases([mb_release(88, "Happy Becoming", [[(i, f"Song {i}") for i in (1, 2, 3)]], date="2016-05-01")])
 
 
 def test_chosen_release_without_latin_track_titles_recommends_nothing_for_tracks(monkeypatch):
     eds = {7001: _rel(7001, "Japan", "CD", "Toy's Factory", "TFCC-86001", JY_TRACKS)}
-    use(monkeypatch, empty_mb, jyocho(eds), tiny_itunes_jy())
+    use(monkeypatch, jyocho(eds), mb_jyocho())
     album, tags = jyocho_album("2016")
     res = go(album, tags, token="T", release="discogs:7001")
     rel = next(r for r in res["release_candidates"] if r["id"] == "discogs:7001")
     assert rel["provides"] == {"album": False, "artist": False, "tracks": 0, "tracks_total": 3}
     titles = [f for f in res["fields"] if f["tag"] == "TITLE"]
-    assert titles and all(f["recommended"] is None for f in titles)  # iTunes titles are offered, not recommended
-    assert all(any(c["source"] == "itunes" for c in f["candidates"]) for f in titles)
+    assert titles and all(f["recommended"] is None for f in titles)
+    assert all(any(c["source"] == "musicbrainz" for c in f["candidates"]) for f in titles)
 
 
 @pytest.mark.parametrize("value", [
@@ -1203,28 +1192,10 @@ def test_no_date_discogs_release_is_full_and_says_the_date_was_not_checked(monke
 
 
 def test_toe_latin_album_with_japanese_tracks_recommends_every_track(monkeypatch):
-    """The owner's «For Long Tomorrow»: the album is already Latin, only the tracks are Japanese. iTunes is an
-    official, full-confidence match: every track row has a recommended value (and no stored one, so the review
-    preselects them)."""
     titles_jp = ["回想増えた", "昨夜", "去る"]
     titles_en = ["New Reminiscences", "Last Night", "Leave"]
-
-    def route(url: str) -> Any:
-        u = urlsplit(url)
-        if u.netloc != "itunes.apple.com":
-            return None
-        q = _q(url)
-        if u.path == "/search":
-            return {"results": [{"wrapperType": "artist", "artistId": 5, "artistName": "toe"}]}
-        if q["entity"] == "album":
-            return {"results": [{"wrapperType": "artist", "artistId": 5}, {
-                "wrapperType": "collection", "collectionId": 9, "artistName": "toe", "collectionName": "For Long Tomorrow",
-                "releaseDate": "2013-10-16T07:00:00Z", "trackCount": 3}]}
-        return {"results": [{"wrapperType": "collection", "collectionId": 9}] + [
-            {"wrapperType": "track", "discNumber": 1, "trackNumber": n, "trackName": t, "trackTimeMillis": 300000,
-             "artistName": "toe"} for n, t in enumerate(titles_en, 1)]}
-
-    use(monkeypatch, route, empty_mb)
+    direct = mb_release(9, "For Long Tomorrow", [list(enumerate(titles_en, 1))], date="2013-10-16")
+    use(monkeypatch, mb_releases([direct]))
     tr = [it.TrackIn(i, 1, i, 300.0, t) for i, t in enumerate(titles_jp, 1)]
     album = it.AlbumIn("toe", "toe", "For Long Tomorrow", "2013-10-16", tr)
     tags = {t.id: {"ARTIST": ["toe"], "ALBUMARTIST": ["toe"], "ALBUM": ["For Long Tomorrow"], "TITLE": [t.title]} for t in tr}
