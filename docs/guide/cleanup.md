@@ -23,7 +23,8 @@ On the page you choose between *Remove from workspace* (the source files stay), 
 
 ## Workspace cleanup
 
-After the export, the cleanup acts only on albums that were exported successfully and verified.
+Cleanup acts on albums that qualify after export. In *Archive originals*, you can also choose
+to [archive an excluded version](#archive-only-for-excluded-versions).
 There are three modes:
 
 | Mode | Effect |
@@ -110,6 +111,22 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   *Forget* and the history retention delete these entries too.
 - The cleanup report lists every move (from → to), the files left in the source, replaced or renamed (with the reason and counts), the albums removed from the workspace without moving, and any failures with the reason, in the
   run view and in Tools › Export history (*Archived originals*).
+
+### Archive only for excluded versions
+
+After exporting a version, open Cleanup and choose *Archive originals*. Under *Excluded versions*,
+select *Archive only* for each purchase you want to move. Review its original folder and destination
+in the archive preview before starting the cleanup. The report and *Archived originals* in Export
+history mark those moves as *Archive only*.
+
+The option requires an excluded version with its own complete source folder and a matching
+version that was fully exported in the current run. FlacFlow checks that the exported audio is still
+readable. Shared folders, ZIP and CUE workspaces, and folders with links or untracked audio stay
+under their existing cleanup rules.
+
+The same archive rules apply. FlacFlow moves each selected folder as it is on disk, including
+artwork and other files. Excluded versions stay in the source unless you select them here. The
+choice is manual and applies only to archiving. If you choose *Overwrite*, confirm it before starting.
 
 ### Behaviour change: the path is kept from the source root
 

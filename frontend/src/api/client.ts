@@ -525,8 +525,11 @@ export const api = {
   destCheckCancel: () => request<{ cancelling: boolean }>("api/destination-check/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
-  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[]) =>
-    request<ArchivePreview>(`api/export/runs/${id}/cleanup/archive-preview`, { method: "POST", ...json({ include_unverified, groups }) }),
+  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[], archive_only_album_ids: number[]) =>
+    request<ArchivePreview>(`api/export/runs/${id}/cleanup/archive-preview`, {
+      method: "POST",
+      ...json({ include_unverified, groups, archive_only_album_ids }),
+    }),
   cleanup: (
     id: number,
     mode: "keep" | "archive" | "delete",
@@ -535,7 +538,13 @@ export const api = {
       include_unverified?: boolean;
       allow_delete_without_flac?: boolean;
       discard_album_ids?: number[];
-      archive?: { groups: ArchiveGroupChoice[]; policy: ConflictPolicy; confirm_overwrite: boolean; token: string };
+      archive?: {
+        groups: ArchiveGroupChoice[];
+        policy: ConflictPolicy;
+        confirm_overwrite: boolean;
+        token: string;
+        archive_only_album_ids?: number[];
+      };
     } = {},
   ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
   cleanupJob: () => request<CleanupJobState>("api/export/cleanup-job"),

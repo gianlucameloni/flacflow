@@ -352,6 +352,7 @@ class ArchiveMove(SQLModel, table=True):
     archive_dir: str = ""
     archive_rel: str = Field(default="", index=True)
     files: int = 0
+    archive_only: bool = False
 
 
 class FindingDismissal(SQLModel, table=True):

@@ -1162,6 +1162,7 @@ export interface RunTotals {
   cancelled: number;
 }
 export interface ArchivedItem {
+  archive_only?: boolean;
   from: string;
   to: string;
   kind: "folder" | "file" | "zip";
@@ -1297,6 +1298,7 @@ export interface ArchiveMovePreview {
   albums?: string[];
   files?: number;
   conflicts?: number;
+  archive_only?: boolean;
 }
 /** The destination repeats the first folder kept below it (".../Qobuz" + "Qobuz/Artist/Album"). */
 export interface ArchiveWarning {
@@ -1347,6 +1349,7 @@ export interface ArchivePreview {
   error: MsgText | null;
   allowed: boolean;
   album_ids: number[];
+  archive_only_candidates: (CleanupAlbum & { group_id: string })[];
   track_count: number;
   file_count: number;
   moves: { from: string; to: string; kind: "folder" | "file" | "zip" }[];
@@ -1777,6 +1780,7 @@ export interface ArchiveMoveInfo {
   to: string;
   kind: "folder" | "file" | "zip";
   files: number;
+  archive_only?: boolean;
 }
 export interface HistoryFileInfo {
   id: number;

@@ -56,6 +56,7 @@ from . import archive_rules, general, overlay, sources, zipimport
 from .export import destinations as dst
 from .paths import is_inside, logical_rel, resolve_inside, to_rel
 from .scan import SOURCE_EXTS
+from .summary import album_summary
 from .workspace import discard_session_cache
 
 MODES = ("keep", "archive", "delete")
@@ -94,6 +95,8 @@ class CleanupPlan:
     target_tracks: dict[str, list[int]] = field(default_factory=dict)
     # ZIP workspace (DESIGN 13.2): the ZIP is the single, indivisible target
     zip: dict[str, Any] | None = None
+    archive_only_candidates: list[dict[str, Any]] = field(default_factory=list)
+    archive_only_targets: dict[str, _ArchiveOnly] = field(default_factory=dict)
 
     def view(self) -> dict[str, Any]:
         return {
@@ -123,6 +126,7 @@ class _Inventory:
     audio: set[Path] = field(default_factory=set)
     extras: list[Path] = field(default_factory=list)
     uncertain: set[Path] = field(default_factory=set)
+    directories: list[Path] = field(default_factory=list)
 
 
 def _is_link(path: Path) -> bool:
@@ -135,6 +139,7 @@ def _inventory(folder: Path) -> _Inventory:
     pending = [folder]
     while pending:
         directory = pending.pop()
+        inventory.directories.append(directory)
         try:
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -305,6 +310,111 @@ def _ws_root(settings: Settings, ws: Workspace) -> Path:
     return resolve_inside(settings.source, ws.root_rel) if ws.root_rel else settings.source.resolve()
 
 
+@dataclass
+class _ArchiveOnly:
+    album: Album
+    tracks: list[Track]
+    name: str
+    group_id: str
+    inventory: _Inventory
+    snapshot: list[tuple[str, int, int, int, int, int]]
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "album_id": self.album.id, "folder": self.album.folder_rel, "name": self.name,
+            "files": len(self.tracks), "group_id": self.group_id,
+        }
+
+
+def _archive_only_inventory(
+    source: Path, folder: Path, tracks: list[Track],
+) -> tuple[_Inventory, list[tuple[str, int, int, int, int, int]]] | None:
+    """Collect and fingerprint a complete, unshared purchase as it will be reviewed."""
+    try:
+        if folder.resolve() != folder or _is_link(folder):
+            return None
+        inv = _inventory(folder)
+        if inv.uncertain or not inv.audio or inv.audio != {source / t.rel_path for t in tracks}:
+            return None
+        snapshot = []
+        for path in sorted([*inv.directories, *inv.audio, *inv.extras]):
+            st = path.lstat()
+            snapshot.append((
+                path.relative_to(source).as_posix(), st.st_dev, st.st_ino,
+                st.st_mode, st.st_size, st.st_mtime_ns,
+            ))
+        return inv, snapshot
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _archive_only_candidates(
+    session: Session, settings: Settings, ws: Workspace, run: ExportRun,
+    ok: list[int], items: list[ExportItem], root: Path,
+) -> dict[int, _ArchiveOnly]:
+    """Find excluded purchase folders with a fully exported version in the same comparison group."""
+    if ws.source_kind != "folder" or run.workspace_id != ws.id or run.status != "done" or not ok:
+        return {}
+    from .versions import groups
+
+    by_album: dict[int, list[Track]] = {}
+    for t in session.exec(select(Track).where(Track.workspace_id == ws.id).order_by(col(Track.position))):
+        by_album.setdefault(t.album_id, []).append(t)
+    exported_by_album: dict[int, set[tuple[int, str]]] = {}
+    for item in items:
+        if item.kind == "track" and item.album_id is not None and item.track_id is not None:
+            exported_by_album.setdefault(item.album_id, set()).add((item.track_id, item.destination))
+    confirmed = set(ok) - {it.album_id for it in items if it.forced and it.album_id is not None}
+    confirmed = {
+        aid for aid in confirmed
+        if run.destinations and by_album.get(aid) and all(
+            (t.id, dest) in exported_by_album.get(aid, set())
+            for t in by_album[aid] for dest in run.destinations
+        )
+    }
+    if not confirmed:
+        return {}
+    selected = set((run.recovery_inputs or {}).get("album_ids") or ())
+    selected.update(it.album_id for it in items if it.album_id is not None)
+    compared = [
+        set(group["album_ids"]) for group in groups(session, ws)
+        if confirmed.intersection(group["album_ids"])
+    ]
+    excluded = set().union(*compared) - selected
+    if not excluded:
+        return {}
+    confirmed -= {b["album_id"] for b in _unavailable_outputs(settings, items, confirmed)}
+    excluded = set().union(*(ids for ids in compared if ids & confirmed)) - selected
+    if not excluded:
+        return {}
+
+    rules = archive_rules.get_rules(session)
+    source = settings.source.resolve()
+    albums = session.exec(select(Album).where(Album.workspace_id == ws.id)).all()
+    folders = {a.id: source / a.folder_rel for a in albums if a.id is not None and a.id in by_album}
+    result: dict[int, _ArchiveOnly] = {}
+    for a in sorted(albums, key=lambda a: (a.folder_rel, a.id or 0)):
+        if a.id is None or a.id not in excluded or a.id not in folders:
+            continue
+        folder = folders[a.id]
+        if not folder.is_relative_to(root) or (folder == root and not _root_movable(settings, root)):
+            continue
+        if any(other.is_relative_to(folder) or folder.is_relative_to(other)
+               for aid, other in folders.items() if aid != a.id):
+            continue
+        tracks = by_album[a.id]
+        state = _archive_only_inventory(source, folder, tracks)
+        if state is None:
+            continue
+        inv, snapshot = state
+        summ = album_summary(a, tracks)
+        name = " — ".join(v for v in (summ["artist"], summ["name"]) if v)
+        rule = archive_rules.match(rules, a.folder_rel)
+        group_id = f"rule:{rule['source']}" if rule else GROUP_DEFAULT
+        result[a.id] = _ArchiveOnly(a, tracks, name, group_id, inv, snapshot)
+    return result
+
+
 def plan_cleanup(
     session: Session,
     settings: Settings,
@@ -312,6 +422,8 @@ def plan_cleanup(
     run: ExportRun,
     include_unverified: bool = False,
     mode: str = "delete",
+    archive_only_album_ids: list[int] | None = None,
+    review_archive_only: bool = False,
 ) -> CleanupPlan:
     """Plan filesystem targets for the requested mode. The primary preview shows delete targets."""
     ok, unverified, modified, failed = classify_albums(session, settings, ws, run)
@@ -332,6 +444,15 @@ def plan_cleanup(
         file_count=0, track_count=0, unverified=unverified,
         has_flac="flac" in (run.destinations or []),
     )
+    archive_only_ids = set(archive_only_album_ids or ())
+    if (archive_only_ids or review_archive_only) and mode == "archive":
+        choices = _archive_only_candidates(session, settings, ws, run, ok, items, root)
+        plan.archive_only_candidates = [a.view() for a in choices.values()]
+        if not archive_only_ids <= choices.keys():
+            raise CleanupError(Msg("cleanup.archive_only_unavailable"))
+        plan.archive_only_targets = {
+            a.album.folder_rel: a for aid, a in choices.items() if aid in archive_only_ids
+        }
     names = {r.album_id: r.album_name for r in forced_rows}
     plan.forced_albums = [
         {"album_id": a, "name": names.get(a, ""),
@@ -414,6 +535,20 @@ def plan_cleanup(
     plan.files = [to_rel(settings.source, p) for p in loose if p.is_file()]
     plan.left = sorted(p.relative_to(source).as_posix() for p in left)
     plan.file_count = len(plan.files) + whole_file_count
+    for folder_rel, candidate in plan.archive_only_targets.items():
+        ids = [t.id for t in candidate.tracks if t.id is not None]
+        assert candidate.album.id is not None
+        plan.whole_folders.append(folder_rel)
+        plan.album_ids.append(candidate.album.id)
+        plan.track_ids.extend(ids)
+        plan.track_count += len(ids)
+        plan.target_tracks[folder_rel] = ids
+        plan.file_count += len(candidate.inventory.audio) + len(candidate.inventory.extras)
+        extras.extend(p.relative_to(source).as_posix() for p in candidate.inventory.extras)
+    if plan.archive_only_targets:
+        extras.sort()
+        plan.extra_files = extras[:EXTRA_CAP]
+        plan.extra_files_more = max(0, len(extras) - EXTRA_CAP)
     return plan
 
 
@@ -571,6 +706,7 @@ class ArchiveChoice:
     policy: str = "keep_both"
     confirm_overwrite: bool = False
     token: str | None = None
+    archive_only_album_ids: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -583,6 +719,7 @@ class _Target:
     albums: list[str]
     inside: bool  # inside the workspace folder (and not the folder itself)
     files: int = 0  # exported tracks it carries
+    archive_only: bool = False
     rel_dest: PurePosixPath | None = None
     to: Path | None = None
 
@@ -689,6 +826,7 @@ def build_archive_plan(
         for r in session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
         if r.album_id is not None
     }
+    names.update({a.album.id: a.name for a in plan.archive_only_targets.values() if a.album.id is not None})
     folder_of: dict[str, str] = {}
     for key, ids in plan.target_tracks.items():
         for tid in ids[:1]:
@@ -714,7 +852,8 @@ def build_archive_plan(
             names.get(tracks[tid].album_id, "") for tid in plan.target_tracks.get(key, []) if tid in tracks
         } - {""})
         groups[gid].targets.append(
-            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside, len(plan.target_tracks.get(key, [])))
+            _Target(key, path, album_rel, is_dir, zip_ws, album_names, inside,
+                    len(plan.target_tracks.get(key, [])), archive_only=key in plan.archive_only_targets)
         )
     unknown = set(overrides) - set(groups)
     if unknown:  # (also a group with nothing to move any more: the albums changed since the preview)
@@ -753,6 +892,9 @@ def build_archive_plan(
     digest = hashlib.sha256()
     digest.update(json.dumps({
         "run": run.id, "default": default_raw, "rules": rules,
+        "archive_only": [
+            [key, a.album.id, a.snapshot] for key, a in plan.archive_only_targets.items()
+        ],
         "groups": [
             {"id": g.id, "dest": str(g.destination), "keep_from": g.keep_from, "no_move": g.do_not_move,
              "error": g.error is not None,
@@ -783,7 +925,8 @@ def _group_view(g: _Group) -> dict[str, Any]:
     moves = [
         {"from": t.key, "to": str(t.to) if t.to is not None else None,
          "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file",
-         "albums": t.albums, "files": t.files, "conflicts": n_conflicts(t)}
+         "albums": t.albums, "files": t.files, "conflicts": n_conflicts(t),
+         **({"archive_only": True} if t.archive_only else {})}
         for t in g.targets if t.inside
     ]
     example = next((m for m in moves if m["to"]), None)
@@ -834,12 +977,14 @@ def archive_preview(
     run: ExportRun,
     include_unverified: bool = False,
     overrides: dict[str, dict[str, Any]] | None = None,
+    archive_only_album_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """What ``archive`` would do: eligibility as for delete but forced albums are allowed. ``groups`` are
     the albums by the rule that matches them, with the destination and the archived path; ``conflicts`` the
     files that already exist at their destination; ``token`` identifies this exact plan."""
     root = _ws_root(settings, ws)
-    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode="archive")
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode="archive",
+                        archive_only_album_ids=archive_only_album_ids, review_archive_only=True)
     raw = general.get_archive_dir(session, settings)
     archive_dir, err = general.validate_archive_dir(session, settings, raw, root) if raw else (None, None)
     has_rules = bool(archive_rules.get_rules(session))
@@ -859,6 +1004,7 @@ def archive_preview(
         "archive_dir": str(archive_dir) if archive_dir is not None else raw,
         "error": err,
         "allowed": configured and bool(plan.album_ids),
+        "archive_only_candidates": plan.archive_only_candidates,
         "album_ids": plan.album_ids,
         "track_count": plan.track_count,
         "file_count": plan.file_count,
@@ -1185,9 +1331,11 @@ def _archive_targets(
     ap = build_archive_plan(session, settings, ws, run, plan, root, choice.groups)
     if choice.token is not None and choice.token != ap.token:
         raise CleanupError(Msg("cleanup.archive_stale"))
-    if choice.policy == "overwrite" and not choice.confirm_overwrite and ap.conflicts:
+    if choice.policy == "overwrite" and not choice.confirm_overwrite and (ap.conflicts or plan.archive_only_targets):
         raise CleanupError(Msg("cleanup.overwrite_unconfirmed"))
     for g in ap.groups:  # nothing is touched unless every group that moves has a usable destination
+        if g.do_not_move and any(t.archive_only for t in g.targets):
+            raise CleanupError(Msg("cleanup.archive_only_no_move"))
         if not g.do_not_move and g.error is not None:
             if isinstance(g.error, dict) and g.error.get("code") in ("cleanup.no_archive_dir", "cleanup.group_no_destination"):
                 raise CleanupError(g.error)
@@ -1212,6 +1360,8 @@ def _archive_targets(
     report["skipped"] = []
     report["overwritten"] = []
     report["skipped_count"] = report["overwritten_count"] = report["renamed_count"] = 0
+    if plan.archive_only_targets:
+        report["archive_only_album_ids"] = sorted(set(choice.archive_only_album_ids))
     tracks = {
         t.id: resolve_inside(settings.source, t.rel_path) if not sources.is_zip(ws) else None
         for t in session.exec(select(Track).where(col(Track.id).in_(plan.track_ids or [-1]))).all()
@@ -1251,8 +1401,16 @@ def _archive_targets(
                     continue
                 if not path.exists():
                     fail(Msg("cleanup.absent"))
-                    handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
+                    if not t.archive_only:
+                        handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
                     continue
+                if t.archive_only:
+                    candidate = plan.archive_only_targets[key]
+                    source = settings.source.resolve()
+                    state = _archive_only_inventory(source, source / key, candidate.tracks)
+                    if state is None or state[1] != candidate.snapshot:
+                        fail(Msg("cleanup.archive_stale"))
+                        continue
                 if g.do_not_move:  # only removed from the workspace: the source files are not touched
                     report["not_moved"].append(rel)
                     handled.update(plan.target_tracks.get(key, []))
@@ -1296,6 +1454,7 @@ def _archive_targets(
                             archive_dir=str(g.destination),
                             archive_rel=done.dest.relative_to(g.destination).as_posix(),
                             files=done.files,
+                            archive_only=t.archive_only,
                         )
                     )
                     session.commit()  # the move happened: record it even if a later one fails
@@ -1303,7 +1462,8 @@ def _archive_targets(
                         {"from": rel, "to": str(done.dest),
                          "kind": "zip" if t.is_zip else "folder" if t.is_dir else "file",
                          "files": done.files, "renamed": done.dest.name != path.name, "renamed_files": done.renamed,
-                         "overwritten": len(done.overwritten), "skipped": len(done.skipped)}
+                         "overwritten": len(done.overwritten), "skipped": len(done.skipped),
+                         **({"archive_only": True} if t.archive_only else {})}
                     )
                 if done.whole:
                     handled.update(plan.target_tracks.get(key, []))
@@ -1376,7 +1536,11 @@ def execute_cleanup(
         raise CleanupError(Msg("cleanup.invalid_mode", mode=mode))
     if ws.source_kind == "cue" and mode != "keep":
         raise CleanupError(Msg("cue.keep_only"))
-    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode=mode)
+    archive_only_ids = archive.archive_only_album_ids if archive is not None else []
+    if archive_only_ids and (mode != "archive" or not archive or not archive.token):
+        raise ConfirmationError(Msg("cleanup.archive_only_review"))
+    plan = plan_cleanup(session, settings, ws, run, include_unverified, mode=mode,
+                        archive_only_album_ids=archive_only_ids)
     if plan.errors:
         raise CleanupError(join(plan.errors, sep=" "))
     root = _ws_root(settings, ws)

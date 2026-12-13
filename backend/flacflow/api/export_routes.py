@@ -669,11 +669,13 @@ class ArchiveChoiceIn(BaseModel):
     policy: str = "keep_both"
     confirm_overwrite: bool = False
     token: str  # of the preview the choices were made on: a run on changed files is refused
+    archive_only_album_ids: list[int] = []
 
 
 class ArchivePreviewIn(BaseModel):
     include_unverified: bool = False
     groups: list[ArchiveGroupIn] = []
+    archive_only_album_ids: list[int] = []
 
 
 def _overrides(groups: list[ArchiveGroupIn]) -> dict[str, dict[str, Any]]:
@@ -726,7 +728,7 @@ def archive_preview(
     run = _run(session, run_id)
     try:
         return cleanup_mod.archive_preview(
-            session, settings, ws, run, body.include_unverified, _overrides(body.groups)
+            session, settings, ws, run, body.include_unverified, _overrides(body.groups), body.archive_only_album_ids
         )
     except cleanup_mod.CleanupError as exc:
         raise HTTPException(400, detail(exc)) from exc
@@ -762,7 +764,8 @@ def cleanup_run(
         choice = None
         if body.archive is not None:
             choice = cleanup_mod.ArchiveChoice(
-                _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite, body.archive.token
+                _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite,
+                body.archive.token, body.archive.archive_only_album_ids,
             )
         try:
             cleanup_mod.execute_cleanup(

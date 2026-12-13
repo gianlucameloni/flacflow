@@ -43,6 +43,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
                 <span className="ml-2 text-zinc-500 dark:text-zinc-400">
                   {m.kind === "folder" ? t("export.kindFolder") : m.kind === "zip" ? "ZIP" : t("export.kindFile")} · {t("count.file", { n: m.files })}
                   {m.renamed ? t("export.renamedNameAlready") : ""}
+                  {m.archive_only && <> · {t("cleanup.archiveOnly")}</>}
                 </span>
               </li>
             ))}

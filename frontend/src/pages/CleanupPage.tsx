@@ -85,6 +85,7 @@ function CleanupFlow() {
     watching.current = false;
     if (j.phase === "error" || !j.report) {
       toast(j.error ? t.msg(j.error) : t("cleanup.failedTitle"), "error");
+      void qc.invalidateQueries({ queryKey: ["cleanup-preview"] });
       return;
     }
     const r = j.report;
@@ -127,7 +128,7 @@ function CleanupFlow() {
         </EmptyState>
       </div>
     );
-  return <CleanupForm runId={latest.id} job={mine && j && j.running ? j : null} onStarted={(s) => { watching.current = true; setWatched(true); setDismissed(false); qc.setQueryData(["cleanup-job"], s); }} />;
+  return <CleanupForm key={latest.id} runId={latest.id} job={mine && j && j.running ? j : null} onStarted={(s) => { watching.current = true; setWatched(true); setDismissed(false); qc.setQueryData(["cleanup-job"], s); }} />;
 }
 
 function CleanupDone({ job, onContinue }: { job: CleanupJobState; onContinue: () => void }) {
@@ -181,6 +182,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const [defaulted, setDefaulted] = useState(false);
   // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
   const [changes, setChanges] = useState<Record<string, GroupChange>>({});
+  const [archiveOnlyIds, setArchiveOnlyIds] = useState<number[]>([]);
   const [policy, setPolicy] = useState<ConflictPolicy>("keep_both");
   const [pickingGroup, setPickingGroup] = useState<ArchiveGroup | null>(null);
   const [ask, setAsk] = useState<"delete" | "overwrite" | null>(null);
@@ -206,20 +208,26 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
       setMode(lastMode !== null && ok(lastMode) ? lastMode : p.archive.allowed ? "archive" : "keep");
     }
   }, [p, defaulted, lastMode]);
-  const choiceList = useMemo<ArchiveGroupChoice[]>(
-    () => Object.entries(changes).filter(([, c]) => Object.keys(c).length > 0).map(([id, c]) => ({ id, ...c })),
-    [changes],
-  );
+  const choiceList = useMemo<ArchiveGroupChoice[]>(() => {
+    const activeGroups = new Set(p?.archive.groups.map((g) => g.id));
+    for (const candidate of p?.archive.archive_only_candidates ?? []) {
+      if (archiveOnlyIds.includes(candidate.album_id)) activeGroups.add(candidate.group_id);
+    }
+    return Object.entries(changes)
+      .filter(([id, c]) => activeGroups.has(id) && Object.keys(c).length > 0)
+      .map(([id, c]) => ({ id, ...c }));
+  }, [p, archiveOnlyIds, changes]);
   // the plan for this run: groups by rule, destinations, conflicts and the token the run must present
   const archiveQ = useQuery({
-    queryKey: ["cleanup-preview", "archive", runId, includeUnverified, JSON.stringify(choiceList)],
-    queryFn: () => api.archivePreview(runId, includeUnverified, choiceList),
+    queryKey: ["cleanup-preview", "archive", runId, includeUnverified, choiceList, archiveOnlyIds],
+    queryFn: () => api.archivePreview(runId, includeUnverified, choiceList, archiveOnlyIds),
     placeholderData: keepPreviousData,
     ...frozen,
     enabled: !running && mode === "archive" && !!p?.archive.allowed,
   });
   const ap = archiveQ.data;
-  const archiveReady = !!ap && !archiveQ.isFetching && !archiveQ.isPlaceholderData && ap.groups.every((g) => g.do_not_move || !g.error);
+  const archiveReady = !!ap?.allowed && !archiveQ.isError && !archiveQ.isFetching && !archiveQ.isPlaceholderData &&
+    ap.groups.every((g) => g.do_not_move ? !g.moves.some((m) => m.archive_only) : !g.error);
   const change = (g: ArchiveGroup, c: GroupChange) => setChanges((cur) => ({ ...cur, [g.id]: { ...cur[g.id], ...c } }));
   const start = useMutation({
     mutationFn: (overwriteOk: boolean) =>
@@ -230,7 +238,10 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
         allow_delete_without_flac: allowNoFlac,
         archive:
           mode === "archive" && ap
-            ? { groups: choiceList, policy, confirm_overwrite: policy === "overwrite" && overwriteOk, token: ap.token }
+            ? {
+              groups: choiceList, policy, confirm_overwrite: policy === "overwrite" && overwriteOk,
+              token: ap.token, archive_only_album_ids: archiveOnlyIds,
+            }
             : undefined,
       }),
     onSuccess: (s) => {
@@ -259,7 +270,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const onRun = () => {
     if (mode === "keep" && p?.unexported_album_ids.length) setDiscardIds(p.unexported_album_ids);
     else if (mode === "delete") setAsk("delete");
-    else if (mode === "archive" && ap && ap.conflict_count > 0 && policy === "overwrite") setAsk("overwrite");
+    else if (mode === "archive" && ap && (ap.conflict_count > 0 || archiveOnlyIds.length > 0) && policy === "overwrite") setAsk("overwrite");
     else start.mutate(false);
   };
 
@@ -284,9 +295,11 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   if (!p) return <Loading />;
 
   // the albums the chosen mode takes, from the preview
-  const modeIds = new Set(mode === "keep" ? p.keep_album_ids : mode === "archive" ? p.archive.album_ids : p.album_ids);
+  const archive = ap ?? p.archive;
+  const candidates = p.archive.archive_only_candidates ?? [];
+  const modeIds = new Set(mode === "keep" ? p.keep_album_ids : mode === "archive" ? archive.album_ids : p.album_ids);
   const unexported = new Set(p.unexported_album_ids);
-  const rows = p.albums.filter((a) => modeIds.has(a.album_id));
+  const rows = [...p.albums, ...(mode === "archive" ? candidates : [])].filter((a) => modeIds.has(a.album_id));
   const blockedIds = new Map(p.blocked.map((b) => [b.album_id, b]));
   const unverifiedIds = new Set(p.unverified.map((u) => u.album_id));
   const q = filter.trim().toLowerCase();
@@ -299,8 +312,8 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
   const many = rows.length > MANY || movesCount > MANY;
   const groupOpen = (g: ArchiveGroup) => openGroups[g.id] ?? (groups.length === 1 && !many);
   const destinations = groups.filter((g) => !g.do_not_move && !g.error && g.moves.length > 0).length;
-  const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? p.archive.file_count : p.file_count;
-  const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? p.archive.album_ids.length : p.album_ids.length;
+  const files = mode === "keep" ? rows.reduce((n, a) => n + a.files, 0) : mode === "archive" ? archive.file_count : p.file_count;
+  const albumsN = mode === "keep" ? p.keep_album_count : mode === "archive" ? archive.album_ids.length : p.album_ids.length;
   const exclusions = [
     ...(includeUnverified ? [] : p.unverified),
     ...(mode === "delete" ? p.forced_albums : []),
@@ -361,7 +374,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
           {t.msg(e)}
         </p>
       ))}
-      {run.data && run.data.status === "done" && run.data.totals.error === 0 && run.data.totals.verify_failed === 0 && (run.data.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={run.data as ExportRun} />}
+      {candidates.length === 0 && run.data && run.data.status === "done" && run.data.totals.error === 0 && run.data.totals.verify_failed === 0 && (run.data.forced?.length ?? 0) === 0 && <AutoModeSuggestion run={run.data as ExportRun} />}
 
       <Section title={t("cleanup.sources")} subtitle={mode === "keep" ? t("export.keepAlbumsMessage", { n: p.keep_album_count }) : undefined} testId="cleanup-step-mode">
         {p.cue && <p className="text-sm" data-testid="cleanup-cue">{t("be.cue.keep_only")}</p>}
@@ -415,7 +428,7 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
         title={t("cleanup.albums")}
         subtitle={
           mode === "archive"
-            ? t("export.archiveAlbumsMessage", { albums: t("count.album", { n: p.archive.album_ids.length }), tracks: t("count.track", { n: p.archive.track_count }) })
+            ? t("export.archiveAlbumsMessage", { albums: t("count.album", { n: archive.album_ids.length }), tracks: t("count.track", { n: archive.track_count }) })
             : mode === "delete"
               ? t("export.deleteAlbumsMessage", { albums: t("count.album", { n: p.album_ids.length }), tracks: t("count.track", { n: p.track_count }) })
               : undefined
@@ -444,6 +457,8 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
                   <td className="px-2 py-1 text-xs">
                     {job ? (
                       <StatusIcon status={statusOf(a.album_id)} />
+                    ) : mode === "archive" && archiveOnlyIds.includes(a.album_id) ? (
+                      <span>{t("cleanup.archiveOnly")}</span>
                     ) : mode === "keep" && unexported.has(a.album_id) ? (
                       <span className="text-amber-700 dark:text-amber-400">{t("cleanup.unexported")}</span>
                     ) : blockedIds.get(a.album_id)?.kind === "output_unavailable" ? (
@@ -480,12 +495,52 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
         )}
       </Section>
 
+      {mode === "archive" && p.archive.allowed && candidates.length > 0 && (
+        <Section title={t("cleanup.archiveOnlyTitle")} subtitle={t("cleanup.archiveOnlyDescription")} testId="cleanup-archive-only">
+          <ul className="space-y-2">
+            {candidates.map((a) => {
+              const stays = choiceList.some((g) => g.id === a.group_id && g.do_not_move);
+              return (
+                <li key={a.album_id}>
+                  <label className="flex items-start gap-2 rounded-md border border-zinc-200 p-2 text-sm dark:border-zinc-700">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={archiveOnlyIds.includes(a.album_id)}
+                      disabled={busy || stays}
+                      aria-label={t("cleanup.archiveOnlyChoice", { folder: a.folder })}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setArchiveOnlyIds((ids) => checked ? [...ids, a.album_id].sort((a, b) => a - b) : ids.filter((id) => id !== a.album_id));
+                      }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{a.name}</span>
+                      <span className="block break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">{a.folder}</span>
+                      {stays && <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("archive.doNotMove")}</span>}
+                    </span>
+                    <span>{t("cleanup.archiveOnly")}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+
       {mode === "archive" && p.archive.allowed && (
         <Section title={t("cleanup.archiveSection")} testId="cleanup-detail">
           {!ap && (
             <p className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400"><Spinner /> {t("archive.updating")}</p>
           )}
-          {archiveQ.error && <p className="text-sm text-red-700 dark:text-red-400">{archiveQ.error.message}</p>}
+          {archiveQ.error && (
+            <div className="space-y-2">
+              <p className="text-sm text-red-700 dark:text-red-400">{archiveQ.error.message}</p>
+              {archiveOnlyIds.length > 0 && (
+                <Button size="sm" onClick={() => setArchiveOnlyIds([])}>{t("cleanup.clearArchiveOnly")}</Button>
+              )}
+            </div>
+          )}
           {filterBox(movesCount)}
           <ul className="space-y-2" data-testid="archive-groups">
             {groups.map((g) => (
@@ -532,18 +587,18 @@ function CleanupForm({ runId, job, onStarted }: { runId: number; job: CleanupJob
             </div>
           )}
           <div className="space-y-1 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
-            {p.archive.left.length > 0 && (
+            {archive.left.length > 0 && (
               <div className="text-amber-700 dark:text-amber-400">
-                {t.rich("export.leftUnexported", { n: p.archive.left.length, list: <span className="font-mono">{p.archive.left.join(", ")}</span> })}
+                {t.rich("export.leftUnexported", { n: archive.left.length, list: <span className="font-mono">{archive.left.join(", ")}</span> })}
               </div>
             )}
-            {p.archive.extra_files.length > 0 && (
+            {archive.extra_files.length > 0 && (
               <div data-testid="cleanup-extra">
-                {t.rich("export.extraArchived", { list: <span className="font-mono">{p.archive.extra_files.join(", ")}</span> })}
-                {p.archive.extra_files_more > 0 && ` +${p.archive.extra_files_more}`}
+                {t.rich("export.extraArchived", { list: <span className="font-mono">{archive.extra_files.join(", ")}</span> })}
+                {archive.extra_files_more > 0 && ` +${archive.extra_files_more}`}
               </div>
             )}
-            <div>{t.rich("export.filesInvolvedArchive", { n: <strong>{p.archive.file_count}</strong> })}</div>
+            <div>{t.rich("export.filesInvolvedArchive", { n: <strong>{archive.file_count}</strong> })}</div>
           </div>
         </Section>
       )}
@@ -741,7 +796,7 @@ function ArchiveGroupCard({
           {t("count.album", { n: g.moves.length })} · {t("count.file", { n: g.file_count ?? 0 })}
         </span>
         <label className="ml-auto flex items-center gap-2">
-          <input type="checkbox" checked={g.do_not_move} disabled={busy} onChange={(e) => onChange({ do_not_move: e.target.checked })} data-testid="archive-do-not-move" />
+          <input type="checkbox" checked={g.do_not_move} disabled={busy || !g.do_not_move && g.moves.some((m) => m.archive_only)} onChange={(e) => onChange({ do_not_move: e.target.checked })} data-testid="archive-do-not-move" />
           <span>{t("archive.doNotMove")}</span>
         </label>
       </div>
@@ -803,7 +858,10 @@ function ArchiveGroupCard({
             <tbody>
               {moves.map((m) => (
                 <tr key={m.from} className="border-b border-zinc-100 align-top dark:border-zinc-800" data-testid="archive-album-row">
-                  <td className="px-2 py-1">{(m.albums ?? []).join(", ") || "—"}</td>
+                  <td className="px-2 py-1">
+                    {(m.albums ?? []).join(", ") || "—"}
+                    {m.archive_only && <span className="block text-zinc-500 dark:text-zinc-400">{t("cleanup.archiveOnly")}</span>}
+                  </td>
                   <td className="max-w-[16rem] px-2 py-1"><span className="block truncate font-mono" title={m.from} data-testid="archive-row-from">{m.from}</span></td>
                   <td className="px-2 py-1"><span className="break-all font-mono text-indigo-700 dark:text-indigo-300" data-testid="archive-row-to">{m.to ?? "—"}</span></td>
                   <td className="px-2 py-1 text-right tabular-nums">{m.files ?? 0}</td>
