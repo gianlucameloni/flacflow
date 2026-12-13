@@ -48,6 +48,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
         {progress ? (STAGE_LABELS[progress.stage] ?? t.msg(progress.message)) : t("workspace.starting")}
         {progress && progress.stage === "scanning" && progress.done > 0 ? ` — ${t("workspace.filesFoundN", { n: progress.done })}` : ""}
         {progress && (progress.stage === "reading" || progress.stage === "converting") ? ` — ${progress.done} / ${progress.total}` : ""}
+        {progress && progress.stage === "splitting" ? ` · ${progress.done} / ${progress.total}` : ""}
         {progress && progress.stage === "extracting" && progress.total > 0 ? ` — ${fmtSize(progress.done)} / ${fmtSize(progress.total)}` : ""}
       </p>
       <Progress done={progress?.done ?? 0} total={pct === null ? 0 : progress?.total} />
@@ -336,6 +337,7 @@ export function WorkspacePage() {
         subtitle={
           <>
             {t("workspace.workAreaLabel")} <span className="font-mono text-xs" data-testid="ws-source">{w.root_rel || w.name}</span>
+            {w.source_kind === "cue" && <Badge tone="info" className="ml-1.5" data-testid="cue-badge">{t("cue.label")}</Badge>}
             {w.source_kind === "zip" && (
               <Badge tone="info" className="ml-1.5 align-middle" title={t("workspace.theWorkspaceWorks")} data-testid="zip-badge">
                 <Archive size={11} aria-hidden /> {t("common.zip")}

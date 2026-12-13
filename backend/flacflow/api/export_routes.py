@@ -707,6 +707,7 @@ def cleanup_preview(
     return {
         **plan.view(),
         "albums": cleanup_mod.album_rows(session, ws, run, plan),
+        "cue": ws.source_kind == "cue",
         "archive": cleanup_mod.archive_preview(session, settings, ws, run, include_unverified),
     }
 
