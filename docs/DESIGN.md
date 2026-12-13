@@ -224,7 +224,7 @@ The Phone destination uses the profile key `opus` and supports Opus, AAC and ALA
 
 An active manual workspace survives a service restart. Compare sessions and job progress have in-memory state. On close, the workspace manager drops session data and staging files. To decide whether to prompt about unexported edits, it compares effective values with the last successful export in the session, or with the original values for a track that has never been exported. Undo can return a track to its exported state.
 
-### 14.2 Export without history
+### 14.2 How exports use the current destination
 
 A normal export tests the proposed paths against the files present now. Its choices apply to this run. Reorganizing a previously exported library is a separate previewable operation (§14.7). Recovery uses the affected run's records (§6.4).
 
