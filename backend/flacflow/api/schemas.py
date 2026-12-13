@@ -24,3 +24,10 @@ class EditTagsRequest(BaseModel):
 class RestoreRequest(BaseModel):
     track_ids: list[int] | None = None
     album_id: int | None = None
+
+
+class TimelineMoveRequest(BaseModel):
+    workspace_id: int = Field(gt=0)
+    cursor: int = Field(ge=0)
+    head_revision: str = Field(min_length=1, max_length=128)
+    target: int = Field(ge=0)

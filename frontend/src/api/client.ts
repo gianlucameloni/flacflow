@@ -75,6 +75,9 @@ import type {
   CoverProbe,
   CoverSearchResult,
   HistoryResult,
+  EditTimelineState,
+  TimelineEntry,
+  TimelineTrackDiff,
   PictureAction,
   UploadedPicture,
   Hints,
@@ -169,6 +172,13 @@ export const api = {
     });
   },
   redo: () => enqueueHistory("navigate", () => request<HistoryResult>("api/workspace/redo", { method: "POST" })),
+  editTimeline: () => request<EditTimelineState>("api/workspace/timeline"),
+  timelineDetails: (entry: TimelineEntry, offset: number) =>
+    request<{ total: number; items: TimelineTrackDiff[] }>(
+      `api/workspace/timeline/${entry.seq}?revision=${encodeURIComponent(entry.revision)}&offset=${offset}`,
+    ),
+  moveTimeline: (body: { workspace_id: number; cursor: number; head_revision: string; target: number }) =>
+    enqueueHistory("navigate", () => request<HistoryResult>("api/workspace/timeline", { method: "POST", ...json(body) })),
   restoreAlbum: (albumId: number) =>
     writeHistory("api/workspace/restore", {
       method: "POST",

@@ -81,7 +81,7 @@ def run_pipeline(
                 before = {t.id: t.tags for t in current.tracks if t.id in trace_tracks}
                 changes = []
                 for t in res.tracks:
-                    if t.id in before and (entries := _tag_diff(before[t.id], t.tags)):
+                    if t.id in before and (entries := tag_diff(before[t.id], t.tags)):
                         changes.append({"track_id": t.id, "tags": entries})
                 if changes:
                     trace.append(RuleTrace(position, spec.id, spec.type, changes))
@@ -98,7 +98,7 @@ def _picture_sig(pics: list[dict[str, Any]]) -> list[tuple[str, int]]:
     return [(p["hash"], p.get("type", 3)) for p in pics]
 
 
-def _tag_diff(before: T.Tags, after: T.Tags) -> list[dict[str, Any]]:
+def tag_diff(before: T.Tags, after: T.Tags) -> list[dict[str, Any]]:
     """Compare tag keys case-insensitively, reporting respellings as changes."""
     entries: list[dict[str, Any]] = []
     b = {k.casefold(): (k, v) for k, v in before.items()}
@@ -120,7 +120,7 @@ def _tag_diff(before: T.Tags, after: T.Tags) -> list[dict[str, Any]]:
 
 def diff_track(before: TrackState, after: TrackState) -> dict[str, Any] | None:
     """Per-track diff of tags and pictures, or None if nothing changed."""
-    entries = _tag_diff(before.tags, after.tags)
+    entries = tag_diff(before.tags, after.tags)
     pictures = None
     if _picture_sig(before.pictures) != _picture_sig(after.pictures):
         pictures = {"before": before.pictures, "after": after.pictures}

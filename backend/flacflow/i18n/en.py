@@ -797,6 +797,8 @@ EN: dict[str, Any] = {
     "workspace.close_cleanup_running": "Cleanup running: wait for it to finish before closing the workspace",
     "workspace.close_automatic_running": "Automatic processing running: no workspace to close",
     "unexported_changes": "There are unexported changes: closing the workspace loses them.",
+    "history.timeline_busy": "Finish the export or cleanup before moving through edit history.",
+    "history.timeline_changed": "Edit history has changed. Choose a state from the updated timeline.",
     "history.changed": "History has changed. The selected edit can no longer be undone.",
     "history.nothing_undo": "Nothing to undo",
     "history.nothing_redo": "Nothing to redo",
