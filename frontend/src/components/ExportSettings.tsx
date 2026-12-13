@@ -22,6 +22,7 @@ import { Link } from "@tanstack/react-router";
 import { IntlFormatCard } from "./GeneralSections";
 import { SectionShell, SettingsLink } from "./SettingsShell";
 import { useT } from "../i18n";
+import { comparablePath, isAbsolutePath, siblingPath } from "../nativePaths";
 
 
 function Help() {
@@ -72,9 +73,10 @@ function DestinationEditor<T extends DestinationConfig>({
   const t = useT();
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
   const [picking, setPicking] = useState(false);
-  const base = value.base_path.replace(/\/+$/, "");
-  const inRoot = roots.some((r) => base === r.replace(/\/+$/, "") || base.startsWith(r.replace(/\/+$/, "") + "/"));
-  const baseError = !base.startsWith("/") ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
+  const base = value.base_path;
+  const key = comparablePath(base);
+  const inRoot = roots.map(comparablePath).some((root) => key === root || key.startsWith(root + "/"));
+  const baseError = !isAbsolutePath(base) ? t("exportSettings.anAbsolutePath") : !inRoot ? t("exportSettings.outsideTheAllowed") : null;
   const [advOpen, setAdvOpen] = usePersistentState<boolean>(`flacflow.exportAdvanced.${ext}`, false);
   const phone = ext === "opus" || ext === "m4a";
   // a disabled destination is one line: its fields are not needed until it is turned on
@@ -933,18 +935,15 @@ function SanitisationCard() {
   );
 }
 
-const trimSlash = (p: string) => p.replace(/\/+$/, "");
-
 /** One-time notice (UX review 2, P2-5): a phone folder equal to the MP3 one is suggested to be separate. Nothing is changed. */
 function PhoneFolderNotice() {
   const t = useT();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
   const [dismissed, setDismissed] = usePersistentState<boolean>("flacflow.phoneFolderNotice", false);
   if (dismissed) return null;
-  const shared = (profiles.data ?? []).find((p) => p.opus.enabled && trimSlash(p.opus.base_path) !== "" && trimSlash(p.opus.base_path) === trimSlash(p.mp3.base_path));
+  const shared = (profiles.data ?? []).find((p) => p.opus.enabled && p.opus.base_path !== "" && comparablePath(p.opus.base_path) === comparablePath(p.mp3.base_path));
   if (!shared) return null;
-  const mp3 = trimSlash(shared.mp3.base_path);
-  const suggestion = `${mp3.slice(0, Math.max(mp3.lastIndexOf("/"), 0))}/phone`;
+  const suggestion = siblingPath(shared.mp3.base_path, "phone");
   return (
     <Alert tone="info" data-testid="phone-folder-notice">
       <div className="flex flex-wrap items-center gap-2">

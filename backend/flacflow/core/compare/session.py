@@ -244,7 +244,7 @@ class CompareManager:
 
     def safe_export_path(self, raw: str, roots: list[Path] | None = None) -> Path:
         """An absolute container path inside an export or reference root (symlinks resolved)."""
-        if "\x00" in raw or not raw.startswith("/") or ".." in Path(raw).parts:
+        if not dst.is_absolute_path(raw) or ".." in Path(raw).parts:
             raise CompareError(Msg("path.invalid"))
         p = Path(os.path.normpath(raw)).resolve()
         if not any(dst.inside(r, p) for r in (roots if roots is not None else self._roots())):

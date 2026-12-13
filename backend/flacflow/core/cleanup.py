@@ -31,7 +31,6 @@ import errno
 import hashlib
 import json
 import os
-import posixpath
 import secrets
 import shutil
 from collections.abc import Callable
@@ -126,6 +125,10 @@ class _Inventory:
     uncertain: set[Path] = field(default_factory=set)
 
 
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
 def _inventory(folder: Path) -> _Inventory:
     """Inspect hidden entries too. Links, special files and unreadable entries rule out a whole-folder move/delete."""
     inventory = _Inventory()
@@ -137,7 +140,9 @@ def _inventory(folder: Path) -> _Inventory:
                 for entry in entries:
                     path = Path(entry.path)
                     try:
-                        if entry.is_dir(follow_symlinks=False):
+                        if path.is_junction():
+                            inventory.uncertain.add(path)
+                        elif entry.is_dir(follow_symlinks=False):
                             pending.append(path)
                         elif not entry.is_file(follow_symlinks=False):
                             inventory.uncertain.add(path)
@@ -626,11 +631,11 @@ def _find_conflicts(t: _Target, group: str) -> list[dict[str, Any]]:
     destination *folder* is not a conflict: the files are merged into it."""
     out: list[dict[str, Any]] = []
     to = t.to
-    if to is None or t.path.is_symlink() or not os.path.lexists(to):
+    if to is None or _is_link(t.path) or not os.path.lexists(to):
         return out
     if not t.is_dir:
         return [{"group": group, "from": t.key, "to": str(to), "kind": "file"}]
-    if to.is_symlink() or not to.is_dir():
+    if _is_link(to) or not to.is_dir():
         return [{"group": group, "from": t.key, "to": str(to), "kind": "type"}]
     for dirpath, dirnames, filenames in os.walk(t.path, followlinks=False):
         here = Path(dirpath)
@@ -639,7 +644,7 @@ def _find_conflicts(t: _Target, group: str) -> list[dict[str, Any]]:
         keep = []
         for d in sorted(dirnames):
             td = tdir / d
-            if os.path.lexists(td) and (td.is_symlink() or not td.is_dir()):
+            if os.path.lexists(td) and (_is_link(td) or not td.is_dir()):
                 out.append({"group": group, "from": "/".join([t.key, *parts, d]), "to": str(td), "kind": "type"})
             else:
                 keep.append(d)
@@ -692,7 +697,7 @@ def build_archive_plan(
     for key in (*plan.whole_folders, *plan.files):
         path = resolve_inside(settings.source, key)
         inside = is_inside(root, path) and (path != root or _root_movable(settings, root))
-        is_dir = path.is_dir() and not path.is_symlink()
+        is_dir = path.is_dir() and not _is_link(path)
         album_rel = _album_folder(ws, key, path, zip_ws, folder_of)
         rule = archive_rules.match(rules, album_rel)
         gid = f"rule:{rule['source']}" if rule else GROUP_DEFAULT
@@ -888,7 +893,7 @@ def _sha256(path: Path) -> str:
 
 
 def _copy_file_verified(src: Path, dest: Path) -> None:
-    if src.is_symlink():
+    if _is_link(src):
         raise CleanupError(Msg("cleanup.symlink_skipped", name=src.name))
     shutil.copy2(src, dest)
     if dest.stat().st_size != src.stat().st_size:
@@ -901,7 +906,7 @@ def _copy_verified(src: Path, dest: Path) -> int:
     """Copy a file or a tree (never following symlinks) to the not yet existing ``dest`` and
     verify it. Returns the number of files; raises ``CleanupError`` / ``OSError`` on any problem
     (the caller rolls ``dest`` back)."""
-    if not src.is_dir() or src.is_symlink():
+    if not src.is_dir() or _is_link(src):
         _copy_file_verified(src, dest)
         return 1
     n = 0
@@ -910,7 +915,7 @@ def _copy_verified(src: Path, dest: Path) -> int:
         here = Path(dirpath)
         target = dest / here.relative_to(src)
         for d in dirnames:
-            if (here / d).is_symlink():
+            if _is_link(here / d):
                 raise CleanupError(Msg("cleanup.symlink_skipped", name=d))
             (target / d).mkdir()
         for f in filenames:
@@ -936,7 +941,7 @@ def _mkdirs(path: Path, stop: Path) -> list[Path]:
 
 def _rollback(dest: Path, created: list[Path]) -> None:
     try:
-        if dest.is_dir() and not dest.is_symlink():
+        if dest.is_dir() and not _is_link(dest):
             shutil.rmtree(dest, ignore_errors=True)
         else:
             dest.unlink(missing_ok=True)
@@ -969,7 +974,7 @@ def _move_into_archive(src: Path, dest: Path, stop: Path) -> tuple[int, bool]:
         _rollback(dest, created)
         raise
     try:
-        if src.is_dir() and not src.is_symlink():
+        if src.is_dir() and not _is_link(src):
             shutil.rmtree(src)
         else:
             src.unlink()
@@ -1060,7 +1065,7 @@ def _place_file(src: Path, dest: Path, policy: str, done: _Done, src_rel: str) -
         done.skipped.append((src_rel, str(dest), Msg("cleanup.skipped_exists")))
         return None
     if policy == "overwrite":
-        if dest.is_symlink() or not dest.is_file():
+        if _is_link(dest) or not dest.is_file():
             done.skipped.append((src_rel, str(dest), Msg("cleanup.not_overwritable")))
             return None
         _replace_file(src, dest)
@@ -1084,7 +1089,7 @@ def _archive_one(src: Path, dest: Path, stop: Path, policy: str, src_rel: str) -
     handled by ``policy`` and nothing else in it is touched. Never follows symlinks, never replaces a
     folder by a file or the reverse."""
     done = _Done(dest=dest)
-    is_dir = src.is_dir() and not src.is_symlink()
+    is_dir = src.is_dir() and not _is_link(src)
     if not os.path.lexists(dest):
         done.files, _copied = _move_into_archive(src, dest, stop)
         done.whole = True
@@ -1093,7 +1098,7 @@ def _archive_one(src: Path, dest: Path, stop: Path, policy: str, src_rel: str) -
         done.dest = _place_file(src, dest, policy, done, src_rel)
         done.whole = done.dest is not None
         return done
-    if dest.is_symlink() or not dest.is_dir():  # a file where a folder should go
+    if _is_link(dest) or not dest.is_dir():  # a file where a folder should go
         if policy == "keep_both":
             done.dest = _unique(dest)
             done.files, _copied = _move_into_archive(src, done.dest, stop)
@@ -1108,7 +1113,7 @@ def _archive_one(src: Path, dest: Path, stop: Path, policy: str, src_rel: str) -
 def _merge_dir(src: Path, dest: Path, stop: Path, policy: str, src_rel: str, done: _Done) -> _Done:
     for dirpath, dirnames, filenames in os.walk(src, followlinks=False):  # nothing is touched if a link is found
         for n in (*dirnames, *filenames):
-            if (Path(dirpath) / n).is_symlink():
+            if _is_link(Path(dirpath) / n):
                 raise CleanupError(Msg("cleanup.symlink_skipped", name=n))
     for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
         here = Path(dirpath)
@@ -1119,7 +1124,7 @@ def _merge_dir(src: Path, dest: Path, stop: Path, policy: str, src_rel: str, don
         keep = []
         for d in sorted(dirnames):
             td = tdir / d
-            if os.path.lexists(td) and (td.is_symlink() or not td.is_dir()):
+            if os.path.lexists(td) and (_is_link(td) or not td.is_dir()):
                 done.skipped.append(("/".join([src_rel, *parts, d]), str(td), Msg("cleanup.merge_conflict_type")))
             else:
                 keep.append(d)
@@ -1238,7 +1243,7 @@ def _archive_targets(
                 if not t.inside:
                     fail(Msg("cleanup.outside_ws"))
                     continue
-                if path.is_symlink():
+                if _is_link(path):
                     fail(Msg("cleanup.is_symlink"))
                     continue
                 if not path.exists():
@@ -1286,7 +1291,7 @@ def _archive_targets(
                             is_dir=done.dest.is_dir(),
                             archived_path=str(done.dest),
                             archive_dir=str(g.destination),
-                            archive_rel=posixpath.relpath(str(done.dest), str(g.destination)),
+                            archive_rel=done.dest.relative_to(g.destination).as_posix(),
                             files=done.files,
                         )
                     )
@@ -1326,7 +1331,7 @@ def _delete_target(
     if not is_inside(root, path) or (path == root and not _root_movable(settings, root)):
         report["errors"].append(Msg("cleanup.ignored_outside", name=path.name))
         return
-    if not (path.exists() or path.is_symlink()):
+    if not (path.exists() or _is_link(path)):
         report["errors"].append(Msg("cleanup.ignored_absent", name=path.name))
         handled.update(plan.target_tracks.get(key, []))  # nothing left to preserve
         return
