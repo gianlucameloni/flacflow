@@ -325,9 +325,12 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
         tmp = f".flacflow-player-{uuid4().hex}.part"
         dest_id = dest.identity()
         fd = dest.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_FLAGS)
+        temp_id = None
         try:
-            with os.fdopen(fd, "wb") as file, _file(src, name, entry.source) as original:
-                source_hash = _digest(original, stop, file)
+            with os.fdopen(fd, "wb") as file:
+                temp_id = _fingerprint(os.fstat(file.fileno()))[:2]
+                with _file(src, name, entry.source) as original:
+                    source_hash = _digest(original, stop, file)
                 file.flush()
                 os.fsync(file.fileno())
                 written_identity = _fingerprint(os.fstat(file.fileno()))[:3]
@@ -347,9 +350,12 @@ def _copy(folders: Folders, entry: Candidate, protected: set[dst.Ident], stop: t
                     raise CopyError(Msg("player_copy.stale"))
                 publish_new(dest.name(tmp), dest.name(name), dir_fd=dest.fd)
         finally:
-            with suppress(FileNotFoundError):
-                if dest.fd is not None or dest.identity() == dest_id:
-                    os.unlink(dest.name(tmp), dir_fd=dest.fd)
+            if temp_id is not None:
+                with suppress(FileNotFoundError):
+                    if dest.fd is None:
+                        _same_mount(dest.path, dest_id)
+                    if _fingerprint(dest.info(tmp))[:2] == temp_id:
+                        os.unlink(dest.name(tmp), dir_fd=dest.fd)
 
 
 class PlayerCopyManager:

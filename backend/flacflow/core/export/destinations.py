@@ -450,6 +450,16 @@ def _path_has_links(path: Path) -> bool:
     return any(is_link_stat(parent.lstat()) for parent in walk_up(path))
 
 
+def _player_root_problem(status: RootStatus) -> Msg | None:
+    if not status.exists:
+        return Msg("path.missing_mount")
+    if _path_has_links(Path(status.path)):
+        return Msg("player_copy.unsafe")
+    if status.error is not None and status.error.code == "path.not_writable":
+        return None  # The source picker must allow an approved read-only export root.
+    return status.error
+
+
 def list_subfolders(
     settings: Settings, guard: Guard, path: str, kind: str = "export"
 ) -> dict[str, object]:
@@ -477,10 +487,7 @@ def list_subfolders(
             "entries": [
                 {
                     "name": s.path, "path": s.path, "is_root": True,
-                    "blocked": (
-                        Msg("player_copy.unsafe") if player and s.exists and _path_has_links(Path(s.path))
-                        else s.error
-                    ),
+                    "blocked": _player_root_problem(s) if player else s.error,
                 }
                 for s in statuses
             ],
