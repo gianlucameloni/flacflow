@@ -856,3 +856,18 @@ def test_plan_rejects_nested_bases(client, hi_source, settings):
     r = client.post("/api/export/plan", json={"profile_id": prof["id"], "destinations": ["flac", "flac_lite"]})
     assert r.status_code == 200 and not r.json()["ok"]
     assert any("dentro la cartella base" in e for e in r.json()["errors"])
+
+
+def test_reduced_flac_preview(client, hi_source):
+    profile = put_lite(client, enabled=True)
+    open_hi(client)
+    pl = plan(client, ("flac_lite",), profile=profile)
+    body = {k: pl[k] for k in ("profile_id", "destinations", "album_ids", "token")}
+    for row in pl["items"]:
+        response = client.post("/api/export/plan/audio", json={
+            **body, "track_id": row["track_id"], "destination": "flac_lite",
+        })
+        if row["src_rel"].endswith("03.flac"):
+            assert response.status_code == 204
+        else:
+            assert response.status_code == 200 and response.content.startswith(b"fLaC")

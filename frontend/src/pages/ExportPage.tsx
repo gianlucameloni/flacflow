@@ -13,6 +13,7 @@ import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
 import { ExportRecovery } from "../components/ExportRecovery";
 import { ExportSpace } from "../components/ExportSpace";
+import { useExportListen } from "../components/ExportListen";
 import { ExportTree } from "../components/ExportTree";
 import { ConflictAnalysis } from "../components/ConflictAnalysis";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -370,6 +371,7 @@ function DestCheckWarnings({ plan, kind }: { plan: ExportPlan; kind: "present" |
 // ------------------------------------------------------------------ plan: detailed rows
 
 function PlanTable({
+  listenInput,
   plan,
   albumNames,
   onForce,
@@ -378,12 +380,14 @@ function PlanTable({
 }: {
   plan: ExportPlan;
   albumNames: Record<string, string>;
+  listenInput: PreviewInput | null;
   onForce: (trackId: number, on: boolean) => void;
   /** a click on a file opens its tags (read-only) in a drawer */
   onOpenTags: (r: { track_id: number; destination: Destination; path: string }) => void;
   initialFilter: "all" | "errors" | "existing";
 }) {
   const t = useT();
+  const listen = useExportListen(plan, listenInput);
   const [filter, setFilter] = useState<"all" | "errors" | "existing">(initialFilter);
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
@@ -462,7 +466,7 @@ function PlanTable({
       </div>
       <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
         items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
-      {view === "tree" ? <ExportTree key={plan.token} rows={rows} plan={plan} onTags={onOpenTags} /> :
+      {view === "tree" ? <ExportTree listen={listen} key={plan.token} rows={rows} plan={plan} onTags={onOpenTags} /> :
       <div className="card max-h-[28rem] overflow-auto" data-testid="plan-table">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-800">
@@ -489,6 +493,7 @@ function PlanTable({
                 {list.map((r, idx) => (
                   <tr key={`${r.destination}-${r.track_id}-${r.kind}-${idx}`} className={`border-t border-zinc-100 align-top dark:border-zinc-800 ${r.errors.length ? "bg-red-50 dark:bg-red-950/30" : ""}`} data-error={r.errors.length > 0}>
                     <td className="px-2 py-1 font-mono text-zinc-500 dark:text-zinc-400" title={albumNames[String(r.album_id)]}>
+                      {r.kind === "track" && listen(r)}
                       <button type="button" className="text-left hover:underline" data-testid="plan-row-open" title={t("export.showTags")} onClick={() => onOpenTags({ track_id: r.track_id, destination: r.destination, path: r.path })}>
                         {r.src_rel}
                       </button>
@@ -1224,7 +1229,9 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
+                <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">{t("listen.help")}</p>
                 <PlanTable
+                  listenInput={fresh && request ? request : null}
                   plan={plan}
                   albumNames={plan.albums}
                   onForce={(id, on) => (on ? setForceAsk([id]) : setForce([id], false))}

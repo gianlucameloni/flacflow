@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
+from starlette.concurrency import run_in_threadpool
 
 from ..core import cleanup as cleanup_mod
 from ..core import dest_check, sources, tiers
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
-from ..core.export import conflicts, planner, recovery
+from ..core.export import audition, conflicts, planner, recovery
 from ..core.export import destinations as dst
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
@@ -425,6 +428,66 @@ def export_plan(
 
 class ConflictRequest(PlanRequest):
     token: str
+
+
+class AuditionRequest(ConflictRequest):
+    track_id: int
+    destination: Literal["flac", "mp3", "opus", "flac_lite"]
+
+
+@router.post("/export/plan/audio")
+async def audition_track(
+    body: AuditionRequest,
+    request: Request,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    cancel = threading.Event()
+
+    def prepare() -> Response:
+        plan, profile = _plan(session, ws, settings, body)
+        if plan.token != body.token:
+            raise fail(409, "export.plan_changed")
+        row = next((r for r in plan.items if r.track_id == body.track_id and r.destination == body.destination), None)
+        track = session.get(Track, body.track_id)
+        if not row or not track or track.workspace_id != ws.id or row.errors:
+            raise fail(409, "audition.unavailable")
+        try:
+            src = sources.resolve_source(settings, track.rel_path)
+            st = src.stat()
+        except (OSError, ValueError) as exc:
+            raise fail(404, "track.source_unavailable") from exc
+        if st.st_size != track.size or st.st_mtime_ns != track.mtime_ns:
+            raise fail(409, "export.plan_changed")
+        cfgs = prof.load_configs(profile)
+        enc_id = profile.mp3.get("encoder_profile_id")
+        enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
+        channels = track.channels
+        if not track.lossy and (body.destination == "mp3" or
+                                (body.destination == "opus" and cfgs["opus"].codec != "alac")):
+            channels = min(channels, 2)
+        headers = {"Cache-Control": "no-store", "X-Audio-Duration": str(track.duration),
+                   "X-Audio-Channels": str(channels)}
+        with request.app.state.gate.slot(cancel, timeout=1) as available:
+            if not available:
+                raise fail(503, "audition.busy")
+            commands, mime = audition.pipeline(src, track, body.destination, cfgs, enc)
+            if not commands:
+                # The audio is unchanged. Let the browser use the existing range endpoint.
+                return Response(status_code=204, headers=headers)
+            data = audition.render(commands, cancel)
+            return Response(data, media_type=mime, headers=headers)
+
+    future = asyncio.create_task(run_in_threadpool(prepare))
+    try:
+        while not future.done():
+            await asyncio.wait([future], timeout=0.25)
+            if not future.done() and await request.is_disconnected():
+                cancel.set()
+        return future.result()
+    finally:
+        cancel.set()
 
 
 @router.post("/export/plan/conflicts")

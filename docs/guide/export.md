@@ -25,6 +25,21 @@ Open *Folder name* next to a selected album to add a suffix for this export. Cho
 
 After applying the suffix, check *Album folders with suffixes* in the preview for the full paths and review any remaining collisions. The suffix applies to the album folder, including its disc subfolders and accessory files. If the profile has no album folder, FlacFlow adds one above the original layout. This changes where the selected album is exported. Its tags and the profile template stay as they were. Your choices are remembered in the current tab while the workspace is open. To clear a suffix, choose *Profile default*.
 
+### Listen before exporting
+
+In the workspace, click the play button on an album cover to hear the source tracks.
+In the export preview, expand the file details. Click play beside an audio file
+or select a track in the tree to hear that destination. Click again while it
+loads to cancel. The player shows the destination and proposed filename.
+
+FlacFlow uses the selected encoder and keeps the preview in memory. When the
+audio stays the same, it streams the source. For AAC and ALAC, it decodes
+the encoded audio and sends it to the browser as FLAC. The preview skips
+artwork, tag writing and player-specific ReplayGain adjustments. Encoder
+padding can differ at the ends. Previews stop at 96 MiB or 150 seconds
+of encoding time. They leave the output folders and history untouched.
+Player EQ affects what you hear during playback and stays out of the export.
+
 ## Export profiles and encoder profiles
 
 - The export profile stores, for each destination (FLAC, MP3 and, optionally, Opus or AAC and reduced FLAC): whether it is active by default, the

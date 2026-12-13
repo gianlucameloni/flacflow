@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, ChevronDown, X } from "lucide-react";
+import { Archive, ChevronDown, Play, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { toPlayItem, usePlayer } from "../components/Player";
 import { Cover } from "../components/Cover";
 import { AutoSimulation } from "../components/AutoSimulation";
 import { AlbumStatus } from "../components/AlbumStatus";
@@ -59,7 +60,7 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
-function AlbumRow({ a, checked, onToggle, compare }: { compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void }) {
   const t = useT();
   const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
@@ -76,7 +77,11 @@ function AlbumRow({ a, checked, onToggle, compare }: { compare?: () => void; a: 
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={t("tools.selectNamed", { name: albumTitle(a) })} />
       </td>
       <td className="px-3 py-2">
-        <Cover albumId={a.id} has={a.cover !== null} />
+        <button type="button" className="group relative block rounded" data-testid="workspace-play"
+          aria-label={t("listen.album", { name: albumTitle(a) })} title={t("listen.album", { name: albumTitle(a) })} onClick={onListen}>
+          <Cover albumId={a.id} has={a.cover !== null} />
+          <span className="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full bg-zinc-900/80 text-white group-hover:bg-indigo-600"><Play size={13} aria-hidden /></span>
+        </button>
       </td>
       <td className="min-w-0 px-3 py-2">
         <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
@@ -109,6 +114,14 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const allTracks = useQuery({ queryKey: ["all-tracks"], queryFn: api.allTracks, enabled: wsLoaded });
   const coverage = useQuery({ queryKey: ["tag-coverage"], queryFn: api.tagCoverage, enabled: wsLoaded && !!missing });
+  const player = usePlayer();
+  const listen = useMutation({
+    mutationFn: (id: number) => api.albumTracks(id),
+    onSuccess: ({ tracks, album }) => {
+      const queue = tracks.map((track) => toPlayItem(track, albumTitle(album)));
+      if (queue[0]) player.play(queue[0], queue, 0);
+    },
+  });
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
@@ -234,6 +247,10 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
                 a={a}
                 checked={picked.has(a.id)}
                 compare={compare.get(a.id)}
+                onListen={() => {
+                  player.prepareAudio();
+                  if (!listen.isPending) listen.mutate(a.id);
+                }}
                 onToggle={() => {
                   const next = new Set(picked);
                   if (next.has(a.id)) next.delete(a.id);
