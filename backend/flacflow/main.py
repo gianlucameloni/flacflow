@@ -41,6 +41,7 @@ from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .core.analysis_job import AnalysisManager
+from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
 from .core.backup import BackupManager
 from .core.cleanup_job import CleanupManager
@@ -289,7 +290,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backups = BackupManager(settings, engine, notifier.notify)  # DESIGN 14.12
         app.state.backups = backups
         backups.start()
+        app.state.audits = AuditSchedule(app.state)
+        app.state.audits.thread.start()
         yield
+        app.state.audits.stop()
         backups.stop()
         purchases.stop()
         auto.stop()

@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from ..core.audit_schedule import blocked
 from ..core.dest_check import DestinationCheckManager
 from ..core.folder_check import FolderCheckBusy, FolderCheckError, FolderCheckManager
 from ..core.jobslot import JOB_SLOT
@@ -34,6 +35,7 @@ def dest_dep(request: Request) -> DestinationCheckManager:
 
 class FolderCheckRequest(BaseModel):
     path: str
+    duplicates: bool = False
 
 
 @router.get("/folder-check")
@@ -47,18 +49,10 @@ def folder_check_start(
 ) -> dict[str, Any]:
     """Check a folder inside the export roots (read-only on the files)."""
     with JOB_SLOT:
-        if request.app.state.player_copy.is_running():
-            raise fail(409, "player_copy.busy")
-        if request.app.state.exporter.is_running():
-            raise fail(409, "check.export_running")
-        if request.app.state.restructure.is_running():
-            raise fail(409, "check.restructure_running")
-        if request.app.state.cleanup.is_running():
-            raise fail(409, "check.cleanup_running")
-        if request.app.state.automatic.is_active():
-            raise fail(409, "check.automatic_running")
+        if reason := blocked(request.app.state):
+            raise fail(409, reason)
         try:
-            n = mgr.start(body.path)
+            n = mgr.start(body.path, duplicates=body.duplicates)
         except FolderCheckBusy as exc:
             raise HTTPException(409, detail(exc)) from exc
         except FolderCheckError as exc:
@@ -66,6 +60,25 @@ def folder_check_start(
     if n == 0:
         raise fail(404, "check.no_audio")
     return {"started": True, "total": n}
+
+
+class ScheduleRequest(BaseModel):
+    path: str = ""
+    days: Literal[0, 1, 7]
+    duplicates: bool = False
+
+
+@router.get("/folder-check/schedule")
+def audit_schedule(request: Request) -> dict[str, Any]:
+    return request.app.state.audits.view()
+
+
+@router.put("/folder-check/schedule")
+def set_audit_schedule(body: ScheduleRequest, request: Request) -> dict[str, Any]:
+    try:
+        return request.app.state.audits.configure(body.path, body.days, body.duplicates)
+    except FolderCheckError as exc:
+        raise HTTPException(400, detail(exc)) from exc
 
 
 @router.post("/folder-check/cancel")

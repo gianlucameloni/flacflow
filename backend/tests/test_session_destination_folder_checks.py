@@ -676,3 +676,54 @@ def test_loader_stores_the_audio_md5_used_by_the_destination_check(client, libra
     with Session(client.app.state.engine) as s:
         assert all(t.audio_md5 for t in s.exec(select(Track)).all())
     _ = (json, pytest, wait_loaded)
+
+
+def test_folder_duplicate_groups_ignore_tags_and_covers(client, settings):
+    root = settings.export_flac
+    original = unique_flac(root / "album" / "track.flac", 440, [("TITLE", "song")], jpeg_bytes())
+    unique_flac(root / "different.flac", 880, [("TITLE", "song")])
+    copy = root / "mislabelled.flac"
+    copy.write_bytes(original.read_bytes())
+    changed = FLAC(copy)
+    changed["TITLE"] = ["other title"]
+    changed.clear_pictures()
+    changed.save()
+    assert start_check(client, root).status_code == 202
+    wait_folder(client)
+    assert report(client)["duplicates"] is None
+    assert client.post("/api/folder-check", json={"path": str(root), "duplicates": True}).status_code == 202
+    wait_folder(client)
+    rep = report(client)
+    assert rep["duplicates"] == [sorted([copy.name, original.relative_to(root).as_posix()])]
+    assert len({item["audio"]["pcm_sha256"] for item in rep["files"]}) == 2
+    assert FLAC(copy)["TITLE"] == ["other title"]
+
+
+def test_scheduled_folder_check(client, settings, monkeypatch, tmp_path):
+    from datetime import UTC, datetime
+
+    from flacflow.core.audit_schedule import AuditSchedule
+
+    url = "/api/folder-check/schedule"
+    state = client.app.state
+    assert client.get(url).json() == {"days": 0}
+    assert client.put(url, json={"days": 1, "path": str(tmp_path.parent)}).status_code == 400
+    root = settings.export_flac
+    unique_flac(root / "track.flac", 440, [("TITLE", "song")])
+    plan = client.put(url, json={"days": 7, "path": str(root), "duplicates": True}).json()
+    due = datetime.fromisoformat(plan["due"])
+    with monkeypatch.context() as m:
+        m.setattr(state.exporter, "is_running", lambda: True)
+        state.audits.tick(due)
+        assert client.get(url).json() == plan
+    state.audits.tick(datetime.now(UTC))
+    assert state.folder_check.report() is None
+    state.audits.tick(due)
+    wait_folder(client)
+    assert report(client)["duplicates"] == []
+    stored = AuditSchedule(state).view()
+    assert stored["last"]["status"] == "done" and stored["last"]["files"] == 1
+    assert datetime.fromisoformat(stored["due"]) == due + timedelta(days=7)
+    assert client.put(url, json={"days": 0}).json() == {"days": 0}
+    state.audits.tick(due + timedelta(days=10))
+    assert client.get(url).json() == {"days": 0}
