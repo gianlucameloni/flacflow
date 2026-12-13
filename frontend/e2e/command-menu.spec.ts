@@ -17,6 +17,8 @@ test("Italian command palette opens from the header and keyboard and restores fo
   await page.keyboard.press("Control+k");
   await expect(search).toHaveValue("");
   await search.press("ArrowDown");
+  await expect(palette.getByRole("option", { name: "Libreria", exact: true })).toHaveAttribute("aria-selected", "true");
+  await search.press("ArrowDown");
   await expect(palette.getByRole("option", { name: "Impostazioni" })).toHaveAttribute("aria-selected", "true");
   await search.press("Enter");
   await expect(page).toHaveURL(/#\/settings$/);

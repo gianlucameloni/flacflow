@@ -22,8 +22,13 @@ def read_audio_window(
     channels = max(1, min(8, channels or 2))
     stride = channels * 4
     seconds = min(WINDOW_SECONDS, MAX_PCM_BYTES // (rate * stride))
+    # Seeking directly into a short FLAC without a seek table can yield an
+    # empty stream on FFmpeg 7. Decode the first seconds normally. For later
+    # windows keep the fast demuxer seek and trim the final second after decode.
+    coarse = max(0.0, start - 1.0)
+    seek = ["-ss", f"{coarse:.6f}"] if coarse else []
     cmd = [
-        "ffmpeg", "-nostdin", "-v", "error", "-ss", f"{start:.6f}", "-i", str(path),
+        "ffmpeg", "-nostdin", "-v", "error", *seek, "-i", str(path), "-ss", f"{start - coarse:.6f}",
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(seconds), "-ar", str(rate),
         "-ac", str(channels), "-f", "f32le", "-c:a", "pcm_f32le", "-",
     ]
