@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudDownload, Search } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { CloudDownload, Columns2, Search } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { IntlRelease, OnlineFillDiff, OnlineFillField } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
@@ -27,6 +27,8 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const qc = useQueryClient();
   const [release, setRelease] = useState(initialRelease ?? "");
   const [compareEditions, setCompareEditions] = useState(false);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const restoreCompareFocus = useRef(false);
   const [editionRef, setEditionRef] = useState("");
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
@@ -96,10 +98,41 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const sourcesAsked = (data?.asked ?? []).join(", ");
 
+  useEffect(() => {
+    if (!compareEditions && !busy && restoreCompareFocus.current) {
+      restoreCompareFocus.current = false;
+      compareButton.current?.focus();
+    }
+  }, [compareEditions, busy]);
+
+  const closeComparison = () => {
+    restoreCompareFocus.current = true;
+    setCompareEditions(false);
+  };
+
+  if (compareEditions && data) {
+    return (
+      <EditionMatch
+        albumId={albumId}
+        candidates={data.release_candidates}
+        matched={chosen}
+        confirmed={data.confirmed}
+        workspace={tracks.data}
+        workspaceError={tracks.error?.message}
+        onChoose={(id) => {
+          setEditionRef(id);
+          setRelease(id);
+          closeComparison();
+        }}
+        onClose={closeComparison}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-full flex-col" data-testid="online-fill-review">
       <div className="flex-1 space-y-4">
-        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("onlineFill.help")}</p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">{t(editionMode ? "edition.reviewFields" : "onlineFill.help")}</p>
 
         {q.isLoading && (
           <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status" data-testid="of-loading">
@@ -112,7 +145,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
         {data && (
           <>
             <section className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("intlReview.matchedRelease")}</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(chosen && data.confirmed ? "edition.inUse" : "intlReview.matchedRelease")}</h3>
               {chosen ? (
                 <>
                   <ReleaseSummary chosen={chosen} trackCount={trackCount} />
@@ -151,8 +184,8 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                   {t("onlineFill.noMatch", { sources: sourcesAsked })}
                 </p>
               )}
-              {data.release_candidates.length > 0 && !compareEditions && (
-                <Button size="sm" data-testid="compare-editions" onClick={() => setCompareEditions(true)}>{t("edition.title")}</Button>
+              {data.release_candidates.length > 0 && (
+                <Button ref={compareButton} size="sm" icon={Columns2} disabled={busy || apply.isPending} data-testid="compare-editions" onClick={() => setCompareEditions(true)}>{t("edition.title")}</Button>
               )}
               {!chosen && (
                 <form className="flex gap-2" onSubmit={submitSearch}>
@@ -177,16 +210,6 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
               )}
             </section>
 
-            {compareEditions && (
-              <EditionMatch
-                albumId={albumId}
-                candidates={data.release_candidates}
-                tracks={tracks.data?.tracks ?? []}
-                onChoose={(id) => { setEditionRef(id); setRelease(id); setCompareEditions(false); }}
-                onClose={() => setCompareEditions(false)}
-              />
-            )}
-
             {busy && (
               <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
                 <Spinner /> {t("onlineFill.loading")}
@@ -194,7 +217,6 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
             )}
 
             <div className={busy ? "opacity-60" : ""}>
-              {editionMode && <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{t("edition.reviewFields")}</p>}
               {fields.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className={RT.table} data-testid="of-rows">
@@ -289,7 +311,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
           {apply.error && editionMode && (
             <Button disabled={busy} onClick={() => { apply.reset(); void q.refetch(); }}>{t("export.regeneratePreview")}</Button>
           )}
-          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || exporting || compareEditions || unavailable} onClick={() => apply.mutate()} data-testid="of-apply">
+          <Button variant="primary" icon={CloudDownload} disabled={nSelected === 0 || busy || apply.isPending || unavailable || exporting} onClick={() => apply.mutate()} data-testid="of-apply">
             {t("onlineFill.apply", { n: nSelected })}
           </Button>
         </div>
