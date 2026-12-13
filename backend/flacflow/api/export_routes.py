@@ -463,7 +463,12 @@ async def audition_track(
         cfgs = prof.load_configs(profile)
         enc_id = profile.mp3.get("encoder_profile_id")
         enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
-        headers = {"Cache-Control": "no-store", "X-Audio-Duration": str(track.duration)}
+        channels = track.channels
+        if not track.lossy and (body.destination == "mp3" or
+                                (body.destination == "opus" and cfgs["opus"].codec != "alac")):
+            channels = min(channels, 2)
+        headers = {"Cache-Control": "no-store", "X-Audio-Duration": str(track.duration),
+                   "X-Audio-Channels": str(channels)}
         with request.app.state.gate.slot(cancel, timeout=1) as available:
             if not available:
                 raise fail(503, "audition.busy")

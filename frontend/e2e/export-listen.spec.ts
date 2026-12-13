@@ -3,6 +3,11 @@ import { expect, listFiles, test } from "./fixtures";
 test("listen to MP3 and the lossless plan before committing any output", async ({ api, page, state }) => {
   await api.openWorkspace("Acquisti/HDtracks");
   await api.applyPipeline();
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", { items: tracks.map((track) => ({
+    track_id: track.id, ops: [{ op: "set", key: "SYNCEDLYRICS", values: ["[00:00.00]Preview line"] }],
+  })) });
   await page.goto("/#/");
   await page.getByTestId("workspace-play").click();
   await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
@@ -20,6 +25,9 @@ test("listen to MP3 and the lossless plan before committing any output", async (
   await expect(page.getByTestId("player-title")).toContainText(".mp3");
   await expect(page.getByTestId("player-toggle")).toHaveAttribute("aria-label", "Pausa");
   await mp3.click();
+  await page.getByTestId("player-lyrics-open").click();
+  await expect(page.getByTestId("player-lyrics")).toContainText("Preview line");
+  await page.keyboard.press("Escape");
   const unchanged = played();
   await flac.click();
   expect((await unchanged).status()).toBe(204);

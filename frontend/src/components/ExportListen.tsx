@@ -43,12 +43,14 @@ export function useExportListen(plan: ExportPlan, input: Input | null) {
       }
       const blob = response.status === 204 ? null : await response.blob();
       if (controller.signal.aborted) return;
-      player.play({
+      const item = {
         id: nextId++, sourceTrackId: row.track_id, previewKey: key,
         title: t("listen.title", { label, name: row.path.split("/").at(-1) ?? row.path }),
         album: plan.albums[row.album_id] ?? "", duration: Number(response.headers.get("X-Audio-Duration")),
+        channels: Number(response.headers.get("X-Audio-Channels")), size: blob?.size,
         audioUrl: blob ? URL.createObjectURL(blob) : api.trackAudioUrl(row.track_id),
-      });
+      };
+      player.play(item);
     } catch (error) {
       if (!controller.signal.aborted) toast(error instanceof Error ? error.message : t("listen.failed"), "error");
     } finally {
