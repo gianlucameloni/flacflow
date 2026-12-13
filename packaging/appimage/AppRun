@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+app=${APPDIR:-$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)}
+exec "$app/FlacFlow/flacflow.sh" "$@"

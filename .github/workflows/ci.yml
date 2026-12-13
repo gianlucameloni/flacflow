@@ -176,7 +176,11 @@ jobs:
             sha256sum "$archive" > "$archive.sha256"
           done
           python3 packaging/scoop.py flacflow-windows-x64.zip "$GITHUB_REPOSITORY" "$VERSION"
-          gh release upload "v$VERSION" flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends squashfs-tools
+          bash packaging/appimage/build.sh flacflow-linux-x64.zip flacflow-x86_64.AppImage
+          ./flacflow-x86_64.AppImage --appimage-extract-and-run --version | grep -Fx "FlacFlow $VERSION"
+          sha256sum flacflow-x86_64.AppImage > flacflow-x86_64.AppImage.sha256
+          gh release upload "v$VERSION" flacflow-x86_64.AppImage flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
 
   e2e:
     name: End-to-end (Playwright)

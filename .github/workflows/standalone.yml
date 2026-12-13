@@ -56,6 +56,12 @@ jobs:
       - run: python packaging/standalone/build.py
       - name: Launch and export from the extracted archive
         run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
+      - if: runner.os == 'Linux'
+        name: Build and test the AppImage
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends squashfs-tools
+          bash packaging/appimage/build.sh standalone-artifacts/flacflow-linux-x64.zip flacflow-x86_64.AppImage
+          python3 packaging/smoke.py flacflow-x86_64.AppImage
       - if: runner.os == 'Windows'
         name: Validate the Scoop manifest against the packaged launchers
         run: python packaging/scoop.py standalone-artifacts/flacflow-windows-x64.zip "${{ github.repository }}" 0.0.0
