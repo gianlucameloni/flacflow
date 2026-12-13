@@ -35,16 +35,17 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
   }));
   function play(id: number) {
     const item = queue.find((q) => q.id === -id);
-    if (item) player.play(item, queue);
+    if (item) player.play(item, queue, 0);
   }
   return (
-    <Dialog open size="lg" testId="library-detail" title={a.title} subtitle={[a.artist, a.edition, a.provider, a.source].filter(Boolean).join(" · ")}
+    <Dialog open size="lg" testId="library-detail" title={a.title} subtitle={[a.artist, a.edition, a.provider].filter(Boolean).join(" · ")}
       onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
       <div className="flex items-center gap-4">
         <div className="w-24 shrink-0"><LibraryCover album={a} /></div>
         <div className="min-w-0 space-y-1">
           <div className="text-sm">{t("count.track", { n: a.track_count })} · {a.formats.join(" / ")}</div>
           <div className="break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder}</div>
+          {a.source && <div className="break-all text-xs text-zinc-500 dark:text-zinc-400">{t("common.source")} · {a.source}</div>}
           {queue.length > 0 && <Button icon={Play} size="sm" onClick={() => play(-queue[0]!.id)}>{t("library.play")}</Button>}
         </div>
       </div>

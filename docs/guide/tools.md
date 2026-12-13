@@ -17,7 +17,7 @@ index* after you add or move music. *Remove from index* forgets that folder
 and leaves its files on disk.
 
 When you open a new purchase, the workspace checks the last scan for possible
-matches. Expand the notice to see why an album came up and open the copy you
+matches. Expand the notice to see up to 12 matches per album and open the copy you
 already own. The same artist and title can appear on different masters.
 An audio match uses the checksums in the FLAC headers. For a fresh check
 of decoded audio across a folder, use [Folder check](#folder-check).

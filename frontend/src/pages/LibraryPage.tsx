@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderPlus, Library, RefreshCw, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbum, LibraryFolder } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
@@ -37,6 +37,16 @@ export function LibraryPage() {
   });
   const state = scan.data;
   const running = state?.status === "running";
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    // A reconnect may have missed the completion event while polling continued.
+    if (wasRunning.current && !running) {
+      void qc.invalidateQueries({ queryKey: ["library", "folders"] });
+      void qc.invalidateQueries({ queryKey: ["library", "albums"] });
+      void qc.invalidateQueries({ queryKey: ["albums", "library"] });
+    }
+    wasRunning.current = running;
+  }, [running, qc]);
   const active = roots.some((r) => String(r.id) === folder) ? folder : "";
   const results = useQuery({
     queryKey: ["library", "albums", search, active, offset],
@@ -125,7 +135,8 @@ export function LibraryPage() {
           <LibraryCover album={a} />
           <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
           <span className="w-full truncate">{a.artist}</span>
-          <span className={`w-full truncate ${muted}`}>{[a.edition, a.provider, ...a.formats].filter(Boolean).join(" · ")}</span>
+          {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
+          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.formats.join(" · ")}</span>
           {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
         </button>)}
       </div>
