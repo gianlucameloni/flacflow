@@ -424,6 +424,22 @@ def test_stops_on_occupied_destination_and_never_overwrites(aclient, aset, make_
     assert [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in flacs(aset.export_flac)] == stamp
 
 
+def test_stops_on_other_audio_in_album_folder_even_when_warnings_are_allowed(aclient, aset, make_flac):
+    enable(aclient, allow_warnings=True)
+    rel = "Acquisti/Glass - Tidal"
+    bandcamp_album(make_flac, aset.source / rel)
+    submit(aclient, rel)
+    assert wait_outcome(aclient, rel)["status"] == "done"
+    for i, path in enumerate(flacs(aset.export_flac)):
+        path.rename(path.with_name(f"Earlier edition {i}.flac"))
+    previous = flacs(aset.export_flac)
+    submit(aclient, rel)
+    reason = attention(aclient, rel)
+    assert reason["code"] == "auto.review_album_folder"
+    assert reason["params"]["warning"]["code"] == "plan.unplanned_folder_audio"
+    assert flacs(aset.export_flac) == previous
+
+
 def test_stops_on_integrity_failure(aclient, aset, make_flac):
     enable(aclient)
     src = bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")

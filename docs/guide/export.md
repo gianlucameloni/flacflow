@@ -78,6 +78,11 @@ are embedded byte for byte and the field is disabled. The Export settings show a
   loading, export roots that are not writable or that overlap the source.
 - Invalid tag names (non-ASCII characters or `=`) are blocking errors for that track; the
   `tag_set` / `tag_from_path` rules skip them with an error warning.
+- Two workspace albums cannot use the same album folder, even when their track names differ or a
+  template puts their discs in subfolders. The preview shows the folder and the source paths.
+  Edit the album tags or the export profile to give each edition its own folder. Flat layouts and
+  shared folders without an album variable in the directory path still support multiple albums
+  with distinct filenames.
 - Everything in the preview has one of three tiers, by consequence: blocks (red: corrupt files, missing `TRACKNUMBER`), needs a decision (amber, always open, with a one-click fix when there is one: split album, inconsistent values, required tag missing,
   files already at the destination, cover only in the folder) and notes (neutral, collapsed, never counted: DR, true peak,
   clipping, upsampling or lossy suspicion, small or non-square cover, missing MD5, likely duplicate, no provider). The mapping lives in
@@ -85,6 +90,9 @@ are embedded byte for byte and the field is disabled. The Export settings show a
 - Files that already exist at the destination (the only source of conflicts: the history does not count; compared case-insensitively, also on
   folders: the preview shows the real path on disk and new files go into the folders that already exist,
   without creating twins that differ in case): you choose *Skip existing files* or *Overwrite* (with confirmation).
+- If an album folder contains audio files outside the current plan, the preview shows an example
+  so you can check which edition is already there. Automatic mode stops at this decision and
+  leaves it for a manual export.
 - Album written to several folders (a decision, highlighted): this happens, for example, when a
   track has an `ARTIST` with several values and `ALBUMARTIST` is missing, and `{albumartist|artist}` produces a
   different folder. The warning lists the folders and the tracks responsible. The fix is to set

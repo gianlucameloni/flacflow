@@ -619,11 +619,13 @@ class _Renderer:
         self.empty: list[str] = []
         self.unknown: list[str] = []
         self.sanitized_empty: list[str] = []  # non-empty values that vanish when sanitized
+        self.segment_vars: list[set[str]] = [set()]
 
-    def chain(self, steps: tuple[Step, ...]) -> str:
+    def chain(self, steps: tuple[Step, ...]) -> tuple[str, str | None]:
         """Evaluate an expression: variables fill in while the value is empty, functions transform it."""
         cur: list[str] = []
         unknown: list[str] = []
+        source = None
         for st in steps:
             if isinstance(st, VarRef):
                 if _joined(cur).strip():
@@ -633,6 +635,7 @@ class _Renderer:
                     unknown.append(st.name)
                 else:
                     cur = vals
+                    source = st.name.casefold() if _joined(cur).strip() else None
             else:
                 cur = st.apply(cur)
         text = _joined(cur)
@@ -640,16 +643,18 @@ class _Renderer:
             for n in unknown:
                 if n.casefold() not in self.unknown:
                     self.unknown.append(n.casefold())
-            return ""
-        return text
+            return "", None
+        return text, source
 
     def render(self, nodes: list[Node] | tuple[Node, ...]) -> str:
         out: list[str] = []
         for node in nodes:
             if isinstance(node, Text):
-                out.append(node.text.replace("/", SEP) if self.cfg else node.text)
+                chunk = node.text.replace("/", SEP) if self.cfg else node.text
+                self.segment_vars.extend(set() for _ in range(chunk.count(SEP)))
+                out.append(chunk)
             elif isinstance(node, Var):
-                v = self.chain(node.steps)
+                v, source = self.chain(node.steps)
                 if not v.strip():
                     label = "|".join(node.names)
                     if label not in self.empty:
@@ -659,13 +664,15 @@ class _Renderer:
                     v = v.strip().zfill(node.width)
                 if self.cfg:
                     v = _apply_table(v, self.cfg.replacements)
+                    if v and source is not None:
+                        self.segment_vars[-1].add(source)
                     if not _clean(v):
                         label = "|".join(node.names)
                         if label not in self.sanitized_empty:
                             self.sanitized_empty.append(label)
                 out.append(v)
             else:
-                truth = _truthy(self.chain(node.steps))
+                truth = _truthy(self.chain(node.steps)[0])
                 if truth != node.negate:
                     out.append(self.render(node.body))
         return "".join(out)
@@ -685,6 +692,7 @@ class PathResult:
     unknown_vars: list[str]
     dropped: int = 0  # path segments that rendered empty and were removed
     sanitized_empty: list[str] = field(default_factory=list)  # {vars} whose value sanitized to ""
+    segment_vars: list[set[str]] = field(default_factory=list)  # rendered variables in each surviving segment
 
     @property
     def path(self) -> str:
@@ -709,16 +717,19 @@ def render_path(
     # 255-byte limit is measured on the composed form)
     raw = unicodedata.normalize("NFC", r.render(parse(template)))
     segments: list[str] = []
+    segment_vars: list[set[str]] = []
     dropped = 0
-    for part in raw.split(SEP):
+    for part, variables in zip(raw.split(SEP), r.segment_vars, strict=True):
         seg = _clean(_apply_table(part, cfg.replacements))
         if seg:
             segments.append(seg)
+            segment_vars.append(variables)
         else:
             dropped += 1
     segments = [_clean(truncate_bytes(s, cfg.max_bytes)) for s in segments]
     if segments and reserve_last:
         segments[-1] = _clean(truncate_bytes(segments[-1], cfg.max_bytes - reserve_last))
     # a leading dot would create a hidden file/folder: each leading dot becomes "_"
-    segments = [_HIDDEN.sub(lambda m: "_" * len(m.group()), s) for s in segments if s]
-    return PathResult(segments, r.empty, r.unknown, dropped, r.sanitized_empty)
+    surviving = [(s, variables) for s, variables in zip(segments, segment_vars, strict=True) if s]
+    segments = [_HIDDEN.sub(lambda m: "_" * len(m.group()), s) for s, _ in surviving]
+    return PathResult(segments, r.empty, r.unknown, dropped, r.sanitized_empty, [v for _, v in surviving])

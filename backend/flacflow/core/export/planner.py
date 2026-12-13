@@ -27,6 +27,7 @@ from ..intl_compose import compose_tags
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
+from ..scan import SOURCE_EXTS
 from ..summary import album_summary, source_kind, source_summary
 from . import checksums as cks
 from . import destinations as dst
@@ -49,6 +50,8 @@ from .profiles import (
 )
 
 REQUIRED_VARS = {"title", "track"}  # an empty value for these is always an error
+ALBUM_FOLDER_VARS = {"album", "album_orig", "album_intl", "albumsort", "musicbrainz_albumid"}
+DISC_FOLDER_VARS = {"disc", "discnumber", "disctotal", "totaldiscs"}
 
 
 EXT = {"flac": "flac", "mp3": "mp3", "flac_lite": "flac"}  # the Opus/AAC extension depends on the profile's codec
@@ -450,9 +453,12 @@ def render_output(
     template: str, ctx: tpl.TemplateContext, cfg: tpl.SanitizeConfig, ext: str
 ) -> tuple[str, list[str], list[str]]:
     """``(relative path with extension, errors, warnings)`` for one track."""
+    return _output_path(tpl.render_path(template, ctx, cfg, reserve_last=len(ext) + 1), ext)
+
+
+def _output_path(res: tpl.PathResult, ext: str) -> tuple[str, list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
-    res = tpl.render_path(template, ctx, cfg, reserve_last=len(ext) + 1)
     segments = list(res.segments)
     for seg in segments:
         if "/" in seg or "\\" in seg or "\x00" in seg or seg in (".", ".."):
@@ -472,6 +478,30 @@ def render_output(
         return "", errors, warnings
     segments[-1] = f"{segments[-1]}.{ext}"
     return "/".join(segments), errors, warnings
+
+
+def _album_folder_depth(rendered: tpl.PathResult) -> int:
+    """The album folder's depth, or zero for a template that puts audio in shared folders."""
+    folders = rendered.segment_vars[:-1]
+    if not any(names & ALBUM_FOLDER_VARS for names in folders):
+        return 0
+    depth = len(folders)
+    while folders[depth - 1] and folders[depth - 1] <= DISC_FOLDER_VARS:
+        depth -= 1
+    return depth
+
+
+def _unplanned_audio(folder: Path, planned: set[str]) -> Path | None:
+    """An example audio file outside the plan. Inspect names only, without following subfolder links."""
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            if name.startswith(".") or Path(name).suffix.lower() not in SOURCE_EXTS:
+                continue
+            path = Path(root) / name
+            if _norm_key(str(path)) not in planned and not path.is_symlink():
+                return path.relative_to(folder)
+    return None
 
 
 def _integrity_notes(status: str, message: Any, forced: bool) -> list[Msg]:
@@ -695,6 +725,8 @@ def make_plan(
     by_base: dict[Path, _DirCache] = {}
     caches = {d: by_base.setdefault(b, _DirCache(b)) for d, b in bases.items()}
     seen: dict[str, list[PlanItem]] = {}  # full output path (case-insensitive) -> items
+    album_folders: dict[str, tuple[Path, set[int]]] = {}
+    resolved_folders: dict[Path, Path] = {}
     dir_checked: dict[str, str | None] = {}
 
     def full_key(d: str, rel: str) -> str:
@@ -779,7 +811,8 @@ def make_plan(
                     t, album, multidisc, prov.name if prov else "", ext,
                     getattr(cfgs[d], "intl_titles", "off"), intl_format,
                 )
-                path, errors, warnings = render_output(cfgs[d].template, ctx, cfg, ext)
+                rendered = tpl.render_path(cfgs[d].template, ctx, cfg, reserve_last=len(ext) + 1)
+                path, errors, warnings = _output_path(rendered, ext)
                 errors = [*src_errors, *errors]
                 warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
                 if integ == "corrupt" and not is_forced:
@@ -807,6 +840,12 @@ def make_plan(
                             item.errors.append(Msg("plan.dir_at_dest"))
                         else:
                             item.exists = True
+                    if not item.errors and (depth := _album_folder_depth(rendered)):
+                        folder = bases[d] / "/".join(real.split("/")[:depth])
+                        if folder not in resolved_folders:
+                            resolved_folders[folder] = folder.resolve()
+                        resolved = resolved_folders[folder]
+                        album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
                 items.append(item)
         for d in active:
             sp = detect_split(
@@ -986,6 +1025,24 @@ def make_plan(
                         ci.path, ci.exists = reserve(d, ci.path, ci.errors)
                     checksum_items.append(ci)
 
+    # An album folder can collide even when all track filenames differ.
+    album_sources = {a.id: a.folder_rel for a in albums}
+    existing_tracks = {
+        _norm_key(str((bases[i.destination] / i.path).resolve()))
+        for i in items if i.exists
+    }
+    folder_warnings = []
+    for folder, ids in album_folders.values():
+        if len(ids) > 1:
+            plan_errors.append(Msg(
+                "plan.shared_album_folder",
+                path=folder,
+                albums=", ".join(f"{album_names[i]} ({album_sources[i]})" for i in sorted(ids)),
+            ))
+        elif (example := _unplanned_audio(folder, existing_tracks)) is not None:
+            folder_warnings.append(Msg("plan.unplanned_folder_audio", path=folder, file=example))
+    plan_warnings.extend(folder_warnings)
+
     # collisions (case-insensitive, across destinations: they may share a base path)
     for group in seen.values():
         if len(group) > 1:
@@ -1117,7 +1174,7 @@ def make_plan(
         }
     )
     outputs = [*items, *covers, *extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items]
-    token = _digest([recovery_signature, [output.exists for output in outputs]])
+    token = _digest([recovery_signature, [output.exists for output in outputs], folder_warnings])
     plan = ExportPlan(
         profile.id,  # type: ignore[arg-type]
         profile.name,
