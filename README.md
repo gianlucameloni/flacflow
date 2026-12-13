@@ -65,6 +65,10 @@ The full walk-through is in [Getting started](docs/guide/getting-started.md).
 - Always set `FLACFLOW_ALLOWED_HOSTS` to the names and IPs you use to open the interface. It protects against DNS rebinding.
 - Details and a Caddy example: [Deploy](docs/guide/deploy.md#reverse-proxy-caddy).
 
+## License
+
+FlacFlow is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only).
+
 ## Interface languages
 
 The interface is available in Italian and English, chosen under *Settings › System › Language*. See [Settings](docs/guide/settings.md#interface-language).
