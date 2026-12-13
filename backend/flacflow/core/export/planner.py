@@ -604,7 +604,10 @@ def make_plan(
     destinations: list[str],
     album_ids: list[int] | None = None,
     force_tracks: list[int] | None = None,
-    *, include_space: bool = False,
+    *,
+    projected_tracks: dict[int, Track] | None = None,
+    projected_providers: dict[int, int] | None = None,
+    include_space: bool = False,
 ) -> ExportPlan:
     destinations = [d for d in DESTINATIONS if d in destinations]
     if not destinations:
@@ -656,7 +659,8 @@ def make_plan(
     for t in session.exec(
         select(Track).where(Track.workspace_id == ws.id).order_by(col(Track.album_id), col(Track.position))
     ).all():
-        by_album.setdefault(t.album_id, []).append(t)
+        projected = (projected_tracks or {}).get(t.id, t)
+        by_album.setdefault(t.album_id, []).append(projected)
     albums = [
         a
         for a in session.exec(
@@ -721,7 +725,8 @@ def make_plan(
             f"{summary['artist'] or '?'} — {summary['name'] or summary['folder_name']}"
         )
         multidisc = tpl.album_is_multidisc([(t.current_tags, t.suggested_disc) for t in tracks])
-        prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
+        provider_id = (projected_providers or {}).get(album.id, album.provider_id)
+        prov = book.providers.get(provider_id) if provider_id is not None else None
         first_item = len(items)
         # lossy sources are never re-encoded (DESIGN 18.15): the album (a mixed one counts as lossy, the stricter
         # rule) goes only to the destinations of the same format; every other one is skipped with a note

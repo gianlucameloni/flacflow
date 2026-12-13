@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Cover } from "../components/Cover";
+import { AutoSimulation } from "../components/AutoSimulation";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { MenuHeading, MenuItem, Popover, anchorOf, type Anchor } from "../components/Popover";
@@ -346,6 +347,7 @@ export function WorkspacePage() {
         actions={
           <>
             <UndoRedo />
+            <AutoSimulation />
             {closeButton}
           </>
         }

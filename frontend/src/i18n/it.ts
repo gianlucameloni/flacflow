@@ -35,6 +35,19 @@ export const it = {
 
 
   // autoStage
+  "autoSimulation.open": "Simula la modalità automatica…",
+  "autoSimulation.title": "Simulazione della modalità automatica",
+  "autoSimulation.subtitle": "Anteprima del workspace con le impostazioni salvate del provider e dell’export.",
+  "autoSimulation.ready": "Verrebbe esportato",
+  "autoSimulation.blocked": "Si fermerebbe",
+  "autoSimulation.manual": "Elaborazione manuale",
+  "autoSimulation.needsCheck": "Verifica dell’integrità necessaria",
+  "autoSimulation.warningsAllowed": "Esporta anche con avvisi",
+  "autoSimulation.warningsStop": "Fermati in caso di avvisi",
+  "autoSimulation.ruleChanges": { one: "Le regole modificherebbero {n} traccia", other: "Le regole modificherebbero {n} tracce" },
+  "autoSimulation.outputs": { one: "{n} file audio previsto", other: "{n} file audio previsti" },
+  "autoSimulation.occupied": "Esiste già",
+  "autoSimulation.noOutputs": "Nessuna destinazione compatibile",
   "autoStage.preview": "controllo delle destinazioni",
   "autoStage.opening": "apertura",
   "autoStage.loading": "caricamento",
@@ -2534,6 +2547,8 @@ export const it = {
   "be.auto.profile_missing": "Il profilo di export scelto per questo provider non esiste più: sceglilo di nuovo",
   "be.auto.provider_unknown": "Provider non riconosciuto con certezza per: {names}",
   "be.auto.rules_error": "Errore nelle regole: {message}",
+  "be.auto.simulation_disabled": "La modalità automatica è disattivata per {name}.",
+  "be.auto.simulation_pending": { one: "{n} traccia è ancora da verificare", other: "{n} tracce sono ancora da verificare" },
   "be.auto.unexpected": "Errore imprevisto: {type}: {error}",
   "be.auto.validation": "Validazione: {message}",
   "be.auto.warning_stop": "Avviso: {first}. Il provider non permette gli avvisi",

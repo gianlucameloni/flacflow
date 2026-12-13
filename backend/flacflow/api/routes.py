@@ -203,6 +203,17 @@ def automatic_state(request: Request) -> dict[str, Any]:
     return request.app.state.automatic.view()
 
 
+@router.get("/automatic/simulate")
+def automatic_simulation(
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    from ..core.automatic_simulation import simulate
+
+    return simulate(session, ws, settings)
+
+
 @router.get("/workspace")
 def get_workspace(
     session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
