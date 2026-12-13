@@ -50,6 +50,14 @@ Select **Find identical audio** to group copies across the chosen folder and its
 
 Expand a group to see every path, or download the report for the full list and fingerprints. A song on both an album and a compilation may belong in both places. These groups count separately from errors and FlacFlow keeps every file.
 
+### Scheduled folder check
+
+Choose a folder and decide whether to look for identical audio. Open **Scheduled folder check**, choose a daily or weekly interval and save. This sets one schedule for the server. Select **Turn off schedule** to stop future checks. Use **Stop** to interrupt a running check.
+
+The first check starts 24 hours or seven days after you save. Leave FlacFlow running. If the server was off or busy, FlacFlow runs one overdue check when it can. An empty or unavailable folder is reported here and checked again at the next interval. As with a manual check, you can get [notifications](automation.md#notifications) for problems.
+
+The latest scheduled summary survives a restart. Download the detailed report before the next manual or scheduled check replaces it.
+
 ## Copy to player
 
 Mount your player or SD card as a drive and open *Tools › Copy to player*. Choose the folder holding the completed export and an existing folder on the player. Both must be in approved export roots and neither can contain the other. When running locally, use `--extra-export-root DIR` to make the mounted folder available in the picker. In a container, mount the card into the container and list that path in `FLACFLOW_EXPORT_ROOTS`.

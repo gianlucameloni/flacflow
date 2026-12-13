@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import threading
 import time
@@ -329,7 +330,10 @@ class FolderCheckManager:
 
     # -------------------------------------------------------------- control
 
-    def start(self, raw_path: str, *, duplicates: bool = False) -> int:
+    def start(
+        self, raw_path: str, *, duplicates: bool = False,
+        on_finish: Callable[[dict[str, Any]], None] | None = None,
+    ) -> int:
         """Start the check of ``raw_path``; returns the number of audio files (0: none, nothing
         started)."""
         folder = safe_folder(self.settings, raw_path)
@@ -348,7 +352,7 @@ class FolderCheckManager:
                 self._folder, self._active, self._report = str(folder), True, None
             self._thread = threading.Thread(
                 target=self._run,
-                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel, duplicates),
+                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel, duplicates, on_finish),
                 name="folder-check", daemon=True,
             )
             self._thread.start()
@@ -440,6 +444,7 @@ class FolderCheckManager:
     def _run(
         self, root: Path, files: list[Path], manifests: list[Path], sums: list[Path],
         required: list[str], source: str, cover_names: list[str], cancel: threading.Event, duplicates: bool,
+        on_finish: Callable[[dict[str, Any]], None] | None,
     ) -> None:
         started = datetime.now(UTC)
         results: list[dict[str, Any]] = []
@@ -516,6 +521,11 @@ class FolderCheckManager:
             "manifests": albums,
             "checksums": checksums,
         }
+        if on_finish is not None:
+            try:
+                on_finish(report)
+            except Exception:
+                logging.getLogger(__name__).exception("recording folder check summary")
         with self._lock:
             self._report = report
             self._active = False
