@@ -35,6 +35,8 @@ test("the planned folder tree opens details of a selected track", async ({ page,
   });
   await file.click();
   await expect(tree.getByTestId("tree-details")).toContainText((await file.textContent())!);
-  await tree.getByTestId("tree-details").getByRole("button").click();
+  const details = tree.getByTestId("tree-details");
+  await expect(details.getByRole("button", { name: /Ascolta in anteprima FLAC/ })).toBeVisible();
+  await details.getByRole("button", { name: "Mostra i tag di questo file" }).click();
   await expect(page.getByTestId("track-tags-drawer")).toBeVisible();
 });
