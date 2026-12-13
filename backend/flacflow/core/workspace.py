@@ -31,7 +31,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import convert, general, lossy, overlay, sources, zipimport
+from . import convert, cueimport, general, lossy, overlay, sources, zipimport
 from . import tags as T
 from .assisted_workspace import clear_assisted
 from .events import EventBus
@@ -135,7 +135,7 @@ class WorkspaceManager:
                 s.commit()
             elif ws is not None and ws.staging_dir and ws.status == "loaded":
                 if Path(ws.staging_dir).is_dir():
-                    if ws.source_kind == "zip":
+                    if sources.has_staged_tree(ws):
                         sources.register(ws.root_rel, Path(ws.staging_dir))
                     self._register_converted(s, ws.id)  # type: ignore[arg-type]
                     keep = ws.staging_dir
@@ -161,6 +161,7 @@ class WorkspaceManager:
     def open(self, rel: str, automatic: bool = False) -> Workspace:
         root = resolve_inside(self.settings.source, rel)
         zip_plan: zipimport.ZipPlan | None = None
+        cue_sheet: cueimport.CueSheet | None = None
         if root.is_file() and root.suffix.lower() == ".zip":
             if self.is_busy():
                 raise WorkspaceBusy(self._busy_message())
@@ -168,6 +169,11 @@ class WorkspaceManager:
             zipimport.check_staging_location(self.settings)
             zip_plan = zipimport.inspect_zip(root, self.settings)
             zipimport.check_free_space(self.settings, zip_plan)
+        elif root.is_file() and root.suffix.lower() == ".cue" and not automatic:
+            if self.is_busy():
+                raise WorkspaceBusy(self._busy_message())
+            zipimport.check_staging_location(self.settings)
+            cue_sheet = cueimport.inspect_sheet(root)
         elif not root.is_dir():
             raise WorkspaceError(Msg("workspace.folder_not_found"))
         with self._lock:
@@ -183,11 +189,14 @@ class WorkspaceManager:
                     ws.source_kind = "zip"
                     ws.zip_size, ws.zip_mtime_ns = st.st_size, st.st_mtime_ns
                     ws.warnings = list(zip_plan.warnings)
+                if cue_sheet is not None:
+                    ws.source_kind = "cue"
                 s.add(ws)
                 s.commit()
                 s.refresh(ws)
                 ws_id = ws.id
-                if zip_plan is not None:
+                staging = root
+                if sources.has_staged_tree(ws):
                     try:
                         staging = zipimport.new_staging_dir(self.settings, ws_id)  # type: ignore[arg-type]
                     except (OSError, zipimport.ZipImportError):
@@ -204,12 +213,14 @@ class WorkspaceManager:
             progress = Progress(stage="scanning", message=Msg("progress.scanning"))
             if zip_plan is not None:
                 progress = Progress(stage="extracting", message=Msg("progress.extracting"), total=zip_plan.total_bytes)
+            if cue_sheet is not None:
+                progress = Progress(stage="splitting", message=Msg("progress.splitting"), total=len(cue_sheet.tracks))
             self._cancel = cancel
             self.progress = progress
             self._thread = threading.Thread(
                 target=self._run_load,
-                args=(ws_id, staging if zip_plan is not None else root, cancel, progress),
-                kwargs={"zip_job": (root, zip_plan) if zip_plan is not None else None},
+                args=(ws_id, staging, cancel, progress),
+                kwargs={"zip_job": (root, zip_plan) if zip_plan is not None else None, "cue_sheet": cue_sheet},
                 name="workspace-load",
                 daemon=True,
             )
@@ -281,9 +292,10 @@ class WorkspaceManager:
         cancel: threading.Event,
         progress: Progress,
         zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
+        cue_sheet: cueimport.CueSheet | None = None,
     ) -> None:
         try:
-            self._load(ws_id, root, cancel, progress, zip_job)
+            self._load(ws_id, root, cancel, progress, zip_job, cue_sheet)
         except (_Cancelled, zipimport.ZipCancelled, convert.ConvertCancelled):
             self._drop_load_staging(ws_id, root, zip_job)  # partial extraction / conversion
             return
@@ -297,7 +309,7 @@ class WorkspaceManager:
                     ws.status = "error"
                     ws.error = (
                         error_msg(exc)
-                        if isinstance(exc, zipimport.ZipImportError | convert.ConvertError)
+                        if isinstance(exc, zipimport.ZipImportError | convert.ConvertError | cueimport.CueError)
                         else Msg("workspace.exception", type=type(exc).__name__, error=str(exc))
                     )
                     ws.staging_dir = None
@@ -324,6 +336,7 @@ class WorkspaceManager:
         cancel: threading.Event,
         p: Progress,
         zip_job: tuple[Path, zipimport.ZipPlan] | None = None,
+        cue_sheet: cueimport.CueSheet | None = None,
     ) -> None:
         settings = self.settings
         settings.ensure_dirs()
@@ -336,6 +349,21 @@ class WorkspaceManager:
 
             self._emit_progress(p, force=True)
             zipimport.extract(zip_file, zplan, root, cancel.is_set, on_bytes)
+            p.stage, p.done, p.total, p.message = "scanning", 0, 0, Msg("progress.scanning")
+            self._emit_progress(p, force=True)
+        if cue_sheet is not None:
+            source = cueimport.read_image(cue_sheet)
+            need = source.info.total_samples * source.info.channels * (source.info.bits_per_sample // 8)
+            need += len(cue_sheet.tracks) * (sum(len(pic.data) for pic in source.pictures) + 2 * 1024**2)
+            if shutil.disk_usage(root).free < need + settings.zip_free_margin:
+                raise cueimport.CueError(Msg("cue.space"))
+
+            def on_track(done: int) -> None:
+                p.done = done
+                self._emit_progress(p)
+
+            self._emit_progress(p, force=True)
+            cueimport.split(cue_sheet, source, root, self.registry, cancel, on_track)
             p.stage, p.done, p.total, p.message = "scanning", 0, 0, Msg("progress.scanning")
             self._emit_progress(p, force=True)
 

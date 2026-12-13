@@ -447,6 +447,7 @@ export function ComparePage() {
       toast(t("compare.sessionDiscardedTemporary"));
     },
   });
+  const acoustic = useMutation({ mutationFn: api.compareAudioMatch, onSuccess: refresh });
   const rematch = useMutation({ mutationFn: api.compareRematch, onSuccess: refresh });
 
   if (!s)
@@ -510,7 +511,12 @@ export function ComparePage() {
                 <MatchTable refs={refs} tracks={tracks.data ?? []} disabled={running} onChange={refresh} />
                 <Button disabled={running} onClick={() => rematch.mutate()}>
                   {t("compare.recomputeMatches")}
+                </Button>{" "}
+                <Button disabled={running || acoustic.isPending || refs.every((r) => r.manual)} onClick={() => acoustic.mutate()}>
+                  {t("compare.audioMatch")}
                 </Button>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("compare.audioHelp")}</p>
+                {acoustic.error && <Alert tone="error">{errMsg(acoustic.error)}</Alert>}
               </div>
             )}
           </Step>

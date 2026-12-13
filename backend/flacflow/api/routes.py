@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, func, select
 
-from ..core import general, overlay, sources, zipimport
+from ..core import cueimport, general, overlay, sources, zipimport
 from ..core import tags as T
 from ..core.assisted_workspace import assisted_view
 from ..core.events import EventBus
@@ -103,6 +103,12 @@ def browse(
     entries = []
     for e in sorted(os.scandir(target), key=lambda e: natural_key(e.name)):
         if e.name.startswith(".") or e.name.startswith("._"):
+            continue
+        if e.name.lower().endswith(".cue") and e.is_file(follow_symlinks=True):
+            sheet = Path(e.path).resolve()
+            if sheet.is_relative_to(root.resolve()) and sheet.suffix.lower() == ".cue":
+                entries.append({"name": e.name, "path": to_rel(root, sheet), "kind": "cue", "flac_count": 0,
+                                "capped": False, "has_subdirs": False})
             continue
         if e.name.lower().endswith(".zip") and e.is_file(follow_symlinks=True):
             z = _browse_zip(e, root, disc_re)
@@ -252,7 +258,7 @@ def open_workspace(
         raise HTTPException(409, detail(exc)) from exc
     except UnsafePathError as exc:
         raise HTTPException(400, detail(exc)) from exc
-    except zipimport.ZipImportError as exc:
+    except (zipimport.ZipImportError, cueimport.CueError) as exc:
         raise HTTPException(422, detail(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(404, detail(exc)) from exc

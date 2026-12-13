@@ -4,7 +4,7 @@ export interface BrowseEntry {
   name: string;
   path: string;
   /** "zip": a ZIP archive that can be opened as a workspace (DESIGN 13.2) */
-  kind: "folder" | "zip";
+  kind: "folder" | "zip" | "cue";
   /** zip only: uncompressed size in bytes, and why it cannot be read (broken file) */
   size?: number;
   error?: MsgText | null;
@@ -34,7 +34,7 @@ export interface WorkspaceInfo {
   status: WorkspaceStatus;
   id?: number;
   root_rel?: string;
-  source_kind?: "folder" | "zip";
+  source_kind?: "folder" | "zip" | "cue";
   assisted?: {
     provider: string;
     profile_id: number | null;
@@ -1403,6 +1403,7 @@ export interface CleanupPreview {
   /** albums with forced tracks (corrupt sources exported on request): keep only */
   forced_albums: { album_id: number; name: string; reason: MsgText }[];
   delete_allowed: boolean;
+  cue?: boolean;
   has_flac: boolean;
   extra_files: string[];
   extra_files_more: number;
@@ -1580,6 +1581,7 @@ export interface FolderCheckChecksum {
   error: MsgText | null;
 }
 export interface FolderCheckReport {
+  duplicates: string[][] | null;
   folder: string;
   started_at: string;
   finished_at: string;
@@ -1598,7 +1600,22 @@ export interface PlayerCopyFolders {
   target: string;
 }
 
-export type PlayerCopyCategory = "missing" | "present" | "conflict";
+export interface PlayerCopySelection {
+  albums: string[];
+  playlists: string[];
+}
+
+export interface PlayerCopyCatalog {
+  albums: { path: string; tracks: number }[];
+  playlists: string[];
+}
+
+export interface PlayerCopyRequest extends PlayerCopyFolders {
+  selection?: PlayerCopySelection;
+  update?: boolean;
+}
+
+export type PlayerCopyCategory = "missing" | "present" | "conflict" | "update";
 
 export interface PlayerCopyPreview {
   token: string;
@@ -1606,6 +1623,7 @@ export interface PlayerCopyPreview {
   samples: Record<PlayerCopyCategory, string[]>;
   bytes: number;
   free: number;
+  ignored_playlist_entries: number;
 }
 
 export interface PlayerCopyState {
