@@ -22,6 +22,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -74,10 +75,6 @@ def clean_destinations(raw: Any) -> list[str]:
     return [d for d in DESTINATIONS if d in raw]
 
 
-def _norm_prefix(p: str) -> str:
-    return p if p == "/" else p.rstrip("/")
-
-
 def clean_path_map(raw: Any) -> list[dict[str, str]]:
     """Container prefix -> server prefix, both absolute POSIX paths (or a Windows drive path on the
     server side, where a Windows media server may live)."""
@@ -93,11 +90,11 @@ def clean_path_map(raw: Any) -> list[dict[str, str]]:
             raise LocalizedValueError(Msg("media.v.map_invalid"))
         src = str(m.get("from", "")).strip()
         dst = str(m.get("to", "")).strip()
-        if not src.startswith("/") or "\x00" in src or ".." in src.split("/"):
+        if "\x00" in src or not Path(src).is_absolute() or ".." in Path(src).parts:
             raise LocalizedValueError(Msg("media.v.map_prefix", src=src))
         if not dst or "\x00" in dst:
             raise LocalizedValueError(Msg("media.v.map_server_prefix"))
-        out.append({"from": _norm_prefix(src), "to": dst if dst in ("/", "\\") else dst.rstrip("/\\")})
+        out.append({"from": Path(src).as_posix(), "to": dst if dst in ("/", "\\") else dst.rstrip("/\\")})
     return out
 
 
@@ -206,21 +203,17 @@ def map_path(path: str, path_map: list[dict[str, str]]) -> str | None:
     is used as it is; with a mapping and no match the result is ``None``."""
     if not path_map:
         return path
-    best: dict[str, str] | None = None
-    for m in path_map:
-        pre = m["from"]
-        if (path == pre or path.startswith(pre.rstrip("/") + "/") or pre == "/") and (
-            best is None or len(pre) > len(best["from"])
-        ):
-            best = m
-    if best is None:
+    local = Path(path)
+    matches = [m for m in path_map if local.is_relative_to(Path(m["from"]))]
+    if not matches:
         return None
-    rest = path[len(best["from"]):] if best["from"] != "/" else path
+    best = max(matches, key=lambda m: len(Path(m["from"]).parts))
+    rest = local.relative_to(Path(best["from"])).parts
     to = best["to"]
+    if not rest:
+        return to or "/"
     sep = "\\" if ("\\" in to and "/" not in to) else "/"
-    if sep == "\\":
-        rest = rest.replace("/", "\\")
-    return (to.rstrip("/\\") + rest) if rest else (to or "/")
+    return to.rstrip("/\\") + sep + sep.join(rest)
 
 
 # ------------------------------------------------------------------ requests

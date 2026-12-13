@@ -168,7 +168,7 @@ class Settings(BaseSettings):
         configured = self.reference_roots.strip()
         if not configured and is_mounted(CONVENTION_REFERENCE):
             configured = str(CONVENTION_REFERENCE)
-        for r in configured.replace(",", ":").split(":"):
+        for r in configured.replace(",", os.pathsep).split(os.pathsep):
             if not r.strip():
                 continue
             q = Path(os.path.normpath(Path(r.strip()).absolute()))
@@ -259,3 +259,24 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+class LocalSettings(Settings):
+    """The local launcher supplies native paths independently of container mounts and settings."""
+
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                   dotenv_settings, file_secret_settings):
+        return (init_settings,)
+
+    @property
+    def allowed_roots(self) -> list[Path]:
+        return [self.export_flac.parent]
+
+    @property
+    def archive_root_paths(self) -> list[Path]:
+        return []
+
+    @property
+    def reference_root_paths(self) -> list[Path]:
+        return []
