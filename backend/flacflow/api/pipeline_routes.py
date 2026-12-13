@@ -1,4 +1,4 @@
-"""Phase 2 routes: providers, rules, pipelines (preview/apply/test), template preview."""
+"""Routes for providers, rules, pipeline tests and application, and previewing pipelines and templates."""
 
 from __future__ import annotations
 

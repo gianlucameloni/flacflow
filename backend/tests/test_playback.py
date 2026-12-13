@@ -1,4 +1,4 @@
-"""Phase 21b: browser playback endpoint (DESIGN 17.3). Template functions: test_template_functions.py."""
+"""Browser playback endpoint (DESIGN 17.3). Template functions: test_template_functions.py."""
 
 from __future__ import annotations
 

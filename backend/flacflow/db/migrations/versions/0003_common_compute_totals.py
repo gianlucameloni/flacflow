@@ -1,7 +1,7 @@
 """add compute_totals to the seeded Common pipeline (right before check_required)
 
-Data migration for installs seeded before Phase 3. Fresh installs get it from the seed instead
-(the Common pipeline is empty when this runs, so nothing is inserted).
+Add the rule to already-seeded installations. The Common pipeline is empty when this
+runs on a fresh install, and seeding adds the rule later.
 
 Revision ID: 0003
 Revises: 0002

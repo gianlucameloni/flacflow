@@ -1,4 +1,4 @@
-"""Phase 15b: read-only reference roots (DESIGN 14.13)."""
+"""Read-only reference roots (DESIGN 14.13)."""
 
 from __future__ import annotations
 

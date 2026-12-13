@@ -996,7 +996,7 @@ IT: dict[str, Any] = {
     "zip.size_mismatch": "Dimensione incoerente nello ZIP: «{dest}»",
     "zip.damaged": "ZIP danneggiato («{dest}»: {error})",
     "zip.unreadable": "ZIP non leggibile («{dest}»: {error})",
-    # ---- phase 21c: sort tags, compilations, levels, covers
+    # ---- sort tags, compilations, levels, covers
     "rule.compilation_value": "indicare il valore di ALBUMARTIST",
     "analysis.tp_over": {"one": "{n} traccia con true peak sopra 0 dBTP (max {tp} dBTP)", "other": "{n} tracce con true peak sopra 0 dBTP (max {tp} dBTP)"},
     "analysis.clipping": {"one": "{n} traccia con clipping (fino a {runs} tratti saturi)", "other": "{n} tracce con clipping (fino a {runs} tratti saturi)"},

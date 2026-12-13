@@ -1,4 +1,4 @@
-"""Phase 10: archive of the originals (DESIGN 12.7)."""
+"""Archive of the originals (DESIGN 12.7)."""
 
 from __future__ import annotations
 

@@ -935,7 +935,7 @@ function SanitisationCard() {
   );
 }
 
-/** One-time notice (UX review 2, P2-5): a phone folder equal to the MP3 one is suggested to be separate. Nothing is changed. */
+/** A dismissible suggestion to use separate folders when the phone and MP3 destinations share a path. */
 function PhoneFolderNotice() {
   const t = useT();
   const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });

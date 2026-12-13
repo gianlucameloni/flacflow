@@ -1,4 +1,4 @@
-"""Phase 12: normalize_unicode, check_consistency, split_feat, NFC output paths."""
+"""normalize_unicode, check_consistency, split_feat, NFC output paths."""
 
 from __future__ import annotations
 

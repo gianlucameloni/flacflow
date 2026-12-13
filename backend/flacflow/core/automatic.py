@@ -1,9 +1,8 @@
 """Automatic mode (DESIGN 14.11): a new purchase recognised with certainty as the purchase of a
 provider that has the mode on is processed with no one at the keyboard.
 
-Decision (implementation notes, phase 18): the app has a single workspace table that every route,
-job manager and the overlay lock assume to hold at most one workspace, so the automatic job uses
-that same slot instead of a second workspace id. The workspace it opens carries ``automatic =
+Routes, job managers and the overlay lock expect at most one workspace. The automatic job
+uses the same workspace slot. The workspace it opens carries ``automatic =
 True``: ``WorkspaceManager.current`` (what every route sees) never returns it, so the user's API
 sees an empty workspace and cannot touch it, and opening a folder is refused with a clear message
 until the job is over. A job starts only when no workspace exists and no export, folder check or

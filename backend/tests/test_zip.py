@@ -1,4 +1,4 @@
-"""Phase 11: ZIP archives as workspace sources (DESIGN 13.2)."""
+"""ZIP archives as workspace sources (DESIGN 13.2)."""
 
 from __future__ import annotations
 

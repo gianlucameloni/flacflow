@@ -1,4 +1,4 @@
-"""Application settings, read from the environment (see docs/PLAN.md)."""
+"""Application settings read from the environment."""
 
 import os
 import re
@@ -202,8 +202,7 @@ class Settings(BaseSettings):
         return self._sibling_default_base("flac_lite")
 
     def phone_default_base(self) -> Path | None:
-        """Default base of the phone destination (UX review 2, P2-5): a ``phone`` sibling folder,
-        never inside the MP3 (or FLAC) default."""
+        """Suggest a separate ``phone`` sibling directory when the export paths allow it."""
         return self._sibling_default_base("phone")
 
     def default_base_opt(self, destination: str) -> Path | None:

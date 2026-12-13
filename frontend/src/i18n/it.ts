@@ -1854,7 +1854,7 @@ export const it = {
   "workspace.workAreaLabel": "Area di lavoro:",
   "workspace.workspaceView": "Vista del workspace",
 
-  // phase 21a (other sources)
+  // other source formats
   "common.convertingSources": "Conversione in FLAC",
   "loadStage.converting": "Conversione delle sorgenti in FLAC",
   "settings.otherSources": "Altri formati sorgente",
@@ -1864,7 +1864,7 @@ export const it = {
   "settings.dsdRate882": "88.2 kHz",
   "settings.dsdRate1764": "176.4 kHz",
   "settings.dsdRateAuto": "Automatica",
-  // phase 21c: sort tags, compilations, dynamic range, cover checks
+  // sort tags, compilations, dynamic range, cover checks
   "analysisLevels.attention": "True peak sopra 0 dBTP o clipping",
   "analysisLevels.dr": "DR {n}",
   "analysisLevels.line": "DR {dr} · true peak {tp} dBTP · {runs} tratti saturi",
@@ -1936,7 +1936,7 @@ export const it = {
   "settings.newRulesAdded": "Regole aggiunte alle comuni",
   "settings.newRulesAvailable": "Nuove regole disponibili: {names}",
   "settings.newRulesHelp": "Compilano i tag di ordinamento e gli album di artisti diversi. Non cambiano nulla finché non applichi le regole.",
-  // phase 21d: ALAC, checksum files, command after export
+  // ALAC, checksum files, command after export
   "exportSettings.alacM4a": "ALAC (.m4a, senza perdita)",
   "exportSettings.alacHelp": "Encoder ALAC di ffmpeg: file .m4a con atomi MP4 e copertina «covr». Profondità e frequenza restano quelle della sorgente, salvo i limiti qui sopra. Dopo la scrittura l'audio decodificato viene confrontato con quello della sorgente. ReplayGain in ----:com.apple.iTunes:replaygain_*.",
   "exportSettings.checksums": "File di checksum",
@@ -1979,7 +1979,6 @@ export const it = {
   "hookStatus.refused": "Non eseguito",
   "hookStatus.missing": "Script mancante",
   "hookStatus.error": "Errore",
-  // phase 22a
   "status.ready": "Pronto per l'export",
   "status.decide": "{n} da decidere",
   "status.blocked": "Bloccato: {reason}",
@@ -2097,7 +2096,6 @@ export const it = {
   "status.showItems": "Mostra lo stato di {name}",
   "status.levels": "Livelli",
 
-  // phase 22a
   "rules.showTrace": "Mostra modifiche per regola",
   "rules.hideTrace": "Nascondi modifiche per regola",
   "rules.traceTitle": "Modifiche ai tag per regola",
@@ -2105,7 +2103,6 @@ export const it = {
   "rules.traceRemoved": "Rimosso",
   "rules.suggestedName": "{name} (suggerito)",
 
-  // phase 22a
   "status.column": "Stato",
   "workspace.assignProvider": "Assegna provider…",
   "workspace.selectAllAlbums": "Seleziona tutti gli album",
@@ -2120,14 +2117,11 @@ export const it = {
   "workspace.exportReadyN": "Esporta {n} pronti",
   "workspace.blockedAlbumsN": { one: "{n} album bloccato non verrà esportato: {names}", other: "{n} album bloccati non verranno esportati: {names}" },
 
-  // phase 22a
   "status.requiredEmpty": "{tag} mancante (obbligatorio)",
   "status.requiredPlaceholder": "Obbligatorio: da compilare",
 
-  // phase 22a
   "status.nothingToDecide": "niente da decidere",
 
-  // phase 22a
   "export.blockedAlbumsN": { one: "{n} album bloccato", other: "{n} album bloccati" },
   "export.rulesPendingN": { one: "{n} album con regole da applicare", other: "{n} album con regole da applicare" },
   "export.analyzeConflicts": "Confronta i file audio esistenti",
@@ -2154,10 +2148,8 @@ export const it = {
   "export.previewAndStart": "Anteprima e avvio",
   "export.alreadyAtDestination": "Già presenti a destinazione",
 
-  // phase 22a
   "export.noPreviewChoose": "Scegli almeno un album e una destinazione: l'anteprima si calcola da sola.",
 
-  // phase 22a
   "purchases.status": "Stato",
   "purchases.inbox": "Da elaborare",
   "purchases.attention": "Richiede attenzione",
@@ -2175,7 +2167,6 @@ export const it = {
   "purchases.browseSource": "Sfoglia la sorgente",
   "purchases.closeWorkspaceFirst": "Chiudi il workspace aperto per aprire un acquisto.",
 
-  // phase 22a
   "export.couldBeAutomatic": "Questo acquisto poteva andare in automatico: attiva la modalità automatica per {name}",
   "export.enableAuto": "Attiva la modalità automatica",
   "export.autoEnabled": "Modalità automatica attivata per {name}",

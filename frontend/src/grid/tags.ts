@@ -45,8 +45,7 @@ export const REQUIRED_TAGS = ["ALBUMARTIST", "ALBUM", "DATE", "DISCTOTAL", "TRAC
 export const isRequiredTag = (key: string) => FIXED_TAGS.includes(key.toUpperCase()) || REQUIRED_TAGS.includes(key.toUpperCase());
 
 export const FIXED_TAGS = ["DISCNUMBER", "TRACKNUMBER", "TITLE", "ARTIST"];
-/** Tag columns use the raw tag key everywhere (UX review 2, P2-12): no translated names, so this map stays empty and
- * callers fall back to the key. */
+/** Leave this map empty so every tag column uses the raw tag key as its label. */
 export const FIXED_LABELS: Record<string, string> = {};
 const PREFERRED = ["ALBUMARTIST", "ALBUM", "DATE"];
 

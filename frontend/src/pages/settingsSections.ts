@@ -53,7 +53,7 @@ export const SECTION_LABEL: Record<SectionId, MessageKey> = {
   info: "settingsNav.info",
 };
 
-/** Tab names from the six-tab layout (UX review 2, P2-8) and the older ones: each lands on a section. */
+/** Map legacy tab names to their current sections. */
 const ALIASES: Record<string, SettingsTarget> = {
   fields: { group: "albums", section: "tags" }, // the album fields are the album-wide tags of the schema
   providers: { group: "albums", section: "rules" },

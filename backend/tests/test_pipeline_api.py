@@ -281,7 +281,7 @@ def test_use_common_toggle_and_no_provider(client, store):
     open_ws(client)
     hd = albums_by_name(client)["Aria Nova - Spectrum"]
     pb = providers_by_name(client)
-    # unassigned: the suggested provider is the effective one (P1-2); an explicit "none" runs Common only
+    # The suggested provider applies if none is assigned. An explicit "none" runs Common only.
     sugg = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]]}).json()
     assert sugg["albums"][0]["provider_name"] == "HDtracks"
     prev = client.post("/api/pipeline/preview", json={"album_ids": [hd["id"]], "providers": {str(hd["id"]): None}}).json()
@@ -469,7 +469,7 @@ def test_template_preview_custom_replacements(client, store):
     assert r["items"][0]["path"].endswith(".flac")
 
 
-# ---------------------------------------------------------------- Phase 12: consistency one-click fix
+# ---------------------------------------------------------------- Consistency one-click fix
 
 
 def test_consistency_warning_and_uniform_fix_is_one_undoable_changeset(client, store):

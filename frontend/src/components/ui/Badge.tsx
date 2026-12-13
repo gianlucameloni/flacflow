@@ -11,7 +11,7 @@ const TONE: Record<Tone, string> = {
   accent: "badge-accent",
 };
 
-/** Status chip. neutral = information (format, "exists", counts of 0); ok/warn/error/info/accent per docs/UX_REVIEW.md §1. */
+/** Status badge. Use the neutral tone for formats, existing files and zero counts. */
 export function Badge({ tone = "neutral", className = "", children, ...rest }: { tone?: Tone; children?: ReactNode } & HTMLAttributes<HTMLSpanElement>) {
   return (
     <span className={`badge ${TONE[tone]} ${className}`.trim()} {...rest}>

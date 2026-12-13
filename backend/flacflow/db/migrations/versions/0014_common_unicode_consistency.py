@@ -1,8 +1,8 @@
 """add normalize_unicode (first) and check_consistency (before check_required) to the Common pipeline
 
-Data migration for installs seeded before Phase 12 (DESIGN 13.3). Fresh installs get both from the
-seed instead (the Common pipeline is empty when this runs, so nothing is inserted). Idempotent:
-a type already present in Common is never inserted again.
+Add the rules to already-seeded installations (DESIGN 13.3). The Common pipeline is empty
+when this runs on a fresh install, and seeding adds the rules later. The migration skips
+rule types already present in Common.
 
 Revision ID: 0014
 Revises: 0013

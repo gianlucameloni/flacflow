@@ -3,7 +3,7 @@
 Each action computes the new tags of the affected tracks (a pure planning step, also used for the
 live preview), and ``apply`` records them as ONE changeset. Rule logic is reused, not duplicated:
 ``tag_case.convert``, ``tag_from_path`` and ``compute_totals`` run on the album context; "set value"
-renders the Phase 2 template engine in plain-text (non path) mode.
+uses the template engine in plain-text mode.
 """
 
 from __future__ import annotations

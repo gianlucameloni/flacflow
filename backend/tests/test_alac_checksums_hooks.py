@@ -1,4 +1,4 @@
-"""Phase 21d: ALAC destination (17.8), checksum files (17.9), command after export (17.10)."""
+"""ALAC destination (17.8), checksum files (17.9), command after export (17.10)."""
 
 from __future__ import annotations
 

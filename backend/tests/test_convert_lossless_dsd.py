@@ -1,4 +1,4 @@
-"""Phase 21a: other lossless and DSD sources converted to FLAC in staging (DESIGN 17.2)."""
+"""Other lossless and DSD sources converted to FLAC in staging (DESIGN 17.2)."""
 
 from __future__ import annotations
 

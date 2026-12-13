@@ -1,4 +1,4 @@
-"""Phase 9: validation screen (DESIGN 12.4-B)."""
+"""Validation screen (DESIGN 12.4-B)."""
 
 from __future__ import annotations
 

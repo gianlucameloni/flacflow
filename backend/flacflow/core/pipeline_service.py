@@ -117,7 +117,7 @@ class AlbumPlan:
     selected: set[int]
     warnings: list[RuleWarning]
     diffs: list[dict[str, Any]] = field(default_factory=list)
-    # the provider the pipeline ran with (UX review 2, P1-2): assigned, else suggested, or the user's choice
+    # The pipeline uses the assigned provider, the suggestion if none is assigned, or an explicit user choice.
     provider_id: int | None = None
     provider_source: str = "none"  # assigned | suggested | chosen | none
     suggested_provider_id: int | None = None

@@ -1,4 +1,4 @@
-"""Phase 18: provider detection (DESIGN 14.10) and automatic mode (DESIGN 14.11)."""
+"""Provider detection (DESIGN 14.10) and automatic mode (DESIGN 14.11)."""
 
 from __future__ import annotations
 

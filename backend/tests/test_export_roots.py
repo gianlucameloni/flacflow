@@ -1,4 +1,4 @@
-"""Phase 8b: configurable export roots and per-destination base paths (DESIGN 12.6)."""
+"""Configurable export roots and per-destination base paths (DESIGN 12.6)."""
 
 from __future__ import annotations
 

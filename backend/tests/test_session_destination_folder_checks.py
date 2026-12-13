@@ -1,4 +1,4 @@
-"""Phase 15 (DESIGN 14): stateless review. Workspace as a session, destination check, verifica
+"""Stateless review (DESIGN 14). Workspace as a session, destination check, verifica
 cartella, history as information, retention, purchases without memory."""
 
 from __future__ import annotations

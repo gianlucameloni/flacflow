@@ -1,4 +1,4 @@
-"""Phase 16 (DESIGN 14.7): Applica struttura."""
+"""Apply structure (DESIGN 14.7)."""
 
 from __future__ import annotations
 
