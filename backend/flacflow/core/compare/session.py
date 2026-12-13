@@ -38,8 +38,8 @@ from ..intl_compose import compose_tags
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
+from . import acoustic, covercmp, fmt, matching, tagscmp, verdict
 from . import audio as audio_mod
-from . import covercmp, fmt, matching, tagscmp, verdict
 
 SESSION_TTL = 24 * 3600
 MAX_UPLOAD_BYTES = 300 * 1024 * 1024  # per file (the comparison upload route only)
@@ -380,6 +380,77 @@ class CompareManager:
             r = s.refs[rid]
             r.track_id, r.confidence, r.reason, r.candidates = m["track_id"], m["confidence"], m["reason"], m["candidates"]
             r.included = r.track_id is not None and r.confidence >= matching.MIN_AUTO_CONFIDENCE
+
+    def match_audio(self, ws_id: int) -> CompareSession:
+        with self._lock:
+            s = self.ensure()
+            self._not_running()
+            refs = [r for r in s.refs.values() if not r.manual]
+            if not refs:
+                raise CompareError(Msg("cmp.no_pairs"))
+            s.status, s.message, s.finished_at = "running", None, None
+            s.progress = {"done": 0, "total": len(refs), "current": None, "stage": Msg("cmp.audio_search")}
+            self._cancel.clear()
+            self._thread = threading.Thread(target=self._match_audio, args=(s, refs, ws_id), daemon=True)
+            self._thread.start()
+            self.bus.publish("compare.started", {})
+            return s
+
+    def _match_audio(self, s: CompareSession, refs: list[Ref], ws_id: int) -> None:
+        def read(path: Path):
+            self._check_cancel()
+            s.progress["current"] = path.name
+            self._emit(s)
+            with self.gate.slot(self._cancel) as got:
+                if not got:
+                    raise Cancelled
+                result = acoustic.fingerprint(path, self.registry, self._cancel)
+            s.progress["done"] += 1
+            return result
+
+        try:
+            taken = {r.track_id for r in s.refs.values() if r.manual}
+            with Session(self.engine) as db:
+                tracks = [(t.id, t.rel_path, t.duration) for t in db.exec(
+                    select(Track).where(Track.workspace_id == ws_id)
+                ) if t.id not in taken and any(abs(r.duration - t.duration) <= 1.5 for r in refs)]
+            s.progress["total"] += len(tracks)
+            signatures = {r.id: read(r.path) for r in refs}
+            scores: dict[str, list[tuple[float, int]]] = {r.id: [] for r in refs}
+            for tid, rel_path, duration in tracks:
+                sample = read(sources.resolve_source(self.settings, rel_path))
+                if sample is None or tid is None:
+                    continue
+                for r in refs:
+                    self._check_cancel()
+                    ref = signatures[r.id]
+                    if ref is not None and abs(duration - r.duration) <= 1.5:
+                        score = acoustic.similarity(sample, ref)
+                        if score >= 0.85:
+                            scores[r.id].append((score, tid))
+            # Apply only complete results. Never assign one workspace track to two references.
+            picks = {}
+            for rid, choices in scores.items():
+                choices.sort(reverse=True)
+                if choices and choices[0][0] >= 0.95 and (len(choices) == 1 or choices[0][0] - choices[1][0] >= 0.04):
+                    picks[rid] = choices[0][1]
+            self._check_cancel()
+            s.results.clear()
+            for r in refs:
+                tid = picks.get(r.id)
+                r.track_id = tid if tid is not None and list(picks.values()).count(tid) == 1 else None
+                r.included = False
+                r.candidates = [i for _, i in scores[r.id][:5]]
+                r.confidence = scores[r.id][0][0] if r.track_id is not None else 0.0
+                r.reason = Msg("cmp.audio_suggestion") if r.track_id is not None else Msg("cmp.audio_uncertain")
+            s.status = "idle"
+        except (Cancelled, InterruptedError):
+            s.status, s.message = "cancelled", Msg("export.item_cancelled")
+        except Exception as exc:  # noqa: BLE001
+            s.status, s.message = "error", error_msg(exc)
+        finally:
+            s.progress.update(current=None, stage=None)
+            self.bus.publish("compare.finished", {"status": s.status})
 
     def override(self, rid: str, track_id: int | None, included: bool | None) -> Ref:
         s = self.ensure()

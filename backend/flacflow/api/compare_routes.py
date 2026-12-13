@@ -237,7 +237,21 @@ def rematch(
     session: Session = Depends(get_session),
     cmp: CompareManager = Depends(compare_dep),
 ) -> dict[str, bool]:
+    if cmp.is_running():
+        raise fail(409, "cmp.busy")
     cmp.auto_match(session, ws, only_unmanual=False)
+    return {"ok": True}
+
+
+@router.post("/session/match-audio", status_code=202)
+def match_audio(
+    ws: Workspace = Depends(require_workspace),
+    cmp: CompareManager = Depends(compare_dep),
+) -> dict[str, bool]:
+    try:
+        cmp.match_audio(ws.id)  # type: ignore[arg-type]
+    except CompareError as exc:
+        raise _err(exc) from exc
     return {"ok": True}
 
 

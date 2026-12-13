@@ -455,3 +455,23 @@ def test_cover_hash_similarity():
 def test_sha_unused():  # keeps hashlib import honest in case of edits
     assert hashlib.sha256(b"").hexdigest()
     assert wait_loaded
+
+
+def test_acoustic_match_wrong_tags_and_ambiguous_copy(wsc: TestClient, lib: Path, settings: Settings):
+    folder = mp3_dir(settings)
+    source = sorted(lib.glob("*.flac"))[0]
+    lame_ref(source, folder / "wrong.mp3", ["-V", "2"], flac_tags("Beta", 2))
+    base = "/api/compare/session"
+    assert wsc.post(base + "/references", json={"paths": [str(folder)]}).is_success
+    wrong = wsc.get(base).json()["refs"][0]["track_id"]
+    assert wrong is not None
+    assert wsc.post(base + "/match-audio").status_code == 202
+    state = wait_done(wsc)
+    assert state["status"] == "idle", state
+    match = state["refs"][0]
+    assert match["track_id"] not in (wrong, None) and not match["included"], match
+    assert match["confidence"] > 0.8
+    lame_ref(source, folder / "other.mp3", ["-V", "2"])
+    assert wsc.post(base + "/references", json={"paths": [str(folder)]}).is_success
+    assert wsc.post(base + "/match-audio").status_code == 202
+    assert all(r["track_id"] is None for r in wait_done(wsc)["refs"])
