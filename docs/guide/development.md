@@ -1,95 +1,108 @@
-# Development
+# Development and contributing
 
-Local development, tests and the container build.
+FlacFlow uses Python 3.12 with FastAPI, SQLModel, SQLite and Alembic in `backend/`, and React, TypeScript, Vite and Tailwind in `frontend/`. The [architecture reference](../DESIGN.md) describes how the pieces fit together.
 
-Requirements: `uv`, `ffmpeg`, `lame`, `flac`, Node 22 (`mise install` reads `mise.toml`), `podman` for
-the container.
+## Run FlacFlow from source
+
+Install `uv`, Node.js 22, `ffmpeg`, `flac` and `lame`, and make sure they are on your `PATH`. If you use `mise`, `mise install` installs the Node version from `mise.toml`. Run the following from the repository root to install the locked dependencies and generate sample music in `dev/source/Acquisti`.
 
 ```sh
-# sample library -> dev/source/Acquisti (idempotent; --force to regenerate it)
+uv sync --frozen --project backend
 uv run --project backend python scripts/make_samples.py
-
-# backend (http://127.0.0.1:8000, state in ./dev/config)
-cd backend
-uv sync
-uv run uvicorn flacflow.main:app --reload
-
-# frontend (http://localhost:5173, /api proxied to the backend)
-cd frontend
-mise exec -- npm install
-mise exec -- npm run dev
-
-# test / lint / type-check / production build
-cd backend && uv run pytest && uv run ruff check
-cd frontend && mise exec -- npm run build     # tsc -b && vite build
+npm --prefix frontend ci
 ```
 
-## End-to-end tests (Playwright)
+The sample generator can be run again. It skips an existing sample library unless you pass `--force`.
 
-`frontend/e2e/` holds a small Playwright suite that drives the real app in Chromium: the built frontend served by the
-real backend, with real ffmpeg, flac and lame. It needs `uv`, `ffmpeg`, `lame`, `flac` and Node 22 on the `PATH`.
+Start the API in one terminal and the frontend in another, both from the repository root.
 
 ```sh
-cd frontend
-mise exec -- npm run e2e:install   # once: Chromium (+ system libraries)
-mise exec -- npm run build         # the suite serves frontend/dist
-mise exec -- npm run e2e
+uv run --project backend uvicorn flacflow.main:app --reload
 ```
 
-The global setup creates a temporary folder (`os.tmpdir()`), generates the sample library into it, builds a small
-MP3 reference set for Compare and starts the backend on a free port with that folder as its source, export roots and
-config; a local stub stands in for LRCLIB and the browser is not allowed to reach the internet (the cover search
-is mocked at the API level). Everything is removed at the end (set `FLACFLOW_E2E_KEEP=1` to keep the folder), and
-`dev/` is never touched. The tests run serially (one workspace, process-wide job slots). After a failure, the trace is
-in `frontend/test-results/` (`npx playwright show-trace <trace.zip>`). CI runs the suite in the `e2e` job.
+```sh
+npm --prefix frontend run dev
+```
 
-Environment variables (defaults point to `./dev/...`): `FLACFLOW_SOURCE`, `FLACFLOW_EXPORT_FLAC`,
-`FLACFLOW_EXPORT_MP3`, `FLACFLOW_EXPORT_ROOTS`, `FLACFLOW_ARCHIVE_ROOTS`, `FLACFLOW_REFERENCE_ROOTS`, `FLACFLOW_STAGING`, `FLACFLOW_CONFIG`, `MAX_ENCODERS`, `ROOT_PATH`, `FLACFLOW_DISC_REGEX`,
-`FLACFLOW_ALLOWED_HOSTS` (in `compose.dev.yaml`: `localhost,127.0.0.1`),
-`FLACFLOW_STATIC` (the built frontend; detected automatically in `frontend/dist`).
-Interactive API documentation: `/docs`.
+Open `http://localhost:5173`. Vite proxies `/api` to `http://127.0.0.1:8000`, where the interactive API docs are available at `/docs`. Set `FLACFLOW_BACKEND` when starting Vite if your backend uses a different address.
 
-## Container (podman)
+The backend uses `dev/source`, `dev/export/flac`, `dev/export/mp3` and `dev/config` by default. `FLACFLOW_STATIC` can point it at a frontend build. It also picks up `frontend/dist` automatically when present. See [Deploy](deploy.md#environment-variables) for the other environment variables.
+
+## Check your changes
 
 ```sh
-podman build -f Containerfile -t flacflow:dev .
-podman compose -f compose.dev.yaml up -d --build   # UI + API on http://localhost:8080
+uv run --project backend ruff check backend
+uv run --project backend pytest backend/tests
+npm --prefix frontend run build
+```
+
+The frontend build checks the translation catalogs, runs TypeScript and builds the Vite assets.
+
+### Run the browser tests
+
+```sh
+npm --prefix frontend run e2e:install
+npm --prefix frontend run build
+npm --prefix frontend run e2e
+```
+
+The Playwright suite runs in Chromium against the built frontend and a real backend, with `ffmpeg`, `flac` and `lame`. It creates a temporary sample library, a small MP3 reference set and a fresh database. A local stub serves lyrics and the browser can only reach the test app. Your `dev/` folder stays untouched. Set `FLACFLOW_E2E_KEEP=1` to keep the temporary files after the run. The tests run serially because the app has one workspace and shared job slots.
+
+After a failure, look in `frontend/test-results/`. To open a trace, run `npx playwright show-trace path/to/trace.zip` from `frontend/`, substituting the path to the saved trace.
+
+### Build and preview the guides
+
+```sh
+uv run --script docs/site/build.py _site
+```
+
+This builds the static site in `_site` and checks its internal links and anchors.
+
+## Working on FlacFlow
+
+- Use the generated sample library for changes that write files. Edits to tags and covers go into the workspace overlay. Keep source writes in cleanup and validate filesystem paths against the configured roots.
+- Reuse shared controls in `frontend/src/components/ui`, including `Dialog`, `Button`, `Field` and `Badge`. Test keyboard focus on new controls. Give icon-only buttons accessible names and use text to explain blocking states.
+- Open a pull request against `main`. Describe what changes for the user and how you checked it. Include a regression test when changing behavior that existing tests do not cover. CI runs backend checks, the frontend build, browser tests and the container build for relevant changes.
+
+### UI copy and translations
+
+Add user-facing frontend strings to both catalogs in `frontend/src/i18n/`. Backend message codes go in `backend/flacflow/i18n/`. Use the existing plural forms and locale-aware formatting for counts, numbers and dates. Quote the English interface labels in the guides.
+
+| Action | English | Italian |
+|---|---|---|
+| Undo or redo an edit | Undo / Redo | Annulla modifica / Ripeti |
+| Leave a dialog | Cancel / Close | Annulla / Chiudi |
+| Stop a running job | Stop | Interrompi |
+| Remove a tag, a value or a cover | Remove | Rimuovi |
+| Delete a file or setting | Delete | Elimina |
+| Change export history | Clear history / Forget run | Svuota storico / Dimentica esecuzione |
+| Close a workspace with pending edits | Discard changes | Scarta le modifiche |
+| Restore original tags | Revert to original | Torna all'originale |
+| Reset settings | Defaults | Valori predefiniti |
+| Run the rules preview | Apply rules… | Applica regole… |
+
+Use *Cancel* when a dialog asks the user to make a choice and *Close* when it shows information. Keep *Workspace* in both languages and name the codec after *Phone* or *Telefono*, as in *Phone (AAC)* and *Telefono (AAC)*. Use sentence case. An ellipsis indicates that a dialog or preview opens before the action runs.
+
+## Run the development container
+
+Install Podman and a Compose provider. From the repository root, build and start the development container, then open `http://localhost:8080`.
+
+```sh
+podman compose -f compose.dev.yaml up -d --build
 podman compose -f compose.dev.yaml down
 ```
 
-`compose.dev.yaml` mounts `./dev/source`, `./dev/export/*` and `./dev/config` and runs as root (`PUID=0`).
-The *Delete sources and remove* cleanup really does modify `dev/source`.
+The container mounts the same local `dev/` folders and runs as root inside the container (`PUID=0`). Use it with sample music. *Delete sources and remove* deletes files from `dev/source`.
 
-On shutdown uvicorn waits at most 5 s (`--timeout-graceful-shutdown 5`).
+To build just the image, run `podman build -f Containerfile -t flacflow:dev --build-arg FLACFLOW_VERSION=0.0.0-dev .`. Add `--platform linux/amd64` if you are building for an x86 server from an ARM machine.
 
-## Releases and building the image
+## Releases
 
-The project follows GitHub Flow: `main` is always releasable and every
-change arrives through a pull request (CI runs ruff + pytest, the frontend build and the
-container build). On every merge to `main`, [semantic-release](https://semantic-release.gitbook.io/) reads the
-commit messages ([Conventional Commits](https://www.conventionalcommits.org/)) and decides the version:
+FlacFlow uses [Conventional Commits](https://www.conventionalcommits.org/). After CI passes on `main`, [semantic-release](https://semantic-release.gitbook.io/) uses the commit messages to choose the next version. Release builds get a `vX.Y.Z` Git tag and a GitHub Release, and CI publishes the container image to GHCR.
 
-| Commit | Effect |
+| Commit | Release |
 |---|---|
-| `fix: …` | patch (0.4.1 → 0.4.2) |
-| `feat: …` | minor (0.4.2 → 0.5.0) |
-| `BREAKING CHANGE:` in the body or `feat!:` | major (→ 1.0.0) |
-| `docs:`, `chore:`, `refactor:`, `test:`, `ci:` | no release |
-
-semantic-release then creates the `vX.Y.Z` tag and the GitHub Release with generated notes, and publishes the image. Until 1.0
-the project stays on the 0.x series (the base is `v0.1.0`).
-
-To build the image locally (development or a private registry):
-
-```sh
-podman build -f Containerfile -t flacflow:dev --build-arg FLACFLOW_VERSION=0.0.0-dev .
-# for another architecture (Mac ARM → Unraid x86): --platform linux/amd64
-```
-
-## Design documents
-
-The working documents behind the code live in `docs/`: [DESIGN.md](../DESIGN.md) is the specification, [PLAN.md](../PLAN.md) lists the development phases, and [UX_REVIEW.md](../UX_REVIEW.md) and [UX_REVIEW_2.md](../UX_REVIEW_2.md) are the two UX reviews.
-
-## See also
-
-[Deploy](deploy.md).
+| `fix: …` | Patch |
+| `feat: …` | Minor |
+| `BREAKING CHANGE:` in the commit body | Major |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:` without `BREAKING CHANGE:` | No release by default |

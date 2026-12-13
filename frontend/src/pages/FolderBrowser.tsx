@@ -26,7 +26,7 @@ export function FolderBrowser() {
   const audioCount = (n: number, capped: boolean) => (capped ? `${n}+ ${t("workspace.audioFilesCapped")}` : t("tools.audioFilesN", { n }));
   const crumbs = path ? path.split("/") : [];
   const data = browse.data;
-  // new purchases first (UX review 2, E); the source browser below is a disclosure, open from the start
+  // Show new purchases first and open the source browser below them by default.
   const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
   const browseSummary = useRef<HTMLElement>(null);
   const browseShown = browseOpen ?? true; // open from the start, also next to new purchases

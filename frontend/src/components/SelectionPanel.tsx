@@ -78,7 +78,7 @@ function spellingOf(selected: TrackRow[], key: string): string {
 function buildFields(selected: TrackRow[]): Field[] {
   const spelling = new Map<string, string>();
   for (const t of selected) for (const k of Object.keys(t.tags)) if (!spelling.has(k.toUpperCase())) spelling.set(k.toUpperCase(), k);
-  // the required tags are always fields: an absent one is an empty field to fill (UX review 2, P1-6)
+  // Show required tag fields even when their values are empty.
   for (const k of [...FIXED_TAGS, ...REQUIRED_TAGS]) if (!spelling.has(k)) spelling.set(k, k);
   const folded = [...spelling.keys()];
   const rank = (f: string) => {

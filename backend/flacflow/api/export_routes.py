@@ -1,4 +1,4 @@
-"""Phase 4 routes: encoder/export profiles, export settings, plan, runs, cleanup."""
+"""Routes for encoder and export profiles, export settings, plans, runs and cleanup."""
 
 from __future__ import annotations
 

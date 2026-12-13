@@ -1,4 +1,4 @@
-"""Phase 14: audio MD5 of the sources, Opus/AAC destination and playlists (13.11)."""
+"""Audio MD5 of the sources, Opus/AAC destination and playlists (13.11)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Phase 5 routes: general settings and settings import/export (JSON)."""
+"""Routes for general settings and JSON settings import and export."""
 
 from __future__ import annotations
 

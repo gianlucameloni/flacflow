@@ -1,4 +1,4 @@
-"""Phase 20b: backend message codes (DESIGN 15.3, 15.5)."""
+"""Backend message codes (DESIGN 15.3, 15.5)."""
 
 from __future__ import annotations
 

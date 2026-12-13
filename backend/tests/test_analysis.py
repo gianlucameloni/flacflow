@@ -1,4 +1,4 @@
-"""Phase 7: spectral analysis, hi-res authenticity and spectrograms (DESIGN 12.2)."""
+"""Spectral analysis, hi-res authenticity and spectrograms (DESIGN 12.2)."""
 
 from __future__ import annotations
 

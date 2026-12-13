@@ -1,4 +1,4 @@
-"""Phase 19: configuration backup (DESIGN 14.12)."""
+"""Configuration backup (DESIGN 14.12)."""
 
 from __future__ import annotations
 

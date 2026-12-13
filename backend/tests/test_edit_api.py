@@ -1,4 +1,4 @@
-"""Phase 3: grid edit endpoints (per-track ops, bulk actions), covers, album grouping."""
+"""Grid edit endpoints (per-track ops, bulk actions), covers, album grouping."""
 
 from __future__ import annotations
 
@@ -499,7 +499,7 @@ def test_migration_0003_on_already_seeded_db(tmp_path, monkeypatch):
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "0002")
-    # seed as Phase 2 did (Common without compute_totals)
+    # Seed the older Common pipeline without compute_totals.
     old_common = [r for r in SEED_COMMON if r["type"] not in ("compute_totals", "normalize_unicode", "check_consistency", "compilation", "sort_tags", "normalize_date")]
     monkeypatch.setattr(providers, "SEED_COMMON", old_common)
     _seed_old(engine, old_common)

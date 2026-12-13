@@ -1,4 +1,4 @@
-"""Phase 3 routes: grid edits (per-track ops, bulk actions), covers, album grouping."""
+"""Routes for grid edits, bulk actions, cover operations and album grouping."""
 
 from __future__ import annotations
 

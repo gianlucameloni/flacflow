@@ -1,4 +1,4 @@
-"""Phase 20a: the frontend sends X-FlacFlow-Lang with every request (DESIGN 15.3); the CSRF guard accepts it (that it never replaces the CSRF header is checked in test_regressions_races_and_limits)."""
+"""The frontend sends X-FlacFlow-Lang with every request (DESIGN 15.3); the CSRF guard accepts it (that it never replaces the CSRF header is checked in test_regressions_races_and_limits)."""
 
 from __future__ import annotations
 

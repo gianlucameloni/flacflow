@@ -1,4 +1,4 @@
-"""Phase 22a (UX review 2): tiers of findings, effective provider in the pipeline."""
+"""Finding tiers and the provider used by the pipeline."""
 
 from __future__ import annotations
 

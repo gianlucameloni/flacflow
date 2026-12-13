@@ -2,7 +2,7 @@ import type { AlbumSummary, FindingAction, Tier } from "../api/types";
 import { tMsg, translate } from "../i18n";
 
 /**
- * What an album tells the user, in three tiers by consequence (docs/UX_REVIEW_2.md P1-3, P1-4):
+ * Album findings are grouped by consequence.
  * block (stops the export), decision (needs the user: one-click fix), note (information, never counted).
  * The backend gives each of its findings a `tier` (core/tiers.py); what only the client knows (integrity,
  * analysis, destination check, provider) is mapped here with the same rule: by consequence, not by source.
@@ -80,8 +80,7 @@ export function albumStatus(a: AlbumSummary): AlbumStatusModel {
   if (dc && dc.duplicates.length > 0) push(local("dup", "note", t("workspace.likelyDuplicate")));
   if (a.provider_id === null && a.suggested_provider_id === null) push(local("no-provider", "note", t("status.noProvider")));
 
-  // before the pipeline has run, what it would fix is not a finding yet (UX review 2, P2-10): only a corrupt file
-  // is a real block; the rest is counted after the pipeline
+  // While the pipeline is pending, show corrupt files as blocks and defer findings the rules may fix.
   if (a.pipeline_pending) {
     block.splice(0, block.length, ...block.filter((b) => b.key === "corrupt"));
     // the disc total reads the tags, not the pipeline: it stays

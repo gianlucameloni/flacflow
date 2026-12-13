@@ -229,7 +229,7 @@ export function defaultColumnIds(
 ): { id: string; key?: string }[] {
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
   const pathAfterTitle = mode === "all" && grouped && layout.pathAfterTitle;
-  // album group headers already name the album: the rows show the file instead of repeating it (UX review 2, P3)
+  // When the group header names the album, show the file in each row.
   out.push({ id: mode === "all" && !(grouped && headers) ? "_album" : "_file" });
   if (mode === "all" && !pathAfterTitle) out.push({ id: "_path" });
   out.push({ id: "_integrity" }, { id: "_analysis" });

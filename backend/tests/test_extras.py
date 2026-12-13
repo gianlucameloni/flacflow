@@ -1,4 +1,4 @@
-"""Phase 13: extra files next to FLAC albums (DESIGN 13.7) and the provenance manifest (13.8)."""
+"""Extra files next to FLAC albums (DESIGN 13.7) and the provenance manifest (13.8)."""
 
 from __future__ import annotations
 

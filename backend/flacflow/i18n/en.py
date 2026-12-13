@@ -996,7 +996,7 @@ EN: dict[str, Any] = {
     "zip.size_mismatch": "Inconsistent size in the ZIP: “{dest}”",
     "zip.damaged": "Damaged ZIP (“{dest}”: {error})",
     "zip.unreadable": "Unreadable ZIP (“{dest}”: {error})",
-    # ---- phase 21c: sort tags, compilations, levels, covers
+    # ---- sort tags, compilations, levels, covers
     "rule.compilation_value": "enter the value of ALBUMARTIST",
     "analysis.tp_over": {"one": "{n} track with true peak above 0 dBTP (max {tp} dBTP)", "other": "{n} tracks with true peak above 0 dBTP (max {tp} dBTP)"},
     "analysis.clipping": {"one": "{n} track with clipping (up to {runs} clipped runs)", "other": "{n} tracks with clipping (up to {runs} clipped runs)"},

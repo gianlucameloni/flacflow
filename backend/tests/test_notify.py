@@ -1,4 +1,4 @@
-"""Phase 13: notifications (DESIGN 13.6) and the new-purchases poller."""
+"""Notifications (DESIGN 13.6) and the new-purchases poller."""
 
 from __future__ import annotations
 

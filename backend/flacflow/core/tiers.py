@@ -1,4 +1,4 @@
-"""Three tiers of findings, by consequence and not by source (UX review 2, P1-3).
+"""Findings are grouped into three tiers by consequence.
 
 * ``block``    stops the export (corrupt file, no TRACKNUMBER): red, always shown, counted.
 * ``decision`` the user has to decide something (album split, inconsistent values, required tag missing,

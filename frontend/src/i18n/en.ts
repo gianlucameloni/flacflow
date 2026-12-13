@@ -1,6 +1,6 @@
 import type { Message, MessageKey } from "./core";
 
-/** English catalog: a missing or extra key is a type error. Follows the English glossary in docs/UX_REVIEW.md. */
+/** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
   // first export guide
   "firstExport.title": "Your first export",
@@ -1854,7 +1854,7 @@ export const en: Record<MessageKey, Message> = {
   "workspace.workAreaLabel": "Work area:",
   "workspace.workspaceView": "Workspace view",
 
-  // phase 21a (other sources)
+  // other source formats
   "common.convertingSources": "Converting to FLAC",
   "loadStage.converting": "Converting the sources to FLAC",
   "settings.otherSources": "Other source formats",
@@ -1864,7 +1864,7 @@ export const en: Record<MessageKey, Message> = {
   "settings.dsdRate882": "88.2 kHz",
   "settings.dsdRate1764": "176.4 kHz",
   "settings.dsdRateAuto": "Auto",
-  // phase 21c: sort tags, compilations, dynamic range, cover checks
+  // sort tags, compilations, dynamic range, cover checks
   "analysisLevels.attention": "True peak above 0 dBTP or clipping",
   "analysisLevels.dr": "DR {n}",
   "analysisLevels.line": "DR {dr} · true peak {tp} dBTP · {runs} clipped runs",
@@ -1936,7 +1936,7 @@ export const en: Record<MessageKey, Message> = {
   "settings.newRulesAdded": "Rules added to the common ones",
   "settings.newRulesAvailable": "New rules available: {names}",
   "settings.newRulesHelp": "They fill sort tags and various-artists albums. Nothing changes until you apply the rules.",
-  // phase 21d: ALAC, checksum files, command after export
+  // ALAC, checksum files, command after export
   "exportSettings.alacM4a": "ALAC (.m4a, lossless)",
   "exportSettings.alacHelp": "ffmpeg ALAC encoder: .m4a files with MP4 atoms and a “covr” cover. Bit depth and sample rate stay those of the source, unless a limit above applies. After writing, the decoded audio is compared with the source's. ReplayGain in ----:com.apple.iTunes:replaygain_*.",
   "exportSettings.checksums": "Checksum files",
@@ -1979,7 +1979,6 @@ export const en: Record<MessageKey, Message> = {
   "hookStatus.refused": "Not run",
   "hookStatus.missing": "Script missing",
   "hookStatus.error": "Error",
-  // phase 22a
   "status.ready": "Ready to export",
   "status.decide": "{n} to decide",
   "status.blocked": "Blocked: {reason}",
@@ -2097,7 +2096,6 @@ export const en: Record<MessageKey, Message> = {
   "status.showItems": "Show the status of {name}",
   "status.levels": "Levels",
 
-  // phase 22a
   "rules.showTrace": "Show rule trace",
   "rules.hideTrace": "Hide rule trace",
   "rules.traceTitle": "Tag changes by rule",
@@ -2105,7 +2103,6 @@ export const en: Record<MessageKey, Message> = {
   "rules.traceRemoved": "Removed",
   "rules.suggestedName": "{name} (suggested)",
 
-  // phase 22a
   "status.column": "Status",
   "workspace.assignProvider": "Assign provider…",
   "workspace.selectAllAlbums": "Select all albums",
@@ -2120,14 +2117,11 @@ export const en: Record<MessageKey, Message> = {
   "workspace.exportReadyN": "Export {n} ready",
   "workspace.blockedAlbumsN": { one: "{n} blocked album will not be exported: {names}", other: "{n} blocked albums will not be exported: {names}" },
 
-  // phase 22a
   "status.requiredEmpty": "{tag} missing (required)",
   "status.requiredPlaceholder": "Required: fill in",
 
-  // phase 22a
   "status.nothingToDecide": "nothing to decide",
 
-  // phase 22a
   "export.blockedAlbumsN": { one: "{n} blocked album", other: "{n} blocked albums" },
   "export.rulesPendingN": { one: "{n} album with rules not applied", other: "{n} albums with rules not applied" },
   "export.analyzeConflicts": "Compare existing audio files",
@@ -2154,10 +2148,8 @@ export const en: Record<MessageKey, Message> = {
   "export.previewAndStart": "Preview and start",
   "export.alreadyAtDestination": "Already at the destination",
 
-  // phase 22a
   "export.noPreviewChoose": "Choose at least one album and one destination: the preview computes itself.",
 
-  // phase 22a
   "purchases.status": "Status",
   "purchases.inbox": "Inbox",
   "purchases.attention": "Needs attention",
@@ -2175,7 +2167,6 @@ export const en: Record<MessageKey, Message> = {
   "purchases.browseSource": "Browse source",
   "purchases.closeWorkspaceFirst": "Close the open workspace to open a purchase.",
 
-  // phase 22a
   "export.couldBeAutomatic": "This purchase could have run automatically: enable automatic mode for {name}",
   "export.enableAuto": "Enable automatic mode",
   "export.autoEnabled": "Automatic mode enabled for {name}",

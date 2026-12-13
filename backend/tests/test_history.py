@@ -1,4 +1,4 @@
-"""Phase 7b / 15: export history (information only), simplified cleanup."""
+"""Export history (information only), simplified cleanup."""
 
 from __future__ import annotations
 

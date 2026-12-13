@@ -1,4 +1,4 @@
-"""Phase 21c: sort_tags, compilation, {compilation}, DR / true peak / clipping, cover checks and crop."""
+"""sort_tags, compilation, {compilation}, DR / true peak / clipping, cover checks and crop."""
 
 from __future__ import annotations
 

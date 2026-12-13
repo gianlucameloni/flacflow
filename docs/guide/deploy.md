@@ -1,10 +1,8 @@
 # Deploy
 
-Running FlacFlow on Unraid with Portainer: volumes, environment variables, images, the reverse proxy and data backup.
+Use the [Compose file](https://github.com/gianlucameloni/flacflow/blob/main/compose.yaml) with Docker or Portainer. On Unraid you can also install the [user template](https://gianlucameloni.github.io/flacflow/unraid.html) from the Docker tab.
 
 ## Volumes
-
-Container volumes:
 
 | Path in the container | Contents | Unraid example |
 |---|---|---|
@@ -38,8 +36,6 @@ variable only for other container paths or for several roots; it always wins ove
 For reference folders see [Tools](tools.md#reference-folders).
 
 ## Environment variables
-
-Environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -83,26 +79,24 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 
 ## Image and versions
 
-The official images are published to GHCR by GitHub Actions on every release:
+Each release includes a container image for Linux on x86-64 and ARM64. Choose a tag according to how you want to handle updates.
 
 ```
-ghcr.io/gianlucameloni/flacflow:<versione>     # e.g. 0.4.2, use this in deployments (exact version)
-ghcr.io/gianlucameloni/flacflow:0.4            # latest patch of the 0.4 series
+ghcr.io/gianlucameloni/flacflow:0.82.0         # exact release
+ghcr.io/gianlucameloni/flacflow:0.82           # latest patch of the 0.82 series
 ghcr.io/gianlucameloni/flacflow:0              # latest 0.x
 ghcr.io/gianlucameloni/flacflow:latest
 ```
 
-The images are multi-architecture (`linux/amd64` for Unraid, `linux/arm64`). In deployments, pin
-the exact version and update it after reading the release notes.
+Pin an exact version and check the [release notes](https://github.com/gianlucameloni/flacflow/releases) before upgrading.
 The running version is shown next to the logo and at `/api/version`.
 
-The final image weighs about 360 MB: Python 3.12, `lame`, `flac`, static `ffmpeg`, no
-compiler and no `uv`.
+The image includes Python 3.12, `lame`, `flac` and a static build of `ffmpeg`.
 
 ## Portainer stack
 
 1. In Portainer: *Stacks → Add stack*, paste the contents of `compose.yaml` and set the version to use in `image:`
-   (e.g. `ghcr.io/gianlucameloni/flacflow:0.4.2`).
+   (e.g. `ghcr.io/gianlucameloni/flacflow:0.82.0`).
 2. Adapt the four volumes to your paths and, if needed, `PUID` / `PGID` (Unraid: `99` / `100`).
 3. *Deploy the stack*; the interface is at `http://<unraid-ip>:8080`.
 

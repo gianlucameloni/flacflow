@@ -1,4 +1,4 @@
-"""Phase 6: integrity check (DESIGN 12.1) and post-export verification (12.4-A)."""
+"""Integrity check (DESIGN 12.1) and post-export verification (12.4-A)."""
 
 from __future__ import annotations
 

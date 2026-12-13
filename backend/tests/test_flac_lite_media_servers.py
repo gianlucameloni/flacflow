@@ -1,4 +1,4 @@
-"""Phase 17: FLAC ridotto (DESIGN 14.8) and media server scans (DESIGN 14.9)."""
+"""FLAC ridotto (DESIGN 14.8) and media server scans (DESIGN 14.9)."""
 
 from __future__ import annotations
 

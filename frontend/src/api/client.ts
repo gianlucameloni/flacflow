@@ -314,7 +314,7 @@ export const api = {
   restoreTracks: (track_ids: number[]) =>
     writeHistory("api/workspace/restore", { method: "POST", ...json({ track_ids }) }),
 
-  // --- export (Phase 4)
+  // --- export
   encoderProfiles: () => request<EncoderProfile[]>("api/encoder-profiles"),
   createEncoderProfile: (b: EncoderProfileInput) =>
     request<EncoderProfile>("api/encoder-profiles", { method: "POST", ...json(b) }),

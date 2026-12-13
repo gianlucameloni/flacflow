@@ -301,7 +301,7 @@ export interface Finding {
 
 export type Severity = "info" | "warning" | "error";
 
-/** Three tiers by consequence (UX review 2, P1-3): stops the export, needs a decision, information. */
+/** Findings can block export, require a decision or provide information. */
 export type Tier = "block" | "decision" | "note";
 
 export type Tags = Record<string, string[]>;
@@ -571,7 +571,7 @@ export interface TemplatePreview {
   warnings: MsgText[];
 }
 
-// ---- grid edits (Phase 3)
+// ---- grid edits
 
 export interface TagOp {
   op: "set" | "remove" | "rename";
@@ -837,7 +837,7 @@ export interface FolderImage {
 
 export type PictureAction = "set_front" | "add" | "remove" | "remove_front" | "remove_all";
 
-// ---- export (Phase 4)
+// ---- export
 
 export interface EncoderProfile {
   id: number;
