@@ -48,6 +48,8 @@ Mount your player or SD card as a drive and open *Tools › Copy to player*. Cho
 
 Use *Save as new profile* to name the two folders for a player you use regularly. Later, choose that device profile to fill the folders again. Use *Update profile* to save new paths or rename it. Profiles are stored in the browser, and each transfer starts with a fresh preview and confirmation.
 
+To transfer part of an export, open *Choose albums or playlists*. Select exported album folders, .m3u or .m3u8 playlists, or both. An album folder adds its audio files. A playlist adds the audio files it references within the selected export folder. Files selected more than once are copied once, and the playlist files themselves stay in the export folder. The preview reports skipped playlist entries.
+
 Preview the transfer to see missing files, files with the same path and size, conflicts, and free space. Existing files are skipped, including those marked as conflicts. The preview compares sizes for matching paths. It verifies the bytes of each newly copied file.
 
 Confirm to copy the missing audio files (`.flac`, `.mp3`, `.opus` and `.m4a`) and keep their folder structure. Watch progress or cancel in the job bar. Completed copies stay on the player after cancellation. If the mount or files change after preview, run a new preview. Eject the player through your operating system after the transfer finishes.
