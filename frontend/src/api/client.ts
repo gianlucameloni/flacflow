@@ -50,6 +50,7 @@ import type {
   NotificationTarget,
   NotificationsView,
   PurchasesView,
+  PurchaseState,
   ImportMode,
   ImportPreview,
   RegexTestResult,
@@ -342,6 +343,7 @@ export const api = {
     request<BackupView>("api/backup/settings", { method: "PUT", ...json(b) }),
   runBackup: () => request<BackupView>("api/backup/run", { method: "POST" }),
   deleteBackup: (name: string) => request<void>(`api/backup/${name}`, { method: "DELETE" }),
+  purchaseState: (paths: string[], state: PurchaseState) => request<PurchasesView>("api/purchases/state", { method: "POST", ...json({ paths, state }) }),
   purchases: () => request<PurchasesView>("api/purchases"),
   checkPurchases: () => request<PurchasesView>("api/purchases/check", { method: "POST" }),
   ignorePurchases: (paths: string[] | null) =>

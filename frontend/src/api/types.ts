@@ -1797,8 +1797,11 @@ export interface RegexTest {
 }
 
 // --- new purchases and notifications (DESIGN 13.6)
+export type PurchaseState = "inbox" | "attention" | "deferred" | "ignored";
 export interface PurchaseItem {
-  id: number;
+  id: string;
+  state?: PurchaseState;
+  reason?: MsgText;
   path: string;
   name: string;
   kind: "folder" | "zip";
@@ -1809,6 +1812,7 @@ export interface PurchaseItem {
   auto: PurchaseAuto | null;
 }
 export interface PurchasesView {
+  held?: PurchaseItem[];
   items: PurchaseItem[];
   count: number;
   interval_min: number;

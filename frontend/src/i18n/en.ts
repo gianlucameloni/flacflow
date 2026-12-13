@@ -223,7 +223,6 @@ export const en: Record<MessageKey, Message> = {
   "common.tools": "Tools",
   "common.track": "Track",
   "common.trackNotAnalysed": "Spectral analysis not run yet for this track.",
-  "common.untilTheNext": "Until the next FlacFlow restart",
   "common.upOneLevel": "Up one level",
   "common.windowsAnalysed": "{n} windows analysed",
   "common.workspace": "Workspace",
@@ -2034,6 +2033,13 @@ export const en: Record<MessageKey, Message> = {
   "export.noPreviewChoose": "Choose at least one album and one destination: the preview computes itself.",
 
   // phase 22a
+  "purchases.status": "Status",
+  "purchases.inbox": "Inbox",
+  "purchases.attention": "Needs attention",
+  "purchases.deferred": "Deferred",
+  "purchases.ignored": "Ignored",
+  "purchases.held": "Deferred and ignored ({n})",
+  "purchases.restore": "Restore to inbox",
   "purchases.open": "Open",
   "purchases.browseSource": "Browse source",
   "purchases.closeWorkspaceFirst": "Close the open workspace to open a purchase.",

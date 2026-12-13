@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Archive, Folder, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
-import type { PurchaseItem } from "../api/types";
+import type { PurchaseItem, PurchaseState } from "../api/types";
 import { fmtDateTime, fmtSize } from "../lib";
 import { toast } from "./Toast";
 import { Badge } from "./ui/Badge";
@@ -48,6 +48,7 @@ export function PurchaseList({ onOpened, workspaceOpen = false, className = "car
     onError: (e) => toast(errMsg(e), "error"),
   });
   const ignore = useMutation({ mutationFn: (paths: string[] | null) => api.ignorePurchases(paths), onSuccess: set, onError: (e) => toast(errMsg(e), "error") });
+  const change = useMutation({ mutationFn: ({ path, state }: { path: string; state: PurchaseState }) => api.purchaseState([path], state), onSuccess: set, onError: (e) => toast(errMsg(e), "error") });
   const open = useMutation({
     mutationFn: (path: string) => api.openWorkspace(path),
     onSuccess: () => {
@@ -67,7 +68,7 @@ export function PurchaseList({ onOpened, workspaceOpen = false, className = "car
           <Button size="sm" icon={RefreshCw} disabled={check.isPending} onClick={() => check.mutate()} data-testid="purchases-check">
             {check.isPending ? t("common.checking") : t("common.checkNow")}
           </Button>
-          <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} title={t("common.untilTheNext")} data-testid="purchases-ignore-all">
+          <Button size="sm" disabled={count === 0 || ignore.isPending} onClick={() => ignore.mutate(null)} data-testid="purchases-ignore-all">
             {t("common.ignoreAll")}
           </Button>
         </div>
@@ -107,11 +108,27 @@ export function PurchaseList({ onOpened, workspaceOpen = false, className = "car
                   </Button>
                 </div>
               </div>
+              <div className="flex items-center gap-2 pl-6 text-xs">
+                <label>{t("purchases.status")} <select value={it.state ?? "inbox"} disabled={change.isPending}
+                  onChange={e => change.mutate({ path: it.path, state: e.target.value as PurchaseState })}>
+                  <option value="inbox">{t("purchases.inbox")}</option>
+                  <option value="attention">{t("purchases.attention")}</option>
+                  <option value="deferred">{t("purchases.deferred")}</option>
+                </select></label>
+                {it.reason && !it.auto && <span>{t.msg(it.reason)}</span>}
+              </div>
               {it.auto && <AutoLine auto={it.auto} />}
             </li>
           ))}
         </ul>
       )}
+      {!!data?.held?.length && <details className="border-t px-4 py-2 text-sm">
+        <summary>{t("purchases.held", { n: data.held.length })}</summary>
+        <ul>{data.held.map(it => <li className="flex items-center justify-between gap-2 py-1" key={it.path}>
+          <span>{it.path} · {it.state === "ignored" ? t("purchases.ignored") : t("purchases.deferred")}</span>
+          <Button size="sm" disabled={change.isPending} onClick={() => change.mutate({ path: it.path, state: "inbox" })}>{t("purchases.restore")}</Button>
+        </li>)}</ul>
+      </details>}
       {data?.error && <p className="border-t border-zinc-200 px-4 py-2 text-xs text-red-700 dark:border-zinc-800 dark:text-red-400">{t.msg(data.error)}</p>}
       {data?.last_check && (
         <p className="border-t border-zinc-200 px-4 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
