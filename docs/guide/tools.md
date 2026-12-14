@@ -12,8 +12,9 @@ smaller copy for your phone, start with the FLAC folder. Indexing both gives
 you a separate result for each copy.
 
 Search by artist, album, edition or source. Open an album to see where it
-lives, check its tracks and play it. Under *Indexed folders*, choose *Refresh
-index* after you add or move music. *Remove from index* forgets that folder
+lives, check its tracks and play it. After an export, FlacFlow refreshes the indexed
+export folders it wrote to. It reuses metadata for unchanged files. If you add or
+move music outside FlacFlow, choose *Refresh index* under *Indexed folders*. *Remove from index* forgets that folder
 and leaves its files on disk.
 
 When you open a new purchase, the workspace checks the last scan for possible

@@ -336,6 +336,7 @@ class LibraryIndex:
         self._lock = threading.RLock()
         self._state = Progress()
         self._cancel = threading.Event()
+        self._pending_exports: set[int] = set()
         self._thread: threading.Thread | None = None
         self._last_emit = 0.0
 
@@ -384,6 +385,30 @@ class LibraryIndex:
             self._thread.start()
         return state
 
+    def after_export(self, folders: dict[str, list[str]]) -> None:
+        """Coalesce written album paths by indexed export root. Reuse unchanged track signatures."""
+        paths = {Path(raw) for group in folders.values() for raw in group}
+        if not paths:
+            return
+        with Session(self.engine) as session:
+            roots = session.exec(select(LibraryFolder).where(LibraryFolder.kind == "export"))
+            affected = {
+                root.id for root in roots if root.id is not None
+                and any(p.is_relative_to(root.path) or Path(root.path).is_relative_to(p) for p in paths)
+            }
+        with self._lock:
+            self._pending_exports.update(affected)
+            self._start_pending()
+
+    def _start_pending(self) -> None:
+        while self._pending_exports and self._state.status != "running":
+            folder_id = self._pending_exports.pop()
+            try:
+                self.start(folder_id=folder_id)
+            except LibraryError:
+                # The folder may have gone offline or been removed while another scan ran.
+                log.info("Could not refresh indexed export folder %s", folder_id)
+
     def remove(self, folder_id: int) -> None:
         with self._lock, Session(self.engine) as session:
             if self._state.status == "running" and self._state.folder_id == folder_id:
@@ -397,6 +422,7 @@ class LibraryIndex:
 
     def cancel(self, wait: bool = False) -> dict[str, Any]:
         with self._lock:
+            self._pending_exports.clear()
             self._cancel.set()
             thread = self._thread
         if wait and thread is not None:
@@ -436,6 +462,7 @@ class LibraryIndex:
         with self._lock:
             self._emit(force=True, status=status, error=error)
             self.bus.publish("library.changed", {})
+            self._start_pending()
 
     def _publish(
         self, folder_id: int, catalog: list[tuple[dict[str, Any], list[dict[str, Any]]]],
