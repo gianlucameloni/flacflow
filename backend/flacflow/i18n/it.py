@@ -1151,6 +1151,7 @@ IT: dict[str, Any] = {
     "intl.token_invalid": "token non valido: niente spazi o a capo",
     "intl.export_running": "Export in corso: attendi la fine prima di salvare i titoli internazionali",
     "intl.tag_invalid": "tag non valido per i titoli internazionali: {tag}",
+    "intl.credit_invalid": "il credito artistico o i suoi separatori sono cambiati. Riapri la revisione e riprova.",
     "intl.track_not_in_album": "la traccia {id} non è in questo album",
     "intl.note_version": "Probabile altra versione (inglese o strumentale): non è la stessa registrazione",
     "intl.source_manual": "inserimento manuale",

@@ -266,7 +266,8 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
             )
         return out
 
-    mk = modified_keys(track.original_tags, track.current_tags)
+    changed = (T.INTL_CREDIT_KEYS.get(k.upper(), k) for k in modified_keys(track.original_tags, track.current_tags))
+    mk = list({k.upper(): k for k in changed}.values())
     return {
         "id": track.id,
         "album_id": track.album_id,
@@ -290,8 +291,8 @@ def track_view(track: Track, pictures: dict[str, Any]) -> dict[str, Any]:
         "bitrate_mode": track.bitrate_mode,
         "vbr_quality": track.vbr_quality,
         "format_label": track_format(track),
-        "tags": track.current_tags,
-        "original_tags": track.original_tags,
+        "tags": T.visible(track.current_tags),
+        "original_tags": T.visible(track.original_tags),
         "modified": bool(mk) or track.current_pictures != track.original_pictures,
         "modified_keys": mk,
         "pictures": pics(track.current_pictures),

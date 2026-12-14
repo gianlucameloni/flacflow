@@ -106,6 +106,70 @@ async function openReviewFromNote(page: Page, albumId: number, direct = false) {
   return panel;
 }
 
+test("one name applies to solo, confirmed inline and multi-value artist credits with one undo", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const [solo, forward, reverse] = ids as [number, number, number];
+  const person = "陣内一真";
+  const alternate = "Kazuma Jinnouchi";
+  const commaName = "星野, Inc.";
+  const credit = (tag: "ARTIST" | "ALBUMARTIST", track_ids: number[], parts: string[]) => ({
+    tag, track_ids, parts, original: parts.join(""), separators: [], international: [""],
+  });
+  const artistCredits = [
+    credit("ARTIST", [solo], [person]),
+    credit("ARTIST", [forward], [person, ", ", "RADWIMPS"]),
+    credit("ARTIST", [reverse], ["RADWIMPS", ",  ", person]),
+    credit("ALBUMARTIST", [solo, forward, reverse], [person, "、", "星野", ", ", "Inc."]),
+    credit("ALBUMARTIST", [solo, forward, reverse], ["RADWIMPS"]),
+  ];
+  const albumartist = `${person}、${commaName}`;
+  await api.json("post", "/api/tracks/edit", { items: [solo, forward, reverse].map((id, i) => ({
+    track_id: id,
+    ops: [
+      { op: "set", key: "ARTIST", values: [artistCredits[i]!.original] },
+      { op: "set", key: "ALBUMARTIST", values: [albumartist, "RADWIMPS"] },
+    ],
+  })) });
+  const lookup = canned(ids, { empty: true });
+  const lookupFields = artistCredits.map(({ tag, track_ids, original }) => ({
+    tag, track_ids, intl_tag: `${tag}_INTL`, current: original, existing: null, candidates: [], recommended: null,
+  }));
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, { ...lookup, fields: lookupFields, artist_credits: artistCredits }, seen);
+  const panel = await openReviewFromNote(page, album.id, true);
+  await expect(panel.getByTestId("intl-whole-credits")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByTestId("intl-result")).toHaveCount(4);
+  await panel.getByTestId("intl-individual-artists").click();
+  await expect(panel.getByTestId("intl-artist-separator").and(panel.locator("[aria-pressed=true]"))).toHaveCount(0);
+
+  const artistCredit = (original: string) => panel.getByTestId("intl-artist-credit").and(panel.locator(`[data-original="${original}"]`));
+  for (const original of [artistCredits[1]!.original, artistCredits[2]!.original, albumartist]) {
+    await artistCredit(original).getByTestId("intl-artist-separator").first().click();
+  }
+  await expect(artistCredit(albumartist).getByTestId("intl-artist-separator").last()).toHaveAttribute("aria-pressed", "false");
+  const nameInput = panel.getByRole("textbox", { name: `Nome internazionale di ${person}`, exact: true });
+  await expect(nameInput).toHaveCount(1);
+  await nameInput.fill(alternate);
+  await panel.getByRole("textbox", { name: `Nome internazionale di ${commaName}`, exact: true }).fill("Hoshino, Inc.");
+  await expect(artistCredit(person).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate})`);
+  await expect(artistCredit(artistCredits[1]!.original).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate}), RADWIMPS`);
+  await expect(artistCredit(artistCredits[2]!.original).getByTestId("intl-artist-preview")).toHaveText(`RADWIMPS,  ${person} (${alternate})`);
+  await expect(artistCredit(albumartist).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate})、${commaName} (Hoshino, Inc.)`);
+  await panel.getByTestId("intl-apply").click();
+  await expect(panel).toBeHidden();
+  expect(seen.posts).toHaveLength(1);
+
+  const readTracks = async () => (await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album.id}/tracks`)).tracks;
+  const after = await readTracks();
+  expect(after.find((track) => track.id === forward)!.tags.ARTIST).toEqual([`${person}, RADWIMPS`]);
+  expect(after.find((track) => track.id === forward)!.tags.ARTIST_INTL).toEqual([`${alternate}, RADWIMPS`]);
+  expect(after.find((track) => track.id === reverse)!.tags.ARTIST_INTL).toEqual([`RADWIMPS,  ${alternate}`]);
+  expect(after.find((track) => track.id === solo)!.tags.ALBUMARTIST_INTL).toEqual([`${alternate}、Hoshino, Inc.`, "RADWIMPS"]);
+  await page.getByTestId("toast").filter({ hasText: "Titoli internazionali salvati" }).getByTestId("toast-action").click();
+  await expect.poll(async () => (await readTracks()).find((track) => track.id === forward)!.tags.ARTIST_INTL).toBeUndefined();
+  expect((await readTracks()).find((track) => track.id === solo)!.tags.ALBUMARTIST).toEqual([albumartist, "RADWIMPS"]);
+});
+
 test("the review lists the rows with their sources, preselects only the certain ones and applies them as one change", async ({ page, api }) => {
   const { album, ids } = await japaneseAlbum(api);
   const seen = { gets: [] as string[], posts: [] as unknown[] };

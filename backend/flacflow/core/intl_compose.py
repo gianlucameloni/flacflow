@@ -6,6 +6,7 @@ import unicodedata
 from typing import Literal
 
 from ..i18n import LocalizedValueError, Msg
+from . import artist_credits as credits
 from . import tags as T
 
 DEFAULT_FORMAT = "{original} ({international})"
@@ -58,7 +59,16 @@ def compose_tags(tags: T.Tags, mode: str, fmt: str = DEFAULT_FORMAT) -> T.Tags:
         intl = T.get_values(tags, base + T.INTL_SUFFIX)
         if not any(i.strip() for i in intl):
             continue
-        out[bk] = [_compose_value(v, intl[i] if i < len(intl) else None, fmt) for i, v in enumerate(out[bk])]
+        layouts = credits.layouts(tags, base) if base in T.INTL_ARTIST_BASES else {}
+        values = []
+        for i, original in enumerate(out[bk]):
+            value = intl[i] if i < len(intl) else ""
+            layout = layouts.get(original)
+            if layout and layout.matches(value):
+                values.append(layout.render(lambda name, translation: _compose_value(name, translation, fmt)))
+            else:
+                values.append(_compose_value(original, value, fmt))
+        out[bk] = values
     return out
 
 

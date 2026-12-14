@@ -1151,6 +1151,7 @@ EN: dict[str, Any] = {
     "intl.token_invalid": "invalid token: no spaces or line breaks",
     "intl.export_running": "Export running: wait for it to finish before saving international titles",
     "intl.tag_invalid": "not a tag for international titles: {tag}",
+    "intl.credit_invalid": "the artist credit or its separators have changed. Reopen the review and try again.",
     "intl.track_not_in_album": "track {id} is not in this album",
     "intl.note_version": "Probably another version (English or instrumental): not the same recording",
     "intl.source_manual": "manual entry",

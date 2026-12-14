@@ -49,6 +49,7 @@ import type {
   EncoderProfile,
   GeneralSettings,
   IntlEdit,
+  IntlCreditEdit,
   IntlTitles,
   EditionEvidence,
   OnlineFill,
@@ -311,7 +312,7 @@ export const api = {
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
     request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
-  intlApply: (albumId: number, edits: IntlEdit[]) =>
+  intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill") =>
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
