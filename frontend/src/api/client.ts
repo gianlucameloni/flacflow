@@ -205,6 +205,9 @@ export const api = {
   libraryCancel: () => request<LibraryScan>("api/library/scan/cancel", { method: "POST" }),
   libraryAlbums: (query: URLSearchParams, signal: AbortSignal) =>
     request<{ items: LibraryAlbum[]; total: number }>(`api/library/albums?${query}`, { signal }),
+  similarMusic: (id: number, kind: "artist" | "recording") =>
+    request<{ matched: boolean; items: { id: string; name: string; detail: string }[] }>(
+      `api/library/tracks/${id}/similar/${kind}`, { method: "POST" }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),

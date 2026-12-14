@@ -179,3 +179,11 @@ def read_lyrics(path: Path, sidecar: Path | None) -> dict[str, str | None]:
         except (OSError, UnicodeError):
             pass
     return {"lyrics": plain[:limit] if plain else None, "synced_lyrics": synced[:limit] if synced else None}
+
+
+def recommendation_tags(path: Path) -> T.Tags:
+    audio = mutagen.File(path)
+    if audio is None:
+        return {}
+    tags, *_ = _metadata(audio)
+    return {key: T.get_values(tags, key) for key in ("TITLE", "ARTIST", "MUSICBRAINZ_ARTISTID", "MUSICBRAINZ_TRACKID")}

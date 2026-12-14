@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { AlbumSummary, LibraryAlbum } from "../api/types";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
+import { SimilarMusic } from "./SimilarMusic";
 import { usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -67,6 +68,7 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
               <span className="tabular-nums">{formatDuration(tr.duration)}</span>
               {active && player.playing ? t("player.pause") : t("player.play")}
             </button>
+            {a.available && tr.available && <SimilarMusic trackId={tr.id} artist={tr.artist} title={tr.title} />}
           </li>;
         })}
       </ol>
