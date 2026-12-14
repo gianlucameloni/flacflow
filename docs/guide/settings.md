@@ -52,6 +52,7 @@ Notifications, media servers and the command after export show an empty state th
 - *Language*: the interface language (see below).
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
+- *Experimental features* includes two temporary iTunes options while we review [Apple’s licence requirements](https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api). Both are off by default. You can enable metadata and international names, cover searches, or both. These settings apply to everyone on the server and stay out of exported settings. Searches send album and artist details to Apple. Enabling artwork search does not grant permission to reuse images.
 - *Experimental features*: enable [offline AccurateRip verification](quality.md#check-a-cd-rip-against-an-accuraterip-reference) if you have a local `dBAR` file. This setting is off by default, applies to the whole server and stays out of settings JSON files.
 - *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
 
