@@ -13,6 +13,7 @@ from ..core import overlay, tag_formats
 from ..core import tags as T
 from ..core import template as tpl
 from ..core.events import EventBus
+from ..core.intl_compose import IntlMode, export_tags, primary_tags
 from ..core.jobslot import JOB_SLOT
 from ..core.paths import folder_name
 from ..core.pipeline_service import (
@@ -602,6 +603,7 @@ class TemplatePreviewRequest(BaseModel):
     album_id: int | None = None
     limit: int = Field(default=20, ge=1, le=500)
     ext: str = "flac"
+    intl_titles: IntlMode = "off"
     replacements: dict[str, str] | None = None
 
 
@@ -624,9 +626,10 @@ def template_preview(
     book = load_book(session)
     albums = {a.id: a for a in session.exec(select(Album).where(Album.workspace_id == ws.id)).all()}
     all_by_album = tracks_by_album(session, ws, sorted({t.album_id for t in tracks}))
-    from ..core.export.profiles import sanitize_config
+    from ..core.export.profiles import get_intl_format, sanitize_config
 
     cfg = sanitize_config(session)
+    intl_format = get_intl_format(session)
     if body.replacements is not None:
         cfg.replacements = dict(body.replacements)
     ext = body.ext.lstrip(".")
@@ -641,7 +644,8 @@ def template_preview(
             )
         prov = book.providers.get(album.provider_id) if album.provider_id is not None else None
         ctx = tpl.TemplateContext(
-            tags=t.current_tags,
+            tags=primary_tags(t.current_tags, body.intl_titles, intl_format),
+            orig_tags=t.current_tags,
             multidisc=multidisc[t.album_id],
             ext=ext,
             provider=prov.name if prov else "",
@@ -666,6 +670,36 @@ def template_preview(
         unknown_all = u if unknown_all is None else unknown_all & u
     warnings = [Msg("template.unknown_var", var=v) for v in sorted(unknown_all or [])]
     return {"ok": True, "error": None, "items": items, "warnings": warnings}
+
+
+class TemplateIntlExampleRequest(BaseModel):
+    template: str
+    ext: str = "flac"
+    intl_titles: IntlMode = "compose"
+
+
+@router.post("/template/intl-example")
+def template_intl_example(body: TemplateIntlExampleRequest, session: Session = Depends(get_session)) -> dict[str, Any]:
+    from ..core.export.planner import render_output
+    from ..core.export.profiles import get_intl_format, sanitize_config
+
+    sample = {
+        "ARTIST": ["雪"], "ALBUMARTIST": ["雪"], "ALBUM": ["夜"], "TITLE": ["風"],
+        "ARTIST_INTL": ["Yuki"], "ALBUMARTIST_INTL": ["Yuki"], "ALBUM_INTL": ["Night"], "TITLE_INTL": ["Wind"],
+        "TRACKNUMBER": ["1"], "TRACKTOTAL": ["8"], "DISCNUMBER": ["1"], "DISCTOTAL": ["1"],
+        "DATE": ["2024"],
+    }
+    fmt = get_intl_format(session)
+    primary = primary_tags(sample, body.intl_titles, fmt)
+    written = export_tags(sample, body.intl_titles, fmt)
+    keys = [key for key in written if key.split("_")[0] in T.INTL_BASES]
+    path = None
+    if tpl.validate(body.template) is None:
+        ctx = tpl.TemplateContext(tags=primary, orig_tags=sample, ext=body.ext, samplerate=44100, bitdepth=16)
+        rendered, errors, _warnings = render_output(body.template, ctx, sanitize_config(session), body.ext)
+        if not errors:
+            path = rendered
+    return {"tags": {key: written[key] for key in keys}, "path": path}
 
 
 # ------------------------------------------------------------------ one-click consistency fix

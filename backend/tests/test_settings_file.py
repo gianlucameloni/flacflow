@@ -100,7 +100,8 @@ def customise(c: TestClient) -> None:
         json={"name": "Mini",
               "flac": {"template": "{album}/{track:02}. {title}", "intl_titles": "keep"},
               "mp3": {"template": "{artist}/{title}", "encoder_profile_id": enc["id"],
-                      "cover_max_px": 600, "intl_titles": "compose_keep"}},
+                      "cover_max_px": 600, "intl_titles": "compose_keep"},
+              "opus": {"intl_titles": "intl_both"}, "flac_lite": {"intl_titles": "compose_both"}},
     )
     c.put("/api/settings/general", json={"cover_names": ["front"]})
 
@@ -134,6 +135,8 @@ def test_roundtrip_identical(client: TestClient, tmp_path: Path, settings: Setti
         assert encs[mini["mp3"]["encoder_profile_id"]] == "ABR 192"
         assert mini["flac"]["intl_titles"] == "keep"
         assert mini["mp3"]["intl_titles"] == "compose_keep"
+        assert mini["opus"]["intl_titles"] == "intl_both"
+        assert mini["flac_lite"]["intl_titles"] == "compose_both"
         # importing it again changes nothing
         c2.post("/api/settings/file/import", json={"document": d1, "mode": "replace"})
         assert c2.get("/api/settings/file").json() == d1

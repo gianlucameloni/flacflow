@@ -51,6 +51,7 @@ import type {
   IntlEdit,
   IntlCreditEdit,
   IntlTitles,
+  IntlTitleMode,
   EditionEvidence,
   OnlineFill,
   OnlineFillEdit,
@@ -276,8 +277,10 @@ export const api = {
     writeHistory("api/pipeline/apply", { method: "POST", ...json(body) }),
   assignProvider: (body: { album_ids?: number[]; provider_id?: number | null; use_suggestions?: boolean }) =>
     request<{ changed: number }>("api/albums/assign-provider", { method: "POST", ...json(body) }),
-  templatePreview: (body: { template: string; album_id?: number; track_ids?: number[]; limit?: number; ext?: string }) =>
+  templatePreview: (body: { template: string; album_id?: number; track_ids?: number[]; limit?: number; ext?: string; intl_titles?: IntlTitleMode }) =>
     request<TemplatePreview>("api/template/preview", { method: "POST", ...json(body) }),
+  templateIntlExample: (body: { template: string; ext: string; intl_titles: IntlTitleMode }) =>
+    request<{ tags: Tags; path: string | null }>("api/template/intl-example", { method: "POST", ...json(body) }),
   coverUrl: (albumId: number, size = 128) =>
     `api/albums/${albumId}/cover?size=${size}`,
   pictureUrl: (hash: string, size = 64) => `api/pictures/${hash}?size=${size}`,

@@ -138,6 +138,111 @@ def test_separate_intl_tags_match_preview_and_file(client, settings, codec, mode
     assert hash_tree(settings.source) == snapshot
 
 
+@pytest.mark.parametrize(("codec", "ext"), [
+    ("flac", "flac"), ("flac_lite", "flac"), ("mp3", "mp3"),
+    pytest.param("opus", "opus", marks=needs_opus),
+    pytest.param("aac", "m4a", marks=needs_aac),
+    pytest.param("alac", "m4a", marks=needs_alac),
+])
+def test_international_primary_and_original_tags_round_trip(client, settings, codec, ext):
+    source = hires(settings)
+    audio = FLAC(source)
+    for key, values in {
+        "ARTIST": ["雪", "風", "月"], "ARTIST_INTL": ["Yuki", "  ", "Moon"],
+        "ALBUMARTIST": ["雪", "風"], "ALBUMARTIST_INTL": ["Yuki"],
+        "ALBUM": ["夜"], "ALBUM_INTL": ["Night"], "TITLE": ["雨"],
+    }.items():
+        audio[key] = values
+    audio.save()
+    snapshot = hash_tree(settings.source)
+    open_ws(client)
+    dest = "opus" if codec in ("aac", "alac", "opus") else codec
+    base = settings.export_mp3 if dest in ("mp3", "opus") else settings.export_flac
+    options = {"enabled": True, "base_path": str(base), "intl_titles": "intl_keep",
+               "template": "{album}/{title} [{album_orig} - {album_intl}]"}
+    if dest == "opus":
+        options["codec"] = codec
+    profile = put(client, **{dest: options})
+    pl = plan(client, [dest], profile=profile)
+    assert pl["ok"], pl
+    rel = f"Night/雨 [夜 - Night].{ext}"
+    assert [i["path"] for i in pl["items"]] == [rel]
+    result = client.post(URL, json=request_for(pl, dest))
+    assert result.status_code == 200, result.text
+    preview = {k.upper(): v for k, v in result.json()["tags"].items()}
+    expected = {
+        "ARTIST": ["Yuki", "風", "Moon"], "ARTIST_ORIGINAL": ["雪", "風", "月"],
+        "ALBUMARTIST": ["Yuki", "風"], "ALBUMARTIST_ORIGINAL": ["雪", "風"],
+        "ALBUM": ["Night"], "ALBUM_ORIGINAL": ["夜"], "TITLE": ["雨"],
+    }
+    assert {k: preview[k] for k in expected} == expected
+    assert "TITLE_ORIGINAL" not in preview
+    assert not any(key.endswith("_INTL") for key in preview)
+    run = run_export(client, pl)
+    assert run["status"] == "done" and run["totals"]["verified"] == 1, run
+    path = base / rel
+    if codec in ("flac", "flac_lite"):
+        actual = dict(FLAC(path))
+    elif codec == "mp3":
+        assert ID3(path)["TXXX:ARTIST_ORIGINAL"].text == expected["ARTIST_ORIGINAL"]
+        _, actual, _ = read_lossy(path)
+    elif codec == "opus":
+        actual = {k: v for k, v in dict(OggOpus(path)).items() if k.upper() != "METADATA_BLOCK_PICTURE"}
+    else:
+        actual = _finish(atoms_to_tags(MP4(path).tags))
+    assert {k.upper(): v for k, v in actual.items()} == preview
+    assert hash_tree(settings.source) == snapshot
+
+
+@pytest.mark.parametrize(("mode", "primary", "keep_intl", "keep_original"), [
+    ("off", "風", False, False), ("keep", "風", True, False), ("off_both", "風", True, True),
+    ("intl", "Wind", False, False), ("intl_keep", "Wind", False, True), ("intl_both", "Wind", True, True),
+    ("compose", "Wind (風)", False, False), ("compose_keep", "Wind (風)", True, False),
+    ("compose_both", "Wind (風)", True, True),
+])
+def test_profile_examples_follow_template_and_written_names(client, mode, primary, keep_intl, keep_original):
+    assert client.put("/api/settings/general", json={"intl_format": "{international} ({original})"}).status_code == 200
+    r = client.post("/api/template/intl-example", json={
+        "template": "{track:02}. {title} [{title_orig} - {title_intl}]", "ext": "mp3", "intl_titles": mode,
+    })
+    assert r.status_code == 200, r.text
+    result = r.json()
+    assert result["path"] == f"01. {primary} [風 - Wind].mp3"
+    tags = result["tags"]
+    assert tags["TITLE"] == [primary]
+    assert tags.get("TITLE_INTL") == (["Wind"] if keep_intl else None)
+    assert tags.get("TITLE_ORIGINAL") == (["風"] if keep_original else None)
+
+
+def test_existing_original_values_are_preserved_or_block_the_plan(client, settings):
+    source = hires(settings, tags_extra=[("TITLE_INTL", "Translated"), ("title_original", "A different value")])
+    open_ws(client)
+    profile = put(client, flac={"intl_titles": "compose_keep"}, mp3={"intl_titles": "intl_keep"})
+    legacy = plan(client, ["flac"], profile=profile)
+    assert legacy["ok"], legacy
+    reply = client.post(URL, json=request_for(legacy, "flac"))
+    tags = {key.upper(): values for key, values in reply.json()["tags"].items()}
+    assert tags["TITLE_ORIGINAL"] == ["A different value"]
+    blocked = plan(client, ["mp3"], profile=profile)
+    assert not blocked["ok"]
+    assert "TITLE_ORIGINAL" in blocked["items"][0]["errors"][0]
+    tid = blocked["items"][0]["track_id"]
+    body = {key: blocked[key] for key in ("profile_id", "destinations", "album_ids", "token")}
+    reply = client.post(URL, json={**body, "track_id": tid, "destination": "mp3"})
+    assert reply.status_code == 409, reply.text
+    assert reply.json(raw=True)["detail"]["code"] == "intl.original_conflict"
+    original = FLAC(source)["TITLE"][0]
+    assert client.patch("/api/tracks/tags", json={"track_ids": [tid], "ops": [
+        {"op": "set", "key": "TITLE_ORIGINAL", "values": [original]},
+    ]}).status_code == 200
+    allowed = plan(client, ["mp3"], profile=profile)
+    assert allowed["ok"], allowed
+    reply = client.post(URL, json=request_for(allowed, "mp3"))
+    tags = {key.upper(): values for key, values in reply.json()["tags"].items()}
+    assert tags["TITLE_ORIGINAL"] == [original]
+    assert FLAC(source)["TITLE_ORIGINAL"] == ["A different value"]
+
+
 def test_conflict_check_detects_changes_to_separate_intl_tags(client, settings):
     hires(settings, tags_extra=[("TITLE_INTL", "Air translated")])
     open_ws(client)

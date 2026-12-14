@@ -34,7 +34,7 @@ from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig, get_intl_format
 from ..export.verify import VerifyCancelled, _decoded_pcm_hash
-from ..intl_compose import export_tags
+from ..intl_compose import OriginalTagConflict, export_tags
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -565,7 +565,10 @@ class CompareManager:
                 except (Cancelled, InterruptedError, VerifyCancelled):
                     raise Cancelled from None
                 except Exception as exc:  # noqa: BLE001
-                    msg = error_msg(exc) if isinstance(exc, audio_mod.AudioCompareError) else Msg("error.exception", type=type(exc).__name__, error=str(exc)[:400])
+                    if isinstance(exc, (audio_mod.AudioCompareError, OriginalTagConflict)):
+                        msg = error_msg(exc)
+                    else:
+                        msg = Msg("error.exception", type=type(exc).__name__, error=str(exc)[:400])
                     s.results[ref.id] = {"error": msg,
                                          "verdict": {"verdict": "error", "label": Msg("cmp.verdict.error"), "audio_causes": [], "metadata_causes": []}}  # fmt: skip
                 s.progress["done"] = i + 1

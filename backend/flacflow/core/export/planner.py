@@ -18,12 +18,12 @@ from sqlmodel import Session, col, select
 from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
+from .. import history, sources, tiers
 from .. import lossy as L
-from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
-from ..intl_compose import COMPOSE_MODES, compose_tags
+from ..intl_compose import DEFAULT_FORMAT, IntlMode, original_conflicts, primary_tags
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
@@ -436,11 +436,10 @@ class _DirCache:
 
 
 def _track_context(
-    t: Track, album: Album, multidisc: bool, provider: str, ext: str, intl_mode: str = "off", intl_format: str = ""
+    t: Track, album: Album, multidisc: bool, provider: str, ext: str, intl_mode: IntlMode = "off", intl_format: str = DEFAULT_FORMAT
 ) -> tpl.TemplateContext:
-    """The template variables of a track; ``{title}`` etc. follow the destination's ``intl_titles`` option
-    (DESIGN 18.10), ``{title_orig}`` etc. are always the originals."""
-    tags = compose_tags(t.current_tags, intl_mode, intl_format) if intl_mode in COMPOSE_MODES else t.current_tags
+    """Use the destination's primary names and preserve explicit original and international variables."""
+    tags = primary_tags(t.current_tags, intl_mode, intl_format)
     return tpl.TemplateContext(
         orig_tags=t.current_tags,
         tags=tags,
@@ -670,6 +669,34 @@ def _digest(obj: Any) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _previous_paths(
+    session: Session, tracks: list[Track], items: list[PlanItem], bases: dict[str, Path],
+) -> list[Msg]:
+    """One example per album and destination when translated names could create a second copy."""
+    translated = {t.rel_path: t.size for t in tracks if any(T.is_intl_key(k) for k in t.current_tags)}
+    planned = {(i.src_rel, i.destination): i for i in items
+               if i.src_rel in translated and i.path and not i.exists and not i.errors and i.destination in bases}
+    sources = sorted({src for src, _ in planned})
+    warnings: dict[tuple[int, str], Msg] = {}
+    for old in history.previous_exports(session, sources):
+        item = planned.get((old.src_rel, old.destination))
+        if not item or (item.album_id, item.destination) in warnings or old.src_size != translated[old.src_rel]:
+            continue
+        base = bases[item.destination]
+        if str(base) != old.base_path or _norm_key(str(base / item.path)) == _norm_key(old.dest_path):
+            continue
+        try:
+            path = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
+            stat = path.stat()
+        except (OSError, ValueError, UnsafePathError, RuntimeError):
+            continue
+        if (stat.st_size, stat.st_mtime_ns) == (old.size, old.mtime_ns):
+            warnings[item.album_id, item.destination] = Msg(
+                "plan.previous_intl_path", old=old.dest_path, new=str(base / item.path),
+            )
+    return list(warnings.values())
+
+
 def make_plan(
     session: Session,
     ws: Workspace,
@@ -882,7 +909,7 @@ def make_plan(
                             unicodedata.normalize("NFC", summary["name"] or summary["folder_name"]), cfg
                         ).lstrip(".")
                     path, depth, suffix_error = _apply_edition_suffix(path, depth, album_name, suffix, cfg)
-                errors = [*src_errors, *errors]
+                errors = [*src_errors, *errors, *original_conflicts(t.current_tags, cfgs[d].intl_titles)]
                 if suffix_error:
                     errors.append(suffix_error)
                 warnings = [*warnings, *_integrity_notes(integ, t.integrity_message, is_forced)]
@@ -1114,6 +1141,7 @@ def make_plan(
             ))
         elif (example := _unplanned_audio(folder, existing_tracks)) is not None:
             folder_warnings.append(Msg("plan.unplanned_folder_audio", path=folder, file=example))
+    folder_warnings.extend(_previous_paths(session, all_tracks, items, bases))
     plan_warnings.extend(folder_warnings)
 
     # collisions (case-insensitive, across destinations: they may share a base path)

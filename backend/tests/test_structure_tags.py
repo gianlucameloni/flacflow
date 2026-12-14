@@ -166,6 +166,34 @@ def test_request_validation(sclient, lib, sset):
     assert sclient.post("/api/restructure/preview", json={"path": str(sset.export_flac)}).status_code in (400, 422)
 
 
+def test_structure_uses_retained_names_from_international_flac(sclient, lib, sset):
+    track = next(lib.glob("1_01*.flac"))
+    set_flac_tag(track, "TITLE_INTL", "Translated title")
+    exported(sclient, sset, flac={"intl_titles": "intl_keep"}, mp3={"intl_titles": "off"})
+    source = flac_of(sset, "Translated title")
+    old = mp3_of(sset, "T11")
+    assert FLAC(source)["TITLE_ORIGINAL"] == ["T11"]
+    assert "TITLE_INTL" not in FLAC(source)
+    audio = pcm_md5(old)
+    prof = set_profile(sclient, sset, flac={"intl_titles": "intl_keep"}, mp3={
+        "intl_titles": "intl_both", "template": "{album}/{track:02}. {title} ({title_orig})",
+    })
+    request = body(prof, sset, structure=True)
+    planned = preview(sclient, request)
+    assert planned["totals"]["pairs"] == 4
+    assert planned["totals"]["tags"] == 1
+    report = apply(sclient, request, planned)
+    assert report["totals"]["tags_written"] == 1
+    updated = next(sset.export_mp3.rglob("*. Translated title (T11).mp3"))
+    assert not old.exists()
+    assert pcm_md5(updated) == audio
+    tags = ID3(updated)
+    assert tags["TIT2"].text == ["Translated title"]
+    assert tags["TXXX:TITLE_ORIGINAL"].text == ["T11"]
+    assert tags["TXXX:TITLE_INTL"].text == ["Translated title"]
+    assert preview(sclient, request)["totals"]["tags"] == 0
+
+
 # ------------------------------------------------------------------ pairing
 
 
