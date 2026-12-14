@@ -60,9 +60,9 @@ exported yet, the staging folder stays as long as they are needed). *Archive ori
 which is indivisible: they are possible only if all the albums inside are exported and verified (and the
 ZIP is still the one that was opened); otherwise only *Remove from workspace* remains, with the explanation in the dialog.
 *Delete* asks you to type the number of files (1 ZIP + the files inside it, shown in the summary).
-*Archive originals* moves the ZIP to `<archive folder>/<name>.zip`, regardless of the subfolder of
-`/source` it came from (the workspace root is the folder that contains the ZIP, as for
-folders); if the name exists “(2)” is appended. The move is in the report and, as information, in the history.
+*Archive originals* moves or copies the ZIP as a single file. By default, `Bandcamp/Album.zip`
+goes to `<archive folder>/Bandcamp/Album.zip`. [Archive rules](cleanup.md#archive-rules) can change
+the path. Check the cleanup report or export history for the final location.
 
 A ZIP workspace survives a restart as long as its staging folder exists; if it is missing
 it becomes an error *Staging missing: reopen the ZIP*. There is no automatic re-extraction: it could be

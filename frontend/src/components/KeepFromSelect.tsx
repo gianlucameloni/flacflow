@@ -20,6 +20,7 @@ export function KeepFromSelect({
   exampleTestId,
   label,
   id,
+  disabled,
 }: {
   value: ArchiveKeepFrom;
   onChange: (v: ArchiveKeepFrom) => void;
@@ -30,6 +31,7 @@ export function KeepFromSelect({
   exampleTestId: string;
   label: string;
   id?: string;
+  disabled?: boolean;
 }) {
   const t = useT();
   const album = sample || [ruleSource, t("archive.samplePath")].filter(Boolean).join("/");
@@ -45,7 +47,7 @@ export function KeepFromSelect({
   const options = KEEP_FROM_ORDER.filter((k) => [...byPath.values()].includes(k));
   return (
     <div className="space-y-1">
-      <select id={id} className="select w-auto max-w-full" value={value} aria-label={label} data-testid={testId} onChange={(e) => onChange(e.target.value as ArchiveKeepFrom)}>
+      <select id={id} className="select w-auto max-w-full" value={value} aria-label={label} data-testid={testId} disabled={disabled} onChange={(e) => onChange(e.target.value as ArchiveKeepFrom)}>
         {options.map((k) => (
           <option key={k} value={k}>
             {t(KEY[k], { path: to(k) })}

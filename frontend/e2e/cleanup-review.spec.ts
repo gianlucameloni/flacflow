@@ -43,6 +43,69 @@ test("missing output disables delete and identifies the path while keep remains 
   await expect(page.getByTestId("cleanup-run")).toBeEnabled();
 });
 
+test("archive copy waits for its own preview, confirms overwrites, and keeps the originals", async ({ api, page, state }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  const workspace = "Archive copy review";
+  const rel = `${workspace}/Aria Nova - Spectrum`;
+  const source = path.join(state.source, rel);
+  const destination = path.join(state.archive, rel);
+  fs.cpSync(path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum"), source, { recursive: true });
+  const files = listFiles(source);
+  const originals = new Map(files.map((file) => [file, fs.readFileSync(path.join(source, file))]));
+  const conflict = files.find((file) => file.endsWith(".flac"))!;
+  fs.mkdirSync(destination, { recursive: true });
+  fs.writeFileSync(path.join(destination, conflict), "existing archive file");
+
+  const copyPreview = Promise.withResolvers<void>();
+  try {
+    await api.openWorkspace(workspace);
+    await api.applyPipeline();
+    await page.goto("/#/export");
+    await page.getByTestId("start-export").click();
+    await expect(page.getByTestId("cleanup-open")).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId("cleanup-open").click();
+    await page.getByRole("radio", { name: /Archive originals/ }).check();
+    await expect(page.getByRole("radio", { name: "Move originals", exact: true })).toBeChecked();
+    const run = page.getByTestId("cleanup-run");
+    await expect(run).toBeEnabled();
+    await expect(page.getByTestId("archive-do-not-move")).toHaveCount(0);
+
+    await page.route("**/cleanup/archive-preview", async (route) => {
+      if (route.request().postDataJSON().copy_only) await copyPreview.promise;
+      await route.continue();
+    });
+    await page.getByRole("radio", { name: "Copy originals", exact: true }).check();
+    await expect(run).toBeDisabled();
+    await expect(page.getByTestId("cleanup-summary")).toContainText("Copy originals");
+    await expect(page.getByText(/next purchase scan/)).toBeVisible();
+    copyPreview.resolve();
+    await expect(run).toBeEnabled();
+
+    await page.getByTestId("archive-policy-overwrite").check();
+    await run.click();
+    const confirmation = page.getByRole("dialog", { name: "Overwrite the files?" });
+    await expect(confirmation).toContainText("The source files will stay where they are.");
+    await confirmation.getByRole("button", { name: "Copy originals" }).click();
+    await expect(page.getByTestId("cleanup-report")).toContainText("The original files stayed in the source.");
+    await expect(page.getByTestId("cleanup-copied")).toContainText(destination);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("flacflow.archiveCopyOnly"))).toBe("true");
+    expect(await api.json<{ status: string }>("get", "/api/workspace")).toMatchObject({ status: "empty" });
+    expect(listFiles(source)).toEqual(files);
+    expect(listFiles(destination)).toEqual(files);
+    for (const [file, original] of originals) {
+      expect(fs.readFileSync(path.join(source, file)).equals(original), file).toBe(true);
+      expect(fs.readFileSync(path.join(destination, file)).equals(original), file).toBe(true);
+    }
+
+    await page.goto("/#/tools/history");
+    await expect(page.getByTestId("history-archive").getByRole("listitem").filter({ hasText: rel })).toContainText("Copied");
+  } finally {
+    copyPreview.resolve();
+    fs.rmSync(path.join(state.source, workspace), { recursive: true, force: true });
+    fs.rmSync(path.join(state.archive, workspace), { recursive: true, force: true });
+  }
+});
+
 test("archive only requires choosing the excluded folder and shows its destination and history", async ({ api, page, state }) => {
   const purchase = path.join(state.source, "Acquisti/HDtracks/Aria Nova - Spectrum");
   const workspace = "Archive-only review";
@@ -50,8 +113,12 @@ test("archive only requires choosing the excluded folder and shows its destinati
   const excluded = `${workspace}/Other version`;
   fs.cpSync(purchase, path.join(state.source, exported), { recursive: true });
   fs.cpSync(purchase, path.join(state.source, excluded), { recursive: true });
+  const { archive_rules } = await api.json<{ archive_rules: unknown[] }>("get", "/api/settings/general");
 
   try {
+    await api.json("put", "/api/settings/general", {
+      archive_rules: [...archive_rules, { source: excluded, destination: state.archive, keep_from: "source_root" }],
+    });
     await api.openWorkspace(workspace);
     await api.applyPipeline();
     const albums = await api.json<{ id: number; folder_rel: string }[]>("get", "/api/albums");
@@ -67,10 +134,27 @@ test("archive only requires choosing the excluded folder and shows its destinati
 
     await page.goto("/#/cleanup");
     await page.getByRole("radio", { name: /Archivia originali/ }).check();
+    await expect(page.getByRole("radio", { name: "Sposta originali", exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Copia originali", exact: true })).toBeEnabled();
     const archiveOnly = page.getByRole("checkbox", { name: `Archivia soltanto ${excluded}` });
     await expect(archiveOnly).not.toBeChecked();
     await expect(page.getByTestId("archive-row-from")).toHaveText([exported]);
+    await expect(page.getByTestId("archive-do-not-move")).toHaveCount(0);
+    const defaultGroup = page.locator('[data-group-id="default"]');
+    const excludedGroup = page.locator(`[data-group-id="rule:${excluded}"]`);
     await archiveOnly.check();
+    const skipDefault = defaultGroup.getByTestId("archive-do-not-move");
+    await expect(excludedGroup.getByTestId("archive-do-not-move")).toBeDisabled();
+    await skipDefault.click();
+    await expect(skipDefault).toBeChecked();
+    await archiveOnly.uncheck();
+    await expect(page.getByTestId("archive-group")).toHaveCount(1);
+    await expect(skipDefault).toBeChecked();
+    await expect(page.getByTestId("cleanup-run")).toBeDisabled();
+    await skipDefault.click();
+    await expect(skipDefault).toHaveCount(0);
+    await archiveOnly.check();
+    await excludedGroup.getByTestId("archive-group-toggle").click();
     const row = page.getByTestId("archive-album-row").filter({ hasText: excluded });
     await expect(row.getByTestId("archive-row-to")).toHaveText(path.join(state.archive, excluded));
     await expect(row).toContainText("Archivia soltanto");
@@ -81,6 +165,7 @@ test("archive only requires choosing the excluded folder and shows its destinati
     expect(fs.existsSync(path.join(state.source, excluded))).toBe(false);
     expect(listFiles(path.join(state.archive, excluded))).toEqual(listFiles(purchase));
   } finally {
+    await api.json("put", "/api/settings/general", { archive_rules });
     fs.rmSync(path.join(state.source, workspace), { recursive: true, force: true });
     fs.rmSync(path.join(state.archive, workspace), { recursive: true, force: true });
   }

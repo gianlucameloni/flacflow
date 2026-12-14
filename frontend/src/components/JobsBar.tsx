@@ -200,11 +200,11 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       ),
     });
   }
-  // the cleanup moves or deletes real files: no stop (a folder would be left half moved)
+  // Cleanup runs through file and workspace updates without interruption.
   if (cleanupJob.data?.running)
     jobs.push({
       key: "cleanup",
-      label: t("cleanup.job", { mode: t.dyn("cleanupMode", cleanupJob.data.mode ?? "") }),
+      label: t("cleanup.job", { mode: cleanupJob.data.copy_only ? t("cleanup.copyOriginals") : t.dyn("cleanupMode", cleanupJob.data.mode ?? "") }),
       done: cleanupJob.data.albums_done,
       total: cleanupJob.data.albums_total,
       detail: `${t.dyn("cleanup.phase", cleanupJob.data.phase)}${cleanupJob.data.current ? ` · ${cleanupJob.data.current}` : ""}`,

@@ -53,8 +53,9 @@ def _choice(preview, aid, **options):
     return {"token": preview["token"], "archive_only_album_ids": [aid], **options}
 
 
-def test_archive_only_uses_the_archive_rule_and_records_the_move(
-    aclient, editions, settings, arch, monkeypatch,
+@pytest.mark.parametrize("copy_only", [False, True])
+def test_archive_only_uses_the_archive_rule_and_records_the_action(
+    aclient, editions, settings, arch, monkeypatch, copy_only,
 ):
     destination = arch / "Purchases"
     assert put_rules(aclient, [rule("Acquisti/Alternate", destination, "rule_folder")]).status_code == 200
@@ -69,7 +70,7 @@ def test_archive_only_uses_the_archive_rule_and_records_the_move(
         editions[EXCLUDED], editions[OTHER_VERSION],
     }
 
-    pv = _preview(aclient, url, editions[EXCLUDED])
+    pv = _preview(aclient, url, editions[EXCLUDED], copy_only=copy_only)
     move = next(m for g in pv["groups"] for m in g["moves"] if m.get("archive_only"))
     assert move["from"] == EXCLUDED and move["to"] == str(destination / "Night")
     assert f"{EXCLUDED}/Artwork/booklet.pdf" in pv["extra_files"]
@@ -83,18 +84,23 @@ def test_archive_only_uses_the_archive_rule_and_records_the_move(
         return rename(src, dest, *args, **kwargs)
 
     monkeypatch.setattr(cleanup.os, "rename", cross_device)
-    result = cleanup_post(aclient, url, json={"mode": "archive", "archive": _choice(pv, editions[EXCLUDED])})
+    result = cleanup_post(aclient, url, json={
+        "mode": "archive", "archive": _choice(pv, editions[EXCLUDED], copy_only=copy_only),
+    })
     assert result.status_code == 200, result.text
     report = result.json()
     assert report["archive_only_album_ids"] == [editions[EXCLUDED]]
     assert report["deleted"] == []
-    assert {m["from"] for m in report["moved"] if m.get("archive_only")} == {EXCLUDED}
-    assert not (settings.source / EXCLUDED).exists()
+    assert {m["from"] for m in report["copied" if copy_only else "moved"] if m.get("archive_only")} == {EXCLUDED}
+    assert (settings.source / EXCLUDED).exists() is copy_only
+    if copy_only:
+        assert hash_tree(settings.source / EXCLUDED) == original
     assert hash_tree(destination / "Night") == original
     assert hash_tree(settings.source / OTHER_VERSION) == untouched
     assert hash_tree(settings.export_flac) == exports
     history = aclient.get("/api/export-history").json()["archive"]
     assert [(m["from"], m["to"]) for m in history if m.get("archive_only")] == [(EXCLUDED, str(destination / "Night"))]
+    assert all(m.get("copy_only", False) is copy_only for m in history)
 
 
 def test_archive_only_is_never_included_by_the_default_cleanup(aclient, editions, settings, arch):

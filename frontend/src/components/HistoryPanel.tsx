@@ -194,6 +194,7 @@ export function HistoryPanel() {
                 <span className="break-all font-mono">{m.to}</span>
                 <span className="ml-2 text-zinc-500 dark:text-zinc-400">
                   {fmtDateTime(m.moved_at)} · {m.kind === "folder" ? t("export.kindFolder") : t("export.kindFile")} · {t("count.file", { n: m.files })}
+                  {m.copy_only && <> · {t("tools.originalsCopied")}</>}
                   {m.archive_only && <> · {t("cleanup.archiveOnly")}</>}
                 </span>
               </li>

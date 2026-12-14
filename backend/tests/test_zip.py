@@ -449,6 +449,30 @@ def test_cleanup_archive_zip(aclient, bandcamp, asettings, tmp_path):
     assert h["archive"][0]["from"] == ZIP_REL
 
 
+def test_copy_archive_zip_keeps_original_and_clears_staging(aclient, bandcamp, asettings, tmp_path):
+    from conftest import cleanup_post
+
+    arch = tmp_path / "archive"
+    set_archive(aclient, str(arch))
+    open_zip(aclient)
+    original = bandcamp.read_bytes()
+    run = export(aclient)
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    preview = aclient.post(f"{url}/archive-preview", json={"copy_only": True}).json()
+    assert preview["copy_only"] is True
+    result = cleanup_post(aclient, url, json={
+        "mode": "archive", "archive": {"token": preview["token"], "copy_only": True},
+    })
+    assert result.status_code == 200, result.text
+    report = result.json()
+    assert report["errors"] == [] and report["workspace_closed"]
+    assert report["copied"][0]["kind"] == "zip"
+    assert bandcamp.read_bytes() == (arch / ZIP_REL).read_bytes() == original
+    assert not bandcamp.samefile(arch / ZIP_REL)
+    assert staging_dirs(asettings) == []
+    assert aclient.get("/api/export-history").json()["archive"][0]["copy_only"] is True
+
+
 def test_archive_name_collision_gets_suffix(aclient, bandcamp, tmp_path):
     arch = tmp_path / "archive"
     set_archive(aclient, str(arch))

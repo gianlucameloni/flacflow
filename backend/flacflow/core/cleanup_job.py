@@ -25,12 +25,12 @@ from ..settings import Settings
 from .cleanup import ArchiveChoice, CleanupError, execute_cleanup
 from .events import EventBus
 
-PUBLIC = ("running", "run_id", "mode", "phase", "current", "albums_total", "albums_done", "files_total", "files_done", "album_status")
+PUBLIC = ("running", "run_id", "mode", "copy_only", "phase", "current", "albums_total", "albums_done", "files_total", "files_done", "album_status")
 
 
 def _idle() -> dict[str, Any]:
     return {
-        "running": False, "run_id": None, "mode": None, "phase": "idle", "current": "",
+        "running": False, "run_id": None, "mode": None, "copy_only": False, "phase": "idle", "current": "",
         "albums_total": 0, "albums_done": 0, "files_total": 0, "files_done": 0,
         "album_status": {}, "report": None, "error": None,
     }
@@ -74,7 +74,10 @@ class CleanupManager:
         if self.is_running():
             raise CleanupError(Msg("cleanup.job_running"))
         with self._lock:
-            self._state = {**_idle(), "run_id": run_id, "mode": mode, "phase": "preparing", "running": True}
+            self._state = {
+                **_idle(), "run_id": run_id, "mode": mode, "copy_only": bool(archive and archive.copy_only),
+                "phase": "preparing", "running": True,
+            }
         self._thread = threading.Thread(
             target=self._run,
             args=(ws_id, run_id, mode, confirm_count, include_unverified, allow_delete_without_flac, archive, finish,

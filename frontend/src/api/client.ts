@@ -557,10 +557,10 @@ export const api = {
   destCheckCancel: () => request<{ cancelling: boolean }>("api/destination-check/cancel", { method: "POST" }),
   forgetHistoryRun: (id: number) => request<unknown>(`api/export-history/${id}`, { method: "DELETE" }),
   forgetHistoryAll: () => request<unknown>("api/export-history", { method: "DELETE" }),
-  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[], archive_only_album_ids: number[]) =>
+  archivePreview: (id: number, include_unverified: boolean, groups: ArchiveGroupChoice[], archive_only_album_ids: number[], copy_only: boolean) =>
     request<ArchivePreview>(`api/export/runs/${id}/cleanup/archive-preview`, {
       method: "POST",
-      ...json({ include_unverified, groups, archive_only_album_ids }),
+      ...json({ include_unverified, groups, archive_only_album_ids, copy_only }),
     }),
   cleanup: (
     id: number,
@@ -576,6 +576,7 @@ export const api = {
         confirm_overwrite: boolean;
         token: string;
         archive_only_album_ids?: number[];
+        copy_only: boolean;
       };
     } = {},
   ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),

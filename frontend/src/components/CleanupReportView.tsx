@@ -3,10 +3,11 @@ import type { CleanupReport } from "../api/types";
 import { Alert } from "./ui/Alert";
 import { useT } from "../i18n";
 
-/** Result of a cleanup: what was left, moved (archive) or deleted, and what failed and why. */
+/** Result of a cleanup, including archived originals, deletions and any failures. */
 export function CleanupReportView({ report }: { report: CleanupReport }) {
   const t = useT();
-  const moved = report.moved ?? [];
+  const copyOnly = !!report.copy_only;
+  const archived = (copyOnly ? report.copied : report.moved) ?? [];
   const failed = report.failed ?? [];
   const otherErrors = failed.length > 0 ? [] : report.errors;
   const skipped = report.skipped_count ?? 0;
@@ -18,7 +19,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
     report.mode === "keep"
       ? t("export.sourceFilesLeft")
       : report.mode === "archive"
-        ? t("export.itemsArchivedN", { n: moved.length })
+        ? t(copyOnly ? "export.itemsCopiedN" : "export.itemsArchivedN", { n: archived.length })
         : t("export.itemsDeletedN", { n: report.deleted.length });
   return (
     <div className="space-y-2 text-sm" data-testid="cleanup-done">
@@ -29,13 +30,14 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
           errors: report.errors.length > 0 ? `, ${t("count.error", { n: report.errors.length })}` : "",
         })}
       </p>
-      {moved.length > 0 && (
-        <div data-testid="cleanup-moved">
+      {copyOnly && <p>{t("cleanup.copySourcesKept")}</p>}
+      {archived.length > 0 && (
+        <div data-testid={copyOnly ? "cleanup-copied" : "cleanup-moved"}>
           <div className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            {t.rich("export.movedToDir", { dir: dirs.length > 0 ? <span className="font-mono">{dirs.join(", ")}</span> : t("export.archiveWord") })}
+            {t.rich(copyOnly ? "export.copiedToDir" : "export.movedToDir", { dir: dirs.length > 0 ? <span className="font-mono">{dirs.join(", ")}</span> : t("export.archiveWord") })}
           </div>
           <ul className="mt-1 space-y-1 text-xs">
-            {moved.map((m) => (
+            {archived.map((m) => (
               <li key={m.to} className="rounded bg-zinc-100 p-2 dark:bg-zinc-800">
                 <span className="break-all font-mono">{m.from}</span>
                 <ArrowRight size={12} aria-hidden className="mx-1 inline" />
@@ -52,7 +54,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
       )}
       {(skipped > 0 || overwritten > 0 || renamed > 0) && (
         <div className="space-y-1 text-xs" data-testid="cleanup-conflicts">
-          {skipped > 0 && <div>{t("archive.skippedN", { n: skipped })}</div>}
+          {skipped > 0 && <div>{t(copyOnly ? "archive.skippedCopyN" : "archive.skippedN", { n: skipped })}</div>}
           {overwritten > 0 && <div>{t("archive.overwrittenN", { n: overwritten })}</div>}
           {renamed > 0 && <div>{t("archive.renamedN", { n: renamed })}</div>}
           {(report.skipped ?? []).length > 0 && (
@@ -72,7 +74,7 @@ export function CleanupReportView({ report }: { report: CleanupReport }) {
         </div>
       )}
       {failed.length > 0 && (
-        <Alert tone="error" title={t("export.notMovedThe")} data-testid="cleanup-failed">
+        <Alert tone="error" title={t(copyOnly ? "export.notCopiedThe" : "export.notMovedThe")} data-testid="cleanup-failed">
           <ul className="list-disc pl-4 text-xs">
             {failed.map((f) => (
               <li key={f.from}>

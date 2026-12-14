@@ -6,8 +6,7 @@ New purchase detection, automatic mode, notifications, media servers and the com
 
 A periodic check looks at the first two levels of `/source` (only the file listing and dates: no extraction and no
 writing) and reports folders and ZIPs with FLACs still to process that are not the open workspace. It does not look at the history:
-whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. With
-*Remove from workspace* the files stay in `/source` and so show up again.
+whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. If you remove albums from the workspace or copy them to the archive by hand, the originals stay in `/source` and show up again.
 
 - The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
   them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
@@ -20,7 +19,7 @@ whatever is in `/source` has to be processed, and the cleanup (*Archive original
 ## Automatic mode
 
 An option per provider (Settings › Automation › *Automatic mode*, a table with one row per provider), off by default, with: a switch, *Export even with warnings*,
-an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode). *Archive originals* in automatic mode follows the [archive rules](cleanup.md#archive-rules) of Settings › Cleanup › Originals archive (or the archive folder when no rule matches), with the path kept from the source root by default, and always keeps both files when a name is taken: it never overwrites unattended.
+an export profile (the first if none is chosen) and cleanup (*Leave the originals where they are* or *Archive originals*; deleting originals does not exist in automatic mode). Automatic archiving always moves the originals. It follows the [archive rules](cleanup.md#archive-rules) of Settings › Cleanup › Originals archive (or the archive folder when no rule matches), with the path kept from the source root by default, and always keeps both files when a name is taken: it never overwrites unattended.
 If the chosen profile is deleted, the automatic mode of that provider switches off and FlacFlow reports it; a chosen profile that no longer
 exists still stops the purchase with a reason, without falling back to another. The integrity check starts only after the purchase has been
 recognized as automatic.
