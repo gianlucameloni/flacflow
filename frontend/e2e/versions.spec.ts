@@ -43,3 +43,45 @@ test("review two stores, defer, then choose one copy for rules and export", asyn
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("integrate another purchase and undo the tags and edition choice together", async ({ api, page, state }) => {
+  const root = fs.mkdtempSync(path.join(state.source, "integration-"));
+  const source = path.join(state.source, "Acquisti/2026-12 OTOTOY/Night Signals");
+  try {
+    for (const store of ["OTOTOY", "Qobuz"]) {
+      fs.cpSync(source, path.join(root, store, "Night Signals"), { recursive: true });
+    }
+    await api.openWorkspace(path.basename(root));
+    const albums = await api.json<{ id: number; folder_rel: string }[]>("get", "/api/albums");
+    const qobuz = albums.find((album) => album.folder_rel.includes("Qobuz"))!;
+    const ototoy = albums.find((album) => album.folder_rel.includes("OTOTOY"))!;
+    const tracks = (id: number) => api.json<{ tracks: { id: number; tags: Record<string, string[]> }[] }>("get", `/api/albums/${id}/tracks`);
+    const donor = (await tracks(qobuz.id)).tracks[0]!;
+    await api.json("post", "/api/tracks/edit", { items: [{
+      track_id: donor.id, ops: [{ op: "set", key: "MOOD", values: ["Moonlit"] }, { op: "set", key: "BARCODE", values: ["0123456789"] }],
+    }] });
+    await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+    await page.goto("/#/");
+    await page.getByTestId("version-badge").first().click();
+    const modal = page.getByTestId("version-comparison");
+    await modal.getByRole("radio", { name: /OTOTOY/ }).check();
+    await modal.getByRole("button", { name: "Integrate metadata" }).click();
+    const integrate = page.getByTestId("version-integration");
+    await expect(integrate.getByRole("combobox", { name: "Metadata copy" })).toContainText("Qobuz");
+    await integrate.getByRole("button", { name: "Select missing fields" }).click();
+    await integrate.getByText("1/2 fields selected", { exact: true }).click();
+    await expect(integrate.getByRole("checkbox", { name: "Use proposed MOOD" })).toBeChecked();
+    await expect(integrate.getByRole("checkbox", { name: "Use proposed BARCODE" })).not.toBeChecked();
+    await expect(integrate.getByRole("row", { name: /MOOD.*Moonlit.*Moonlit.*Metadata copy/ })).toBeVisible();
+    await integrate.getByTestId("apply-version-integration").click();
+    await expect(page.getByTestId("version-badge")).toHaveCount(0);
+    expect((await tracks(ototoy.id)).tracks[0]?.tags.MOOD).toEqual(["Moonlit"]);
+    expect((await tracks(ototoy.id)).tracks[0]?.tags.BARCODE).toBeUndefined();
+    await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+    await expect(page.getByTestId("version-badge").first()).toBeVisible();
+    expect((await tracks(ototoy.id)).tracks[0]?.tags.MOOD).toBeUndefined();
+  } finally {
+    await api.closeWorkspace();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -2151,6 +2151,43 @@ export type VersionReviewRequest = { workspace_id: number } & (
   | { action: "restore"; album_id: number }
 );
 
+export interface VersionIntegrationInput {
+  workspace_id: number;
+  group: string;
+  audio_album_id: number;
+  donor_album_id: number;
+  mapping: Record<number, number | null>;
+  fields: Record<number, string[]>;
+  take_cover: boolean;
+}
+
+export type IntegrationTrack = Omit<EditionTrack, "audio"> & { id: number };
+export interface IntegrationField {
+  key: string;
+  category: "missing" | "conflict" | "edition";
+  before: Tags;
+  after: Tags;
+  final: Tags;
+  selected: boolean;
+  source: "donor" | "audio";
+}
+
+export interface VersionIntegrationPreview {
+  token: string;
+  ready: boolean;
+  tracks: (IntegrationTrack & {
+    donor_id: number | null;
+    match: "manual" | "keep" | "auto" | "unresolved";
+    fields: IntegrationField[];
+    cover_changed: boolean;
+    names: Record<string, { original: string[]; international: string[]; combined: string[] }>;
+  })[];
+  donors: IntegrationTrack[];
+  unmatched_donor_ids: number[];
+  cover: { hash: string; width: number; height: number; track_id?: number; file?: string } | null;
+  excluded_album_ids: number[];
+}
+
 export interface LibraryFolder {
   id: number;
   path: string;

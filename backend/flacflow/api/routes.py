@@ -15,7 +15,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, func, select
 
-from ..core import cleanup, cueimport, general, intl_import, overlay, sources, versions, zipimport
+from ..core import (
+    cleanup,
+    cueimport,
+    general,
+    intl_import,
+    overlay,
+    sources,
+    version_integration,
+    versions,
+    zipimport,
+)
 from ..core import tags as T
 from ..core.assisted_workspace import assisted_view
 from ..core.events import EventBus
@@ -608,6 +618,41 @@ def resolve_workspace_versions(
         except versions.VersionError as exc:
             raise HTTPException(409, detail(exc)) from exc
     bus.publish("workspace.changed", {"status": "loaded"})
+
+
+@router.post("/workspace/versions/integration/preview")
+def preview_version_integration(
+    body: version_integration.Selection,
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        try:
+            return version_integration.preview(session, settings, ws, body).view
+        except versions.VersionError as exc:
+            raise HTTPException(409, detail(exc)) from exc
+
+
+@router.post("/workspace/versions/integration/apply")
+def apply_version_integration(
+    body: version_integration.ApplySelection,
+    request: Request,
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+    settings: Settings = Depends(get_settings_dep),
+    bus: EventBus = Depends(get_bus),
+) -> dict[str, Any]:
+    with JOB_SLOT, overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+            raise fail(409, "versions.busy")
+        try:
+            cs = version_integration.apply(session, settings, ws, body)
+        except versions.VersionError as exc:
+            raise HTTPException(409, detail(exc)) from exc
+        return _history_result(cs, session, ws, bus, manager)
 
 
 @router.get("/albums")
