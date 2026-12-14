@@ -10,6 +10,7 @@ import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui/Spinner";
 import { tNow } from "./i18n";
 import { WorkspacePage } from "./pages/WorkspacePage";
+import type { ExportAlbumSearch } from "./pages/exportReturn";
 
 // route-level code splitting: the album page (tag grid) and settings load on demand
 const AlbumPage = lazy(() => import("./pages/AlbumPage").then((m) => ({ default: m.AlbumPage })));
@@ -75,11 +76,13 @@ const exportRoute = createRoute({
   // the old ?view=history moved to Tools › Export history, the old ?view=verify to Tools › Folder check
   // ?exclude=1,2: album ids left out of the selection (the blocked ones, from «Esporta N pronti»)
   // ?only=7: the selection is that one album (from «Go to export» on the album page)
+  // ?selection=3:7,9 restricts the export to the picked albums of workspace 3
   // ?step=cleanup (the old place of the cleanup) goes to the Cleanup page
-  validateSearch: (s: Record<string, unknown>): { view?: "history" | "verify"; exclude?: string; only?: string; step?: "cleanup" } => ({
+  validateSearch: (s: Record<string, unknown>): ExportAlbumSearch & { view?: "history" | "verify"; step?: "cleanup" } => ({
     ...(s.view === "history" || s.view === "verify" ? { view: s.view } : {}),
     ...(typeof s.exclude === "string" && s.exclude ? { exclude: s.exclude } : {}),
     ...((typeof s.only === "string" || typeof s.only === "number") && String(s.only) ? { only: String(s.only) } : {}),
+    ...(s.selection !== undefined ? { selection: typeof s.selection === "string" ? s.selection : "" } : {}),
     ...(s.step === "cleanup" ? { step: "cleanup" as const } : {}),
   }),
   beforeLoad: ({ search }) => {

@@ -1,11 +1,13 @@
 import type { Destination } from "../api/types";
 
+export type ExportAlbumSearch = { only?: string; exclude?: string; selection?: string };
+
 type ExportReturn = {
   workspaceId: number;
   exportKey: string;
   albumKey: string;
   albumId: number;
-  search: { only?: string; exclude?: string };
+  search: ExportAlbumSearch;
   profileId: number;
   destinations: Record<Destination, boolean>;
   selected: number[];

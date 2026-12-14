@@ -38,7 +38,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle } from "../lib";
 import { type ErrorGroup, groupPlanErrors, splitTechnical } from "./planErrors";
 import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
-import { exportReturnForSetup, rememberExportReturn } from "./exportReturn";
+import { exportReturnForSetup, rememberExportReturn, type ExportAlbumSearch } from "./exportReturn";
 import { readExportSuffixes, saveExportSuffixes } from "./exportSuffixes";
 import { labelMap, useT, type MessageKey, type MsgText } from "../i18n";
 
@@ -768,10 +768,9 @@ function SelectionSummary({ albums }: { albums: AlbumSummary[] }) {
   );
 }
 
-function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number | undefined; onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
+function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: number | undefined; search: ExportAlbumSearch; onStarted: (id: number) => void; /** set when the report of the last run can be shown instead */ onShowReport?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const search = useSearch({ strict: false }) as { exclude?: string; only?: string };
   const router = useRouter();
   const location = useLocation();
   const locationKey = location.state.__TSR_key;
@@ -819,7 +818,16 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     window.addEventListener(HISTORY_EVENT, again);
     return () => window.removeEventListener(HISTORY_EVENT, again);
   }, []);
-  const allIds = useMemo(() => (albums.data ?? []).map((a) => a.id), [albums.data]);
+  // An empty or expired scope stays empty, including after reload or a workspace change.
+  const scopedIds = useMemo(() => {
+    if (search.selection === undefined) return null;
+    const match = /^([1-9]\d*):([1-9]\d*(?:,[1-9]\d*)*)$/.exec(search.selection);
+    if (!match || match[1] !== String(workspaceId)) return new Set<number>();
+    return new Set(match[2]!.split(",").map(Number));
+  }, [search.selection, workspaceId]);
+  const scopedWorkspaceId = scopedIds ? workspaceId : undefined;
+  const list = useMemo(() => (albums.data ?? []).filter((a) => !scopedIds || scopedIds.has(a.id)), [albums.data, scopedIds]);
+  const allIds = list.map((a) => a.id);
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
   const only = search.only ? Number(search.only) : null;
@@ -828,12 +836,14 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     : only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   // international titles (DESIGN 18.10): stored in the workspace but a selected destination does not add them
-  const intlOff = hasAnyIntl(allTracks.data?.tracks ?? []) ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];
+  const tracks = allTracks.data?.tracks ?? [];
+  const hasIntl = hasAnyIntl(scopedIds ? tracks.filter((track) => sel.has(track.album_id)) : tracks);
+  const intlOff = hasIntl ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];
   // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
   // destinations change (the server starts a job only when something really changed)
-  const checkKey = profile ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";
+  const checkKey = profile && (!scopedIds || allIds.length > 0) ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";
   useEffect(() => {
-    if (!profile || activeDests.length === 0) return;
+    if (!checkKey || !profile || activeDests.length === 0) return;
     api
       .destCheckEnsure(profile.id, activeDests)
       .then(() => qc.invalidateQueries({ queryKey: ["dest-check"] }))
@@ -843,9 +853,10 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
 
   const selectedSuffixes = Object.fromEntries(Object.entries(albumSuffixes).filter(([id]) => sel.has(Number(id))));
   const previewInput = profile && activeDests.length > 0 && sel.size > 0 && albums.isSuccess ? {
+    workspace_id: scopedWorkspaceId,
     profile_id: profile.id,
     destinations: activeDests,
-    album_ids: sel.size === allIds.length ? null : [...sel].sort((x, y) => x - y),
+    album_ids: !scopedIds && sel.size === allIds.length ? null : [...sel].sort((x, y) => x - y),
     force_tracks: [...forced].sort((x, y) => x - y),
     album_folder_suffixes: selectedSuffixes,
   } : null;
@@ -932,11 +943,11 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     if (fromLocation?.pathname !== "/export" || !album || !albumKey || !locationKey || workspaceId === undefined || !profile || !dests) return;
     rememberExportReturn({
       workspaceId, exportKey: locationKey, albumKey, albumId: Number(album[1]),
-      search: { only: search.only, exclude: search.exclude },
+      search,
       profileId: profile.id, destinations: dests, selected: [...sel], forced: [...forced], conflict, rowsOpen,
       pageScroll: window.scrollY, listScroll: albumList.current?.scrollTop ?? 0,
     });
-  }), [router, workspaceId, locationKey, search.only, search.exclude, profile, dests, sel, forced, conflict, rowsOpen]);
+  }), [router, workspaceId, locationKey, search, profile, dests, sel, forced, conflict, rowsOpen]);
 
   useLayoutEffect(() => {
     if (!restored || listRestored.current || !albumList.current || !albums.isSuccess) return;
@@ -964,6 +975,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
   const start = useMutation({
     mutationFn: (current: ExportPlan) =>
       api.startExport({
+        workspace_id: scopedWorkspaceId,
         profile_id: current.profile_id,
         destinations: current.destinations,
         album_ids: current.album_ids,
@@ -988,6 +1000,12 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
         <Spinner /> {t("common.loading")}
       </p>
     );
+  if (scopedIds && allIds.length === 0)
+    return (
+      <EmptyState title={t("export.selectionUnavailable")} action={<Link to="/" className="btn">{t("common.workspace")}</Link>}>
+        {t("export.chooseSelectionAgain")}
+      </EmptyState>
+    );
   if (!profile)
     return (
       <EmptyState title={t("export.noExportProfile")} action={<Link to="/settings" search={{ tab: "export", section: "profiles" }} className="btn">{t("export.createAProfile")}</Link>}>
@@ -1008,7 +1026,7 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
     }
     setForced(n); // the plan token depends on the forced set: the preview follows
   };
-  const list = albums.data ?? [];
+  const missingAlbums = scopedIds ? scopedIds.size - allIds.length : 0;
   const titleCounts = new Map<string, number>();
   const titleKey = (a: AlbumSummary) => albumTitle(a).normalize("NFKC").trim().toLowerCase();
   for (const album of list) {
@@ -1051,6 +1069,9 @@ function Setup({ workspaceId, onStarted, onShowReport }: { workspaceId: number |
             {t("export.showLastReport")}
           </button>
         </p>
+      )}
+      {missingAlbums > 0 && (
+        <Alert tone="warn" data-testid="export-selection-missing">{t("export.selectionMissing", { n: missingAlbums })}</Alert>
       )}
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">
@@ -1611,7 +1632,7 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
   );
 }
 
-function ExportFlow() {
+function ExportFlow({ search }: { search: ExportAlbumSearch }) {
   const t = useT();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const flow = useFlowStatus();
@@ -1622,7 +1643,7 @@ function ExportFlow() {
   const [runId, setRunId] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [reportShown, setReportShown] = useState(false);
-  if (ws.isLoading || !flow.ready)
+  if (ws.isLoading || (search.selection === undefined && !flow.ready))
     return (
       <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
         <Spinner /> {t("common.loading")}
@@ -1633,7 +1654,8 @@ function ExportFlow() {
   const latest = runs.data?.[0];
   // tags changed after the last finished run: a new export is what is wanted, the old report stays one click away
   const staleReport = !!latest && latest.status !== "running" && flow.stale && !reportShown;
-  const shown = runId ?? (latest && latest.id !== dismissed && !staleReport && (!resumed || reportShown || latest.status === "running") ? latest.id : null);
+  const showLatest = search.selection === undefined && (!resumed || reportShown || latest?.status === "running");
+  const shown = runId ?? (latest && latest.id !== dismissed && !staleReport && showLatest ? latest.id : null);
   return shown !== null ? (
     <RunView
       runId={shown}
@@ -1644,17 +1666,18 @@ function ExportFlow() {
       }}
     />
   ) : (
-    <Setup key={`${ws.data.id}:${entry?.__TSR_key}`} workspaceId={ws.data.id} onStarted={setRunId} onShowReport={latest ? () => (setDismissed(null), setReportShown(true)) : undefined} />
+    <Setup key={`${ws.data.id}:${entry?.__TSR_key}`} workspaceId={ws.data.id} search={search} onStarted={setRunId} onShowReport={latest && search.selection === undefined ? () => (setDismissed(null), setReportShown(true)) : undefined} />
   );
 }
 
 export function ExportPage() {
   const t = useT();
+  const search = useSearch({ strict: false }) as ExportAlbumSearch;
   return (
     <div className="space-y-4">
       <PageHeader title={t("common.export")} subtitle={t("export.writeTheWorkspace")} />
       <FlowSteps />
-      <ExportFlow />
+      <ExportFlow key={search.selection} search={search} />
     </div>
   );
 }
