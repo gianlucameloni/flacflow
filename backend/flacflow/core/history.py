@@ -380,3 +380,43 @@ def previous_exports(session: Session, sources: list[str]) -> Iterator[HistoryFi
             col(HistoryFile.removed_at).is_(None), HistoryFile.kind == "track",
         ).order_by(col(HistoryFile.id).desc()))
         yield from rows
+
+
+def matching_output_path(
+    session: Session, *, source: str, destination: str, profile: str, base: Path, dest: Path,
+    md5: str | None, size: int, different_path: bool,
+) -> str | None:
+    """Historical context for the read-only report. Verify the current file before displaying it."""
+    from .paths import UnsafePathError, resolve_inside
+
+    records = session.exec(
+        select(HistoryFile, HistoryRun)
+        .join(HistoryRun, col(HistoryRun.id) == col(HistoryFile.run_id))
+        .where(
+            HistoryFile.src_rel == source,
+            HistoryFile.kind == "track",
+            HistoryFile.destination == destination,
+            HistoryFile.base_path == str(base),
+            col(HistoryFile.removed_at).is_(None),
+        )
+        .order_by(col(HistoryFile.id).desc())
+    )
+    for old, run in records:
+        same_path = old.dest_path == str(dest)
+        if run.profile_name != profile or not old.sha256 or same_path == different_path:
+            continue
+        if different_path and (
+            old.src_md5 != md5 if old.src_md5 else old.src_size != size
+        ):
+            continue
+        try:
+            path = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
+            if (
+                path.is_file()
+                and path.stat().st_size == old.size
+                and file_sha256(path) == old.sha256
+            ):
+                return path.relative_to(base).as_posix()
+        except (OSError, ValueError, UnsafePathError, RuntimeError):
+            continue
+    return None
