@@ -241,9 +241,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
         exporter.on_event = user_notify
         media_servers = MediaServerHub(engine, notifier, bus)  # DESIGN 14.9
-        exporter.on_done = lambda run_id, profile, folders: media_servers.trigger(
-            Trigger(run_id, profile, folders)
-        )
+        library_index = LibraryIndex(settings, engine, bus)
+
+        def after_export(run_id: int, profile: str, folders: dict[str, list[str]]) -> None:
+            try:
+                media_servers.trigger(Trigger(run_id, profile, folders))
+            finally:
+                library_index.after_export(folders)
+
+        exporter.on_done = after_export
         hook_runner = HookRunner(settings, engine, notifier, bus)  # DESIGN 17.10
         hook_runner.purge_stale()
         exporter.on_hooks = hook_runner.trigger
@@ -271,7 +277,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.restructure = restructure
         app.state.cleanup = cleanup_job
         app.state.dest_check = dest_check
-        app.state.library = LibraryIndex(settings, engine, bus)
+        app.state.library = library_index
         app.state.gate = gate
         app.state.notifier = notifier
         app.state.media_servers = media_servers
@@ -310,10 +316,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         restructure.cancel(wait=True)
         cleanup_job.join()  # (never cut a move in half)
         dest_check.shutdown()
-        app.state.library.cancel(wait=True)
         pruner.stop()
         compare.shutdown()
         exporter.shutdown()
+        library_index.cancel(wait=True)
         manager._cancel.set()
         engine.dispose()
 
