@@ -424,6 +424,12 @@ While a track plays, choose *Listen with this preset*. Closing the preview resto
 your previous sound. *Load into editor with EQ off* lets you adjust the bands before
 switching on the EQ. Saving a preset leaves your audio files untouched.
 
+### Comparing by ear
+
+Select the track title in the player bar and choose *Compare EQ*. Set the start and length of a passage, then choose *Prepare passage*. A plays the original and B applies the current EQ bands and preamp. The two versions loop at the same position, so you can switch at any point in the passage. FlacFlow matches their RMS levels and leaves headroom for peaks. The comparison uses the player’s volume setting and pauses regular playback until you close it.
+
+Choose *Start ABX* for ten blind trials. Listen to A and B, then switch to X and identify which one it matches. FlacFlow independently chooses A or B for X in each trial and shows your score after the tenth answer. Passages are between half a second and ten seconds long. High sample rates and multichannel audio can shorten the maximum to fit the memory limit.
+
 ### Comparing spectrograms
 
 Open *Compare spectrograms* from the player bar. *Original*, *Equalized* and *Difference* share the

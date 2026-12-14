@@ -22,6 +22,7 @@ from ..core import (
     library_playlist,
     library_stats,
 )
+from ..core.audio_window import WINDOW_SECONDS, read_audio_window
 from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
@@ -199,13 +200,14 @@ def cover(
 def track_audio(
     track_id: int, request: Request,
     window_start: float | None = Query(None, ge=0, le=172800), window_rate: int = Query(48000, ge=8000, le=192000),
+    window_length: float = Query(WINDOW_SECONDS, ge=0.1, le=WINDOW_SECONDS),
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     track, src, _ = _track_source(session, library.Access(settings), track_id)
     if window_start is not None:
-        from ..core.audio_window import read_audio_window
-
-        return read_audio_window(src, window_start, window_rate, channels=track.channels or 2, gate=request.app.state.gate)
+        return read_audio_window(
+            src, window_start, window_rate, channels=track.channels or 2, gate=request.app.state.gate, length=window_length,
+        )
     if (rng := request.headers.get("range")) and not _range_ok(rng, track.size):
         return Response(status_code=416, headers={"Content-Range": f"bytes */{track.size}"})
     return FileResponse(src, media_type=library_media.AUDIO_MIME[src.suffix.lower()],

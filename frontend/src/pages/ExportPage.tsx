@@ -395,7 +395,7 @@ function PlanTable({
   initialFilter: "all" | "errors" | "existing";
 }) {
   const t = useT();
-  const listen = useExportListen(plan, listenInput);
+  const { actions: listen, comparison } = useExportListen(plan, listenInput);
   const [filter, setFilter] = useState<"all" | "errors" | "existing">(initialFilter);
   const [dest, setDest] = useState<"all" | Destination>("all");
   const [q, setQ] = useState("");
@@ -474,6 +474,7 @@ function PlanTable({
       </div>
       <Segmented size="sm" value={view} onChange={setView} label={t("export.outputView")}
         items={[{ value: "list", label: t("export.outputList") }, { value: "tree", label: t("export.outputTree") }]} />
+      {comparison}
       {view === "tree" ? (
         <ExportTree
           listen={listen}

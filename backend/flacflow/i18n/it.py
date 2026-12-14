@@ -444,6 +444,8 @@ IT: dict[str, Any] = {
     "audition.failed": "Impossibile codificare l’anteprima. Controlla il file sorgente e il codificatore scelto.",
     "audition.unavailable": "Scegli una traccia riproducibile nel piano di esportazione attuale.",
     "audition.busy": "Tutti i codificatori sono occupati. Riprova tra poco.",
+    "audition.window_large": "Il passaggio supera il limite di memoria del confronto. Scegline uno più breve.",
+    "audition.window_range": "Scegli un passaggio all’interno della traccia.",
     "export.plan_changed": "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.",
     "export.plan_errors": {"one": "Il piano ha {n} errore bloccante", "other": "Il piano ha {n} errori bloccanti"},
     "export.existing_files": {"one": "{n} file esiste già a destinazione: scegli salta o sovrascrivi", "other": "{n} file esistono già a destinazione: scegli salta o sovrascrivi"},

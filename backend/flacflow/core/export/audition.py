@@ -13,6 +13,7 @@ import mutagen
 
 from ...db.models import EncoderProfile, Track
 from ...i18n import fail
+from ..audio_window import MAX_PCM_BYTES, WINDOW_SECONDS
 from . import flac_lite, lossy_encoder, mp3_encoder, profiles
 
 MAX_BYTES = 96 * 1024 * 1024
@@ -25,6 +26,11 @@ class Preview:
     codec: str
     transport: str
     mime: str = ""
+    transport_decoder: list[str] | None = None
+
+    @property
+    def playback_commands(self) -> list[list[str]]:
+        return [*self.commands, self.transport_decoder] if self.transport_decoder else self.commands
 
     def sample_rate(self, data: bytes) -> int | None:
         # LAME can choose a different rate from its input at low bitrates.
@@ -41,11 +47,19 @@ def source_codec(track: Track) -> str:
     return {"mp3": "MP3", "aac": "AAC", "opus": "Opus", "vorbis": "Vorbis"}.get(track.codec or "", "")
 
 
+def uses_encoder(track: Track, destination: str, cfgs: dict) -> bool:
+    if destination == "flac" or track.lossy:
+        return False
+    return destination != "flac_lite" or flac_lite.decide(
+        cfgs[destination], track.sample_rate, track.bit_depth,
+    ).convert
+
+
 def pipeline(
     src: Path, track: Track, destination: str, cfgs: dict, encoder: EncoderProfile | None
 ) -> Preview:
     rate, depth, channels = track.sample_rate, track.bit_depth, track.channels
-    if destination == "flac" or track.lossy:
+    if not uses_encoder(track, destination, cfgs):
         return Preview([], "", source_codec(track))
     if destination == "mp3":
         if encoder is None:
@@ -57,8 +71,6 @@ def pipeline(
     if destination == "flac_lite":
         cfg = cfgs[destination]
         decision = flac_lite.decide(cfg, rate, depth)
-        if not decision.convert:
-            return Preview([], "", "FLAC")
         return Preview([flac_lite.ffmpeg_args(src, Path("-"), cfg, decision)], "FLAC", "FLAC", "audio/flac")
 
     phone = cfgs["opus"]
@@ -70,10 +82,40 @@ def pipeline(
     args[-3:] = ["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4", "-"]
     decode = ["ffmpeg", "-nostdin", "-v", "error", "-i", "-", "-map", "0:a:0",
               "-c:a", "flac", "-sample_fmt", "s32", "-f", "flac", "-"]
-    return Preview([args, decode], phone.codec.upper(), "FLAC", "audio/flac")
+    return Preview([args], phone.codec.upper(), "FLAC", "audio/flac", decode)
 
 
-def render(commands: list[list[str]], cancel: threading.Event) -> bytes:
+def render_window(
+    preview: Preview, start: float, length: float, rate: int, channels: int, cancel: threading.Event,
+) -> bytes:
+    """Run the same encoder from the start, buffering only the requested decoded passage."""
+    first, *rest = preview.commands
+    after_input = first.index("-i") + 2
+    # Keep two seconds of encoder look-ahead after the requested audio so the end
+    # of the comparison does not encounter the end of the preview input.
+    first = [*first[:after_input], "-t", f"{start + length + 2:.6f}", *first[after_input:]]
+    # The streaming LAME output has no Xing/LAME gapless header. The fragmented
+    # MP4 used for AAC has no edit list. Remove their priming at the decoded rate
+    # before resampling. FFmpeg already honors Opus pre-skip.
+    priming = {"MP3": 1105, "AAC": 1024}.get(preview.codec, 0)
+    frame = round(start * rate)
+    frames = round(length * rate)
+    if length > WINDOW_SECONDS or frames * channels * 4 > MAX_PCM_BYTES:
+        raise fail(413, "audition.window_large")
+    trim = (f"atrim=start_sample={priming},asetpts=N/SR/TB,aresample={rate},"
+            f"atrim=start_sample={frame}:end_sample={frame + frames}")
+    pcm = [
+        "ffmpeg", "-nostdin", "-v", "error", "-i", "-", "-map", "0:a:0", "-af", trim,
+        "-ac", str(channels), "-f", "f32le", "-c:a", "pcm_f32le", "-",
+        # Drain the rest of the bounded input after the final output frame.
+        # Otherwise FFmpeg can close its input early and break the encoder pipe.
+        "-map", "0:a:0", "-c:a", "copy", "-f", "null", "-",
+    ]
+    return render([first, *rest, pcm], cancel, limit=MAX_PCM_BYTES)
+
+
+def render(commands: list[list[str]], cancel: threading.Event, *, limit: int | None = None) -> bytes:
+    max_bytes = MAX_BYTES if limit is None else limit
     procs: list[subprocess.Popen] = []
     expired = threading.Event()
 
@@ -104,8 +146,8 @@ def render(commands: list[list[str]], cancel: threading.Event) -> bytes:
         watcher.start()
         output = procs[-1].stdout
         assert output is not None
-        data = output.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
+        data = output.read(max_bytes + 1)
+        if len(data) > max_bytes:
             raise fail(413, "audition.large")
         if any(p.wait() != 0 for p in reversed(procs)) or expired.is_set() or not data:
             raise fail(422, "audition.failed")

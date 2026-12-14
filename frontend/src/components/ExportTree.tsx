@@ -9,7 +9,8 @@ const kinds = { track: "common.track", cover: "tools.cover", extra: "tools.extra
   playlist: "tools.playlist", checksum: "tools.checksum", lrc: "tools.lrc" } as const;
 
 type Row = { kind: keyof typeof kinds; destination: Destination; path: string; track_id: number; src_rel: string;
-  exists: boolean; shared: boolean; errors: MsgText[]; warnings: MsgText[]; album_id: number };
+  exists: boolean; shared: boolean; errors: MsgText[]; warnings: MsgText[]; album_id: number;
+  duration?: number; channels?: number; audition_encoded?: boolean };
 type Folder = { folders: Map<string, Folder>; files: Row[] };
 const folder = (): Folder => ({ folders: new Map(), files: [] });
 

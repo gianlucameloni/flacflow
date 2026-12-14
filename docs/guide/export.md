@@ -76,6 +76,14 @@ padding can differ at the ends. Previews stop at 96 MiB or 150 seconds
 of encoding time. They leave the output folders and history untouched.
 Player EQ affects what you hear during playback and stays out of the export.
 
+For a row that uses an encoder, choose *Compare original and encoded audio* next to the play button.
+Set the start and length and prepare the passage. A is the source and B is the audio decoded from the
+planned export encoder. Both loop on the same clock, with their RMS levels matched. The comparison
+uses the playback volume and leaves EQ and ReplayGain out of both references.
+Choose *Start ABX* to identify a hidden reference over ten trials and see your score.
+FlacFlow runs the encoder from the start to preserve its processing through the selected passage,
+keeps only the comparison window in memory, and writes no output files.
+
 ## Export selected albums
 
 In the workspace’s *By album* view, tick the albums you want and choose *Export selected*.

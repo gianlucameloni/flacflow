@@ -1067,6 +1067,9 @@ export interface PlanItem {
   forced: boolean;
   /** a lossy source copied as it is (DESIGN 18.15) */
   lossy: boolean;
+  duration: number;
+  channels: number;
+  audition_encoded: boolean;
 }
 export interface PlanLossyAlbum {
   kind: SourceKind;
