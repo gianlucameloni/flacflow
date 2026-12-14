@@ -31,6 +31,8 @@ Under *File details*, click the filename in *Source* to see the tags read when F
 scanned the file. Workspace edits leave those tags alone. *Archive originals* moves or copies the
 original files with their tags intact.
 
+The *Scrobbling check* in the destination details flags missing artist or title values and names combined by the profile. It reads the planned tags locally. A service such as Last.fm may use a different spelling even when both fields are present.
+
 Click the filename in *Destination* to see the tags planned for that particular output.
 For example, your FLAC profile might combine a Japanese title with its English name
 while the MP3 profile keeps just the Japanese title. FlacFlow shows the tag names it
