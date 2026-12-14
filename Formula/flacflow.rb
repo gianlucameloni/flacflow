@@ -1,9 +1,9 @@
 class Flacflow < Formula
   desc "Prepare and export purchased FLAC albums"
   homepage "https://github.com/gianlucameloni/flacflow"
-  url "https://github.com/gianlucameloni/flacflow/releases/download/v0.126.0/flacflow.zip"
-  version "0.126.0"
-  sha256 "cfb879311b563fcb3bffd1f7ab3dbd16a1cd043ec0cefb76a2ad8cfd3a681628"
+  url "https://github.com/gianlucameloni/flacflow/releases/download/v0.127.0/flacflow.zip"
+  version "0.127.0"
+  sha256 "b5c4a3f2fa92a9e566ecf780b4dedda17af83039e48742ffdeecce2c9b41e660"
   license "GPL-3.0-only"
 
   head do
