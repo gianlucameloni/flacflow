@@ -168,7 +168,7 @@ export function LibraryPage() {
   const error = change.error ?? folders.error ?? scan.error ?? results?.error ?? facets.error ?? playback.error;
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
-  return <div className="space-y-5">
+  return <div className="space-y-3">
     <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
@@ -188,7 +188,7 @@ export function LibraryPage() {
       {add}
     </div>}
     {roots.length > 0 && <>
-      <details className="card px-4 py-3" data-testid="library-roots">
+      <details className="px-1 py-1" data-testid="library-roots">
         <summary className="cursor-pointer text-sm font-medium">
           {t("library.roots", { n: roots.length })} · {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}
           {roots.some((r) => !r.available) && <span className="ml-2"><Badge tone="warn">{t("library.offline")}</Badge></span>}
@@ -212,14 +212,14 @@ export function LibraryPage() {
           <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={300}
             aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => update({ text: e.target.value }, true)} />
         </label>
-        <label className="flex items-center gap-2 text-sm">
-          {t("library.copies")}
+        {((facets.data?.facets.format.length ?? 0) > 1 || view.preferred) && <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="whitespace-nowrap">{t("library.copies")}</span>
           <select className="select" value={view.preferred ?? ""} onChange={(e) => update({ preferred: e.target.value }, true)}>
             <option value="">{t("library.eachFormat")}</option>
             {(facets.data?.facets.format ?? []).map(({ value: codec }) =>
               <option key={codec} value={codec}>{t("library.preferFormat", { codec })}</option>)}
           </select>
-        </label>
+        </label>}
         {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active?.id ?? ""} aria-label={t("library.all")}
           onChange={(e) => update({ folder: e.target.value, directories: [] }, true)}>
           <option value="">{t("library.all")}</option>

@@ -1,17 +1,22 @@
+import { Radio } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useT } from "../i18n";
 import { Button } from "./ui/Button";
 
-export function SimilarMusic({ trackId, artist, title }: { trackId: number; artist?: string; title: string }) {
+export function SimilarMusic({ trackId, artist, title, compact }: { compact?: boolean; trackId: number; artist?: string; title: string }) {
   const t = useT();
   const search = useMutation({
     mutationFn: (kind: "artist" | "recording") => api.similarMusic(trackId, kind),
     retry: false,
   });
   const result = search.data;
-  return <details className="min-w-0 px-2 py-1 text-xs" data-testid="similar-music">
-    <summary className="link cursor-pointer">{t("similar.open")}</summary>
+  return <details className={compact ? "min-w-0 text-xs open:px-2" : "min-w-0 px-2 py-1 text-xs"} data-testid="similar-music">
+    <summary title={t("similar.open")} className={compact
+      ? "absolute top-1 right-0 cursor-pointer list-none rounded p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+      : "link cursor-pointer"}>
+      {compact ? <><Radio size={16} aria-hidden /><span className="sr-only">{t("similar.open")} · {title}</span></> : t("similar.open")}
+    </summary>
     <div className="my-2 space-y-2 rounded border border-zinc-300 p-3 dark:border-zinc-700">
       <p>{[artist, title].filter(Boolean).join(" · ")}</p>
       <p>{t("similar.privacy")}</p>
