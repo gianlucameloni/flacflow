@@ -307,7 +307,14 @@ export function WorkspacePage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1" };
   const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
-  const [view, setView] = usePersistentState<"albums" | "tracks" | "review">("flacflow.viewMode", "albums");
+  // Returning from an album restores this workspace’s tab. A new workspace starts with albums.
+  type View = "albums" | "tracks" | "review";
+  const [savedView, saveView] = usePersistentState<{ workspaceId: number; view: View } | null>("flacflow.workspaceView", null);
+  const workspaceId = ws.data?.id;
+  const view = savedView && savedView.workspaceId === workspaceId ? savedView.view : "albums";
+  const setView = (value: View) => {
+    if (workspaceId != null) saveView({ workspaceId, view: value });
+  };
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
 

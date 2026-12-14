@@ -1,6 +1,6 @@
 # Workspace
 
-How purchases are opened, how albums are listed and edited, and how providers are assigned.
+Each new workspace opens in *By album*. If you switch to *Review* or *All tracks* and open an album, returning to the same workspace restores that view.
 
 ## Command palette
 
