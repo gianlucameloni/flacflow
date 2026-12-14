@@ -18,7 +18,7 @@ from ..core import cleanup as cleanup_mod
 from ..core import dest_check, overlay, sources, tiers, versions
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
-from ..core.export import audition, conflicts, planner, recovery, tag_preview
+from ..core.export import audit, audition, conflicts, planner, recovery, tag_preview
 from ..core.export import destinations as dst
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
@@ -542,6 +542,31 @@ def analyze_conflicts(
         raise fail(409, "export.plan_changed")
     rows = conflicts.results(session.get_bind(), settings, plan, prof.load_configs(profile),
                              prof.get_intl_format(session), profile.mp3.get("encoder_profile_id"))
+    return StreamingResponse(rows, media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
+
+@router.post("/export/plan/audit")
+def audit_export_plan(
+    body: ConflictRequest,
+    request: Request,
+    manager: WorkspaceManager = Depends(get_manager),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> StreamingResponse:
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        plan, profile = _plan(session, ws, settings, body)
+        if plan.token != body.token:
+            raise fail(409, "export.plan_changed")
+        tracks = session.exec(select(Track).where(Track.workspace_id == ws.id))
+        included = {item.track_id for item in plan.items if item.destination in audit.DESTINATIONS}
+        digests = {track.id: overlay.track_digest(track) for track in tracks if track.id in included}
+        matches = audit.known_outputs(session, ws.id, plan)
+        enc_id = profile.mp3.get("encoder_profile_id")
+        encoder = session.get(EncoderProfile, enc_id) if enc_id else None
+        rows = audit.results(session.get_bind(), settings, plan, prof.load_configs(profile),
+                             prof.get_intl_format(session), encoder, digests, matches, request.app.state.gate)
     return StreamingResponse(rows, media_type="application/x-ndjson",
                              headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 

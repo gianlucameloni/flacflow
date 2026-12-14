@@ -39,6 +39,28 @@ while the MP3 profile keeps just the Japanese title. FlacFlow shows the tag name
 uses in the workspace, even for ID3 and MP4 files. If the profile calls for a new
 ReplayGain or R128 measurement, the values will be available after export.
 
+### Audit FLAC and MP3 exports
+
+Choose **Audit FLAC and MP3 exports** in the export preview. The audit reads
+the audio files expected for the selected albums, destinations and profile.
+It reports missing files, outdated audio or paths, and differences in tags
+or embedded artwork. Expand a result to see the expected and actual tag
+values. Each destination uses its own settings, including international names,
+ID3 versions and cover resizing.
+
+An earlier filename appears when export history still records a matching copy
+at that path in the current destination base. For an encoded MP3, the audit
+checks decoding and duration. It confirms the audio when the file matches the
+recorded checksum of a verified export for the same plan. Generated ReplayGain
+values are left unchecked. The audit reads audio tracks and their embedded
+artwork. The export preview lists sidecars and accessory files.
+
+For a missing or reliably identified outdated output, use **Preview missing
+files for this album and format** or **Preview re-export for this album and
+format**. This narrows the ordinary export preview to one album and
+destination, with *Skip existing files* selected. To replace a file, choose
+*Overwrite* and confirm the export. Running the audit alone changes no files.
+
 ### Listen before exporting
 
 In the workspace, click the play button on an album cover to hear the source tracks.
@@ -407,7 +429,8 @@ FlacFlow records every file it wrote and verified (destination, absolute path, s
 source track, album folder, workspace, profile) and the original files moved or copied to the archive. Only *verified* files are recorded
 (or *written*, if verification is off in the profile); skipped files and files that failed verification do not enter the history.
 
-The history is informational only: no function reads it to decide anything (conflicts, cleanup, purchases, warnings).
+The export preview and audit can use history to find earlier copies. Export
+conflict decisions stay under your control.
 
 - Tools › *Export history* (`#/tools/history`, with a link from Settings; the old `#/export?view=history` redirects there): list of runs (date, workspace folder, profile,
   files written / removed per destination), expandable down to single files. *Forget this run* and *Clear history*
