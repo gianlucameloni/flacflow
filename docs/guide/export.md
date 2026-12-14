@@ -52,6 +52,13 @@ padding can differ at the ends. Previews stop at 96 MiB or 150 seconds
 of encoding time. They leave the output folders and history untouched.
 Player EQ affects what you hear during playback and stays out of the export.
 
+## Export selected albums
+
+In the workspace’s *By album* view, tick the albums you want and choose *Export selected*.
+The export page lists only those albums. Check the selection and any warnings before you
+start. To choose from the whole workspace again, return to the workspace and open the
+regular *Export* step.
+
 ## Export profiles and encoder profiles
 
 - The export profile stores, for each destination (FLAC, MP3 and, optionally, Opus or AAC and reduced FLAC): whether it is active by default, the

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, ChevronDown, Play, X } from "lucide-react";
+import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
@@ -105,7 +105,7 @@ function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () =>
   );
 }
 
-function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Map<number, () => void>; flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
+function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: { workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const wsLoaded = useWorkspaceLoaded();
@@ -171,9 +171,16 @@ function AlbumList({ flowSlot, missing, onClearMissing, compare }: { compare: Ma
         nSelected={picked.size}
         onClear={() => setPicked(new Set())}
         selectionExtra={
-          <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
-            {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
-          </Button>
+          <>
+            <Button size="sm" disabled={assign.isPending} aria-haspopup="menu" data-testid="assign-provider" onClick={(e) => setAssignMenu(anchorOf(e.currentTarget))}>
+              {t("workspace.assignProvider")} <ChevronDown size={14} aria-hidden />
+            </Button>
+            {workspaceId !== undefined && (
+              <Link to="/export" search={{ selection: `${workspaceId}:${[...picked].join(",")}` }} className="btn btn-sm" data-testid="export-selected">
+                {t("workspace.exportSelected", { n: picked.size })} <ArrowRight size={14} aria-hidden />
+              </Link>
+            )}
+          </>
         }
         allTracks={tracks}
         tracksReady={allTracks.isSuccess}
@@ -450,7 +457,7 @@ export function WorkspacePage() {
         <div ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList compare={compare} flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
+        <AlbumList key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
         <Suspense

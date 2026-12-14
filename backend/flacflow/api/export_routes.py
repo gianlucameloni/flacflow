@@ -364,6 +364,7 @@ def _guard(
 
 
 class PlanRequest(BaseModel):
+    workspace_id: int | None = None  # album IDs can be reused after a workspace is closed
     profile_id: int
     destinations: list[Literal["flac", "mp3", "opus", "flac_lite"]] = Field(min_length=1)
     album_ids: list[int] | None = None
@@ -381,6 +382,8 @@ class RunRequest(PlanRequest):
 def _plan(
     session: Session, ws: Workspace, settings: Settings, body: PlanRequest, *, include_space: bool = False
 ) -> tuple[planner.ExportPlan, ExportProfile]:
+    if body.workspace_id is not None and body.workspace_id != ws.id:
+        raise fail(409, "export.plan_changed")
     profile = session.get(ExportProfile, body.profile_id)
     if profile is None:
         raise fail(404, "export.profile_not_found")

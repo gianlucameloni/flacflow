@@ -681,6 +681,9 @@ export const en: Record<MessageKey, Message> = {
   "export.scanFailed": "scan failed",
   "export.scanRequested": "scan requested",
   "export.selectionInfo": "Selection: {text} (characters {from}–{to}). Double-click: selects a block of digits or letters.",
+  "export.selectionMissing": { one: "{n} selected album is no longer available.", other: "{n} selected albums are no longer available." },
+  "export.selectionUnavailable": "The selected albums are no longer available",
+  "export.chooseSelectionAgain": "Return to the workspace and select the albums to export.",
   "export.setAlbumartistOn": "Set ALBUMARTIST on the whole album",
   "export.shared": "shared",
   "export.showMoreRows": "Show {n} more rows ({hidden} hidden)",
@@ -2440,6 +2443,7 @@ export const en: Record<MessageKey, Message> = {
   "workspace.runRulesOnAlbumsN": { zero: "Apply the rules to all albums", one: "Apply the rules to {n} selected album", other: "Apply the rules to {n} selected albums" },
   "workspace.goToExportReady": "Go to export ({n} ready)",
   "workspace.exportReadyN": "Export {n} ready",
+  "workspace.exportSelected": "Export selected ({n})",
   "workspace.blockedAlbumsN": { one: "{n} blocked album will not be exported: {names}", other: "{n} blocked albums will not be exported: {names}" },
 
   "status.requiredEmpty": "{tag} missing (required)",

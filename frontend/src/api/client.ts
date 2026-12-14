@@ -109,6 +109,7 @@ import { getLang, msgText, type Msg, type MsgText } from "../i18n/core";
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 type ExportPlanInput = {
+  workspace_id?: number;
   profile_id: number;
   destinations: string[];
   album_ids: number[] | null;
@@ -497,15 +498,10 @@ export const api = {
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
     request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };
   }>(`api/export/runs/${id}/recovery`, { method: "POST" }),
-  startExport: (b: {
+  startExport: (b: ExportPlanInput & {
     recovery_run_id?: number;
-    profile_id: number;
-    destinations: string[];
-    album_ids: number[] | null;
     token: string;
     conflict: "skip" | "overwrite" | null;
-    force_tracks?: number[];
-    album_folder_suffixes?: Record<number, string>;
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),

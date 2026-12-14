@@ -681,6 +681,9 @@ export const it = {
   "export.scanFailed": "scansione non riuscita",
   "export.scanRequested": "scansione richiesta",
   "export.selectionInfo": "Selezione: {text} (caratteri {from}–{to}). Doppio clic: seleziona un blocco di cifre o lettere.",
+  "export.selectionMissing": { one: "{n} album selezionato non è più disponibile.", other: "{n} album selezionati non sono più disponibili." },
+  "export.selectionUnavailable": "Gli album selezionati non sono più disponibili",
+  "export.chooseSelectionAgain": "Torna al workspace e seleziona gli album da esportare.",
   "export.setAlbumartistOn": "Imposta ALBUMARTIST su tutto l'album",
   "export.shared": "condiviso",
   "export.showMoreRows": "Mostra altre {n} righe ({hidden} nascoste)",
@@ -2440,6 +2443,7 @@ export const it = {
   "workspace.runRulesOnAlbumsN": { zero: "Applica le regole a tutti gli album", one: "Applica le regole a {n} album selezionato", other: "Applica le regole a {n} album selezionati" },
   "workspace.goToExportReady": "Vai all'export ({n} pronti)",
   "workspace.exportReadyN": "Esporta {n} pronti",
+  "workspace.exportSelected": "Esporta selezionati ({n})",
   "workspace.blockedAlbumsN": { one: "{n} album bloccato non verrà esportato: {names}", other: "{n} album bloccati non verranno esportati: {names}" },
 
   "status.requiredEmpty": "{tag} mancante (obbligatorio)",
