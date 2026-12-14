@@ -47,6 +47,16 @@ type BrowseView = {
   directories?: BrowseDirectory[];
 };
 type SavedView = { name: string; view: BrowseView };
+
+function playlistQuery(view: BrowseView): LibraryQuery {
+  const dir = view.directories?.at(-1);
+  const trail = [view.artist, ...(view.tagTrail ?? [])];
+  return {
+    ...view.filters, preferred_format: view.preferred, q: view.text.trim(),
+    folder_id: dir?.folder_id ?? (view.folder ? Number(view.folder) : undefined), directory: dir?.path,
+    drill: trail.flatMap(val => val ? [`${val.field}:${val.key}`] : []),
+  };
+}
 const defaultView: BrowseView = {
   mode: "albums", layout: "grid", text: "", folder: "", filters: {}, offset: 0,
   columns: ["album", "artist", "duration", "format", "resolution"],
@@ -62,6 +72,7 @@ export function LibraryPage() {
   const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
   const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
   const [saveName, setSaveName] = useState<string>();
+  const [smart, setSmart] = useState(false);
   const [savedName, setSavedName] = useState("");
   const [selected, setSelected] = useState<number[]>([]);
   const [search, setSearch] = useState(view.text.trim());
@@ -243,6 +254,7 @@ export function LibraryPage() {
           </details>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {saved.length > 0 && <Button size="sm" onClick={() => { playback.reset(); setSmart(true); }}>{t("smart.title")}</Button>}
           {saved.length > 0 && <select className="select max-w-48" value={savedName} aria-label={t("library.savedViews")}
             onChange={(e) => {
               const found = saved.find((entry) => entry.name === e.target.value);
@@ -310,6 +322,25 @@ export function LibraryPage() {
       </div>}
     </>}
     {album && <LibraryBrowseDetail album={album} query={query} filtered={filtered} close={() => setAlbum(undefined)} />}
+    {smart && <Dialog open title={t("smart.title")} onClose={() => setSmart(false)}
+      footer={<Button onClick={() => setSmart(false)}>{t("common.close")}</Button>}>
+      <p className={muted}>{t("smart.help")}</p>
+      {saved.map(entry => {
+        const params = playlistQuery(entry.view);
+        const missing = params.folder_id != null && !roots.some(r => r.id === params.folder_id);
+        return <div key={entry.name} className="flex flex-wrap items-center gap-2 border-b border-zinc-500/25 py-2">
+          <strong className="min-w-32 flex-1 break-words">{entry.name}</strong>
+          {missing ? <Badge tone="warn">{t("library.offline")}</Badge> :
+            (["playNow", "playNext", "append"] as const).map(action =>
+              <Button key={action} size="sm" disabled={playback.isPending} onClick={() => {
+                if (action === "playNow") player.prepareAudio();
+                playback.mutate({ params, action }, { onSuccess: ({ items }) => { if (items.length) setSmart(false); } });
+              }}>{t(action === "playNow" ? "player.play" : action === "playNext" ? "player.playNext" : "player.appendQueue")}</Button>)}
+        </div>;
+      })}
+      <div role="status">{playback.error?.message ?? (playback.isPending ? t("common.loading")
+        : playback.data && !playback.data.items.length ? t("smart.empty") : null)}</div>
+    </Dialog>}
     {saveName !== undefined && <Dialog open size="sm" title={t("library.saveView")} onClose={() => setSaveName(undefined)} footer={<>
       <Button onClick={() => setSaveName(undefined)}>{t("common.cancel")}</Button>
       <Button variant="primary" type="submit" form="library-save-view" disabled={!saveName.trim() || saved.some((entry) => entry.name === saveName.trim())}>

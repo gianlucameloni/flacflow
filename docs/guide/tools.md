@@ -18,7 +18,9 @@ pick up the additional tags.
 Pick several values in a filter to include any of them. A second filter narrows the
 results. For example, choose *Jazz* and *Fusion*, then *FLAC*. Switch between album
 covers, a list of albums and a track table without losing your filters. Save a view
-to repeat the search in this browser.
+to repeat the search in this browser. Open *Smart playlists* to play any saved view.
+Every time you start it, FlacFlow runs the search again across the whole index.
+Newly indexed tracks that match the filters join the playlist automatically.
 
 Open an album to play the matching tracks or the whole record. After an export, FlacFlow refreshes the indexed
 export folders it wrote to. It reuses metadata for unchanged files. If you add or

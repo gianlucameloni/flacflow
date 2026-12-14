@@ -106,6 +106,11 @@ test("search matching tracks, change album playback scope, and restore a saved t
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await search.clear();
     await expect(tracks).toHaveCount(6);
+    await page.getByRole("button", { name: "Smart playlists" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Play", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("player-title")).toContainText("Opening");
+    await expect(page.getByTestId("player-next")).toBeDisabled();
     await page.getByRole("combobox", { name: "Saved views" }).selectOption("Openings");
     await expect(tracks).toHaveCount(1);
     await page.reload();
