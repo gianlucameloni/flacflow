@@ -21,6 +21,7 @@ const LIMIT = 36;
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
 type BrowseView = {
+  preferred?: string;
   mode: "albums" | "tracks";
   layout: "grid" | "table";
   text: string;
@@ -79,7 +80,7 @@ export function LibraryPage() {
     wasRunning.current = running;
   }, [running, qc]);
   const active = roots.some((r) => String(r.id) === view.folder) ? view.folder : "";
-  const query: LibraryQuery = { ...filters, q: search, folder_id: active ? Number(active) : undefined };
+  const query: LibraryQuery = { ...filters, preferred_format: view.preferred, q: search, folder_id: active ? Number(active) : undefined };
   const filtered = !!search || Object.values(filters).some((values) => values.length > 0);
   const queryPage = () => {
     const params = libraryParams(query);
@@ -176,6 +177,14 @@ export function LibraryPage() {
           <Search size={16} aria-hidden className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
           <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={300}
             aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => update({ text: e.target.value }, true)} />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          {t("library.copies")}
+          <select className="select" value={view.preferred ?? ""} onChange={(e) => update({ preferred: e.target.value }, true)}>
+            <option value="">{t("library.eachFormat")}</option>
+            {(facets.data?.facets.format ?? []).map(({ value: codec }) =>
+              <option key={codec} value={codec}>{t("library.preferFormat", { codec })}</option>)}
+          </select>
         </label>
         {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active} aria-label={t("library.all")}
           onChange={(e) => update({ folder: e.target.value }, true)}>

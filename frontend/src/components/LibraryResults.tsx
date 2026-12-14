@@ -56,7 +56,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Se
           <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
           <span className="w-full truncate">{a.artist}</span>
           {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
-          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.formats.join(" · ")}</span>
+          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</span>
           <span className={muted}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
           {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
         </button>
@@ -82,7 +82,7 @@ export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Se
           </td>
           <td className={cell}>{a.artist}</td>
           <td className={cell}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</td>
-          <td className={cell}>{a.formats.join(" · ")}</td>
+          <td className={cell}>{a.variants?.length ? a.variants.map(v => v.codec).join(" / ") : a.formats.join(" · ")}</td>
           <td className={cell}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</td>
         </tr>)}
       </tbody>

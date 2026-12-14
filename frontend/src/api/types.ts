@@ -2146,6 +2146,7 @@ export interface LibraryScan {
   error: MsgText | null;
 }
 export interface LibraryAlbum {
+  variants?: { id: number; codec: string }[];
   source: string | null;
   id: number;
   folder_id: number;
@@ -2189,7 +2190,7 @@ export interface LibraryFacetValue {
 export const libraryFacets = ["artist", "genre", "year", "label", "format", "resolution", "source", "missing"] as const;
 export type LibraryFacet = (typeof libraryFacets)[number];
 export type LibraryFilters = Partial<Record<LibraryFacet, string[]>>;
-export type LibraryQuery = LibraryFilters & { q?: string; folder_id?: number };
+export type LibraryQuery = LibraryFilters & { preferred_format?: string; q?: string; folder_id?: number };
 export type LibraryQueueQuery = LibraryQuery & { album_ids?: number[]; track_ids?: number[]; scope?: "matches" | "albums" };
 export interface LibraryMatches {
   workspace_id: number | null;

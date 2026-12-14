@@ -31,6 +31,17 @@ already own. The same artist and title can appear on different masters.
 An audio match uses the checksums in the FLAC headers. For a fresh check
 of decoded audio across a folder, use [Folder check](#folder-check).
 
+### Choose a playback format
+
+If you index both FLAC and MP3, *Export copies* can show one album and add just one
+copy to the queue. Choose your preferred format. Open the album to switch to another
+copy, or choose *Show every format* to see all files again. The choice only affects
+browsing and playback.
+
+FlacFlow checks the artist, album, track list, durations and available edition
+details. Conflicting editions, multiple copies in the same format and reference
+folders stay separate. Matching tags do not establish that the masters sound alike.
+
 ### Find similar music
 
 Open an album, expand *Discover similar music* under a track and choose *Similar artists*
