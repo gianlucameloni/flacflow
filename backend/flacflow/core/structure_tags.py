@@ -44,7 +44,15 @@ from .export.lossy_encoder import (
     write_opus_tags,
 )
 from .export.profiles import DestinationConfig, FlacLiteConfig, OpusConfig
-from .intl_compose import writable_titles
+from .intl_compose import (
+    DEFAULT_FORMAT,
+    LEGACY_MODES,
+    IntlMode,
+    export_tags,
+    primary_tags,
+    source_names,
+    writable_titles,
+)
 
 MAX_CHANGES = 20  # differences listed per file in the preview (the count is the real one)
 SHOWN = 80  # characters of a value in a difference
@@ -62,6 +70,8 @@ class DestSpec:
     cfg: DestinationConfig
     id3_version: str = "2.4"
     id3v1: bool = False
+    source_intl_titles: IntlMode = "off"
+    intl_format: str = DEFAULT_FORMAT
 
     @property
     def exts(self) -> frozenset[str]:
@@ -113,13 +123,23 @@ def _gain(value: str | None) -> float | None:
         return None
 
 
-def wanted_tags(flac_tags: T.Tags, cfg: DestinationConfig) -> T.Tags:
-    """Use the processed FLAC's base tags and keep separate international tags as configured.
+def path_tags(flac_tags: T.Tags, spec: DestSpec) -> tuple[T.Tags, T.Tags]:
+    """Primary and original names for the derived file's template."""
+    original = source_names(flac_tags, spec.source_intl_titles, spec.intl_format)
+    if original is flac_tags and spec.cfg.intl_titles in LEGACY_MODES:
+        return flac_tags, original
+    return primary_tags(original, spec.cfg.intl_titles, spec.intl_format), original
 
-    Gain values also come from the FLAC, with the destination's ReplayGain mode applied.
-    Opus gets ``R128_*`` computed from those values.
-    """
-    out = writable_titles(T.writable(flac_tags), cfg.intl_titles)
+
+def wanted_tags(
+    flac_tags: T.Tags, cfg: DestinationConfig, source_mode: IntlMode = "off", fmt: str = DEFAULT_FORMAT,
+) -> T.Tags:
+    """Use the processed FLAC's names and gain values according to the destination profile."""
+    original = source_names(flac_tags, source_mode, fmt)
+    if original is flac_tags and cfg.intl_titles in LEGACY_MODES:
+        out = writable_titles(T.writable(flac_tags), cfg.intl_titles)
+    else:
+        out = export_tags(T.writable(original), cfg.intl_titles, fmt)
     out = rgm.strip_replaygain(out)
     out = {k: v for k, v in out.items() if k.casefold() not in {r.casefold() for r in rgm.R128_KEYS}}
     mode = cfg.replaygain
@@ -262,7 +282,7 @@ def _diff_flac(path: Path, spec: DestSpec, tags: T.Tags, pictures: list[PictureS
 
 def compare(spec: DestSpec, src: FlacSource, path: Path) -> TagDiff:
     """What differs between ``path`` and what the export would write for it (empty: up to date)."""
-    tags = wanted_tags(src.tags, spec.cfg)
+    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format)
     if spec.name == "flac_lite":
         return _diff_flac(path, spec, tags, src.pictures)
     cover = wanted_cover(src, spec)
@@ -301,7 +321,7 @@ def _verify(spec: DestSpec, src: FlacSource, tmp: Path, tags: T.Tags, cover: Pre
 def write_tags(spec: DestSpec, src: FlacSource, path: Path, cancel: threading.Event) -> None:
     """Rewrite the tags and cover of ``path`` (never the audio): write a copy, verify it, rename it over
     the original. Raises on any failure, with the original untouched and no temporary file left."""
-    tags = wanted_tags(src.tags, spec.cfg)
+    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format)
     cover = None if spec.name == "flac_lite" else wanted_cover(src, spec)
     tmp = tmp_path_for(path)
     try:

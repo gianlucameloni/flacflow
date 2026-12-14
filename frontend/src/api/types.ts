@@ -883,7 +883,10 @@ export interface EncoderProfile {
 }
 export type EncoderProfileInput = Omit<EncoderProfile, "id">;
 
-export type IntlTitleMode = "off" | "compose" | "keep" | "compose_keep";
+export type IntlTitleMode =
+  | "off" | "keep" | "off_both"
+  | "intl" | "intl_keep" | "intl_both"
+  | "compose" | "compose_keep" | "compose_both";
 
 export interface DestinationConfig {
   enabled: boolean;

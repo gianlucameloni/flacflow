@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import type { IntlTitleMode } from "../api/types";
 import { useT } from "../i18n";
 
 /** Debounced live preview of a path template on real workspace tracks. */
@@ -11,6 +12,8 @@ export function TemplatePreviewList({
   albumId,
   limit = 8,
   prefix,
+  intlTitles,
+  intlFormat,
 }: {
   template: string;
   ext: string;
@@ -18,6 +21,8 @@ export function TemplatePreviewList({
   prefix?: string;
   albumId?: number;
   limit?: number;
+  intlTitles?: IntlTitleMode;
+  intlFormat?: string;
 }) {
   const t = useT();
   const [debounced, setDebounced] = useState(template);
@@ -28,8 +33,8 @@ export function TemplatePreviewList({
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const loaded = ws.data?.status === "loaded";
   const preview = useQuery({
-    queryKey: ["template-preview", debounced, ext, albumId ?? null, limit],
-    queryFn: () => api.templatePreview({ template: debounced, ext, limit, album_id: albumId }),
+    queryKey: ["template-preview", debounced, ext, albumId ?? null, limit, intlTitles, intlFormat],
+    queryFn: () => api.templatePreview({ template: debounced, ext, limit, album_id: albumId, intl_titles: intlTitles }),
     enabled: loaded,
     retry: false,
   });

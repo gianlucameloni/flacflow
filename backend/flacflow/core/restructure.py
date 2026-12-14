@@ -55,6 +55,7 @@ from .export import planner
 from .export.id3 import MB_TXXX
 from .export.id3 import SIMPLE_FRAMES as ID3_SIMPLE
 from .export.profiles import MANIFEST_NAME
+from .intl_compose import IntlMode, OriginalTagConflict, source_names
 from .scan import disc_number
 
 AUDIO_EXTS = {".flac": "flac", ".mp3": "mp3", ".opus": "opus", ".m4a": "aac"}
@@ -368,6 +369,7 @@ class PlanCtx:
     bitdepth: int | None
     album_key: str
     album_label: str
+    orig_tags: T.Tags | None = None
 
 
 def scan_audio(
@@ -522,7 +524,7 @@ def plan_from(
         else:
             c = ctx[a.rel]
             tctx = tpl.TemplateContext(
-                tags=c.tags, multidisc=c.multidisc, ext=a.ext, provider="",
+                tags=c.tags, orig_tags=c.orig_tags, multidisc=c.multidisc, ext=a.ext, provider="",
                 samplerate=c.samplerate, bitdepth=c.bitdepth, suggested_disc=c.suggested_disc,
             )
         new, errors, _warnings = planner.render_output(template, tctx, cfg, a.ext)
@@ -918,6 +920,8 @@ class ProfileJob:
     flac_dir: Path
     flac_template: str
     flac_prefix: str
+    flac_intl_titles: IntlMode
+    intl_format: str
     derived: list[DerivedRoot]
     update_tags: bool
     apply_structure: bool
@@ -945,7 +949,7 @@ def resolve_job(
 ) -> ProfileJob:
     """Validate a request of the unified tool against the profile and the Guard."""
     from ..db.models import EncoderProfile, ExportProfile
-    from .export.profiles import Mp3Config, load_configs
+    from .export.profiles import Mp3Config, get_intl_format, load_configs
 
     if not update_tags and not apply_structure:
         raise RestructureError(Msg("restructure.nothing_to_do"))
@@ -958,12 +962,13 @@ def resolve_job(
     flac_dir = safe_folder(settings, guard, flac_path)
     seen: set[str] = set()
     roots: list[DerivedRoot] = []
+    intl_format = get_intl_format(session)
     for dest, raw in derived:
         if dest not in ("mp3", "opus", "flac_lite") or dest in seen:
             raise RestructureError(Msg("restructure.derived_invalid", dest=dest))
         seen.add(dest)
         folder = safe_folder(settings, guard, raw)
-        spec = st.DestSpec(dest, cfgs[dest])
+        spec = st.DestSpec(dest, cfgs[dest], source_intl_titles=cfgs[FLAC_ROOT].intl_titles, intl_format=intl_format)
         if dest == "mp3":
             assert isinstance(cfgs["mp3"], Mp3Config)
             enc = session.get(EncoderProfile, cfgs["mp3"].encoder_profile_id) if cfgs["mp3"].encoder_profile_id else None
@@ -983,10 +988,11 @@ def resolve_job(
         "profile": profile.id,
         "cfgs": {n: cfgs[n].model_dump() for n in ("flac", *seen)},
         "id3": {r.name: [r.spec.id3_version, r.spec.id3v1] for r in roots},
+        "intl_format": intl_format,
     }
     return ProfileJob(
-        profile.name, flac_dir, flac_cfg.template, _prefix(settings, guard, flac_cfg, "flac", flac_dir), roots,
-        update_tags, apply_structure, json.dumps(snapshot, sort_keys=True, default=str),
+        profile.name, flac_dir, flac_cfg.template, _prefix(settings, guard, flac_cfg, "flac", flac_dir),
+        flac_cfg.intl_titles, intl_format, roots, update_tags, apply_structure, json.dumps(snapshot, sort_keys=True, default=str),
     )
 
 
@@ -1017,22 +1023,23 @@ def _pair_key(tags: T.Tags) -> tuple[str, str, int, int] | None:
 def pair_files(
     job: ProfileJob, cfg: tpl.SanitizeConfig, flac_audio: dict[str, AudioFile], ctxs: dict[str, PlanCtx],
     derived_audio: dict[str, dict[str, AudioFile]],
+    derived_ctxs: dict[str, dict[str, PlanCtx]],
 ) -> Pairing:
     """Pair every derived file with its FLAC: first by the path the destination template gives the FLAC's
     tags, then by (album artist, album, disc, track). A FLAC claimed twice leaves both files unmatched."""
     out = Pairing()
     flacs = {r: a for r, a in flac_audio.items() if not a.skip and not a.error}
-    flac_keys: dict[tuple[str, str, int, int], list[str]] = defaultdict(list)
-    for r, a in flacs.items():
-        if (k := _pair_key(a.tags)) is not None:
-            flac_keys[k].append(r)
     for root in job.derived:
         ext = next(iter(root.spec.exts)).lstrip(".")
+        flac_keys: dict[tuple[str, str, int, int], list[str]] = defaultdict(list)
         by_path: dict[str, list[str]] = defaultdict(list)
         for r in flacs:
-            c = ctxs[r]
+            c = derived_ctxs[root.name][r]
+            for k in {_pair_key(ctxs[r].tags), _pair_key(c.tags), _pair_key(c.orig_tags or c.tags)}:
+                if k is not None:
+                    flac_keys[k].append(r)
             tctx = tpl.TemplateContext(
-                tags=c.tags, multidisc=c.multidisc, ext=ext, provider="", samplerate=c.samplerate,
+                tags=c.tags, orig_tags=c.orig_tags, multidisc=c.multidisc, ext=ext, provider="", samplerate=c.samplerate,
                 bitdepth=c.bitdepth, suggested_disc=c.suggested_disc,
             )
             new, errors, _w = planner.render_output(root.template, tctx, cfg, ext)
@@ -1253,17 +1260,29 @@ def build_bundle(
         r: PlanCtx(a.tags, multi[album_of[r]], suggested(a), a.samplerate, a.bitdepth, album_of[r], labels[album_of[r]])
         for r, a in audio[FLAC_ROOT].items() if r in album_of
     }
-    pairing = pair_files(job, cfg, audio[FLAC_ROOT], ctxs, audio)
+    derived_ctxs: dict[str, dict[str, PlanCtx]] = {}
+    for d in job.derived:
+        derived_ctxs[d.name] = {}
+        for rel, ctx in ctxs.items():
+            tags, original = st.path_tags(ctx.tags, d.spec)
+            derived_ctxs[d.name][rel] = replace(ctx, tags=tags, orig_tags=original)
+    pairing = pair_files(job, cfg, audio[FLAC_ROOT], ctxs, audio, derived_ctxs)
     pair_of = {(p.dest, p.flac): p for ps in pairing.pairs.values() for p in ps}
     phase("plan")
     plans: dict[str, Plan] = {}
+    flac_ctx: dict[str, PlanCtx] = {}
+    for rel, ctx in ctxs.items():
+        originals = source_names(ctx.tags, job.flac_intl_titles, job.intl_format)
+        # The FLAC keeps its actual primary tags, while explicit variables can use both names.
+        tags = {**originals, **ctx.tags}
+        flac_ctx[rel] = replace(ctx, tags=tags, orig_tags=originals)
     flac_plan = plan_from(
-        job.flac_dir, job.flac_template, cfg, invs[FLAC_ROOT], audio[FLAC_ROOT], disc_re, prefix=job.flac_prefix,
+        job.flac_dir, job.flac_template, cfg, invs[FLAC_ROOT], audio[FLAC_ROOT], disc_re, flac_ctx, job.flac_prefix,
     )
     if job.apply_structure:
         plans[FLAC_ROOT] = flac_plan
         for d in job.derived:
-            ctx = {p.derived: ctxs[p.flac] for p in pairing.pairs[d.name]}
+            ctx = {p.derived: derived_ctxs[d.name][p.flac] for p in pairing.pairs[d.name]}
             plans[d.name] = plan_from(d.folder, d.template, cfg, invs[d.name], audio[d.name], None, ctx, d.prefix)
     updates: dict[str, UpdateItem] = {}
     uptodate: dict[tuple[str, str], str] = {}
@@ -1283,7 +1302,10 @@ def build_bundle(
                 src = st.read_flac_source(job.flac_dir / p.flac)
                 with lock:  # one FLAC feeds every destination: its (big) pictures are not kept for long
                     sources[p.flac] = src
-            diff = st.compare(d.spec, src, d.folder / p.derived)
+            try:
+                diff = st.compare(d.spec, src, d.folder / p.derived)
+            except OriginalTagConflict as exc:
+                raise RestructureError(error_msg(exc)) from exc
             with lock:
                 done["n"] += 1
                 n = done["n"]

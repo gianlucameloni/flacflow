@@ -22,6 +22,7 @@ from ..core.export import audition, conflicts, planner, recovery, tag_preview
 from ..core.export import destinations as dst
 from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
+from ..core.intl_compose import OriginalTagConflict
 from ..core.jobslot import JOB_SLOT
 from ..core.providers import auto_of
 from ..core.template import DEFAULT_REPLACEMENTS
@@ -462,9 +463,12 @@ def preview_tags(
     cfg = prof.load_configs(profile)[body.destination]
     enc_id = profile.mp3.get("encoder_profile_id")
     enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
-    values, pending = tag_preview.planned_tags(
-        track, body.destination, cfg, prof.get_intl_format(session), enc.id3_version if enc else "2.4",
-    )
+    try:
+        values, pending = tag_preview.planned_tags(
+            track, body.destination, cfg, prof.get_intl_format(session), enc.id3_version if enc else "2.4",
+        )
+    except OriginalTagConflict as exc:
+        raise fail(409, error_msg(exc)) from exc
     return {"tags": values, "gain_pending": pending}
 
 

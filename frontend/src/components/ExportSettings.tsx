@@ -20,7 +20,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { useFormGuard, useLeave } from "../hooks/useUnsaved";
 import { Link } from "@tanstack/react-router";
 import { IntlFormatCard } from "./GeneralSections";
-import { SectionShell, SettingsLink } from "./SettingsShell";
+import { SectionShell, SettingsLink, useGeneral } from "./SettingsShell";
 import { useT } from "../i18n";
 import { comparablePath, isAbsolutePath, siblingPath } from "../nativePaths";
 
@@ -49,6 +49,80 @@ function errMsg(e: unknown) {
 
 // ------------------------------------------------------------------ export profiles
 
+const primaryOptions = ["original", "international", "combined"] as const;
+const preserveOptions = ["none", "alternative", "both"] as const;
+type PrimaryNames = typeof primaryOptions[number];
+type PreservedNames = typeof preserveOptions[number];
+
+const intlModes: Record<PrimaryNames, Record<PreservedNames, IntlTitleMode>> = {
+  original: { none: "off", alternative: "keep", both: "off_both" },
+  international: { none: "intl", alternative: "intl_keep", both: "intl_both" },
+  combined: { none: "compose", alternative: "compose_keep", both: "compose_both" },
+};
+
+function IntlNamesField({ mode, onChange, ext, template, open, intlFormat }: {
+  mode: IntlTitleMode;
+  onChange: (mode: IntlTitleMode) => void;
+  ext: string;
+  template: string;
+  open: boolean;
+  intlFormat?: string;
+}) {
+  const t = useT();
+  const primary = primaryOptions.find((key) => Object.values(intlModes[key]).includes(mode)) ?? "combined";
+  const preserve = preserveOptions.find((key) => intlModes[primary][key] === mode) ?? "none";
+  const fileExt = ext === "flac_lite" ? "flac" : ext;
+  const [debounced, setDebounced] = useState(template);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(template), 250);
+    return () => clearTimeout(timer);
+  }, [template]);
+  const example = useQuery({
+    queryKey: ["template-intl-example", debounced, fileExt, mode, intlFormat],
+    queryFn: () => api.templateIntlExample({ template: debounced, ext: fileExt, intl_titles: mode }),
+    enabled: open,
+  });
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-1 text-sm font-medium">{t("exportSettings.intlTitles")}</legend>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlTitlesHint")}</p>
+      <div className="grid max-w-xl gap-2 sm:grid-cols-2">
+        <Field label={t("exportSettings.intlPrimary")}>
+          <select className="input" data-testid={`intl-primary-${ext}`} value={primary} onChange={(e) => onChange(intlModes[e.target.value as PrimaryNames][preserve])}>
+            {primaryOptions.map((option) => <option key={option} value={option}>{t(`exportSettings.intlPrimary.${option}`)}</option>)}
+          </select>
+        </Field>
+        <Field label={t("exportSettings.intlPreserve")}>
+          <select className="input" data-testid={`intl-preserve-${ext}`} value={preserve} onChange={(e) => onChange(intlModes[primary][e.target.value as PreservedNames])}>
+            {preserveOptions.map((option) => <option key={option} value={option}>{t(`exportSettings.intlPreserve.${option}`)}</option>)}
+          </select>
+        </Field>
+      </div>
+      {example.data && (
+        <div className="space-y-2 rounded-md bg-zinc-50 p-2 text-xs dark:bg-zinc-800/50" data-testid={`intl-example-${ext}`}>
+          <p className="font-medium">{t("exportSettings.intlExample")}</p>
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 font-mono">
+            {Object.entries(example.data.tags).map(([key, values]) => (
+              <div key={key} className="contents" data-tag={key}>
+                <dt className="text-zinc-500 dark:text-zinc-400">{key}</dt>
+                <dd className="min-w-0 break-words">{values.join(", ")}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            <span className="block text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlExamplePath")}</span>
+            {example.data.path
+              ? <code className="break-all" data-testid={`intl-example-path-${ext}`}>{example.data.path}</code>
+              : t("exportSettings.intlExampleNoPath")}
+          </p>
+        </div>
+      )}
+      {open && example.isPending && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("common.loading")}</p>}
+      {example.error && <p className="text-xs text-red-700 dark:text-red-400">{errMsg(example.error)}</p>}
+    </fieldset>
+  );
+}
+
 function DestinationEditor<T extends DestinationConfig>({
   title,
   ext,
@@ -72,6 +146,8 @@ function DestinationEditor<T extends DestinationConfig>({
 }) {
   const t = useT();
   const set = (patch: Partial<DestinationConfig>) => onChange({ ...value, ...patch });
+  const intlTitles = value.intl_titles ?? "compose";
+  const intlFormat = useGeneral().data?.intl_format;
   const [picking, setPicking] = useState(false);
   const base = value.base_path;
   const key = comparablePath(base);
@@ -141,7 +217,7 @@ function DestinationEditor<T extends DestinationConfig>({
         />
       </Field>
       <NamingPresets ext={ext} value={value.template} onChange={(template) => set({ template })} />
-      <TemplatePreviewList template={value.template} ext={ext} prefix={base} />
+      <TemplatePreviewList template={value.template} ext={ext === "flac_lite" ? "flac" : ext} prefix={base} intlTitles={intlTitles} intlFormat={intlFormat} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("common.cover")}>
           <select className="input" value={value.cover_mode} onChange={(e) => set({ cover_mode: e.target.value as "source" | "max" })}>
@@ -219,14 +295,7 @@ function DestinationEditor<T extends DestinationConfig>({
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.lrcHint")}</span>
             </span>
           </label>
-          <Field label={t("exportSettings.intlTitles")} hint={t("exportSettings.intlTitlesHint")}>
-            <select className="input max-w-96" data-testid={`intl-titles-${ext}`} value={value.intl_titles ?? "compose"} onChange={(e) => set({ intl_titles: e.target.value as IntlTitleMode })}>
-              <option value="off">{t("exportSettings.intlOriginal")}</option>
-              <option value="compose">{t("exportSettings.intlComposed")}</option>
-              <option value="keep">{t("exportSettings.intlOriginalWithTags")}</option>
-              <option value="compose_keep">{t("exportSettings.intlComposedWithTags")}</option>
-            </select>
-          </Field>
+          <IntlNamesField mode={intlTitles} onChange={(intl_titles) => set({ intl_titles })} ext={ext} template={value.template} open={advOpen} intlFormat={intlFormat} />
           <p className="-mt-1 text-xs">
             <SettingsLink group="export" section="names" testId={`intl-format-link-${ext}`}>
               {t("settingsSec.titlesFormatLink")}
