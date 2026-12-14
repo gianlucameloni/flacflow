@@ -29,6 +29,10 @@ export function resolveReplayGain(tags: Tags | undefined, mode: ReplayGainMode):
   return { level: 1, kind: null };
 }
 
+export function replayGainLevel(tags: Tags | undefined, mode: ReplayGainMode): number {
+  return resolveReplayGain(tags, mode).level;
+}
+
 export function replayGainTrackPeak(tags: Tags | undefined): number | undefined {
   const peak = tags && tagNumber(tags, "REPLAYGAIN_TRACK_PEAK");
   return peak !== undefined && peak > 0 ? 20 * Math.log10(peak) : undefined;
