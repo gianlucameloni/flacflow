@@ -146,3 +146,16 @@ test("bulk Review previews album-specific values, rejects stale approvals and ap
   await page.getByTestId("toast-action").click();
   await expect(remaining).toHaveCount(albums.length);
 });
+
+test("a new workspace starts with albums even if the previous one was in Review", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.goto("/#/");
+  const review = page.getByRole("tab", { name: /^Revisione/ });
+  await review.click();
+  await page.reload();
+  await expect(review).toHaveAttribute("aria-selected", "true");
+  await api.closeWorkspace();
+  await api.openWorkspace("Acquisti/HDtracks");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: /per album/i })).toHaveAttribute("aria-selected", "true");
+});
