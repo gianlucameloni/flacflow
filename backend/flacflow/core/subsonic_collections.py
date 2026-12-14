@@ -81,13 +81,13 @@ def dispatch(
         case "star" | "unstar":
             ids = _ids(values, "id")
             if not ids or "albumId" in params or "artistId" in params:
-                raise ValueError("Provide exported song IDs.")
+                raise ValueError("id")
             shared.set_favorites(session, access, ids, method == "star", verify_removal=True)
             session.commit()
             return {}
         case "getPlaylists":
             if params.get("username", owner) != owner:
-                raise PermissionError("Access denied.")
+                raise PermissionError("username")
             rows = shared.playlists(session)
             tracks = shared.exports(session, access, (track_id for row in rows for track_id in row.track_ids))
             return {"playlists": {"playlist": [_playlist(row, owner, tracks, details=False) for row in rows]}}
@@ -96,7 +96,7 @@ def dispatch(
             return {"playlist": _playlist(row, owner, shared.exports(session, access, row.track_ids), details=True)}
         case "createPlaylist":
             if params.get("public", "true").lower() != "true":
-                raise ValueError("Playlists on this server are shared.")
+                raise ValueError("public")
             row = shared.playlist(session, _integer(params, "playlistId", minimum=1)) if "playlistId" in params else None
             ids = _ids(values, "songId")
             shared.require_exports(session, access, ids)
@@ -106,7 +106,7 @@ def dispatch(
             return {"playlist": result}
         case "updatePlaylist":
             if params.get("public", "true").lower() != "true":
-                raise ValueError("Playlists on this server are shared.")
+                raise ValueError("public")
             row = shared.playlist(session, _integer(params, "playlistId", minimum=1))
             indices = set(_ids(values, "songIndexToRemove", minimum=0))
             added = _ids(values, "songIdToAdd")
