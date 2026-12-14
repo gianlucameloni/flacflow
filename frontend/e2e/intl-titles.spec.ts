@@ -151,6 +151,8 @@ test("one name applies to solo, confirmed inline and multi-value artist credits 
   await expect(nameInput).toHaveCount(1);
   await nameInput.fill(alternate);
   await panel.getByRole("textbox", { name: `Nome internazionale di ${commaName}`, exact: true }).fill("Hoshino, Inc.");
+  await expect(artistCredit(artistCredits[1]!.original).getByTestId("intl-artist-alternate")).toHaveText(`${alternate}, RADWIMPS`);
+  await expect(artistCredit(albumartist).getByTestId("intl-artist-alternate")).toHaveText(`${alternate}、Hoshino, Inc.`);
   await expect(artistCredit(person).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate})`);
   await expect(artistCredit(artistCredits[1]!.original).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate}), RADWIMPS`);
   await expect(artistCredit(artistCredits[2]!.original).getByTestId("intl-artist-preview")).toHaveText(`RADWIMPS,  ${person} (${alternate})`);

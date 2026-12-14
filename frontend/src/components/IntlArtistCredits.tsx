@@ -86,8 +86,8 @@ export function IntlArtistCredits({ review, draft, format, onChange }: {
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("intlReview.artistSplitHelp")}</p>
       <ul className="space-y-1">
         {review.previews.map(({ credit, index, parts, separators, values }) => {
-          const preview = parts.map((part, i) => i % 2 === 0
-            ? part.replace(part.trim(), (name) => composeIntl(format, name, values[i / 2] ?? ""))
+          const render = (compose: boolean) => parts.map((part, i) => i % 2 === 0
+            ? part.replace(part.trim(), (name) => compose ? composeIntl(format, name, values[i / 2] ?? "") : values[i / 2] || name)
             : part).join("");
           return (
             <li key={index} className="rounded border border-zinc-200 p-2 dark:border-zinc-700" data-testid="intl-artist-credit" data-tag={credit.tag} data-original={credit.original}>
@@ -115,7 +115,14 @@ export function IntlArtistCredits({ review, draft, format, onChange }: {
                 </span>
                 {credit.track_ids.length > 1 && <span className="text-xs text-zinc-500 dark:text-zinc-400">{t("intlReview.onTracks", { n: credit.track_ids.length })}</span>}
               </div>
-              <div className="mt-1 whitespace-pre-wrap text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400" data-testid="intl-artist-preview">{preview}</div>
+              {values.some(Boolean) && (
+                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
+                  <dt className="font-mono">{credit.tag + "_INTL"}</dt>
+                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="intl-artist-alternate">{render(false)}</dd>
+                  <dt>{t("intlReview.artistComposed")}</dt>
+                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="intl-artist-preview">{render(true)}</dd>
+                </dl>
+              )}
             </li>
           );
         })}
