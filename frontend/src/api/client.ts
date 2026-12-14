@@ -226,6 +226,8 @@ export const api = {
     request<{ album: LibraryAlbumResult; tracks: (LibraryTrack & { matched: boolean })[] }>(
       `api/library/albums/${id}?${query}`, { signal },
     ),
+  libraryTrackReplayGain: (id: number, signal?: AbortSignal) =>
+    request<Tags>(`api/library/tracks/${id}/replaygain`, { signal }),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   resolveVersions: (body: VersionReviewRequest) => request<void>("api/workspace/versions", { method: "POST", ...json(body) }),

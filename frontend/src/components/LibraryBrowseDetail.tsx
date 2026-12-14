@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Play } from "lucide-react";
+import { ListStart, ListEnd, Play } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { LibraryAlbum, LibraryQuery } from "../api/types";
@@ -33,6 +33,7 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
   const tracks = detail.data?.tracks ?? [];
   const available = tracks.filter((tr) => tr.available);
   const matched = available.filter((tr) => tr.matched);
+  const queueItems = (filtered ? matched : available).map(tr => libraryPlayTrack(tr, a));
   function play(list: typeof tracks, id?: number) {
     const queue = list.map((tr) => libraryPlayTrack(tr, a));
     const first = id === undefined ? queue[0] : queue.find((item) => item.id === -id);
@@ -59,6 +60,8 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
           {filtered && detail.data && <Button icon={Play} size="sm" variant="primary" disabled={!matched.length}
             onClick={() => play(matched)}>{t("library.playMatches")}</Button>}
           {available.length > 0 && <Button icon={Play} size="sm" onClick={() => play(available)}>{t("library.play")}</Button>}
+          <Button size="sm" disabled={!queueItems.length} onClick={() => player.playNext(queueItems)}>{t("player.playNext")}</Button>
+          <Button size="sm" disabled={!queueItems.length} onClick={() => player.append(queueItems)}>{t("player.appendQueue")}</Button>
         </div>
       </div>
     </div>
@@ -73,7 +76,8 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
       {tracks.filter((tr) => !matchesOnly || tr.matched).map((tr) => {
         const active = player.current?.id === -tr.id;
         return <li key={tr.id}>
-          <button type="button" className="flex w-full items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
+          <div className="flex items-center gap-1">
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
             aria-current={active ? "true" : undefined} disabled={!tr.available}
             title={tr.path} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)}>
             <span className="w-10 shrink-0 text-right tabular-nums">{[tr.disc, tr.track].filter((n) => n != null).join(".")}</span>
@@ -85,6 +89,13 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
             <span className="tabular-nums">{formatDuration(tr.duration)}</span>
             {active && player.playing ? t("player.pause") : t("player.play")}
           </button>
+          {tr.available && <>
+            <Button icon={ListStart} size="sm" variant="ghost" iconOnly label={t("player.playNextTrack", { title: tr.title })}
+              onClick={() => player.playNext([libraryPlayTrack(tr, a)])} />
+            <Button icon={ListEnd} size="sm" variant="ghost" iconOnly label={t("player.appendTrack", { title: tr.title })}
+              onClick={() => player.append([libraryPlayTrack(tr, a)])} />
+          </>}
+          </div>
           {tr.available && <SimilarMusic trackId={tr.id} artist={tr.artist} title={tr.title} />}
         </li>;
       })}

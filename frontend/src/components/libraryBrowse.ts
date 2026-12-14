@@ -1,5 +1,5 @@
-import type { LibraryAlbum, LibraryQuery, LibraryTrack } from "../api/types";
-import type { PlayItem } from "./Player";
+import type { LibraryQuery } from "../api/types";
+export { toLibraryPlayItem as libraryPlayTrack } from "./Player";
 
 export function libraryParams(query: LibraryQuery): URLSearchParams {
   const params = new URLSearchParams();
@@ -13,15 +13,3 @@ export function libraryParams(query: LibraryQuery): URLSearchParams {
   return params;
 }
 
-export function libraryPlayTrack(track: LibraryTrack, album: LibraryAlbum): PlayItem {
-  return {
-    id: -track.id,
-    title: track.title,
-    album: album.title,
-    duration: track.duration,
-    size: track.size,
-    channels: track.channels ?? undefined,
-    sampleRate: track.sample_rate ?? undefined,
-    audioUrl: `api/library/tracks/${track.id}/audio`,
-  };
-}

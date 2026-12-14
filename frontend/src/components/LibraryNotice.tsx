@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Disc3, Play } from "lucide-react";
+import { Disc3, ListEnd, ListOrdered, ListStart, Play } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, LibraryAlbum } from "../api/types";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
 import { SimilarMusic } from "./SimilarMusic";
-import { usePlayer } from "./Player";
+import { toLibraryPlayItem, usePlayer } from "./Player";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -29,25 +29,24 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
   const detail = useQuery({ queryKey: ["library", "detail", album.id], queryFn: () => api.libraryAlbum(album.id), retry: false });
   const a = detail.data?.album ?? album;
   const tracks = detail.data?.tracks ?? [];
-  // Workspace IDs are positive. Keep the two queues distinct even if row IDs coincide.
-  const queue = tracks.filter((tr) => a.available && tr.available).map((tr) => ({
-    id: -tr.id, album: a.title, title: tr.title, duration: tr.duration,
-    channels: tr.channels, size: tr.size, sampleRate: tr.sample_rate, audioUrl: `api/library/tracks/${tr.id}/audio`,
-  }));
-  function play(id: number) {
-    const item = queue.find((q) => q.id === -id);
-    if (item) player.play(item, queue, 0);
-  }
+  const queue = tracks.filter((tr) => a.available && tr.available).map((tr) => toLibraryPlayItem(tr, a));
   return (
     <Dialog open size="lg" testId="library-detail" title={a.title} subtitle={[a.artist, a.edition, a.provider].filter(Boolean).join(" · ")}
-      onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
+      onClose={close} footer={<>
+        <Button icon={ListOrdered} onClick={player.openDetails}>{t("player.nowPlaying")}</Button>
+        <Button onClick={close}>{t("common.close")}</Button>
+      </>}>
       <div className="flex items-center gap-4">
         <div className="w-24 shrink-0"><LibraryCover album={a} /></div>
         <div className="min-w-0 space-y-1">
           <div className="text-sm">{t("count.track", { n: a.track_count })} · {a.formats.join(" / ")}</div>
           <div className="break-all text-xs text-zinc-500 dark:text-zinc-400">{a.folder}</div>
           {a.source && <div className="break-all text-xs text-zinc-500 dark:text-zinc-400">{t("common.source")} · {a.source}</div>}
-          {queue.length > 0 && <Button icon={Play} size="sm" onClick={() => play(-queue[0]!.id)}>{t("library.play")}</Button>}
+          {queue.length > 0 && <div className="flex flex-wrap gap-2">
+            <Button icon={Play} size="sm" onClick={() => player.playNow(queue)}>{t("library.play")}</Button>
+            <Button icon={ListStart} size="sm" onClick={() => player.playNext(queue)}>{t("player.playNext")}</Button>
+            <Button icon={ListEnd} size="sm" onClick={() => player.append(queue)}>{t("player.appendQueue")}</Button>
+          </div>}
         </div>
       </div>
       {detail.isPending && <p role="status">{t("common.loading")}</p>}
@@ -55,11 +54,12 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
       {(!a.available || tracks.length > queue.length) && <Alert tone="warn">{t("library.missing")}</Alert>}
       <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {tracks.map((tr) => {
-          const active = player.current?.id === -tr.id;
-          return <li key={tr.id}>
+          const item = queue.find((q) => q.libraryId === tr.id);
+          const active = player.current?.libraryId === tr.id;
+          return <li key={tr.id} className="flex items-center">
             <button type="button" className="flex w-full items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
-              aria-current={active ? "true" : undefined} disabled={!tr.available || !a.available}
-              title={tr.path} onClick={() => active ? player.toggle() : play(tr.id)}>
+              aria-current={active ? "true" : undefined} disabled={!item}
+              title={tr.path} onClick={() => active ? player.toggle() : item && player.play(item, queue, 0)}>
               <span className="w-10 shrink-0 text-right tabular-nums">{[tr.disc, tr.track].filter((n) => n != null).join(".")}</span>
               <span className="min-w-0 flex-1 break-words">{tr.title}
                 {tr.artist && tr.artist !== a.artist && <span className="block text-xs">{tr.artist}</span>}
@@ -69,6 +69,12 @@ export function LibraryDetail({ album, close }: { album: LibraryAlbum; close: ()
               {active && player.playing ? t("player.pause") : t("player.play")}
             </button>
             {a.available && tr.available && <SimilarMusic trackId={tr.id} artist={tr.artist} title={tr.title} />}
+            {item && <>
+              <Button icon={ListStart} size="sm" variant="ghost" iconOnly label={t("player.playNextTrack", { title: tr.title })}
+                onClick={() => player.playNext([item])} />
+              <Button icon={ListEnd} size="sm" variant="ghost" iconOnly label={t("player.appendTrack", { title: tr.title })}
+                onClick={() => player.append([item])} />
+            </>}
           </li>;
         })}
       </ol>

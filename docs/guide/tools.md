@@ -46,6 +46,22 @@ FlacFlow checks the artist, album, track list, durations and available edition
 details. Conflicting editions, multiple copies in the same format and reference
 folders stay separate. Matching tags do not establish that the masters sound alike.
 
+### Listen and manage the queue
+
+Open *Now playing* in Library or click the title in the player bar. Use *Play next*
+to put a track after the current one and *Add to queue* to put it at the end.
+Move or remove individual entries, including repeated plays of the same track.
+Shuffle by album to keep discs and tracks together.
+
+The browser remembers your Library queue and position. Playback resumes paused
+after a reload. You can listen to a workspace track or an export preview and
+return to your Library queue. Open the lyrics, EQ and spectrum controls from
+*Now playing*. Media keys work in browsers that support Media Session.
+
+ReplayGain is off by default. Choose track or album gain to use existing loudness
+tags during playback. The player preloads the next track when possible. The gap
+between tracks still depends on the browser and codec.
+
 ### Find similar music
 
 Open an album, expand *Discover similar music* under a track and choose *Similar artists*
