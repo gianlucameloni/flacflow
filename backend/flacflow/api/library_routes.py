@@ -13,7 +13,14 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import cover_search, library, library_browse, library_matches, library_media, library_playlist
+from ..core import (
+    cover_search,
+    library,
+    library_browse,
+    library_matches,
+    library_media,
+    library_playlist,
+)
 from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
