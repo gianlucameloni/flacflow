@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsLink } from "./SettingsLink";
-import { Languages, Search } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { ChevronRight, Languages, Search } from "lucide-react";
+import { type FormEvent, Fragment, useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { IntlField, IntlRelease, TrackRow } from "../api/types";
-import { composeIntl, hasCjk } from "../grid/intl";
+import { hasCjk } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
 import { artistCreditReview, emptyArtistCreditDraft, IntlArtistCredits } from "./IntlArtistCredits";
+import { IntlExportedTags, IntlExportPreview } from "./IntlExportPreview";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -38,6 +39,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [artistMode, setArtistMode] = useState<"whole" | "individual">();
   const [artistDraft, setArtistDraft] = useState(emptyArtistCreditDraft);
+  const [openPreviews, setOpenPreviews] = useState<Record<string, boolean>>({});
+  const previewPrefix = useId();
 
   const q = useQuery({
     queryKey: ["intl-titles", albumId, submittedQ, release],
@@ -49,7 +52,6 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     placeholderData: (prev, pq) => (pq && pq.queryKey[2] === submittedQ && pq.queryKey[3] === release ? prev : undefined),
   });
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId) });
-  const general = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings });
   const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0 });
   const exporting = (runs.data ?? []).some((r) => r.status === "running");
   const data = q.data;
@@ -63,7 +65,6 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const visibleFields = (fields ?? []).filter((f) => !individual || (f.tag !== "ARTIST" && f.tag !== "ALBUMARTIST"));
   const artistEdits = individual ? creditReview.edits : [];
   const hidden = (allFields?.length ?? 0) - (fields?.length ?? 0);
-  const format = general.data?.intl_format ?? "{original} ({international})";
   const trackById = useMemo(() => new Map((tracks.data?.tracks ?? []).map((x) => [x.id, x] as const)), [tracks.data]);
   const trackCount = tracks.data?.tracks.length ?? 0;
   const multiDisc = useMemo(() => new Set((tracks.data?.tracks ?? []).map((x) => parseInt(lookup(x.tags, "DISCNUMBER")?.[0] ?? "", 10) || x.suggested_disc || 1)).size > 1, [tracks.data]);
@@ -71,6 +72,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   // a new lookup (or the same one after Apply) starts the rows again from what the data says
   useEffect(() => {
     if (fields) setRows(Object.fromEntries(fields.map((f) => [rowKey(f), initial(f)])));
+    setOpenPreviews({});
   }, [fields]);
   useEffect(() => setArtistDraft(emptyArtistCreditDraft), [artistCredits]);
 
@@ -84,11 +86,18 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     return s.checked && (s.value.trim() !== "" || !!f.existing) && s.value.trim() !== (f.existing ?? "");
   });
 
+  const edits = [...selected.map((f) => toEdit(f, stateOf(f).value)), ...artistEdits];
+  const trackLabel = (id: number) => {
+    const track = trackById.get(id);
+    if (!track) return `#${id}`;
+    return [trackNumber(track, multiDisc), lookup(track.tags, "TITLE")?.[0] ?? track.filename].filter(Boolean).join(". ");
+  };
+  const previewFor = (tag: IntlField["tag"], track_ids: number[], name: string, hasAlternate: boolean) => (
+    <IntlExportPreview albumId={albumId} name={name} body={{ tag, track_ids, edits }} trackLabel={trackLabel} hasAlternate={hasAlternate} />
+  );
+
   const apply = useMutation({
-    mutationFn: () => {
-      const edits = [...selected.map((f) => toEdit(f, stateOf(f).value)), ...artistEdits];
-      return api.intlApply(albumId, edits);
-    },
+    mutationFn: () => api.intlApply(albumId, edits),
     onSuccess: (r) => {
       void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "intl-titles" });
       toastUndoable(qc, r, t("intlReview.applied", { n: r.tags_written }));
@@ -130,80 +139,105 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   // the chosen release has no Latin track titles at all (and nothing else recommends any): say so once instead of a column of empty suggestions
   const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((f) => f.recommended === null && !f.candidates.some((c) => c.release));
 
-  const fieldRow = (f: IntlField, label: string) => {
+  const fieldRow = (f: IntlField, label: string, index: number) => {
     const s = stateOf(f);
+    const key = rowKey(f);
+    const open = !!openPreviews[key];
+    const previewId = `${previewPrefix}-${f.tag === "TITLE" ? "track" : "album"}-${index}`;
+    const stripe = index % 2 === 0 ? "bg-zinc-50 dark:bg-zinc-800/30" : "";
     const rec = recommendation(f);
     const others = f.candidates.map((c, i) => ({ c, i })).filter(({ c }) => c !== rec || s.value !== rec.value);
     const onlyLow = !rec && f.candidates.length > 0 && !f.existing && f.candidates.every((c) => c.confidence === "low");
     const lowNote = f.candidates.find((c) => c.note)?.note;
     const typedCand = f.candidates.find((c) => c.value === s.value.trim());
-    const storedSplit = s.value.trim() === f.existing && artistCredits.some((c) =>
-      c.tag === f.tag && c.original === f.current && c.separators.length > 0);
     return (
-      <tr key={rowKey(f)} className="[&>td]:align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="intl-row" data-tag={f.tag} data-current={f.current}>
-        <td className="py-1.5 pl-1 pr-2">
-          <div className="flex h-7.5">
-            <input type="checkbox" checked={s.checked} aria-label={t("intlReview.selectRow", { name: f.current })} data-testid="intl-check" onChange={(e) => set(f, { checked: e.target.checked })} />
-          </div>
-        </td>
-        <td className="whitespace-nowrap py-1.5 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
-          <span className="flex min-h-7.5 font-mono">{f.tag}</span>
-          {label && <div className="tabular-nums">{label}</div>}
-        </td>
-        <td className="min-w-[7rem] py-1.5 pr-3 [overflow-wrap:anywhere]" data-testid="intl-current">
-          <div className="flex min-h-7.5">{f.current}</div>
-        </td>
-        <td className="min-w-[9rem] space-y-1 py-1.5 pr-4 [overflow-wrap:anywhere]">
-          {rec ? (
-            <div className="[&_.badge]:max-w-full [&_.badge]:whitespace-normal" data-testid="intl-recommended">
-              <div className="flex min-h-7.5 font-medium">{rec.value}</div>
-              <SourceChip c={rec} />
+      <Fragment key={key}>
+        <tr className={`${stripe} [&>td]:align-top`} data-testid="intl-row" data-tag={f.tag} data-current={f.current}>
+          <td className="py-1.5 pl-1 pr-2">
+            <div className="flex h-7.5">
+              <input type="checkbox" checked={s.checked} aria-label={t("intlReview.selectRow", { name: f.current })} data-testid="intl-check" onChange={(e) => set(f, { checked: e.target.checked })} />
             </div>
-          ) : (
-            <span className="flex min-h-7.5 text-xs text-zinc-500 dark:text-zinc-400">{f.candidates.length === 0 ? t("intlReview.noCandidates") : t("intlReview.noneRecommended")}</span>
-          )}
-          {others.length > 0 && (
-            <select
-              className="select block !py-0.5 text-xs"
-              value=""
-              aria-label={t("intlReview.otherFor", { name: f.current })}
-              data-testid="intl-others"
-              onChange={(e) => {
-                const c = f.candidates[Number(e.target.value)];
-                if (c) set(f, { value: c.value, checked: true });
-              }}
-            >
-              <option value="">{t("intlReview.others", { n: others.length })}</option>
-              {others.map(({ c, i }) => (
-                <option key={i} value={i}>
-                  {`${c.value} — ${chipText(c)}${c.confidence === "low" ? ` (${t("intlReview.low")})` : ""}`}
-                </option>
-              ))}
-            </select>
-          )}
-          {onlyLow && (
-            <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="intl-low-note">
-              {t("intlReview.lowNote")}
-              {lowNote ? ` ${tMsg(lowNote)}` : ""}
-            </p>
-          )}
-        </td>
-        <td className="min-w-[10rem] space-y-0.5 py-1.5">
-          <input className="input block !py-1" value={s.value} aria-label={t("intlReview.resultFor", { name: f.current })} data-testid="intl-result" onChange={(e) => typed(f, e.target.value)} />
-          {s.value.trim() !== "" && !storedSplit && (
-            <div className="truncate text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-preview" title={composeIntl(format, f.current, s.value)}>
-              {composeIntl(format, f.current, s.value)}
-            </div>
-          )}
-          {f.existing && s.value.trim() === f.existing && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("intlReview.stored")}</div>}
-          {typedCand?.release?.startsWith("musicbrainz:") && (
-            <a className="link text-xs" href={`https://musicbrainz.org/release/${encodeURIComponent(typedCand.release.slice(12))}`} target="_blank" rel="noreferrer">
-              {chipText(typedCand)}
-            </a>
-          )}
-          {typedCand?.confidence === "low" && <div className="text-xs text-amber-700 dark:text-amber-400">{t("intlReview.low")}</div>}
-        </td>
-      </tr>
+          </td>
+          <td className="whitespace-nowrap py-1.5 pr-2 text-xs text-zinc-600 dark:text-zinc-300">
+            <span className="flex min-h-7.5 font-mono">{f.tag}</span>
+            {label && <div className="tabular-nums">{label}</div>}
+          </td>
+          <td className="min-w-[7rem] py-1.5 pr-3 [overflow-wrap:anywhere]" data-testid="intl-current">
+            <div className="flex min-h-7.5">{f.current}</div>
+          </td>
+          <td className="min-w-[9rem] space-y-1 py-1.5 pr-4 [overflow-wrap:anywhere]">
+            {rec ? (
+              <div className="[&_.badge]:max-w-full [&_.badge]:whitespace-normal" data-testid="intl-recommended">
+                <div className="flex min-h-7.5 font-medium">{rec.value}</div>
+                {rec.release?.startsWith("musicbrainz:") ? (
+                  <a className="link" href={`https://musicbrainz.org/release/${encodeURIComponent(rec.release.slice(12))}`} target="_blank" rel="noreferrer">
+                    <SourceChip c={rec} />
+                  </a>
+                ) : <SourceChip c={rec} />}
+              </div>
+            ) : (
+              <span className="flex min-h-7.5 text-xs text-zinc-500 dark:text-zinc-400">{f.candidates.length === 0 ? t("intlReview.noCandidates") : t("intlReview.noneRecommended")}</span>
+            )}
+            {others.length > 0 && (
+              <select
+                className="select block !py-0.5 text-xs"
+                value=""
+                aria-label={t("intlReview.otherFor", { name: f.current })}
+                data-testid="intl-others"
+                onChange={(e) => {
+                  const c = f.candidates[Number(e.target.value)];
+                  if (c) set(f, { value: c.value, checked: true });
+                }}
+              >
+                <option value="">{t("intlReview.others", { n: others.length })}</option>
+                {others.map(({ c, i }) => (
+                  <option key={i} value={i}>
+                    {`${c.value} — ${chipText(c)}${c.confidence === "low" ? ` (${t("intlReview.low")})` : ""}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            {onlyLow && (
+              <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="intl-low-note">
+                {t("intlReview.lowNote")}
+                {lowNote ? ` ${tMsg(lowNote)}` : ""}
+              </p>
+            )}
+          </td>
+          <td className="min-w-[10rem] space-y-0.5 py-1.5">
+            <input className="input block !py-1" value={s.value} aria-label={t("intlReview.resultFor", { name: f.current })} data-testid="intl-result" onChange={(e) => typed(f, e.target.value)} />
+            {f.existing && s.value.trim() === f.existing && <div className="text-xs text-zinc-500 dark:text-zinc-400">{t("intlReview.stored")}</div>}
+            {typedCand !== rec && typedCand?.release?.startsWith("musicbrainz:") && (
+              <a className="link text-xs" href={`https://musicbrainz.org/release/${encodeURIComponent(typedCand.release.slice(12))}`} target="_blank" rel="noreferrer">
+                {chipText(typedCand)}
+              </a>
+            )}
+            {typedCand?.confidence === "low" && <div className="text-xs text-amber-700 dark:text-amber-400">{t("intlReview.low")}</div>}
+            {(open || s.value.trim() || f.existing) && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-0.5 text-xs text-blue-700 dark:text-blue-300"
+                aria-label={t("intlReview.exportPreviewFor", { name: f.current })}
+                aria-expanded={open}
+                aria-controls={previewId}
+                data-testid="intl-export-toggle"
+                onClick={() => setOpenPreviews((prev) => ({ ...prev, [key]: !prev[key] }))}
+              >
+                <ChevronRight className={open ? "rotate-90" : ""} size={12} aria-hidden />
+                {t("intlReview.exportPreview")}
+              </button>
+            )}
+          </td>
+        </tr>
+        {open && (
+          <tr className={stripe}>
+            <td colSpan={3} />
+            <td colSpan={2} className="pb-2">
+              <IntlExportedTags id={previewId} albumId={albumId} body={{ tag: f.tag, track_ids: f.track_ids, edits }} trackLabel={trackLabel} />
+            </td>
+          </tr>
+        )}
+      </Fragment>
     );
   };
 
@@ -223,7 +257,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
         <th className="pr-2 font-medium">{t("intlReview.colField")}</th>
         <th className="pr-2 font-medium">{t("intlReview.colCurrent")}</th>
         <th className="pr-2 font-medium">{t("intlReview.colSuggested")}</th>
-        <th className="font-medium">{t("intlReview.colResult")}</th>
+        <th className="font-medium">{t("intlReview.colInternational")}</th>
       </tr>
     </thead>
     </>
@@ -234,8 +268,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
       <table className="w-full min-w-[44rem] table-fixed text-sm" data-testid="intl-track-rows">
         {head}
         <tbody>
-          {titleFields.map((f) => (
-            fieldRow(f, trackNumber(trackById.get(f.track_ids[0] as number), multiDisc))
+          {titleFields.map((f, index) => (
+            fieldRow(f, trackNumber(trackById.get(f.track_ids[0] as number), multiDisc), index)
           ))}
         </tbody>
       </table>
@@ -326,7 +360,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                       {t("intlReview.individualArtists")}
                     </Button>
                   </div>
-                  {individual && <IntlArtistCredits review={creditReview} draft={artistDraft} format={format} onChange={setArtistDraft} />}
+                  {individual && <IntlArtistCredits review={creditReview} draft={artistDraft} previewFor={previewFor} onChange={setArtistDraft} />}
                 </section>
               )}
               {albumFields.length > 0 && (
@@ -336,8 +370,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
                     <table className="w-full min-w-[44rem] table-fixed text-sm" data-testid="intl-album-rows">
                       {head}
                       <tbody>
-                        {albumFields.map((f) => (
-                          fieldRow(f, f.track_ids.length > 1 ? t("intlReview.onTracks", { n: f.track_ids.length }) : "")
+                        {albumFields.map((f, index) => (
+                          fieldRow(f, f.track_ids.length > 1 ? t("intlReview.onTracks", { n: f.track_ids.length }) : "", index)
                         ))}
                       </tbody>
                     </table>
@@ -376,7 +410,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           </>
         )}
       </div>
-      <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <div data-intl-review-footer className="sticky -bottom-4 -mx-5 -mb-4 mt-3 space-y-1 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
         {exporting && <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="intl-export-running">{t("intlReview.exportRunning")}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           {!noMatch && (
