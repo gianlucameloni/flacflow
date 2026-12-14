@@ -19,8 +19,6 @@ from ...db.models import (
     EncoderProfile,
     ExportItem,
     ExportRun,
-    HistoryFile,
-    HistoryRun,
     Picture,
     Track,
 )
@@ -29,7 +27,7 @@ from ...settings import Settings
 from .. import history, overlay, replaygain, sources
 from .. import tags as T
 from ..lossy import payload_digest
-from ..paths import UnsafePathError, resolve_inside
+from ..paths import resolve_inside
 from ..procgate import ProcessGate
 from . import verify
 from .flac_writer import PictureSpec, prepare_pictures
@@ -75,37 +73,10 @@ def _recorded_path(
     *,
     different_path: bool,
 ) -> str | None:
-    records = session.exec(
-        select(HistoryFile, HistoryRun)
-        .join(HistoryRun, col(HistoryRun.id) == col(HistoryFile.run_id))
-        .where(
-            HistoryFile.src_rel == track.rel_path,
-            HistoryFile.kind == "track",
-            HistoryFile.destination == item.destination,
-            HistoryFile.base_path == str(base),
-            col(HistoryFile.removed_at).is_(None),
-        )
-        .order_by(col(HistoryFile.id).desc())
+    return history.matching_output_path(
+        session, source=track.rel_path, destination=item.destination, profile=plan.profile_name,
+        base=base, dest=dest, md5=track.audio_md5, size=track.size, different_path=different_path,
     )
-    for old, run in records:
-        same_path = old.dest_path == str(dest)
-        if run.profile_name != plan.profile_name or not old.sha256 or same_path == different_path:
-            continue
-        if different_path and (
-            old.src_md5 != track.audio_md5 if old.src_md5 else old.src_size != track.size
-        ):
-            continue
-        try:
-            path = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
-            if (
-                path.is_file()
-                and path.stat().st_size == old.size
-                and history.file_sha256(path) == old.sha256
-            ):
-                return path.relative_to(base).as_posix()
-        except (OSError, ValueError, UnsafePathError, RuntimeError):
-            continue
-    return None
 
 
 def _differences(expected: T.Tags, actual: T.Tags, ignore: set[str]) -> list[dict[str, Any]]:
