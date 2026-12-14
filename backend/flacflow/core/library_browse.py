@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import func, or_
 from sqlmodel import Session, col, select
 
@@ -17,6 +18,9 @@ from .scan import natural_key
 from .versions import normalized
 
 FACETS = ("artist", "genre", "year", "label", "format", "resolution", "source", "missing")
+TagField = Literal["genre", "albumartist", "year", "composer", "work", "performer", "conductor", "grouping", "label"]
+ArtistRole = Literal["main_artist", "guest_artist"]
+_DRILL_FIELDS = frozenset((*get_args(TagField), *get_args(ArtistRole)))
 Value = Annotated[str, StringConstraints(max_length=1000)]
 
 
@@ -32,11 +36,26 @@ class Browse(BaseModel):
     resolution: list[Value] = Field(default_factory=list, max_length=100)
     source: list[Value] = Field(default_factory=list, max_length=100)
     missing: list[Value] = Field(default_factory=list, max_length=100)
+    drill: list[Value] = Field(default_factory=list, max_length=6)
+    directory: str | None = Field(None, max_length=4096)
+
+    @field_validator("drill")
+    @classmethod
+    def validate_drill(cls, values: list[str]) -> list[str]:
+        for entry in values:
+            field, _, value = entry.partition(":")
+            if field not in _DRILL_FIELDS or not normalized(value):
+                raise ValueError("invalid library drill filter")
+        return values
 
 
 class Page(Browse):
     offset: int = Field(0, ge=0)
     limit: int = Field(50, ge=1, le=100)
+
+
+class GroupPage(Page):
+    value_search: str = Field("", max_length=300)
 
 
 class Queue(Browse):
@@ -53,16 +72,27 @@ def _conditions(query: Browse) -> list:
     ]
     if query.folder_id is not None:
         conditions.append(LibraryAlbum.folder_id == query.folder_id)
+    if query.directory:
+        prefix = query.directory.rstrip(os.sep) + os.sep
+        conditions.append(col(LibraryTrack.path).startswith(prefix, autoescape=True))
     for facet in FACETS:
         values = {normalized(v) for v in getattr(query, facet)} - {""}
         if values:
-            conditions.append(col(LibraryTrack.id).in_(
-                select(LibraryTrackValue.track_id).where(
-                    LibraryTrackValue.field == facet,
-                    col(LibraryTrackValue.key).in_(sorted(values)),
-                ),
-            ))
+            conditions.append(_facet_condition(facet, sorted(values)))
+    for crumb in query.drill:
+        facet, _, value = crumb.partition(":")
+        conditions.append(_facet_condition(facet, [normalized(value)]))
     return conditions
+
+
+def _facet_condition(facet: str, values: list[str]):
+    return col(LibraryTrack.id).in_(
+        select(LibraryTrackValue.track_id).where(
+            LibraryTrackValue.field == facet,
+            col(LibraryTrackValue.key).in_(values),
+        ),
+    )
+
 
 
 def _track_rows():
@@ -152,6 +182,59 @@ def facet_choices(session: Session) -> dict[str, Any]:
         groups[field].append({"key": key, "value": value, "tracks": count})
     legacy = session.exec(select(func.count()).select_from(LibraryTrack).where(col(LibraryTrack.browse_tags).is_(None))).one()
     return {"facets": groups, "legacy_tracks": legacy}
+
+
+def browse_values(session: Session, field: TagField | ArtistRole, query: GroupPage) -> dict[str, Any]:
+    groups = (
+        select(
+            col(LibraryTrackValue.key).label("key"),
+            func.min(LibraryTrackValue.value).label("value"),
+            func.count().label("tracks"),
+            func.count(func.distinct(LibraryTrack.album_id)).label("albums"),
+        ).select_from(LibraryTrackValue).join(LibraryTrack).join(LibraryAlbum)
+        .where(
+            LibraryTrackValue.field == field,
+            col(LibraryTrackValue.key).contains(normalized(query.value_search), autoescape=True),
+            *_conditions(query),
+        ).group_by(col(LibraryTrackValue.key)).subquery()
+    )
+    total = session.exec(select(func.count()).select_from(groups)).one()
+    rows = session.exec(
+        select(groups.c.key, groups.c.value, groups.c.tracks, groups.c.albums)
+        .order_by(groups.c.key).offset(query.offset).limit(query.limit),
+    )
+    return {"items": [{"key": key, "value": value, "tracks": tracks, "albums": albums}
+                      for key, value, tracks, albums in rows], "total": total}
+
+
+def browse_folders(session: Session, query: Browse) -> dict[str, Any]:
+    conditions = _conditions(query)
+    if query.folder_id is None:
+        roots = session.exec(
+            select(LibraryFolder.id, LibraryFolder.path, func.count(), func.count(func.distinct(LibraryTrack.album_id)))
+            .select_from(LibraryTrack).join(LibraryAlbum).join(LibraryFolder).where(*conditions)
+            .group_by(col(LibraryFolder.id), col(LibraryFolder.path)).order_by(col(LibraryFolder.path))
+        )
+        return {"items": [{"folder_id": folder_id, "path": path, "name": path, "tracks": tracks, "albums": albums}
+                          for folder_id, path, tracks, albums in roots]}
+    root = session.get(LibraryFolder, query.folder_id)
+    if root is None:
+        return {"items": []}
+    directory = Path(query.directory or root.path)
+    if not directory.is_relative_to(Path(root.path)) or ".." in directory.parts:
+        return {"items": []}
+    prefix = str(directory).rstrip(os.sep) + os.sep
+    relative = func.substr(LibraryTrack.path, len(prefix) + 1)
+    delimiter = func.instr(relative, os.sep)
+    name = func.substr(relative, 1, delimiter - 1).label("name")
+    dirs = session.exec(
+        select(name, func.count(), func.count(func.distinct(LibraryTrack.album_id)))
+        .select_from(LibraryTrack).join(LibraryAlbum)
+        .where(*conditions, col(LibraryTrack.path).startswith(prefix, autoescape=True), delimiter > 0)
+        .group_by(name).order_by(func.lower(name), name)
+    )
+    return {"items": [{"folder_id": root.id, "path": str(directory / name), "name": name, "tracks": tracks, "albums": albums}
+                      for name, tracks, albums in dirs]}
 
 
 def detail(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder, query: Browse) -> dict[str, Any]:

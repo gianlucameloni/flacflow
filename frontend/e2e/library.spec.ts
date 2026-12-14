@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "./fixtures";
@@ -112,6 +113,61 @@ test("search matching tracks, change album playback scope, and restore a saved t
     await expect(page.getByRole("columnheader", { name: "File path" })).toBeVisible();
     await tracks.getByRole("checkbox", { name: "Select Opening" }).check();
     await expect(page.getByRole("button", { name: "Play selection" })).toBeEnabled();
+  } finally {
+    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+  }
+});
+
+test("browse guest artists, real tag values, and folders with the current filters", async ({ api, page, state }) => {
+  const purchase = "Acquisti/2026-12 OTOTOY/Night Signals";
+  const root = path.join(state.exportFlac, "Exploration");
+  const copy = path.join(root, "Artist", "Night Signals");
+  fs.cpSync(path.join(state.source, purchase), copy, { recursive: true });
+  const first = path.join(copy, "1_01_Opening.flac");
+  execFileSync("uv", ["run", "--project", "backend", "python", "-c", [
+    "import sys",
+    "from mutagen.flac import FLAC",
+    "track = FLAC(sys.argv[1])",
+    "track['ARTISTS'] = ['Yuki Tanaka', 'Guest, Inc.']",
+    "track['GENRE'] = ['Jazz, Rock', 'Classical']",
+    "track['COMPOSER'] = ['Bach, J. S.']",
+    "track['WORK'] = ['Partita: I']",
+    "track['PERFORMER'] = ['Quartet, Inc.', 'Soloist']",
+    "track.save()",
+  ].join("\n"), first], { cwd: path.resolve(import.meta.dirname, "../..") });
+  const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: root });
+  try {
+    await page.goto("/#/library");
+    const filters = page.getByTestId("library-filters");
+    await filters.locator("summary").first().click();
+    await filters.getByText("Genre", { exact: true }).click();
+    await filters.getByRole("checkbox", { name: /Jazz, Rock/ }).check();
+
+    await page.getByRole("button", { name: "Artists", exact: true }).click();
+    await page.getByRole("button", { name: /^Yuki Tanaka/ }).waitFor();
+    await expect(page.getByRole("button", { name: /^Guest, Inc\./ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Guest artists" }).click();
+    await page.getByRole("button", { name: /^Guest, Inc\./ }).click();
+    await expect(page.getByTestId("library-album")).toContainText("1 of 6 tracks match");
+
+    await page.getByRole("button", { name: "Tags", exact: true }).click();
+    await page.getByRole("button", { name: /^Jazz, Rock/ }).waitFor();
+    await expect(page.getByRole("button", { name: /^Rock\b/ })).toHaveCount(0);
+    await page.getByTestId("library-tag-path").locator("summary").click();
+    await page.getByRole("button", { name: "Composer › Work › Performer" }).click();
+    await page.getByRole("button", { name: /^Bach, J\. S\./ }).click();
+    await page.getByRole("button", { name: /^Partita: I/ }).click();
+    await page.getByRole("button", { name: /^Quartet, Inc\./ }).click();
+    await page.getByRole("button", { name: "Show tracks" }).click();
+    await expect(page.getByTestId("library-track")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Folders", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(`^${root}`) }).click();
+    await page.getByRole("button", { name: /^Artist\b/ }).click();
+    await page.getByRole("button", { name: /^Night Signals/ }).click();
+    await page.getByRole("button", { name: "Show tracks" }).click();
+    await expect(page.getByTestId("library-track")).toContainText("Opening");
+    await expect(filters.getByRole("checkbox", { name: /Jazz, Rock/ })).toBeChecked();
   } finally {
     await api.json("delete", `/api/library/folders/${result.folder_id}`);
   }

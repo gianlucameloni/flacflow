@@ -130,7 +130,10 @@ export function LibraryTrackResults({ tracks, columns, open, selected, toggle }:
           <td className={`${cell} min-w-44`}>
             <div className="flex items-start gap-2">
               <Button icon={Play} iconOnly label={t("library.playTrack", { title: tr.title })} size="sm"
-                disabled={!tr.available} onClick={() => player.play(libraryPlayTrack(tr, tr.album), undefined, 0)} />
+                disabled={!tr.available} onClick={() => {
+                  const item = libraryPlayTrack(tr, tr.album);
+                  player.play(item, [item], 0);
+                }} />
               <div><strong>{tr.title}</strong>
                 <button type="button" className={`link block text-left ${muted}`} onClick={() => open(tr.album)}>
                   {t("library.openAlbum")}
