@@ -54,7 +54,16 @@ play the matching tracks later.
 
 ### Browse by artist, tag or folder
 
-Use *Artists* to switch between main credits and guest appearances. In *Tags*,
+In *Artists*, choose *All credits* to see each name across roles. Select the
+name to find all appearances or a role to see only those tracks. For example,
+a composer may also appear as a producer on a different album.
+
+The index uses the names in the exported files, including original and
+international variants where present. It can pick out an individual name in
+a bilingual credit such as 陣内一真 (Kazuma Jinnouchi), RADWIMPS. Punctuation
+alone doesn't split a band name. Two people with the same written credit can
+appear together. Refresh older folders to read the additional credits.
+ In *Tags*,
 pick a sequence such as *Genre → Album artist → Year* or *Composer → Work →
 Performer*. Click a value to narrow the results. Use the breadcrumbs to go back.
 The *Folders* view follows the directories on disk. Switch to *Tracks* for a

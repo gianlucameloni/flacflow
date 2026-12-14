@@ -27,7 +27,7 @@ from .lossy import _id3_tags
 from .replaygain import R128_KEYS, RG_KEYS
 from .versions import normalized
 
-HEADER_REVISION = 1
+HEADER_REVISION = 2
 AUDIO_MIME = {
     ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
     ".opus": "audio/ogg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav",

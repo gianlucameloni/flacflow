@@ -3,7 +3,7 @@ import { ChevronRight, Folder, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import {
-  libraryTagFields, type LibraryArtistRole, type LibraryDirectory, type LibraryGroup,
+  libraryTagFields, type CreditRole, type LibraryArtistRole, type LibraryDirectory, type LibraryGroup,
   type LibraryQuery, type LibraryTagField,
 } from "../api/types";
 import { type MessageKey, useT } from "../i18n";
@@ -20,7 +20,13 @@ const tagLabels = {
   label: "edition.factLabel",
 } as const satisfies Record<LibraryTagField, MessageKey>;
 
-export type DrillValue<T extends LibraryTagField | LibraryArtistRole> = { field: T; key: string; value: string };
+export const creditLabels = {
+  credit_main: "credit.main", credit_guest: "library.guest", credit_composer: "library.composer",
+  credit_conductor: "library.conductor", credit_producer: "credit.producer", credit_performer: "library.performer",
+  credit_remixer: "credit.remixer", credit: "credit.browse", main_artist: "builder.artist", guest_artist: "library.guest",
+} as const satisfies Record<CreditRole | LibraryArtistRole, MessageKey>;
+
+export type DrillValue<T extends LibraryTagField | LibraryArtistRole | CreditRole> = { field: T; key: string; value: string };
 export type BrowseDirectory = Pick<LibraryDirectory, "folder_id" | "name" | "path">;
 
 const limit = 36;
@@ -31,10 +37,11 @@ function Counts({ albums, tracks }: { albums: number; tracks: number }) {
   return <span className={muted}>{t("count.album", { n: albums })} · {t("count.track", { n: tracks })}</span>;
 }
 
-function Choices({ field, query, choose }: {
+function Choices({ field, query, choose, narrow }: {
   field: LibraryTagField | LibraryArtistRole;
   query: LibraryQuery;
   choose: (option: LibraryGroup) => void;
+  narrow?: (option: LibraryGroup, role: CreditRole) => void;
 }) {
   const t = useT();
   const [offset, setOffset] = useState(0);
@@ -46,7 +53,7 @@ function Choices({ field, query, choose }: {
       params.set("offset", String(offset));
       params.set("limit", String(limit));
       if (text.trim()) params.set("value_search", text.trim());
-      return field === "main_artist" || field === "guest_artist"
+      return field === "main_artist" || field === "guest_artist" || field === "credit"
         ? api.libraryArtists(field, params, signal)
         : api.libraryTagValues(field, params, signal);
     },
@@ -62,7 +69,7 @@ function Choices({ field, query, choose }: {
     {values.isPending && <p role="status">{t("common.loading")}</p>}
     {values.data && !total && <p className={muted} role="status">{t("library.noValues")}</p>}
     {total > 0 && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {values.data?.items.map((choice) => <li key={choice.key}>
+      {values.data?.items.map((choice) => <li key={choice.key} className="flex flex-col">
         <button type="button" className="card flex h-full w-full items-center justify-between gap-2 p-3 text-left hover:border-indigo-500"
           onClick={() => choose(choice)}>
           <div className="min-w-0">
@@ -71,6 +78,12 @@ function Choices({ field, query, choose }: {
           </div>
           <ChevronRight className="shrink-0 text-zinc-500" size={16} aria-hidden />
         </button>
+        {choice.roles && <div className="flex flex-wrap gap-1 py-1">
+          {(Object.keys(choice.roles) as CreditRole[]).map(key => <Button key={key} size="sm" variant="ghost"
+            onClick={() => narrow?.(choice, key)}>
+            {t(creditLabels[key])} · {choice.roles?.[key]}
+          </Button>)}
+        </div>}
       </li>)}
     </ul>}
     {total > limit && <div className="flex items-center justify-center gap-2">
@@ -85,7 +98,7 @@ export function LibraryArtists({ role, query, changeRole, choose }: {
   role: LibraryArtistRole;
   query: LibraryQuery;
   changeRole: (role: LibraryArtistRole) => void;
-  choose: (artist: DrillValue<LibraryArtistRole>) => void;
+  choose: (artist: DrillValue<LibraryArtistRole | CreditRole>) => void;
 }) {
   const t = useT();
   return <section className="space-y-3" aria-label={t("library.artists")}>
@@ -94,8 +107,12 @@ export function LibraryArtists({ role, query, changeRole, choose }: {
         onClick={() => changeRole("main_artist")}>{t("library.mainArtists")}</Button>
       <Button size="sm" variant={role === "guest_artist" ? "primary" : "secondary"} aria-pressed={role === "guest_artist"}
         onClick={() => changeRole("guest_artist")}>{t("library.guests")}</Button>
+      <Button size="sm" variant={role === "credit" ? "primary" : "secondary"} aria-pressed={role === "credit"}
+        onClick={() => changeRole("credit")}>{t("credit.browse")}</Button>
     </div>
+    {role === "credit" && <p className={muted}>{t("credit.info")}</p>}
     <Choices key={JSON.stringify([role, query])} field={role} query={query}
+      narrow={({ key, value }, field) => choose({ field, key, value })}
       choose={({ key, value }) => choose({ field: role, key, value })} />
   </section>;
 }
