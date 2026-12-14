@@ -4,7 +4,7 @@ import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from 
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
-import type { DatePrecision, GeneralSettings } from "../api/types";
+import type { DatePrecision, GeneralSettings, IntlImportMode } from "../api/types";
 import { useT, type MessageKey, type MsgText } from "../i18n";
 import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
@@ -123,12 +123,14 @@ function SourceForm({ d }: { d: GeneralSettings }) {
   const [regex, setRegex] = useState(d.disc_regex);
   const [covers, setCovers] = useState(d.cover_names.join(", "));
   const [dsdRate, setDsdRate] = useState<"auto" | "88.2" | "176.4">(d.dsd_rate);
+  const [importMode, setImportMode] = useState(d.intl_import_mode);
   const [examples, setExamples] = useState(EXAMPLES.join("\n"));
   const [test, setTest] = useState<{ ok: boolean; error?: MsgText; results: { name: string; disc: number | null }[] } | null>(null);
   const reset = () => {
     setRegex(d.disc_regex);
     setCovers(d.cover_names.join(", "));
     setDsdRate(d.dsd_rate);
+    setImportMode(d.intl_import_mode);
   };
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   // live test, debounced
@@ -143,9 +145,9 @@ function SourceForm({ d }: { d: GeneralSettings }) {
   useGeneralForm({
     id: "general:source",
     label: t("settingsNav.source"),
-    dirty: regex !== d.disc_regex || dsdRate !== d.dsd_rate || JSON.stringify(names) !== JSON.stringify(d.cover_names),
+    dirty: regex !== d.disc_regex || dsdRate !== d.dsd_rate || importMode !== d.intl_import_mode || JSON.stringify(names) !== JSON.stringify(d.cover_names),
     valid: test === null || test.ok,
-    body: () => ({ disc_regex: regex, cover_names: names, dsd_rate: dsdRate }),
+    body: () => ({ disc_regex: regex, cover_names: names, dsd_rate: dsdRate, intl_import_mode: importMode }),
     reset,
   });
   return (
@@ -195,6 +197,19 @@ function SourceForm({ d }: { d: GeneralSettings }) {
             <option value="176.4">{t("settings.dsdRate1764")}</option>
           </select>
         </Field>
+      </div>
+      <div className="card space-y-3 p-4">
+        <h3 className="text-base font-semibold">{t("intlImport.title")}</h3>
+        <Field label={t("intlImport.setting")} hint={t("intlImport.settingHint")}>
+          <select className="select w-auto" value={importMode} onChange={(e) => setImportMode(e.target.value as IntlImportMode)}
+            data-testid="intl-import-mode" aria-label={t("intlImport.setting")}>
+            <option value="ask">{t("intlImport.ask")}</option>
+            <option value="restore">{t("intlImport.automatic")}</option>
+            <option value="keep">{t("intlImport.keep")}</option>
+          </select>
+        </Field>
+        <p className={hint}>{t("intlImport.example")}</p>
+        <p className={hint}>{t("intlImport.safe")}</p>
       </div>
     </div>
   );

@@ -65,6 +65,7 @@ class Workspace(SQLModel, table=True):
     album_count: int = 0
     # seq of the last *applied* changeset (0 = nothing applied): linear undo/redo pointer
     undo_cursor: int = 0
+    intl_import_status: str = "done"  # pending | skipped | done
     # ZIP import (DESIGN 13.2): the workspace works on an extracted copy in the staging area;
     # root_rel is then the ZIP's path and zip_size/zip_mtime_ns its identity at opening time
     source_kind: str = "folder"  # folder | zip

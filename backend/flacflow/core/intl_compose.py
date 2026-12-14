@@ -22,7 +22,6 @@ INTERNATIONAL_MODES = ("intl", "intl_keep", "intl_both")
 KEEP_MODES = ("keep", "compose_keep", "off_both", "intl_both", "compose_both")
 ORIGINAL_MODES = ("intl_keep", "off_both", "intl_both", "compose_both")
 LEGACY_MODES = ("off", "keep", "compose", "compose_keep")
-ORIGINAL_SUFFIX = "_ORIGINAL"
 
 
 class OriginalTagConflict(LocalizedValueError):
@@ -119,7 +118,7 @@ def _original_backups(tags: T.Tags, mode: IntlMode) -> dict[str, list[str]]:
         international = T.get_values(tags, base + T.INTL_SUFFIX)
         pairs = zip(originals, international, strict=False)
         if any(alt.strip() and not same(original, alt) for original, alt in pairs):
-            backups[base + ORIGINAL_SUFFIX] = originals
+            backups[base + T.ORIGINAL_SUFFIX] = originals
     return backups
 
 
@@ -151,7 +150,7 @@ def source_names(tags: T.Tags, mode: IntlMode, fmt: str) -> T.Tags:
     restored = dict(tags)
     for base in T.INTL_BASES:
         key = T.find_key(tags, base)
-        originals = T.get_values(tags, base + ORIGINAL_SUFFIX)
+        originals = T.get_values(tags, base + T.ORIGINAL_SUFFIX)
         if key is None or not originals or originals == tags[key]:
             continue
         intl_key = base + T.INTL_SUFFIX

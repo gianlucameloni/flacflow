@@ -19,6 +19,7 @@ import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
 import { WorkflowButtons } from "../components/WorkflowButtons";
 import { LibraryNotice } from "../components/LibraryNotice";
+import { IntlImportReview } from "../components/IntlImportReview";
 import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -413,6 +414,9 @@ export function WorkspacePage() {
         }
       />
       <FlowSteps />
+      {w.id != null && (w.intl_import_status === "pending" || w.intl_import_status === "skipped") && (
+        <IntlImportReview key={`intl-import:${w.id}`} workspaceId={w.id} createdAt={w.created_at} status={w.intl_import_status} />
+      )}
       {w.assisted && (
         <Alert tone="info" title={t("autoAssisted.handoff", { name: w.assisted.provider })} data-testid="assisted-workspace">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, func, select
 
-from ..core import cleanup, cueimport, general, overlay, sources, versions, zipimport
+from ..core import cleanup, cueimport, general, intl_import, overlay, sources, versions, zipimport
 from ..core import tags as T
 from ..core.assisted_workspace import assisted_view
 from ..core.events import EventBus
@@ -40,6 +40,7 @@ from .deps import (
 )
 from .schemas import (
     EditTagsRequest,
+    IntlImportRequest,
     OpenWorkspaceRequest,
     RemoveAlbumsRequest,
     RestoreRequest,
@@ -196,6 +197,7 @@ def _ws_view(session: Session, ws: Workspace | None, manager: WorkspaceManager) 
         "id": ws.id,
         "root_rel": ws.root_rel,
         "source_kind": ws.source_kind,
+        "intl_import_status": ws.intl_import_status,
         "assisted": assisted_view(session, ws),
         "name": ws.name,
         "error": ws.error,
@@ -237,6 +239,57 @@ def get_workspace(
     session: Session = Depends(get_session), manager: WorkspaceManager = Depends(get_manager)
 ) -> dict[str, Any]:
     return _ws_view(session, manager.current(session), manager)
+
+
+def _intl_import_workspace(session: Session, manager: WorkspaceManager, workspace_id: int) -> Workspace:
+    ws = manager.current(session)
+    if ws is None or ws.id != workspace_id or ws.status != "loaded" or ws.intl_import_status == "done":
+        raise fail(409, "intl_import.preview_changed")
+    return ws
+
+
+@router.get("/workspace/intl-import")
+def preview_intl_import(
+    workspace_id: int,
+    offset: int = Query(0, ge=0),
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    with overlay.mutation(session):
+        ws = _intl_import_workspace(session, manager, workspace_id)
+        plan = intl_import.workspace_plan(session, ws)
+        skipped = sum(1 for row in plan.rows if row.reason)
+        return {
+            "token": plan.token(),
+            "restorable": len(plan.rows) - skipped,
+            "skipped": skipped,
+            "rows": plan.rows[offset:offset + 40],
+            "page_size": 40,
+        }
+
+
+@router.post("/workspace/intl-import")
+def resolve_intl_import(
+    body: IntlImportRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+    bus: EventBus = Depends(get_bus),
+) -> dict[str, Any]:
+    with JOB_SLOT, overlay.mutation(session):
+        if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+            raise fail(409, "intl_import.busy")
+        ws = _intl_import_workspace(session, manager, body.workspace_id)
+        if body.action == "keep":
+            ws.intl_import_status = "done"
+            session.add(ws)
+            session.commit()
+            return _history_result(None, session, ws, bus, manager)
+        plan = intl_import.workspace_plan(session, ws)
+        if ws.intl_import_status != "pending" or plan.token() != body.token:
+            raise fail(409, "intl_import.preview_changed")
+        cs = intl_import.apply(session, ws, plan)
+        return _history_result(cs, session, ws, bus, manager, recheck=cs is not None)
 
 
 @router.post("/workspace/open", status_code=202)

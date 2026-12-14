@@ -29,12 +29,14 @@ export interface Progress {
 }
 
 export type WorkspaceStatus = "empty" | "loading" | "loaded" | "error";
+export type IntlImportMode = "ask" | "restore" | "keep";
 
 export interface WorkspaceInfo {
   status: WorkspaceStatus;
   id?: number;
   root_rel?: string;
   source_kind?: "folder" | "zip" | "cue";
+  intl_import_status?: "pending" | "skipped" | "done";
   assisted?: {
     provider: string;
     profile_id: number | null;
@@ -42,6 +44,7 @@ export interface WorkspaceInfo {
     reason: MsgText;
   } | null;
   name?: string;
+  created_at?: string;
   error?: MsgText | null;
   warnings?: MsgText[];
   album_count?: number;
@@ -54,6 +57,23 @@ export interface WorkspaceInfo {
   undo_label?: MsgText;
   undo_revision?: string | null;
   redo_label?: MsgText;
+}
+
+export interface IntlImportPreview {
+  token: string;
+  restorable: number;
+  skipped: number;
+  page_size: number;
+  rows: {
+    track_id: number;
+    rel_path: string;
+    tag: string;
+    primary: string[];
+    original: string[];
+    international: string[];
+    restored_intl: string[];
+    reason: "missing" | "multiple" | "combined" | "conflict" | "edited" | "cue" | null;
+  }[];
 }
 
 export type IntegrityStatus = "pending" | "running" | "ok" | "corrupt" | "unverifiable" | "error";
@@ -1532,6 +1552,7 @@ export interface GeneralSettings {
   managed_tags: string[];
   /** international titles format (DESIGN 18.10), with {original} and {international} */
   intl_format: string;
+  intl_import_mode: IntlImportMode;
   default_intl_format: string;
   /** Discogs token: never the value, only where it comes from */
   fanart_api_key: "env" | "setting" | "none";

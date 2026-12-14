@@ -31,7 +31,7 @@ from ..db.models import (
 )
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
-from . import convert, cueimport, general, lossy, overlay, sources, zipimport
+from . import convert, cueimport, general, intl_import, lossy, overlay, sources, zipimport
 from . import tags as T
 from .assisted_workspace import clear_assisted
 from .events import EventBus
@@ -531,12 +531,14 @@ class WorkspaceManager:
 
         n_albums = n_tracks = 0
         conv_map: dict[str, Path] = {}
+        imported: list[Track] = []
         # the token is checked inside the same lock that ``close`` takes to delete: a cancelled
         # (stale) loader can never persist anything, and the ws id is never reused (AUTOINCREMENT)
-        with self._lock, Session(self.engine) as s:
+        with Session(self.engine) as s, overlay.mutation(s), self._lock:
             ws = s.get(Workspace, ws_id)
             if ws is None or cancel.is_set() or ws.status != "loading":
                 raise _Cancelled
+            import_mode = intl_import.get_mode(s)
             known_pics = {pic.hash for pic in s.exec(select(Picture)).all()}
             for ai, sa in enumerate(scanned):
                 loaded = [
@@ -607,6 +609,8 @@ class WorkspaceManager:
                 for pos, row in enumerate(rows):
                     row.position = pos
                     s.add(row)
+                    if import_mode != "keep" and any(T.is_original_key(key) for key in row.original_tags):
+                        imported.append(row)
                 n_tracks += len(rows)
             ws.status = "loaded"
             ws.loaded_at = utcnow()
@@ -616,7 +620,14 @@ class WorkspaceManager:
             s.add(ws)
             if conv_map:
                 sources.register_converted(conv_map)  # before the workspace turns "loaded"
-            s.commit()
+            if imported and import_mode == "restore":
+                s.flush()
+                plan = intl_import.make_plan(imported, general.get_intl_format(s), cue=ws.source_kind == "cue")
+                intl_import.apply(s, ws, plan, show_skipped=True)
+            else:
+                if imported:
+                    ws.intl_import_status = "pending"
+                s.commit()
 
 
 def discard_session_cache(session: Session, keep_album_ids: set[int] | None = None) -> None:

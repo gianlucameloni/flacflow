@@ -26,6 +26,12 @@ class RestoreRequest(BaseModel):
     album_id: int | None = None
 
 
+class IntlImportRequest(BaseModel):
+    workspace_id: int = Field(gt=0)
+    action: Literal["restore", "keep"]
+    token: str | None = Field(default=None, min_length=64, max_length=64)
+
+
 class TimelineMoveRequest(BaseModel):
     workspace_id: int = Field(gt=0)
     cursor: int = Field(ge=0)

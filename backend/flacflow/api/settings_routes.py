@@ -20,6 +20,7 @@ from ..core import (
     general,
     history,
     intl_compose,
+    intl_import,
     providers,
     purchases,
     settings_io,
@@ -50,6 +51,7 @@ class GeneralIn(BaseModel):
     detect_threshold: float | None = None
     detect_margin: float | None = None
     intl_format: str | None = None
+    intl_import_mode: str | None = None
     album_fields: list[str] | None = None
     date_precision: str | None = None
     tag_schema: dict[str, Any] | None = None
@@ -123,6 +125,7 @@ def put_general(
         new_names = None if body.cover_names is None else general.validate_cover_names(body.cover_names)
         new_dsd = None if body.dsd_rate is None else general.validate_dsd_rate(body.dsd_rate)
         new_intl = None if body.intl_format is None else intl_compose.validate_format(body.intl_format)
+        new_intl_import = None if body.intl_import_mode is None else intl_import.validate_mode(body.intl_import_mode)
         new_album_fields = None if body.album_fields is None else general.validate_album_fields(body.album_fields)
         new_precision = None if body.date_precision is None else tag_formats.validate_precision(body.date_precision)
         new_tag_schema = None if body.tag_schema is None else tag_schema.validate_schema(body.tag_schema)
@@ -151,6 +154,8 @@ def put_general(
         prof.set_setting(session, general.SETTING_COVER_MIN_SIDE, new_cover_min)
     if new_intl is not None:
         prof.set_setting(session, intl_compose.SETTING_FORMAT, new_intl)
+    if new_intl_import is not None:
+        prof.set_setting(session, intl_import.SETTING, new_intl_import)
     if new_precision is not None:
         prof.set_setting(session, tag_formats.SETTING_DATE_PRECISION, new_precision)
     if new_tag_schema is not None:
