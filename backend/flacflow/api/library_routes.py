@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import cover_search, library, library_browse, library_matches, library_media
+from ..core import cover_search, library, library_browse, library_matches, library_media, library_playlist
 from ..core.online import similar
 from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
@@ -245,3 +245,24 @@ def inspect_index(
     cursor: int = Query(0, ge=0), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     return library_browse.inspect_index(session, library.Access(settings), cursor)
+
+
+class PlaylistTracks(BaseModel):
+    track_ids: list[Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/tracks/availability")
+def track_availability(
+    body: PlaylistTracks, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[int, library_playlist.Availability]:
+    entries = library_playlist.resolve(session, library.Access(settings), body.track_ids)
+    return {track_id: entry.status for track_id, entry in entries.items()}
+
+
+@router.post("/playlists/m3u8")
+def playlist_m3u8(
+    body: PlaylistTracks, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, str | int]:
+    entries = library_playlist.resolve(session, library.Access(settings), body.track_ids)
+    contents, skipped = library_playlist.m3u8(body.track_ids, entries)
+    return {"contents": contents, "skipped": skipped}

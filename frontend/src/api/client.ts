@@ -1,6 +1,6 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
 import type {
-  LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches,
+  LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   WorkspaceVersions,
@@ -231,6 +231,10 @@ export const api = {
     request<{ album: LibraryAlbumResult; tracks: (LibraryTrack & { matched: boolean })[] }>(
       `api/library/albums/${id}?${query}`, { signal },
     ),
+  libraryTrackAvailability: (track_ids: number[], signal?: AbortSignal) =>
+    request<Record<number, LibraryTrackAvailability>>("api/library/tracks/availability", { method: "POST", ...json({ track_ids }), signal }),
+  libraryPlaylistM3u8: (track_ids: number[]) =>
+    request<{ contents: string; skipped: number }>("api/library/playlists/m3u8", { method: "POST", ...json({ track_ids }) }),
   libraryTrackReplayGain: (id: number, signal?: AbortSignal) =>
     request<Tags>(`api/library/tracks/${id}/replaygain`, { signal }),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
