@@ -735,10 +735,20 @@ export interface IntlRelease {
   /** false when the album has no DATE tag: the release date is not checked */
   date_checked: boolean;
 }
+export interface IntlArtistCredit {
+  tag: "ARTIST" | "ALBUMARTIST";
+  original: string;
+  track_ids: number[];
+  /** Alternating name fragments and possible separators, exactly as written. */
+  parts: string[];
+  separators: number[];
+  international: string[];
+}
 export interface IntlTitles {
   release_candidates: IntlRelease[];
   chosen: string | null;
   fields: IntlField[];
+  artist_credits?: IntlArtistCredit[];
   errors: { source: string; error: MsgText }[];
   sources: { discogs: "ok" | "not_configured" };
 }
@@ -827,6 +837,14 @@ export interface IntlEdit {
   value: string;
   original?: string;
   source?: string;
+}
+
+export interface IntlCreditEdit {
+  tag: IntlArtistCredit["tag"];
+  track_ids: number[];
+  original: string;
+  value: string[];
+  credit_separators: number[];
 }
 
 export interface CoverSearchResult {

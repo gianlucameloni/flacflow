@@ -665,7 +665,7 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     r = client.get(f"/api/albums/{aid}/intl-titles")
     assert r.status_code == 200, r.text
     body = r.json(raw=True)
-    assert set(body) == {"release_candidates", "chosen", "fields", "errors", "sources"}
+    assert set(body) == {"release_candidates", "chosen", "fields", "errors", "sources", "artist_credits"}
     assert body["sources"] == {"discogs": "not_configured"} and body["errors"] == []
     assert body["chosen"] == f"musicbrainz:{mb_id(77)}"
     rel = body["release_candidates"][0]
@@ -773,6 +773,89 @@ def test_api_apply_validates_and_refuses_during_an_export(client, library, monke
     r = client.post(url, json={"edits": [{"tag": "TITLE", "track_ids": [ids["一"]], "value": "One"}]})
     assert r.status_code == 409 and r.json(raw=True)["detail"]["code"] == "intl.export_running"
     assert "TITLE_INTL" not in tags_of(client, ids["一"])
+
+
+@pytest.mark.parametrize("mode", ["off", "compose", "keep", "compose_keep"])
+def test_individual_artist_credits_round_trip_and_export(client, library, settings, monkeypatch, mode):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    ids = list(japanese(client, aid).values())
+    name = "陣内一真"
+    intl = "Kazuma Jinnouchi"
+    other = "星野, Inc."
+    forward = f"{name}, RADWIMPS"
+    reverse = f"RADWIMPS,  {name}"
+    group = f"{name}、{other}"
+    orig_artists = [[name], [forward], [reverse], [other, name]]
+    setup = client.post("/api/tracks/edit", json={"items": [
+        {"track_id": tid, "ops": [
+            {"op": "set", "key": "ARTIST", "values": original},
+            {"op": "set", "key": "ALBUMARTIST", "values": [group, "RADWIMPS"]},
+        ]}
+        for tid, original in zip(ids, orig_artists, strict=True)
+    ]})
+    assert setup.status_code == 200, setup.text
+    url = f"/api/albums/{aid}/intl-titles"
+    edits = [
+        {"tag": "ARTIST", "track_ids": [ids[0], ids[3]], "original": name, "credit_separators": [], "value": [intl]},
+        {"tag": "ARTIST", "track_ids": [ids[1]], "original": forward, "credit_separators": [1], "value": [intl, ""]},
+        {"tag": "ARTIST", "track_ids": [ids[2]], "original": reverse, "credit_separators": [1], "value": ["", intl]},
+        {"tag": "ALBUMARTIST", "track_ids": ids, "original": group, "credit_separators": [1], "value": [intl, "Hoshino, Inc."]},
+    ]
+    use(monkeypatch, tiny_mb())
+    raw = client.get(url).json()["artist_credits"]
+    assert all(not c["separators"] for c in raw)
+    group_credit = next(c for c in raw if c["original"] == group)
+    assert group_credit["parts"] == [name, "、", "星野", ", ", "Inc."]
+
+    malformed = {**edits[2], "credit_separators": [2]}
+    invalid = client.post(f"{url}/apply", json={"edits": [edits[0], malformed]})
+    assert invalid.status_code == 400 and invalid.json(raw=True)["detail"]["code"] == "intl.credit_invalid"
+    assert not T.get_values(tags_of(client, ids[0]), "ARTIST_INTL")
+
+    applied = client.post(f"{url}/apply", json={"edits": edits})
+    assert applied.status_code == 200 and applied.json()["tags_written"] == 8
+    for tid, original, alternate in zip(ids, orig_artists, [[intl], [f"{intl}, RADWIMPS"], [f"RADWIMPS,  {intl}"], [other, intl]], strict=True):
+        tags = tags_of(client, tid)
+        assert T.get_values(tags, "ARTIST") == original
+        assert T.get_values(tags, "ARTIST_INTL") == alternate
+        assert T.get_values(tags, "ALBUMARTIST") == [group, "RADWIMPS"]
+        assert T.get_values(tags, "ALBUMARTIST_INTL") == [f"{intl}、Hoshino, Inc.", "RADWIMPS"]
+        assert not {k.upper() for k in tags} & T.INTL_CREDIT_KEYS.keys()
+    saved = client.get(url).json()["artist_credits"]
+    assert next(c for c in saved if c["original"] == group)["international"] == [intl, "Hoshino, Inc."]
+
+    whole = {"tag": "ARTIST", "track_ids": [ids[1]], "original": forward, "value": "Whole credit"}
+    assert client.post(f"{url}/apply", json={"edits": [whole]}).status_code == 200
+    assert T.get_values(tags_of(client, ids[1]), "ARTIST_INTL") == ["Whole credit"]
+    assert next(c for c in client.get(url).json()["artist_credits"] if c["original"] == forward)["separators"] == []
+    assert client.post("/api/workspace/undo").status_code == 200  # restore the individual credit
+    assert client.post("/api/workspace/undo").status_code == 200  # undo the entire individual-name edit
+    assert client.get(url).json()["artist_credits"] == raw
+    assert client.post("/api/workspace/redo").status_code == 200
+    assert client.get(url).json()["artist_credits"] == saved
+
+    profile = put_profile(client, flac={"template": STD, "intl_titles": mode})
+    export = plan(client, ("flac",), [aid], profile=profile)
+    assert export["ok"], export
+    assert run_export(client, export)["totals"]["error"] == 0
+    for title, expected, original, tid in zip(
+        ("一", "二", "三", "四"),
+        ([f"{name} ({intl})"], [f"{name} ({intl}), RADWIMPS"], [f"RADWIMPS,  {name} ({intl})"], [other, f"{name} ({intl})"]),
+        orig_artists, ids,
+        strict=True,
+    ):
+        audio = flac_of(settings.export_flac, f"{title}.flac")
+        composed = mode in ("compose", "compose_keep")
+        assert audio["ARTIST"] == (expected if composed else original)
+        combined = f"{name} ({intl})、{other} (Hoshino, Inc.)"
+        assert audio["ALBUMARTIST"] == [combined if composed else group, "RADWIMPS"]
+        for key in ("ARTIST_INTL", "ALBUMARTIST_INTL"):
+            if mode in ("keep", "compose_keep"):
+                assert audio[key] == T.get_values(tags_of(client, tid), key)
+            else:
+                assert key not in audio
+        assert not {k.upper() for k in audio} & T.INTL_CREDIT_KEYS.keys()
 
 
 def test_messages_exist_in_both_languages():

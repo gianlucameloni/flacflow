@@ -433,7 +433,7 @@ def timeline_details(
                 {
                     "track_id": row.track_id,
                     "rel_path": rel_path,
-                    "tags": tag_diff(row.before.get("tags", {}), row.after.get("tags", {})),
+                    "tags": tag_diff(T.visible(row.before.get("tags", {})), T.visible(row.after.get("tags", {}))),
                     "pictures": {"before": row.before["pictures"], "after": row.after["pictures"]}
                     if "pictures" in row.before and "pictures" in row.after else None,
                     "album": {"before": placement(row.before), "after": placement(row.after)}

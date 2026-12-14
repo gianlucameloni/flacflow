@@ -4,11 +4,12 @@ import { Languages, Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { IntlField, IntlRelease, TrackRow } from "../api/types";
-import { composeIntl } from "../grid/intl";
+import { composeIntl, hasCjk } from "../grid/intl";
 import { lookup } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
 import { tMsg, useT } from "../i18n";
 import type { ReviewBodyProps } from "./ReviewPanel";
+import { artistCreditReview, emptyArtistCreditDraft, IntlArtistCredits } from "./IntlArtistCredits";
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -35,6 +36,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   const [qText, setQText] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
   const [rows, setRows] = useState<Record<string, RowState>>({});
+  const [artistMode, setArtistMode] = useState<"whole" | "individual">();
+  const [artistDraft, setArtistDraft] = useState(emptyArtistCreditDraft);
 
   const q = useQuery({
     queryKey: ["intl-titles", albumId, submittedQ, release],
@@ -53,6 +56,12 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   // a value already in Latin script has nothing to translate: not listed (unless it has a stored international value)
   const allFields = data?.fields;
   const fields = useMemo(() => listedFields(allFields), [allFields]);
+  const artistCredits = useMemo(() => (data?.artist_credits ?? []).filter((c) => hasCjk(c.original) || c.international.some(Boolean)), [data?.artist_credits]);
+  const creditReview = artistCreditReview(artistCredits, artistDraft);
+  const hasSplit = artistCredits.some((c) => c.separators.length > 0);
+  const individual = (artistMode ?? (hasSplit ? "individual" : "whole")) === "individual";
+  const visibleFields = (fields ?? []).filter((f) => !individual || (f.tag !== "ARTIST" && f.tag !== "ALBUMARTIST"));
+  const artistEdits = individual ? creditReview.edits : [];
   const hidden = (allFields?.length ?? 0) - (fields?.length ?? 0);
   const format = general.data?.intl_format ?? "{original} ({international})";
   const trackById = useMemo(() => new Map((tracks.data?.tracks ?? []).map((x) => [x.id, x] as const)), [tracks.data]);
@@ -63,20 +72,21 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   useEffect(() => {
     if (fields) setRows(Object.fromEntries(fields.map((f) => [rowKey(f), initial(f)])));
   }, [fields]);
+  useEffect(() => setArtistDraft(emptyArtistCreditDraft), [artistCredits]);
 
   const set = (f: IntlField, patch: Partial<RowState>) => setRows((r) => ({ ...r, [rowKey(f)]: { ...(r[rowKey(f)] ?? initial(f)), ...patch } }));
   const stateOf = (f: IntlField): RowState => rows[rowKey(f)] ?? initial(f);
   const typed = (f: IntlField, value: string) => set(f, { value, checked: value.trim() !== "" ? true : !!f.existing });
 
   /** Is the row part of the Apply: checked, and with a value to store or an existing one to remove */
-  const selected = (fields ?? []).filter((f) => {
+  const selected = visibleFields.filter((f) => {
     const s = stateOf(f);
     return s.checked && (s.value.trim() !== "" || !!f.existing) && s.value.trim() !== (f.existing ?? "");
   });
 
   const apply = useMutation({
     mutationFn: () => {
-      const edits = selected.map((f) => toEdit(f, stateOf(f).value));
+      const edits = [...selected.map((f) => toEdit(f, stateOf(f).value)), ...artistEdits];
       return api.intlApply(albumId, edits);
     },
     onSuccess: (r) => {
@@ -103,15 +113,19 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
   };
 
   const acceptAll = () => setRows(Object.fromEntries((fields ?? []).map((f) => [rowKey(f), f.recommended !== null && !f.existing ? initial(f) : (rows[rowKey(f)] ?? initial(f))])));
-  const clearAll = () => setRows((r) => Object.fromEntries(Object.entries(r).map(([k, s]) => [k, { ...s, checked: false }])));
+  const clearAll = () => {
+    setRows((r) => Object.fromEntries(Object.entries(r).map(([k, s]) => [k, { ...s, checked: false }])));
+    setArtistDraft(emptyArtistCreditDraft);
+  };
 
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (fields ?? []).every((f) => f.candidates.length === 0);
   const sourcesAsked = ["MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
-  const albumFields = (fields ?? []).filter((f) => f.tag !== "TITLE");
+  const albumFields = visibleFields.filter((f) => f.tag !== "TITLE");
   const order = ["ALBUMARTIST", "ALBUM", "ARTIST"];
   albumFields.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
   const titleFields = (fields ?? []).filter((f) => f.tag === "TITLE");
+  const editCount = selected.length + artistEdits.length;
   const busy = q.isFetching;
   // the chosen release has no Latin track titles at all (and nothing else recommends any): say so once instead of a column of empty suggestions
   const noLatinTracks = !!chosen && chosen.provides?.tracks === 0 && titleFields.length > 0 && titleFields.every((f) => f.recommended === null && !f.candidates.some((c) => c.release));
@@ -123,6 +137,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     const onlyLow = !rec && f.candidates.length > 0 && !f.existing && f.candidates.every((c) => c.confidence === "low");
     const lowNote = f.candidates.find((c) => c.note)?.note;
     const typedCand = f.candidates.find((c) => c.value === s.value.trim());
+    const storedSplit = s.value.trim() === f.existing && artistCredits.some((c) =>
+      c.tag === f.tag && c.original === f.current && c.separators.length > 0);
     return (
       <tr key={rowKey(f)} className="[&>td]:align-top odd:bg-zinc-50 dark:odd:bg-zinc-800/30" data-testid="intl-row" data-tag={f.tag} data-current={f.current}>
         <td className="py-1.5 pl-1 pr-2">
@@ -174,7 +190,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
         </td>
         <td className="min-w-[10rem] space-y-0.5 py-1.5">
           <input className="input block !py-1" value={s.value} aria-label={t("intlReview.resultFor", { name: f.current })} data-testid="intl-result" onChange={(e) => typed(f, e.target.value)} />
-          {s.value.trim() !== "" && (
+          {s.value.trim() !== "" && !storedSplit && (
             <div className="truncate text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-preview" title={composeIntl(format, f.current, s.value)}>
               {composeIntl(format, f.current, s.value)}
             </div>
@@ -300,6 +316,19 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
 
             <div className={busy ? "opacity-60" : ""}>
               {hidden > 0 && <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="intl-hidden">{t("intlReview.hiddenLatin", { n: hidden })}</p>}
+              {artistCredits.length > 0 && (
+                <section className="mb-3 space-y-2">
+                  <div className="flex flex-wrap gap-1" role="group" aria-label={t("intlReview.artistMode")}>
+                    <Button size="sm" variant={individual ? "ghost" : "secondary"} aria-pressed={!individual} onClick={() => setArtistMode("whole")} data-testid="intl-whole-credits">
+                      {t("intlReview.wholeCredits")}
+                    </Button>
+                    <Button size="sm" variant={individual ? "secondary" : "ghost"} aria-pressed={individual} onClick={() => setArtistMode("individual")} data-testid="intl-individual-artists">
+                      {t("intlReview.individualArtists")}
+                    </Button>
+                  </div>
+                  {individual && <IntlArtistCredits review={creditReview} draft={artistDraft} format={format} onChange={setArtistDraft} />}
+                </section>
+              )}
               {albumFields.length > 0 && (
                 <section className="space-y-1">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("intlReview.albumRows")}</h3>
@@ -358,8 +387,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
           <Button onClick={onClose} disabled={apply.isPending} data-testid="review-close">
             {t("common.close")}
           </Button>
-          <Button variant="primary" icon={Languages} disabled={selected.length === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="intl-apply">
-            {t("intlReview.apply", { n: selected.length })}
+          <Button variant="primary" icon={Languages} disabled={editCount === 0 || apply.isPending || exporting} onClick={() => apply.mutate()} data-testid="intl-apply">
+            {t("intlReview.apply", { n: editCount })}
           </Button>
         </div>
       </div>

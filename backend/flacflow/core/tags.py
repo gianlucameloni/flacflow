@@ -24,14 +24,21 @@ Tags = dict[str, list[str]]
 INTL_BASES = ("ARTIST", "ALBUMARTIST", "ALBUM", "TITLE")
 INTL_SUFFIX = "_INTL"
 INTL_KEYS = tuple(f"{b}{INTL_SUFFIX}" for b in INTL_BASES)
+INTL_ARTIST_BASES = ("ARTIST", "ALBUMARTIST")
+INTL_CREDIT_KEYS = {f"FLACFLOW_{base}_CREDIT_LAYOUT": base + INTL_SUFFIX for base in INTL_ARTIST_BASES}
 
 
 def is_intl_key(key: str) -> bool:
-    return key.upper() in INTL_KEYS
+    return key.upper() in INTL_KEYS or key.upper() in INTL_CREDIT_KEYS
+
+
+def visible(tags: Tags) -> Tags:
+    """The editable tags, excluding the private artist credit layouts."""
+    return {k: v for k, v in tags.items() if k.upper() not in INTL_CREDIT_KEYS}
 
 
 # Synced lyrics go to a .lrc file (DESIGN 18.1). Export profiles control the separate *_INTL tags.
-UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS"})
+UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS", *INTL_CREDIT_KEYS})
 
 
 def writable(tags: Tags) -> Tags:

@@ -349,6 +349,8 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
   must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
   artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
 
+- **Artist credits.** Choose *Individual artists* and mark the separators between people. Leave a comma inside a band name unmarked. Enter `Kazuma Jinnouchi` once for `陣内一真` to use it across this album, including solo tracks and collaborations. With the default format, `陣内一真, RADWIMPS` becomes `陣内一真 (Kazuma Jinnouchi), RADWIMPS`. Choose `Original names + separate *_INTL tags` in the destination profile to keep the original credit in `ARTIST` and write `Kazuma Jinnouchi, RADWIMPS` in `ARTIST_INTL`. Use *Whole credits* to edit a credit as one name.
+
 - **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, current value, suggested value, result. The suggestion shows where it
   comes from, always: *MusicBrainz · official title*, *MusicBrainz · community tracklist*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
   choosing one fills the result and ticks the row. The result is a text box you can edit (or fill by hand when nothing was found), and below it you see the name as it would be exported, with the format of

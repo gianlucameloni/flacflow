@@ -1,0 +1,124 @@
+"""User-confirmed artist boundaries within one ARTIST or ALBUMARTIST value."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from . import tags as T
+
+# These are choices in the editor. Punctuation alone never establishes an artist boundary.
+_SEPARATOR = re.compile(r"(\s*[,;、，；]\s*|\s+(?:feat\.?|ft\.?|featuring|with|[&＆+/×])\s+)", re.IGNORECASE)
+
+
+def layout_key(base: str) -> str:
+    return f"FLACFLOW_{base}_CREDIT_LAYOUT"
+
+
+def choices(original: str) -> list[str]:
+    return _SEPARATOR.split(original)
+
+
+def divide(parts: list[str], separators: list[int]) -> list[str]:
+    """Keep the chosen separators verbatim and join everything else into artist names."""
+    out: list[str] = []
+    start = 0
+    for i in separators:
+        out.extend(("".join(parts[start:i]), parts[i]))
+        start = i + 1
+    out.append("".join(parts[start:]))
+    return out
+
+
+def valid_separators(parts: list[str], separators: list[int]) -> bool:
+    return (
+        separators == sorted(set(separators))
+        and all(i in range(1, len(parts), 2) for i in separators)
+        and all(part.strip() for part in divide(parts, separators)[::2])
+    )
+
+
+def replace_name(original: str, international: str, render: Callable[[str, str], str]) -> str:
+    name = original.strip()
+    if not name or not international:
+        return original
+    start = len(original) - len(original.lstrip())
+    return original[:start] + render(name, international) + original[start + len(name):]
+
+
+@dataclass(frozen=True)
+class Credit:
+    original: str
+    separators: list[int]
+    international: list[str]
+
+    def render(self, render_name: Callable[[str, str], str]) -> str:
+        parts = divide(choices(self.original), self.separators)
+        for i, international in enumerate(self.international):
+            parts[2 * i] = replace_name(parts[2 * i], international, render_name)
+        return "".join(parts)
+
+    @property
+    def alternate(self) -> str:
+        return self.render(lambda _, international: international)
+
+    def serialized(self) -> str:
+        return json.dumps([self.original, self.separators, self.international], ensure_ascii=False)
+
+    def matches(self, international: str) -> bool:
+        return self.alternate.strip() == (international or self.original).strip()
+
+
+def layouts(tags: T.Tags, base: str) -> dict[str, Credit]:
+    return decode_layouts(T.get_values(tags, layout_key(base)))
+
+
+def decode_layouts(values: list[str]) -> dict[str, Credit]:
+    out = {}
+    for value in values:
+        try:
+            original, separators, international = json.loads(value)
+        except (ValueError, TypeError):
+            continue
+        if (
+            isinstance(original, str)
+            and isinstance(separators, list)
+            and separators
+            and all(type(i) is int for i in separators)
+            and valid_separators(choices(original), separators)
+            and isinstance(international, list)
+            and len(international) == len(separators) + 1
+            and all(isinstance(name, str) for name in international)
+        ):
+            out[original] = Credit(original, separators, international)
+    return out
+
+
+def review_rows(tags_by_track: dict[int, T.Tags]) -> list[dict[str, Any]]:
+    """Group the stored credit variants so the review can leave any untouched values intact."""
+    rows: dict[tuple[str, str, tuple[int, ...], tuple[str, ...]], dict[str, Any]] = {}
+    for tid, tags in tags_by_track.items():
+        for base in T.INTL_ARTIST_BASES:
+            current = T.get_values(tags, base)
+            international = T.get_values(tags, base + T.INTL_SUFFIX)
+            saved = layouts(tags, base)
+            for i, original in enumerate(current):
+                if not original.strip():
+                    continue
+                intl = international[i] if i < len(international) else ""
+                layout = saved.get(original)
+                if layout and layout.matches(intl):
+                    separators, values = layout.separators, layout.international
+                else:
+                    separators, values = [], [intl if intl.strip() != original.strip() else ""]
+                key = (base, original, tuple(separators), tuple(values))
+                row = rows.setdefault(key, {
+                    "tag": base, "original": original, "parts": choices(original), "separators": separators,
+                    "international": values, "track_ids": [],
+                })
+                if tid not in row["track_ids"]:
+                    row["track_ids"].append(tid)
+    return list(rows.values())
