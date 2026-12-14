@@ -13,7 +13,8 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import library, library_matches, library_media
+from ..core import cover_search, library, library_matches, library_media
+from ..core.online import similar
 from ..core.scan import natural_key
 from ..core.workspace import WorkspaceManager
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
@@ -175,3 +176,19 @@ def get_matches(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     return library_matches.matches(session, library.Access(settings), manager.current(session))
+
+
+@router.post("/tracks/{track_id}/similar/{kind}")
+def similar_music(
+    track_id: int, kind: similar.Kind, session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    _, source, _ = _track_source(session, library.Access(settings), track_id)
+    try:
+        tags = library_media.recommendation_tags(source)
+    except (OSError, ValueError, mutagen.MutagenError) as exc:
+        raise fail(404, "library.track_unavailable") from exc
+    try:
+        return similar.suggest(tags, kind, cover_search.user_agent(settings.version))
+    except (OSError, ValueError) as exc:
+        raise fail(503, "library.similar_unavailable") from exc

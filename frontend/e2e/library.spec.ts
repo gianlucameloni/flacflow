@@ -27,6 +27,17 @@ test("index, search and play without a workspace, then match a new purchase and 
     await card.click();
     const dialog = page.getByTestId("library-detail");
     await expect(dialog.getByRole("listitem")).toHaveCount(6);
+    let lookups = 0;
+    await page.route("**/api/library/tracks/*/similar/*", route => {
+      lookups++;
+      return route.fulfill({ json: { matched: true, items: [{ id: "5b11f4ce-a62d-471e-81fc-a69a8278c7da", name: "Nirvana", detail: "" }] } });
+    });
+    const suggestions = dialog.getByTestId("similar-music").first();
+    await suggestions.locator("summary").click();
+    expect(lookups).toBe(0);
+    await suggestions.getByRole("button", { name: "Similar artists" }).click();
+    await expect(suggestions.getByRole("link")).toHaveAttribute("href", "https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da");
+    expect(lookups).toBe(1);
     await dialog.getByRole("button", { name: "Play album" }).click();
     await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(page.getByTestId("player-title")).toContainText("Opening");

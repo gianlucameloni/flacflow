@@ -22,6 +22,17 @@ already own. The same artist and title can appear on different masters.
 An audio match uses the checksums in the FLAC headers. For a fresh check
 of decoded audio across a folder, use [Folder check](#folder-check).
 
+### Find similar music
+
+Open an album, expand *Discover similar music* under a track and choose *Similar artists*
+or *Similar tracks*. ListenBrainz suggests music people often play in the same listening
+session. Each result links to MusicBrainz.
+
+Only those two buttons contact [ListenBrainz](https://labs.api.listenbrainz.org/).
+FlacFlow sends a MusicBrainz artist or recording ID when the file has one. Otherwise it
+tries the artist and track title. If the credit is ambiguous or there is no match,
+check the tags. No account or API key is needed.
+
 ## Compare
 
 Tools › *Compare* validates FlacFlow against what you did before (MP3s produced by other programs, FLACs cleaned up with scripts). It requires an open workspace. It never writes anything to the export folders or the sources.
