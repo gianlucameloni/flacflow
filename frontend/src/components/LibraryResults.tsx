@@ -1,0 +1,147 @@
+import { Play } from "lucide-react";
+import type { LibraryAlbumResult, LibraryTrackResult } from "../api/types";
+import { type MessageKey, useT } from "../i18n";
+import { formatDuration } from "../lib";
+import { LibraryCover } from "./LibraryNotice";
+import { libraryPlayTrack } from "./libraryBrowse";
+import { usePlayer } from "./Player";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+
+export const trackColumns = {
+  album: "common.album", artist: "builder.artist", albumartist: "library.albumArtist",
+  duration: "library.duration", genre: "library.genre", year: "library.year", label: "edition.factLabel",
+  format: "library.format", resolution: "library.resolution", source: "common.source", path: "library.path",
+} as const satisfies Record<string, MessageKey>;
+export type TrackColumn = keyof typeof trackColumns;
+type Selection = { selected: number[]; toggle: (ids: number[], checked: boolean) => void };
+
+function SelectRow({ id, title, selected, toggle }: Selection & { id: number; title: string }) {
+  const t = useT();
+  return <input type="checkbox" className="shrink-0" aria-label={t("library.selectItem", { title })}
+    checked={selected.includes(id)} onChange={(e) => toggle([id], e.target.checked)} />;
+}
+
+function SelectPage({ ids, selected, toggle }: Selection & { ids: number[] }) {
+  const t = useT();
+  const checked = ids.length > 0 && ids.every((id) => selected.includes(id));
+  return <input type="checkbox" aria-label={t("library.selectPage")} checked={checked}
+    ref={(node) => { if (node) node.indeterminate = !checked && ids.some((id) => selected.includes(id)); }}
+    onChange={(e) => toggle(ids, e.target.checked)} />;
+}
+
+const muted = "text-xs text-zinc-500 dark:text-zinc-400";
+const cell = "px-3 py-2 align-top";
+
+export function LibraryAlbumResults({ albums, grid, open, selected, toggle }: Selection & {
+  albums: LibraryAlbumResult[];
+  grid: boolean;
+  open: (album: LibraryAlbumResult) => void;
+}) {
+  const t = useT();
+  if (!albums.length) return null;
+  const ids = albums.map((album) => album.id);
+  if (grid) return <>
+    <label className="flex items-center gap-2 text-sm"><SelectPage ids={ids} selected={selected} toggle={toggle} />
+      {t("library.selectPage")}
+    </label>
+    <div className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
+      {albums.map((a) => <article key={a.id} className="relative min-w-0">
+        <div className="absolute right-2 top-2 z-10 rounded bg-white/95 p-1.5 leading-none shadow dark:bg-zinc-900/95">
+          <SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} />
+        </div>
+        <button type="button" data-testid="library-album" onClick={() => open(a)}
+          className="group flex w-full flex-col gap-1 rounded-lg text-left text-sm focus-visible:outline-2 focus-visible:outline-indigo-500" title={a.folder}>
+          <LibraryCover album={a} />
+          <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
+          <span className="w-full truncate">{a.artist}</span>
+          {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
+          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.formats.join(" · ")}</span>
+          <span className={muted}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</span>
+          {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
+        </button>
+      </article>)}
+    </div>
+  </>;
+  return <div className="card overflow-x-auto">
+    <table className="w-full text-left text-sm">
+      <thead><tr className="border-b border-zinc-200 dark:border-zinc-800">
+        <th scope="col" className={cell}><SelectPage ids={ids} selected={selected} toggle={toggle} /></th>
+        <th scope="col" className={cell}>{t("common.album")}</th>
+        <th scope="col" className={cell}>{t("builder.artist")}</th>
+        <th scope="col" className={cell}>{t("library.edition")}</th>
+        <th scope="col" className={cell}>{t("library.format")}</th>
+        <th scope="col" className={cell}>{t("library.matches")}</th>
+      </tr></thead>
+      <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {albums.map((a) => <tr key={a.id}>
+          <td className={cell}><SelectRow id={a.id} title={a.title} selected={selected} toggle={toggle} /></td>
+          <td className={cell}>
+            <button type="button" className="link text-left font-semibold" data-testid="library-album" onClick={() => open(a)}>{a.title}</button>
+            {!a.available && <div><Badge tone="warn">{t("library.offline")}</Badge></div>}
+          </td>
+          <td className={cell}>{a.artist}</td>
+          <td className={cell}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</td>
+          <td className={cell}>{a.formats.join(" · ")}</td>
+          <td className={cell}>{t("library.matchCount", { n: a.matched_tracks, total: a.track_count })}</td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
+function trackValue(tr: LibraryTrackResult, column: TrackColumn) {
+  switch (column) {
+    case "album": return tr.album.title;
+    case "artist": return tr.tags.ARTIST?.join(" · ") || tr.artist;
+    case "albumartist": return tr.tags.ALBUMARTIST?.join(" · ") || tr.album.artist;
+    case "duration": return formatDuration(tr.duration);
+    case "genre": return tr.tags.GENRE?.join(" · ");
+    case "year": return tr.tags.DATE?.join(" · ");
+    case "label": return tr.tags.LABEL?.join(" · ");
+    case "format": return tr.format.split(" ", 1)[0];
+    case "resolution": return tr.format.split(" ").slice(1).join(" ") || (tr.sample_rate ? `${tr.sample_rate / 1000} kHz` : "");
+    case "source": return [...new Set([...(tr.tags.SOURCE ?? []), ...(tr.tags.PROVIDER ?? []),
+      tr.album.provider, tr.album.source].filter(Boolean))].join(" · ");
+    case "path": return tr.path;
+  }
+}
+
+export function LibraryTrackResults({ tracks, columns, open, selected, toggle }: Selection & {
+  tracks: LibraryTrackResult[];
+  columns: TrackColumn[];
+  open: (album: LibraryTrackResult["album"]) => void;
+}) {
+  const t = useT();
+  const player = usePlayer();
+  if (!tracks.length) return null;
+  return <div className="card overflow-x-auto">
+    <table className="w-full text-left text-sm">
+      <thead><tr className="border-b border-zinc-200 dark:border-zinc-800">
+        <th scope="col" className={cell}>
+          <SelectPage ids={tracks.map((tr) => tr.id)} selected={selected} toggle={toggle} />
+        </th>
+        <th scope="col" className={cell}>{t("builder.title")}</th>
+        {columns.map((col) => <th scope="col" key={col} className={cell}>{t(trackColumns[col])}</th>)}
+      </tr></thead>
+      <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        {tracks.map((tr) => <tr key={tr.id} data-testid="library-track">
+          <td className={cell}><SelectRow id={tr.id} title={tr.title} selected={selected} toggle={toggle} /></td>
+          <td className={`${cell} min-w-44`}>
+            <div className="flex items-start gap-2">
+              <Button icon={Play} iconOnly label={t("library.playTrack", { title: tr.title })} size="sm"
+                disabled={!tr.available} onClick={() => player.play(libraryPlayTrack(tr, tr.album), undefined, 0)} />
+              <div><strong>{tr.title}</strong>
+                <button type="button" className={`link block text-left ${muted}`} onClick={() => open(tr.album)}>
+                  {t("library.openAlbum")}
+                </button>
+                {!tr.available && <Badge tone="warn">{t("library.offline")}</Badge>}
+              </div>
+            </div>
+          </td>
+          {columns.map((col) => <td key={col} className={`${cell} break-words`}>{trackValue(tr, col)}</td>)}
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+}

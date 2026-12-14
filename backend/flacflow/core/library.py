@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Any
 
 import mutagen
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, delete, insert
 from sqlmodel import Session, col, select
 
-from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, utcnow
+from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue, utcnow
 from ..i18n import LocalizedError, Msg, error_msg
 from ..settings import Settings
 from . import tags as T
@@ -30,6 +30,7 @@ from .export.extras import MANIFEST_FORMAT, MANIFEST_VERSION
 from .export.profiles import MANIFEST_NAME
 from .general import get_cover_names, get_disc_regex
 from .library_media import AUDIO_MIME, file_signature, musicbrainz_id, read_track, tag_number
+from .library_metadata import browse_values
 from .scan import COVER_EXTS, disc_number, find_cover_file, natural_key
 from .versions import normalized
 
@@ -123,25 +124,6 @@ def track_view(track: LibraryTrack, available: bool) -> dict[str, Any]:
             "disc": track.disc, "track": track.track, "format": track.format, "duration": track.duration,
             "channels": track.channels, "sample_rate": track.sample_rate, "size": track.size, "available": available}
 
-
-def search(session: Session, access: Access, q: str, folder_id: int | None, offset: int, limit: int) -> dict[str, Any]:
-    conditions = [col(LibraryAlbum.search_text).contains(term, autoescape=True) for term in normalized(q).split()]
-    if folder_id is not None:
-        conditions.append(LibraryAlbum.folder_id == folder_id)
-    total = session.exec(select(func.count()).select_from(LibraryAlbum).where(*conditions)).one()
-    rows = session.exec(
-        select(LibraryAlbum, LibraryFolder).join(LibraryFolder).where(*conditions)
-        .order_by(col(LibraryAlbum.artist_key), col(LibraryAlbum.title_key), col(LibraryAlbum.id))
-        .offset(offset).limit(limit)
-    )
-    roots: dict[int | None, Path | None] = {}
-    items = []
-    for album, folder in rows:
-        if folder.id not in roots:
-            roots[folder.id] = access.indexed_root(folder)
-        available = access.file(roots[folder.id], album.sample_path, album.sample_signature) is not None
-        items.append(album_view(album, folder, available))
-    return {"items": items, "total": total}
 
 
 @dataclass
@@ -244,7 +226,7 @@ def _album(
             "title_key": normalized(title), "metadata_key": metadata_key(artist_tag, title_tag),
             "release_id": release, "release_group_id": release_group, "edition": edition,
             "provider": provider, "source": source,
-            "search_text": normalized(" ".join([artist, title, str(folder), edition or "", provider or "", source or "", *formats])),
+            "search_text": normalized(" ".join([artist, title, str(folder), edition or "", provider or "", source or ""])),
             "track_count": len(tracks), "formats": formats, "cover_path": art,
             "sample_path": tracks[0]["path"], "sample_signature": tracks[0]["signature"],
             "cover_audio": next((t["path"] for t in tracks if t["embedded_cover"]), None)}
@@ -285,7 +267,7 @@ def _scan(
                     continue
                 signature = file_signature(info)
                 old = previous.get(str(path))
-                if old and old["signature"] == signature:
+                if old and old["signature"] == signature and old["browse_tags"] is not None:
                     track = {**old, "disc": tag_number(T.get_first(old["album_tags"], "DISCNUMBER"))}
                 else:
                     track = read_track(path, signature)
@@ -495,15 +477,34 @@ class LibraryIndex:
                 session.add(album)
                 targets.append((album, rows))
             session.flush()
+            session.execute(delete(LibraryTrackValue).where(col(LibraryTrackValue.track_id).in_(
+                select(LibraryTrack.id).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id)
+            )))
+            facets = []
+
+            def write_values() -> None:
+                session.flush()
+                batch = [{"track_id": track.id, **value} for track, values in facets for value in values]
+                if batch:
+                    session.execute(insert(LibraryTrackValue), batch)
+                facets.clear()
+
             for album, rows in targets:
+                album_data = album.model_dump()
                 for row in rows:
                     _alive(cancel)
                     track = tracks.get(row["path"])
+                    text, values = browse_values(row, album_data, kind)
+                    updates = {"album_id": album.id, "search_text": text}
                     if track is None:
-                        session.add(LibraryTrack(album_id=album.id, **row))
+                        track = LibraryTrack(**{**row, **updates})
+                        session.add(track)
                     else:
-                        track.sqlmodel_update(row, update={"album_id": album.id})
-            session.flush()  # attach existing track IDs to their new album before cascading old albums
+                        track.sqlmodel_update(row, update=updates)
+                    facets.append((track, values))
+                    if len(facets) >= 256:
+                        write_values()
+            write_values()  # attach existing tracks to their new album before cascading old albums
             for album in albums.values():
                 session.delete(album)
             folder.kind = kind

@@ -21,6 +21,7 @@ from PIL import Image, ImageOps
 from . import tags as T
 from .convert import _mp4_covers
 from .export.lossy_encoder import atoms_to_tags
+from .library_metadata import read_tags
 from .lossy import _id3_tags
 from .versions import normalized
 
@@ -103,7 +104,7 @@ def read_track(path: Path, signature: str) -> dict[str, Any]:
         "format": f"{codec}{detail}", "duration": duration if math.isfinite(duration) and duration > 0 else 0,
         "sample_rate": rate or None, "channels": channels or None,
         "audio_key": audio_key(md5, rate, depth, channels), "embedded_cover": cover,
-        "album_tags": {k: v for k, v in album_tags.items() if v},
+        "album_tags": {k: v for k, v in album_tags.items() if v}, "browse_tags": read_tags(tags),
     }
 
 

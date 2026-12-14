@@ -497,3 +497,15 @@ class LibraryTrack(SQLModel, table=True):
     audio_key: str | None = Field(default=None, index=True)
     embedded_cover: bool = False
     album_tags: dict[str, list[str]] = Field(sa_column=Column(JSON, nullable=False))
+
+    browse_tags: dict[str, list[str]] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    search_text: str = ""
+
+
+class LibraryTrackValue(SQLModel, table=True):
+    __table_args__ = (Index("ix_librarytrackvalue_lookup", "field", "key", "track_id"),)
+
+    track_id: int = Field(primary_key=True, foreign_key="librarytrack.id", ondelete="CASCADE")
+    field: str = Field(primary_key=True)
+    key: str = Field(primary_key=True)
+    value: str

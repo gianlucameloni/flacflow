@@ -235,3 +235,60 @@ def test_library_matches_exact_audio_and_partial_copies(client, settings, make_f
     assert found["Different Format"]["kind"] == "metadata" and found["Different Format"]["partial"]
     assert client.delete("/api/workspace").status_code == 204
     assert index(client)["total"] == 3
+
+
+def test_library_track_search_filters_and_queues_use_the_same_matching_tracks(client, settings, make_flac):
+    root = settings.export_flac / "Collection"
+    folder = root / "Édition"
+    first = make_flac(folder / "01.flac", [
+        ("ALBUM", "Konzert"), ("ALBUM_ORIGINAL", "演奏会"), ("ALBUMARTIST", "Björk"),
+        ("TITLE", "Opening (feat. Guest One)"), ("TITLE_ORIGINAL", "はじまり"), ("TITLE_INTL", "Overture"),
+        ("ARTIST", "Björk"), ("ARTISTS", "Björk"), ("ARTISTS", "Duo, Inc."),
+        ("TRACKNUMBER", "1"), ("DATE", "2018-03-10"), ("LABEL", "Independent Label"),
+        ("GENRE", "Jazz, Rock"), ("GENRE", "Classical"), ("SOURCE", "Bandcamp"),
+    ])
+    make_flac(folder / "02.flac", [
+        ("ALBUM", "Konzert"), ("ALBUMARTIST", "Björk"), ("ARTIST", "Björk"),
+        ("TITLE", "Main Theme"), ("TRACKNUMBER", "2"), ("GENRE", "Jazz"),
+        ("DATE", "2019"), ("LABEL", "Independent Label"),
+    ], cover=jpeg_bytes())
+    make_flac(root / "Elsewhere" / "01.flac", [("ALBUM", "Another Album"), ("ARTIST", "Other Artist")])
+    folder_id = add(client, root)
+    before = hash_tree(root)
+
+    for q in ["演奏会 はじまり", "KONZERT overture", "BJO\u0308RK Guest One", "Duo, Inc."]:
+        [album] = index(client, q=q)["items"]
+        assert album["track_count"] == 2 and album["matched_tracks"] == 1
+        response = client.get(f"/api/library/albums/{album['id']}", params={"q": q})
+        assert [row["matched"] for row in response.json()["tracks"]] == [True, False]
+
+    params = [
+        ("genre", "Classical"), ("genre", "Ambient"), ("artist", "Björk"),
+        ("year", "2018"), ("label", "Independent Label"), ("format", "FLAC"),
+        ("resolution", "44.1 kHz/16 bit"), ("source", "Bandcamp"), ("folder_id", str(folder_id)),
+    ]
+    listed = client.get("/api/library/tracks", params=params).json()
+    assert listed["total"] == 1
+    [matched] = listed["items"]
+    assert matched["tags"]["GENRE"] == ["Jazz, Rock", "Classical"]
+    assert client.get("/api/library/tracks", params={"genre": "Rock"}).json()["total"] == 0
+    assert client.get("/api/library/tracks", params={"q": "opening", "genre": "jazz"}).json()["total"] == 0
+    assert client.get("/api/library/tracks", params={"missing": ["art", "title"]}).json()["total"] == 1
+    assert client.get("/api/library/tracks", params={"missing": "genre"}).json()["total"] == 1
+    facets = client.get("/api/library/facets").json()["facets"]
+    assert {row["value"] for row in facets["genre"]} == {"Jazz, Rock", "Classical", "Jazz"}
+
+    album_id = matched["album"]["id"]
+    for scope, titles in [
+        ("matches", ["Opening (feat. Guest One)"]),
+        ("albums", ["Opening (feat. Guest One)", "Main Theme"]),
+    ]:
+        result = client.post("/api/library/queue", json={"genre": ["Classical"], "album_ids": [album_id], "scope": scope})
+        assert result.status_code == 200 and result.json()["unavailable"] == 0
+        assert [row["title"] for row in result.json()["items"]] == titles
+    assert client.post("/api/library/queue", json={"track_ids": [matched["id"]]}).json()["items"][0]["id"] == matched["id"]
+    assert client.get("/api/library/tracks", params={"limit": 1, "offset": 1}).json()["total"] == 3
+    assert len(client.post("/api/library/queue", json={}).json()["items"]) == 3
+    assert hash_tree(root) == before
+    first.unlink()
+    assert client.post("/api/library/queue", json={"genre": ["classical"]}).json() == {"items": [], "unavailable": 1}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import mutagen
 from fastapi import APIRouter, Depends, Query, Request
@@ -13,9 +13,8 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import cover_search, library, library_matches, library_media
+from ..core import cover_search, library, library_browse, library_matches, library_media
 from ..core.online import similar
-from ..core.scan import natural_key
 from ..core.workspace import WorkspaceManager
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
 from ..i18n import fail
@@ -78,11 +77,30 @@ def cancel_scan(index: library.LibraryIndex = Depends(index_dep)) -> dict[str, A
 
 @router.get("/albums")
 def list_albums(
-    q: str = Query("", max_length=300), folder_id: int | None = Query(None, ge=1),
-    offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+    query: Annotated[library_browse.Page, Query()],
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
-    return library.search(session, library.Access(settings), q, folder_id, offset, limit)
+    return library_browse.albums(session, library.Access(settings), query)
+
+
+@router.get("/tracks")
+def list_tracks(
+    query: Annotated[library_browse.Page, Query()],
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    return library_browse.tracks(session, library.Access(settings), query)
+
+
+@router.get("/facets")
+def list_facets(session: Session = Depends(get_session)) -> dict[str, Any]:
+    return library_browse.facet_choices(session)
+
+
+@router.post("/queue")
+def read_queue(
+    query: library_browse.Queue, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    return library_browse.queue(session, library.Access(settings), query)
 
 
 def _album_rows(session: Session, album_id: int) -> tuple[LibraryAlbum, LibraryFolder]:
@@ -109,15 +127,11 @@ def _track_source(session: Session, access: library.Access, track_id: int) -> tu
 
 @router.get("/albums/{album_id}")
 def get_album(
-    album_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+    album_id: int, query: Annotated[library_browse.Browse, Query()],
+    session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     album, folder = _album_rows(session, album_id)
-    access = library.Access(settings)
-    root = access.indexed_root(folder)
-    tracks = sorted(session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album_id)),
-                    key=lambda t: (t.disc or 1, t.track or 10**9, natural_key(t.path)))
-    views = [library.track_view(track, access.file(root, track.path, track.signature) is not None) for track in tracks]
-    return {"album": library.album_view(album, folder, any(v["available"] for v in views)), "tracks": views}
+    return library_browse.detail(session, library.Access(settings), album, folder, query)
 
 
 @router.get("/albums/{album_id}/cover")

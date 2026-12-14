@@ -1,19 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus, Library, RefreshCw, Search } from "lucide-react";
+import { FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { LibraryAlbum, LibraryFolder } from "../api/types";
+import type { LibraryAlbum, LibraryFilters as FilterValues, LibraryFolder, LibraryQuery, LibraryQueueQuery } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
-import { LibraryCover, LibraryDetail } from "../components/LibraryNotice";
+import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
+import { LibraryFilters } from "../components/LibraryFilters";
+import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
+import { libraryParams, libraryPlayTrack } from "../components/libraryBrowse";
+import { usePlayer } from "../components/Player";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Dialog } from "../components/ui/Dialog";
 import { PageHeader } from "../components/ui/PageHeader";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { fmtDateTime, useT } from "../i18n";
 
 const LIMIT = 36;
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
+
+type BrowseView = {
+  mode: "albums" | "tracks";
+  layout: "grid" | "table";
+  text: string;
+  folder: string;
+  filters: FilterValues;
+  columns: TrackColumn[];
+  offset: number;
+};
+type SavedView = { name: string; view: BrowseView };
+const defaultView: BrowseView = {
+  mode: "albums", layout: "grid", text: "", folder: "", filters: {}, offset: 0,
+  columns: ["album", "artist", "duration", "format", "resolution"],
+};
 
 export function LibraryPage() {
   const t = useT();
@@ -21,14 +41,26 @@ export function LibraryPage() {
   const [picker, setPicker] = useState(false);
   const [remove, setRemove] = useState<LibraryFolder>();
   const [album, setAlbum] = useState<LibraryAlbum>();
-  const [folder, setFolder] = useState("");
-  const [text, setText] = useState("");
-  const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
+  const player = usePlayer();
+  const [view, saveView] = usePersistentState("flacflow.library.browse", defaultView);
+  const [saved, setSaved] = usePersistentState<SavedView[]>("flacflow.library.savedViews", []);
+  const [saveName, setSaveName] = useState<string>();
+  const [savedName, setSavedName] = useState("");
+  const [selected, setSelected] = useState<number[]>([]);
+  const [search, setSearch] = useState(view.text.trim());
+  const { mode, text, filters, columns, offset } = view;
   useEffect(() => {
-    const timer = setTimeout(() => { setSearch(text.trim()); setOffset(0); }, 250);
+    const timer = setTimeout(() => setSearch(text.trim()), 250);
     return () => clearTimeout(timer);
   }, [text]);
+  function update(patch: Partial<BrowseView>, reset = false) {
+    saveView({ ...view, ...patch, ...(reset ? { offset: 0 } : {}) });
+    setSavedName("");
+    if (reset) setSelected([]);
+  }
+  function toggle(ids: number[], checked: boolean) {
+    setSelected((prev) => checked ? [...new Set([...prev, ...ids])] : prev.filter((id) => !ids.includes(id)));
+  }
   const folders = useQuery({ queryKey: ["library", "folders"], queryFn: api.libraryFolders });
   const roots = folders.data ?? [];
   const scan = useQuery({
@@ -41,26 +73,51 @@ export function LibraryPage() {
   useEffect(() => {
     // A reconnect may have missed the completion event while polling continued.
     if (wasRunning.current && !running) {
-      void qc.invalidateQueries({ queryKey: ["library", "folders"] });
-      void qc.invalidateQueries({ queryKey: ["library", "albums"] });
+      void qc.invalidateQueries({ queryKey: ["library"] });
       void qc.invalidateQueries({ queryKey: ["albums", "library"] });
     }
     wasRunning.current = running;
   }, [running, qc]);
-  const active = roots.some((r) => String(r.id) === folder) ? folder : "";
-  const results = useQuery({
-    queryKey: ["library", "albums", search, active, offset],
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ q: search, offset: String(offset), limit: String(LIMIT) });
-      if (active) params.set("folder_id", active);
-      return api.libraryAlbums(params, signal);
-    },
-    enabled: roots.length > 0,
+  const active = roots.some((r) => String(r.id) === view.folder) ? view.folder : "";
+  const query: LibraryQuery = { ...filters, q: search, folder_id: active ? Number(active) : undefined };
+  const filtered = !!search || Object.values(filters).some((values) => values.length > 0);
+  const queryPage = () => {
+    const params = libraryParams(query);
+    params.set("offset", String(offset));
+    params.set("limit", String(LIMIT));
+    return params;
+  };
+  const albums = useQuery({
+    queryKey: ["library", "albums", query, offset],
+    queryFn: ({ signal }) => api.libraryAlbums(queryPage(), signal),
+    enabled: roots.length > 0 && mode === "albums",
   });
+  const tracks = useQuery({
+    queryKey: ["library", "tracks", query, offset],
+    queryFn: ({ signal }) => api.libraryTracks(queryPage(), signal),
+    enabled: roots.length > 0 && mode === "tracks",
+  });
+  const facets = useQuery({
+    queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: roots.length > 0,
+  });
+  const results = mode === "albums" ? albums : tracks;
   const total = results.data?.total;
   useEffect(() => {
-    if (total !== undefined && offset > 0 && offset >= total) setOffset(0);
-  }, [total, offset]);
+    if (total !== undefined && offset > 0 && offset >= total) saveView({ ...view, offset: 0 });
+  }, [total, offset, view, saveView]);
+  const playback = useMutation({
+    meta: { inline: true },
+    mutationFn: (params: LibraryQueueQuery) => api.libraryQueue(params),
+    onSuccess: ({ items }) => {
+      const queue = items.map((item) => libraryPlayTrack(item, item.album));
+      if (queue[0]) player.play(queue[0], queue, 0);
+    },
+  });
+  function play(scope: LibraryQueueQuery["scope"]) {
+    player.prepareAudio();
+    const selection = selected.length ? mode === "albums" ? { album_ids: selected } : { track_ids: selected } : {};
+    playback.mutate({ ...query, ...selection, scope });
+  }
   const change = useMutation({
     meta: { inline: true },
     mutationFn: async (run: () => Promise<unknown>) => { await run(); },
@@ -73,7 +130,7 @@ export function LibraryPage() {
     },
   });
   const busy = change.isPending || running;
-  const error = change.error ?? folders.error ?? scan.error ?? results.error;
+  const error = change.error ?? folders.error ?? scan.error ?? results.error ?? facets.error ?? playback.error;
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-5">
@@ -117,37 +174,108 @@ export function LibraryPage() {
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative min-w-56 flex-1">
           <Search size={16} aria-hidden className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
-          <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={200}
-            aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => setText(e.target.value)} />
+          <input type="search" className="input w-full !pl-9" data-testid="library-search" value={text} maxLength={300}
+            aria-label={t("library.search")} placeholder={t("library.search")} onChange={(e) => update({ text: e.target.value }, true)} />
         </label>
         {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active} aria-label={t("library.all")}
-          onChange={(e) => { setFolder(e.target.value); setOffset(0); }}>
+          onChange={(e) => update({ folder: e.target.value }, true)}>
           <option value="">{t("library.all")}</option>
           {roots.map((r) => <option key={r.id} value={r.id}>{r.path}</option>)}
         </select>}
-        {total !== undefined && total > 0 && <span className={muted}>{offset + 1}–{Math.min(offset + LIMIT, total)} / {total}</span>}
+      </div>
+      <LibraryFilters options={facets.data?.facets} values={filters} change={(next) => update({ filters: next }, true)} />
+      {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={mode === "albums" ? "primary" : "secondary"} aria-pressed={mode === "albums"}
+            onClick={() => update({ mode: "albums" }, true)}>{t("library.albums")}</Button>
+          <Button size="sm" variant={mode === "tracks" ? "primary" : "secondary"} aria-pressed={mode === "tracks"}
+            onClick={() => update({ mode: "tracks" }, true)}>{t("library.tracks")}</Button>
+          {mode === "albums" ? <>
+            <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
+              onClick={() => update({ layout: "grid" })} />
+            <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
+              onClick={() => update({ layout: "table" })} />
+          </> : <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
+            <summary className="cursor-pointer">{t("library.columns")}</summary>
+            {Object.entries(trackColumns).map(([key, label]) => {
+              const col = key as TrackColumn;
+              return <label key={col} className="flex items-center gap-2 py-1">
+                <input type="checkbox" checked={columns.includes(col)} onChange={(e) => update({
+                  columns: (Object.keys(trackColumns) as TrackColumn[]).filter((value) =>
+                    value === col ? e.target.checked : columns.includes(value)),
+                })} />
+                {t(label)}
+              </label>;
+            })}
+          </details>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {saved.length > 0 && <select className="select max-w-48" value={savedName} aria-label={t("library.savedViews")}
+            onChange={(e) => {
+              const found = saved.find((entry) => entry.name === e.target.value);
+              if (!found) { setSavedName(""); return; }
+              saveView({ ...found.view, offset: 0 });
+              setSearch(found.view.text.trim());
+              setSavedName(found.name);
+              setSelected([]);
+            }}>
+            <option value="">{t("library.savedViews")}</option>
+            {saved.map(({ name }) => <option key={name}>{name}</option>)}
+          </select>}
+          {savedName && <Button size="sm" variant="ghost" onClick={() => {
+            setSaved(saved.filter((entry) => entry.name !== savedName));
+            setSavedName("");
+          }}>{t("library.removeView")}</Button>}
+          <Button size="sm" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
+        </div>
       </div>
       {results.isPending && <div role="status">{t("common.loading")}</div>}
-      {total === 0 && !running && <p role="status" className={muted}>{t(search ? "library.noResults" : "library.empty")}</p>}
-      <div className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
-        {results.data?.items.map((a) => <button key={a.id} type="button" data-testid="library-album" onClick={() => setAlbum(a)}
-          className="group flex min-w-0 flex-col gap-1 rounded-lg text-left text-sm focus-visible:outline-2 focus-visible:outline-indigo-500" title={a.folder}>
-          <LibraryCover album={a} />
-          <strong className="mt-1 line-clamp-2 w-full break-words group-hover:underline">{a.title}</strong>
-          <span className="w-full truncate">{a.artist}</span>
-          {(a.edition || a.provider) && <span className={`line-clamp-2 w-full break-words ${muted}`}>{[a.edition, a.provider].filter(Boolean).join(" · ")}</span>}
-          <span className={`line-clamp-2 w-full break-words ${muted}`}>{a.formats.join(" · ")}</span>
-          {!a.available && <Badge tone="warn">{t("library.offline")}</Badge>}
-        </button>)}
-      </div>
+      {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
+      {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">
+        <span className={`${muted} mr-2 tabular-nums`}>{offset + 1}–{Math.min(offset + LIMIT, total)} / {total}</span>
+        {selected.length > 0 && <>
+          <span className="text-sm">{t("library.selected", { n: selected.length })}</span>
+          <Button size="sm" variant="ghost" onClick={() => setSelected([])}>{t("library.clearSelection")}</Button>
+        </>}
+        <Button size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
+          onClick={() => play("matches")}>{t(selected.length ? filtered && mode === "albums" ? "library.playSelectedMatches" : "library.playSelected" : "library.playResults")}</Button>
+        {selected.length > 0 && mode === "albums" && filtered && <Button size="sm" disabled={playback.isPending || search !== text.trim()}
+          onClick={() => play("albums")}>{t("library.playSelectedAlbums")}</Button>}
+      </div>}
+      {(playback.data?.unavailable ?? 0) > 0 && <p role="status" className={muted}>
+        {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
+      </p>}
+      {mode === "albums" ? <LibraryAlbumResults albums={albums.data?.items ?? []} grid={view.layout === "grid"}
+        open={setAlbum} selected={selected} toggle={toggle} />
+        : <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={setAlbum} selected={selected} toggle={toggle} />}
       {total !== undefined && total > LIMIT && <div className="flex justify-center gap-2">
-        <Button disabled={!offset} onClick={() => { setOffset(offset - LIMIT); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
-        <Button disabled={offset + LIMIT >= total} onClick={() => { setOffset(offset + LIMIT); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
+        <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
+        <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>
       </div>}
     </>}
-    {album && <LibraryDetail album={album} close={() => setAlbum(undefined)} />}
+    {album && <LibraryBrowseDetail album={album} query={query} filtered={filtered} close={() => setAlbum(undefined)} />}
+    {saveName !== undefined && <Dialog open size="sm" title={t("library.saveView")} onClose={() => setSaveName(undefined)} footer={<>
+      <Button onClick={() => setSaveName(undefined)}>{t("common.cancel")}</Button>
+      <Button variant="primary" type="submit" form="library-save-view" disabled={!saveName.trim() || saved.some((entry) => entry.name === saveName.trim())}>
+        {t("common.save")}
+      </Button>
+    </>}>
+      <form id="library-save-view" onSubmit={(e) => {
+        e.preventDefault();
+        const name = saveName.trim();
+        if (!name || saved.some((entry) => entry.name === name)) return;
+        setSaved([...saved, { name, view: { ...view, offset: 0 } }]);
+        setSavedName(name);
+        setSaveName(undefined);
+      }}>
+        <label className="grid gap-2 text-sm">{t("library.viewName")}
+          <input className="input" value={saveName} maxLength={80} onChange={(e) => setSaveName(e.target.value)} />
+        </label>
+      </form>
+    </Dialog>}
     <ExportFolderPicker open={picker} initial="" kind="check" title={t("library.add")} onCancel={() => setPicker(false)}
-      onPick={(path) => { setPicker(false); setText(""); setFolder(""); setOffset(0); change.mutate(() => api.libraryAdd(path)); }} />
+      onPick={(path) => { setPicker(false); change.mutate(() => api.libraryAdd(path)); }} />
     {remove && <Dialog open destructive busy={change.isPending} title={t("library.forget")} onClose={() => setRemove(undefined)}
       footer={<><Button disabled={change.isPending} onClick={() => setRemove(undefined)}>{t("common.cancel")}</Button>
         <Button variant="danger" disabled={busy} onClick={() => change.mutate(() => api.libraryRemove(remove.id))}>{t("library.forget")}</Button></>}>

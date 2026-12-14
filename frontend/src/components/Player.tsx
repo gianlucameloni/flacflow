@@ -171,6 +171,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (currentUrl === url && at !== undefined) {
+        if (q?.some((x) => playItemAudioUrl(x) === url)) setQueue(q);
         beforeSeek(at);
         a.currentTime = at;
         if (a.paused) startPlayback(a);
