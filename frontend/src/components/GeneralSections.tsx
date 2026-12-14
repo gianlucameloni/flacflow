@@ -1,3 +1,4 @@
+import { ManagedTags } from "./ManagedTags";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -365,9 +366,7 @@ function TagsForm({ d }: { d: GeneralSettings }) {
           </div>
         </Field>
       </section>
-      <p className={hint} data-testid="schema-managed">
-        {t("settings.tagsManaged", { list: d.managed_tags.join(", ") })}
-      </p>
+      <ManagedTags tags={d.managed_tags} testId="schema-managed" />
       <div>
         <Button onClick={() => setSchema(d.default_tag_schema)} disabled={same} data-testid="schema-defaults">
           {t("common.defaults")}

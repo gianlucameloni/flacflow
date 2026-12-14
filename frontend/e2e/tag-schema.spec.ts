@@ -15,6 +15,7 @@ async function schemaFlow(page: import("@playwright/test").Page, api: import("./
   await expect(card.locator("[data-testid=schema-required-list] [data-key=TITLE]")).toHaveCount(1);
   await expect(card.locator("[data-testid=schema-recommended-list] [data-key=GENRE]")).toHaveCount(1);
   await expect(card.getByTestId("schema-managed")).toContainText("TITLE_INTL");
+  await expect(card.getByTestId("schema-managed")).toContainText(/Dipende dal profilo|Depends on export profile/);
 
   // a new recommended tag, GENRE becomes required, LABEL leaves the schema
   await card.getByTestId("schema-recommended-input").fill("mood");
@@ -57,6 +58,7 @@ test("Common rules: a rule that follows the tag schema shows the effective list,
   await expect(eff).toBeVisible();
   await expect(eff.getByTestId("schema-effective-recommended").getByText("LABEL", { exact: true })).toBeVisible();
   await expect(eff.getByTestId("schema-effective-managed")).toContainText("TITLE_INTL");
+  await expect(eff.getByTestId("schema-effective-managed")).toContainText(/Dipende dal profilo|Depends on export profile/);
   await expect(eff.getByTestId("schema-effective-note")).toContainText("_INTL");
   await expect(card.getByLabel("Valore 1")).toHaveCount(0); // no editable list
   await expect(card.getByTestId("schema-effective-edit")).toBeVisible();

@@ -1,3 +1,4 @@
+import { Chips, ManagedTags } from "./ManagedTags";
 import { useT } from "../i18n";
 import { SettingsLink } from "./SettingsLink";
 import { useGeneral } from "./SettingsShell";
@@ -7,25 +8,6 @@ export const SCHEMA_RULES = ["tag_whitelist", "check_required", "check_consisten
 
 export const followsSchema = (ruleType: string | undefined, params: Record<string, unknown>): boolean =>
   (SCHEMA_RULES as readonly string[]).includes(ruleType ?? "") && params.from_schema === true;
-
-function Chips({ title, tags, testId }: { title: string; tags: string[]; testId: string }) {
-  return (
-    <div data-testid={testId}>
-      <div className="mb-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-        {title} ({tags.length})
-      </div>
-      <ul className="flex flex-wrap gap-1">
-        {tags.map((k) => (
-          <li key={k}>
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800" data-testid="schema-chip">
-              {k}
-            </code>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /** What a rule that follows the schema really uses, read-only: the schema's tags (and the managed ones for the whitelist). */
 export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
@@ -49,10 +31,10 @@ export function EffectiveSchemaList({ ruleType }: { ruleType: string }) {
       <Chips title={t("settings.tagsRequired")} tags={d.tag_schema.required} testId="schema-effective-required" />
       <Chips title={t(whitelist ? "settings.tagsRecommended" : "rule.fromSchema.recommendedNote")} tags={d.tag_schema.recommended} testId="schema-effective-recommended" />
       {whitelist && d.tag_schema.keep.length > 0 && <Chips title={t("rule.fromSchema.keep")} tags={d.tag_schema.keep} testId="schema-effective-keep" />}
-      {whitelist && <Chips title={t("rule.fromSchema.managed")} tags={d.managed_tags} testId="schema-effective-managed" />}
+      {whitelist && <ManagedTags tags={d.managed_tags} testId="schema-effective-managed" />}
       {whitelist && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="schema-effective-note">
-          {t("rule.fromSchema.intl")} {t("rule.fromSchema.removed")}
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          {t("rule.fromSchema.removed")}
         </p>
       )}
       <SettingsLink search={{ tab: "albums", section: "tags" }} data-testid="schema-effective-edit">

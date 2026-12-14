@@ -313,17 +313,28 @@ atomically, follows the usual conflict choice (skip or overwrite), appears in th
 
 ## International titles
 
-If tracks have international titles (`ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL`, see [International titles](workspace.md#international-titles)), each destination has the option
-*Append international titles: Original (International)* (`intl_titles`: `compose` or `off`, **on by default** for FLAC, MP3, Phone and Reduced FLAC). It does nothing for tracks that have none.
+The rules keep [international titles](workspace.md#international-titles) in the workspace.
+In *Settings › Export › Export profiles*, choose what each destination writes under
+*International titles in exported files*. For example, a track with `TITLE=風` and
+`TITLE_INTL=Wind` can produce four different results.
 
-- **Tags.** For each of artist, album artist, album and title that has an international value different from the original (ignoring case and Unicode form), the tag is written as
+| Option | TITLE in the file | TITLE_INTL in the file |
+| --- | --- | --- |
+| Original names only | 風 | — |
+| Composed names (default) | 風 (Wind) | — |
+| Original names + separate *_INTL tags | 風 | Wind |
+| Composed names + separate *_INTL tags | 風 (Wind) | Wind |
+
+The same choice applies to `ARTIST`, `ALBUMARTIST` and `ALBUM`. It leaves names without an
+international value alone. Click a destination filename in the export preview to check its tags.
+
+- **Tags.** In either composed mode, for each artist, album artist, album or title with an international value different from the original (ignoring case and Unicode form), the tag is written as
   `intl_format`, by default `{original} ({international})`, for example `宇宙コンビニ (Uchu Conbini)`; the other fields keep the original. The format is in *Settings › Export › File names*
   and must contain both `{original}` and `{international}`. A multi-value artist is composed value by value.
 - **Paths.** `{title}`, `{album}`, `{artist}` and `{albumartist}` in the path template follow the destination's option, so folders and files get the composed names. The variables
   `{title_intl}`, `{album_intl}`, `{artist_intl}`, `{albumartist_intl}` (empty when absent) and `{title_orig}`, `{album_orig}`, `{artist_orig}`, `{albumartist_orig}` (always the original) do not depend on it,
   see [Templates](templates.md).
-- **The `*_INTL` tags are never written** in any file (FLAC, MP3, Opus, AAC, ALAC); verification and the preview use the composed values. Turning the option or the format changes the plan,
-  so a plan made before has to be made again.
+Changing the mode or format requires a new export preview.
 
 ## Extra files and provenance manifest
 

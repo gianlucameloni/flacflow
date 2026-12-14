@@ -362,7 +362,7 @@ and takes a few seconds (MusicBrainz is asked at most once per second), so the p
 
 In the side panel, a small chip *International title available* appears next to TITLE, ALBUM, ARTIST and ALBUMARTIST when the album has the open note and that field has text in the original script and no international value;
 it opens the review. A field that has an international value shows it below the field (*International: Your Name.*) with an *Edit* link to the review. The four `*_INTL` tags are normal columns of the grid as soon as a track has one,
-and can be edited like any tag. On the Export page, when the workspace has international values and a selected destination has *International titles* off (MP3, for example), a line says so and points to *Edit profiles*.
+and can be edited like any tag. On the Export page, when the workspace has international values and a selected destination uses *Original names only* (MP3, for example), a line says so and points to *Edit profiles*.
 
 ## Listening in the browser
 
