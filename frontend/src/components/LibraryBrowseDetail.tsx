@@ -23,9 +23,10 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
   const t = useT();
   const player = usePlayer();
   const [matchesOnly, setMatchesOnly] = useState(false);
+  const [copy, setCopy] = useState(album.id);
   const detail = useQuery({
-    queryKey: ["library", "detail", album.id, query],
-    queryFn: ({ signal }) => api.libraryBrowseAlbum(album.id, libraryParams(query), signal),
+    queryKey: ["library", "detail", copy, query],
+    queryFn: ({ signal }) => api.libraryBrowseAlbum(copy, libraryParams(query), signal),
     retry: false,
   });
   const a = detail.data?.album ?? album;
@@ -40,6 +41,11 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
   return <Dialog open size="lg" testId="library-detail" title={a.title}
     subtitle={[a.artist, a.edition, a.provider].filter(Boolean).join(" · ")}
     onClose={close} footer={<Button onClick={close}>{t("common.close")}</Button>}>
+    {!!album.variants?.length && <div className="flex flex-wrap items-center gap-2 text-sm">
+      {t("library.copies")}
+      {album.variants.map(v => <Button key={v.id} size="sm" aria-pressed={copy === v.id}
+        variant={copy === v.id ? "primary" : "secondary"} onClick={() => setCopy(v.id)}>{v.codec}</Button>)}
+    </div>}
     <div className="flex items-start gap-4">
       <div className="w-24 shrink-0"><LibraryCover album={a} /></div>
       <div className="min-w-0 space-y-2">

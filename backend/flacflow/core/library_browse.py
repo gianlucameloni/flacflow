@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from .library import Access, album_view, track_view
+from .library_formats import Variant, grouped
 from .scan import natural_key
 from .versions import normalized
 
@@ -20,6 +21,7 @@ Value = Annotated[str, StringConstraints(max_length=1000)]
 
 
 class Browse(BaseModel):
+    preferred_format: Literal["", "FLAC", "ALAC", "MP3", "Opus", "AAC", "Vorbis"] = ""
     q: str = Field("", max_length=300)
     folder_id: int | None = Field(None, ge=1)
     artist: list[Value] = Field(default_factory=list, max_length=100)
@@ -93,8 +95,17 @@ def _available(
     return access.file(roots[folder.id], track.path, track.signature) is not None
 
 
+def _format_groups(session: Session, conditions: list, query: Browse) -> dict[int, list[Variant]]:
+    groups = grouped(session, conditions, query.preferred_format)
+    hidden = [variant.id for variants in groups.values() for variant in variants[1:]]
+    if hidden:
+        conditions.append(col(LibraryAlbum.id).not_in(_selected(hidden)))
+    return groups
+
+
 def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(query)
+    groups = _format_groups(session, conditions, query)
     matches = (
         select(LibraryTrack.album_id, func.count().label("matched_tracks")).join(LibraryAlbum).where(*conditions)
         .group_by(col(LibraryTrack.album_id)).subquery()
@@ -112,13 +123,15 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
         if album.id not in available and _available(access, roots, folder, track):
             available.add(album.id)
     return {"items": [
-        {**album_view(album, folder, album.id in available), "matched_tracks": count}
+        {**album_view(album, folder, album.id in available), "matched_tracks": count,
+         "variants": [{"id": v.id, "codec": v.codec} for v in groups.get(album.id, [])]}
         for album, folder, count in rows
     ], "total": total}
 
 
 def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
     conditions = _conditions(query)
+    _format_groups(session, conditions, query)
     total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
     rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
     roots: dict[int | None, Path | None] = {}
@@ -168,6 +181,7 @@ def _selected(ids: list[int]):
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
     conditions = _conditions(query)
+    _format_groups(session, conditions, query)
     if query.album_ids is not None:
         conditions.append(col(LibraryAlbum.id).in_(_selected(query.album_ids)))
     if query.track_ids is not None:
