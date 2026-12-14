@@ -6,11 +6,12 @@ import re
 from typing import Any
 
 from . import tags as T
+from .library_stats import metrics
 from .rules.split_feat import DEFAULT_MARKERS, _compile, split_value
 from .versions import normalized
 
 TAG_KEYS = (
-    "TITLE", "ARTIST", "ARTISTS", "ALBUM", "ALBUMARTIST", "ALBUMARTISTS", "DATE", "GENRE", "LABEL", "SOURCE",
+    "TITLE", "ARTIST", "ARTISTS", "ALBUM", "ALBUMARTIST", "ALBUMARTISTS", "DATE", "ORIGINALDATE", "GENRE", "LABEL", "SOURCE",
     "PROVIDER", "COMPOSER", "WORK", "PERFORMER", "CONDUCTOR", "GROUPING", "GUESTARTIST", "GUESTARTISTS",
     "FEATUREDARTIST", "FEATUREDARTISTS", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ARTISTID", *T.ORIGINAL_KEYS, *T.INTL_KEYS,
 )
@@ -102,6 +103,7 @@ def browse_values(
         ]
     if not (album["cover_path"] or album["cover_audio"]):
         fields["missing"].append("art")
+    fields.update(metrics(track, tags))
     values = []
     for field, names in fields.items():
         unique: dict[str, str] = {}
@@ -111,6 +113,6 @@ def browse_values(
         values.extend({"field": field, "key": key, "value": name} for key, name in unique.items())
     search_text = normalized(" ".join(v for v in [
         track["title"], track["artist"], track["path"], track["format"], *versions,
-        *(name for field, names in fields.items() if field != "missing" for name in names),
+        *(name for field, names in fields.items() if field not in {"missing", "bitrate", "quality", "decade", "original_decade"} for name in names),
     ] if v))
     return search_text, values

@@ -9,6 +9,7 @@ import type {
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
 import { LibraryInspection } from "../components/LibraryInspection";
+import { LibraryStats, type Metric } from "../components/LibraryStats";
 import { LibraryFilters } from "../components/LibraryFilters";
 import {
   LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type BrowseDirectory, type DrillValue,
@@ -32,6 +33,7 @@ const modes = {
 } as const;
 
 type BrowseView = {
+  metric?: Metric;
   preferred?: string;
   mode: keyof typeof modes;
   layout: "grid" | "table";
@@ -52,7 +54,7 @@ function playlistQuery(view: BrowseView): LibraryQuery {
   const dir = view.directories?.at(-1);
   const trail = [view.artist, ...(view.tagTrail ?? [])];
   return {
-    ...view.filters, preferred_format: view.preferred, q: view.text.trim(),
+    ...view.filters, metric: view.metric?.metric, preferred_format: view.preferred, q: view.text.trim(),
     folder_id: dir?.folder_id ?? (view.folder ? Number(view.folder) : undefined), directory: dir?.path,
     drill: trail.flatMap(val => val ? [`${val.field}:${val.key}`] : []),
   };
@@ -112,10 +114,10 @@ export function LibraryPage() {
   const directory = directories.at(-1);
   const tagDrill = trail.map((value) => `${value.field}:${value.key}`);
   const query: LibraryQuery = {
-    ...filters, preferred_format: view.preferred, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
+    ...filters, metric: view.metric?.metric, preferred_format: view.preferred, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
     drill: view.artist ? [`${view.artist.field}:${view.artist.key}`, ...tagDrill] : tagDrill,
   };
-  const filtered = !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
+  const filtered = !!view.metric || !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   const queryPage = () => {
     const params = libraryParams(query);
     params.set("offset", String(offset));
@@ -188,6 +190,11 @@ export function LibraryPage() {
       {add}
     </div>}
     {roots.length > 0 && <>
+      <LibraryStats active={view.metric} choose={(metric) => {
+        if (!metric) return update({ metric: undefined }, true);
+        setSearch("");
+        update({ ...defaultView, mode: "tracks", columns, artist: undefined, tagTrail: [], directories: [], metric }, true);
+      }} />
       <details className="px-1 py-1" data-testid="library-roots">
         <summary className="cursor-pointer text-sm font-medium">
           {t("library.roots", { n: roots.length })} · {t("count.album", { n: roots.reduce((n, r) => n + r.albums, 0) })} · {t("count.track", { n: roots.reduce((n, r) => n + r.tracks, 0) })}

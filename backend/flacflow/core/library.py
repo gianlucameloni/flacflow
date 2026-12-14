@@ -267,7 +267,7 @@ def _scan(
                     continue
                 signature = file_signature(info)
                 old = previous.get(str(path))
-                if old and old["signature"] == signature and old["browse_tags"] is not None:
+                if old and old["signature"] == signature and old["browse_tags"] is not None and old.get("bitrate") is not None:
                     track = {**old, "disc": tag_number(T.get_first(old["album_tags"], "DISCNUMBER"))}
                 else:
                     track = read_track(path, signature)

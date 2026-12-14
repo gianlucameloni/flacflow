@@ -501,6 +501,8 @@ class LibraryTrack(SQLModel, table=True):
     embedded_cover: bool = False
     album_tags: dict[str, list[str]] = Field(sa_column=Column(JSON, nullable=False))
 
+    bitrate: int | None = None  # kb/s. Zero if not reported, null until the first header refresh.
+    bitrate_mode: str | None = None
     browse_tags: dict[str, list[str]] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     search_text: str = ""
 
