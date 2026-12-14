@@ -874,6 +874,23 @@ export interface IntlCreditEdit {
   credit_separators: number[];
 }
 
+export interface IntlExportPreviewRequest {
+  tag: IntlField["tag"];
+  track_ids: number[];
+  edits: (IntlEdit | IntlCreditEdit)[];
+}
+
+export interface IntlExportProjection {
+  destinations: {
+    profile_id: number;
+    profile: string;
+    format: Destination;
+    label: MsgText;
+    enabled: boolean;
+    outputs: { track_ids: number[]; tags: Tags; error: MsgText | null }[];
+  }[];
+}
+
 export interface CoverSearchResult {
   candidates: CoverCandidate[];
   errors: { provider: CoverCandidate["provider"] | "musicbrainz"; error: MsgText }[];

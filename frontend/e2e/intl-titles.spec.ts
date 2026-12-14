@@ -1,4 +1,5 @@
-import { type Page, type Route } from "@playwright/test";
+import { type Locator, type Page, type Route } from "@playwright/test";
+import type { ExportProfile } from "../src/api/types";
 import { type Api, expect, test } from "./fixtures";
 
 // DESIGN 18.10: the international titles review. The lookup itself (MusicBrainz, Discogs) is mocked at the
@@ -79,7 +80,7 @@ async function mockLookup(page: Page, body: unknown | ((release: string | null) 
       const b = (typeof body === "function" ? (body as (r: string | null) => unknown)(asked) : body) as { chosen: string | null; release_candidates: { id: string }[] };
       return route.fulfill({ json: asked && b.release_candidates.some((r) => r.id === asked) ? { ...b, chosen: asked } : b });
     }
-    if (req.method() === "POST") seen.posts.push(req.postDataJSON());
+    if (req.method() === "POST" && url.pathname.endsWith("/apply")) seen.posts.push(req.postDataJSON());
     return route.fallback();
   };
   await page.route("**/api/albums/*/intl-titles*", handler);
@@ -104,6 +105,23 @@ async function openReviewFromNote(page: Page, albumId: number, direct = false) {
   const panel = page.getByTestId("review-panel");
   await expect(panel).toHaveAttribute("data-kind", "intl_titles");
   return panel;
+}
+
+async function openExportPreview(row: Locator) {
+  await row.waitFor();
+  const toggle = row.getByTestId("intl-export-toggle");
+  if (await toggle.count()) {
+    const id = await toggle.getAttribute("aria-controls");
+    await toggle.click();
+    return row.page().locator(`[id="${id}"]`);
+  }
+  const preview = row.getByTestId("intl-export-preview");
+  await preview.locator("summary").click();
+  return preview;
+}
+
+function destination(preview: Locator, format: string) {
+  return preview.locator(`[data-testid="intl-export-destination"][data-format="${format}"]`);
 }
 
 test("one name applies to solo, confirmed inline and multi-value artist credits with one undo", async ({ page, api }) => {
@@ -153,10 +171,14 @@ test("one name applies to solo, confirmed inline and multi-value artist credits 
   await panel.getByRole("textbox", { name: `Nome internazionale di ${commaName}`, exact: true }).fill("Hoshino, Inc.");
   await expect(artistCredit(artistCredits[1]!.original).getByTestId("intl-artist-alternate")).toHaveText(`${alternate}, RADWIMPS`);
   await expect(artistCredit(albumartist).getByTestId("intl-artist-alternate")).toHaveText(`${alternate}、Hoshino, Inc.`);
-  await expect(artistCredit(person).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate})`);
-  await expect(artistCredit(artistCredits[1]!.original).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate}), RADWIMPS`);
-  await expect(artistCredit(artistCredits[2]!.original).getByTestId("intl-artist-preview")).toHaveText(`RADWIMPS,  ${person} (${alternate})`);
-  await expect(artistCredit(albumartist).getByTestId("intl-artist-preview")).toHaveText(`${person} (${alternate})、${commaName} (Hoshino, Inc.)`);
+  const forwardPreview = await openExportPreview(artistCredit(artistCredits[1]!.original));
+  await expect(destination(forwardPreview, "flac").getByTestId("intl-export-ARTIST")).toHaveText(`${person} (${alternate}), RADWIMPS`);
+  const reversePreview = await openExportPreview(artistCredit(artistCredits[2]!.original));
+  await expect(destination(reversePreview, "flac").getByTestId("intl-export-ARTIST")).toHaveText(`RADWIMPS,  ${person} (${alternate})`);
+  const albumPreview = await openExportPreview(artistCredit(albumartist));
+  await expect(destination(albumPreview, "flac").getByTestId("intl-export-ALBUMARTIST").locator("div")).toHaveText([
+    `${person} (${alternate})、${commaName} (Hoshino, Inc.)`, "RADWIMPS",
+  ]);
   await panel.getByTestId("intl-apply").click();
   await expect(panel).toBeHidden();
   expect(seen.posts).toHaveLength(1);
@@ -201,7 +223,9 @@ test("the review lists the rows with their sources, preselects only the certain 
   await expect(albumRow.getByTestId("intl-recommended")).toContainText("Your Name.");
   await expect(albumRow.getByTestId("intl-recommended").getByTestId("intl-chip")).toHaveText("MusicBrainz · titolo ufficiale");
   await expect(albumRow.getByTestId("intl-result")).toHaveValue("Your Name.");
-  await expect(albumRow.getByTestId("intl-preview")).toHaveText("君の名は。 (Your Name.)");
+  const preview = await openExportPreview(albumRow);
+  await expect(preview.getByTestId("intl-export-destination").filter({ visible: true })).toHaveCount(2);
+  await expect(preview.getByTestId("intl-export-ALBUM").filter({ visible: true })).toHaveText(["君の名は。 (Your Name.)", "君の名は。 (Your Name.)"]);
   await expect(albumRow.getByTestId("intl-check")).toBeChecked();
 
   const evoking = rows.filter({ hasText: "記憶を呼び起こす瀧" });
@@ -351,7 +375,7 @@ test("Suggestions row: in the To review strip, not in Album info, not counted, i
   await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(2);
   expect(seen.gets).toHaveLength(1);
   await expect(box.getByTestId("suggestion-summary")).toHaveText("2 campi con un valore consigliato");
-  await expect(box.getByTestId("suggestion-preview")).toHaveText("君の名は。 → 君の名は。 (Your Name.)");
+  await expect(box.getByTestId("suggestion-preview")).toHaveText("ALBUM_INTL Your Name.");
   const groups = await box.getByTestId("suggestion-source").locator("optgroup").evaluateAll((els) => els.map((e) => e.getAttribute("label")));
   expect(groups).toEqual(["MusicBrainz", "Discogs"]);
   await expect(box.getByTestId("suggestion-source").locator("optgroup[label=Discogs] option")).toHaveText("non configurato");
@@ -739,4 +763,64 @@ test("international names stay aligned with the result even when a row has alter
     }));
     expect(Math.max(...deltas.map(Math.abs))).toBeLessThan(2);
   }
+});
+
+test("export preview uses saved destination settings and follows the selected track edits", async ({ api, page }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const [profile] = await api.json<[ExportProfile]>("get", "/api/export-profiles");
+  const profileUrl = `/api/export-profiles/${profile.id}`;
+  const flac = { ...profile.flac, intl_titles: "intl" };
+  const mp3 = { ...profile.mp3, intl_titles: "compose_both" };
+  await api.json("put", profileUrl, { ...profile, flac, mp3 });
+  await mockLookup(page, canned(ids), { gets: [], posts: [] });
+  const previewRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/intl-titles/export-preview")) previewRequests.push(request.url());
+  });
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const panel = await openReviewFromNote(page, album.id, true);
+  const row = panel.locator('[data-testid="intl-row"][data-current="記憶を呼び起こす瀧"]');
+  await expect(row.getByTestId("intl-result")).toHaveValue("Evoking Memories");
+  await expect(panel.getByRole("columnheader", { name: "International name (*_INTL)" })).toHaveCount(2);
+  expect(previewRequests).toHaveLength(0);
+  const preview = await openExportPreview(row);
+  const flacRow = destination(preview, "flac");
+  const mp3Row = destination(preview, "mp3");
+  await expect(flacRow.getByTestId("intl-export-TITLE")).toHaveText("Evoking Memories");
+  await expect(flacRow.getByTestId("intl-export-TITLE_ORIGINAL")).toHaveText("Omitted");
+  await expect(flacRow.getByTestId("intl-export-TITLE_INTL")).toHaveText("Omitted");
+  await expect(mp3Row.getByTestId("intl-export-TITLE")).toHaveText("記憶を呼び起こす瀧 (Evoking Memories)");
+  await expect(mp3Row.getByTestId("intl-export-TITLE_ORIGINAL")).toHaveText("記憶を呼び起こす瀧");
+  await expect(mp3Row.getByTestId("intl-export-TITLE_INTL")).toHaveText("Evoking Memories");
+  await expect(flacRow).toBeInViewport({ ratio: 1 });
+  await expect(mp3Row).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => mp3Row.evaluate((element) => {
+    const footer = element.closest("[data-dialog-body]")!.querySelector("[data-intl-review-footer]")!;
+    return element.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top;
+  })).toBe(true);
+
+  await row.getByTestId("intl-result").fill("Memories Awakened");
+  await expect(flacRow.getByTestId("intl-export-TITLE")).toHaveText("Memories Awakened");
+  await expect(mp3Row.getByTestId("intl-export-TITLE_INTL")).toHaveText("Memories Awakened");
+  await row.getByTestId("intl-check").uncheck();
+  await expect(preview.getByTestId("intl-export-destination").filter({ visible: true })).toHaveCount(2);
+  await expect(preview.getByTestId("intl-export-TITLE").filter({ visible: true })).toHaveText(["記憶を呼び起こす瀧", "記憶を呼び起こす瀧"]);
+  await expect(preview.getByTestId("intl-export-TITLE_INTL").filter({ visible: true })).toHaveText(["Omitted", "Omitted"]);
+  await row.getByTestId("intl-check").check();
+  await expect(flacRow.getByTestId("intl-export-TITLE")).toHaveText("Memories Awakened");
+  await row.getByTestId("intl-result").clear();
+  await expect(preview.getByTestId("intl-export-TITLE").filter({ visible: true })).toHaveText(["記憶を呼び起こす瀧", "記憶を呼び起こす瀧"]);
+
+  await api.json("put", profileUrl, { ...profile, flac, mp3: { ...mp3, enabled: false } });
+  await page.reload();
+  const internationalOnly = await openExportPreview(row);
+  await expect(internationalOnly.getByTestId("intl-export-destination").filter({ visible: true })).toHaveCount(1);
+  await expect(destination(internationalOnly, "flac").getByTestId("intl-export-TITLE")).toHaveText("Evoking Memories");
+  await expect(destination(internationalOnly, "mp3")).toBeHidden();
+  await internationalOnly.getByText("Formats off by default").click();
+  await expect(destination(internationalOnly, "mp3").getByTestId("intl-export-TITLE")).toBeVisible();
+  await expect(destination(internationalOnly, "mp3").getByTestId("intl-export-TITLE")).toHaveText("記憶を呼び起こす瀧 (Evoking Memories)");
+  const { tracks } = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album.id}/tracks`);
+  expect(tracks.find((track) => track.id === ids[0])?.tags.TITLE_INTL).toBeUndefined();
 });
