@@ -2343,5 +2343,44 @@ export interface ListeningDashboard {
   unfinished: ListeningTrack[];
   unfinished_albums: (ListeningTrack & { completed: number; total: number })[];
   rediscover: ListeningTrack[];
+  old_favorites: ListeningTrack[];
   unheard: ListeningTrack[];
+}
+
+
+export interface SharedTrack extends ListeningTrack {
+  disc: number | null;
+  track: number | null;
+  cover: boolean;
+  sample_rate: number | null;
+  channels: number | null;
+  size: number;
+}
+
+export interface SharedEntry {
+  track_id: number;
+  item: SharedTrack | null;
+}
+
+export interface SharedPlaylist {
+  id: number;
+  name: string;
+  revision: number;
+  count: number;
+  comment: string;
+  updated_at: number;
+}
+
+export interface SharedPlaylistDetail extends SharedPlaylist {
+  items: SharedEntry[];
+}
+
+export interface SharedCollections {
+  playlists: SharedPlaylist[];
+  favorites: SharedEntry[];
+}
+
+export interface SharedFavoriteStatus {
+  starred: boolean;
+  available: boolean;
 }

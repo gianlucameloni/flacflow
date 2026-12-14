@@ -98,10 +98,17 @@ between tracks still depends on the browser and codec.
 
 ### Playlists and favorites
 
-Save the queue as a named playlist in *Now playing*. Unlike a smart playlist,
-it keeps the order and repeated entries you choose. You can rename, replace
-or remove a list. Favorites and playlists stay in this browser. Recent listening
-is off until you enable it. Clear it at any time.
+Save the queue as a named playlist in *Now playing*. The playlist keeps the
+order and repeated entries you choose. You can rename, replace or remove it.
+*Save queue as playlist* and *Add to favorites* use this browser's storage.
+
+Choose *Share queue as playlist*, *Share a copy* beside an existing playlist, or
+*Add to shared favorites* to save indexed exports on the FlacFlow server.
+In *Library → Shared collections*, play, edit, or remove shared playlists and
+manage shared favorites. The same collections are available to other FlacFlow
+browsers and authenticated Subsonic clients. A playlist you share as a copy
+has its own name and entries. Shared collections accept indexed exports.
+For a playlist or favorite that includes reference tracks, use browser storage.
 
 Download a playlist as M3U8 for a player that can read the same paths. If FlacFlow
 runs in Docker, these are container paths. Check the skipped count for tracks that
@@ -121,8 +128,9 @@ selected period and shows measured minutes and listening patterns in UTC.
 Equivalent format copies group together when the index identifies the same
 edition. Repeated plays still count separately. *Rediscover* offers tracks with
 no retained plays, tracks last played more than 30 days ago, and unfinished
-tracks and albums. A web play completes after at least 90% of the track has
-been heard.
+tracks and albums. Shared favorites saved at least 30 days ago also appear
+if they have no recent play. A web play completes after at least 90% of the
+track has been heard.
 
 Use *Listening privacy* to exclude this browser or individual Subsonic devices,
 stop recording, change the retention period, or clear all shared history.
@@ -151,9 +159,10 @@ FlacFlow won't convert a lossy source to FLAC. For a strict bitrate limit,
 choose a lossy format. Changing the device preference may require refreshing
 the player's cached library.
 
-The server is disabled by default. It provides read-only browsing, search, artwork, downloads
-and streaming for indexed exports. It excludes purchases, the workspace and
-reference folders. Browser playlists and favorites stay local. Listening history
+The server is disabled by default. It provides browsing, search, artwork,
+downloads and streaming for indexed exports. A compatible client can create,
+edit or remove a shared playlist, or star and unstar an exported song. All
+authenticated devices can use these shared collections. Listening history
 records submitted plays if you enable it. Players that require legacy password
 authentication or additional Subsonic features may not work.
 

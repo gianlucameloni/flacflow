@@ -19,6 +19,7 @@ import {
 import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
 import { libraryParams, libraryPlayTrack } from "../components/libraryBrowse";
 import { usePlayer } from "../components/Player";
+import { SharedLibraryCollections } from "../components/SharedLibraryCollections";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -173,7 +174,7 @@ export function LibraryPage() {
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-3">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><LibraryListening />{roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>}</>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><LibraryListening /><SharedLibraryCollections />{roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">

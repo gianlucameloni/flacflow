@@ -11,6 +11,7 @@ import { AudioComparison } from "./AudioComparison";
 import { PlayerLyrics } from "./PlayerLyrics";
 import { PlayerSignalPath } from "./PlayerSignalPath";
 import { PlayerCollections, PlayerFavoriteButton } from "./PlayerCollections";
+import { SharedFavoriteButton } from "./SharedLibraryCollections";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -43,7 +44,10 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             <Button size="sm" aria-expanded={signalOpen} onClick={() => setSignalOpen(!signalOpen)}>{t("signal.title")}</Button>
             {!p.current.previewKey && duration >= MIN_PASSAGE_SECONDS && !p.audioUnavailable &&
               <Button size="sm" aria-haspopup="dialog" onClick={() => setComparisonUrl(url)}>{t("comparison.eq")}</Button>}
-            {p.current.libraryId && <PlayerFavoriteButton item={p.current} />}
+            {p.current.libraryId && <>
+              <PlayerFavoriteButton item={p.current} />
+              <SharedFavoriteButton item={p.current} />
+            </>}
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import type {
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   ListeningDashboard, ListeningOptions, ListeningReport,
+  SharedCollections, SharedFavoriteStatus, SharedPlaylist, SharedPlaylistDetail,
   WorkspaceVersions,
   VersionReviewRequest,
   VersionIntegrationInput,
@@ -254,6 +255,19 @@ export const api = {
     request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}`, { signal, cache: "no-store" }),
   clearLibraryListening: (id?: string) =>
     request<void>(`api/library/listening${id ? `/${encodeURIComponent(id)}` : ""}`, { method: "DELETE" }),
+  sharedCollections: () => request<SharedCollections>("api/library/shared", { cache: "no-store" }),
+  sharedPlaylist: (id: number, signal?: AbortSignal) =>
+    request<SharedPlaylistDetail>(`api/library/shared/playlists/${id}`, { signal, cache: "no-store" }),
+  createSharedPlaylist: (name: string, track_ids: number[]) =>
+    request<SharedPlaylist>("api/library/shared/playlists", { method: "POST", ...json({ name, track_ids }) }),
+  updateSharedPlaylist: (id: number, body: { name: string; revision: number; track_ids: number[] }) =>
+    request<SharedPlaylist>(`api/library/shared/playlists/${id}`, { method: "PUT", ...json(body) }),
+  removeSharedPlaylist: (id: number, revision: number) =>
+    request<void>(`api/library/shared/playlists/${id}?revision=${revision}`, { method: "DELETE" }),
+  sharedFavorite: (id: number) =>
+    request<SharedFavoriteStatus>(`api/library/shared/favorites/${id}`, { cache: "no-store" }),
+  setSharedFavorite: (id: number, starred: boolean) =>
+    request<void>(`api/library/shared/favorites/${id}`, { method: "PUT", ...json({ starred }) }),
   libraryTrackAvailability: (track_ids: number[], signal?: AbortSignal) =>
     request<Record<number, LibraryTrackAvailability>>("api/library/tracks/availability", { method: "POST", ...json({ track_ids }), signal }),
   libraryPlaylistM3u8: (track_ids: number[]) =>

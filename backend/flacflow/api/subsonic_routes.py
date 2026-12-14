@@ -14,7 +14,7 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MultiDict
 
-from ..core import library, library_listening
+from ..core import library, library_listening, subsonic_collections
 from ..core.subsonic_catalog import _integer, catalog
 from ..core.subsonic_devices import DeviceOptions, Devices
 from ..core.subsonic_media import media
@@ -156,18 +156,29 @@ def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Resp
                            for i, track_id in enumerate(ids)]
                 library_listening.scrobble(session, library.Access(app.settings), device.username, reports)
                 return reply(params, {})
+            if method in subsonic_collections.METHODS:
+                if request.method == "HEAD" and method in subsonic_collections.MUTATIONS:
+                    return error(params, 10, "Use GET or POST to edit collections.")
+                access = library.Access(app.settings)
+                payload = subsonic_collections.dispatch(session, access, method, device.username, values)
+                if method in {"getPlaylist", "createPlaylist"}:
+                    subsonic_collections.decorate_favorites(session, access, payload)
+                return reply(params, payload)
             if method == "getUser":
                 if params.get("username", device.username) != device.username:
                     return error(params, 50, "Access denied.")
                 folders = catalog(session, app.settings, "getMusicFolders", {}, device.format)
                 return reply(params, {"user": {
                     "username": device.username, "streamRole": True, "downloadRole": True,
-                    "adminRole": False, "folder": [f["id"] for f in folders["musicFolders"]["musicFolder"]],
+                    "adminRole": False, "playlistRole": True, "folder": [f["id"] for f in folders["musicFolders"]["musicFolder"]],
                 }})
 
-            return reply(params, catalog(session, app.settings, method, params, device.format))
+            payload = catalog(session, app.settings, method, params, device.format)
+            return reply(params, subsonic_collections.decorate_favorites(session, library.Access(app.settings), payload))
     except NotImplementedError:
         return error(params, 0, "Unsupported method.")
+    except PermissionError:
+        return error(params, 50, "Access denied.")
     except (KeyError, FileNotFoundError):
         return error(params, 70, "Resource unavailable.")
     except (ValueError, OverflowError):

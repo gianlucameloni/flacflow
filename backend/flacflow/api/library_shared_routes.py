@@ -1,0 +1,143 @@
+"""Private web API for explicitly shared Library collections."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, Response
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from ..core import library_shared as shared
+from ..core.library import Access
+from ..db.models import LibrarySharedFavorite
+from ..db.session import begin_write
+from ..i18n import fail
+from ..settings import Settings
+from .deps import get_session, get_settings_dep
+
+router = APIRouter(prefix="/api/library/shared")
+TrackID = Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
+RouteID = Annotated[int, Path(ge=1, le=2**53 - 1)]
+PRIVATE = {"Cache-Control": "private, no-store"}
+
+
+def _private(response: Response) -> None:
+    response.headers.update(PRIVATE)
+
+
+class CreatePlaylist(BaseModel):
+    name: str = Field(max_length=shared.NAME_LIMIT)
+    track_ids: list[TrackID] = Field(max_length=shared.TRACK_LIMIT)
+
+
+class UpdatePlaylist(BaseModel):
+    name: str = Field(max_length=shared.NAME_LIMIT)
+    revision: int = Field(strict=True, ge=1, le=2**53 - 1)
+    track_ids: list[TrackID] | None = Field(default=None, max_length=shared.TRACK_LIMIT)
+
+
+class Favorite(BaseModel):
+    starred: bool
+
+
+@contextmanager
+def _issues() -> Iterator[None]:
+    try:
+        yield
+    except KeyError as exc:
+        raise fail(404, "library.shared_missing") from exc
+    except shared.ConcurrentEdit as exc:
+        raise fail(409, "library.shared_changed") from exc
+    except shared.DuplicateName as exc:
+        raise fail(409, "library.shared_duplicate") from exc
+    except FileNotFoundError as exc:
+        raise fail(422, "library.shared_exports_only") from exc
+    except ValueError as exc:
+        raise fail(422, "library.shared_invalid") from exc
+
+
+@router.get("", dependencies=[Depends(_private)])
+def collections(session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep)) -> dict:
+    favorites = shared.favorites(session)
+    tracks = shared.exports(session, Access(settings), (row.track_id for row in favorites))
+    return {
+        "playlists": [shared.playlist_summary(row) for row in shared.playlists(session)],
+        "favorites": [
+            {"track_id": row.track_id, "item": shared.export_info(tracks[row.track_id]) if row.track_id in tracks else None}
+            for row in favorites
+        ],
+    }
+
+
+@router.post("/playlists", status_code=201, dependencies=[Depends(_private)])
+def create_playlist(
+    body: CreatePlaylist, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    with _issues():
+        begin_write(session)
+        access = Access(settings)
+        row = shared.save(session, access, name=body.name, ids=body.track_ids)
+        result = shared.playlist_summary(row)
+        session.commit()
+        return result
+
+
+@router.get("/playlists/{playlist_id}", dependencies=[Depends(_private)])
+def playlist(
+    playlist_id: RouteID, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    with _issues():
+        return shared.playlist_info(session, Access(settings), shared.playlist(session, playlist_id))
+
+
+@router.put("/playlists/{playlist_id}", dependencies=[Depends(_private)])
+def update_playlist(
+    playlist_id: RouteID, body: UpdatePlaylist, session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    with _issues():
+        begin_write(session)
+        row = shared.playlist(session, playlist_id)
+        shared.save(
+            session, Access(settings), row=row, expected_revision=body.revision, name=body.name,
+            ids=row.track_ids if body.track_ids is None else body.track_ids,
+        )
+        result = shared.playlist_summary(row)
+        session.commit()
+        return result
+
+
+@router.delete("/playlists/{playlist_id}", status_code=204)
+def delete_playlist(
+    playlist_id: RouteID, revision: int = Query(ge=1, le=2**53 - 1),
+    session: Session = Depends(get_session),
+) -> Response:
+    with _issues():
+        begin_write(session)
+        row = shared.playlist(session, playlist_id)
+        if row.revision != revision:
+            raise shared.ConcurrentEdit
+        session.delete(row)
+        session.commit()
+    return Response(status_code=204, headers=PRIVATE)
+
+
+@router.get("/favorites/{track_id}", dependencies=[Depends(_private)])
+def favorite(
+    track_id: RouteID, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict:
+    return {"starred": session.get(LibrarySharedFavorite, track_id) is not None,
+            "available": track_id in shared.exports(session, Access(settings), [track_id])}
+
+
+@router.put("/favorites/{track_id}", status_code=204)
+def set_favorite(
+    track_id: RouteID, body: Favorite, session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    with _issues():
+        begin_write(session)
+        shared.set_favorites(session, Access(settings), [track_id], body.starred, verify_removal=False)
+        session.commit()
+    return Response(status_code=204, headers=PRIVATE)
