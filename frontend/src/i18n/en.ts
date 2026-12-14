@@ -3539,6 +3539,7 @@ export const en: Record<MessageKey, Message> = {
   "be.integrity.signal": "flac terminated by signal {sig}",
   "be.integrity.start_failed": "Cannot start flac: {error}",
   "be.integrity.unverifiable": "The STREAMINFO MD5 is missing: the file decodes but the audio cannot be compared",
+  "be.intl.credit_invalid": "the artist credit or its separators have changed. Reopen the review and try again.",
   "be.intl.detail": { one: "{where} · {year} · {n} track", other: "{where} · {year} · {n} tracks" },
   "be.intl.detail_bare": "{where}",
   "be.intl.detail_mb_alias": "MusicBrainz · English alias",

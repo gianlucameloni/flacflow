@@ -3539,6 +3539,7 @@ export const it = {
   "be.integrity.signal": "flac terminato dal segnale {sig}",
   "be.integrity.start_failed": "Impossibile avviare flac: {error}",
   "be.integrity.unverifiable": "L'MD5 dello STREAMINFO è assente: il file si decodifica ma non si può confrontare l'audio",
+  "be.intl.credit_invalid": "il credito artistico o i suoi separatori sono cambiati. Riapri la revisione e riprova.",
   "be.intl.detail": { one: "{where} · {year} · {n} traccia", other: "{where} · {year} · {n} tracce" },
   "be.intl.detail_bare": "{where}",
   "be.intl.detail_mb_alias": "MusicBrainz · alias inglese",

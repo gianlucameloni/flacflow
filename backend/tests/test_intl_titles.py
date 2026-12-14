@@ -775,7 +775,8 @@ def test_api_apply_validates_and_refuses_during_an_export(client, library, monke
     assert "TITLE_INTL" not in tags_of(client, ids["一"])
 
 
-def test_individual_artist_credits_round_trip_and_export(client, library, settings, monkeypatch):
+@pytest.mark.parametrize("mode", ["off", "compose", "keep", "compose_keep"])
+def test_individual_artist_credits_round_trip_and_export(client, library, settings, monkeypatch, mode):
     open_ws(client)
     aid = album_id(client, "Night")
     ids = list(japanese(client, aid).values())
@@ -834,18 +835,26 @@ def test_individual_artist_credits_round_trip_and_export(client, library, settin
     assert client.post("/api/workspace/redo").status_code == 200
     assert client.get(url).json()["artist_credits"] == saved
 
-    profile = put_profile(client, flac={"template": STD, "intl_titles": "compose"})
+    profile = put_profile(client, flac={"template": STD, "intl_titles": mode})
     export = plan(client, ("flac",), [aid], profile=profile)
     assert export["ok"], export
     assert run_export(client, export)["totals"]["error"] == 0
-    for title, expected in zip(
+    for title, expected, original, tid in zip(
         ("一", "二", "三", "四"),
         ([f"{name} ({intl})"], [f"{name} ({intl}), RADWIMPS"], [f"RADWIMPS,  {name} ({intl})"], [other, f"{name} ({intl})"]),
+        orig_artists, ids,
         strict=True,
     ):
         audio = flac_of(settings.export_flac, f"{title}.flac")
-        assert audio["ARTIST"] == expected
-        assert audio["ALBUMARTIST"] == [f"{name} ({intl})、{other} (Hoshino, Inc.)", "RADWIMPS"]
+        composed = mode in ("compose", "compose_keep")
+        assert audio["ARTIST"] == (expected if composed else original)
+        combined = f"{name} ({intl})、{other} (Hoshino, Inc.)"
+        assert audio["ALBUMARTIST"] == [combined if composed else group, "RADWIMPS"]
+        for key in ("ARTIST_INTL", "ALBUMARTIST_INTL"):
+            if mode in ("keep", "compose_keep"):
+                assert audio[key] == T.get_values(tags_of(client, tid), key)
+            else:
+                assert key not in audio
         assert not {k.upper() for k in audio} & T.INTL_CREDIT_KEYS.keys()
 
 
