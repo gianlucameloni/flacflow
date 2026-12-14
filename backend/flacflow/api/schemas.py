@@ -31,3 +31,9 @@ class TimelineMoveRequest(BaseModel):
     cursor: int = Field(ge=0)
     head_revision: str = Field(min_length=1, max_length=128)
     target: int = Field(ge=0)
+
+
+class RemoveAlbumsRequest(BaseModel):
+    workspace_id: int = Field(gt=0)
+    album_ids: list[int] = Field(min_length=1)
+    token: str | None = Field(default=None, min_length=1, max_length=64)

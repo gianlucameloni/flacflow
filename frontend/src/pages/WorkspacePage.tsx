@@ -1,3 +1,4 @@
+import { RemoveAlbums } from "../components/RemoveAlbums";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
@@ -180,6 +181,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: 
                 {t("workspace.exportSelected", { n: picked.size })} <ArrowRight size={14} aria-hidden />
               </Link>
             )}
+            {workspaceId != null && <RemoveAlbums workspaceId={workspaceId} selected={all.filter((a) => picked.has(a.id))}
+              tracks={tracks} onDone={() => setPicked(new Set())} />}
           </>
         }
         allTracks={tracks}

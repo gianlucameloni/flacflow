@@ -179,7 +179,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ path }),
     }),
-  /** ``discard``: close although there are unexported changes (DESIGN 14.1) */
+  previewRemoveAlbums: (workspace_id: number, album_ids: number[]) =>
+    request<{ token: string; track_count: number; unexported: number; close: boolean; reset_history: boolean }>(
+      "api/workspace/remove-albums", { method: "POST", ...json({ workspace_id, album_ids }) }),
+  removeAlbums: (workspace_id: number, album_ids: number[], token: string) =>
+    request<{ removed: number; closed: boolean }>("api/workspace/remove-albums", {
+      method: "POST", ...json({ workspace_id, album_ids, token }),
+    }),
   closeWorkspace: (discard = false) => request<void>(`api/workspace${discard ? "?discard=true" : ""}`, { method: "DELETE" }),
   libraryFolders: () => request<LibraryFolder[]>("api/library/folders"),
   libraryScan: () => request<LibraryScan>("api/library/scan"),

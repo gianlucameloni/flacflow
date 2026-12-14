@@ -133,6 +133,16 @@ The sheet must name one FLAC image in the same folder and list consecutive audio
 
 Review and export the split tracks as usual. Cleanup offers *Remove from workspace*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
 
+## Remove albums from the workspace
+
+In *By album*, tick the albums you want to set aside and choose *Remove from workspace*.
+Review the folders and track count before confirming. The source files and previous exports
+stay on disk. Any unexported edits to those albums are lost. Reopen the purchase to load
+the originals again.
+
+FlacFlow tells you if removing the albums will reset undo and redo. Edits to the remaining
+albums stay in place. Removing every album closes the workspace.
+
 ## Compare versions
 
 Bought the same album from two stores? Open the folder that contains both purchases.

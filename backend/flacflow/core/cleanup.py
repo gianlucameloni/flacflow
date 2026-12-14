@@ -1614,15 +1614,16 @@ def execute_cleanup(
     return report
 
 
-def _forget(session: Session, ws: Workspace, track_ids: list[int]) -> None:
-    """Drop the exported tracks (and albums left empty) from the workspace; the history is reset
-    because it may reference removed tracks."""
+def _forget(session: Session, ws: Workspace, track_ids: list[int], *, reset_history: bool = True) -> None:
+    """Forget tracks and empty albums. Keep history only if it cannot reference either."""
     if not track_ids:
         return
-    for model in (Change, Changeset):
-        for row in session.exec(select(model)).all():
-            session.delete(row)
-    session.flush()
+    if reset_history:
+        for model in (Change, Changeset):
+            for row in session.exec(select(model)).all():
+                session.delete(row)
+        ws.undo_cursor = 0
+        session.flush()
     for t in session.exec(select(Track).where(col(Track.id).in_(track_ids or [-1]))).all():
         if t.staged_path:  # the converted copy goes with the track; the original was handled above
             Path(t.staged_path).unlink(missing_ok=True)
@@ -1634,7 +1635,6 @@ def _forget(session: Session, ws: Workspace, track_ids: list[int]) -> None:
             session.delete(a)
     session.flush()
     discard_session_cache(session, keep_album_ids=used)  # DESIGN 14.1: the session's caches go after the cleanup
-    ws.undo_cursor = 0
     ws.track_count = len(session.exec(select(Track).where(Track.workspace_id == ws.id)).all())
     ws.album_count = len(used)
     session.add(ws)
