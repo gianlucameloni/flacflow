@@ -164,6 +164,30 @@ def test_archive_copy_requires_explicit_opt_in_for_unverified_exports(aclient, l
     assert hash_tree(arch / NIGHT) == hash_tree(settings.source / NIGHT)
 
 
+def test_archive_copy_does_not_overwrite_unconfirmed_late_conflicts(aclient, library, settings, arch, monkeypatch):
+    set_archive(aclient, str(arch))
+    open_ws(aclient, NIGHT)
+    run = export(aclient)
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    preview = _preview(aclient, url)
+    assert preview["conflict_count"] == 0
+    before = hash_tree(settings.source)
+    archive_one = cleanup._archive_one
+
+    def create_conflict(src, dest, *args, **kwargs):
+        dest.mkdir(parents=True)
+        (dest / FIRST).write_bytes(b"late arrival")
+        return archive_one(src, dest, *args, **kwargs)
+
+    monkeypatch.setattr(cleanup, "_archive_one", create_conflict)
+    response = _archive(aclient, url, preview, policy="overwrite")
+    assert response.status_code == 200, response.text
+    assert response.json()["skipped_count"] == 1
+    assert response.json()["tracks"] == 3
+    assert (arch / NIGHT / FIRST).read_bytes() == b"late arrival"
+    assert hash_tree(settings.source) == before
+
+
 def test_archive_copy_rolls_back_a_corrupted_extra(aclient, library, settings, arch, monkeypatch):
     set_archive(aclient, str(arch))
     open_ws(aclient, NIGHT)

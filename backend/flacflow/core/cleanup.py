@@ -1403,8 +1403,11 @@ def _archive_targets(
     ap = build_archive_plan(session, settings, ws, run, plan, root, choice.groups, copy_only=copy_only)
     if choice.token is not None and choice.token != ap.token:
         raise CleanupError(Msg("cleanup.archive_stale"))
-    if choice.policy == "overwrite" and not choice.confirm_overwrite and (ap.conflicts or plan.archive_only_targets):
-        raise CleanupError(Msg("cleanup.overwrite_unconfirmed"))
+    policy = choice.policy
+    if policy == "overwrite" and not choice.confirm_overwrite:
+        if ap.conflicts or plan.archive_only_targets:
+            raise CleanupError(Msg("cleanup.overwrite_unconfirmed"))
+        policy = "skip"  # a conflict that appears while the job runs is still unconfirmed
     for g in ap.groups:  # nothing is touched unless every group that moves has a usable destination
         if g.do_not_move and any(t.archive_only for t in g.targets):
             raise CleanupError(Msg("cleanup.archive_only_no_move"))
@@ -1500,7 +1503,7 @@ def _archive_targets(
                     fail(problem)
                     continue
                 try:
-                    done = _archive_one(path, t.to, g.destination, choice.policy, rel,
+                    done = _archive_one(path, t.to, g.destination, policy, rel,
                                         copy_only=copy_only, guard=guard)
                 except PartialMove as exc:
                     fail(Msg("cleanup.partial", dest=str(t.to), error=error_msg(exc)))
