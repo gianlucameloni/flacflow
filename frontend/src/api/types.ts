@@ -2174,6 +2174,23 @@ export interface LibraryTrack {
   duration: number;
   available: boolean;
 }
+export interface LibraryAlbumResult extends LibraryAlbum {
+  matched_tracks: number;
+}
+export interface LibraryTrackResult extends LibraryTrack {
+  album: LibraryAlbum;
+  tags: Record<string, string[]>;
+}
+export interface LibraryFacetValue {
+  key: string;
+  value: string;
+  tracks: number;
+}
+export const libraryFacets = ["artist", "genre", "year", "label", "format", "resolution", "source", "missing"] as const;
+export type LibraryFacet = (typeof libraryFacets)[number];
+export type LibraryFilters = Partial<Record<LibraryFacet, string[]>>;
+export type LibraryQuery = LibraryFilters & { q?: string; folder_id?: number };
+export type LibraryQueueQuery = LibraryQuery & { album_ids?: number[]; track_ids?: number[]; scope?: "matches" | "albums" };
 export interface LibraryMatches {
   workspace_id: number | null;
   albums: Record<string, {

@@ -1,6 +1,7 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
 import type {
   LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches,
+  LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   WorkspaceVersions,
   TagCoverage,
   ReviewCorrection,
@@ -204,11 +205,21 @@ export const api = {
   libraryRemove: (id: number) => request<void>(`api/library/folders/${id}`, { method: "DELETE" }),
   libraryCancel: () => request<LibraryScan>("api/library/scan/cancel", { method: "POST" }),
   libraryAlbums: (query: URLSearchParams, signal: AbortSignal) =>
-    request<{ items: LibraryAlbum[]; total: number }>(`api/library/albums?${query}`, { signal }),
+    request<{ items: LibraryAlbumResult[]; total: number }>(`api/library/albums?${query}`, { signal }),
+  libraryTracks: (query: URLSearchParams, signal: AbortSignal) =>
+    request<{ items: LibraryTrackResult[]; total: number }>(`api/library/tracks?${query}`, { signal }),
+  libraryFacets: (signal: AbortSignal) =>
+    request<{ facets: Record<LibraryFacet, LibraryFacetValue[]>; legacy_tracks: number }>("api/library/facets", { signal }),
+  libraryQueue: (body: LibraryQueueQuery) =>
+    request<{ items: LibraryTrackResult[]; unavailable: number }>("api/library/queue", { method: "POST", ...json(body) }),
   similarMusic: (id: number, kind: "artist" | "recording") =>
     request<{ matched: boolean; items: { id: string; name: string; detail: string }[] }>(
       `api/library/tracks/${id}/similar/${kind}`, { method: "POST" }),
   libraryAlbum: (id: number) => request<{ album: LibraryAlbum; tracks: LibraryTrack[] }>(`api/library/albums/${id}`),
+  libraryBrowseAlbum: (id: number, query: URLSearchParams, signal: AbortSignal) =>
+    request<{ album: LibraryAlbumResult; tracks: (LibraryTrack & { matched: boolean })[] }>(
+      `api/library/albums/${id}?${query}`, { signal },
+    ),
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   albums: () => request<AlbumSummary[]>("api/albums"),

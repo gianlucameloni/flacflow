@@ -64,3 +64,52 @@ test("index, search and play without a workspace, then match a new purchase and 
     }
   }
 });
+
+test("search matching tracks, change album playback scope, and restore a saved track view", async ({ api, page, state }) => {
+  const purchase = "Acquisti/2026-12 OTOTOY/Night Signals";
+  const copy = path.join(state.exportFlac, "Library exploration/Night Signals");
+  fs.cpSync(path.join(state.source, purchase), copy, { recursive: true });
+  const result = await api.json<{ folder_id: number }>("post", "/api/library/folders", { path: copy });
+  try {
+    await page.goto("/#/library");
+    const search = page.getByTestId("library-search");
+    await search.fill("Opening");
+    const card = page.getByTestId("library-album");
+    await expect(card).toContainText("1 of 6 tracks match");
+    await card.click();
+    const dialog = page.getByTestId("library-detail");
+    await expect(dialog.getByRole("listitem")).toHaveCount(6);
+    await dialog.getByRole("checkbox", { name: "Show only matching tracks" }).check();
+    await expect(dialog.getByRole("listitem")).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Play album", exact: true }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByTestId("player-title")).toContainText("Opening");
+    await expect(page.getByTestId("player-next")).toBeEnabled();
+    await card.click();
+    await dialog.getByRole("button", { name: "Play matching tracks" }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByTestId("player-next")).toBeDisabled();
+
+    await page.getByRole("button", { name: "Album table" }).click();
+    await expect(page.getByRole("table").getByRole("button", { name: "Night Signals" })).toBeVisible();
+    await page.getByRole("button", { name: "Tracks", exact: true }).click();
+    const tracks = page.getByTestId("library-track");
+    await expect(tracks).toHaveCount(1);
+    await page.getByText("Columns", { exact: true }).click();
+    await page.getByRole("checkbox", { name: "File path" }).check();
+    await page.getByRole("button", { name: "Save view", exact: true }).click();
+    await page.getByRole("textbox", { name: "View name" }).fill("Openings");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await search.clear();
+    await expect(tracks).toHaveCount(6);
+    await page.getByRole("combobox", { name: "Saved views" }).selectOption("Openings");
+    await expect(tracks).toHaveCount(1);
+    await page.reload();
+    await expect(search).toHaveValue("Opening");
+    await expect(page.getByRole("columnheader", { name: "File path" })).toBeVisible();
+    await tracks.getByRole("checkbox", { name: "Select Opening" }).check();
+    await expect(page.getByRole("button", { name: "Play selection" })).toBeEnabled();
+  } finally {
+    await api.json("delete", `/api/library/folders/${result.folder_id}`);
+  }
+});

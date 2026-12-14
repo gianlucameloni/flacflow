@@ -11,8 +11,16 @@ and pick an export or reference folder. If you have a FLAC collection and a
 smaller copy for your phone, start with the FLAC folder. Indexing both gives
 you a separate result for each copy.
 
-Search by artist, album, edition or source. Open an album to see where it
-lives, check its tracks and play it. After an export, FlacFlow refreshes the indexed
+Search for a track, guest, album or edition. You can use names in the original script
+or their international forms if both are in the files. Refresh an older index once to
+pick up the additional tags.
+
+Pick several values in a filter to include any of them. A second filter narrows the
+results. For example, choose *Jazz* and *Fusion*, then *FLAC*. Switch between album
+covers, a list of albums and a track table without losing your filters. Save a view
+to repeat the search in this browser.
+
+Open an album to play the matching tracks or the whole record. After an export, FlacFlow refreshes the indexed
 export folders it wrote to. It reuses metadata for unchanged files. If you add or
 move music outside FlacFlow, choose *Refresh index* under *Indexed folders*. *Remove from index* forgets that folder
 and leaves its files on disk.

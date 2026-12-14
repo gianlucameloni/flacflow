@@ -1,0 +1,188 @@
+"""Queries across the persistent library, with filters matched against the same track."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import func, or_
+from sqlmodel import Session, col, select
+
+from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
+from .library import Access, album_view, track_view
+from .scan import natural_key
+from .versions import normalized
+
+FACETS = ("artist", "genre", "year", "label", "format", "resolution", "source", "missing")
+Value = Annotated[str, StringConstraints(max_length=1000)]
+
+
+class Browse(BaseModel):
+    q: str = Field("", max_length=300)
+    folder_id: int | None = Field(None, ge=1)
+    artist: list[Value] = Field(default_factory=list, max_length=100)
+    genre: list[Value] = Field(default_factory=list, max_length=100)
+    year: list[Value] = Field(default_factory=list, max_length=100)
+    label: list[Value] = Field(default_factory=list, max_length=100)
+    format: list[Value] = Field(default_factory=list, max_length=100)
+    resolution: list[Value] = Field(default_factory=list, max_length=100)
+    source: list[Value] = Field(default_factory=list, max_length=100)
+    missing: list[Value] = Field(default_factory=list, max_length=100)
+
+
+class Page(Browse):
+    offset: int = Field(0, ge=0)
+    limit: int = Field(50, ge=1, le=100)
+
+
+class Queue(Browse):
+    album_ids: list[int] | None = None
+    track_ids: list[int] | None = None
+    scope: Literal["matches", "albums"] = "matches"
+
+
+def _conditions(query: Browse) -> list:
+    conditions = [
+        or_(col(LibraryAlbum.search_text).contains(term, autoescape=True),
+            col(LibraryTrack.search_text).contains(term, autoescape=True))
+        for term in dict.fromkeys(normalized(query.q).split())
+    ]
+    if query.folder_id is not None:
+        conditions.append(LibraryAlbum.folder_id == query.folder_id)
+    for facet in FACETS:
+        values = {normalized(v) for v in getattr(query, facet)} - {""}
+        if values:
+            conditions.append(col(LibraryTrack.id).in_(
+                select(LibraryTrackValue.track_id).where(
+                    LibraryTrackValue.field == facet,
+                    col(LibraryTrackValue.key).in_(sorted(values)),
+                ),
+            ))
+    return conditions
+
+
+def _track_rows():
+    return (select(LibraryTrack, LibraryAlbum, LibraryFolder)
+            .join(LibraryAlbum, col(LibraryAlbum.id) == col(LibraryTrack.album_id))
+            .join(LibraryFolder, col(LibraryFolder.id) == col(LibraryAlbum.folder_id)))
+
+
+_ALBUM_ORDER = (col(LibraryAlbum.artist_key), col(LibraryAlbum.title_key), col(LibraryAlbum.id))
+_TRACK_ORDER = (
+    *_ALBUM_ORDER, func.coalesce(LibraryTrack.disc, 1),
+    func.coalesce(LibraryTrack.track, 10**9), col(LibraryTrack.path), col(LibraryTrack.id),
+)
+
+
+def _track_item(track: LibraryTrack, album: LibraryAlbum, folder: LibraryFolder, available: bool) -> dict[str, Any]:
+    tags = track.browse_tags if track.browse_tags is not None else track.album_tags
+    return {
+        **track_view(track, available),
+        "album": album_view(album, folder, available),
+        "tags": tags,
+    }
+
+
+def _available(
+    access: Access, roots: dict[int | None, Path | None], folder: LibraryFolder, track: LibraryTrack,
+) -> bool:
+    if folder.id not in roots:
+        roots[folder.id] = access.indexed_root(folder)
+    return access.file(roots[folder.id], track.path, track.signature) is not None
+
+
+def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
+    conditions = _conditions(query)
+    matches = (
+        select(LibraryTrack.album_id, func.count().label("matched_tracks")).join(LibraryAlbum).where(*conditions)
+        .group_by(col(LibraryTrack.album_id)).subquery()
+    )
+    total = session.exec(select(func.count()).select_from(matches)).one()
+    rows = session.exec(
+        select(LibraryAlbum, LibraryFolder, matches.c.matched_tracks).join(LibraryFolder)
+        .join(matches, matches.c.album_id == col(LibraryAlbum.id))
+        .order_by(*_ALBUM_ORDER).offset(query.offset).limit(query.limit)
+    ).all()
+    ids = [album.id for album, _, _ in rows]
+    roots: dict[int | None, Path | None] = {}
+    available = set()
+    for track, album, folder in session.exec(_track_rows().where(*conditions, col(LibraryAlbum.id).in_(ids))):
+        if album.id not in available and _available(access, roots, folder, track):
+            available.add(album.id)
+    return {"items": [
+        {**album_view(album, folder, album.id in available), "matched_tracks": count}
+        for album, folder, count in rows
+    ], "total": total}
+
+
+def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
+    conditions = _conditions(query)
+    total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
+    rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
+    roots: dict[int | None, Path | None] = {}
+    return {"items": [
+        _track_item(track, album, folder, _available(access, roots, folder, track)) for track, album, folder in rows
+    ], "total": total}
+
+
+def facet_choices(session: Session) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {field: [] for field in FACETS}
+    rows = session.exec(
+        select(LibraryTrackValue.field, LibraryTrackValue.key, func.min(LibraryTrackValue.value), func.count())
+        .where(col(LibraryTrackValue.field).in_(FACETS))
+        .group_by(col(LibraryTrackValue.field), col(LibraryTrackValue.key))
+        .order_by(col(LibraryTrackValue.key))
+    )
+    for field, key, value, count in rows:
+        groups[field].append({"key": key, "value": value, "tracks": count})
+    legacy = session.exec(select(func.count()).select_from(LibraryTrack).where(col(LibraryTrack.browse_tags).is_(None))).one()
+    return {"facets": groups, "legacy_tracks": legacy}
+
+
+def detail(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder, query: Browse) -> dict[str, Any]:
+    conditions = _conditions(query)
+    rows = sorted(
+        session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)),
+        key=lambda tr: (tr.disc or 1, tr.track or 10**9, natural_key(tr.path)),
+    )
+    matches = set(session.exec(
+        select(LibraryTrack.id).join(LibraryAlbum).where(LibraryTrack.album_id == album.id, *conditions),
+    ))
+    root = access.indexed_root(folder)
+    values = [
+        {**track_view(track, access.file(root, track.path, track.signature) is not None), "matched": track.id in matches}
+        for track in rows
+    ]
+    return {
+        "album": {**album_view(album, folder, any(v["available"] for v in values)), "matched_tracks": len(matches)},
+        "tracks": values,
+    }
+
+
+def _selected(ids: list[int]):
+    # A single SQL parameter supports selections spanning any number of pages.
+    return select(func.json_each(json.dumps(ids)).table_valued("value").c.value)
+
+
+def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
+    conditions = _conditions(query)
+    if query.album_ids is not None:
+        conditions.append(col(LibraryAlbum.id).in_(_selected(query.album_ids)))
+    if query.track_ids is not None:
+        conditions.append(col(LibraryTrack.id).in_(_selected(query.track_ids)))
+    if query.scope == "albums":
+        conditions = [col(LibraryAlbum.id).in_(
+            select(LibraryTrack.album_id).join(LibraryAlbum).where(*conditions),
+        )]
+    roots: dict[int | None, Path | None] = {}
+    rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER)).yield_per(256)
+    items = []
+    skipped = 0
+    for track, album, folder in rows:
+        if _available(access, roots, folder, track):
+            items.append(_track_item(track, album, folder, True))
+        else:
+            skipped += 1
+    return {"items": items, "unavailable": skipped}
