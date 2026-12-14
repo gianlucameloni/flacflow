@@ -28,7 +28,7 @@ After applying the suffix, check *Album folders with suffixes* in the preview fo
 ### Check source and destination tags
 
 Under *File details*, click the filename in *Source* to see the tags read when FlacFlow
-scanned the file. Workspace edits leave those tags alone. *Archive originals* moves the
+scanned the file. Workspace edits leave those tags alone. *Archive originals* moves or copies the
 original files with their tags intact.
 
 Click the filename in *Destination* to see the tags planned for that particular output.
@@ -391,7 +391,7 @@ shows it as skipped with the reason. A manifest that already exists follows the 
 ## Export history
 
 FlacFlow records every file it wrote and verified (destination, absolute path, size, mtime, sha256 computed on the final bytes,
-source track, album folder, workspace, profile) and the archive moves. Only *verified* files are recorded
+source track, album folder, workspace, profile) and the original files moved or copied to the archive. Only *verified* files are recorded
 (or *written*, if verification is off in the profile); skipped files and files that failed verification do not enter the history.
 
 The history is informational only: no function reads it to decide anything (conflicts, cleanup, purchases, warnings).

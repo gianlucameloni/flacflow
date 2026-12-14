@@ -762,12 +762,14 @@ class ArchiveChoiceIn(BaseModel):
     confirm_overwrite: bool = False
     token: str  # of the preview the choices were made on: a run on changed files is refused
     archive_only_album_ids: list[int] = []
+    copy_only: bool = False
 
 
 class ArchivePreviewIn(BaseModel):
     include_unverified: bool = False
     groups: list[ArchiveGroupIn] = []
     archive_only_album_ids: list[int] = []
+    copy_only: bool = False
 
 
 def _overrides(groups: list[ArchiveGroupIn]) -> dict[str, dict[str, Any]]:
@@ -820,7 +822,8 @@ def archive_preview(
     run = _run(session, run_id)
     try:
         return cleanup_mod.archive_preview(
-            session, settings, ws, run, body.include_unverified, _overrides(body.groups), body.archive_only_album_ids
+            session, settings, ws, run, body.include_unverified, _overrides(body.groups),
+            body.archive_only_album_ids, copy_only=body.copy_only,
         )
     except cleanup_mod.CleanupError as exc:
         raise HTTPException(400, detail(exc)) from exc
@@ -856,8 +859,9 @@ def cleanup_run(
         choice = None
         if body.archive is not None:
             choice = cleanup_mod.ArchiveChoice(
-                _overrides(body.archive.groups), body.archive.policy, body.archive.confirm_overwrite,
-                body.archive.token, body.archive.archive_only_album_ids,
+                groups=_overrides(body.archive.groups), policy=body.archive.policy,
+                confirm_overwrite=body.archive.confirm_overwrite, token=body.archive.token,
+                archive_only_album_ids=body.archive.archive_only_album_ids, copy_only=body.archive.copy_only,
             )
         try:
             cleanup_mod.execute_cleanup(
@@ -872,6 +876,7 @@ def cleanup_run(
             if notifier is not None:
                 notifier.notify("cleanup_done", {
                     "mode": body.mode, "albums": report.get("albums", 0), "tracks": report.get("tracks", 0),
+                    "copy_only": report.get("copy_only", False),
                     "errors": len(report.get("errors") or []),
                 })
             remaining = ws_.track_count
@@ -903,7 +908,10 @@ def cleanup_status(run_id: int, request: Request) -> dict[str, Any]:
     no cleanup ran for this run since the server started."""
     st = request.app.state.cleanup.state()
     if st["run_id"] != run_id:
-        return {**st, "running": False, "run_id": None, "phase": "idle", "report": None, "error": None, "album_status": {}}
+        return {
+            **st, "running": False, "run_id": None, "copy_only": False,
+            "phase": "idle", "report": None, "error": None, "album_status": {},
+        }
     return st
 
 

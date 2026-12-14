@@ -1219,9 +1219,11 @@ export interface ArchiveRule {
 }
 export interface CleanupReport {
   mode: "keep" | "archive" | "delete";
+  copy_only?: boolean;
   deleted: string[];
   /** archive mode: what was moved, from the source to the archive */
   moved?: ArchivedItem[];
+  copied?: ArchivedItem[];
   failed?: { from: string; reason: MsgText }[];
   archive_dir?: string;
   archive_dirs?: string[];
@@ -1370,6 +1372,7 @@ export interface ArchiveGroupChoice {
   do_not_move?: boolean;
 }
 export interface ArchivePreview {
+  copy_only: boolean;
   groups: ArchiveGroup[];
   conflicts: ArchiveConflict[];
   conflict_count: number;
@@ -1407,7 +1410,8 @@ export interface CleanupJobState {
   running: boolean;
   run_id: number | null;
   mode: "keep" | "archive" | "delete" | null;
-  /** idle | preparing | moving | copying | deleting | pruning | done | error */
+  copy_only?: boolean;
+  /** idle | preparing | moving | copying | deleting | pruning | finalizing | done | error */
   phase: string;
   current: string;
   albums_total: number;
@@ -1814,6 +1818,7 @@ export interface ArchiveMoveInfo {
   kind: "folder" | "file" | "zip";
   files: number;
   archive_only?: boolean;
+  copy_only?: boolean;
 }
 export interface HistoryFileInfo {
   id: number;

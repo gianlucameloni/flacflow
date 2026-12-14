@@ -8,7 +8,7 @@ Cleanup is step 3 and has its own page (`#/cleanup`), reached from the *Cleanup*
 
 1. *What happens to the sources*: the three modes as cards.
 2. *Albums*: a table with one row per album (name, source folder relative to the source root, number of files, status). With more than 10 albums a filter box appears. Albums that cannot be taken by cleanup are listed in a collapsed *Not eligible* section, each with the reason.
-3. *Archive* (only for *Archive originals*): one card per group of albums (an archive rule, or the default). The header of a card shows the group name, the number of albums and files, the destination (with *Browse…*), *Keep the path from* and *Do not move*. Below it, a table with one row per album: *Album*, *From* (the path in the source), *To* (the full destination path), *Files* and *Conflicts* (in red when not zero). With several groups, or more than 10 albums, the groups start collapsed. A conflict list (expandable) and the policy for existing files follow.
+3. *Archive* (only for *Archive originals*): one card per group of albums (an archive rule, or the default). The header of a card shows the group name, the number of albums and files, the destination (with *Browse…*) and *Keep the path from*. Below it, a table with one row per album: *Album*, *From* (the path in the source), *To* (the full destination path), *Files* and *Conflicts* (in red when not zero). With several groups, or more than 10 albums, the groups start collapsed. A conflict list (expandable) and the policy for existing files follow.
 4. A footer that stays on screen: a summary ("N albums, M files → K destinations; X conflicts, policy …"), the button for the chosen mode and *Back to export*.
 
 Deleting asks for a final confirmation in a small dialog (type the number of files; one more tick when the export had no FLAC destination). *Overwrite* as the policy for existing files asks for a separate confirmation.
@@ -19,7 +19,7 @@ The cleanup runs as a background job: pressing the button checks everything that
 
 ## Choosing a mode
 
-On the page you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
+On the page you choose between *Remove from workspace* (the source files stay), *Archive originals* (moves or copies them, unmodified, to the archive folder) or *Delete sources and remove* (double confirmation with the number of files). The last choice other than *Delete* is preselected next time. For a clean run of a recognised provider whose automatic mode is off, the page offers to enable it ("This purchase could have run automatically"). After the cleanup you see the report and, with *Continue*, land on the Workspace, whose empty state lists the next purchases.
 
 ## Workspace cleanup
 
@@ -30,7 +30,7 @@ There are three modes:
 | Mode | Effect |
 |---|---|
 | *Remove from workspace* | The source files stay where they are; exported albums are removed from the workspace |
-| *Archive originals* | The source folders are moved, unmodified, to the archive (by [archive rules](#archive-rules) and the choices of the run, see [Archiving originals](#archiving-originals)); preselected if the archive is configured, or when it was the last choice |
+| *Archive originals* | Move or copy the originals to the [archive](#archiving-originals). Both options remove successfully archived albums from the workspace. |
 | *Delete sources and remove* | Permanent deletion, with a second confirmation by typing the number of files |
 
 (The *Processed* folder and the *Move* mode no longer exist. An imported settings file
@@ -90,12 +90,12 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   The settings file includes it; imported on an installation where it cannot be used, it becomes empty,
   with a warning (like the base folders). It is the **default** destination: the one used by every album that no archive rule matches.
 - What *Archive originals* does: for eligible albums (exported and verified, without later edits,
-  including eligible forced tracks) it moves the whole source folder, or only the exported files if
+  including eligible forced tracks) it moves or copies the whole source folder, or only the exported files if
   other tracks remain in the folder, to `<destination>/<path of the album folder from the chosen starting point>`
   (see [Archive rules](#archive-rules)). By default the path is kept **from the source root**:
   `Qobuz/Artist/Album` in the source becomes `<archive>/Qobuz/Artist/Album`.
   It does not follow symbolic links, re-checks the overlap right before writing and never overwrites unless you choose so for the files that exist already (see [Existing files](#existing-files-and-folders)).
-  On the same disk it is a single move; across different disks it copies,
+  When moving between folders on the same disk, FlacFlow can rename the folder. To move across disks, it copies,
   verifies (size and sha256 of the audio files) and only then deletes the source: if anything fails the
   copy is undone and the source stays where it was. A ZIP source is archived as a single file, at the same
   path (the ZIP's own path from the starting point).
@@ -106,25 +106,25 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   and the parent of a ZIP always stay, even when empty. Only empty folders are removed: anything still inside keeps the
   folder. When the workspace folder is itself an album folder whose tracks were all exported, it is archived (or
   deleted) as a whole, cover and extra files included, like any other album folder.
-- History: every move is recorded as information (original path → archive path, date,
+- History: each move or copy is recorded as information (original path → archive path, date,
   run). Nothing reads it back: an archive opened later as a source is a source like any other.
   *Forget* and the history retention delete these entries too.
-- The cleanup report lists every move (from → to), the files left in the source, replaced or renamed (with the reason and counts), the albums removed from the workspace without moving, and any failures with the reason, in the
+- The cleanup report lists each move or copy (from → to), the files left in the source, replaced or renamed (with the reason and counts), the albums removed from the workspace without moving, and any failures with the reason, in the
   run view and in Tools › Export history (*Archived originals*).
 
 ### Archive only for excluded versions
 
 After exporting a version, open Cleanup and choose *Archive originals*. Under *Excluded versions*,
-select *Archive only* for each purchase you want to move. Review its original folder and destination
+select *Archive only* for each purchase you want to archive. Review its original folder and destination
 in the archive preview before starting the cleanup. The report and *Archived originals* in Export
-history mark those moves as *Archive only*.
+history mark those purchases as *Archive only*.
 
 The option requires an excluded version with its own complete source folder and a matching
 version that was fully exported in the current run. FlacFlow checks that the exported audio is still
 readable. Shared folders, ZIP and CUE workspaces, and folders with links or untracked audio stay
 under their existing cleanup rules.
 
-The same archive rules apply. FlacFlow moves each selected folder as it is on disk, including
+The same archive rules apply. FlacFlow moves or copies each selected folder as it is on disk, including
 artwork and other files. Excluded versions stay in the source unless you select them here. The
 choice is manual and applies only to archiving. If you choose *Overwrite*, confirm it before starting.
 
@@ -166,26 +166,33 @@ Rules are configuration: they are part of the settings file (and of the automati
 
 ### Choices for each run
 
-On the Cleanup page, *Archive originals* shows a preview before anything is moved:
+In *Cleanup › Archive originals*, choose how to archive the files for this run. The same choice applies to every group you archive. Your browser remembers it for the next manual cleanup.
+
+- **Move** (selected on first use) transfers the originals to the archive and removes them from the source.
+- **Copy** keeps the originals in the source and writes a separate copy to the archive. FlacFlow checks the size and SHA-256 hash of each copy. The next scan can find the same purchase again. For a ZIP purchase, you keep the original ZIP and get a second ZIP in the archive.
+
+Both options remove successfully archived tracks from the workspace. If you only want to clear the workspace, choose *Remove from workspace* instead.
+
+Check the preview before you start.
 
 - The albums are grouped by the rule that matches them (or the default). For each group: the albums table (where each album comes from and its full destination), the destination (preselected from the rule, editable for this run with the archive folder browser) and the starting point of the path, with its example.
-- *Do not move* (per group): those albums are only removed from the workspace and their source files are not touched.
+- With several groups, you can leave a group out of the archive and just remove its albums from the workspace. With one group, use *Remove from workspace* for the same result.
 - Files that already exist at their destination path are listed as conflicts, with one policy for the whole run (see below).
 
 If the files or the settings change between the preview and the run (a new file in the destination, a changed rule), the run is refused and the preview is refreshed.
 
 ### Existing files and folders
 
-A destination folder that already exists is **not** a conflict: the files are moved into it ("merge", like a logical `mv`) and what is there is left alone.
+FlacFlow can move or copy files into an existing folder without replacing its other contents.
 Only a file that exists at the same destination path is a conflict. The policy, chosen once for the whole run:
 
 | Policy | Effect |
 |---|---|
-| *Keep both* (default) | The file moved in gets a ` (2)` suffix (` (3)`, …); nothing is replaced |
+| *Keep both* (default) | The incoming file gets a ` (2)` suffix (` (3)`, …); nothing is replaced |
 | *Skip* | The file stays in the source and so does its album folder (the folder is not removed while it holds files); the track stays in the workspace |
 | *Overwrite* | Needs an explicit confirmation. The file is written under a temporary name in the destination folder and renamed over the old one, so it is never seen half written. A destination that is a folder or a symbolic link is never replaced: that file is skipped |
 
-The automatic mode uses the rules and their destinations and always *Keep both*: it never overwrites unattended.
+Automatic archiving moves the originals. It uses the rules and their destinations and always *Keep both*: it never overwrites unattended.
 
 ## See also
 

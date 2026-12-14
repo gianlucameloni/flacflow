@@ -256,7 +256,9 @@ def build_message(event: str, data: dict[str, Any], lang: str = DEFAULT_LANGUAGE
                 if data.get("error") else Msg("notify.body.export_failed", reason=reason, profile=profile))
     elif event == "cleanup_done":
         m = str(data.get("mode"))
-        mode: Any = Msg(f"notify.mode.{m}") if m in ("keep", "archive", "delete") else str(data.get("mode", ""))
+        if m == "archive" and data.get("copy_only"):
+            m = "archive_copy"
+        mode: Any = Msg(f"notify.mode.{m}") if m in ("keep", "archive", "archive_copy", "delete") else str(data.get("mode", ""))
         albums, tracks = Msg("notify.n_albums", n=int(data.get("albums", 0))), Msg("notify.n_tracks", n=int(data.get("tracks", 0)))
         body = (Msg("notify.body.cleanup_err", mode=mode, albums=albums, tracks=tracks,
                     errors=Msg("notify.n_errors", n=int(data["errors"])))

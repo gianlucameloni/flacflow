@@ -16,7 +16,7 @@ In an empty Workspace, *Your first export* shows the source path and the destina
 2. **Check the suggested edits.** Choose *Apply rules…* and check the provider next to the album. Read the proposed changes before choosing *Apply*. If the shop is wrong, choose another provider and review the new preview. See [Provider rules](rules.md#initial-providers-and-common-rules).
 3. **Review the tracks.** Open the album to correct a title, compare the cover or edit several tracks in the [tag grid](workspace.md#tag-grid). With several albums open, use *All tracks* to work across them. Check the [album status](workspace.md#status-of-an-album) for decisions that still need your attention.
 4. **Export the copies.** Choose *Export* under the title. Check the destinations and filenames. If a target already exists, review the conflict before you choose what to keep. Press *Start export* and check the [verification results](export.md#post-export-verification).
-5. **Decide what to do with the originals.** After a successful export, open [Cleanup](cleanup.md). Choose *Remove from workspace* to leave the source files in place. Archiving moves the originals and deleting them removes them from disk. Check the selected albums before confirming.
+5. **Decide what to do with the originals.** After a successful export, open [Cleanup](cleanup.md). Choose *Remove from workspace* to leave the source files in place. Choose *Archive originals* to move them or keep a copy in both places. Deleting removes the source files from disk. Check the selected albums before confirming.
 
 ## How it works
 

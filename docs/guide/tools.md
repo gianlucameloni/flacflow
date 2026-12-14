@@ -163,4 +163,4 @@ roots is ignored, with a warning in the log.
 
 ## Export history
 
-Tools › *Export history* lists the runs FlacFlow recorded (date, workspace folder, profile, files written and removed per destination), expandable down to single files, and the originals moved by *Archive originals*. It is for reference only. *Forget this run* and *Clear history* delete only the database entries. Details and retention are in [Export](export.md#export-history).
+Tools › *Export history* lists the runs FlacFlow recorded (date, workspace folder, profile, files written and removed per destination), expandable down to single files, and the originals moved or copied by *Archive originals*. It is for reference only. *Forget this run* and *Clear history* delete only the database entries. Details and retention are in [Export](export.md#export-history).

@@ -333,7 +333,7 @@ class HistoryFile(SQLModel, table=True):
 
 
 class ArchiveMove(SQLModel, table=True):
-    """An original moved to the archive by a cleanup (DESIGN 12.7). Persistent like the history
+    """An original archived by a cleanup (DESIGN 12.7). Persistent like the history
     (no foreign key to the workspace tables): ``src_rel`` is where it was, relative to the source
     root; ``archived_path`` where it is now (absolute container path), ``archive_rel`` the same
     relative to the archive folder of that time, which is what a mounted archive looks like when
@@ -353,6 +353,7 @@ class ArchiveMove(SQLModel, table=True):
     archive_rel: str = Field(default="", index=True)
     files: int = 0
     archive_only: bool = False
+    copy_only: bool = False
 
 
 class FindingDismissal(SQLModel, table=True):
