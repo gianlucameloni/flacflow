@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import type { IntlArtistCredit, IntlCreditEdit } from "../api/types";
-import { composeIntl, hasCjk } from "../grid/intl";
+import { hasCjk } from "../grid/intl";
 import { useT } from "../i18n";
 
 export interface ArtistCreditDraft {
@@ -74,10 +75,10 @@ export function artistCreditReview(credits: IntlArtistCredit[], draft: ArtistCre
   return { names: [...nameRows.values()], previews, edits };
 }
 
-export function IntlArtistCredits({ review, draft, format, onChange }: {
+export function IntlArtistCredits({ review, draft, previewFor, onChange }: {
   review: ReturnType<typeof artistCreditReview>;
   draft: ArtistCreditDraft;
-  format: string;
+  previewFor: (tag: IntlArtistCredit["tag"], trackIds: number[], name: string, hasAlternate: boolean) => ReactNode;
   onChange: (draft: ArtistCreditDraft) => void;
 }) {
   const t = useT();
@@ -86,8 +87,8 @@ export function IntlArtistCredits({ review, draft, format, onChange }: {
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("intlReview.artistSplitHelp")}</p>
       <ul className="space-y-1">
         {review.previews.map(({ credit, index, parts, separators, values }) => {
-          const render = (compose: boolean) => parts.map((part, i) => i % 2 === 0
-            ? part.replace(part.trim(), (name) => compose ? composeIntl(format, name, values[i / 2] ?? "") : values[i / 2] || name)
+          const alternate = parts.map((part, i) => i % 2 === 0
+            ? part.replace(part.trim(), (name) => values[i / 2] || name)
             : part).join("");
           return (
             <li key={index} className="rounded border border-zinc-200 p-2 dark:border-zinc-700" data-testid="intl-artist-credit" data-tag={credit.tag} data-original={credit.original}>
@@ -118,11 +119,10 @@ export function IntlArtistCredits({ review, draft, format, onChange }: {
               {values.some(Boolean) && (
                 <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
                   <dt className="font-mono">{credit.tag + "_INTL"}</dt>
-                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="intl-artist-alternate">{render(false)}</dd>
-                  <dt>{t("intlReview.artistComposed")}</dt>
-                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="intl-artist-preview">{render(true)}</dd>
+                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="intl-artist-alternate">{alternate}</dd>
                 </dl>
               )}
+              {previewFor(credit.tag, credit.track_ids, credit.original, values.some(Boolean) || credit.international.some(Boolean))}
             </li>
           );
         })}
