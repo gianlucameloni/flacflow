@@ -2,7 +2,7 @@
 
 Every file FlacFlow wrote (and, when verification is on, verified) is recorded with its size,
 mtime and sha256, together with the cleanup's archive moves. Nothing reads it to decide what to do
-(plans, conflicts, cleanup, badges, purchases): it is only listed in the UI and pruned. Entries
+(plans, conflicts, cleanup, badges, purchases): the UI can also show earlier paths alongside a preview. Entries
 older than the retention setting are deleted at startup and once a day. Forgetting history only
 deletes database rows: it never touches a file.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -366,3 +367,13 @@ class RetentionPruner:
             with contextlib.suppress(Exception):
                 prune_old(self.engine)
             self._stop.wait(self.interval)
+
+
+def previous_exports(session: Session, sources: list[str]) -> Iterator[HistoryFile]:
+    """Read prior track paths for informational notices only."""
+    for start in range(0, len(sources), 500):
+        rows = session.exec(select(HistoryFile).where(
+            col(HistoryFile.src_rel).in_(sources[start:start + 500]),
+            col(HistoryFile.removed_at).is_(None), HistoryFile.kind == "track",
+        ).order_by(col(HistoryFile.id).desc()))
+        yield from rows

@@ -15,11 +15,11 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from ...db.models import Album, EncoderProfile, ExportProfile, HistoryFile, Track, Workspace
+from ...db.models import Album, EncoderProfile, ExportProfile, Track, Workspace
 from ...i18n import LocalizedError, Msg, error_msg
 from ...settings import Settings
+from .. import history, sources, tiers
 from .. import lossy as L
-from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
@@ -678,27 +678,22 @@ def _previous_paths(
                if i.src_rel in translated and i.path and not i.exists and not i.errors and i.destination in bases}
     sources = sorted({src for src, _ in planned})
     warnings: dict[tuple[int, str], Msg] = {}
-    for start in range(0, len(sources), 500):
-        rows = session.exec(select(HistoryFile).where(
-            col(HistoryFile.src_rel).in_(sources[start:start + 500]),
-            col(HistoryFile.removed_at).is_(None), HistoryFile.kind == "track",
-        ).order_by(col(HistoryFile.id).desc()))
-        for old in rows:
-            item = planned.get((old.src_rel, old.destination))
-            if not item or (item.album_id, item.destination) in warnings or old.src_size != translated[old.src_rel]:
-                continue
-            base = bases[item.destination]
-            if str(base) != old.base_path or _norm_key(str(base / item.path)) == _norm_key(old.dest_path):
-                continue
-            try:
-                path = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
-                stat = path.stat()
-            except (OSError, ValueError, UnsafePathError, RuntimeError):
-                continue
-            if (stat.st_size, stat.st_mtime_ns) == (old.size, old.mtime_ns):
-                warnings[item.album_id, item.destination] = Msg(
-                    "plan.previous_intl_path", old=old.dest_path, new=str(base / item.path),
-                )
+    for old in history.previous_exports(session, sources):
+        item = planned.get((old.src_rel, old.destination))
+        if not item or (item.album_id, item.destination) in warnings or old.src_size != translated[old.src_rel]:
+            continue
+        base = bases[item.destination]
+        if str(base) != old.base_path or _norm_key(str(base / item.path)) == _norm_key(old.dest_path):
+            continue
+        try:
+            path = resolve_inside(base, Path(old.dest_path).relative_to(base).as_posix())
+            stat = path.stat()
+        except (OSError, ValueError, UnsafePathError, RuntimeError):
+            continue
+        if (stat.st_size, stat.st_mtime_ns) == (old.size, old.mtime_ns):
+            warnings[item.album_id, item.destination] = Msg(
+                "plan.previous_intl_path", old=old.dest_path, new=str(base / item.path),
+            )
     return list(warnings.values())
 
 
