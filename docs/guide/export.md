@@ -313,28 +313,39 @@ atomically, follows the usual conflict choice (skip or overwrite), appears in th
 
 ## International titles
 
-The rules keep [international titles](workspace.md#international-titles) in the workspace.
-In *Settings › Export › Export profiles*, choose what each destination writes under
-*International titles in exported files*. For example, a track with `TITLE=風` and
-`TITLE_INTL=Wind` can produce four different results.
+In *Settings › Export › Export profiles*, open a destination’s advanced options. Under
+*International titles in exported files*, choose the primary names, then the separate tags to keep.
+The example shows the tags and path for that combination using your template.
 
-| Option | TITLE in the file | TITLE_INTL in the file |
-| --- | --- | --- |
-| Original names only | 風 | — |
-| Composed names (default) | 風 (Wind) | — |
-| Original names + separate *_INTL tags | 風 | Wind |
-| Composed names + separate *_INTL tags | 風 (Wind) | Wind |
+For example, the workspace has `TITLE=風` and `TITLE_INTL=Wind`. With the default combined format:
 
-The same choice applies to `ARTIST`, `ALBUMARTIST` and `ALBUM`. It leaves names without an
-international value alone. Click a destination filename in the export preview to check its tags.
+| Primary names | Preserve in separate tags | TITLE | TITLE_ORIGINAL | TITLE_INTL |
+| --- | --- | --- | --- | --- |
+| Original | None | 風 | — | — |
+| Original | Alternative | 風 | — | Wind |
+| Original | Both | 風 | 風 | Wind |
+| International | None | Wind | — | — |
+| International | Alternative | Wind | 風 | — |
+| International | Both | Wind | 風 | Wind |
+| Combined | None (default) | 風 (Wind) | — | — |
+| Combined | Alternative | 風 (Wind) | — | Wind |
+| Combined | Both | 風 (Wind) | 風 | Wind |
 
-- **Tags.** In either composed mode, for each artist, album artist, album or title with an international value different from the original (ignoring case and Unicode form), the tag is written as
-  `intl_format`, by default `{original} ({international})`, for example `宇宙コンビニ (Uchu Conbini)`; the other fields keep the original. The format is in *Settings › Export › File names*
-  and must contain both `{original}` and `{international}`. A multi-value artist is composed value by value.
-- **Paths.** `{title}`, `{album}`, `{artist}` and `{albumartist}` in the path template follow the destination's option, so folders and files get the composed names. The variables
-  `{title_intl}`, `{album_intl}`, `{artist_intl}`, `{albumartist_intl}` (empty when absent) and `{title_orig}`, `{album_orig}`, `{artist_orig}`, `{albumartist_orig}` (always the original) do not depend on it,
-  see [Templates](templates.md).
-Changing the mode or format requires a new export preview.
+The same choices apply to `ARTIST`, `ALBUMARTIST` and `ALBUM`. If a translation is missing,
+the original fills its place. FlacFlow only generates an original backup when a name changes
+between the two variants. A different value already present in the backup field blocks that
+output until you review the conflict.
+
+For a player that reads only standard tags, try *International* with *Alternative*. A credit
+such as `陣内一真, RADWIMPS` becomes `Kazuma Jinnouchi, RADWIMPS` in `ARTIST`. You can still
+read the Japanese credit in `ARTIST_ORIGINAL`. Click a destination filename to check the actual
+tags before exporting.
+
+The [path template](templates.md) uses the primary names for `{title}`, `{album}`, `{artist}`
+and `{albumartist}`. Use `{title_orig}` to keep original filenames even when `TITLE` is in English.
+Change the combined format in *Settings › Export › File names*. Existing profiles keep their previous
+output. If an earlier export still exists under a different name, the preview can warn you using
+the saved export history. Check both paths before writing another copy.
 
 ## Extra files and provenance manifest
 
