@@ -1179,5 +1179,9 @@ IT: dict[str, Any] = {
     "online_fill.job_none_matching": "Niente da cercare: nessun album ha questi tag mancanti",
     "online_fill.job_other_running": "Export o pulizia in corso: attendi la fine prima di compilare i tag da fonti online",
     "cs.intl_titles": {"one": "Titoli internazionali da {source} ({n} tag)", "other": "Titoli internazionali da {source} ({n} tag)"},
+    "cs.intl_import": "Ripristino dei tag originali e internazionali",
+    "intl_import.mode_invalid": "Scegli chiedi, ripristina o conserva per i tag originali importati",
+    "intl_import.preview_changed": "Lo spazio di lavoro o i tag sono cambiati. Controlla l'anteprima aggiornata per continuare.",
+    "intl_import.busy": "È in corso un'esportazione o una pulizia. Attendi che finisca prima di modificare i tag importati.",
     "cs.online_fill": {"one": "Tag compilati da {source} ({n} tag)", "other": "Tag compilati da {source} ({n} tag)"},
 }

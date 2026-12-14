@@ -191,7 +191,9 @@ def make_plan(
             ctx.provider_name = book.providers[eff].name if eff is not None else None
         selected = {t.id for t in tracks if album.id in set(album_ids) or t.id in wanted_tracks}
         rules = book.pipeline_for(eff)
-        res = run_pipeline(ctx, rules, trace_tracks=selected if trace else None)
+        res = run_pipeline(
+            ctx, rules, trace_tracks=selected if trace else None, protect_originals=ws.intl_import_status != "done",
+        )
         warnings = [w for w in res.warnings if w.track_id is None or w.track_id in selected]
         before = {t.id: t for t in ctx.tracks}
         plan = AlbumPlan(
@@ -224,7 +226,7 @@ def make_plan(
                 [[r.type, r.params, r.enabled] for r in rules],
             ]
         )
-    return Plan(plans, _digest(state))
+    return Plan(plans, _digest([ws.intl_import_status, state]))
 
 
 @overlay.locked
@@ -294,7 +296,7 @@ def dry_run_rules(
     ctx = album_context(album, tracks, book)
     if provider_name is not None:
         ctx.provider_name = provider_name
-    res = run_pipeline(ctx, rules)
+    res = run_pipeline(ctx, rules, protect_originals=ws.intl_import_status != "done")
     before = {t.id: t for t in ctx.tracks}
     plan = AlbumPlan(
         album, ctx.provider_name, [r.type for r in rules if r.enabled], ctx.tracks, res.tracks,
@@ -321,6 +323,8 @@ def album_extras(
     min_side = get_cover_min_side(session)
     precision = get_date_precision(session)
     schema = get_schema(session)
+    ws = session.get(Workspace, albums[0].workspace_id) if albums else None
+    protect_originals = ws is not None and ws.intl_import_status != "done"
     out: dict[int, dict[str, Any]] = {}
     dismissed = dismissed_keys(session, [a.id for a in albums])  # type: ignore[misc]
     for a in albums:
@@ -336,7 +340,7 @@ def album_extras(
         prov = book.providers.get(a.provider_id) if a.provider_id is not None else None
         eff = a.provider_id if a.provider_id is not None else sid
         ctx.provider_name = book.providers[eff].name if eff in book.providers else None
-        full = run_pipeline(ctx, book.pipeline_for(eff))
+        full = run_pipeline(ctx, book.pipeline_for(eff), protect_originals=protect_originals)
         before = {t.id: t for t in ctx.tracks}
         out[a.id] = {  # type: ignore[index]
             # the pipeline (with the provider it would run with) would still change tags of this album

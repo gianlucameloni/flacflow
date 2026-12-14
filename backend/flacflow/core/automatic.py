@@ -354,7 +354,7 @@ class AutoManager:
             providers = {p.id: p for p in s.exec(select(Provider)).all()}
             prov = providers[prov_id]
             conf = auto_of(prov)
-            if assisted or conf.get("assisted"):
+            if assisted or conf.get("assisted") or ws.intl_import_status != "done":
                 from .automatic_simulation import simulate
 
                 self._stage_to("preview")

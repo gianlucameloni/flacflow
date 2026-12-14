@@ -29,6 +29,7 @@ from . import (
     history,
     hooks,
     intl_compose,
+    intl_import,
     purchases,
     tag_formats,
     tag_schema,
@@ -151,6 +152,7 @@ def export_document(
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
             "intl_format": general.get_intl_format(session),
+            "intl_import_mode": intl_import.get_mode(session),
             "album_fields": general.get_album_fields(session),
             "date_precision": tag_formats.get_date_precision(session),
             "tag_schema": tag_schema.get_schema(session),
@@ -297,6 +299,8 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
                     out["dsd_rate"] = general.validate_dsd_rate(g["dsd_rate"])
                 if "intl_format" in g:
                     out["intl_format"] = intl_compose.validate_format(g["intl_format"])
+                if "intl_import_mode" in g:
+                    out["intl_import_mode"] = intl_import.validate_mode(g["intl_import_mode"])
                 if "album_fields" in g:
                     out["album_fields"] = general.validate_album_fields(g["album_fields"])
                     if isinstance(g.get("tag_schema"), dict) and "album" in g["tag_schema"]:
@@ -856,6 +860,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,
             "intl_format": intl_compose.SETTING_FORMAT,
+            "intl_import_mode": intl_import.SETTING,
             "date_precision": tag_formats.SETTING_DATE_PRECISION,
             "tag_schema": tag_schema.SETTING_TAG_SCHEMA,
             "cover_min_side": general.SETTING_COVER_MIN_SIDE,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -47,7 +47,7 @@ def format_validation_error(exc: ValidationError) -> Msg:
 
 def run_pipeline(
     ctx: AlbumContext, rules: list[RuleSpec], *, only_checks: bool = False,
-    trace_tracks: set[int] | None = None,
+    trace_tracks: set[int] | None = None, protect_originals: bool = False,
 ) -> PipelineResult:
     """Apply the rules sequentially; each sees the previous output.
 
@@ -74,7 +74,23 @@ def run_pipeline(
                 RuleWarning(None, spec.type, Msg("rule.params_invalid", error=format_validation_error(exc)), "error")
             )
             continue
-        res = rt.run(current, params)
+        protected = {
+            track.id: {key: values for key, values in track.tags.items() if T.is_original_key(key)}
+            for track in current.tracks
+        } if protect_originals and not rt.is_check else {}
+        rule_input = current
+        if any(protected.values()):
+            rule_input = replace(current, tracks=[
+                replace(track, tags={key: values for key, values in track.tags.items() if key not in protected[track.id]})
+                for track in current.tracks
+            ])
+        res = rt.run(rule_input, params)
+        if rule_input is not current:
+            for track in res.tracks:
+                if originals := protected[track.id]:
+                    keys = {key.lower() for key in originals}
+                    track.tags = {key: values for key, values in track.tags.items() if key.lower() not in keys}
+                    track.tags.update(originals)
         warnings.extend(res.warnings)
         if not rt.is_check:
             if trace is not None and trace_tracks:

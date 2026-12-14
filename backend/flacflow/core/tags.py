@@ -24,12 +24,18 @@ Tags = dict[str, list[str]]
 INTL_BASES = ("ARTIST", "ALBUMARTIST", "ALBUM", "TITLE")
 INTL_SUFFIX = "_INTL"
 INTL_KEYS = tuple(f"{b}{INTL_SUFFIX}" for b in INTL_BASES)
+ORIGINAL_SUFFIX = "_ORIGINAL"
+ORIGINAL_KEYS = tuple(f"{b}{ORIGINAL_SUFFIX}" for b in INTL_BASES)
 INTL_ARTIST_BASES = ("ARTIST", "ALBUMARTIST")
 INTL_CREDIT_KEYS = {f"FLACFLOW_{base}_CREDIT_LAYOUT": base + INTL_SUFFIX for base in INTL_ARTIST_BASES}
 
 
 def is_intl_key(key: str) -> bool:
     return key.upper() in INTL_KEYS or key.upper() in INTL_CREDIT_KEYS
+
+
+def is_original_key(key: str) -> bool:
+    return key.upper() in ORIGINAL_KEYS
 
 
 def visible(tags: Tags) -> Tags:

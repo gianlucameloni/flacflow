@@ -1179,5 +1179,9 @@ EN: dict[str, Any] = {
     "online_fill.job_none_matching": "Nothing to look up: no album misses these tags",
     "online_fill.job_other_running": "Export or cleanup running: wait for it to finish before filling tags from online sources",
     "cs.intl_titles": {"one": "International titles from {source} ({n} tag)", "other": "International titles from {source} ({n} tags)"},
+    "cs.intl_import": "Restore original and international tags",
+    "intl_import.mode_invalid": "Choose ask, restore or keep for imported original tags",
+    "intl_import.preview_changed": "The workspace or its tags changed. Review the current preview to continue.",
+    "intl_import.busy": "An export or cleanup is running. Wait for it to finish before changing the imported tags.",
     "cs.online_fill": {"one": "Tags filled from {source} ({n} tag)", "other": "Tags filled from {source} ({n} tags)"},
 }

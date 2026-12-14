@@ -48,6 +48,8 @@ import type {
   HistoryRunInfo,
   EncoderProfile,
   GeneralSettings,
+  IntlImportMode,
+  IntlImportPreview,
   IntlEdit,
   IntlCreditEdit,
   IntlTitles,
@@ -176,6 +178,10 @@ export const api = {
   browse: (path: string) =>
     request<BrowseResult>(`api/browse?path=${encodeURIComponent(path)}`),
   workspace: () => request<WorkspaceInfo>("api/workspace"),
+  previewIntlImport: (workspace_id: number, offset: number) =>
+    request<IntlImportPreview>(`api/workspace/intl-import?${new URLSearchParams({ workspace_id: String(workspace_id), offset: String(offset) })}`),
+  resolveIntlImport: (workspace_id: number, action: "restore" | "keep", token?: string) =>
+    writeHistory("api/workspace/intl-import", { method: "POST", ...json({ workspace_id, action, token }) }),
   openWorkspace: (path: string) =>
     request<WorkspaceInfo>("api/workspace/open", {
       method: "POST",
@@ -405,6 +411,7 @@ export const api = {
     detect_threshold?: number;
     detect_margin?: number;
     intl_format?: string;
+    intl_import_mode?: IntlImportMode;
     album_fields?: string[];
     date_precision?: string;
     tag_schema?: { required: string[]; recommended: string[]; keep?: string[]; album?: string[] };
