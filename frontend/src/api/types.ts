@@ -2283,3 +2283,65 @@ export interface LibraryMatches {
     library_tracks: number;
   }[]>;
 }
+
+
+export interface ListeningOptions {
+  enabled: boolean;
+  retention_days: number;
+  generation: number;
+  started_at: number | null;
+  excluded_devices: string[];
+}
+
+export interface ListeningReport {
+  id: string;
+  track_id: number;
+  generation: number;
+  started_at: number;
+  seconds: number;
+  coverage: number;
+}
+
+export interface ListeningTrack {
+  duration: number;
+  track_id: number;
+  album_id: number;
+  title: string;
+  artist: string;
+  album: string;
+}
+
+export interface ListeningEvent extends ListeningTrack {
+  id: string;
+  played_at: number;
+  available: boolean;
+  seconds: number | null;
+  coverage: number | null;
+}
+
+export interface ListeningSummary {
+  title: string;
+  subtitle: string;
+  plays: number;
+  seconds: number;
+  unknown: number;
+}
+
+export interface ListeningDashboard {
+  history: ListeningEvent[];
+  more: boolean;
+  plays: number;
+  seconds: number;
+  unknown: number;
+  completed: number;
+  trend: ListeningSummary[];
+  hours: ListeningSummary[];
+  weekdays: ListeningSummary[];
+  artists: ListeningSummary[];
+  albums: ListeningSummary[];
+  tracks: ListeningSummary[];
+  unfinished: ListeningTrack[];
+  unfinished_albums: (ListeningTrack & { completed: number; total: number })[];
+  rediscover: ListeningTrack[];
+  unheard: ListeningTrack[];
+}

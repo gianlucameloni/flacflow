@@ -3,6 +3,7 @@ import type {
   LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
+  ListeningDashboard, ListeningOptions, ListeningReport,
   WorkspaceVersions,
   VersionReviewRequest,
   VersionIntegrationInput,
@@ -242,6 +243,17 @@ export const api = {
     request<{ album: LibraryAlbumResult; tracks: (LibraryTrack & { matched: boolean })[] }>(
       `api/library/albums/${id}?${query}`, { signal },
     ),
+  libraryListeningOptions: () => request<ListeningOptions>("api/library/listening/options", { cache: "no-store" }),
+  configureLibraryListening: (body: Pick<ListeningOptions, "enabled" | "retention_days">) =>
+    request<ListeningOptions>("api/library/listening/options", { method: "PUT", ...json(body) }),
+  excludeListeningDevice: (username: string, excluded: boolean) =>
+    request<ListeningOptions>(`api/library/listening/devices/${encodeURIComponent(username)}`, { method: "PUT", ...json({ excluded }) }),
+  libraryListeningReport: (body: ListeningReport) =>
+    request<void>("api/library/listening/report", { method: "POST", ...json(body), keepalive: true }),
+  libraryListening: (days: number, page: number, signal: AbortSignal) =>
+    request<ListeningDashboard>(`api/library/listening?days=${days}&page=${page}`, { signal, cache: "no-store" }),
+  clearLibraryListening: (id?: string) =>
+    request<void>(`api/library/listening${id ? `/${encodeURIComponent(id)}` : ""}`, { method: "DELETE" }),
   libraryTrackAvailability: (track_ids: number[], signal?: AbortSignal) =>
     request<Record<number, LibraryTrackAvailability>>("api/library/tracks/availability", { method: "POST", ...json({ track_ids }), signal }),
   libraryPlaylistM3u8: (track_ids: number[]) =>

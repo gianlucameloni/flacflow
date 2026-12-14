@@ -12,8 +12,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MultiDict
 
-from ..core.subsonic_catalog import catalog
+from ..core import library, library_listening
+from ..core.subsonic_catalog import _integer, catalog
 from ..core.subsonic_devices import DeviceOptions, Devices
 from ..core.subsonic_media import media
 from ..i18n import fail
@@ -116,7 +118,8 @@ def error(params: dict, code: int, message: str) -> Response:
     return reply(params, {"error": {"code": code, "message": message}})
 
 
-def dispatch(request: Request, method: str, params: dict[str, str]) -> Response:
+def dispatch(request: Request, method: str, values: MultiDict[str, str]) -> Response:
+    params = dict(values)
     app = request.app.state
     try:
         state = app.subsonic.read()
@@ -140,6 +143,19 @@ def dispatch(request: Request, method: str, params: dict[str, str]) -> Response:
                 )
                 result.headers.update(PRIVATE)
                 return result
+            if method == "scrobble":
+                if request.method == "HEAD" or params.get("submission", "true").lower() == "false":
+                    return reply(params, {})
+                if params.get("submission", "true").lower() != "true":
+                    raise ValueError("submission")
+                ids, times = values.getlist("id"), values.getlist("time")
+                if not ids or (times and len(times) != len(ids)):
+                    raise ValueError("id")
+                reports = [(_integer({"id": track_id}, "id", minimum=1),
+                            _integer({"time": times[i]}, "time", minimum=1) if times else None)
+                           for i, track_id in enumerate(ids)]
+                library_listening.scrobble(session, library.Access(app.settings), device.username, reports)
+                return reply(params, {})
             if method == "getUser":
                 if params.get("username", device.username) != device.username:
                     return error(params, 50, "Access denied.")
@@ -170,7 +186,7 @@ async def rest(method: str, request: Request) -> Response:
     if len(data) > 16384:
         return Response(status_code=413)
     try:
-        params = dict(parse_qsl(data.decode(), max_num_fields=100, keep_blank_values=True))
+        params = MultiDict(parse_qsl(data.decode(), max_num_fields=3000, keep_blank_values=True))
     except ValueError:
         return Response(status_code=400)
     return await run_in_threadpool(dispatch, request, method.removesuffix(".view"), params)

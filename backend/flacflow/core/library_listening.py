@@ -1,0 +1,305 @@
+"""Shared listening data for explicitly enabled Library playback."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from collections import defaultdict
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import Engine, delete, func
+from sqlmodel import Session, col, select
+
+from ..db.models import (
+    LibraryAlbum,
+    LibraryListen,
+    LibraryListeningOptions,
+    LibraryTrack,
+)
+from . import library, library_formats, library_playlist, subsonic_catalog
+from .versions import normalized
+
+DAY_MS = 86_400_000
+COMPLETE = 0.9
+PAGE_SIZE = 25
+DISCOVERY_SIZE = 8
+
+
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def options(session: Session) -> LibraryListeningOptions:
+    return session.get(LibraryListeningOptions, 1) or LibraryListeningOptions()
+
+
+def begin_write(session: Session) -> None:
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _prune(session: Session, config: LibraryListeningOptions, now: int) -> None:
+    session.exec(delete(LibraryListen).where(col(LibraryListen.played_at) < now - config.retention_days * DAY_MS))
+
+
+def prune(engine: Engine) -> None:
+    with Session(engine) as session:
+        begin_write(session)
+        _prune(session, options(session), now_ms())
+        session.commit()
+
+
+def configure(session: Session, enabled: bool, retention_days: int) -> LibraryListeningOptions:
+    begin_write(session)
+    config = options(session)
+    now = now_ms()
+    if config.enabled != enabled:
+        config.generation += 1
+        config.accept_since = now
+    if enabled and config.started_at is None:
+        config.started_at = now
+    config.enabled, config.retention_days = enabled, retention_days
+    _prune(session, config, now)
+    session.add(config)
+    session.commit()
+    session.refresh(config)
+    return config
+
+
+def exclude(session: Session, username: str, excluded: bool) -> LibraryListeningOptions:
+    begin_write(session)
+    config = options(session)
+    other_devices = [device for device in config.excluded_devices if device != username]
+    config.excluded_devices = [*other_devices, username] if excluded else other_devices
+    session.add(config)
+    session.commit()
+    session.refresh(config)
+    return config
+
+
+def purge(session: Session, event_id: str | None = None) -> None:
+    begin_write(session)
+    config = options(session)
+    # In-flight reports for existing visits must not bring deleted rows back.
+    config.generation += 1
+    config.accept_since = now_ms()
+    rows = delete(LibraryListen)
+    if event_id is None:
+        config.started_at = config.accept_since if config.enabled else None
+    else:
+        rows = rows.where(col(LibraryListen.id) == event_id)
+    session.exec(rows)
+    session.add(config)
+    session.commit()
+
+
+def _indexed_song(
+    session: Session, access: library.Access, track_id: int, *, exports_only: bool,
+) -> tuple[LibraryTrack, LibraryAlbum]:
+    row = session.exec(
+        library_playlist.indexed_tracks().where(col(LibraryTrack.id) == track_id)
+    ).first()
+    if row is not None:
+        track, album, folder = row
+        root = subsonic_catalog.export_root(access, folder) if exports_only else access.indexed_root(folder)
+        if access.file(root, track.path, track.signature) is not None:
+            return track, album
+    raise FileNotFoundError(track_id)
+
+
+def _entry(event_id: str, played_at: int, track: LibraryTrack, album: LibraryAlbum) -> LibraryListen:
+    return LibraryListen(
+        id=event_id, played_at=played_at, track_id=track.id, album_id=album.id, title=track.title,
+        artist=track.artist or album.artist, album=album.title, album_artist=album.artist,
+        disc=track.disc, track=track.track, duration=track.duration,
+    )
+
+
+def browser_report(
+    session: Session, access: library.Access, event_id: str, track_id: int, generation: int, started_at: int,
+    seconds: float, coverage: float,
+) -> None:
+    begin_write(session)
+    config = options(session)
+    now = now_ms()
+    if not config.enabled or config.generation != generation:
+        return
+    if started_at < now - config.retention_days * DAY_MS or started_at > now + 30_000:
+        return
+    track, album = _indexed_song(session, access, track_id, exports_only=False)
+    event = session.get(LibraryListen, event_id)
+    if event is not None and (event.track_id != track_id or event.seconds is None):
+        raise ValueError(event_id)
+    event = event or _entry(event_id, min(started_at, now), track, album)
+    # Reports accumulate over a visit and can arrive twice or out of order.
+    event.seconds = max(event.seconds or 0, seconds)
+    event.coverage = max(event.coverage or 0, coverage)
+    session.add(event)
+    session.commit()
+
+
+def scrobble(
+    session: Session, access: library.Access, username: str, reports: list[tuple[int, int | None]],
+) -> None:
+    begin_write(session)
+    config = options(session)
+    if not config.enabled or username in config.excluded_devices:
+        return
+    now = now_ms()
+    for track_id, played_at in reports:
+        when = now if played_at is None else played_at
+        if when < max(config.accept_since, now - config.retention_days * DAY_MS) or when > now + 30_000:
+            continue
+        track, album = _indexed_song(session, access, track_id, exports_only=True)
+        event_id = "client-" + (
+            uuid4().hex if played_at is None else hashlib.sha256(f"{username}:{track_id}:{when}".encode()).hexdigest()
+        )
+        if session.get(LibraryListen, event_id) is None:
+            session.add(_entry(event_id, min(when, now), track, album))
+    session.commit()
+
+
+def _event_view(event: LibraryListen, available: bool) -> dict:
+    return {
+        "id": event.id, "played_at": event.played_at, "seconds": event.seconds, "coverage": event.coverage,
+        "track_id": event.track_id, "album_id": event.album_id, "title": event.title, "artist": event.artist,
+        "album": event.album, "duration": event.duration, "available": available,
+    }
+
+
+def _track_view(track: LibraryTrack, album: LibraryAlbum) -> dict:
+    return {"track_id": track.id, "album_id": album.id, "title": track.title,
+            "artist": track.artist or album.artist, "album": album.title, "duration": track.duration}
+
+
+def _track_key(
+    representatives: dict[int, int], track_id: int, album_id: int, disc: int | None, track: int | None,
+    title: str, artist: str,
+) -> tuple:
+    # Grouping has already verified the full tracklist, including positions, artists and durations.
+    if album_id in representatives and track:
+        return representatives[album_id], disc or 1, track, normalized(title), normalized(artist)
+    return (track_id,)
+
+
+def _add_summary(rows: dict, key, title: str, event: LibraryListen, subtitle: str = "") -> None:
+    if key not in rows:
+        rows[key] = {"title": title, "subtitle": subtitle, "plays": 0, "seconds": 0.0, "unknown": 0}
+    row = rows[key]
+    row["plays"] += 1
+    row["seconds"] += event.seconds or 0
+    row["unknown"] += event.seconds is None
+
+
+def _top(rows: dict) -> list:
+    return sorted(rows.values(), key=lambda row: (-row["plays"], -row["seconds"], row["title"]))[:10]
+
+
+def _pick_matching(
+    session: Session, access: library.Access, candidates, limit: int = DISCOVERY_SIZE,
+) -> list[dict]:
+    selected = []
+    for track, album, folder in candidates:
+        root = access.indexed_root(folder)
+        if access.file(root, track.path, track.signature) is not None:
+            selected.append(_track_view(track, album))
+            if len(selected) == limit:
+                break
+    return selected
+
+
+def dashboard(session: Session, access: library.Access, days: int, page: int) -> dict:
+    config = options(session)
+    now = now_ms()
+    retained = select(LibraryListen).where(LibraryListen.played_at >= now - config.retention_days * DAY_MS)
+    date_order = (col(LibraryListen.played_at).desc(), col(LibraryListen.id).desc())
+    recent = session.exec(retained.order_by(*date_order).offset(page * PAGE_SIZE).limit(PAGE_SIZE + 1)).all()
+    entries = library_playlist.resolve(session, access, [event.track_id for event in recent[:PAGE_SIZE]])
+    result = {
+        "history": [_event_view(event, entries[event.track_id].status == "available") for event in recent[:PAGE_SIZE]],
+        "more": len(recent) > PAGE_SIZE, "plays": 0, "seconds": 0.0, "unknown": 0, "completed": 0, "trend": [],
+        "hours": [], "weekdays": [], "artists": [], "albums": [], "tracks": [],
+        "unfinished": [], "unfinished_albums": [], "rediscover": [], "unheard": [],
+    }
+    if config.started_at is None:
+        return result
+
+    # Apply the same conservative equivalent-format check as Library browsing.
+    groups = library_formats.grouped(session, [], library_formats.PREFERENCE[0])
+    representatives = {variant.id: key for key, variants in groups.items() for variant in variants}
+    artists, albums, tracks, trend, hours, weekdays = {}, {}, {}, {}, {}, {}
+    latest: dict[tuple, LibraryListen] = {}
+    finished: dict[int, set[tuple]] = defaultdict(set)
+    browser_albums: set[int] = set()
+    for event in session.exec(retained.order_by(*date_order)).yield_per(256):
+        album_id = representatives.get(event.album_id, event.album_id)
+        key = _track_key(
+            representatives, event.track_id, event.album_id, event.disc, event.track, event.title, event.artist,
+        )
+        latest.setdefault(key, event)
+        if event.coverage is not None:
+            browser_albums.add(album_id)
+            if event.coverage >= COMPLETE:
+                finished[album_id].add(key)
+        if event.played_at < now - days * DAY_MS:
+            continue
+        result["plays"] += 1
+        result["seconds"] += event.seconds or 0
+        result["unknown"] += event.seconds is None
+        result["completed"] += event.coverage is not None and event.coverage >= COMPLETE
+        _add_summary(tracks, key, event.title, event, event.artist)
+        _add_summary(albums, album_id, event.album, event, event.album_artist)
+        _add_summary(artists, normalized(event.artist), event.artist, event)
+        when = datetime.fromtimestamp(event.played_at / 1000, UTC)
+        day = when.date().isoformat()
+        _add_summary(trend, day, day, event)
+        _add_summary(hours, when.hour, str(when.hour), event)
+        _add_summary(weekdays, when.weekday(), str(when.weekday()), event)
+    result.update(
+        tracks=_top(tracks), albums=_top(albums), artists=_top(artists),
+        trend=[trend[key] for key in sorted(trend)],
+        hours=[hours[key] for key in sorted(hours)], weekdays=[weekdays[key] for key in sorted(weekdays)],
+    )
+
+    groups_for_tracks = library_playlist.indexed_tracks()
+    hidden = [album_id for album_id, preferred in representatives.items() if album_id != preferred]
+    if hidden:
+        groups_for_tracks = groups_for_tracks.where(col(LibraryTrack.album_id).not_in(library_playlist.selected(hidden)))
+
+    def key_for(track: LibraryTrack, album: LibraryAlbum) -> tuple:
+        return _track_key(
+            representatives, track.id, track.album_id, track.disc, track.track, track.title, track.artist or album.artist,
+        )
+
+    ordered = groups_for_tracks.order_by(col(LibraryTrack.id).desc())
+    result["unheard"] = _pick_matching(session, access, (
+        row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) not in latest
+    ))
+    old = set(key for key, event in latest.items() if event.played_at <= now - 30 * DAY_MS)
+    if old:
+        result["rediscover"] = _pick_matching(session, access, (
+            row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in old
+        ))
+    incomplete = {key for key, event in latest.items() if event.coverage is not None and event.coverage < COMPLETE}
+    if incomplete:
+        result["unfinished"] = _pick_matching(session, access, (
+            row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in incomplete
+        ))
+    if browser_albums:
+        rows = groups_for_tracks.where(col(LibraryTrack.album_id).in_(library_playlist.selected(browser_albums)))
+        rows = rows.order_by(col(LibraryAlbum.id).desc(), func.coalesce(LibraryTrack.disc, 1),
+                             func.coalesce(LibraryTrack.track, 10**9), col(LibraryTrack.id))
+        offered = set()
+        for track, album, folder in session.exec(rows).yield_per(128):
+            completed = finished[album.id]
+            if (album.id in offered or len(completed) >= album.track_count
+                    or key_for(track, album) in completed):
+                continue
+            if access.file(access.indexed_root(folder), track.path, track.signature) is not None:
+                result["unfinished_albums"].append({
+                    **_track_view(track, album), "completed": len(completed), "total": album.track_count,
+                })
+                offered.add(album.id)
+                if len(offered) >= DISCOVERY_SIZE:
+                    break
+    return result

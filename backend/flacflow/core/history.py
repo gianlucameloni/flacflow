@@ -22,6 +22,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import ArchiveMove, HistoryFile, HistoryRun, utcnow
 from ..i18n import LocalizedValueError, Msg
+from . import library_listening
 from .export import profiles as prof
 from .export.profiles import DESTINATIONS, dest_label
 
@@ -366,6 +367,8 @@ class RetentionPruner:
         while not self._stop.is_set():
             with contextlib.suppress(Exception):
                 prune_old(self.engine)
+            with contextlib.suppress(Exception):
+                library_listening.prune(self.engine)
             self._stop.wait(self.interval)
 
 

@@ -515,3 +515,31 @@ class LibraryTrackValue(SQLModel, table=True):
     field: str = Field(primary_key=True)
     key: str = Field(primary_key=True)
     value: str
+
+
+class LibraryListeningOptions(SQLModel, table=True):
+    id: int = Field(default=1, primary_key=True)
+    enabled: bool = False
+    retention_days: int = 90
+    generation: int = 0
+    started_at: int | None = Field(default=None, sa_type=BigInteger)
+    accept_since: int = Field(default=0, sa_type=BigInteger)
+    excluded_devices: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+
+
+class LibraryListen(SQLModel, table=True):
+    """Metadata snapshot. Track IDs can outlive an indexed folder without retaining paths."""
+
+    id: str = Field(primary_key=True)
+    played_at: int = Field(sa_type=BigInteger, index=True)
+    track_id: int
+    album_id: int
+    title: str
+    artist: str
+    album: str
+    album_artist: str
+    duration: float
+    disc: int | None = None
+    track: int | None = None
+    seconds: float | None = None
+    coverage: float | None = None

@@ -31,6 +31,7 @@ from .api.history_routes import router as history_router
 from .api.hook_routes import router as hook_router
 from .api.integrity_routes import router as integrity_router
 from .api.intl_routes import router as intl_router
+from .api.library_listening_routes import router as library_listening_router
 from .api.library_routes import router as library_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
@@ -358,6 +359,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analysis_router)
     app.include_router(lyrics_router)
     app.include_router(library_router)
+    app.include_router(library_listening_router)
     app.include_router(intl_router)
     app.include_router(online_fill_router)
     app.include_router(online_fill_job_router)
