@@ -3402,6 +3402,8 @@ export const en: Record<MessageKey, Message> = {
   "be.audition.failed": "Could not encode the preview. Check the source file and the selected encoder.",
   "be.audition.large": "Preview exceeds the 96 MiB memory limit.",
   "be.audition.unavailable": "Choose a playable track in the current export preview.",
+  "be.audition.window_large": "This comparison passage exceeds the audio memory limit. Choose a shorter passage.",
+  "be.audition.window_range": "Choose a passage within this track.",
   "be.auto.cleanup_errors": "Cleanup with errors: {errors}",
   "be.auto.cleanup_failed": "Cleanup failed (the export was written): {error}",
   "be.auto.done_label": "Processed automatically ({name})",

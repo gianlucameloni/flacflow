@@ -3402,6 +3402,8 @@ export const it = {
   "be.audition.failed": "Impossibile codificare l’anteprima. Controlla il file sorgente e il codificatore scelto.",
   "be.audition.large": "L’anteprima supera il limite di memoria di 96 MiB.",
   "be.audition.unavailable": "Scegli una traccia riproducibile nel piano di esportazione attuale.",
+  "be.audition.window_large": "Il passaggio supera il limite di memoria del confronto. Scegline uno più breve.",
+  "be.audition.window_range": "Scegli un passaggio all’interno della traccia.",
   "be.auto.cleanup_errors": "Pulizia con errori: {errors}",
   "be.auto.cleanup_failed": "Pulizia non riuscita (l'export è stato scritto): {error}",
   "be.auto.done_label": "Elaborato automaticamente ({name})",
