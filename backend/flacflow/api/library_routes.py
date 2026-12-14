@@ -97,6 +97,29 @@ def list_facets(session: Session = Depends(get_session)) -> dict[str, Any]:
     return library_browse.facet_choices(session)
 
 
+@router.get("/artists/{role}")
+def list_artists(
+    role: library_browse.ArtistRole, query: Annotated[library_browse.GroupPage, Query()],
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    return library_browse.browse_values(session, role, query)
+
+
+@router.get("/tags/{field}")
+def list_tag_values(
+    field: library_browse.TagField, query: Annotated[library_browse.GroupPage, Query()],
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    return library_browse.browse_values(session, field, query)
+
+
+@router.get("/directories")
+def list_directories(
+    query: Annotated[library_browse.Browse, Query()], session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    return library_browse.browse_folders(session, query)
+
+
 @router.post("/queue")
 def read_queue(
     query: library_browse.Queue, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),

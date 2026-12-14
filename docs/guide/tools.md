@@ -35,6 +35,14 @@ Choose *Check indexed files* to see paths that have changed or gone offline and
 possible duplicates with matching FLAC audio signatures. The check leaves the index
 and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
 
+### Browse by artist, tag or folder
+
+Use *Artists* to switch between main credits and guest appearances. In *Tags*,
+pick a sequence such as *Genre → Album artist → Year* or *Composer → Work →
+Performer*. Click a value to narrow the results. Use the breadcrumbs to go back.
+The *Folders* view follows the directories on disk. Switch to *Tracks* for a
+list of the songs that match your choices.
+
 ### Choose a playback format
 
 If you index both FLAC and MP3, *Export copies* can show one album and add just one

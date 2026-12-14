@@ -2214,7 +2214,20 @@ export interface LibraryFacetValue {
 export const libraryFacets = ["artist", "genre", "year", "label", "format", "resolution", "source", "missing"] as const;
 export type LibraryFacet = (typeof libraryFacets)[number];
 export type LibraryFilters = Partial<Record<LibraryFacet, string[]>>;
-export type LibraryQuery = LibraryFilters & { preferred_format?: string; q?: string; folder_id?: number };
+export const libraryTagFields = ["genre", "albumartist", "year", "composer", "work", "performer", "conductor", "grouping", "label"] as const;
+export type LibraryTagField = (typeof libraryTagFields)[number];
+export type LibraryArtistRole = "main_artist" | "guest_artist";
+export type LibraryQuery = LibraryFilters & { preferred_format?: string; q?: string; folder_id?: number; drill?: string[]; directory?: string };
+export interface LibraryGroup extends LibraryFacetValue {
+  albums: number;
+}
+export interface LibraryDirectory {
+  folder_id: number;
+  name: string;
+  path: string;
+  tracks: number;
+  albums: number;
+}
 export type LibraryQueueQuery = LibraryQuery & { album_ids?: number[]; track_ids?: number[]; scope?: "matches" | "albums" };
 export interface LibraryMatches {
   workspace_id: number | null;

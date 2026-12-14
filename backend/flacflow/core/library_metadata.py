@@ -83,7 +83,8 @@ def browse_values(
         "artist": [*main, *album_main, *guests,
                    *(v for field in ("ARTIST_ORIGINAL", "ARTIST_INTL", "ALBUMARTIST_ORIGINAL", "ALBUMARTIST_INTL")
                      for v in tags.get(field, []))],
-        "main_artist": main + album_main, "guest_artist": guests, "albumartist": album_main,
+        "main_artist": main + album_main, "guest_artist": guests,
+        "albumartist": tags.get("ALBUMARTISTS") or album_artist_tags,
         "genre": tags.get("GENRE", []), "label": tags.get("LABEL", []),
         "year": [m[0] for v in tags.get("DATE", []) if (m := _YEAR.match(v))],
         "format": [codec], "resolution": [resolution or (f"{rate / 1000:g} kHz" if rate else "")],

@@ -300,3 +300,92 @@ def test_library_track_search_filters_and_queues_use_the_same_matching_tracks(cl
     assert hash_tree(root) == before
     first.unlink()
     assert client.post("/api/library/queue", json={"genre": ["classical"]}).json() == {"items": [], "unavailable": 1}
+
+
+def test_library_browses_explicit_artist_roles_tag_paths_and_physical_folders(client, settings, make_flac):
+    root = settings.export_flac / "Browse"
+    album = root / "Classical_100%" / "Recital"
+    make_flac(album / "CD1" / "01.flac", [
+        ("ALBUM", "Recital"), ("ALBUMARTIST", "Orchestra, Inc."), ("ARTIST", "Alice & Bob"),
+        ("ARTISTS", "Alice"), ("ARTISTS", "Bob"), ("TITLE", "Adagio (feat. Duo, Inc.)"),
+        ("GENRE", "Classical"), ("GENRE", "Jazz, Rock"), ("DATE", "2024-06"),
+        ("COMPOSER", "Bach, J. S."), ("COMPOSER", "Anonymous"), ("WORK", "Partita: I"),
+        ("PERFORMER", "Soloist, A."), ("PERFORMER", "Ensemble antica"),
+    ])
+    make_flac(album / "CD2" / "01.flac", [
+        ("ALBUM", "Recital"), ("ALBUMARTIST", "Orchestra, Inc."), ("ARTIST", "Alice"),
+        ("TITLE", "Andante"), ("GENRE", "Classical"), ("DATE", "2023"),
+        ("COMPOSER", "Bach, J. S."), ("WORK", "Partita: II"), ("PERFORMER", "Another soloist"),
+    ])
+    make_flac(root / "ClassicalX100X" / "01.flac", [
+        ("ALBUM", "Elsewhere"), ("ARTIST", "Duo, Inc."), ("TITLE", "Guest in another album"),
+    ])
+    folder_id = add(client, root)
+    before = hash_tree(root)
+
+    def options(endpoint, **params):
+        response = client.get(f"/api/library/{endpoint}", params=params)
+        assert response.status_code == 200, response.text
+        return {row["value"]: row["tracks"] for row in response.json()["items"]}
+
+    assert options("artists/main_artist") == {"Alice": 2, "Bob": 1, "Duo, Inc.": 1, "Orchestra, Inc.": 2}
+    assert options("artists/guest_artist") == {"Duo, Inc.": 1}
+    assert options("artists/main_artist", q="adagio", value_search="bob") == {"Bob": 1}
+    assert options("tags/genre") == {"Classical": 2, "Jazz, Rock": 1}
+    assert options("tags/albumartist", drill=["genre:classical"]) == {"Orchestra, Inc.": 2}
+    assert options("tags/year", drill=["genre:classical", "albumartist:orchestra, inc."]) == {"2023": 1, "2024": 1}
+    assert options("tags/composer") == {"Anonymous": 1, "Bach, J. S.": 2}
+    assert options("tags/work", drill=["composer:bach, j. s."], year=["2024"]) == {"Partita: I": 1}
+    assert options("tags/performer", drill=["composer:bach, j. s.", "work:partita: i"]) == {
+        "Ensemble antica": 1, "Soloist, A.": 1,
+    }
+    assert client.get("/api/library/tracks", params={"drill": "invalid:value"}).status_code == 422
+
+    def dirs(**params):
+        response = client.get("/api/library/directories", params=params)
+        assert response.status_code == 200, response.text
+        return {row["name"]: row["tracks"] for row in response.json()["items"]}
+
+    assert dirs() == {str(root): 3}
+    assert dirs(folder_id=folder_id) == {"Classical_100%": 2, "ClassicalX100X": 1}
+    assert dirs(folder_id=folder_id, directory=str(album)) == {"CD1": 1, "CD2": 1}
+    assert dirs(folder_id=folder_id, directory=str(album), q="partita", year=["2024"]) == {"CD1": 1}
+    assert dirs(folder_id=folder_id, directory=str(root.parent)) == {}
+    params = {"directory": str(album / "CD1"), "drill": ["guest_artist:duo, inc."], "genre": ["Classical"]}
+    [result] = index(client, **params)["items"]
+    assert result["matched_tracks"] == 1 and result["track_count"] == 2
+    assert len(client.post("/api/library/queue", json=params).json()["items"]) == 1
+    assert hash_tree(root) == before
+
+
+def test_library_legacy_metadata_remains_searchable_and_refresh_backfills(client, settings, make_flac):
+    from alembic import command
+
+    from flacflow.db.session import alembic_config, make_engine, run_migrations
+
+    root = settings.export_flac / "Legacy"
+    file = tagged(make_flac, root / "01.flac", TITLE_ORIGINAL="序曲", GENRE="Modern Classical")
+    folder_id = add(client, root)
+    [album] = index(client)["items"]
+    [track] = tracks(client, album["id"])
+    initial = hash_tree(root)
+
+    engine = make_engine(settings.db_path)
+    try:
+        cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+        with engine.begin() as conn:
+            cfg.attributes["connection"] = conn
+            command.downgrade(cfg, "0037")
+        run_migrations(engine)
+    finally:
+        engine.dispose()
+
+    assert index(client, q="opening", artist=["Künstler"], year=["2018"])["total"] == 1
+    assert client.get("/api/library/facets").json()["legacy_tracks"] == 1
+    assert index(client, q="序曲")["total"] == 0
+    assert refresh(client, folder_id)["status"] == "done"
+    assert client.get("/api/library/facets").json()["legacy_tracks"] == 0
+    assert index(client, q="序曲", genre=["Modern Classical"])["items"][0]["id"] == album["id"]
+    [refreshed] = tracks(client, album["id"])
+    assert refreshed["id"] == track["id"] and refreshed["path"] == str(file)
+    assert hash_tree(root) == initial

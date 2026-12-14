@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2 } from "lucide-react";
+import { FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { LibraryAlbum, LibraryFilters as FilterValues, LibraryFolder, LibraryQuery, LibraryQueueQuery } from "../api/types";
+import type {
+  LibraryAlbum, LibraryArtistRole, LibraryFilters as FilterValues, LibraryFolder,
+  LibraryQuery, LibraryQueueQuery, LibraryTagField,
+} from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
 import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryFilters } from "../components/LibraryFilters";
+import {
+  LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type BrowseDirectory, type DrillValue,
+} from "../components/LibraryNavigation";
 import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
 import { libraryParams, libraryPlayTrack } from "../components/libraryBrowse";
 import { usePlayer } from "../components/Player";
@@ -21,15 +27,24 @@ import { fmtDateTime, useT } from "../i18n";
 const LIMIT = 36;
 const muted = "text-sm text-zinc-500 dark:text-zinc-400";
 
+const modes = {
+  albums: "library.albums", tracks: "library.tracks", artists: "library.artists", tags: "library.tags", folders: "library.folders",
+} as const;
+
 type BrowseView = {
   preferred?: string;
-  mode: "albums" | "tracks";
+  mode: keyof typeof modes;
   layout: "grid" | "table";
   text: string;
   folder: string;
   filters: FilterValues;
   columns: TrackColumn[];
   offset: number;
+  artist?: DrillValue<LibraryArtistRole>;
+  artistRole?: LibraryArtistRole;
+  tagPath?: LibraryTagField[];
+  tagTrail?: DrillValue<LibraryTagField>[];
+  directories?: BrowseDirectory[];
 };
 type SavedView = { name: string; view: BrowseView };
 const defaultView: BrowseView = {
@@ -80,9 +95,16 @@ export function LibraryPage() {
     }
     wasRunning.current = running;
   }, [running, qc]);
-  const active = roots.some((r) => String(r.id) === view.folder) ? view.folder : "";
-  const query: LibraryQuery = { ...filters, preferred_format: view.preferred, q: search, folder_id: active ? Number(active) : undefined };
-  const filtered = !!search || Object.values(filters).some((values) => values.length > 0);
+  const active = roots.find((root) => String(root.id) === view.folder);
+  const trail = view.tagTrail ?? [];
+  const directories = view.directories?.filter((dir) => roots.some((root) => root.id === dir.folder_id)) ?? [];
+  const directory = directories.at(-1);
+  const tagDrill = trail.map((value) => `${value.field}:${value.key}`);
+  const query: LibraryQuery = {
+    ...filters, preferred_format: view.preferred, q: search, folder_id: directory?.folder_id ?? active?.id, directory: directory?.path,
+    drill: view.artist ? [`${view.artist.field}:${view.artist.key}`, ...tagDrill] : tagDrill,
+  };
+  const filtered = !!search || !!query.directory || !!query.drill?.length || Object.values(filters).some((values) => values.length > 0);
   const queryPage = () => {
     const params = libraryParams(query);
     params.set("offset", String(offset));
@@ -102,8 +124,8 @@ export function LibraryPage() {
   const facets = useQuery({
     queryKey: ["library", "facets"], queryFn: ({ signal }) => api.libraryFacets(signal), enabled: roots.length > 0,
   });
-  const results = mode === "albums" ? albums : tracks;
-  const total = results.data?.total;
+  const results = mode === "albums" ? albums : mode === "tracks" ? tracks : undefined;
+  const total = results?.data?.total;
   useEffect(() => {
     if (total !== undefined && offset > 0 && offset >= total) saveView({ ...view, offset: 0 });
   }, [total, offset, view, saveView]);
@@ -132,7 +154,7 @@ export function LibraryPage() {
     },
   });
   const busy = change.isPending || running;
-  const error = change.error ?? folders.error ?? scan.error ?? results.error ?? facets.error ?? playback.error;
+  const error = change.error ?? folders.error ?? scan.error ?? results?.error ?? facets.error ?? playback.error;
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-5">
@@ -187,8 +209,8 @@ export function LibraryPage() {
               <option key={codec} value={codec}>{t("library.preferFormat", { codec })}</option>)}
           </select>
         </label>
-        {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active} aria-label={t("library.all")}
-          onChange={(e) => update({ folder: e.target.value }, true)}>
+        {roots.length > 1 && <select className="select max-w-full sm:max-w-xs" value={active?.id ?? ""} aria-label={t("library.all")}
+          onChange={(e) => update({ folder: e.target.value, directories: [] }, true)}>
           <option value="">{t("library.all")}</option>
           {roots.map((r) => <option key={r.id} value={r.id}>{r.path}</option>)}
         </select>}
@@ -197,16 +219,16 @@ export function LibraryPage() {
       {(facets.data?.legacy_tracks ?? 0) > 0 && <Alert>{t("library.refreshMetadata")}</Alert>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant={mode === "albums" ? "primary" : "secondary"} aria-pressed={mode === "albums"}
-            onClick={() => update({ mode: "albums" }, true)}>{t("library.albums")}</Button>
-          <Button size="sm" variant={mode === "tracks" ? "primary" : "secondary"} aria-pressed={mode === "tracks"}
-            onClick={() => update({ mode: "tracks" }, true)}>{t("library.tracks")}</Button>
-          {mode === "albums" ? <>
+          {(Object.keys(modes) as BrowseView["mode"][]).map((value) => <Button key={value} size="sm"
+            variant={mode === value ? "primary" : "secondary"} aria-pressed={mode === value}
+            onClick={() => update({ mode: value }, true)}>{t(modes[value])}</Button>)}
+          {mode === "albums" && <>
             <Button icon={LayoutGrid} size="sm" iconOnly label={t("library.grid")} aria-pressed={view.layout === "grid"}
               onClick={() => update({ layout: "grid" })} />
             <Button icon={Table2} size="sm" iconOnly label={t("library.table")} aria-pressed={view.layout === "table"}
               onClick={() => update({ layout: "table" })} />
-          </> : <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
+          </>}
+          {mode === "tracks" && <details className="rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
             <summary className="cursor-pointer">{t("library.columns")}</summary>
             {Object.entries(trackColumns).map(([key, label]) => {
               const col = key as TrackColumn;
@@ -240,7 +262,28 @@ export function LibraryPage() {
           <Button size="sm" onClick={() => setSaveName("")}>{t("library.saveView")}</Button>
         </div>
       </div>
-      {results.isPending && <div role="status">{t("common.loading")}</div>}
+      {(view.artist || trail.length > 0 || directories.length > 0) && <div className="flex flex-wrap gap-2">
+        {view.artist && <Button size="sm" icon={X} title={t("library.removeScope", { value: view.artist.value })}
+          onClick={() => update({ artist: undefined }, true)}>
+          {t(view.artist.field === "main_artist" ? "builder.artist" : "library.guest")}: {view.artist.value}
+        </Button>}
+        {trail.map(({ field, value }, i) => <Button size="sm" icon={X} key={field}
+          title={t("library.removeScope", { value })} onClick={() => update({ tagTrail: trail.slice(0, i) }, true)}>
+          {value}
+        </Button>)}
+        {directories.map(({ path, name }, i) => <Button size="sm" icon={X} key={path}
+          title={t("library.removeScope", { value: path })} onClick={() => update({ directories: directories.slice(0, i) }, true)}>
+          <span className="max-w-56 truncate">{name}</span>
+        </Button>)}
+      </div>}
+      {mode === "artists" && <LibraryArtists role={view.artistRole ?? "main_artist"} query={{ ...query, drill: tagDrill }}
+        changeRole={(artistRole) => update({ artistRole }, true)} choose={(artist) => update({ artist, mode: "albums" }, true)} />}
+      {mode === "tags" && <LibraryTags path={view.tagPath ?? releasePath} trail={trail} query={query}
+        changePath={(tagPath) => update({ tagPath, tagTrail: [] }, true)} changeTrail={(tagTrail) => update({ tagTrail }, true)}
+        open={(mode) => update({ mode }, true)} />}
+      {mode === "folders" && <LibraryDirectories current={directory?.path ?? active?.path} query={query}
+        choose={(dir) => update({ directories: [...directories, dir] }, true)} open={(mode) => update({ mode }, true)} />}
+      {results?.isPending && <div role="status">{t("common.loading")}</div>}
       {total === 0 && !running && <p role="status" className={muted}>{t(filtered ? "library.noResults" : "library.empty")}</p>}
       {total !== undefined && total > 0 && <div className="flex flex-wrap items-center gap-2">
         <span className={`${muted} mr-2 tabular-nums`}>{offset + 1}–{Math.min(offset + LIMIT, total)} / {total}</span>
@@ -255,12 +298,12 @@ export function LibraryPage() {
         {selected.length > 0 && mode === "albums" && filtered && <Button size="sm" disabled={playback.isPending || search !== text.trim()}
           onClick={() => play("albums")}>{t("library.playSelectedAlbums")}</Button>}
       </div>}
-      {(playback.data?.unavailable ?? 0) > 0 && <p role="status" className={muted}>
+      {!!results && (playback.data?.unavailable ?? 0) > 0 && <p role="status" className={muted}>
         {t("library.playSkipped", { n: playback.data?.unavailable ?? 0 })}
       </p>}
-      {mode === "albums" ? <LibraryAlbumResults albums={albums.data?.items ?? []} grid={view.layout === "grid"}
-        open={setAlbum} selected={selected} toggle={toggle} />
-        : <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={setAlbum} selected={selected} toggle={toggle} />}
+      {mode === "albums" && <LibraryAlbumResults albums={albums.data?.items ?? []} grid={view.layout === "grid"}
+        open={setAlbum} selected={selected} toggle={toggle} />}
+      {mode === "tracks" && <LibraryTrackResults tracks={tracks.data?.items ?? []} columns={columns} open={setAlbum} selected={selected} toggle={toggle} />}
       {total !== undefined && total > LIMIT && <div className="flex justify-center gap-2">
         <Button disabled={!offset} onClick={() => { saveView({ ...view, offset: offset - LIMIT }); window.scrollTo(0, 0); }}>{t("tools.previousPage")}</Button>
         <Button disabled={offset + LIMIT >= total} onClick={() => { saveView({ ...view, offset: offset + LIMIT }); window.scrollTo(0, 0); }}>{t("tools.nextPage")}</Button>

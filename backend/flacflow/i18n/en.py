@@ -457,6 +457,7 @@ EN: dict[str, Any] = {
     "library.scan_busy": "A library scan is running. Wait for it to finish or cancel it first.",
     "library.overlapping_folder": "This folder overlaps the indexed folder {path}. Refresh that folder or remove it from the index before adding an overlapping folder.",
     "library.similar_unavailable": "ListenBrainz is unavailable. Try again later.",
+    "library.invalid_filter": "Choose a valid artist or tag value.",
     "library.not_found": "The index entry was removed or has changed.",
     "library.track_unavailable": "The library file is missing, has changed, or is no longer readable. Refresh its folder in the library.",
     "library.cover_unavailable": "No readable cover is available for this album.",

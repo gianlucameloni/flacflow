@@ -2,6 +2,7 @@ import type { PresetCollection } from "../hooks/useEqPresets";
 import type {
   LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
+  LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   WorkspaceVersions,
   VersionReviewRequest,
   TagCoverage,
@@ -213,6 +214,12 @@ export const api = {
     request<{ items: LibraryTrackResult[]; total: number }>(`api/library/tracks?${query}`, { signal }),
   libraryFacets: (signal: AbortSignal) =>
     request<{ facets: Record<LibraryFacet, LibraryFacetValue[]>; legacy_tracks: number }>("api/library/facets", { signal }),
+  libraryArtists: (role: LibraryArtistRole, query: URLSearchParams, signal: AbortSignal) =>
+    request<{ items: LibraryGroup[]; total: number }>(`api/library/artists/${role}?${query}`, { signal }),
+  libraryTagValues: (field: LibraryTagField, query: URLSearchParams, signal: AbortSignal) =>
+    request<{ items: LibraryGroup[]; total: number }>(`api/library/tags/${field}?${query}`, { signal }),
+  libraryDirectories: (query: URLSearchParams, signal: AbortSignal) =>
+    request<{ items: LibraryDirectory[] }>(`api/library/directories?${query}`, { signal }),
   libraryQueue: (body: LibraryQueueQuery) =>
     request<{ items: LibraryTrackResult[]; unavailable: number }>("api/library/queue", { method: "POST", ...json(body) }),
   libraryInspect: (cursor: number, signal: AbortSignal) =>

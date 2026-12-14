@@ -457,6 +457,7 @@ IT: dict[str, Any] = {
     "library.scan_busy": "È in corso una scansione della libreria. Attendi che finisca oppure interrompila.",
     "library.overlapping_folder": "Questa cartella si sovrappone alla cartella indicizzata {path}. Aggiornala o rimuovila dall’indice prima di aggiungerne una sovrapposta.",
     "library.similar_unavailable": "ListenBrainz non è disponibile. Riprova più tardi.",
+    "library.invalid_filter": "Scegli un artista o un valore di tag valido.",
     "library.not_found": "La voce dell’indice è stata rimossa o è cambiata.",
     "library.track_unavailable": "Il file della libreria è mancante, è cambiato o non è più leggibile. Aggiorna la sua cartella nella libreria.",
     "library.cover_unavailable": "Per questo album non è disponibile una copertina leggibile.",
