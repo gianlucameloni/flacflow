@@ -54,6 +54,8 @@ import type {
   IntlCreditEdit,
   IntlTitles,
   IntlTitleMode,
+  IntlPreference,
+  ScrobbleCheck,
   EditionEvidence,
   OnlineFill,
   OnlineFillEdit,
@@ -412,6 +414,7 @@ export const api = {
     detect_margin?: number;
     intl_format?: string;
     intl_import_mode?: IntlImportMode;
+    intl_preference?: IntlPreference;
     album_fields?: string[];
     date_precision?: string;
     tag_schema?: { required: string[]; recommended: string[]; keep?: string[]; album?: string[] };
@@ -510,7 +513,7 @@ export const api = {
   exportPlan: (b: ExportPlanInput) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>
-    request<{ tags: Tags; gain_pending: boolean }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
+    request<{ tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
   recoveryPreview: (id: number) => request<{
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
     request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };

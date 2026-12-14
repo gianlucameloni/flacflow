@@ -13,7 +13,7 @@ import { artistCreditReview, emptyArtistCreditDraft, IntlArtistCredits } from ".
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
-import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, ReleaseSummary, releaseLabel, rowKey, toEdit, type RowState } from "./intlShared";
+import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, recommendation, ReleaseSummary, releaseLabel, rowKey, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
 
 function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
@@ -112,7 +112,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
     else setSubmittedQ(qText.trim());
   };
 
-  const acceptAll = () => setRows(Object.fromEntries((fields ?? []).map((f) => [rowKey(f), f.recommended !== null && !f.existing ? initial(f) : (rows[rowKey(f)] ?? initial(f))])));
+  const acceptAll = () => setRows(Object.fromEntries((fields ?? []).map((f) => [rowKey(f), recommendation(f) && !f.existing ? initial(f) : (rows[rowKey(f)] ?? initial(f))])));
   const clearAll = () => {
     setRows((r) => Object.fromEntries(Object.entries(r).map(([k, s]) => [k, { ...s, checked: false }])));
     setArtistDraft(emptyArtistCreditDraft);
@@ -132,8 +132,8 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
 
   const fieldRow = (f: IntlField, label: string) => {
     const s = stateOf(f);
-    const rec = f.recommended !== null ? f.candidates[f.recommended] : undefined;
-    const others = f.candidates.map((c, i) => ({ c, i })).filter(({ i }) => i !== f.recommended);
+    const rec = recommendation(f);
+    const others = f.candidates.map((c, i) => ({ c, i })).filter(({ c }) => c !== rec || s.value !== rec.value);
     const onlyLow = !rec && f.candidates.length > 0 && !f.existing && f.candidates.every((c) => c.confidence === "low");
     const lowNote = f.candidates.find((c) => c.note)?.note;
     const typedCand = f.candidates.find((c) => c.value === s.value.trim());

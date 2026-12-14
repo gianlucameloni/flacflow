@@ -57,7 +57,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   const data = q.data;
   const format = general.data?.intl_format ?? "{original} ({international})";
   const rows = useMemo(() => recommendedRows(data?.fields), [data]);
-  const translit = rows.filter((r) => r.candidate.kind === "transliteration").length;
+  const translit = rows.filter(({ candidate }) => candidate.romanized || candidate.kind === "transliteration").length;
   const preview = rows.find((r) => r.field.tag === "ALBUM") ?? rows.find((r) => r.field.tag !== "TITLE");
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (listedFields(data.fields) ?? []).every((f) => f.candidates.length === 0);
@@ -154,7 +154,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
             <Button size="sm" variant="primary" icon={Languages} disabled={rows.length === 0 || apply.isPending || exporting || busy} data-testid="suggestion-apply" onClick={() => apply.mutate()}>
               {t("suggestions.applyRecommended", { n: rows.length })}
             </Button>
-            <Button size="sm" icon={Maximize2} data-testid="suggestion-review-open" onClick={() => review("intl_titles", data.chosen ?? undefined)}>
+            <Button size="sm" icon={Maximize2} data-testid="suggestion-review-open" onClick={() => review("intl_titles", release || undefined)}>
               {t("suggestions.review")}
             </Button>
             {keepOriginal}

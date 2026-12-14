@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import type { Tags } from "../api/types";
+import type { ScrobbleCheck, Tags } from "../api/types";
 import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -10,7 +10,7 @@ import { Spinner } from "./ui/Spinner";
 export const TRACK_TAGS_DRAWER_ID = "export-track-tags";
 export type TrackTagsSide = "source" | "destination";
 
-export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, onClose }: {
+export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, scrobble, onClose }: {
   side: TrackTagsSide;
   label: string | undefined;
   path: string;
@@ -18,6 +18,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
   loading: boolean;
   error: string | undefined;
   gainPending?: boolean;
+  scrobble?: ScrobbleCheck;
   onClose: () => void;
 }) {
   const t = useT();
@@ -58,6 +59,20 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
         ) : tags ? (
           <>
             {gainPending && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t("export.destinationTagsGainPending")}</p>}
+            {scrobble && (
+              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="scrobble-check"
+                aria-label={t("export.scrobbleTitle")}>
+                <h3 className="font-semibold">{t("export.scrobbleTitle")}</h3>
+                {scrobble.missing.length > 0 && (
+                  <p className="text-amber-700 dark:text-amber-400">{t("export.scrobbleMissing", { tags: scrobble.missing.join(", ") })}</p>
+                )}
+                {scrobble.composed.length > 0 && (
+                  <p className="text-amber-700 dark:text-amber-400">{t("export.scrobbleComposed", { tags: scrobble.composed.join(", ") })}</p>
+                )}
+                {scrobble.missing.length === 0 && scrobble.composed.length === 0 && <p>{t("export.scrobblePresent")}</p>}
+                <p className="text-zinc-600 dark:text-zinc-400">{t("export.scrobbleHelp")}</p>
+              </section>
+            )}
             {keys.length === 0 ? (
               <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("export.trackTagsNone")}</p>
             ) : (

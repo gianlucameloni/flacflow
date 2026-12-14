@@ -712,11 +712,15 @@ export type CoverProbe = { full_url: string } & (
 );
 
 /** International titles lookup (backend api/intl_routes.py, DESIGN 18.10). */
+export type IntlPreference = "automatic" | "prefer_official" | "prefer_transliteration";
+
 export interface IntlCandidate {
   value: string;
   source: "discogs" | "musicbrainz";
   release?: string;
-  kind: "official" | "pseudo_release" | "translation" | "alias" | "transliteration";
+  kind: "official" | "pseudo_release" | "translation" | "alias" | "transliteration" | "sort_name";
+  /** From a MusicBrainz Latin-script tracklist in the original language. */
+  romanized?: boolean;
   confidence: "full" | "low";
   detail: MsgText;
   note?: MsgText;
@@ -1129,6 +1133,11 @@ export interface OutputBytes {
   estimated_files: number;
   unknown_files: number;
 }
+export interface ScrobbleCheck {
+  missing: ("ARTIST" | "TITLE")[];
+  composed: ("ARTIST" | "TITLE")[];
+}
+
 export interface ExportPlan {
   space?: Partial<Record<Destination, { free_bytes: number | null; skip: OutputBytes; overwrite: OutputBytes }>>;
   token: string;
@@ -1554,6 +1563,7 @@ export interface GeneralSettings {
   intl_format: string;
   intl_import_mode: IntlImportMode;
   default_intl_format: string;
+  intl_preference: IntlPreference;
   /** Discogs token: never the value, only where it comes from */
   fanart_api_key: "env" | "setting" | "none";
   discogs_token: "env" | "setting" | "none";
