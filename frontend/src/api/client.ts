@@ -55,6 +55,8 @@ import type {
   IntlImportPreview,
   IntlEdit,
   IntlCreditEdit,
+  IntlExportPreviewRequest,
+  IntlExportProjection,
   IntlTitles,
   IntlTitleMode,
   IntlPreference,
@@ -355,6 +357,8 @@ export const api = {
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
     request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
+  intlExportPreview: (albumId: number, body: IntlExportPreviewRequest, signal: AbortSignal) =>
+    request<IntlExportProjection>(`api/albums/${albumId}/intl-titles/export-preview`, { method: "POST", ...json(body), signal }),
   intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill") =>
