@@ -407,6 +407,12 @@ album and *Close*. There is a single player: starting another track replaces the
 one of the album, and playback continues while you move between Workspace, Export, Tools and Settings. Workspace playback stops when you close or change the workspace. `Space` toggles play/pause while the player is open and the focus is not in a field or on a button.
 In the spectrogram dialog a vertical cursor follows the playback; click the image to jump to that point (and keep playing).
 
+### Signal path
+
+Select the track title in the player bar, then choose *Signal path*. The panel shows the playable workspace or Library format and the Web Audio engine’s sample rate. For an export preview, it also shows the encoder and the format sent to the browser. The browser does not report the final hardware sample rate or processing.
+
+The panel shows the applied ReplayGain, the current EQ mode and preamp, and playback volume. While it is open, *Sampled output peak* holds the highest sample it has read after Web Audio processing. *Estimated output peak* combines a known source peak with the current gains and flags clipping risk at full scale. Short transients and intersample peaks can exceed the estimate.
+
 ### Equalizer
 
 Open *Equalizer* in the player bar and switch on *Enable equalizer*. Choose Rock, Jazz, Pop or Classical as a starting point, or start with Flat and add bands. You can use up to 12 bands and edit the filter type, frequency and gain of each. For a peak filter, higher Q narrows the band. Switch EQ off to hear the original without restarting the track.

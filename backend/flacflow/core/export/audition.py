@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import subprocess
 import threading
+from dataclasses import dataclass
 from pathlib import Path
+
+import mutagen
 
 from ...db.models import EncoderProfile, Track
 from ...i18n import fail
@@ -15,36 +19,58 @@ MAX_BYTES = 96 * 1024 * 1024
 TIMEOUT = 150
 
 
+@dataclass(frozen=True)
+class Preview:
+    commands: list[list[str]]
+    codec: str
+    transport: str
+    mime: str = ""
+
+    def sample_rate(self, data: bytes) -> int | None:
+        # LAME can choose a different rate from its input at low bitrates.
+        with contextlib.suppress(mutagen.MutagenError):
+            audio = mutagen.File(io.BytesIO(data))
+            if audio is not None:
+                return getattr(audio.info, "sample_rate", None) or (48000 if self.transport == "Opus" else None)
+        return None
+
+
+def source_codec(track: Track) -> str:
+    if not track.lossy:
+        return "FLAC"
+    return {"mp3": "MP3", "aac": "AAC", "opus": "Opus", "vorbis": "Vorbis"}.get(track.codec or "", "")
+
+
 def pipeline(
     src: Path, track: Track, destination: str, cfgs: dict, encoder: EncoderProfile | None
-) -> tuple[list[list[str]], str]:
+) -> Preview:
     rate, depth, channels = track.sample_rate, track.bit_depth, track.channels
     if destination == "flac" or track.lossy:
-        return [], ""
+        return Preview([], "", source_codec(track))
     if destination == "mp3":
         if encoder is None:
             raise fail(409, "plan.no_mp3_encoder")
-        return [
+        return Preview([
             mp3_encoder.ffmpeg_args(src, rate, channels),
             ["lame", "--quiet", "--nohist", *profiles.lame_args(encoder), "-", "-"],
-        ], "audio/mpeg"
+        ], "MP3", "MP3", "audio/mpeg")
     if destination == "flac_lite":
         cfg = cfgs[destination]
         decision = flac_lite.decide(cfg, rate, depth)
         if not decision.convert:
-            return [], ""
-        return [flac_lite.ffmpeg_args(src, Path("-"), cfg, decision)], "audio/flac"
+            return Preview([], "", "FLAC")
+        return Preview([flac_lite.ffmpeg_args(src, Path("-"), cfg, decision)], "FLAC", "FLAC", "audio/flac")
 
     phone = cfgs["opus"]
     args = lossy_encoder.ffmpeg_args(src, Path("-"), phone, rate, channels, depth)
     if phone.codec == "opus":
-        return [args], "audio/ogg"
+        return Preview([args], "Opus", "Opus", "audio/ogg")
     # A non-seekable MP4 needs fragments. Decode the actual encoded packets and
     # transport them losslessly so playback does not require browser ALAC/AAC.
     args[-3:] = ["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4", "-"]
     decode = ["ffmpeg", "-nostdin", "-v", "error", "-i", "-", "-map", "0:a:0",
               "-c:a", "flac", "-sample_fmt", "s32", "-f", "flac", "-"]
-    return [args, decode], "audio/flac"
+    return Preview([args, decode], phone.codec.upper(), "FLAC", "audio/flac")
 
 
 def render(commands: list[list[str]], cancel: threading.Event) -> bytes:

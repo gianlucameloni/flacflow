@@ -29,12 +29,18 @@ def test_audition(client, settings, library, codec):
     r = client.post("/api/export/plan/audio", json=body)
     if dest == "flac":
         assert r.status_code == 204
+        assert "X-Audio-Codec" not in r.headers
     else:
         assert r.status_code == 200, r.content[:300]
         assert r.headers["content-type"] == {"mp3": "audio/mpeg", "opus": "audio/ogg"}.get(codec, "audio/flac")
         pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "s16le", "-"],
                              input=r.content, capture_output=True, check=True).stdout
         assert pcm
+        assert r.headers["X-Audio-Codec"].lower() == codec
+        assert int(r.headers["X-Audio-Sample-Rate"]) > 0
+    assert r.headers["X-Audio-Source-Codec"] == "FLAC"
+    assert r.headers["X-Audio-Transport"].lower() == (codec if codec in ("mp3", "opus") else "flac")
+    assert int(r.headers["X-Audio-Source-Rate"]) > 0
     assert float(r.headers["X-Audio-Duration"]) > 0
     assert client.post("/api/export/plan/audio", json={**body, "token": "old"}).status_code == 409
     assert client.post("/api/export/plan/audio", json={**body, "track_id": -1}).status_code == 409

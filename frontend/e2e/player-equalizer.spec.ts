@@ -97,4 +97,38 @@ test("native playback is available when Web Audio cannot initialize", async ({ p
   const dialog = await openPlayer(page, api);
   await expect(dialog.getByRole("checkbox", { name: "Enable equalizer" })).toBeDisabled();
   await expect(dialog.getByRole("status")).toContainText("Playback is still available.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByTestId("player-title").click();
+  await page.getByRole("button", { name: "Signal path" }).click();
+  const signal = page.getByRole("region", { name: "Signal path" });
+  await expect(signal).toContainText("Native browser playback · rate unknown");
+  await expect(signal).toContainText("No reading yet");
+});
+
+test("signal path distinguishes the source rate, Web Audio and the sampled peak", async ({ page, api }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("flacflow.lang", "en");
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      this.loop = true;
+      return play.call(this);
+    };
+    window.AudioContext = class extends window.AudioContext {
+      constructor() { super({ sampleRate: 48000 }); }
+    };
+  });
+  const eq = await openPlayer(page, api);
+  await eq.getByRole("combobox", { name: "Preset", exact: true }).selectOption({ label: "Rock" });
+  await eq.getByRole("checkbox", { name: "Enable equalizer" }).check();
+  await eq.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByTestId("player-title").click();
+  await page.getByRole("button", { name: "Signal path" }).click();
+  const signal = page.getByRole("region", { name: "Signal path" });
+  await expect(signal).toContainText("FLAC · 96 kHz · 24 bit");
+  await expect(signal).toContainText("Web Audio · 48 kHz");
+  await expect(signal).toContainText("Equalized");
+  await expect(signal).toContainText("Sampled output peak");
+  await expect(signal).toContainText(/dBFS/);
+  await expect(signal).toContainText("Estimated output peak");
+  await expect(signal).toContainText("Hardware output");
 });

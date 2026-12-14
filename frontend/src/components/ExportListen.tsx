@@ -44,11 +44,17 @@ export function useExportListen(plan: ExportPlan, input: Input | null) {
       const blob = response.status === 204 ? null : await response.blob();
       if (controller.signal.aborted) return;
       const id = nextId++;
+      const sourceSampleRate = Number(response.headers.get("X-Audio-Source-Rate")) || undefined;
+      const sourceBitDepth = Number(response.headers.get("X-Audio-Source-Depth")) || undefined;
       const item = {
         id, sourceTrackId: row.track_id, previewKey: key,
         title: t("listen.title", { label, name: row.path.split("/").at(-1) ?? row.path }),
         album: plan.albums[row.album_id] ?? "", duration: Number(response.headers.get("X-Audio-Duration")),
         channels: Number(response.headers.get("X-Audio-Channels")), size: blob?.size,
+        format: response.headers.get("X-Audio-Transport") || undefined,
+        sampleRate: blob ? Number(response.headers.get("X-Audio-Sample-Rate")) || undefined : sourceSampleRate,
+        preview: { sourceFormat: response.headers.get("X-Audio-Source-Codec") || undefined,
+          sourceSampleRate, sourceBitDepth, encoder: response.headers.get("X-Audio-Codec") || undefined },
         audioUrl: blob ? URL.createObjectURL(blob) : `${api.trackAudioUrl(row.track_id)}#preview-${id}`,
       };
       player.play(item);

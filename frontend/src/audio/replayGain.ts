@@ -2,6 +2,7 @@ import type { Tags } from "../api/types";
 import { lookup } from "../grid/tags";
 
 export type ReplayGainMode = "off" | "track" | "album";
+export type AppliedReplayGain = { level: number; kind: Exclude<ReplayGainMode, "off"> | null };
 
 function tagNumber(tags: Tags, name: string, units = "") {
   const value = lookup(tags, name)?.[0]?.trim();
@@ -12,8 +13,8 @@ function tagNumber(tags: Tags, name: string, units = "") {
 }
 
 /** ReplayGain 2.0 targets −18 LUFS. Opus R128 tags use Q7.8 dB relative to −23 LUFS. */
-export function replayGainLevel(tags: Tags | undefined, mode: ReplayGainMode): number {
-  if (!tags || mode === "off") return 1;
+export function resolveReplayGain(tags: Tags | undefined, mode: ReplayGainMode): AppliedReplayGain {
+  if (!tags || mode === "off") return { level: 1, kind: null };
   for (const kind of mode === "album" ? ["ALBUM", "TRACK"] : ["TRACK"]) {
     const db = tagNumber(tags, `REPLAYGAIN_${kind}_GAIN`, "(?:\\s*dB)?");
     const r128 = tagNumber(tags, `R128_${kind}_GAIN`);
@@ -22,7 +23,13 @@ export function replayGainLevel(tags: Tags | undefined, mode: ReplayGainMode): n
     const peak = tagNumber(tags, `REPLAYGAIN_${kind}_PEAK`);
     const level = 10 ** (gain / 20);
     // Avoid boosting without peak information. Apply all tagged attenuation.
-    return Math.min(level, peak !== undefined && peak > 0 ? 1 / peak : 1);
+    return { level: Math.min(level, peak !== undefined && peak > 0 ? 1 / peak : 1),
+      kind: kind === "ALBUM" ? "album" : "track" };
   }
-  return 1;
+  return { level: 1, kind: null };
+}
+
+export function replayGainTrackPeak(tags: Tags | undefined): number | undefined {
+  const peak = tags && tagNumber(tags, "REPLAYGAIN_TRACK_PEAK");
+  return peak !== undefined && peak > 0 ? 20 * Math.log10(peak) : undefined;
 }
