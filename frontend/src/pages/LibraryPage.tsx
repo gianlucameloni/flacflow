@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { LibraryAlbum, LibraryFilters as FilterValues, LibraryFolder, LibraryQuery, LibraryQueueQuery } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
+import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryFilters } from "../components/LibraryFilters";
 import { LibraryAlbumResults, LibraryTrackResults, trackColumns, type TrackColumn } from "../components/LibraryResults";
 import { libraryParams, libraryPlayTrack } from "../components/libraryBrowse";
@@ -135,7 +136,7 @@ export function LibraryPage() {
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-5">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && add} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && <><LibraryInspection />{add}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">

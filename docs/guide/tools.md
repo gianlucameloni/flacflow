@@ -31,6 +31,10 @@ already own. The same artist and title can appear on different masters.
 An audio match uses the checksums in the FLAC headers. For a fresh check
 of decoded audio across a folder, use [Folder check](#folder-check).
 
+Choose *Check indexed files* to see paths that have changed or gone offline and
+possible duplicates with matching FLAC audio signatures. The check leaves the index
+and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
+
 ### Choose a playback format
 
 If you index both FLAC and MP3, *Export copies* can show one album and add just one

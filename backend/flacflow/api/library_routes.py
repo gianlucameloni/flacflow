@@ -206,3 +206,10 @@ def similar_music(
         return similar.suggest(tags, kind, cover_search.user_agent(settings.version))
     except (OSError, ValueError) as exc:
         raise fail(503, "library.similar_unavailable") from exc
+
+
+@router.get("/inspection")
+def inspect_index(
+    cursor: int = Query(0, ge=0), session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> dict[str, Any]:
+    return library_browse.inspect_index(session, library.Access(settings), cursor)

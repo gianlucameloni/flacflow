@@ -18,6 +18,9 @@ test("index, search and play without a workspace, then match a new purchase and 
     await picker.getByRole("button", { name: "Choose this folder" }).click();
     const card = page.getByTestId("library-album");
     await expect(card).toContainText("Night Signals");
+    await page.getByRole("button", { name: "Check indexed files" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Files checked · 6");
+    await page.keyboard.press("Escape");
     await page.reload();
     await expect(card).toHaveCount(1);
     const search = page.getByTestId("library-search");

@@ -200,3 +200,23 @@ def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
         else:
             skipped += 1
     return {"items": items, "unavailable": skipped}
+
+
+def inspect_index(session: Session, access: Access, cursor: int) -> dict[str, Any]:
+    """Bound each batch of filesystem checks. Use only indexed FLAC signatures for duplicate hints."""
+    batch = 200
+    rows = session.exec(_track_rows().where(LibraryTrack.id > cursor).order_by(col(LibraryTrack.id)).limit(batch + 1)).all()
+    page = rows[:batch]
+    keys = {track.audio_key for track, _, _ in page if track.audio_key}
+    repeated = set(session.exec(
+        select(LibraryTrack.audio_key).where(col(LibraryTrack.audio_key).in_(keys))
+        .group_by(col(LibraryTrack.audio_key)).having(func.count() > 1)
+    )) if keys else set()
+    roots: dict[int | None, Path | None] = {}
+    findings = []
+    for track, _, folder in page:
+        available = _available(access, roots, folder, track)
+        duplicate = track.audio_key if track.audio_key in repeated else None
+        if not available or duplicate:
+            findings.append({"id": track.id, "path": track.path, "available": available, "duplicate": duplicate})
+    return {"cursor": page[-1][0].id if len(rows) > batch else None, "checked": len(page), "items": findings}
