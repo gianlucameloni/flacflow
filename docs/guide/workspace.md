@@ -151,11 +151,15 @@ the table tell you why the albums came up together. A shared artist and title
 can mean two different masters. **Compare tracks** lets you check the lengths
 and see which tracks have the same audio MD5 in their FLAC headers.
 
-Check the copies you want to take to the export preview. If there are several
-groups, your choices carry over as you switch between them. **Decide later**
-closes the comparison and clears the checkboxes. Both purchases stay in the
-workspace. The check runs locally and uses the tags and audio information
-FlacFlow has already read.
+Open the comparison from *By album* or *Review*. Check the source folders,
+cover dimensions, audio format, integrity results and tags side by side.
+Choose **Use selected copy** to apply rules and export that purchase. Other copies
+stay in the workspace. **Review this copy again** brings a copy back into the decision.
+
+Choose **Keep as separate albums** for distinct releases. Give each a different
+export path. **Decide later** leaves the affected albums pending. You can still
+apply rules to other albums and export them. Decisions apply to this workspace.
+The comparison runs locally and leaves your purchases untouched.
 
 ## Grouping albums
 
