@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import artist_credits as credits
-from ..core import general, overlay
+from ..core import general, lossy, overlay
 from ..core import intl_titles as it
 from ..core import online_fill as of
 from ..core import tags as T
 from ..core.events import EventBus
-from ..core.intl_compose import same
+from ..core.export import profiles, tag_preview
+from ..core.intl_compose import OriginalTagConflict, same
 from ..core.jobslot import JOB_SLOT
 from ..core.workspace import WorkspaceManager
-from ..db.models import Track, Workspace
-from ..i18n import Msg, fail
+from ..db.models import EncoderProfile, ExportProfile, Track, Workspace
+from ..i18n import Msg, error_msg, fail
 from ..settings import Settings
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 from .edit_routes import _bad_request
@@ -169,6 +170,110 @@ def _update_credit(
     return credit.alternate
 
 
+def _edit_ops(tracks: dict[int, Track], edits: list[Edit]) -> dict[int, list[overlay.TagOp]]:
+    working: dict[tuple[int, str], list[str]] = {}  # edits of one request build on each other
+    for edit in edits:
+        base = _base_tag(edit.tag)
+        key = base + T.INTL_SUFFIX
+        artist = base in T.INTL_ARTIST_BASES
+        if not artist and edit.credit_separators is not None:
+            raise overlay.OverlayError(Msg("intl.credit_invalid"))
+        for tid in dict.fromkeys(edit.track_ids):
+            track = tracks.get(tid)
+            if track is None:
+                raise overlay.OverlayError(Msg("intl.track_not_in_album", id=tid))
+            orig = T.get_values(track.current_tags, base)
+            value = edit.value
+            if artist:
+                layout_key = credits.layout_key(base)
+                layouts = credits.decode_layouts(
+                    working.get((tid, layout_key), T.get_values(track.current_tags, layout_key))
+                )
+                value = _update_credit(edit, orig, layouts)
+                working[(tid, layout_key)] = [c.serialized() for c in layouts.values()]
+            working[(tid, key)] = new_intl_values(
+                orig, working.get((tid, key), T.get_values(track.current_tags, key)),
+                value, edit.original, exact=edit.credit_separators is not None,
+            )
+    ops: dict[int, list[overlay.TagOp]] = {}
+    for (tid, key), values in working.items():
+        ops.setdefault(tid, []).append(overlay.TagOp("set", key, values) if values else overlay.TagOp("remove", key))
+    return ops
+
+
+class ExportPreviewRequest(BaseModel):
+    tag: Literal["ARTIST", "ALBUMARTIST", "ALBUM", "TITLE"]
+    track_ids: list[int] = Field(min_length=1)
+    edits: list[Edit] = Field(default_factory=list)
+
+
+def _project_tags(
+    tracks: list[Track], keys: tuple[str, ...], dest: str, cfg: profiles.DestinationConfig, fmt: str,
+    encoder: EncoderProfile | None,
+) -> list[dict[str, Any]]:
+    outputs: list[dict[str, Any]] = []
+    for track in tracks:
+        tags: T.Tags = {}
+        error = None
+        if dest == "mp3" and encoder is None:
+            error = Msg("plan.no_mp3_encoder")
+        else:
+            try:
+                projected, _, _ = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
+                tags = {key: values for key in keys if (values := T.get_values(projected, key))}
+            except OriginalTagConflict as exc:
+                error = error_msg(exc)
+        group = next((out for out in outputs if out["tags"] == tags and out["error"] == error), None)
+        if group is None:
+            group = {"tags": tags, "error": error, "track_ids": []}
+            outputs.append(group)
+        group["track_ids"].append(track.id)
+    return outputs
+
+
+@router.post("/albums/{album_id}/intl-titles/export-preview")
+def export_preview(
+    album_id: int,
+    body: ExportPreviewRequest,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Project one field through the saved profile destinations, including pending workspace edits."""
+    _get_album(session, ws, album_id)
+    tracks = {t.id: t for t in _tracks(session, album_id) if t.id is not None}
+    try:
+        for tid in body.track_ids:
+            if tid not in tracks:
+                raise overlay.OverlayError(Msg("intl.track_not_in_album", id=tid))
+        ops = _edit_ops(tracks, body.edits)
+    except overlay.OverlayError as exc:
+        raise _bad_request(exc) from exc
+    projected = [
+        tracks[tid].model_copy(update={"current_tags": overlay.apply_ops(tracks[tid].current_tags, ops[tid])})
+        if tid in ops else tracks[tid]
+        for tid in dict.fromkeys(body.track_ids)
+    ]
+    lossy_tracks = [track for track in tracks.values() if track.lossy]
+    keys = (body.tag, body.tag + T.ORIGINAL_SUFFIX, body.tag + T.INTL_SUFFIX)
+    fmt = profiles.get_intl_format(session)
+    destinations: list[dict[str, Any]] = []
+    for profile in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))):
+        for dest, cfg in profiles.load_configs(profile).items():
+            codec = cfg.codec if isinstance(cfg, profiles.OpusConfig) else None
+            compatible = all(lossy.destination_ok(track.codec, dest, codec) for track in lossy_tracks)
+            encoder_id = cfg.encoder_profile_id if isinstance(cfg, profiles.Mp3Config) else None
+            encoder = session.get(EncoderProfile, encoder_id) if encoder_id is not None else None
+            destinations.append({
+                "profile_id": profile.id,
+                "profile": profile.name,
+                "format": dest,
+                "label": profiles.dest_label(dest, cfg),
+                "enabled": cfg.enabled,
+                "outputs": _project_tags(projected, keys, dest, cfg, fmt, encoder) if compatible else [],
+            })
+    return {"destinations": destinations}
+
+
 @router.post("/albums/{album_id}/intl-titles/apply")
 def apply(
     album_id: int,
@@ -187,40 +292,11 @@ def apply(
                 raise fail(409, "intl.export_running")
             with overlay.mutation(session):
                 mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
-                working: dict[tuple[int, str], list[str]] = {}  # edits of one request build on each other
-                sources: list[str] = []
-                for e in body.edits:
-                    base = _base_tag(e.tag)
-                    key = base + T.INTL_SUFFIX
-                    artist = base in T.INTL_ARTIST_BASES
-                    if not artist and e.credit_separators is not None:
-                        raise overlay.OverlayError(Msg("intl.credit_invalid"))
-                    for tid in dict.fromkeys(e.track_ids):
-                        track = mine.get(tid)
-                        if track is None:
-                            raise overlay.OverlayError(Msg("intl.track_not_in_album", id=tid))
-                        orig = T.get_values(track.current_tags, base)
-                        value = e.value
-                        if artist:
-                            layout_key = credits.layout_key(base)
-                            layouts = credits.decode_layouts(
-                                working.get((tid, layout_key), T.get_values(track.current_tags, layout_key))
-                            )
-                            value = _update_credit(e, orig, layouts)
-                            working[(tid, layout_key)] = [c.serialized() for c in layouts.values()]
-                        working[(tid, key)] = new_intl_values(
-                            orig,
-                            working.get((tid, key), T.get_values(track.current_tags, key)),
-                            value, e.original, exact=e.credit_separators is not None,
-                        )
-                    if e.source and e.value:
-                        name = it.SOURCE_NAMES.get(e.source, "")
-                        if name and name not in sources:
-                            sources.append(name)
-                changes = overlay.tag_changes(session, ws, [
-                    (tid, [overlay.TagOp("set", key, values) if values else overlay.TagOp("remove", key)])
-                    for (tid, key), values in working.items()
-                ])
+                changes = overlay.tag_changes(session, ws, list(_edit_ops(mine, body.edits).items()))
+                sources = dict.fromkeys(
+                    name for e in body.edits if e.source and e.value
+                    and (name := it.SOURCE_NAMES.get(e.source))
+                )
                 n = 0
                 for change in changes:
                     keys = overlay.modified_keys(change.before["tags"], change.after["tags"])

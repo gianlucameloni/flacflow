@@ -24,11 +24,3 @@ export function intlValues(tracks: TrackRow[], base: IntlBase): string[] {
 
 /** Do the tracks carry any `*_INTL` value? */
 export const hasAnyIntl = (tracks: TrackRow[]): boolean => INTL_BASES.some((b) => intlValues(tracks, b).length > 0);
-
-/** The export format of a field with an international value, as backend `core/intl_compose.py`: the original alone when the two are the same. */
-export function composeIntl(format: string, original: string, international: string): string {
-  const a = original.normalize("NFC").trim();
-  const b = international.normalize("NFC").trim();
-  if (!b || a.toLowerCase() === b.toLowerCase()) return original;
-  return format.replace("{original}", original).replace("{international}", international.trim());
-}
