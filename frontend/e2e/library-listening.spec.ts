@@ -26,7 +26,7 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await open.click();
     await expect(panel.getByText("Shared listening history is off.")).toBeVisible();
     await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
-    await panel.getByLabel("Save listening history on this server").check();
+    await panel.getByLabel("Save listening history on this server").click();
     await expect(panel.getByLabel("Save listening history on this server")).toBeChecked();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -52,10 +52,14 @@ test("shared history measures actual browser playback, excludes seeks and respec
     await panel.getByRole("navigation").getByRole("button", { name: "Listening privacy", exact: true }).click();
     await panel.getByLabel("Exclude this browser from shared history").check();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
+    const atExclusion = await read();
+    let reports = 0;
+    page.on("request", req => { if (req.url().endsWith(history + "/report")) reports++; });
     await player.getByRole("button", { name: "Play", exact: true }).click();
     await expect(player.getByTestId("player-time")).toHaveText("0:11");
     await player.getByRole("button", { name: "Pause", exact: true }).click();
-    expect((await read()).seconds).toBe(before.seconds);
+    expect(reports).toBe(0);
+    expect((await read()).seconds).toBe(atExclusion.seconds);
 
     await open.click();
     await panel.getByRole("button", { name: "Recent plays", exact: true }).click();
