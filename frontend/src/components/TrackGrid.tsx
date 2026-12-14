@@ -457,7 +457,7 @@ export function TrackGrid({
     const m = new Map<string, ColMeta>();
     for (const d of defs) {
       const preview = originals.find(o => o.id === d.id);
-      if (preview) m.set(d.id, { kind: "original", preview, label: preview.base + "_ORIGINAL ↗" });
+      if (preview) m.set(d.id, { kind: "original", preview, label: d.id.slice(8) + " ↗" });
       else if (d.key !== undefined)
         m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
       else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: t("common.cover") });
