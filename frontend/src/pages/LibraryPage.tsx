@@ -109,16 +109,16 @@ export function LibraryPage() {
   }, [total, offset, view, saveView]);
   const playback = useMutation({
     meta: { inline: true },
-    mutationFn: (params: LibraryQueueQuery) => api.libraryQueue(params),
-    onSuccess: ({ items }) => {
+    mutationFn: ({ params }: { params: LibraryQueueQuery; action: "playNow" | "playNext" | "append" }) => api.libraryQueue(params),
+    onSuccess: ({ items }, { action }) => {
       const queue = items.map((item) => libraryPlayTrack(item, item.album));
-      if (queue[0]) player.play(queue[0], queue, 0);
+      if (queue.length) player[action](queue);
     },
   });
-  function play(scope: LibraryQueueQuery["scope"]) {
+  function play(scope: LibraryQueueQuery["scope"], action: "playNow" | "playNext" | "append" = "playNow") {
     player.prepareAudio();
     const selection = selected.length ? mode === "albums" ? { album_ids: selected } : { track_ids: selected } : {};
-    playback.mutate({ ...query, ...selection, scope });
+    playback.mutate({ params: { ...query, ...selection, scope }, action });
   }
   const change = useMutation({
     meta: { inline: true },
@@ -136,7 +136,7 @@ export function LibraryPage() {
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-5">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && <><LibraryInspection />{add}</>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">
@@ -250,6 +250,8 @@ export function LibraryPage() {
         </>}
         <Button size="sm" icon={Play} disabled={playback.isPending || search !== text.trim()}
           onClick={() => play("matches")}>{t(selected.length ? filtered && mode === "albums" ? "library.playSelectedMatches" : "library.playSelected" : "library.playResults")}</Button>
+        <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "playNext")}>{t("player.playNext")}</Button>
+        <Button size="sm" disabled={playback.isPending || search !== text.trim()} onClick={() => play("matches", "append")}>{t("player.appendQueue")}</Button>
         {selected.length > 0 && mode === "albums" && filtered && <Button size="sm" disabled={playback.isPending || search !== text.trim()}
           onClick={() => play("albums")}>{t("library.playSelectedAlbums")}</Button>}
       </div>}

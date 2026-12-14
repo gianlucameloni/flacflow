@@ -23,6 +23,7 @@ from .convert import _mp4_covers
 from .export.lossy_encoder import atoms_to_tags
 from .library_metadata import read_tags
 from .lossy import _id3_tags
+from .replaygain import R128_KEYS, RG_KEYS
 from .versions import normalized
 
 AUDIO_MIME = {
@@ -164,6 +165,15 @@ def _embedded_lyrics(path: Path) -> tuple[str | None, str | None]:
             synced = "\n".join(lines)
             break
     return lyrics, synced
+
+
+def read_replaygain(path: Path) -> T.Tags:
+    with contextlib.suppress(OSError, ValueError, mutagen.MutagenError):
+        audio = mutagen.File(path)
+        if audio is not None:
+            tags, _, _, _ = _metadata(audio)
+            return {key: [value[:80]] for key in (*RG_KEYS, *R128_KEYS) if (value := T.get_first(tags, key))}
+    return {}
 
 
 def read_lyrics(path: Path, sidecar: Path | None) -> dict[str, str | None]:

@@ -1,40 +1,32 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesCombined, ListMusic, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
+import { ChartNoAxesCombined, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { TrackRow } from "../api/types";
+import type { LibraryAlbum, LibraryTrack, Tags, TrackRow } from "../api/types";
 import type { EqSettings, ListenMode } from "../audio/equalizer";
+import {
+  EMPTY_QUEUE, insertQueue, libraryAudioUrl, libraryCoverUrl, moveQueueEntry, orderQueue, queueEntries,
+  readLibraryPlayback, storeLibraryPlayback, type PlayItem, type PlayQueue, type QueueEntry, type RepeatMode, type ShuffleMode,
+} from "../audio/playQueue";
+import { replayGainLevel, type ReplayGainMode } from "../audio/replayGain";
 import { useAbRepeat } from "../audio/useAbRepeat";
+import { useMediaSession } from "../audio/useMediaSession";
 import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
 import { isTextEntry, lookup } from "../grid/tags";
+import { usePersistentState } from "../hooks/usePersistentState";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
+import { PlayerDetails } from "./PlayerDetails";
 import { PlayerEqualizer } from "./PlayerEqualizer";
-import { PlayerSpectrumDialog } from "./PlayerSpectrumDialog";
-
 import { PlayerLyrics } from "./PlayerLyrics";
 import { PlayerRepeat } from "./PlayerRepeat";
+import { PlayerSpectrumDialog } from "./PlayerSpectrumDialog";
 import { toast } from "./Toast";
+
+export type { PlayItem } from "../audio/playQueue";
 
 /** Height of the player bar (px): the page keeps this much free at the bottom while it is visible. */
 export const PLAYER_H = 48;
-
-export interface PlayItem {
-  id: number;
-  title: string;
-  album: string;
-  duration: number;
-  channels?: number;
-  sampleRate?: number;
-  size?: number;
-  /** Explicit same-origin source for a track outside the workspace. */
-  audioUrl?: string;
-  /** Workspace source for an item that plays a different file, such as a staged export preview. */
-  sourceTrackId?: number;
-  previewKey?: string;
-  /** the integrity check found the file corrupt: a failure to play is explained with it */
-  corrupt?: boolean;
-}
 
 export const playItemAudioUrl = (item: PlayItem) => item.audioUrl ?? api.trackAudioUrl(item.id);
 const audioIdentity = (item: PlayItem | null | undefined) => item ? playItemAudioUrl(item) : null;
@@ -43,11 +35,22 @@ export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
   id: t.id,
   title: lookup(t.tags, "TITLE")?.[0] || t.filename,
   album: t.album_name ?? albumName ?? "",
+  artist: lookup(t.tags, "ARTIST")?.join(", ") || t.album_artist || undefined,
+  albumId: t.album_id,
+  coverUrl: api.coverUrl(t.album_id, 320),
+  gainTags: t.original_tags,
   duration: t.duration,
   channels: t.channels,
   sampleRate: t.sample_rate,
   size: t.size,
   corrupt: t.integrity?.status === "corrupt",
+});
+
+export const toLibraryPlayItem = (track: LibraryTrack, album: LibraryAlbum): PlayItem => ({
+  id: -track.id, libraryId: track.id, albumId: album.id, title: track.title, artist: track.artist || album.artist,
+  album: album.title, coverUrl: album.cover ? libraryCoverUrl(album.id) : undefined, duration: track.duration,
+  disc: track.disc, track: track.track, channels: track.channels, size: track.size, sampleRate: track.sample_rate,
+  audioUrl: libraryAudioUrl(track.id),
 });
 
 /** The tracks of the album of `track`, in the order of `all`. */
@@ -71,14 +74,32 @@ interface PlayerState {
   playbackRate: number;
   volume: number;
   setVolume: (volume: number) => void;
-  /** start (or resume, when it is already the current one) a track; `at` seconds when given */
+  queue: PlayQueue;
+  playNow: (items: PlayItem[]) => void;
+  playNext: (items: PlayItem[]) => void;
+  append: (items: PlayItem[]) => void;
+  playEntry: (key: number) => void;
+  moveEntry: (key: number, offset: -1 | 1) => void;
+  removeEntry: (key: number) => void;
+  shuffle: ShuffleMode;
+  setShuffle: (mode: ShuffleMode) => void;
+  repeatMode: RepeatMode;
+  setRepeatMode: (mode: RepeatMode) => void;
+  replayGain: ReplayGainMode;
+  setReplayGain: (mode: ReplayGainMode) => void;
+  hasLibraryQueue: boolean;
+  restoreLibraryQueue: () => void;
+  detailsOpen: boolean;
+  openDetails: () => void;
+  closeDetails: () => void;
+  /** Toggle the current item, or play another item at `at` seconds when given. */
   play: (item: PlayItem, queue?: PlayItem[], at?: number) => void;
   toggle: () => void;
   seek: (sec: number) => void;
   next: () => void;
   prev: () => void;
   close: () => void;
-  /** live clock, for per-frame readers (the spectrogram cursor): seconds */
+  /** Live media clock for the spectrogram cursor. */
   now: () => number;
 }
 interface PlayerClock {
@@ -97,248 +118,429 @@ export function usePlayer(): PlayerState {
 }
 export const usePlayerClock = (): PlayerClock => useContext(ClockCtx);
 
-/**
- * The single global player (DESIGN 17.3): one <audio> element living above the router outlet, so playback survives
- * navigation. Workspace tracks stop when the workspace closes or changes.
- */
+const replayGainKey = (id: number) => ["library", "replaygain", id];
+const replayGainQuery = (id: number) => ({
+  queryKey: replayGainKey(id), queryFn: ({ signal }: { signal: AbortSignal }) => api.libraryTrackReplayGain(id, signal),
+  staleTime: Infinity, retry: false,
+});
+
+function clearMedia(element: HTMLAudioElement | null) {
+  if (!element?.getAttribute("src")) return;
+  element.pause();
+  element.removeAttribute("src");
+  element.load();
+}
+
+/** One player above the router. A second media element can prepare the next Library track. */
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const audio = useRef<HTMLAudioElement | null>(null);
-  if (audio.current === null && typeof Audio !== "undefined") audio.current = new Audio();
-  const {
-    eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
-    audioReady, audioUnavailable, resumeAudio,
-  } = usePlayerEqualizer(audio);
+  const standby = useRef<HTMLAudioElement | null>(null);
+  const elements = useRef<HTMLAudioElement[]>([]);
+  if (elements.current.length === 0 && typeof Audio !== "undefined") {
+    audio.current = new Audio();
+    standby.current = new Audio();
+    elements.current = [audio.current, standby.current];
+  }
+  const { eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
+    audioReady, audioUnavailable, resumeAudio, setPlaybackGain } = usePlayerEqualizer(audio);
   const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(audio);
   const { clear: clearRepeat } = repeat;
-  const [current, setCurrent] = useState<PlayItem | null>(null);
-  const [queue, setQueue] = useState<PlayItem[]>([]);
+  const [stored] = useState(readLibraryPlayback);
+  const restored = useRef(false);
+  const library = useRef(stored);
+  const [hasLibraryQueue, setHasLibraryQueue] = useState(!!stored);
+  const [queue, updateQueue] = useState<PlayQueue>(EMPTY_QUEUE);
+  const queueRef = useRef(queue);
   const [playing, setPlaying] = useState(false);
   const [clock, setClock] = useState<PlayerClock>({ time: 0, duration: 0 });
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const openDetails = useCallback(() => setDetailsOpen(true), []);
+  const closeDetails = useCallback(() => setDetailsOpen(false), []);
+  const [shuffle, storeShuffle] = usePersistentState<ShuffleMode>("flacflow.player.shuffle", "off");
+  const [repeatMode, setRepeatMode] = usePersistentState<RepeatMode>("flacflow.player.repeat", "off");
+  const [replayGain, setReplayGain] = usePersistentState<ReplayGainMode>("flacflow.player.replaygain", "off");
+  const prefs = useRef({ shuffle, repeatMode, replayGain });
+  prefs.current = { shuffle, repeatMode, replayGain };
+  const position = useRef(0);
   const startAt = useRef<number | null>(null);
+  const wantPlay = useRef(false);
+  const errorTimer = useRef<number | undefined>(undefined);
   const wsId = useRef<number | undefined>(undefined);
   const qc = useQueryClient();
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const tRef = useRef(t);
   tRef.current = t;
-  const playRef = useRef<{ current: PlayItem | null; next: PlayItem | undefined; load: (i: PlayItem) => void }>({ current: null, next: undefined, load: () => undefined });
 
-  const startPlayback = useCallback((a: HTMLAudioElement) => {
-    resumeAudio();
-    void a.play().catch(() => undefined); // an abort by a newer load is not an error
-  }, [resumeAudio]);
+  const idx = queue.entries.findIndex((entry) => entry.key === queue.active);
+  const current = queue.entries[idx]?.item ?? null;
+  const libraryId = current?.libraryId;
+  const loopQueue = !!libraryId && repeatMode === "all";
+  const following = queue.entries[idx + 1] ?? (loopQueue ? queue.entries[0] : undefined);
+  const previous = queue.entries[idx - 1] ?? (loopQueue ? queue.entries.at(-1) : undefined);
+  const gain = useQuery({ ...replayGainQuery(libraryId ?? 0), enabled: !!libraryId && replayGain !== "off" });
+  useEffect(() => {
+    setPlaybackGain(replayGainLevel(libraryId ? gain.data : current?.gainTags, replayGain));
+  }, [setPlaybackGain, gain.data, libraryId, current, replayGain]);
 
-  const load = useCallback((item: PlayItem, at?: number) => {
+  const setQueue = useCallback((next: PlayQueue) => {
+    queueRef.current = next;
+    updateQueue(next);
+  }, []);
+
+  const saveLibrary = useCallback((next: PlayQueue, time: number) => {
+    const active = next.entries.find((entry) => entry.key === next.active);
+    if (!active?.item.libraryId) return;
+    library.current = { version: 1, queue: next, time };
+    setHasLibraryQueue(true);
+    storeLibraryPlayback(next, time);
+  }, []);
+
+  const persistPosition = useCallback(() => {
+    const q = queueRef.current;
+    saveLibrary(q, position.current);
+  }, [saveLibrary]);
+
+  const pause = useCallback(() => {
+    wantPlay.current = false;
+    window.clearTimeout(errorTimer.current);
+    audio.current?.pause();
+    persistPosition();
+  }, [persistPosition]);
+
+  const resume = useCallback(() => {
     const a = audio.current;
-    if (!a) return;
-    clearRepeat();
-    startAt.current = at ?? null;
-    a.src = playItemAudioUrl(item);
-    setListenMode("normal");
-    setCurrent(item);
-    setClock({ time: at ?? 0, duration: item.duration });
-    startPlayback(a);
-  }, [clearRepeat, setListenMode, startPlayback]);
-
-  const close = useCallback(() => {
-    clearRepeat();
-    const a = audio.current;
-    if (a) {
-      a.pause();
-      a.removeAttribute("src");
+    if (!a?.getAttribute("src")) return;
+    window.clearTimeout(errorTimer.current);
+    wantPlay.current = true;
+    if (a.error) {
+      startAt.current = position.current;
       a.load();
     }
-    setListenMode("normal");
-    setCurrent(null);
-    setQueue([]);
+    resumeAudio();
+    void a.play().catch(() => undefined); // Replacing a source can abort an in-flight play call.
+  }, [resumeAudio]);
+
+  const load = useCallback((entry: QueueEntry, at = 0, autoplay = true) => {
+    let a = audio.current;
+    if (!a) return;
+    window.clearTimeout(errorTimer.current);
+    const { item } = entry;
+    const q = { ...queueRef.current, active: entry.key };
+    const src = playItemAudioUrl(item);
+    const preloaded = standby.current;
+    const time = Math.max(0, item.duration ? Math.min(at, item.duration) : at);
+    clearRepeat();
+    wantPlay.current = false;
     setPlaying(false);
+    if (preloaded?.getAttribute("src") === src && !preloaded.error) {
+      audio.current = preloaded;
+      standby.current = a;
+      clearMedia(a);
+      a = preloaded;
+    } else {
+      clearMedia(preloaded);
+      a.pause();
+    }
+    const reused = a === preloaded;
+    const ready = reused && a.readyState >= 1;
+    startAt.current = ready || time === 0 ? null : time;
+    position.current = time;
+    setQueue(q);
+    setListenMode("normal");
+    const duration = ready && Number.isFinite(a.duration) ? a.duration : item.duration;
+    setClock({ time, duration });
+    saveLibrary(q, time);
+    const tags = item.libraryId ? qc.getQueryData<Tags>(replayGainKey(item.libraryId)) : item.gainTags;
+    setPlaybackGain(replayGainLevel(tags, prefs.current.replayGain), false);
+    a.preload = autoplay ? "auto" : "metadata";
+    if (!reused) a.src = src;
+    if (ready) a.currentTime = Math.min(time, duration || time);
+    if (autoplay) resume();
+  }, [clearRepeat, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
+
+  const close = useCallback(() => {
+    const q = queueRef.current;
+    if (q.entries.some((entry) => entry.item.libraryId)) {
+      library.current = null;
+      setHasLibraryQueue(false);
+      storeLibraryPlayback(EMPTY_QUEUE, 0);
+    }
+    wantPlay.current = false;
+    window.clearTimeout(errorTimer.current);
+    clearMedia(audio.current);
+    clearMedia(standby.current);
+    clearRepeat();
+    setListenMode("normal");
+    setQueue(EMPTY_QUEUE);
+    setPlaying(false);
+    startAt.current = null;
+    position.current = 0;
     setClock({ time: 0, duration: 0 });
-  }, [clearRepeat, setListenMode]);
-
-  const currentUrl = audioIdentity(current);
-  const idx = queue.findIndex((q) => playItemAudioUrl(q) === currentUrl);
-  const hasPrev = idx > 0;
-  const hasNext = idx >= 0 && idx < queue.length - 1;
-
-  const play = useCallback(
-    (item: PlayItem, q?: PlayItem[], at?: number) => {
-      const a = audio.current;
-      if (!a) return;
-      const url = playItemAudioUrl(item);
-      if (currentUrl === url && at === undefined) {
-        if (a.paused) startPlayback(a);
-        else a.pause();
-        return;
-      }
-      if (currentUrl === url && at !== undefined) {
-        if (q?.some((x) => playItemAudioUrl(x) === url)) setQueue(q);
-        beforeSeek(at);
-        a.currentTime = at;
-        if (a.paused) startPlayback(a);
-        return;
-      }
-      wsId.current = ws.data?.id;
-      setQueue(q && q.some((x) => playItemAudioUrl(x) === url) ? q : [item]);
-      load(item, at);
-    },
-    [beforeSeek, currentUrl, load, startPlayback, ws.data?.id],
-  );
-
-  const toggle = useCallback(() => {
-    const a = audio.current;
-    if (!a || !current) return;
-    if (a.paused) startPlayback(a);
-    else a.pause();
-  }, [current, startPlayback]);
+  }, [clearRepeat, setListenMode, setQueue]);
 
   const seek = useCallback((sec: number) => {
     const a = audio.current;
-    if (!a) return;
-    const at = Math.max(0, sec);
+    if (!a?.getAttribute("src") || !Number.isFinite(sec)) return;
+    const at = Math.max(0, Number.isFinite(a.duration) ? Math.min(sec, a.duration) : sec);
     beforeSeek(at);
-    a.currentTime = at;
-    setClock((c) => ({ ...c, time: at })); // the slider follows at once
-  }, [beforeSeek]);
+    if (a.readyState < 1) startAt.current = at;
+    else a.currentTime = at;
+    position.current = at;
+    setClock((c) => ({ ...c, time: at }));
+    persistPosition();
+  }, [beforeSeek, persistPosition]);
 
-  const next = useCallback(() => {
-    const n = queue[idx + 1];
-    if (n) load(n);
-  }, [queue, idx, load]);
+  const toggle = useCallback(() => {
+    if (audio.current?.paused) resume();
+    else pause();
+  }, [pause, resume]);
 
+  const replace = useCallback((items: PlayItem[], index: number, at?: number) => {
+    const entries = queueEntries(items);
+    const entry = entries[index];
+    if (!entry) return;
+    const old = queueRef.current;
+    if (old.entries[0]?.item.libraryId && !entry.item.libraryId) persistPosition();
+    wsId.current = ws.data?.id;
+    const q = { entries, active: entry.key };
+    setQueue(entry.item.libraryId ? orderQueue(q, prefs.current.shuffle) : q);
+    load(entry, at);
+  }, [load, persistPosition, setQueue, ws.data?.id]);
+
+  const play = useCallback((item: PlayItem, items?: PlayItem[], at?: number) => {
+    if (audio.current?.getAttribute("src") === playItemAudioUrl(item)) {
+      if (at === undefined) toggle();
+      else if (items) {
+        const index = items.findIndex((other) => playItemAudioUrl(other) === playItemAudioUrl(item));
+        if (index >= 0) replace(items, index, at);
+        else { seek(at); resume(); }
+      } else { seek(at); resume(); }
+      return;
+    }
+    const index = items?.findIndex((other) => playItemAudioUrl(other) === playItemAudioUrl(item)) ?? -1;
+    if (items && index >= 0) replace(items, index, at);
+    else replace([item], 0, at);
+  }, [replace, resume, seek, toggle]);
+
+  const playNow = useCallback((items: PlayItem[]) => replace(items, 0), [replace]);
+
+  const addEntries = useCallback((items: PlayItem[], next: boolean) => {
+    if (!items.length || items.some((item) => !item.libraryId)) return;
+    const active = queueRef.current;
+    const entries = queueEntries(items);
+    if (active.entries.length > 0 && !active.entries[0]?.item.libraryId) {
+      const saved = library.current;
+      saveLibrary(insertQueue(saved?.queue ?? EMPTY_QUEUE, entries, next), saved?.time ?? 0);
+      return;
+    }
+    const inserted = insertQueue(active, entries, next);
+    setQueue(inserted);
+    if (active.entries.length === 0) load(entries[0]!, 0, false);
+    else persistPosition();
+  }, [load, persistPosition, saveLibrary, setQueue]);
+  const playNext = useCallback((items: PlayItem[]) => addEntries(items, true), [addEntries]);
+  const append = useCallback((items: PlayItem[]) => addEntries(items, false), [addEntries]);
+
+  const restoreLibraryQueue = useCallback(() => {
+    const saved = library.current;
+    if (!saved) return;
+    const entry = saved.queue.entries.find((item) => item.key === saved.queue.active);
+    if (!entry || queueRef.current.active === entry.key) return;
+    setQueue(saved.queue);
+    load(entry, saved.time, false);
+  }, [load, setQueue]);
+
+  const playEntry = useCallback((key: number) => {
+    const q = queueRef.current;
+    if (q.active === key) { toggle(); return; }
+    const entry = q.entries.find((item) => item.key === key);
+    if (entry) load(entry);
+  }, [load, toggle]);
+
+  const moveEntry = useCallback((key: number, offset: -1 | 1) => {
+    setQueue(moveQueueEntry(queueRef.current, key, offset));
+    persistPosition();
+  }, [persistPosition, setQueue]);
+
+  const removeEntry = useCallback((key: number) => {
+    const q = queueRef.current;
+    const index = q.entries.findIndex((entry) => entry.key === key);
+    if (index < 0) return;
+    if (q.entries.length === 1) { close(); return; }
+    const entries = q.entries.filter((entry) => entry.key !== key);
+    const original = q.original?.filter((entry) => entry !== key);
+    const playingBefore = wantPlay.current;
+    if (q.active === key) {
+      const entry = entries[index] ?? entries[index - 1]!;
+      setQueue({ entries, original, active: entry.key });
+      load(entry, 0, playingBefore && index < entries.length);
+    } else {
+      setQueue({ ...q, entries, original });
+      persistPosition();
+    }
+  }, [close, load, persistPosition, setQueue]);
+
+  const setShuffle = useCallback((mode: ShuffleMode) => {
+    storeShuffle(mode);
+    const q = queueRef.current;
+    if (!q.entries[0]?.item.libraryId) return;
+    setQueue(orderQueue(q, mode));
+    persistPosition();
+  }, [persistPosition, setQueue, storeShuffle]);
+
+  const next = useCallback(() => { if (following) load(following); }, [following, load]);
   const prev = useCallback(() => {
-    const a = audio.current;
-    const p = queue[idx - 1];
-    if (a && (a.currentTime > 3 || !p)) seek(0);
-    else if (p) load(p);
-  }, [queue, idx, load, seek]);
+    if (position.current > 3 || !previous) seek(0);
+    else load(previous);
+  }, [previous, seek, load]);
 
-  playRef.current = { current, next: queue[idx + 1], load };
-
-  // element events -> state
+  // Register before restoring, including on the standby element. Ignore events from inactive sources.
   useEffect(() => {
-    const a = audio.current;
-    if (!a) return;
-    const on = {
-      play: () => setPlaying(true),
-      pause: () => setPlaying(false),
-      timeupdate: () => setClock((c) => ({ ...c, time: a.currentTime })),
-      loadedmetadata: () => {
-        if (startAt.current !== null) {
-          a.currentTime = startAt.current;
-          startAt.current = null;
-        }
-        setClock((c) => ({ ...c, duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : c.duration }));
-      },
-      error: () => {
-        if (!a.getAttribute("src")) return;
-        // a closed workspace also ends here: only a track that cannot be read in a live workspace is reported
-        const { current: item, next: following, load: loadItem } = playRef.current;
-        const tr = tRef.current;
-        const code = a.error?.code;
-        const why = item?.corrupt
-          ? tr("player.errorCorrupt")
-          : code === 2
-            ? tr("player.errorNetwork")
-            : code === 3
-              ? tr("player.errorDecode")
-              : code === 4
-                ? tr("player.errorFormat")
-                : tr("player.errorUnknown");
-        const reportError = () => {
-          if (audioIdentity(playRef.current.current) !== audioIdentity(item)) return;
-          toast(`${tr("player.error", { name: item?.title ?? "" })}: ${why}.${following ? ` ${tr("player.skipping")}` : ""}`, "error");
-          if (!following) return close();
-          // Short pause so the toast can be read, unless another track was chosen meanwhile.
-          setTimeout(() => {
-            if (audioIdentity(playRef.current.current) === audioIdentity(item)) loadItem(following);
-          }, 1500);
-        };
-        if (item?.audioUrl) {
-          reportError();
-          return;
-        }
-        void qc
-          .fetchQuery({ queryKey: ["workspace"], queryFn: api.workspace, staleTime: 0 })
-          .then((w) => {
-            if (audioIdentity(playRef.current.current) !== audioIdentity(item)) return;
-            if (w.status !== "loaded" || w.id !== wsId.current) return close();
-            reportError();
-          })
-          .catch(() => {
-            if (audioIdentity(playRef.current.current) === audioIdentity(item)) close();
-          });
-      },
-    };
-    for (const [k, f] of Object.entries(on)) a.addEventListener(k, f);
+    const cleanups = elements.current.map((a) => {
+      const stillActive = (key: number) => a === audio.current && queueRef.current.active === key;
+      const on = {
+        play: () => { if (audio.current === a && !a.paused) setPlaying(true); },
+        pause: () => { if (audio.current === a && a.paused) { setPlaying(false); persistPosition(); } },
+        timeupdate: () => {
+          if (a !== audio.current || startAt.current !== null || !a.getAttribute("src")) return;
+          position.current = a.currentTime;
+          setClock((c) => ({ ...c, time: a.currentTime }));
+          if (Math.abs((library.current?.time ?? 0) - a.currentTime) >= 2) persistPosition();
+        },
+        loadedmetadata: () => {
+          if (a !== audio.current) return;
+          if (startAt.current !== null) {
+            a.currentTime = Number.isFinite(a.duration) ? Math.min(startAt.current, a.duration) : startAt.current;
+            startAt.current = null;
+            position.current = a.currentTime;
+          }
+          setClock((c) => ({ time: a.currentTime, duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : c.duration }));
+        },
+        ended: () => {
+          if (a !== audio.current) return;
+          if (restartAtEnd()) { resume(); return; }
+          const q = queueRef.current;
+          const i = q.entries.findIndex((entry) => entry.key === q.active);
+          const entry = q.entries[i];
+          if (entry?.item.libraryId && prefs.current.repeatMode === "one") { seek(0); resume(); return; }
+          const nextItem = q.entries[i + 1] ?? (entry?.item.libraryId && prefs.current.repeatMode === "all" ? q.entries[0] : undefined);
+          if (nextItem) load(nextItem);
+          else { wantPlay.current = false; seek(0); }
+        },
+        error: () => {
+          if (a !== audio.current || !a.getAttribute("src") || !wantPlay.current) return;
+          const q = queueRef.current;
+          const index = q.entries.findIndex((entry) => entry.key === q.active);
+          const item = q.entries[index]?.item;
+          if (!item) return;
+          const tr = tRef.current;
+          const why = item.corrupt ? tr("player.errorCorrupt") :
+            a.error?.code === 2 ? tr("player.errorNetwork") : a.error?.code === 3 ? tr("player.errorDecode") :
+              a.error?.code === 4 ? tr("player.errorFormat") : tr("player.errorUnknown");
+          const reportError = () => {
+            if (!stillActive(q.active) || !wantPlay.current) return;
+            const following = queueRef.current.entries[queueRef.current.entries.findIndex((entry) => entry.key === q.active) + 1];
+            toast(`${tr("player.error", { name: item.title })}: ${why}.${following ? ` ${tr("player.skipping")}` : ""}`, "error");
+            setPlaying(false);
+            if (!following) {
+              if (!item.libraryId) close();
+              else wantPlay.current = false;
+              return;
+            }
+            // Recheck the live queue in case the listener reorders or removes entries after this error.
+            errorTimer.current = window.setTimeout(() => {
+              if (!stillActive(q.active) || !wantPlay.current) return;
+              const entries = queueRef.current.entries;
+              const nextItem = entries[entries.findIndex((entry) => entry.key === q.active) + 1];
+              if (nextItem) load(nextItem);
+              else wantPlay.current = false;
+            }, 1500);
+          };
+          if (item.audioUrl) { reportError(); return; }
+          void qc.fetchQuery({ queryKey: ["workspace"], queryFn: api.workspace, staleTime: 0 }).then((w) => {
+            if (!stillActive(q.active)) return;
+            if (w.status !== "loaded" || w.id !== wsId.current) close();
+            else reportError();
+          }).catch(() => { if (stillActive(q.active)) close(); });
+        },
+      };
+      for (const [event, handler] of Object.entries(on)) a.addEventListener(event, handler);
+      return () => { for (const [event, handler] of Object.entries(on)) a.removeEventListener(event, handler); };
+    });
+    window.addEventListener("pagehide", persistPosition);
     return () => {
-      for (const [k, f] of Object.entries(on)) a.removeEventListener(k, f);
+      for (const cleanup of cleanups) cleanup();
+      window.removeEventListener("pagehide", persistPosition);
     };
-  }, [close, qc]);
-
-  // end of a track: the next one of the album, otherwise stop at the start
+  }, [close, persistPosition, qc, restartAtEnd, resume, seek, load]);
   useEffect(() => {
-    const a = audio.current;
+    if (restored.current) return;
+    restored.current = true;
+    restoreLibraryQueue();
+  }, [restoreLibraryQueue]);
+
+  // Let the browser buffer on the very element that will play next, bounded to one successor.
+  const preload = !!libraryId && playing && !repeat.range.active && repeatMode !== "one"
+    && clock.duration > 0 && clock.duration - clock.time <= 15 && following?.key !== queue.active;
+  const preloadItem = preload ? following?.item : undefined;
+  useEffect(() => {
+    const a = standby.current;
     if (!a) return;
-    const onEnded = () => {
-      if (restartAtEnd()) {
-        startPlayback(a);
-        return;
-      }
-      const n = queue[idx + 1];
-      if (n) load(n);
-      else {
-        a.currentTime = 0;
-        setClock((c) => ({ ...c, time: 0 }));
-      }
-    };
-    a.addEventListener("ended", onEnded);
-    return () => a.removeEventListener("ended", onEnded);
-  }, [queue, idx, load, restartAtEnd, startPlayback]);
+    if (!preloadItem) { clearMedia(a); return; }
+    const url = playItemAudioUrl(preloadItem);
+    if (a.getAttribute("src") !== url) {
+      a.preload = "auto";
+      a.src = url;
+    }
+    if (preloadItem.libraryId && replayGain !== "off") void qc.prefetchQuery(replayGainQuery(preloadItem.libraryId));
+  }, [preloadItem, replayGain, qc]);
 
   const previewUrl = current?.previewKey ? current.audioUrl : undefined;
   useEffect(() => () => {
     if (previewUrl?.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
-  // the workspace closed or changed: stop and clear
-  const wsStatus = ws.data?.status;
-  const wsNow = ws.data?.id;
   useEffect(() => {
     if (!current || (current.audioUrl && !current.previewKey) || !ws.data) return;
-    if (wsStatus !== "loaded" || (wsId.current !== undefined && wsNow !== wsId.current)) close();
-  }, [current, ws.data, wsStatus, wsNow, close]);
+    if (ws.data.status !== "loaded" || (wsId.current !== undefined && ws.data.id !== wsId.current)) close();
+  }, [current, ws.data, close]);
 
-  // the page keeps the space of the bar free
+  const hasTrack = current !== null;
   useEffect(() => {
-    document.documentElement.style.setProperty("--player-h", current ? `${PLAYER_H}px` : "0px");
+    document.documentElement.style.setProperty("--player-h", hasTrack ? `${PLAYER_H}px` : "0px");
     return () => document.documentElement.style.setProperty("--player-h", "0px");
-  }, [current]);
+  }, [hasTrack]);
 
-  // Space toggles playback unless focus is on something that uses it
   useEffect(() => {
-    if (!current) return;
+    if (!hasTrack) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
-      if (isTextEntry(el) || el?.closest("button, a, input, summary, [role=button], [role=menuitem], [role=option]")) return;
+      if (isTextEntry(el) || el?.closest("button, a, input, select, summary, [role=button], [role=menuitem], [role=option]")) return;
       e.preventDefault();
       toggle();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, toggle]);
+  }, [hasTrack, toggle]);
 
-  const now = useCallback(() => audio.current?.currentTime ?? 0, []);
+  const now = useCallback(() => startAt.current ?? audio.current?.currentTime ?? 0, []);
   const playbackRate = audio.current?.playbackRate ?? 1;
+  const hasPrev = !!previous;
+  const hasNext = !!following;
+  useMediaSession({ current, playing, playbackRate, ...clock, resume, pause, seek, now, prev, next, hasPrev, hasNext });
   const state = useMemo<PlayerState>(
-    () => ({
-      prepareAudio: resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+    () => ({ prepareAudio: resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
-      audioReady, audioUnavailable, volume, setVolume,
-    }),
+      audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
+      shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      detailsOpen, openDetails, closeDetails }),
     [resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
-      audioReady, audioUnavailable, volume, setVolume],
+      audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
+      shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
+      detailsOpen, openDetails, closeDetails],
   );
   return (
     <StateCtx.Provider value={state}>
@@ -387,6 +589,9 @@ export function PlayerBar() {
 
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [repeatOpen, setRepeatOpen] = useState(false);
+  useEffect(() => {
+    if (p.detailsOpen) { setRepeatOpen(false); setLyricsOpen(false); }
+  }, [p.detailsOpen]);
   const repeatButton = useRef<HTMLButtonElement>(null);
   const closeRepeat = () => {
     setRepeatOpen(false);
@@ -397,7 +602,8 @@ export function PlayerBar() {
     setLyricsOpen(false);
     lyricsButton.current?.focus();
   };
-  if (!p.current) return null;
+  const details = p.detailsOpen && <PlayerDetails openEq={() => setEqOpen(true)} openSpectrum={() => setSpectrumOpen(true)} />;
+  if (!p.current) return details || null;
   const btn = "btn btn-ghost btn-icon";
   const repeatActive = p.repeat.range.active;
   const repeatLabel = t(repeatActive ? "player.repeatStop" : "player.repeatTitle");
@@ -419,10 +625,14 @@ export function PlayerBar() {
         <button type="button" className={btn} onClick={p.next} disabled={!p.hasNext} aria-label={t("player.next")} title={t("player.next")} data-testid="player-next">
           <SkipForward size={16} />
         </button>
-        <div className="w-40 min-w-0 leading-tight sm:mx-2 sm:w-56" data-testid="player-title">
-          <div className="truncate text-sm font-medium">{p.current.title}</div>
-          <div className="truncate text-xs text-zinc-500 dark:text-zinc-400">{p.current.album}</div>
-        </div>
+        <button type="button" onClick={p.openDetails} aria-label={t("player.nowPlaying")} aria-haspopup="dialog"
+          className="flex w-40 min-w-0 items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
+          <ListOrdered size={16} className="hidden shrink-0 text-zinc-500 sm:block dark:text-zinc-400" aria-hidden />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium">{p.current.title}</span>
+            <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{p.current.album}</span>
+          </span>
+        </button>
         <span className="w-10 shrink-0 text-right text-xs tabular-nums text-zinc-500 dark:text-zinc-400" data-testid="player-time">
           {formatDuration(time)}
         </span>
@@ -476,6 +686,7 @@ export function PlayerBar() {
           onClear={p.repeat.clear} onClose={closeRepeat} />
       )}
       {lyricsOpen && <PlayerLyrics item={p.current} time={time} duration={duration} onSeek={p.seek} onClose={closeLyrics} />}
+      {details}
       {eqOpen && (
         <PlayerEqualizer key={playItemAudioUrl(p.current)} sampleRate={p.sampleRate} settings={p.eqSettings} onChange={p.setEqSettings} volume={p.volume} onVolume={p.setVolume}
           available={!p.audioUnavailable} onClose={() => setEqOpen(false)} />

@@ -9,6 +9,8 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
   const [audioUnavailable, setAudioUnavailable] = useState(typeof AudioContext === "undefined");
   const context = useRef<AudioContext | null>(null);
   const graph = useRef<ReturnType<typeof createLiveEqualizer> | null>(null);
+  const attached = useRef(new WeakSet<HTMLAudioElement>());
+  const playbackGain = useRef(1);
   const values = useRef({ eqSettings, listenMode, volume });
   values.current = { eqSettings, listenMode, volume };
 
@@ -20,8 +22,7 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
   // Run from the gesture that starts or resumes the player. Keep native playback until the
   // context is running, since attaching a media source reroutes the element permanently.
   const resumeAudio = useCallback(() => {
-    const element = audio.current;
-    if (!element || audioUnavailable) return;
+    if (!audio.current || audioUnavailable) return;
     let ctx: AudioContext | undefined;
     try {
       ctx = context.current ?? new AudioContext();
@@ -32,17 +33,20 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
     }
     const currentContext = ctx;
     const attach = () => {
-      if (context.current !== currentContext || graph.current || currentContext.state !== "running") return;
+      const element = audio.current;
+      if (!element || context.current !== currentContext || attached.current.has(element) || currentContext.state !== "running") return;
       try {
-        const live = createLiveEqualizer(currentContext);
+        const live = graph.current ?? createLiveEqualizer(currentContext);
         const { eqSettings: settings, listenMode: mode, volume: level } = values.current;
-        live.configure(settings, mode, level, false);
+        live.configure(settings, mode, level * playbackGain.current, false);
         live.attach(element);
+        attached.current.add(element);
         element.volume = 1;
         graph.current = live;
         setSampleRate(currentContext.sampleRate);
       } catch {
-        if (context.current === currentContext) {
+        element.volume = Math.min(1, values.current.volume * playbackGain.current);
+        if (context.current === currentContext && !graph.current) {
           context.current = null;
           void currentContext.close().catch(() => undefined);
           setAudioUnavailable(true);
@@ -59,20 +63,28 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
     });
   }, [audio, audioUnavailable]);
 
+  const setPlaybackGain = useCallback((gain: number, smooth = true) => {
+    playbackGain.current = gain;
+    const element = audio.current;
+    const level = values.current.volume * gain;
+    if (graph.current) graph.current.configure(values.current.eqSettings, values.current.listenMode, level, smooth);
+    if (element && !attached.current.has(element)) element.volume = Math.min(1, level);
+  }, [audio]);
+
   useEffect(() => {
-    if (graph.current) graph.current.configure(eqSettings, listenMode, volume);
-    else if (audio.current) audio.current.volume = volume;
-  }, [audio, eqSettings, listenMode, volume]);
+    setPlaybackGain(playbackGain.current);
+  }, [eqSettings, listenMode, volume, setPlaybackGain]);
 
   useEffect(() => () => {
     const ctx = context.current;
     context.current = null;
     graph.current = null;
+    attached.current = new WeakSet();
     if (ctx) void ctx.close().catch(() => undefined);
   }, []);
 
   return {
     eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume,
-    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio,
+    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, setPlaybackGain,
   };
 }

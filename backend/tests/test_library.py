@@ -57,7 +57,10 @@ def tagged(make_flac, path: Path, title="Opening", album="Études", **extra):
 def test_library_search_cover_playback_and_persistence_without_workspace(client, settings, make_flac):
     root = settings.export_flac / "Collection"
     album = root / "Künstler" / "Études"
-    first = tagged(make_flac, album / "Disc 1" / "01.flac", LYRICS="Plain lyrics")
+    first = tagged(
+        make_flac, album / "Disc 1" / "01.flac", LYRICS="Plain lyrics",
+        REPLAYGAIN_TRACK_GAIN="-6.01 dB", REPLAYGAIN_TRACK_PEAK="0.9", REPLAYGAIN_ALBUM_GAIN="-3.10 dB",
+    )
     tagged(make_flac, album / "Disc 2" / "01.flac", title="Second")
     (album / "cover.jpg").write_bytes(jpeg_bytes())
     first.with_suffix(".lrc").write_text("[00:02.30]Synced line\n", encoding="utf-8")
@@ -91,6 +94,10 @@ def test_library_search_cover_playback_and_persistence_without_workspace(client,
     assert cover.status_code == 200 and cover.headers["content-type"] == "image/jpeg"
     assert client.get(f"/api/library/tracks/{track_id}/lyrics").json() == {
         "lyrics": "Plain lyrics", "synced_lyrics": "[00:02.30]Synced line",
+    }
+    assert client.get(f"/api/library/tracks/{track_id}/replaygain").json() == {
+        "REPLAYGAIN_TRACK_GAIN": ["-6.01 dB"], "REPLAYGAIN_TRACK_PEAK": ["0.9"],
+        "REPLAYGAIN_ALBUM_GAIN": ["-3.10 dB"],
     }
     assert client.get("/api/library/matches").json() == {"workspace_id": None, "albums": {}}
     assert hash_tree(root) == before
@@ -147,6 +154,7 @@ def test_library_roots_and_symlinks_are_checked_for_each_read(client, settings, 
     path.symlink_to(target)
     assert client.get(f"/api/library/tracks/{track['id']}/audio").status_code == 404
     assert client.get(f"/api/library/tracks/{track['id']}/lyrics").status_code == 404
+    assert client.get(f"/api/library/tracks/{track['id']}/replaygain").status_code == 404
     assert refresh(client, folder_id)["status"] == "done" and index(client)["total"] == 0
 
 

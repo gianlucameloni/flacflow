@@ -11,12 +11,13 @@ import type { PlayItem } from "./Player";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 
-export function PlayerLyrics({ item, time, duration, onSeek, onClose }: {
+export function PlayerLyrics({ item, time, duration, onSeek, onClose, inline = false }: {
   item: PlayItem;
   time: number;
   duration: number;
   onSeek: (sec: number) => void;
   onClose: () => void;
+  inline?: boolean;
 }) {
   const t = useT();
   const source = lyricsSource(item);
@@ -64,10 +65,13 @@ export function PlayerLyrics({ item, time, duration, onSeek, onClose }: {
   return (
     <section
       id="player-lyrics" aria-labelledby="player-lyrics-title" data-testid="player-lyrics"
-      className="absolute inset-x-2 bottom-full mb-2 flex max-h-[min(60dvh,28rem)] flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xl sm:right-4 sm:left-auto sm:w-[min(28rem,calc(100vw-2rem))] dark:border-zinc-700 dark:bg-zinc-900"
+      className={`flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${inline
+        ? "max-h-64"
+        : "absolute inset-x-2 bottom-full mb-2 max-h-[min(60dvh,28rem)] shadow-xl sm:right-4 sm:left-auto sm:w-[min(28rem,calc(100vw-2rem))]"}`}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
+          e.stopPropagation();
           onClose();
         }
       }}

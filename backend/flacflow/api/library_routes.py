@@ -15,6 +15,7 @@ from sqlmodel import Session, col, select
 
 from ..core import cover_search, library, library_browse, library_matches, library_media
 from ..core.online import similar
+from ..core.tags import Tags
 from ..core.workspace import WorkspaceManager
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
 from ..i18n import fail
@@ -182,6 +183,14 @@ def track_lyrics(
     access = library.Access(settings)
     _, src, root = _track_source(session, access, track_id)
     return library_media.read_lyrics(src, access.file(root, str(src.with_suffix(".lrc"))))
+
+
+@router.get("/tracks/{track_id}/replaygain")
+def track_replaygain(
+    track_id: int, session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
+) -> Tags:
+    _, src, _ = _track_source(session, library.Access(settings), track_id)
+    return library_media.read_replaygain(src)
 
 
 @router.get("/matches")
