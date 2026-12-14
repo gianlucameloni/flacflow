@@ -25,7 +25,7 @@ from test_lyrics import needs_aac, needs_opus
 from flacflow.core import cover_search as cs_
 from flacflow.core import intl_titles as it
 from flacflow.core import tags as T
-from flacflow.core.intl_compose import compose_tags, validate_format
+from flacflow.core.intl_compose import DEFAULT_FORMAT, compose_tags, export_tags, validate_format
 from flacflow.core.online import http as oh
 from flacflow.core.rules.base import AlbumContext, TrackState
 from flacflow.core.scripts import has_cjk, intl_finding, is_latin_script
@@ -428,7 +428,8 @@ def test_compose_format_and_values():
     assert compose_tags(tags, "off") == tags and compose_tags(tags, "off") is not tags
     assert compose_tags(tags, "compose", "{international} - {original}")["TITLE"] == ["Tenderness - 体温"]
     assert compose_tags({"TITLE": ["a"]}, "compose") == {"TITLE": ["a"]}  # nothing international: nothing changes
-    assert T.writable(tags).keys() == {"ARTIST", "TITLE", "ALBUM", "TRACKNUMBER"}  # *_INTL are never written
+    for mode in ("off", "compose"):
+        assert export_tags(tags, mode, DEFAULT_FORMAT).keys() == {"ARTIST", "TITLE", "ALBUM", "TRACKNUMBER"}
 
 
 def test_template_variables():
@@ -861,7 +862,7 @@ def flac_of(root: Path, stem: str) -> FLAC:
     return FLAC(next(p for p in root.rglob("*.flac") if p.name.endswith(stem)))
 
 
-def test_export_composes_per_destination_and_never_writes_intl_tags(client, library, settings):
+def test_export_off_and_compose_omit_intl_tags(client, library, settings):
     open_ws(client)
     aid, ids = intl_album(client)
     prof = put_profile(client, flac={"template": STD, "intl_titles": "compose"},
@@ -885,7 +886,7 @@ def test_export_composes_per_destination_and_never_writes_intl_tags(client, libr
     assert tags_of(client, ids["一"])["TITLE"] == ["一"]
 
 
-def test_export_mp3_composed_and_intl_never_a_txxx_frame(client, library, settings):
+def test_export_mp3_compose_omits_intl_frames(client, library, settings):
     open_ws(client)
     aid, _ids = intl_album(client)
     prof = put_profile(client, flac={"intl_titles": "off", "template": STD}, mp3={"template": STD, "intl_titles": "compose"})
@@ -943,7 +944,7 @@ def test_option_does_nothing_without_intl_tags(client, library, settings):
 
 @needs_opus
 @needs_aac
-def test_intl_tags_are_not_in_opus_or_mp4_files(client, library, settings):
+def test_compose_omits_intl_tags_from_opus_and_mp4_files(client, library, settings):
     from mutagen.mp4 import MP4
     from mutagen.oggopus import OggOpus
 

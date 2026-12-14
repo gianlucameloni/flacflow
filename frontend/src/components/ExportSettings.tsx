@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronRight, Copy, Folder, Lock, Plus, Trash2, X } from
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { AAC_DEFAULT_BITRATE, type ChecksumMode, EXTRA_EXTENSIONS, type ExtraExtension, OPUS_DEFAULT_BITRATE, destLabel } from "../api/types";
-import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, Mp3Config, OpusConfig } from "../api/types";
+import type { DestinationConfig, EncoderProfile, ExportProfile, FlacConfig, FlacLiteConfig, ExportProfileInput, ExportSettings as Settings, IntlTitleMode, Mp3Config, OpusConfig } from "../api/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportFolderPicker } from "./ExportFolderPicker";
 import { NamingPresets } from "./NamingPresets";
@@ -219,14 +219,15 @@ function DestinationEditor<T extends DestinationConfig>({
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.lrcHint")}</span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-sm" title={t("exportSettings.intlTitlesHint")}>
-            <input type="checkbox" className="mt-1" data-testid={`intl-titles-${ext}`} checked={(value.intl_titles ?? "compose") === "compose"} onChange={(e) => set({ intl_titles: e.target.checked ? "compose" : "off" })} />
-            <span>
-              {t("exportSettings.intlTitles")}
-              <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.intlTitlesHint")}</span>
-            </span>
-          </label>
-          <p className="-mt-1 pl-6 text-xs">
+          <Field label={t("exportSettings.intlTitles")} hint={t("exportSettings.intlTitlesHint")}>
+            <select className="input max-w-96" data-testid={`intl-titles-${ext}`} value={value.intl_titles ?? "compose"} onChange={(e) => set({ intl_titles: e.target.value as IntlTitleMode })}>
+              <option value="off">{t("exportSettings.intlOriginal")}</option>
+              <option value="compose">{t("exportSettings.intlComposed")}</option>
+              <option value="keep">{t("exportSettings.intlOriginalWithTags")}</option>
+              <option value="compose_keep">{t("exportSettings.intlComposedWithTags")}</option>
+            </select>
+          </Field>
+          <p className="-mt-1 text-xs">
             <SettingsLink group="export" section="names" testId={`intl-format-link-${ext}`}>
               {t("settingsSec.titlesFormatLink")}
             </SettingsLink>

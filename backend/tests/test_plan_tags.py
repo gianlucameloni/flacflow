@@ -1,10 +1,18 @@
+import json
+
 import pytest
 from conftest import hash_tree
 from mutagen.flac import FLAC
+from mutagen.id3 import ID3
+from mutagen.mp4 import MP4
+from mutagen.oggopus import OggOpus
+from test_alac_checksums_hooks import hires, needs_alac, put
 from test_audition import request_for
 from test_export import open_ws, plan, run_export
-from test_export_opus_aac_playlists import hist_rows, put_profile
+from test_export_opus_aac_playlists import hist_rows, needs_aac, needs_opus, put_profile
 
+from flacflow.core.convert import _finish
+from flacflow.core.export.lossy_encoder import atoms_to_tags
 from flacflow.core.lossy import read_lossy
 
 URL = "/api/export/plan/tags"
@@ -67,3 +75,80 @@ def test_gain_is_pending_and_stale_values_are_not_shown(client, library, codec):
     assert r.status_code == 200, r.text
     assert r.json()["gain_pending"] is True
     assert "REPLAYGAIN_TRACK_GAIN" not in {k.upper() for k in r.json()["tags"]}
+
+
+@pytest.mark.parametrize(("codec", "mode", "ext"), [
+    ("flac", "keep", "flac"),
+    ("flac_lite", "compose_keep", "flac"),
+    ("mp3", "keep", "mp3"),
+    pytest.param("opus", "compose_keep", "opus", marks=needs_opus),
+    pytest.param("aac", "keep", "m4a", marks=needs_aac),
+    pytest.param("alac", "compose_keep", "m4a", marks=needs_alac),
+])
+def test_separate_intl_tags_match_preview_and_file(client, settings, codec, mode, ext):
+    source = hires(settings)
+    audio = FLAC(source)
+    originals = {"ARTIST": ["雪", "風"], "ALBUMARTIST": ["雪"], "ALBUM": ["夜"], "TITLE": ["雨"]}
+    international = {"ARTIST_INTL": ["Yuki", "Wind"], "ALBUMARTIST_INTL": ["Yuki"],
+                     "ALBUM_INTL": ["Night"], "TITLE_INTL": ["Rain"]}
+    for key, values in {**originals, **international}.items():
+        audio[key] = values
+    audio.save()
+    snapshot = hash_tree(settings.source)
+    open_ws(client)
+    assert client.put("/api/settings/general", json={"intl_format": "{international} ({original})"}).status_code == 200
+    dest = "opus" if codec in ("aac", "alac", "opus") else codec
+    base = settings.export_mp3 if dest in ("mp3", "opus") else settings.export_flac
+    options = {"enabled": True, "base_path": str(base), "intl_titles": mode,
+               "template": "{album}/{title} [{title_orig} - {title_intl}]"}
+    if dest == "opus":
+        options["codec"] = codec
+    profile = put(client, **{dest: options})
+    pl = plan(client, [dest], profile=profile)
+    assert pl["ok"], pl
+    body = request_for(pl, dest)
+    composed = mode == "compose_keep"
+    folder = "Night (夜)" if composed else "夜"
+    title = "Rain (雨)" if composed else "雨"
+    rel = f"{folder}/{title} [雨 - Rain].{ext}"
+    assert [i["path"] for i in pl["items"]] == [rel]
+    result = client.post(URL, json=body)
+    assert result.status_code == 200, result.text
+    preview = {k.upper(): v for k, v in result.json()["tags"].items()}
+    expected_base = originals
+    if composed:
+        expected_base = {"ARTIST": ["Yuki (雪)", "Wind (風)"], "ALBUMARTIST": ["Yuki (雪)"],
+                         "ALBUM": ["Night (夜)"], "TITLE": ["Rain (雨)"]}
+    expected = {**expected_base, **international}
+    assert {k: preview[k] for k in expected} == expected
+    run = run_export(client, pl)
+    assert run["status"] == "done" and run["totals"]["verified"] == 1, run
+    path = base / rel
+    if codec in ("flac", "flac_lite"):
+        actual = dict(FLAC(path))
+    elif codec == "mp3":
+        assert ID3(path)["TXXX:ARTIST_INTL"].text == international["ARTIST_INTL"]
+        _, actual, _ = read_lossy(path)
+    elif codec == "opus":
+        actual = {k: v for k, v in dict(OggOpus(path)).items() if k.upper() != "METADATA_BLOCK_PICTURE"}
+    else:
+        assert [bytes(v) for v in MP4(path)["----:com.apple.iTunes:ARTIST_INTL"]] == [b"Yuki", b"Wind"]
+        actual = _finish(atoms_to_tags(MP4(path).tags))
+    assert {k.upper(): v for k, v in actual.items()} == preview
+    assert hash_tree(settings.source) == snapshot
+
+
+def test_conflict_check_detects_changes_to_separate_intl_tags(client, settings):
+    hires(settings, tags_extra=[("TITLE_INTL", "Air translated")])
+    open_ws(client)
+    profile = put(client, flac={"intl_titles": "keep"})
+    run_export(client, plan(client, ["flac"], profile=profile))
+    pl = plan(client, ["flac"], profile=profile)
+    body = {k: pl[k] for k in ("profile_id", "destinations", "album_ids", "token")}
+    output = settings.export_flac / pl["items"][0]["path"]
+    url = "/api/export/plan/conflicts"
+    assert json.loads(client.post(url, json=body).text)["state"] == "same"
+    meta = FLAC(output)
+    del meta["TITLE_INTL"]
+    meta.save()
+    assert json.loads(client.post(url, json=body).text)["state"] == "different"

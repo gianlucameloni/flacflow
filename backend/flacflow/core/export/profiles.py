@@ -13,6 +13,7 @@ from ...i18n import LocalizedValueError, Msg
 from ...settings import Settings
 from ..intl_compose import DEFAULT_FORMAT as DEFAULT_INTL_FORMAT
 from ..intl_compose import SETTING_FORMAT as SETTING_INTL_FORMAT
+from ..intl_compose import IntlMode
 from ..intl_compose import validate_format as validate_intl_format
 from ..template import DEFAULT_REPLACEMENTS, SanitizeConfig
 
@@ -92,9 +93,7 @@ class DestinationConfig(BaseModel):
     verify: bool = True  # re-read and check every file after writing it (DESIGN 12.4-A)
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
     lrc: bool = True  # <track>.lrc next to every track with SYNCEDLYRICS (DESIGN 18.1)
-    # international titles (DESIGN 18.10): "compose" writes ``intl_format`` for every field with a *_INTL value
-    # (and uses it in the template variables); it does nothing when no *_INTL tag exists
-    intl_titles: Literal["off", "compose"] = "compose"
+    intl_titles: IntlMode = "compose"
 
     @field_validator("base_path")
     @classmethod

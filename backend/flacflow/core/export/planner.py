@@ -23,7 +23,7 @@ from .. import sources, tiers
 from .. import tags as T
 from .. import template as tpl
 from ..integrity import effective_status
-from ..intl_compose import compose_tags
+from ..intl_compose import COMPOSE_MODES, compose_tags
 from ..overlay import OverlayError, validate_key
 from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
@@ -440,7 +440,7 @@ def _track_context(
 ) -> tpl.TemplateContext:
     """The template variables of a track; ``{title}`` etc. follow the destination's ``intl_titles`` option
     (DESIGN 18.10), ``{title_orig}`` etc. are always the originals."""
-    tags = compose_tags(t.current_tags, intl_mode, intl_format) if intl_mode == "compose" else t.current_tags
+    tags = compose_tags(t.current_tags, intl_mode, intl_format) if intl_mode in COMPOSE_MODES else t.current_tags
     return tpl.TemplateContext(
         orig_tags=t.current_tags,
         tags=tags,

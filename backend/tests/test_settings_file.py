@@ -98,9 +98,9 @@ def customise(c: TestClient) -> None:
     c.post(
         "/api/export-profiles",
         json={"name": "Mini",
-              "flac": {"template": "{album}/{track:02}. {title}"},
+              "flac": {"template": "{album}/{track:02}. {title}", "intl_titles": "keep"},
               "mp3": {"template": "{artist}/{title}", "encoder_profile_id": enc["id"],
-                      "cover_max_px": 600}},
+                      "cover_max_px": 600, "intl_titles": "compose_keep"}},
     )
     c.put("/api/settings/general", json={"cover_names": ["front"]})
 
@@ -132,6 +132,8 @@ def test_roundtrip_identical(client: TestClient, tmp_path: Path, settings: Setti
         mini = next(p for p in c2.get("/api/export-profiles").json() if p["name"] == "Mini")
         encs = {e["id"]: e["name"] for e in c2.get("/api/encoder-profiles").json()}
         assert encs[mini["mp3"]["encoder_profile_id"]] == "ABR 192"
+        assert mini["flac"]["intl_titles"] == "keep"
+        assert mini["mp3"]["intl_titles"] == "compose_keep"
         # importing it again changes nothing
         c2.post("/api/settings/file/import", json={"document": d1, "mode": "replace"})
         assert c2.get("/api/settings/file").json() == d1
@@ -206,7 +208,9 @@ def test_merge_semantics(client: TestClient):
     assert new["common_rules"] == cur["common_rules"]  # empty list in merge mode = keep
     assert new["sanitize_replacements"]["é"] == "e" and "?" in new["sanitize_replacements"]  # union
     assert [p["name"] for p in new["export_profiles"]] == ["Standard", "Extra"]
-    assert new["export_profiles"][1]["mp3"]["encoder_profile"] == "CBR 320"
+    extra = new["export_profiles"][1]
+    assert extra["mp3"]["encoder_profile"] == "CBR 320"
+    assert all(extra[dest]["intl_titles"] == "compose" for dest in ("flac", "mp3", "opus", "flac_lite"))
     assert new["encoder_profiles"] == cur["encoder_profiles"]
 
 

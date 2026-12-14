@@ -865,6 +865,8 @@ export interface EncoderProfile {
 }
 export type EncoderProfileInput = Omit<EncoderProfile, "id">;
 
+export type IntlTitleMode = "off" | "compose" | "keep" | "compose_keep";
+
 export interface DestinationConfig {
   enabled: boolean;
   /** absolute container path inside an allowed export root */
@@ -880,8 +882,8 @@ export interface DestinationConfig {
   playlist: boolean;
   /** write <track>.lrc next to every track that has synced lyrics (default on) */
   lrc?: boolean;
-  /** "compose" writes the international titles as "Original (International)" in tags and paths (default) */
-  intl_titles?: "off" | "compose";
+  /** How to write international titles to the output file. Defaults to "compose". */
+  intl_titles?: IntlTitleMode;
 }
 export const EXTRA_EXTENSIONS = ["pdf", "cue", "log", "txt", "jpg", "png"] as const;
 export type ExtraExtension = (typeof EXTRA_EXTENSIONS)[number];

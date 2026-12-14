@@ -23,9 +23,9 @@ takes effect, with a link to that place.
 
 **2 · Export**
 
-- *Export profiles*: the destinations of each profile. A destination that is off is a single line; the others show base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*. *Preselected in the Export step* says that the destination is ticked when you open the Export step. Next to *Append international titles* a *Titles format…* link opens *File names*. The template variables and functions are explained once at the top.
+- *Export profiles*: the destinations of each profile. A destination that is off is a single line; the others show base folder, path template and cover options, and keep ReplayGain, verification, playlist, extra files, MD5 fill, manifest, checksums and the ALAC limits under *Advanced*. *Preselected in the Export step* says that the destination is ticked when you open the Export step. Next to *International titles in exported files* a *Titles format…* link opens *File names*. The template variables and functions are explained once at the top.
 - *MP3 encoder profiles*: the LAME settings.
-- *File names*: the name sanitisation table and the format of the international titles (`{original} ({international})` by default; it must contain both placeholders; each destination has the *Append international titles* option).
+- *File names*: the name sanitisation table and the format of the international titles (`{original} ({international})` by default; it must contain both placeholders; each destination has the *International titles in exported files* option).
 - *History*: how many days to keep the export history (default 90, `0` = no limit) and the *Open the history* link. The history itself is in Tools › Export history.
 
 **3 · Cleanup**
