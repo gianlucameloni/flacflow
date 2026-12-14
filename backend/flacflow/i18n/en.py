@@ -873,6 +873,8 @@ EN: dict[str, Any] = {
     "error.exception": "{type}: {error}",
     # ---- routes
     "browse.folder_not_found": "Folder not found",
+    "workspace.remove_busy": "Wait for the running job to finish before removing albums.",
+    "workspace.remove_changed": "The workspace changed. Review the selection again.",
     "workspace.busy_automatic": "Automatic processing of a purchase is running: wait for it to finish.",
     "workspace.busy_cleanup": "Cleanup running: wait for it to finish.",
     "workspace.close_export_running": "Export running: cancel it before closing the workspace",

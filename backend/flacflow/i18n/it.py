@@ -873,6 +873,8 @@ IT: dict[str, Any] = {
     "error.exception": "{type}: {error}",
     # ---- routes
     "browse.folder_not_found": "Cartella non trovata",
+    "workspace.remove_busy": "Attendi la fine dell’operazione in corso prima di rimuovere gli album.",
+    "workspace.remove_changed": "Il workspace è cambiato. Controlla di nuovo la selezione.",
     "workspace.busy_automatic": "Elaborazione automatica di un acquisto in corso: attendi la fine.",
     "workspace.busy_cleanup": "Pulizia in corso: attendi la fine.",
     "workspace.close_export_running": "Export in corso: annullalo prima di chiudere il workspace",

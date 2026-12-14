@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -14,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, col, func, select
 
-from ..core import cueimport, general, overlay, sources, versions, zipimport
+from ..core import cleanup, cueimport, general, overlay, sources, versions, zipimport
 from ..core import tags as T
 from ..core.assisted_workspace import assisted_view
 from ..core.events import EventBus
@@ -37,7 +38,13 @@ from .deps import (
     get_settings_dep,
     require_workspace,
 )
-from .schemas import EditTagsRequest, OpenWorkspaceRequest, RestoreRequest, TimelineMoveRequest
+from .schemas import (
+    EditTagsRequest,
+    OpenWorkspaceRequest,
+    RemoveAlbumsRequest,
+    RestoreRequest,
+    TimelineMoveRequest,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -292,6 +299,55 @@ def close_workspace(
                     detail(Msg("unexported_changes"), tracks=sum(pending.values()), albums=len(pending)),
                 )
         manager.close()
+
+
+@router.post("/workspace/remove-albums")
+def remove_albums(
+    body: RemoveAlbumsRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    bus: EventBus = Depends(get_bus),
+    manager: WorkspaceManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Preview first. Only the exact selection, edits and history reviewed can be discarded."""
+    with JOB_SLOT, overlay.mutation(session):
+        state = request.app.state
+        if (state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active()
+                or state.online_fill_job.is_running() or state.lyrics.is_running()):
+            raise fail(409, "workspace.remove_busy")
+        ws = manager.current(session)
+        if ws is None or ws.status != "loaded" or ws.id != body.workspace_id:
+            raise fail(409, "workspace.remove_changed")
+        selected = set(body.album_ids)
+        by_album = _tracks_by_album(session, ws)
+        if len(selected) != len(body.album_ids) or not selected.issubset(by_album):
+            raise fail(409, "workspace.remove_changed")
+        tracks = [t for aid in sorted(selected) for t in by_album[aid]]
+        ids = [t.id for t in tracks if t.id is not None]
+        pending = overlay.unexported_track_albums(session, ws, set(ids))
+        history = overlay.history(session, ws)
+        close = selected == set(by_album)
+        # Grouping changes may also reference albums that are currently empty.
+        reset_history = bool(history) and (
+            close or any(cs.kind == "album" for cs in history)
+            or session.exec(select(Change.id).where(col(Change.track_id).in_(ids)).limit(1)).first() is not None
+        )
+        snapshot = [ws.id, ws.undo_cursor, overlay.revision(history[-1]) if history else None,
+                    close, sorted(pending), [(t.id, overlay.track_digest(t)) for t in tracks]]
+        token = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+        if body.token is None:
+            return {"token": token, "track_count": len(ids), "unexported": len(pending),
+                    "reset_history": reset_history, "close": close}
+        if token != body.token:
+            raise fail(409, "workspace.remove_changed")
+        if close:
+            manager.close()
+        else:
+            cleanup._forget(session, ws, ids, reset_history=reset_history)
+            state.dest_check.reset()
+            bus.publish("workspace.changed", {"status": "loaded"})
+            bus.publish("history.changed", {"album_grouping": True})
+        return {"removed": len(selected), "closed": close}
 
 
 @router.get("/history")
