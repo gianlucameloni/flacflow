@@ -39,7 +39,7 @@ from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
-from ..intl_compose import compose_tags
+from ..intl_compose import export_tags
 from ..paths import UnsafePathError, resolve_inside, split_zip_rel
 from ..procgate import ProcessGate
 from ..providers import load_book
@@ -1557,9 +1557,8 @@ class ExportManager:
 
 
 def lossy_tags(t: Track, cfg: DestinationConfig, intl_format: str) -> T.Tags:
-    """The tags a track is written with: the overlay with the international titles composed (DESIGN 18.10). A lossy
-    copy keeps the ReplayGain tags of its source, unless the destination's ReplayGain option is off."""
-    tags = compose_tags(t.current_tags, cfg.intl_titles, intl_format)
+    """Prepare the overlay for the destination. A lossy copy keeps source gain when ReplayGain is enabled."""
+    tags = export_tags(t.current_tags, cfg.intl_titles, intl_format)
     return strip_gain_tags(tags) if t.lossy and cfg.replaygain == "off" else tags
 
 

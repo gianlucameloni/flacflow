@@ -21,6 +21,28 @@ test("export filenames distinguish the scanned source tags from each destination
     flac: { ...profile!.flac, enabled: true, intl_titles: "compose", replaygain: "track" },
     mp3: { ...profile!.mp3, enabled: true, intl_titles: "off", replaygain: "off" },
   });
+  await page.goto("/#/settings?tab=export&section=profiles");
+  const flacSettings = page.getByTestId("advanced-flac");
+  await flacSettings.locator("summary").click();
+  const flacMode = flacSettings.getByTestId("intl-titles-flac");
+  await expect(flacMode).toHaveValue("compose");
+  await expect(flacMode.locator("option")).toHaveText([
+    "Solo nomi originali", "Nomi composti", "Nomi originali + tag *_INTL separati", "Nomi composti + tag *_INTL separati",
+  ]);
+  await flacMode.selectOption("compose_keep");
+  const mp3Settings = page.getByTestId("advanced-mp3");
+  await mp3Settings.locator("summary").click();
+  const mp3Mode = mp3Settings.getByTestId("intl-titles-mp3");
+  await expect(mp3Mode).toHaveValue("off");
+  await mp3Mode.selectOption("keep");
+  await page.getByTestId("unsaved-save").click();
+  await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+  await page.reload();
+  if (!(await flacMode.isVisible())) await flacSettings.locator("summary").click();
+  if (!(await mp3Mode.isVisible())) await mp3Settings.locator("summary").click();
+  await expect(flacMode).toHaveValue("compose_keep");
+  await expect(mp3Mode).toHaveValue("keep");
+
   const seen: { track_id: number; destination: string }[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/export/plan/tags") {
@@ -36,13 +58,16 @@ test("export filenames distinguish the scanned source tags from each destination
   const mp3 = table.getByTestId("plan-destination-tags").filter({ hasText: /風\.mp3$/ });
   const source = table.getByRole("row").filter({ has: page.getByRole("button", { name: /tag FLAC.*風 \(Wind\)\.flac$/ }) }).getByTestId("plan-row-open");
   const drawer = page.getByTestId("track-tags-drawer");
-  const title = drawer.getByTestId("track-tags-list").locator('[data-tag="TITLE" i] dd');
+  const tags = drawer.getByTestId("track-tags-list");
+  const title = tags.locator('[data-tag="TITLE" i] dd');
+  const intl = tags.locator('[data-tag="TITLE_INTL" i] dd');
   await expect(flac.locator("..").getByTestId("listen-export")).toBeVisible();
   await source.focus();
   await page.keyboard.press("Enter");
   await expect(drawer.getByRole("heading", { name: "Tag originali della sorgente" })).toBeFocused();
   await expect(drawer.getByTestId("track-tags-path")).toHaveText((await source.textContent())!.trim());
   await expect(title).toHaveText(sourceTitle);
+  await expect(intl).toHaveCount(0);
   expect(seen).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -52,6 +77,7 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(drawer.getByRole("heading", { name: "Tag previsti per la destinazione" })).toBeFocused();
   await expect(drawer.getByTestId("track-tags-path")).toHaveText((await flac.textContent())!.trim());
   await expect(title).toHaveText("風 (Wind)");
+  await expect(intl).toHaveText("Wind");
   await expect(drawer).toContainText("I valori ReplayGain o R128 verranno calcolati durante l’esportazione.");
   await expect(flac).toHaveAttribute("aria-expanded", "true");
   await mp3.click();
@@ -59,6 +85,7 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(mp3).toHaveAttribute("aria-expanded", "true");
   await expect(drawer.getByTestId("track-tags-path")).toHaveText((await mp3.textContent())!.trim());
   await expect(title).toHaveText("風");
+  await expect(intl).toHaveText("Wind");
   await expect(drawer).not.toContainText("I valori ReplayGain");
   await expect(drawer.locator("input, textarea")).toHaveCount(0);
   expect(seen).toEqual([{ track_id: track.id, destination: "flac" }, { track_id: track.id, destination: "mp3" }]);

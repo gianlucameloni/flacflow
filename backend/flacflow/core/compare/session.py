@@ -34,7 +34,7 @@ from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig, get_intl_format
 from ..export.verify import VerifyCancelled, _decoded_pcm_hash
-from ..intl_compose import compose_tags
+from ..intl_compose import export_tags
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -608,7 +608,7 @@ class CompareManager:
 
     def _compare_one(self, s, ref: Ref, t: Track, dcfg: DestinationConfig, enc, pics, rgres, intl_format: str) -> dict[str, Any]:  # noqa: ANN001
         src = sources.resolve_source(self.settings, t.rel_path)
-        tags = compose_tags(t.current_tags, dcfg.intl_titles, intl_format)  # DESIGN 18.10
+        tags = export_tags(t.current_tags, dcfg.intl_titles, intl_format)
         if dcfg.replaygain != "off":
             res = rgres.get(t.album_id)
             if res is None:

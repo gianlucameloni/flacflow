@@ -44,6 +44,7 @@ from .export.lossy_encoder import (
     write_opus_tags,
 )
 from .export.profiles import DestinationConfig, FlacLiteConfig, OpusConfig
+from .intl_compose import writable_titles
 
 MAX_CHANGES = 20  # differences listed per file in the preview (the count is the real one)
 SHOWN = 80  # characters of a value in a difference
@@ -113,10 +114,12 @@ def _gain(value: str | None) -> float | None:
 
 
 def wanted_tags(flac_tags: T.Tags, cfg: DestinationConfig) -> T.Tags:
-    """The tags the export would give this destination: the FLAC's own (the overlay the FLAC export
-    wrote), ReplayGain decided by the destination's mode and taken from the FLAC tags as they are.
-    Opus gets ``R128_*``, computed from those values like the export computes them from a measurement."""
-    out = {k: list(v) for k, v in T.writable(flac_tags).items()}
+    """Use the processed FLAC's base tags and keep separate international tags as configured.
+
+    Gain values also come from the FLAC, with the destination's ReplayGain mode applied.
+    Opus gets ``R128_*`` computed from those values.
+    """
+    out = writable_titles(T.writable(flac_tags), cfg.intl_titles)
     out = rgm.strip_replaygain(out)
     out = {k: v for k, v in out.items() if k.casefold() not in {r.casefold() for r in rgm.R128_KEYS}}
     mode = cfg.replaygain

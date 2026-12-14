@@ -135,7 +135,7 @@ test("unsaved changes in one section: leaving asks first", async ({ page, api })
   await page.getByTestId("unsaved-discard").click();
 });
 
-test("the Export toggle links to the titles format", async ({ page }) => {
+test("the Export mode links to the titles format", async ({ page }) => {
   await page.goto("/#/settings?tab=export&section=profiles");
   const advanced = page.getByTestId("advanced-flac");
   await advanced.locator("summary").click();

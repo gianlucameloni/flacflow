@@ -1,20 +1,18 @@
-"""Composing the international titles into the exported tags and path variables (DESIGN 18.10).
-
-``<BASE>_INTL`` overlay tags hold the international value of ARTIST, ALBUMARTIST, ALBUM and TITLE. A destination
-whose ``intl_titles`` option is ``compose`` exports ``intl_format`` (default ``{original} ({international})``)
-instead of the original for every field that has an international value different from the original.
-"""
+"""Compose international titles for path variables and select the tags to write at export."""
 
 from __future__ import annotations
 
 import unicodedata
+from typing import Literal
 
 from ..i18n import LocalizedValueError, Msg
 from . import tags as T
 
 DEFAULT_FORMAT = "{original} ({international})"
 SETTING_FORMAT = "intl_format"
-MODES = ("off", "compose")
+IntlMode = Literal["off", "compose", "keep", "compose_keep"]
+COMPOSE_MODES = ("compose", "compose_keep")
+KEEP_MODES = ("keep", "compose_keep")
 
 
 def validate_format(fmt: object) -> str:
@@ -46,13 +44,12 @@ def _compose_value(original: str, intl: str | None, fmt: str) -> str:
 
 
 def compose_tags(tags: T.Tags, mode: str, fmt: str = DEFAULT_FORMAT) -> T.Tags:
-    """A copy of ``tags`` with the base tags composed; unchanged when ``mode`` is not ``compose``.
+    """Compose the base tags when requested and retain ``*_INTL`` for explicit template variables.
 
     Multi-value tags are composed value by value with the ``*_INTL`` value at the same index.
-    The ``*_INTL`` tags themselves stay in the result (they are never written, see ``T.writable``).
     """
     out = {k: list(v) for k, v in tags.items()}
-    if mode != "compose":
+    if mode not in COMPOSE_MODES:
         return out
     for base in T.INTL_BASES:
         bk = T.find_key(out, base)
@@ -63,3 +60,15 @@ def compose_tags(tags: T.Tags, mode: str, fmt: str = DEFAULT_FORMAT) -> T.Tags:
             continue
         out[bk] = [_compose_value(v, intl[i] if i < len(intl) else None, fmt) for i, v in enumerate(out[bk])]
     return out
+
+
+def writable_titles(tags: T.Tags, mode: IntlMode) -> T.Tags:
+    """Include the separate international tags only for destinations that request them."""
+    if mode in KEEP_MODES:
+        return tags
+    return {k: v for k, v in tags.items() if not T.is_intl_key(k)}
+
+
+def export_tags(tags: T.Tags, mode: IntlMode, fmt: str) -> T.Tags:
+    """Apply both parts of the destination's international title mode to the overlay."""
+    return writable_titles(compose_tags(tags, mode, fmt), mode)

@@ -835,10 +835,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     ? allIds.filter((id) => selected.has(id))
     : only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
-  // international titles (DESIGN 18.10): stored in the workspace but a selected destination does not add them
-  const tracks = allTracks.data?.tracks ?? [];
-  const hasIntl = hasAnyIntl(scopedIds ? tracks.filter((track) => sel.has(track.album_id)) : tracks);
-  const intlOff = hasIntl ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off") : [];
+  const intlOff = hasAnyIntl((allTracks.data?.tracks ?? []).filter((track) => sel.has(track.album_id)))
+    ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off")
+    : [];
   // destination check (DESIGN 14.3): ask for it again whenever the profile, its template or the
   // destinations change (the server starts a job only when something really changed)
   const checkKey = profile && (!scopedIds || allIds.length > 0) ? JSON.stringify([profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite, activeDests]) : "";

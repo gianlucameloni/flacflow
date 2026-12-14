@@ -30,9 +30,8 @@ def is_intl_key(key: str) -> bool:
     return key.upper() in INTL_KEYS
 
 
-# overlay tags that no destination ever writes into a file (DESIGN 18.1: synced lyrics go to a .lrc;
-# DESIGN 18.10: the international titles are composed into the base tags at export, never written as tags)
-UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS", *INTL_KEYS})
+# Synced lyrics go to a .lrc file (DESIGN 18.1). Export profiles control the separate *_INTL tags.
+UNWRITTEN_KEYS = frozenset({"SYNCEDLYRICS"})
 
 
 def writable(tags: Tags) -> Tags:
