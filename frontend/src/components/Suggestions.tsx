@@ -3,7 +3,6 @@ import { ImageUp, Languages, Maximize2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { AlbumSummary, IntlRelease } from "../api/types";
-import { composeIntl } from "../grid/intl";
 import { toastUndoable } from "../hooks/useHistory";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
@@ -51,11 +50,9 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
     placeholderData: (prev) => prev, // changing the source keeps the summary on screen while it loads
   });
   const tracks = useQuery({ queryKey: ["album-tracks", album.id], queryFn: () => api.albumTracks(album.id), enabled: asked });
-  const general = useQuery({ queryKey: ["general-settings"], queryFn: api.generalSettings, enabled: asked });
   const runs = useQuery({ queryKey: ["export-runs-busy"], queryFn: api.exportRuns, gcTime: 0, enabled: asked });
   const exporting = (runs.data ?? []).some((r) => r.status === "running");
   const data = q.data;
-  const format = general.data?.intl_format ?? "{original} ({international})";
   const rows = useMemo(() => recommendedRows(data?.fields), [data]);
   const translit = rows.filter(({ candidate }) => candidate.romanized || candidate.kind === "transliteration").length;
   const preview = rows.find((r) => r.field.tag === "ALBUM") ?? rows.find((r) => r.field.tag !== "TITLE");
@@ -146,7 +143,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
           </p>
           {preview && (
             <p className="truncate text-xs text-zinc-600 dark:text-zinc-300" data-testid="suggestion-preview">
-              {preview.field.current} → {composeIntl(format, preview.field.current, preview.edit.value)}
+              <span className="font-mono">{preview.field.intl_tag}</span>{" "}{preview.edit.value}
             </p>
           )}
           {exporting && <p className="text-xs text-amber-700 dark:text-amber-400">{t("intlReview.exportRunning")}</p>}
