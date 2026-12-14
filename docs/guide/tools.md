@@ -83,6 +83,37 @@ Download a playlist as M3U8 for a player that can read the same paths. If FlacFl
 runs in Docker, these are container paths. Check the skipped count for tracks that
 moved, changed or went offline. The playlist contains paths and no audio.
 
+### Listen with a Subsonic client
+
+Add your export folders to Library, then open *Settings → System → Subsonic server*.
+Turn the server on and add a device. Enter the server URL, username and password
+in your player. Use the base URL without `/rest` and select token authentication.
+The password appears once. If you lose it, remove that device and create another.
+
+Choose a default for each device. For example, use FLAC on your desktop and MP3
+on your phone. A format or bitrate requested by the player takes priority. If a
+matching export exists, FlacFlow can stream that copy without encoding it again.
+A player that requests `raw` gets the exact file it selected. Downloads also
+return the original export. The player can request MP3, Opus, AAC (ADTS),
+Ogg Vorbis or FLAC. Conversion depends on the encoders in your FFmpeg build.
+FlacFlow won't convert a lossy source to FLAC. For a strict bitrate limit,
+choose a lossy format. Changing the device preference may require refreshing
+the player's cached library.
+
+The server is disabled by default. It provides read-only browsing, search, artwork, downloads
+and streaming for indexed exports. It excludes purchases, the workspace and
+reference folders. Playlists, favorites and listening history in the FlacFlow
+browser stay local. Players that require legacy password authentication or
+additional Subsonic features may not work.
+
+**Keep administration private.** FlacFlow itself has no login. For remote use,
+route only `/rest/` through a dedicated HTTPS reverse proxy. Keep the application
+port private and omit query strings from proxy logs. Credentials authorize access
+to all indexed exports. Protect `subsonic-devices.json` in the configuration
+directory and any copies of it. The server needs the device secrets to verify
+Subsonic tokens. They are excluded from settings transfers. Removing a device
+blocks new requests. A stream already in progress may finish.
+
 ### Find similar music
 
 Open an album, click the radio icon (*Discover similar music*) next to a track and choose *Similar artists*

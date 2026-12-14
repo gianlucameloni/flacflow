@@ -2114,6 +2114,23 @@ export interface MediaServerInput {
   timeout: number;
 }
 
+export type SubsonicFormat = "" | "FLAC" | "MP3";
+export interface SubsonicDeviceInput {
+  name: string;
+  format: SubsonicFormat;
+}
+export interface SubsonicDevice extends SubsonicDeviceInput {
+  username: string;
+}
+export interface SubsonicSettings {
+  enabled: boolean;
+  devices: SubsonicDevice[];
+}
+export interface SubsonicCredentials {
+  username: string;
+  password: string;
+}
+
 export type VersionEvidence = "audio" | "release" | "group" | "selection" | "barcode" | "metadata" | "durations";
 export interface EditionTrack {
   disc: number;

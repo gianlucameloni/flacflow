@@ -12,6 +12,7 @@ import { SectionShell, SettingsLink, SettingsNavProvider, useSettingsNav, type S
 import { EqSection } from "../components/EqPresets";
 import { SettingsFilePanel } from "../components/SettingsFile";
 import { SettingsGuard } from "../components/SettingsSaveBar";
+import { SubsonicSection } from "../components/SubsonicSettings";
 import { ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -107,6 +108,8 @@ function Section({ id }: { id: SectionId }): ReactNode {
           <SettingsFilePanel />
         </SectionShell>
       );
+    case "subsonic":
+      return <SubsonicSection />;
     case "experimental":
       return <ExperimentalSection />;
     case "info":

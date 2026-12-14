@@ -39,6 +39,7 @@ takes effect, with a link to that place.
 - *New purchases*: how often the source folder is checked (default 5 minutes, `0` = off). See [Automation](automation.md).
 - *Automatic mode*: a table with one row per provider: on or off, the export profile (by name), cleanup (leave the originals or archive), whether it exports even with warnings, and a badge when *Archive* is chosen but no archive folder is set. A row expands to the editor of that provider's automatic mode. See [Automatic mode](automation.md#automatic-mode).
 - *Notifications*: ntfy, Gotify and webhook destinations and the notification language (see [Notifications](automation.md#notifications)).
+- [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
 - *Media server*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).
 - *Command after export*: scripts that FlacFlow runs after an export (see [Command after export](automation.md#command-after-export)).
 
