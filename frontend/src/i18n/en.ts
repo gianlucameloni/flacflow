@@ -3804,6 +3804,7 @@ export const en: Record<MessageKey, Message> = {
   "be.launcher.window_failed": "The desktop window exited with status {status}. Check the system webview runtime or omit --window to use your browser.",
   "be.library.cover_unavailable": "No readable cover is available for this album.",
   "be.library.folder_unavailable": "The indexed folder is unavailable. Check that the drive is connected and readable.",
+  "be.library.invalid_filter": "Choose a valid artist or tag value.",
   "be.library.not_found": "The index entry was removed or has changed.",
   "be.library.outside_roots": "Choose a folder inside an export or reference root.",
   "be.library.overlapping_folder": "This folder overlaps the indexed folder {path}. Refresh that folder or remove it from the index before adding an overlapping folder.",

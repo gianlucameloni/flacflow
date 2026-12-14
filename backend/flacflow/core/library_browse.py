@@ -12,6 +12,7 @@ from sqlalchemy import func, or_
 from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
+from ..i18n import LocalizedValueError, Msg
 from .library import Access, album_view, track_view
 from .library_formats import Variant, grouped
 from .scan import natural_key
@@ -45,7 +46,7 @@ class Browse(BaseModel):
         for entry in values:
             field, _, value = entry.partition(":")
             if field not in _DRILL_FIELDS or not normalized(value):
-                raise ValueError("invalid library drill filter")
+                raise LocalizedValueError(Msg("library.invalid_filter"))
         return values
 
 

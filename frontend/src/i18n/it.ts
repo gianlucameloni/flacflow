@@ -3804,6 +3804,7 @@ export const it = {
   "be.launcher.window_failed": "La finestra desktop si è chiusa con il codice {status}. Controlla il runtime webview di sistema oppure ometti --window per usare il browser.",
   "be.library.cover_unavailable": "Per questo album non è disponibile una copertina leggibile.",
   "be.library.folder_unavailable": "La cartella indicizzata non è disponibile. Controlla che l’unità sia collegata e leggibile.",
+  "be.library.invalid_filter": "Scegli un artista o un valore di tag valido.",
   "be.library.not_found": "La voce dell’indice è stata rimossa o è cambiata.",
   "be.library.outside_roots": "Scegli una cartella all’interno di una radice di export o di riferimento.",
   "be.library.overlapping_folder": "Questa cartella si sovrappone alla cartella indicizzata {path}. Aggiornala o rimuovila dall’indice prima di aggiungerne una sovrapposta.",
