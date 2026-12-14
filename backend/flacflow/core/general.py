@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from sqlmodel import Session
 
@@ -25,6 +25,9 @@ SETTING_COVER_MIN_SIDE = "cover_min_side"  # px; 0 = no size check (DESIGN 17.7)
 DEFAULT_COVER_MIN_SIDE = 500
 SETTING_FANART_KEY = "fanart_api_key"
 SETTING_DISCOGS_TOKEN = "discogs_token"  # write-only (DESIGN 18.10); the environment variable wins
+SETTING_INTL_PREFERENCE = "intl_preference"
+IntlPreference = Literal["automatic", "prefer_official", "prefer_transliteration"]
+INTL_PREFERENCES = ("automatic", "prefer_official", "prefer_transliteration")
 ENV_DISCOGS_TOKEN = "FLACFLOW_DISCOGS_TOKEN"
 SETTING_ALBUM_FIELDS = tag_schema.SETTING_ALBUM_FIELDS  # legacy; the album fields are the schema's album list (18.12)
 DEFAULT_ALBUM_FIELDS = tag_schema.DEFAULT_ALBUM
@@ -123,6 +126,17 @@ def get_intl_format(session: Session) -> str:
     return prof.get_intl_format(session)
 
 
+def validate_intl_preference(value: object) -> IntlPreference:
+    if value not in INTL_PREFERENCES:
+        raise LocalizedValueError(Msg("intl.preference_invalid"))
+    return cast(IntlPreference, value)
+
+
+def get_intl_preference(session: Session) -> IntlPreference:
+    value = prof.get_setting(session, SETTING_INTL_PREFERENCE)
+    return cast(IntlPreference, value) if value in INTL_PREFERENCES else "automatic"
+
+
 def validate_discogs_token(v: Any) -> str:
     if not isinstance(v, str) or len(v) > 200 or any(c.isspace() or ord(c) < 0x20 for c in v.strip()):
         raise LocalizedValueError(Msg("intl.token_invalid"))
@@ -203,6 +217,7 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "intl_format": get_intl_format(session),
         "intl_import_mode": intl_import.get_mode(session),
         "default_intl_format": intl_compose.DEFAULT_FORMAT,
+        "intl_preference": get_intl_preference(session),
         "fanart_api_key": fanart_key(session)[1],
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "cover_min_side": get_cover_min_side(session),

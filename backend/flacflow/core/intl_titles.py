@@ -8,7 +8,8 @@ the *candidates* from the matched release.
 The result is a list of *candidates* per field (ARTIST, ALBUMARTIST, ALBUM, TITLE). Automatic recommendations
 prefer official MusicBrainz titles, Discogs translations, English aliases and then transliterations when full
 confidence. Community tracklists are available for review. Titles from different MusicBrainz editions are
-linked by recording ID. An explicit release choice takes precedence over automatic recommendations.
+linked by recording ID. The preference can prioritize titles on an official or romanized edition.
+An explicit release choice takes precedence over automatic recommendations.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any, cast
 from ..i18n import Msg
 from . import cover_search as cs_
 from . import tags as T
+from .general import IntlPreference
 from .intl_compose import same
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
     CACHE_SIZE,
@@ -80,7 +82,7 @@ class Cand:
     scope: str
     value: str
     source: str
-    kind: str  # official | translation | alias | pseudo_release | transliteration
+    kind: str  # official | translation | alias | pseudo_release | sort_name
     confidence: str
     detail: Msg
     note: Msg | None = None
@@ -88,6 +90,7 @@ class Cand:
     names: tuple[str, ...] = ()
     confirmed: bool = False
     release: str | None = None
+    romanized: bool = False  # Latin-script edition in the same language as the original edition
 
     def view(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -100,6 +103,8 @@ class Cand:
             out["chosen"] = True
         if self.release is not None:
             out["release"] = self.release
+        if self.romanized:
+            out["romanized"] = True
         return out
 
 
@@ -164,7 +169,7 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
                 out.append(Cand("ARTIST", v, "musicbrainz", "alias", "full", detail_alias, names=(name,)))
             sort = _clean(a.get("sort-name"))
             if sort and "," not in sort and not same(sort, _clean(a.get("name"))):
-                out.append(Cand("ARTIST", sort, "musicbrainz", "transliteration", "full", detail_sort, names=(name,)))
+                out.append(Cand("ARTIST", sort, "musicbrainz", "sort_name", "full", detail_sort, names=(name,)))
             break
     return out
 
@@ -200,12 +205,23 @@ def _mb_lookup(release_id: str, ua: str, *, anchor: bool = False) -> dict[str, A
 
 
 _MB_TRACKLIST_KINDS = {"Official": "official", "Pseudo-Release": "pseudo_release"}
+_NATIVE_SCRIPTS = {
+    "jpn": {"Jpan", "Hani", "Hira", "Kana", "Hrkt"},
+    "kor": {"Kore", "Hang", "Hani", "Jamo"},
+    "zho": {"Hani", "Hans", "Hant"},
+}
 
 
 def _mb_tracklist_kind(rec: dict[str, Any]) -> str | None:
     if (rec.get("text-representation") or {}).get("script") == "Latn":
         return _MB_TRACKLIST_KINDS.get(rec.get("status"))
     return None
+
+
+def _native_language(rec: dict[str, Any]) -> str:
+    representation = rec.get("text-representation") or {}
+    language, script = representation.get("language"), representation.get("script")
+    return language if script in _NATIVE_SCRIPTS.get(language, ()) else ""
 
 
 def _mb_tracklist_cands(
@@ -216,6 +232,7 @@ def _mb_tracklist_cands(
     kind: str,
     matched: dict[int, _MBTrack],
     tracklist: list[_MBTrack],
+    native_language: str,
 ) -> list[Cand]:
     """Transfer titles by recording ID, including across reordered tracklists and new media layouts."""
     titles: dict[str, set[str]] = {}
@@ -224,17 +241,22 @@ def _mb_tracklist_cands(
             titles.setdefault(t.recording_id, set()).add(t.title)
     detail = Msg("intl.detail_mb_official" if kind == "official" else "intl.detail_mb_pseudo_release")
     ref = f"musicbrainz:{release_id}"
+    representation = rec.get("text-representation") or {}
+    romanized = bool(native_language and representation.get("language") == native_language
+                      and representation.get("script") == "Latn")
     cands: list[Cand] = []
     local = {t.id: t.title for t in album.tracks}
     for tid, t in matched.items():
         names = titles.get(t.recording_id, set())
         if len(names) == 1:
             title = _val(next(iter(names)), [local[tid]], kind)[0]
-            cands.append(Cand("TITLE", title, "musicbrainz", kind, rel.confidence, detail, track_id=tid, release=ref))
+            cands.append(Cand("TITLE", title, "musicbrainz", kind, rel.confidence, detail,
+                              track_id=tid, release=ref, romanized=romanized))
     if release_id == rel.id or any(t.recording_id in titles for t in matched.values()):
         title = _val(_clean(rec.get("title")), [album.album], kind)[0]
         if title:
-            cands.append(Cand("ALBUM", title, "musicbrainz", kind, rel.confidence, detail, release=ref))
+            cands.append(Cand("ALBUM", title, "musicbrainz", kind, rel.confidence, detail,
+                              release=ref, romanized=romanized))
     return cands
 
 
@@ -243,6 +265,7 @@ def _mb_release_cands(
 ) -> tuple[list[Cand], list[Cand]]:
     """Keep the matched edition's names separate from names found on other editions in its release group."""
     rec = _mb_lookup(rel.id, ua, anchor=True)
+    native_language = _native_language(rec)
     group = rec.get("release-group") or {}
     detail = Msg("intl.detail_mb_alias")
     cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail) for v in _en_aliases(group)]
@@ -279,11 +302,13 @@ def _mb_release_cands(
             counts[kind] += 1
             try:
                 edition = _mb_lookup(candidate_id, ua)
-                alternatives.extend(_mb_tracklist_cands(album, rel, edition, candidate_id, kind, matched, _mb_tracks(edition)))
+                alternatives.extend(_mb_tracklist_cands(
+                    album, rel, edition, candidate_id, kind, matched, _mb_tracks(edition), native_language,
+                ))
             except Exception as exc:  # noqa: BLE001 - continue after a failing sibling release
                 on_error(exc)
     if anchor_kind:
-        cands.extend(_mb_tracklist_cands(album, rel, rec, rel.id, anchor_kind, matched, remote))
+        cands.extend(_mb_tracklist_cands(album, rel, rec, rel.id, anchor_kind, matched, remote, native_language))
     return cands, alternatives
 
 
@@ -291,11 +316,17 @@ def _mb_release_cands(
 
 
 _RANK = {("musicbrainz", "official"): 0, ("discogs", "translation"): 1, ("musicbrainz", "alias"): 2,
-         ("musicbrainz", "pseudo_release"): 3, ("musicbrainz", "transliteration"): 4}
+         ("musicbrainz", "pseudo_release"): 3, ("musicbrainz", "transliteration"): 4,
+         ("musicbrainz", "sort_name"): 4}
+_FALLBACK_NAMES = ("transliteration", "sort_name", "pseudo_release")
 
 
-def _rank(c: Cand) -> int:
-    return _RANK.get((c.source, c.kind), len(_RANK))
+def _rank(c: Cand, preference: IntlPreference) -> tuple[bool, int]:
+    secondary = (
+        (preference == "prefer_official" and (c.kind != "official" or c.romanized))
+        or (preference == "prefer_transliteration" and not c.romanized and c.kind != "transliteration")
+    )
+    return secondary, _RANK.get((c.source, c.kind), len(_RANK))
 
 
 def usable(value: str, original: str) -> bool:
@@ -303,29 +334,33 @@ def usable(value: str, original: str) -> bool:
     return bool(value.strip()) and not same(value, original) and is_latin_script(value)
 
 
-def recommend(cands: list[Cand], explicit: bool = False) -> int | None:
-    """Index of the first full-confidence candidate (the list is in recommendation order); a transliteration
-    is never preferred to a translation, official name or alias, even a weaker one.
+def recommend(cands: list[Cand], explicit: bool = False, preference: IntlPreference = "automatic") -> int | None:
+    """Index of the first eligible full-confidence candidate, in recommendation order.
 
-    ``explicit``: the user picked a release; only its (confirmed) candidates are recommended, the others of
-    the list stay available as other names."""
+    Confirmed release choices take precedence. An identified romanized community tracklist is eligible if the
+    user selects a preference. The legacy sort-name fallback avoids competing with a weak edition title or alias.
+    """
     for i, c in enumerate(cands):
         if c.confidence != "full" or (explicit and not c.confirmed):
             continue
-        if not explicit and c.kind == "pseudo_release":
+        if not explicit and c.kind == "pseudo_release" and (preference == "automatic" or not c.romanized):
             continue
-        if not explicit and c.kind == "transliteration" and any(x.kind not in ("transliteration", "pseudo_release") for x in cands):
-            return None
+        if (
+            not explicit and c.kind in ("transliteration", "sort_name")
+            and (preference != "prefer_transliteration" or c.kind == "sort_name")
+            and any(x.kind not in _FALLBACK_NAMES for x in cands)
+        ):
+            continue
         return i
     return None
 
 
-def order(cands: list[Cand]) -> list[Cand]:
+def order(cands: list[Cand], preference: IntlPreference = "automatic") -> list[Cand]:
     """Recommendation order (the picked release's candidates first); identical values of the same source and
     kind are listed once."""
     out: list[Cand] = []
     seen: set[tuple[str, str, str]] = set()
-    for c in sorted(cands, key=lambda c: (not c.confirmed, _rank(c))):
+    for c in sorted(cands, key=lambda c: (not c.confirmed, _rank(c, preference))):
         key = (c.source, c.kind, c.value.casefold())
         if key not in seen:
             seen.add(key)
@@ -365,13 +400,15 @@ def _applies(c: Cand, row: dict[str, Any]) -> bool:
     return row["tag"] == "TITLE" and c.track_id in row["track_ids"]
 
 
-def build_fields(rows: list[dict[str, Any]], cands: list[Cand], explicit: bool = False) -> list[dict[str, Any]]:
+def build_fields(
+    rows: list[dict[str, Any]], cands: list[Cand], explicit: bool = False, preference: IntlPreference = "automatic",
+) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
-        mine = order([c for c in cands if _applies(c, row) and usable(c.value, row["current"])])
+        mine = order([c for c in cands if _applies(c, row) and usable(c.value, row["current"])], preference)
         out.append({
             **row, "intl_tag": row["tag"] + T.INTL_SUFFIX,
-            "candidates": [c.view() for c in mine], "recommended": recommend(mine, explicit),
+            "candidates": [c.view() for c in mine], "recommended": recommend(mine, explicit, preference),
         })
     return out
 
@@ -404,6 +441,7 @@ def search(
     token: str = "",
     query: str | None = None,
     release: str | None = None,
+    preference: IntlPreference = "automatic",
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``).
 
@@ -424,8 +462,6 @@ def search(
         if rel.ref == release:  # the user picked this edition: its names are confirmed
             for c in new:
                 c.confirmed = True
-                if c.confidence == "low" and c.note is None:
-                    c.confidence = "full"
         rel.provides = provides_of(album, rel, new)
         cands.extend(new)
 
@@ -459,7 +495,8 @@ def search(
         "release_candidates": [r.view() for r in result.releases],
         "chosen": result.chosen.ref if result.chosen else None,
         "fields": build_fields(
-            rows_of(album, tags_by_track), cands, explicit=any(r.ref == release for r in result.releases)
+            rows_of(album, tags_by_track), cands, explicit=any(r.ref == release for r in result.releases),
+            preference=preference,
         ),
         "errors": errors,
         "sources": {"discogs": "ok" if token else "not_configured"},

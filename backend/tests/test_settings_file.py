@@ -52,6 +52,24 @@ def test_general_defaults_and_validation(client: TestClient):
     assert "processed_dir" not in client.get("/api/settings/export").json()
 
 
+def test_intl_preference_roundtrips_with_settings(client: TestClient):
+    general = "/api/settings/general"
+    assert client.get(general).json()["intl_preference"] == "automatic"
+    assert client.put(general, json={"intl_preference": "other"}).status_code == 400
+    assert client.put(general, json={"intl_preference": "prefer_transliteration"}).json()["intl_preference"] == "prefer_transliteration"
+    backup = client.get("/api/settings/file").json()
+    assert backup["general"]["intl_preference"] == "prefer_transliteration"
+    assert client.put(general, json={"intl_preference": "prefer_official"}).status_code == 200
+    request = {"document": backup, "mode": "merge"}
+    preview = client.post("/api/settings/file/preview", json=request).json()
+    assert preview["valid"]
+    assert {"key": "intl_preference", "old": "prefer_official", "new": "prefer_transliteration"} in preview["sections"]["general"]["changes"]
+    assert client.post("/api/settings/file/import", json=request).status_code == 200
+    assert client.get(general).json()["intl_preference"] == "prefer_transliteration"
+    backup["general"]["intl_preference"] = "other"
+    assert client.post("/api/settings/file/preview", json=request).json()["valid"] is False
+
+
 def test_regex_live_test(client: TestClient):
     r = client.post(
         "/api/settings/general/test-regex",

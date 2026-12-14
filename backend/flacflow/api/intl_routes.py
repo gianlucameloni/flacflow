@@ -92,6 +92,7 @@ def lookup(
         token=token,
         query=q.strip() or None,
         release=picked or None,
+        preference=general.get_intl_preference(session),
     )
     return {**result, "artist_credits": credits.review_rows(tags_by_track)}
 

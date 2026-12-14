@@ -41,6 +41,7 @@ def test_planned_tags_follow_profile_and_reject_stale_requests(client, library, 
         tags = {k.upper(): v for k, v in data["tags"].items()}
         assert tags["TITLE"] == [title]
         assert "TITLE_INTL" not in tags
+        assert data["scrobble"] == {"missing": [], "composed": ["TITLE"] if dest == "flac" else []}
         previews[dest] = tags
     for changes in ({"destination": "opus"}, {"track_id": -1}):
         assert client.post(URL, json={**body, **changes}).status_code == 409
@@ -56,6 +57,24 @@ def test_planned_tags_follow_profile_and_reject_stale_requests(client, library, 
             _, actual, _ = read_lossy(settings.export_mp3 / item["path"])
         assert {k.upper(): v for k, v in actual.items()} == previews[dest]
     assert before == hash_tree(library)
+
+
+def test_scrobble_check_reports_missing_artist_and_ignores_ordinary_parentheses(client, library):
+    open_ws(client)
+    profile = put_profile(client, flac={"intl_titles": "compose"})
+    body = request_for(plan(client, ["flac"], profile=profile), "flac")
+    edit = client.patch("/api/tracks/tags", json={"track_ids": [body["track_id"]], "ops": [
+        {"op": "remove", "key": "ARTIST"},
+        {"op": "set", "key": "TITLE", "values": ["Wind (Live)"]},
+        {"op": "set", "key": "TITLE_INTL", "values": ["wind (live)"]},
+        {"op": "set", "key": "ALBUM", "values": ["春"]},
+        {"op": "set", "key": "ALBUM_INTL", "values": ["Spring"]},
+    ]})
+    assert edit.status_code == 200, edit.text
+    current_plan = plan(client, ["flac"], profile=profile)
+    result = client.post(URL, json={**body, "token": current_plan["token"]})
+    assert result.status_code == 200, result.text
+    assert result.json()["scrobble"] == {"missing": ["ARTIST"], "composed": []}
 
 
 @pytest.mark.parametrize("codec", ["flac", "mp3", "aac", "alac", "opus"])

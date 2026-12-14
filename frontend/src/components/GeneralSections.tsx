@@ -4,7 +4,7 @@ import { Archive, ArrowDown, ArrowRight, ArrowUp, Folder, Plus, Undo2, X } from 
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../api/client";
-import type { DatePrecision, GeneralSettings, IntlImportMode } from "../api/types";
+import type { DatePrecision, GeneralSettings, IntlImportMode, IntlPreference } from "../api/types";
 import { useT, type MessageKey, type MsgText } from "../i18n";
 import { ArchiveRulesEditor, type RuleDraft } from "./ArchiveRulesEditor";
 import { ExportFolderPicker } from "./ExportFolderPicker";
@@ -561,27 +561,38 @@ function OnlineForm({ d }: { d: GeneralSettings }) {
   const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig });
   const [discogs, setDiscogs] = useState<string | null>("");
   const [fanart, setFanart] = useState<string | null>("");
+  const [preference, setPreference] = useState(d.intl_preference);
   const check = useMutation({ mutationFn: () => api.checkFanart(fanart?.trim() || undefined), gcTime: 0 });
   const reset = () => {
     setDiscogs("");
     setFanart("");
+    setPreference(d.intl_preference);
     check.reset();
   };
   useEffect(reset, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const token = discogs === null ? "" : discogs.trim() || undefined;
   const key = fanart === null ? "" : fanart.trim() || undefined;
+  const preferenceChanged = preference !== d.intl_preference;
   useGeneralForm({
     id: "general:online",
     label: t("settingsNav.online"),
-    dirty: token !== undefined || key !== undefined,
+    dirty: token !== undefined || key !== undefined || preferenceChanged,
     valid: true,
-    body: () => ({ discogs_token: token, fanart_api_key: key }),
+    body: () => ({ discogs_token: token, fanart_api_key: key, intl_preference: preferenceChanged ? preference : undefined }),
     reset,
   });
   return (
     <div className="space-y-4" data-testid="intl-settings">
       <div className="card space-y-3 p-4">
         <p className={hint}>{t("settings.intlTitlesHelp")}</p>
+        <Field label={t("settings.intlPreference")} hint={t(`settings.intlPreference.${preference}.help`)}>
+          <select className="select" value={preference} data-testid="intl-preference" onChange={(e) => setPreference(e.target.value as IntlPreference)}>
+            <option value="automatic">{t("settings.intlPreference.automatic")}</option>
+            <option value="prefer_official">{t("settings.intlPreference.prefer_official")}</option>
+            <option value="prefer_transliteration">{t("settings.intlPreference.prefer_transliteration")}</option>
+          </select>
+        </Field>
+        <p className={hint}>{t("settings.intlPreferenceExample")}</p>
         <CredentialField origin={d.discogs_token} label={t("settings.discogsToken")} testId="discogs-token"
           help={d.discogs_token === "env" ? t("settings.discogsTokenEnv") : t("settings.discogsTokenHint")}
           draft={discogs} change={setDiscogs} />

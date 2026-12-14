@@ -15,16 +15,19 @@ const CHIPS = {
   musicbrainz_pseudo_release: "intlReview.chip.musicbrainz_pseudo_release",
   musicbrainz_alias: "intlReview.chip.musicbrainz_alias",
   musicbrainz_transliteration: "intlReview.chip.musicbrainz_transliteration",
+  musicbrainz_sort_name: "intlReview.chip.musicbrainz_sort_name",
 } as const;
 
 export function chipText(c: IntlCandidate): string {
+  if (c.romanized) {
+    return translate(c.kind === "official" ? "intlReview.chip.romanized_official" : "intlReview.chip.romanized_community");
+  }
   const key = CHIPS[`${c.source}_${c.kind}` as keyof typeof CHIPS];
   return key ? translate(key) : translate("intlReview.chip.other", { source: SOURCE_NAME[c.source] ?? c.source, kind: c.kind });
 }
 
 export function SourceChip({ c }: { c: IntlCandidate }) {
-  // a transliteration is a weaker kind of answer: dashed, neutral chip instead of the blue one
-  return c.kind === "transliteration" ? (
+  return c.romanized || c.kind === "transliteration" || c.kind === "sort_name" ? (
     <Badge className="border border-dashed border-zinc-400 italic" data-testid="intl-chip" data-kind={c.kind} data-source={c.source}>
       {chipText(c)}
     </Badge>
@@ -42,13 +45,18 @@ export interface RowState {
 
 export const rowKey = (f: IntlField) => `${f.tag}|${f.current}|${f.track_ids.join(",")}`;
 
+export function recommendation(f: IntlField): IntlCandidate | undefined {
+  const candidate = f.recommended !== null ? f.candidates[f.recommended] : undefined;
+  return candidate?.confidence === "full" ? candidate : undefined;
+}
+
 /**
  * What a row starts as: the recommendation (checked), else the existing international value (unchecked), else nothing.
  * A stored value is only kept over the recommendation when the recommendation is an automatic one: the release the
  * user picked is confirmed, so its value is preselected even where another one is stored.
  */
 export function initial(f: IntlField): RowState {
-  const rec = f.recommended !== null ? f.candidates[f.recommended] : undefined;
+  const rec = recommendation(f);
   if (f.existing && !(rec?.chosen && rec.value.trim() !== f.existing)) return { checked: false, value: f.existing };
   return rec ? { checked: true, value: rec.value } : { checked: false, value: "" };
 }
@@ -72,7 +80,7 @@ export function recommendedRows(fields: IntlField[] | undefined): { field: IntlF
   for (const f of listedFields(fields) ?? []) {
     const s = initial(f);
     if (!s.checked || s.value.trim() === "" || s.value.trim() === (f.existing ?? "")) continue;
-    const candidate = f.recommended !== null ? f.candidates[f.recommended] : undefined;
+    const candidate = recommendation(f);
     if (candidate) out.push({ field: f, candidate, edit: toEdit(f, s.value) });
   }
   return out;

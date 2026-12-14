@@ -682,6 +682,45 @@ test("community tracklists remain visible and require an explicit choice", async
   await expect(row.getByRole("link")).toHaveAttribute("href", `https://musicbrainz.org/release/${id}`);
 });
 
+test("the saved title preference keeps alternate forms available for manual review", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  try {
+    await page.goto("/#/settings?tab=albums&section=online");
+    const preference = page.getByTestId("intl-preference");
+    await expect(preference).toHaveValue("automatic");
+    await preference.selectOption("prefer_transliteration");
+    await expect(page.getByTestId("intl-settings")).toContainText("Haru no Uta");
+    await page.getByTestId("unsaved-save").click();
+    await expect(page.getByTestId("unsaved-bar")).toHaveCount(0);
+    await page.reload();
+    await expect(preference).toHaveValue("prefer_transliteration");
+
+    const romanized = cand("Haru no Uta", "musicbrainz", "pseudo_release", { romanized: true });
+    const official = cand("Spring Song", "musicbrainz", "official");
+    const weak = cand("Yume Tourou", "musicbrainz", "pseudo_release", { romanized: true, confidence: "low" });
+    const seen = { gets: [] as string[], posts: [] as unknown[] };
+    await mockLookup(page, {
+      release_candidates: editions(ids),
+      chosen: "musicbrainz:11",
+      errors: [],
+      sources: { discogs: "ok" },
+      fields: [
+        fld("TITLE", [ids[0]!], "春の歌", [romanized, official], 0),
+        fld("TITLE", [ids[1]!], "夢灯籠", [weak], null),
+      ],
+    }, seen);
+    const panel = await openReviewFromNote(page, album.id);
+    await expect(panel.getByTestId("intl-recommended")).toContainText("MusicBrainz · scaletta romanizzata dalla community");
+    expect(seen.gets.every((query) => !new URLSearchParams(query).get("release"))).toBe(true);
+    const rows = panel.getByTestId("intl-row");
+    await expect(rows.nth(1).getByTestId("intl-check")).not.toBeChecked();
+    await rows.first().getByTestId("intl-others").selectOption({ label: "Spring Song — MusicBrainz · titolo ufficiale" });
+    await expect(rows.first().getByTestId("intl-result")).toHaveValue("Spring Song");
+  } finally {
+    await api.json("put", "/api/settings/general", { intl_preference: "automatic" });
+  }
+});
+
 test("international names stay aligned with the result even when a row has alternatives", async ({ api, page }) => {
   const { album, ids } = await japaneseAlbum(api);
   await mockLookup(page, canned(ids), { gets: [], posts: [] });

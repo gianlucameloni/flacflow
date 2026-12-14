@@ -232,7 +232,7 @@ def test_toaka_musicbrainz_artist_aliases_with_no_release(monkeypatch):
     artist = field(res, "ARTIST", "十明")
     assert values(artist) == [
         ("Toaka", "musicbrainz", "alias", "full"),
-        ("Toaka", "musicbrainz", "transliteration", "full"),
+        ("Toaka", "musicbrainz", "sort_name", "full"),
     ]
     assert artist["recommended"] == 0
     titles = [f for f in res["fields"] if f["tag"] == "TITLE" and has_cjk(f["current"])]
@@ -275,7 +275,7 @@ def test_uchu_discogs_us_edition_and_musicbrainz_sort_name(monkeypatch):
     artist = field(res, "ARTIST", "宇宙コンビニ")
     assert values(artist)[0] == ("Uchu Conbini", "discogs", "translation", "full")
     assert ("Uchu Conbini", "musicbrainz", "alias", "full") in values(artist)
-    assert values(artist)[-1] == ("Uchū Konbini", "musicbrainz", "transliteration", "full")
+    assert values(artist)[-1] == ("Uchū Konbini", "musicbrainz", "sort_name", "full")
     assert artist["recommended"] == 0
     t = field(res, "TITLE", "裁判にかけられた男")
     assert values(t) == [("A Man in a Court", "discogs", "translation", "low")] and t["recommended"] is None
@@ -310,8 +310,10 @@ def test_release_param_switches_the_matched_release(monkeypatch):
     release = "musicbrainz:2b2f2c00-e8e7-4999-a6a2-2832b604ed9b"
     res = go(album, tags, release=release)
     assert res["chosen"] == release
-    first = field(res, "ALBUM", "君の名は。")["candidates"][0]
-    assert first["chosen"] is True and first["confidence"] == "full"
+    title = field(res, "ALBUM", "君の名は。")
+    first = title["candidates"][0]
+    assert first["chosen"] is True and first["confidence"] == "low"
+    assert title["recommended"] is None
 
 
 # ------------------------------------------------------------------ recommendation order
@@ -687,6 +689,53 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     r2 = client.get(f"/api/albums/{aid}/intl-titles", params={"q": "Yuki", "release": f"musicbrainz:{mb_id(77)}"})
     assert r2.status_code == 200 and r2.json(raw=True)["chosen"] == f"musicbrainz:{mb_id(77)}"
     assert client.get("/api/albums/99999/intl-titles").status_code == 404
+
+
+def test_title_preferences_use_release_evidence_without_preselecting_weak_matches(client, library, monkeypatch):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    japanese(client, aid)
+    original = mb_release(77, "夜", [[(1, "一"), (2, "二")], [(3, "三"), (4, "四")]], group=90, script="Jpan")
+    original["text-representation"]["language"] = "jpn"
+    romanized = mb_release(78, "Yoru", [[(1, "Ichi"), (2, "Ni")]])
+    romanized["text-representation"]["language"] = "jpn"
+    international = mb_release(79, "Night", [[(1, "One"), (2, "Two")]])
+    international["text-representation"]["language"] = "eng"
+    community = mb_release(80, "Yoru", [[(3, "San")]], status="Pseudo-Release")
+    community["text-representation"]["language"] = "jpn"
+    unknown = mb_release(81, "Unknown", [[(4, "Yon")]], status="Pseudo-Release")
+    use(monkeypatch, mb_releases([original], [romanized, international, community, unknown]))
+    url = f"/api/albums/{aid}/intl-titles"
+
+    def fields(preference=None):
+        if preference:
+            assert client.put("/api/settings/general", json={"intl_preference": preference}).status_code == 200
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        return {f["current"]: f for f in response.json()["fields"] if f["tag"] == "TITLE"}
+
+    automatic = fields()
+    assert automatic["一"]["candidates"][0]["value"] == "Ichi"
+    assert automatic["一"]["candidates"][0]["romanized"] is True
+    assert automatic["三"]["recommended"] is None
+    official = fields("prefer_official")
+    assert official["一"]["candidates"][official["一"]["recommended"]]["value"] == "One"
+    assert "romanized" not in official["一"]["candidates"][0]
+    transliteration = fields("prefer_transliteration")
+    assert transliteration["一"]["candidates"][transliteration["一"]["recommended"]]["value"] == "Ichi"
+    assert transliteration["三"]["candidates"][transliteration["三"]["recommended"]]["value"] == "San"
+    assert transliteration["四"]["recommended"] is None
+    assert "romanized" not in transliteration["四"]["candidates"][0]
+
+    # A release with mismatching date remains weak, including if the user picks it for review.
+    weak = mb_release(82, "Yoru", [[(1, "Ichi"), (2, "Ni")], [(3, "San"), (4, "Yon")]], date="2019-05-01")
+    it.clear_cache()
+    use(monkeypatch, mb_releases([weak]))
+    response = client.get(url, params={"release": f"musicbrainz:{weak['id']}"})
+    assert response.status_code == 200, response.text
+    picked = field(response.json(), "TITLE", "一")
+    assert picked["recommended"] is None
+    assert picked["candidates"][0]["confidence"] == "low" and picked["candidates"][0]["chosen"] is True
 
 
 def test_api_lookup_asks_discogs_only_with_a_token(client, library, monkeypatch):

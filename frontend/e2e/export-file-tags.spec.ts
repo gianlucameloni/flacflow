@@ -76,6 +76,7 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(drawer.getByTestId("track-tags-path")).toHaveText((await source.textContent())!.trim());
   await expect(title).toHaveText(sourceTitle);
   await expect(intl).toHaveCount(0);
+  await expect(drawer.getByTestId("scrobble-check")).toHaveCount(0);
   expect(seen).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -86,6 +87,7 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(drawer.getByTestId("track-tags-path")).toHaveText((await flac.textContent())!.trim());
   await expect(title).toHaveText("風 (Wind)");
   await expect(intl).toHaveText("Wind");
+  await expect(drawer.getByTestId("scrobble-check")).toContainText("L’esportazione combina i nomi in TITLE.");
   await expect(drawer).toContainText("I valori ReplayGain o R128 verranno calcolati durante l’esportazione.");
   await expect(flac).toHaveAttribute("aria-expanded", "true");
   await mp3.click();
@@ -95,6 +97,7 @@ test("export filenames distinguish the scanned source tags from each destination
   await expect(title).toHaveText("Wind");
   await expect(intl).toHaveCount(0);
   await expect(original).toHaveText("風");
+  await expect(drawer.getByTestId("scrobble-check")).toContainText("ARTIST e TITLE contengono entrambi un valore.");
   await expect(drawer).not.toContainText("I valori ReplayGain");
   await expect(drawer.locator("input, textarea")).toHaveCount(0);
   expect(seen).toEqual([{ track_id: track.id, destination: "flac" }, { track_id: track.id, destination: "mp3" }]);
