@@ -1,3 +1,4 @@
+import { originalColumns } from "../grid/originals";
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Layers, PanelRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +44,7 @@ function focusFilter(workbench: HTMLDivElement | null): boolean {
 }
 
 function columnLabel(id: string, key?: string): string {
+  if (id.startsWith("preview:")) return id.slice(8) + " ↗";
   if (key !== undefined) return FIXED_LABELS[key.toUpperCase()] ?? key;
   return labelMap("columnName")[id] ?? id;
 }
@@ -140,6 +142,12 @@ export function TrackWorkbench({
   const [spectroId, setSpectroId] = useState<number | null>(null);
   const [newCol, setNewCol] = useState("");
 
+  const [profileId] = usePersistentState<number | null>("flacflow.exportProfile", null);
+  const workspace = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
+  const profiles = useQuery({ queryKey: ["export-profiles"], queryFn: api.exportProfiles });
+  const selectedProfile = workspace.data?.assisted?.profile_id ?? profileId;
+  const profile = profiles.data?.find(p => p.id === selectedProfile) ?? profiles.data?.[0];
+  const originals = useMemo(() => originalColumns(profile, allTracks), [profile, allTracks]);
   const knownKeys = useMemo(() => unionKeys(allTracks), [allTracks]);
 
   const changeGridSelection = (next: Set<number>, explicit?: boolean) => {
@@ -219,7 +227,7 @@ export function TrackWorkbench({
   const openBulk = (spec: BulkSpec) =>
     setBulk({ spec, selectedIds: selectedOrdered(), visibleIds: visibleOrdered() });
 
-  const defs = defaultColumnIds(mode, knownKeys, layout, { grouped: groupByAlbum, headers: showAlbumHeaders !== false });
+  const defs = defaultColumnIds(mode, knownKeys, layout, { grouped: groupByAlbum, headers: showAlbumHeaders !== false }, originals);
   const order = orderedColumnIds(layout, defs.map((d) => d.id));
   const defById = new Map(defs.map((d) => [d.id, d]));
 
@@ -352,6 +360,7 @@ export function TrackWorkbench({
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <TrackGrid
+            originals={originals}
             tracks={tracks}
             mode={mode}
             groupByAlbum={groupByAlbum}

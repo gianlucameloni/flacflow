@@ -1,3 +1,4 @@
+import { projectedOriginal, type OriginalColumns } from "../grid/originals";
 import {
   type ColumnDef,
   type ColumnSizingInfoState,
@@ -120,6 +121,7 @@ export type RowAction = "move";
 export type GridMode = "album" | "all";
 
 export interface TrackGridProps {
+  originals: OriginalColumns;
   tracks: TrackRow[];
   mode: GridMode;
   groupByAlbum?: boolean;
@@ -143,7 +145,8 @@ export interface TrackGridProps {
 }
 
 interface ColMeta {
-  kind: "tag" | "file" | "album" | "path" | "cover" | "integrity" | "analysis";
+  preview?: OriginalColumns[number];
+  kind: "original" | "tag" | "file" | "album" | "path" | "cover" | "integrity" | "analysis";
   tagKey?: string;
   label: string;
 }
@@ -226,6 +229,7 @@ export function defaultColumnIds(
   keys: string[],
   layout: Pick<GridLayout, "custom" | "pathAfterTitle">,
   { grouped, headers }: { grouped?: boolean; headers?: boolean },
+  originals: OriginalColumns = [],
 ): { id: string; key?: string }[] {
   const out: { id: string; key?: string }[] = [{ id: "_cover" }];
   const pathAfterTitle = mode === "all" && grouped && layout.pathAfterTitle;
@@ -247,6 +251,7 @@ export function defaultColumnIds(
   for (const k of REQUIRED_TAGS) add(k);
   for (const k of keys) add(k);
   for (const k of layout.custom) add(k);
+  out.push(...originals);
   return out;
 }
 
@@ -424,6 +429,7 @@ interface CellPos {
 }
 
 export function TrackGrid({
+  originals,
   tracks,
   mode,
   groupByAlbum,
@@ -444,13 +450,15 @@ export function TrackGrid({
   const keysSig = unionKeys(tracks).join("\u0001");
   const { custom, pathAfterTitle } = layout;
   const defs = useMemo(
-    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], { custom, pathAfterTitle }, { grouped: groupByAlbum, headers: showAlbumHeaders }),
-    [mode, keysSig, custom, pathAfterTitle, groupByAlbum, showAlbumHeaders],
+    () => defaultColumnIds(mode, keysSig ? keysSig.split("\u0001") : [], { custom, pathAfterTitle }, { grouped: groupByAlbum, headers: showAlbumHeaders }, originals),
+    [mode, keysSig, custom, pathAfterTitle, groupByAlbum, showAlbumHeaders, originals],
   );
   const metaById = useMemo(() => {
     const m = new Map<string, ColMeta>();
     for (const d of defs) {
-      if (d.key !== undefined)
+      const preview = originals.find(o => o.id === d.id);
+      if (preview) m.set(d.id, { kind: "original", preview, label: preview.base + "_ORIGINAL ↗" });
+      else if (d.key !== undefined)
         m.set(d.id, { kind: "tag", tagKey: d.key, label: FIXED_LABELS[d.key.toUpperCase()] ?? d.key });
       else if (d.id === "_cover") m.set(d.id, { kind: "cover", label: t("common.cover") });
       else if (d.id === "_file") m.set(d.id, { kind: "file", label: t("common.file") });
@@ -468,6 +476,7 @@ export function TrackGrid({
         const meta = metaById.get(d.id) as ColMeta;
         const accessor = (t: TrackRow): string => {
           switch (meta.kind) {
+            case "original": return projectedOriginal(t, meta.preview!.base);
             case "tag": {
               const v = formatValues(lookup(t.tags, meta.tagKey as string));
               if (v === "" && (meta.tagKey as string).toUpperCase() === "DISCNUMBER" && t.suggested_disc !== null)
@@ -878,6 +887,7 @@ export function TrackGrid({
   const cellText = (t: TrackRow, col: string): string => {
     const meta = metaById.get(col);
     if (!meta) return "";
+    if (meta.preview) return projectedOriginal(t, meta.preview.base);
     if (meta.kind === "tag") return formatValues(lookup(t.tags, meta.tagKey as string));
     if (meta.kind === "file") return t.filename;
     if (meta.kind === "album") return t.album_name ?? "";
@@ -1180,7 +1190,7 @@ export function TrackGrid({
                   c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
                 }`}
               >
-                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
+                <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.preview ? t("workspace.originalPreview", { profile: meta.preview.profile, destinations: meta.preview.destinations }) : meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
                   {meta.kind === "cover" ? <ImageIcon size={14} aria-label={meta.label} className="inline" /> : meta.label}
                   {meta.kind === "tag" && (
                     <Pencil size={11} aria-hidden className="ml-1 inline text-zinc-400 dark:text-zinc-500" data-testid="edit-mark" />
@@ -1334,6 +1344,9 @@ export function TrackGrid({
                         onDone={(text, move) => finishEdit(editing.pos, text, move)}
                       />
                     );
+                  } else if (meta.preview) {
+                    const value = projectedOriginal(trk, meta.preview.base);
+                    content = <span className="truncate text-indigo-700 dark:text-indigo-300" title={value}>{value}</span>;
                   } else if (meta.kind === "tag") content = <TagCell track={trk} tagKey={meta.tagKey as string} />;
                   else if (meta.kind === "cover") content = <CoverCell track={trk} mismatch={coverMismatch.has(trk.album_id)} />;
                   else if (meta.kind === "integrity") content = <IntegrityCell integrity={trk.integrity} />;
