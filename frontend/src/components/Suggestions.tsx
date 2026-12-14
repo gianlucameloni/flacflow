@@ -8,7 +8,7 @@ import { toastUndoable } from "../hooks/useHistory";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 import { useKeepAsIs, useReview } from "./FindingAction";
-import { SOURCE_NAME, ReleaseSummary, listedFields, recommendedRows, releaseLabel } from "./intlShared";
+import { SOURCE_NAME, ReleaseSummary, listedFields, recommendedRows, releaseLabel, titleSources } from "./intlShared";
 import type { StatusItem } from "./statusModel";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
@@ -19,7 +19,7 @@ export const reviewKindOf = (it: StatusItem): string => (it.action?.type === "re
 export const SUGGESTION_ICON = { intl_titles: Languages, cover: ImageUp } as const;
 const iconOf = (kind: string) => SUGGESTION_ICON[kind as keyof typeof SUGGESTION_ICON] ?? Maximize2;
 
-const SOURCES = ["musicbrainz", "discogs"] as const;
+const SOURCES = ["musicbrainz", "discogs", "itunes"] as const;
 
 /**
  * The inline lookup of the international titles (DESIGN 18.10): nothing is asked until «Look up» is pressed, then the
@@ -61,7 +61,7 @@ function IntlLookup({ album }: { album: AlbumSummary }) {
   const preview = rows.find((r) => r.field.tag === "ALBUM") ?? rows.find((r) => r.field.tag !== "TITLE");
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (listedFields(data.fields) ?? []).every((f) => f.candidates.length === 0);
-  const sourcesAsked = ["MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
+  const sourcesAsked = titleSources(data?.sources);
   const busy = q.isFetching;
 
   const apply = useMutation({

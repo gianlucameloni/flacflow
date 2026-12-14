@@ -44,9 +44,10 @@ def lookup(
     also returns ``differs``: the present values that probably disagree with the confirmed release (warnings)."""
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    itunes = general.itunes_metadata(session)
     picked = release.strip()
-    picked = picked if of.valid_ref(picked) else ""
-    ref = picked or (of.stored_release(session, album.id) if mode != "edition" else None) or None  # type: ignore[arg-type]
+    picked = picked if of.valid_ref(picked, itunes=itunes) else ""
+    ref = picked or (of.stored_release(session, album.id, itunes=itunes) if mode != "edition" else None) or None  # type: ignore[arg-type]
     if not tracks:
         return {
             "release_candidates": [], "chosen": None, "confirmed": False, "by_barcode": False, "barcode": None,
@@ -64,10 +65,11 @@ def lookup(
         release=ref,
         validate=mode == "validate",
         edition=mode == "edition",
+        itunes=itunes,
     )
 
     if picked and result["chosen"] == picked:
-        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
+        of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
     return result
 
 
@@ -75,6 +77,7 @@ def lookup(
 def edition_evidence(
     album_id: int,
     release: str,
+    store: str = "",
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -82,7 +85,7 @@ def edition_evidence(
     """Inspect one candidate without choosing or storing it."""
     _get_album(session, ws, album_id)
     token, _origin = general.discogs_token(session)
-    return edition.evidence(release, settings.version, token)
+    return edition.evidence(release, settings.version, token, itunes=general.itunes_metadata(session), storefront=store)
 
 
 class Edit(BaseModel):
@@ -119,7 +122,9 @@ def apply(
                 raise fail(409, "online_fill.export_running")
             with overlay.mutation(session):
                 mine = {t.id: t for t in _tracks(session, album.id)}  # type: ignore[arg-type]
-                if body.release is not None and body.release != of.stored_release(session, album_id):
+                if body.release is not None and body.release != of.stored_release(
+                    session, album_id, itunes=general.itunes_metadata(session),
+                ):
                     raise fail(409, "edition.preview_changed")
                 schema = tag_schema.get_schema(session)
                 precision = tag_formats.get_date_precision(session)

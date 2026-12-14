@@ -9,27 +9,33 @@ from typing import Any
 from ...i18n import fail
 from .. import cover_search
 from . import identity as ident
+from . import itunes as store
 
 _MB_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _NUMERIC_ID = re.compile(r"[0-9]{1,20}")
 
 
-def evidence(ref: str, version: str, token: str) -> dict[str, Any]:
+def evidence(ref: str, version: str, token: str, *, itunes: bool = False, storefront: str = "") -> dict[str, Any]:
     source, _, release_id = ref.partition(":")
     if not (
         source == "musicbrainz" and _MB_ID.fullmatch(release_id)
         or source == "discogs" and _NUMERIC_ID.fullmatch(release_id)
+        or source == "itunes" and store.ID.fullmatch(release_id)
     ):
         raise fail(422, "edition.invalid_release")
     if source == "discogs" and not token:
         raise fail(422, "edition.discogs_unavailable")
+    if source == "itunes" and not itunes:
+        raise fail(422, "edition.itunes_unavailable")
 
     ua = cover_search.user_agent(version)
     try:
         if source == "musicbrainz":
             facts, tracks = _musicbrainz(release_id, ua)
-        else:
+        elif source == "discogs":
             facts, tracks = _discogs(release_id, token, ua)
+        else:
+            facts, tracks = {}, store.tracks(release_id, ua, storefront)
     except Exception as exc:  # noqa: BLE001 - failures are returned for the individual candidate
         return {"release": ref, "facts": {}, "tracks": [], "error": cover_search.provider_error(exc)}
     return {"release": ref, "facts": facts, "tracks": [asdict(track) for track in tracks], "error": None}

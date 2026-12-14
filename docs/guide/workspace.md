@@ -326,7 +326,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
   A community tracklist can supply another spelling even when no such edition was sold. Review these suggestions before choosing one.
   FlacFlow only offers names in Latin script that differ from the original.
 - **Which one is preselected.** You can choose a release yourself. Otherwise, check the suggested names before applying them. Community tracklists are always a manual choice.
-- **Privacy.** The requests go to MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
+- **Privacy.** With the temporary iTunes metadata option enabled, searches also send album and artist details to Apple (`itunes.apple.com`). The standard requests go to MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
   number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.
 - **Discogs token (optional).** Create a personal access token in your Discogs account (Settings › Developers) and paste it in *Settings › Albums and tags › Online services*. The field is write-only (it

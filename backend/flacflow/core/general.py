@@ -181,6 +181,14 @@ def validate_archive_dir(
     return dst.validate_archive_dir(settings, dst.archive_guard(settings, session, ws_dir), raw)
 
 
+def itunes_metadata(session: Session) -> bool:
+    return prof.get_setting(session, "itunes_metadata", False) is True
+
+
+def itunes_covers(session: Session) -> bool:
+    return prof.get_setting(session, "itunes_covers", False) is True
+
+
 def accuraterip_enabled(session: Session) -> bool:
     return prof.get_setting(session, SETTING_ACCURATERIP_ENABLED, False) is True
 
@@ -222,6 +230,8 @@ def view(session: Session, settings: Settings, ws_dir: Path | None = None) -> di
         "discogs_token": discogs_token(session)[1],  # never the value: "env" | "setting" | "none"
         "cover_min_side": get_cover_min_side(session),
         "default_cover_min_side": DEFAULT_COVER_MIN_SIDE,
+        "itunes_metadata": itunes_metadata(session),
+        "itunes_covers": itunes_covers(session),
         "accuraterip_enabled": accuraterip_enabled(session),
         "auto_analyze": bool(prof.get_setting(session, "auto_analyze", False)),
         "purchases_interval_min": purchases.get_interval(session),

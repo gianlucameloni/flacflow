@@ -205,7 +205,8 @@ class OnlineFillJob:
             schema = tag_schema.get_schema(s)
             precision = tag_formats.get_date_precision(s)
             token, _origin = general.discogs_token(s)
-            picked = of.stored_release(s, album_id)
+            itunes = general.itunes_metadata(s)
+            picked = of.stored_release(s, album_id, itunes=itunes)
         with self._lock:
             self._current = f"{artist} - {name}".strip(" -")
         item: dict[str, Any] = {
@@ -213,7 +214,10 @@ class OnlineFillJob:
             "release": None, "by_barcode": False, "fields": [], "errors": [],
         }
         try:
-            res = of.lookup(album_in, tags_by_track, self.settings.version, schema, precision, token=token, release=picked)
+            res = of.lookup(
+                album_in, tags_by_track, self.settings.version, schema, precision,
+                token=token, release=picked, itunes=itunes,
+            )
         except Exception as exc:  # noqa: BLE001 - one album never stops the job
             err = Msg("error.exception", type=type(exc).__name__, error=str(exc))
             item.update(reason=SOURCE_ERROR, errors=[{"source": "", "error": err}])

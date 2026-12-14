@@ -535,3 +535,37 @@ def test_fanart_uses_shared_groups_and_keeps_caa_when_key_fails(client, library,
     assert search(client, aid).json()["errors"] == []
     monkeypatch.setattr(fanart, "_request", lambda *_: (503, b""))
     assert search(client, aid).json(raw=True)["errors"][0]["error"]["code"] == "fanart.unavailable"
+
+
+def test_experimental_itunes_art_survives_mb_busy_and_requires_opt_in(client, library, net, monkeypatch):
+    from flacflow.core.online import http
+
+    calls = []
+    art = "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"
+    full = art.replace("100x100", "3000x3000")
+    net.routes[cs.MUSICBRAINZ_URL] = http_error(cs.MUSICBRAINZ_URL, 503)
+    net.routes[full] = (200, None, BIG)
+
+    def store(ua, **params):
+        calls.append(params)
+        row = {"collectionId": 123, "collectionName": "Night", "artistName": "Yuki", "artworkUrl100": art}
+        return {"results": [row, row, {**row, "collectionId": 456, "artworkUrl100": CAA_IMG}]}
+
+    monkeypatch.setattr(http, "itunes_json", store)
+    open_ws(client)
+    aid = album(client)["id"]
+    url = f"/api/albums/{aid}/cover-search/apply"
+    body = {"full_url": full, "provider": "itunes"}
+    settings = "/api/settings/general"
+    assert client.put(settings, json={"itunes_metadata": True}).status_code == 200
+    assert not search(client, aid).json()["candidates"] and not calls
+    assert client.post(url, json=body).status_code == 422
+    assert client.put(settings, json={"itunes_covers": True, "itunes_metadata": False}).status_code == 200
+    result = search(client, aid).json()
+    candidate, = result["candidates"]
+    assert candidate["full_url"] == full and candidate["store_url"].endswith("/123?app=itunes")
+    assert result["errors"][0]["provider"] == "musicbrainz"
+    assert client.post(url, json=body).status_code == 200
+    assert client.put(settings, json={"itunes_covers": False}).status_code == 200
+    assert client.post(url, json=body).status_code == 422
+    assert probe_api(client, ("itunes", full))[0]["error"]

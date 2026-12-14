@@ -97,8 +97,8 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
   const renderCard = (c: CoverCandidate, i: number, section: string) => {
     const real = realOfCand(c);
     return (
+      <div key={c.id} className="flex min-w-0 flex-col gap-1">
       <button
-        key={c.id}
         type="button"
         aria-pressed={picked?.id === c.id}
         className={`rounded-md border p-2 text-left text-xs hover:border-indigo-500 ${picked?.id === c.id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
@@ -134,6 +134,10 @@ export function CoverReview({ albumId, onClose }: { albumId: number; onClose: ()
           </Badge>
         )}
       </button>
+      {c.provider === "itunes" && c.store_url && (
+        <a className="link text-xs" href={c.store_url} target="_blank" rel="noopener noreferrer">{t("settingsSec.itunesAlbum")}</a>
+      )}
+      </div>
     );
   };
 

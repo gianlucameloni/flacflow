@@ -73,11 +73,10 @@ def lookup(
     """
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
+    itunes = general.itunes_metadata(session)
     picked = release.strip()
-    if of.valid_ref(picked):
-        of.store_release(session, ws.id, album.id, picked)  # type: ignore[arg-type]
-    else:
-        picked = of.stored_release(session, album.id) or ""  # type: ignore[arg-type]
+    picked = picked if of.valid_ref(picked, itunes=itunes) else ""
+    ref = picked or of.stored_release(session, album.id, itunes=itunes) or ""  # type: ignore[arg-type]
     if not tracks:
         return {
             "release_candidates": [], "chosen": None, "fields": [], "artist_credits": [],
@@ -91,9 +90,12 @@ def lookup(
         settings.version,
         token=token,
         query=q.strip() or None,
-        release=picked or None,
+        release=ref or None,
         preference=general.get_intl_preference(session),
+        itunes=itunes,
     )
+    if picked and result["chosen"] == picked:
+        of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
     return {**result, "artist_credits": credits.review_rows(tags_by_track)}
 
 

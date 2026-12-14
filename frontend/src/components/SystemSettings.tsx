@@ -27,31 +27,51 @@ export function LanguageSection() {
   );
 }
 
-function ExperimentalForm({ saved }: { saved: boolean }) {
+function ExperimentalForm({ saved, metadata, covers }: { saved: boolean; metadata: boolean; covers: boolean }) {
   const t = useT();
   const [enabled, setEnabled] = useState(saved);
-  useEffect(() => setEnabled(saved), [saved]);
+  const [useMetadata, setMetadata] = useState(metadata);
+  const [useCovers, setCovers] = useState(covers);
+  const reset = () => { setEnabled(saved); setMetadata(metadata); setCovers(covers); };
+  useEffect(reset, [saved, metadata, covers]);
   const save = useGeneralForm({
     id: "general:experimental",
     label: t("settingsNav.experimental"),
-    dirty: enabled !== saved,
+    dirty: enabled !== saved || metadata !== useMetadata || covers !== useCovers,
     valid: true,
-    body: () => ({ accuraterip_enabled: enabled }),
-    reset: () => setEnabled(saved),
+    body: () => ({ accuraterip_enabled: enabled, itunes_metadata: useMetadata, itunes_covers: useCovers }),
+    reset,
   });
   return (
-    <div className="card space-y-2 p-4">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={save.isPending}
-          onChange={(event) => setEnabled(event.target.checked)}
-          aria-describedby="accuraterip-setting-help"
-        />
-        {t("settingsSec.accurateRipEnable")}
-      </label>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400" id="accuraterip-setting-help">{t("settingsSec.accurateRipHelp")}</p>
+    <div className="space-y-3">
+      <div className="card space-y-2 p-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={save.isPending}
+            onChange={(event) => setEnabled(event.target.checked)}
+            aria-describedby="accuraterip-setting-help"
+          />
+          {t("settingsSec.accurateRipEnable")}
+        </label>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" id="accuraterip-setting-help">{t("settingsSec.accurateRipHelp")}</p>
+      </div>
+      <fieldset className="card space-y-3 p-4" disabled={save.isPending} aria-describedby="itunes-terms">
+        <legend className="px-1 text-sm font-medium">{t("settingsSec.itunes")}</legend>
+        <div id="itunes-terms" className="text-sm">
+          {t("settingsSec.itunesHelp")}{" "}
+          <a className="link" href="https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api" target="_blank" rel="noopener noreferrer">{t("settingsSec.itunesTerms")}</a>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useMetadata} onChange={e => setMetadata(e.target.checked)} data-testid="itunes-metadata" />
+          {t("settingsSec.itunesMetadata")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useCovers} onChange={e => setCovers(e.target.checked)} data-testid="itunes-covers" />
+          {t("settingsSec.itunesCovers")}
+        </label>
+      </fieldset>
     </div>
   );
 }
@@ -66,7 +86,7 @@ export function ExperimentalSection() {
       intro={t("settingsSec.experimentalIntro")}
       effect={t("settingsSec.experimentalEffect")}
     >
-      {query.error ? <Alert tone="error">{query.error.message}</Alert> : query.data ? <ExperimentalForm saved={query.data.accuraterip_enabled === true} /> : <Loading />}
+      {query.error ? <Alert tone="error">{query.error.message}</Alert> : query.data ? <ExperimentalForm metadata={!!query.data.itunes_metadata} covers={!!query.data.itunes_covers} saved={query.data.accuraterip_enabled === true} /> : <Loading />}
     </SectionShell>
   );
 }

@@ -327,8 +327,8 @@ export const api = {
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill") =>
     request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
-  editionEvidence: (albumId: number, release: string) =>
-    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?release=${encodeURIComponent(release)}`),
+  editionEvidence: (albumId: number, release: string, store?: string) =>
+    request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[], release?: string) =>
     writeHistory<HistoryResult & { tags_written: number; skipped: number }>(`api/albums/${albumId}/online-fill/apply`, { method: "POST", ...json({ edits, release }) }),
   bulkFill: () => request<BulkFillState>("api/online-fill/job"),
@@ -403,6 +403,8 @@ export const api = {
     disc_regex?: string;
     cover_names?: string[];
     auto_analyze?: boolean;
+    itunes_metadata?: boolean;
+    itunes_covers?: boolean;
     accuraterip_enabled?: boolean;
     dsd_rate?: string;
     cover_min_side?: number;

@@ -39,11 +39,12 @@ MB_MIN_INTERVAL = 1.0  # MusicBrainz: at most one request per second
 MAX_RELEASES = 5
 MAX_FRONTS_PER_SUBJECT = 3
 CAA_CONCURRENCY = 3
-PROVIDER_NAMES = {"caa": "Cover Art Archive", "fanart": "fanart.tv"}
+PROVIDER_NAMES = {"itunes": "iTunes", "caa": "Cover Art Archive", "fanart": "fanart.tv"}
 _PROJECT_URL = "https://github.com/gianlucameloni/flacflow"
 
 # domains (and their subdomains) each provider may serve images from
 _HOSTS: dict[str, tuple[str, ...]] = {
+    "itunes": ("mzstatic.com",),
     "fanart": ("assets.fanart.tv",),
     "caa": ("coverartarchive.org", "archive.org"),
 }
@@ -394,14 +395,44 @@ def _fanart_covers(
     return covers, None
 
 
-def search(q: Query, track_count: int, version: str, *, fanart_key: str = "") -> dict[str, Any]:
+def _itunes_covers(q: Query, track_count: int, ua: str) -> list[dict[str, Any]]:
+    from .online.http import itunes_json
+
+    results = itunes_json(ua, term=q.plain, entity="album", limit=10)
+    covers: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for r in results.get("results", [])[:10]:
+        if not isinstance(r, dict):
+            continue
+        cid, art = r.get("collectionId"), _https(r.get("artworkUrl100"))
+        if type(cid) is not int or cid <= 0 or cid in seen or not host_allowed("itunes", art):
+            continue
+        seen.add(cid)
+        artist, title = str(r.get("artistName") or ""), str(r.get("collectionName") or "")
+        tracks = r.get("trackCount") if type(r.get("trackCount")) is int else None
+        covers.append({
+            "id": f"itunes:{cid}", "provider": "itunes", "scope": "release", "title": title,
+            "artist": artist, "year": _year(r.get("releaseDate")), "tracks": tracks,
+            "thumb_url": art, "full_url": art.replace("100x100bb", "3000x3000bb"),
+            "width": None, "height": None, "exact": False,
+            "tracks_mismatch": _tracks_mismatch(tracks, track_count), "unrelated": not _related(artist, title, q),
+            "store_url": f"https://music.apple.com/us/album/{cid}?app=itunes",
+        })
+    return covers
+
+
+def search(
+    q: Query, track_count: int, version: str, *, fanart_key: str = "", itunes: bool = False,
+) -> dict[str, Any]:
     """Look up editions before groups. Independent archive failures leave the other covers available."""
     ua = user_agent(version)
+    errors = []
     try:
         releases, groups = _cover_subjects(q, track_count, ua)
     except Exception as exc:  # noqa: BLE001 - return a localized lookup error to the review
         msg = exc.msg if isinstance(exc, CoverSearchError) else provider_error(exc)
-        return {"candidates": [], "errors": [{"provider": "musicbrainz", "error": msg}]}
+        errors.append({"provider": "musicbrainz", "error": msg})
+        releases, groups = [], []
 
     found: list[dict[str, Any]] = []
     error = None
@@ -429,7 +460,8 @@ def search(q: Query, track_count: int, version: str, *, fanart_key: str = "") ->
                     candidate["tracks_mismatch"] = _tracks_mismatch(candidate["tracks"], track_count)
                     candidate["unrelated"] = not _related(candidate["artist"], candidate["title"], q)
                     found.append(candidate)
-    errors = [{"provider": "caa", "error": error}] if error is not None else []
+    if error is not None:
+        errors.append({"provider": "caa", "error": error})
     if extra:
         alternatives, issue = extra.result()
         if issue:
@@ -437,6 +469,11 @@ def search(q: Query, track_count: int, version: str, *, fanart_key: str = "") ->
         for candidate in alternatives:
             candidate["unrelated"] = not _related(candidate["artist"], candidate["title"], q)
             found.append(candidate)
+    if itunes:
+        try:
+            found.extend(_itunes_covers(q, track_count, ua))
+        except Exception as exc:  # noqa: BLE001 - unrelated providers remain available
+            errors.append({"provider": "itunes", "error": provider_error(exc)})
     found.sort(key=lambda c: c["unrelated"])
     return {"candidates": found, "errors": errors}
 

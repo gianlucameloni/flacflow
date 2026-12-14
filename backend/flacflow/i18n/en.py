@@ -1171,6 +1171,7 @@ EN: dict[str, Any] = {
     "edition.preview_changed": "Edition or tags changed. Refresh the preview before applying.",
     "edition.invalid_release": "Invalid edition identifier",
     "edition.discogs_unavailable": "Discogs requires a configured token",
+    "edition.itunes_unavailable": "Enable iTunes metadata in Experimental features to compare iTunes editions",
     "online_fill.export_running": "Export running: wait for it to finish before filling tags from online sources",
     "online_fill.tag_invalid": "{tag} cannot be filled from online sources (it is not in the tag schema)",
     "online_fill.value_invalid": "not a valid value for {tag}: {value}",

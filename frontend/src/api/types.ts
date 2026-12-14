@@ -688,7 +688,8 @@ export interface UploadedPicture {
 
 export interface CoverCandidate {
   id: string;
-  provider: "caa" | "fanart";
+  provider: "caa" | "fanart" | "itunes";
+  store_url?: string;
   scope: "release" | "release-group";
   title: string;
   artist: string;
@@ -713,10 +714,11 @@ export type CoverProbe = { full_url: string } & (
 
 /** International titles lookup (backend api/intl_routes.py, DESIGN 18.10). */
 export type IntlPreference = "automatic" | "prefer_official" | "prefer_transliteration";
+export type ReleaseSource = "discogs" | "musicbrainz" | "itunes";
 
 export interface IntlCandidate {
   value: string;
-  source: "discogs" | "musicbrainz";
+  source: ReleaseSource;
   release?: string;
   kind: "official" | "pseudo_release" | "translation" | "alias" | "transliteration" | "sort_name";
   /** From a MusicBrainz Latin-script tracklist in the original language. */
@@ -739,7 +741,7 @@ export interface IntlField {
   recommended: number | null;
 }
 export interface IntlRelease {
-  source: "discogs" | "musicbrainz";
+  source: ReleaseSource;
   id: string;
   title: string;
   artist: string;
@@ -749,6 +751,7 @@ export interface IntlRelease {
   detail: MsgText;
   /** what tells two editions of the same title apart (null when the source does not say) */
   country: string | null;
+  store?: string;
   formats: { name: string; qty: number }[];
   label: string | null;
   catno: string | null;
@@ -774,7 +777,7 @@ export interface IntlTitles {
   fields: IntlField[];
   artist_credits?: IntlArtistCredit[];
   errors: { source: string; error: MsgText }[];
-  sources: { discogs: "ok" | "not_configured" };
+  sources: { discogs: "ok" | "not_configured"; itunes?: "ok" };
 }
 /** Online fill of missing tags (backend api/online_fill_routes.py, DESIGN 18.19). */
 export interface EditionEvidence {
@@ -787,7 +790,7 @@ export interface EditionEvidence {
 export interface OnlineFillField {
   tag: string;
   value: string;
-  source: "discogs" | "musicbrainz";
+  source: ReleaseSource;
   /** the release the value comes from (`source:id`) */
   release: string;
   /** edition: needs a confirmed release; group: release group; hint: never pre-ticked (GENRE) */
@@ -1542,6 +1545,8 @@ export interface GeneralSettings {
   cover_names: string[];
   default_cover_names: string[];
   auto_analyze: boolean;
+  itunes_metadata: boolean;
+  itunes_covers: boolean;
   accuraterip_enabled: boolean;
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";
