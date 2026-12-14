@@ -43,10 +43,11 @@ const rootRoute = createRootRoute({ component: Layout });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (s: Record<string, unknown>): { missing?: string; coverage?: "1"; bulkfill?: "1" } => ({
+  validateSearch: (s: Record<string, unknown>): { missing?: string; coverage?: "1"; bulkfill?: "1"; view?: "review" } => ({
     ...(typeof s.missing === "string" && s.missing ? { missing: s.missing.toUpperCase() } : {}),
     ...(s.coverage === "1" || s.coverage === 1 ? { coverage: "1" as const } : {}),
     ...(s.bulkfill === "1" || s.bulkfill === 1 ? { bulkfill: "1" as const } : {}),
+    ...(s.view === "review" ? { view: "review" as const } : {}),
   }),
   component: WorkspacePage,
 });

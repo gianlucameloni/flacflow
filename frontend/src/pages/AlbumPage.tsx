@@ -13,11 +13,13 @@ import { ReviewPanel, isReviewKind } from "../components/ReviewPanel";
 import { DEFAULT_ALBUM_FIELDS } from "../components/SelectionPanel";
 import { TrackWorkbench } from "../components/TrackWorkbench";
 import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import { albumTitle } from "../lib";
 import { useT } from "../i18n";
 import { exportReturnForAlbum } from "./exportReturn";
+import { RestoreVersion, VersionComparison } from "./VersionComparison";
 
 export function AlbumPage({ albumId, focusTag, review, release, field, mode }: { albumId: number; focusTag?: string; review?: string; release?: string; field?: string; mode?: string }) {
   const t = useT();
@@ -40,6 +42,14 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
     </Link>
   );
   const q = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), enabled: wsLoaded });
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: wsLoaded });
+  const versionStatus = albums.data?.find((item) => item.id === albumId)?.version_status;
+  const versions = useQuery({
+    queryKey: ["albums", "versions", ws.data?.id],
+    queryFn: api.workspaceVersions,
+    enabled: wsLoaded && versionStatus === "pending",
+  });
+  const [comparing, setComparing] = useState(false);
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const tracks = q.data?.tracks;
@@ -92,8 +102,13 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
     );
   }
   const album = q.data!.album;
+  const versionData = versions.data?.workspace_id === ws.data?.id ? versions.data : undefined;
+  const comparison = versionData?.groups.findIndex((group) => group.album_ids.includes(albumId)) ?? -1;
   // scope of "Applica regole": the selected tracks, else the whole album
-  const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
+  const runRules = (ids: number[]) => {
+    if (versionStatus === "pending") setComparing(true);
+    else if (versionStatus !== "excluded") setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
+  };
   const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRules");
 
   const reviewKind = isReviewKind(review) ? review : null;
@@ -115,6 +130,25 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           if (sus) setSpectroId(sus.id);
         }}
       />
+      {versionStatus === "pending" && (
+        <Alert tone="warn" data-testid="album-versions">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t(versions.error ? "versions.failed" : "versions.reviewHelp")}</span>
+            <Button size="sm" disabled={comparison < 0} onClick={() => setComparing(true)}>{t("versions.compare")}</Button>
+          </div>
+        </Alert>
+      )}
+      {versionStatus === "excluded" && ws.data?.id != null && (
+        <Alert tone="info" data-testid="album-version-excluded">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("versions.excludedHelp")}</span>
+            <RestoreVersion workspaceId={ws.data.id} albumId={albumId} />
+          </div>
+        </Alert>
+      )}
+      {versionStatus === "pending" && comparing && versionData && comparison >= 0 && (
+        <VersionComparison albums={albums.data ?? []} data={versionData} initial={comparison} onClose={() => setComparing(false)} />
+      )}
       <AlbumStatus album={album} density="strip" onFocusTag={askFocus} selectionActive={selection.size > 0} />
 
       {album.track_count === 0 ? (

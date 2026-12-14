@@ -45,6 +45,7 @@ from .schemas import (
     RemoveAlbumsRequest,
     RestoreRequest,
     TimelineMoveRequest,
+    VersionReviewRequest,
 )
 
 router = APIRouter(prefix="/api")
@@ -588,6 +589,27 @@ def workspace_versions(
     return versions.comparison(session, ws)
 
 
+@router.post("/workspace/versions", status_code=204)
+def resolve_workspace_versions(
+    body: VersionReviewRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager),
+    bus: EventBus = Depends(get_bus),
+) -> None:
+    with JOB_SLOT, overlay.mutation(session):
+        ws = manager.current(session)
+        if ws is None or ws.id != body.workspace_id or ws.status != "loaded":
+            raise fail(409, "versions.changed")
+        if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
+            raise fail(409, "versions.busy")
+        try:
+            versions.resolve(session, ws, body.action, body.token, body.album_id)
+        except versions.VersionError as exc:
+            raise HTTPException(409, detail(exc)) from exc
+    bus.publish("workspace.changed", {"status": "loaded"})
+
+
 @router.get("/albums")
 def list_albums(
     request: Request,
@@ -600,12 +622,14 @@ def list_albums(
     ).all()
     albums = [a for a in albums if by_album.get(a.id)]  # type: ignore[arg-type]  # empty = hidden
     extras = album_extras(session, list(albums), by_album)
+    version_review = versions.review(session, ws, by_album)
     pending = overlay.unexported_changes(session, ws)  # album id -> tracks
     check = request.app.state.dest_check
     return [
         {
             **album_summary(a, by_album.get(a.id, [])),  # type: ignore[arg-type]
             **extras[a.id],  # type: ignore[index]
+            "version_status": version_review.status(a.id),
             "unexported_changes": pending.get(a.id, 0),  # type: ignore[arg-type]
             "dest_check": check.album(a.id),  # type: ignore[arg-type]
         }

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import type { AlbumSummary, PipelineRequest } from "../api/types";
+import type { AlbumSummary, PipelineRequest, WorkspaceVersions } from "../api/types";
 import { FindingLine } from "../components/AlbumStatus";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { SuggestionLine } from "../components/Suggestions";
@@ -24,6 +24,7 @@ export function workspaceReviewItems(albums: AlbumSummary[]) {
   const decision: ReviewItem[] = [];
   const suggestions: ReviewItem[] = [];
   for (const album of albums) {
+    if (album.version_status === "excluded") continue;
     const status = albumStatus(album);
     for (const item of status.block) block.push({ album, item });
     for (const item of status.decision) decision.push({ album, item });
@@ -195,11 +196,20 @@ function GuidedReview({ session, entries, onMove, onClose }: {
   );
 }
 
-export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { workspaceId?: number; flowSlot: HTMLElement | null; albums: AlbumSummary[]; review: ReturnType<typeof workspaceReviewItems> }) {
+export function WorkspaceReview({ workspaceId, flowSlot, albums, review, versions, onCompare }: {
+  workspaceId?: number;
+  flowSlot: HTMLElement | null;
+  albums: AlbumSummary[];
+  review: ReturnType<typeof workspaceReviewItems>;
+  versions: WorkspaceVersions["groups"];
+  onCompare: (index: number) => void;
+}) {
   const t = useT();
   const [bulk, setBulk] = useState<{ key: string; entries: ReviewItem[] } | null>(null);
   const [request, setRequest] = useState<PipelineRequest | null>(null);
-  const pending = albums.some((album) => album.pipeline_pending);
+  const readyForRules = albums.filter((album) => !album.version_status);
+  const pending = readyForRules.some((album) => album.pipeline_pending);
+  const byId = new Map(albums.map((album) => [album.id, album]));
   const [session, setSession] = usePersistentState<ReviewSession | null>("flacflow.review.session", null);
   const active = session?.workspaceId === workspaceId ? session : null;
   const blocks = groupFindings(review.block);
@@ -214,13 +224,33 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { wor
       {albums.length > 0 && (
         <WorkflowButtons
           slot={flowSlot}
-          onRun={() => setRequest({ album_ids: albums.map((album) => album.id) })}
+          onRun={() => readyForRules.length > 0
+            ? setRequest({ album_ids: readyForRules.map((album) => album.id) })
+            : onCompare(0)}
+          runDisabled={readyForRules.length === 0 && versions.length === 0}
           title={t("workspace.runRulesOnAlbumsN", { n: 0 })}
         />
       )}
       <p className="text-sm font-medium" role="status">
-        {t("workspaceReview.blockCount", { n: review.block.length })} · {t("workspaceReview.decisionCount", { n: review.decision.length })}
+        {t("workspaceReview.blockCount", { n: review.block.length })} · {t("workspaceReview.decisionCount", { n: review.decision.length + versions.length })}
       </p>
+      {versions.length > 0 && (
+        <section className="space-y-2" aria-labelledby="workspace-review-versions" data-testid="review-versions">
+          <h2 id="workspace-review-versions" className="text-sm font-semibold">{t("versions.reviewTitle")}</h2>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">{t("versions.reviewHelp")}</p>
+          <ul className="card divide-y divide-zinc-100 dark:divide-zinc-800">
+            {versions.map((group, index) => {
+              const album = byId.get(group.album_ids[0]!);
+              return (
+                <li key={group.token} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span>{album && [album.artist, albumTitle(album)].filter(Boolean).join(" — ")} · {t("count.album", { n: group.album_ids.length })}</span>
+                  <Button size="sm" onClick={() => onCompare(index)}>{t("versions.compare")}</Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {active ? (
         <GuidedReview
           entries={entries}
@@ -241,7 +271,7 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review }: { wor
           <FindingGroups groups={decisions} onBulk={(key, entries) => setBulk({ key, entries })} />
         </section>
       )}
-      {!active && entries.length === 0 && (
+      {!active && entries.length === 0 && versions.length === 0 && (
         <EmptyState title={t("workspaceReview.empty")}>{pending ? t("workspaceReview.pending") : undefined}</EmptyState>
       )}
       {review.suggestions.length > 0 && (

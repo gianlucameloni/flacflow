@@ -1,9 +1,11 @@
 import shutil
 
-from test_export import open_ws
+from conftest import hash_tree, jpeg_bytes
+from sqlmodel import Session
+from test_export import open_ws, std_profile
 
-from flacflow.core.versions import _matches
-from flacflow.db.models import Track
+from flacflow.core.versions import _matches, review
+from flacflow.db.models import AlbumRelease, Track, Workspace
 
 
 def track(name="", digest=None, **tags):
@@ -60,6 +62,7 @@ def test_shared_references_are_independent():
         "barcode",
         "durations",
     ]
+    assert "selection" in _matches(albums, dict.fromkeys(albums, "itunes:42"))[0]["reasons"]
 
 
 def test_two_purchases(client, settings, make_flac):
@@ -78,3 +81,97 @@ def test_two_purchases(client, settings, make_flac):
     for album in data["albums"].values():
         assert album["bytes"] == src.stat().st_size
         assert album["tracks"][0]["audio"] == 1
+
+
+def test_copy_decision_only_gates_affected_albums(client, settings, make_flac):
+    root = settings.source / "Acquisti"
+    tags = [("ARTIST", "Yuki"), ("ALBUMARTIST", "Yuki"), ("ALBUM", "Album X"),
+            ("TITLE", "Intro"), ("TRACKNUMBER", "1")]
+    make_flac(root / "OTOTOY/Album X/01.flac", [*tags, ("DATE", "2024")], jpeg_bytes())
+    make_flac(root / "Qobuz/Album X/01.flac", [*tags, ("DATE", "2025")])
+    make_flac(root / "Other/01.flac", [("ALBUM", "Other"), ("TITLE", "First")])
+    make_flac(root / "Other/02.flac", [("ALBUM", "Other"), ("TITLE", "Second")])
+    original = hash_tree(root)
+    open_ws(client)
+    data = client.get("/api/workspace/versions").json()
+    (group,) = data["groups"]
+    chosen, excluded = group["album_ids"]
+    assert data["albums"][str(chosen)]["tags"]["DATE"] == ["2024"]
+    assert data["albums"][str(chosen)]["cover"] == [64, 64]
+    assert data["albums"][str(excluded)]["tags"]["DATE"] == ["2025"]
+    albums = client.get("/api/albums").json()
+    other = next(a["id"] for a in albums if a["name"] == "Other")
+    track = client.get(f"/api/albums/{chosen}/tracks").json()["tracks"][0]["id"]
+    pipe = {"track_ids": [track]}
+    export = {"profile_id": std_profile(client)["id"], "destinations": ["flac"]}
+    assert client.post("/api/pipeline/preview", json={"album_ids": [other]}).status_code == 200
+    assert client.post("/api/export/plan", json={**export, "album_ids": [other]}).status_code == 200
+    for url, body in [
+        ("/api/pipeline/preview", pipe),
+        ("/api/pipeline/apply", {**pipe, "token": "bypass"}),
+        ("/api/export/plan", export),
+        ("/api/export/runs", {**export, "token": "bypass"}),
+    ]:
+        r = client.post(url, json=body)
+        assert r.status_code == 409 and r.json(raw=True)["detail"]["code"] == "versions.pending"
+
+    choice = {"workspace_id": data["workspace_id"], "action": "choose", "token": group["token"], "album_id": chosen}
+    stale = client.post("/api/workspace/versions", json={**choice, "workspace_id": data["workspace_id"] + 1})
+    assert stale.status_code == 409
+    assert client.post("/api/workspace/versions", json=choice).status_code == 204
+    assert client.post("/api/workspace/versions", json=choice).status_code == 409
+    assert client.get("/api/workspace/versions").json()["groups"] == []
+    assert client.post("/api/pipeline/preview", json=pipe).status_code == 200
+    assert client.post("/api/export/plan", json={**export, "album_ids": [excluded]}).status_code == 409
+    album_ids = client.post("/api/export/plan", json=export).json()["album_ids"]
+    assert set(album_ids) == {other, chosen}
+    assert hash_tree(root) == original
+
+    restore = {"workspace_id": data["workspace_id"], "action": "restore", "album_id": excluded}
+    assert client.post("/api/workspace/versions", json=restore).status_code == 204
+    assert client.post("/api/export/plan", json=export).status_code == 409
+    distinct = {"workspace_id": data["workspace_id"], "action": "distinct", "token": group["token"]}
+    assert client.post("/api/workspace/versions", json=distinct).status_code == 204
+    assert set(client.post("/api/export/plan", json=export).json()["album_ids"]) == {other, chosen, excluded}
+
+
+def test_keep_distinct_applies_to_the_compared_pair(client, settings, make_flac):
+    tags = [("ALBUMARTIST", "Yuki"), ("ALBUM", "Album X")]
+    for folder in ("First", "Second", "Third"):
+        make_flac(settings.source / "Acquisti" / folder / "01.flac", tags)
+    open_ws(client)
+    with Session(client.app.state.engine) as session:
+        ws = session.get(Workspace, 1)
+        initial = review(session, ws)
+        first, second, third = next(iter(initial.matches))["album_ids"]
+        for aid in (first, second):
+            session.add(AlbumRelease(workspace_id=ws.id, album_id=aid, release="itunes:42"))
+        session.commit()
+        pair = next(group for group in review(session, ws).matches if group["album_ids"] == [first, second])
+        assert "selection" in pair["reasons"]
+    distinct = {"workspace_id": ws.id, "token": pair["token"], "action": "distinct"}
+    assert client.post("/api/workspace/versions", json=distinct).status_code == 204
+    assert {tuple(group["album_ids"]) for group in client.get("/api/workspace/versions").json()["groups"]} == {
+        (first, third), (second, third),
+    }
+
+
+def test_grouping_in_one_source_folder_does_not_create_purchase_copies(client, settings, make_flac):
+    folder = settings.source / "Acquisti" / "Source"
+    for key in ("01234567-abcd-0123-4567-0123456789ab", "01234567-abcd-0123-4567-0123456789ac"):
+        make_flac(folder / f"{key}.flac", [("ALBUMARTIST", "Yuki"), ("ALBUM", "Album X"), ("MUSICBRAINZ_ALBUMID", key)])
+    open_ws(client)
+    with Session(client.app.state.engine) as session:
+        ws = session.get(Workspace, 1)
+        initial = review(session, ws)
+        assert len(initial.members) == 1
+        assert initial.pending == set()
+    preview = client.post("/api/workspace/grouping/preview", json={"mode": "tags"}).json()
+    response = client.post("/api/workspace/grouping", json={"mode": "tags", "token": preview["token"]})
+    assert response.status_code == 200, response.text
+    assert len(client.get("/api/albums").json()) == 2
+    assert client.get("/api/workspace/versions").json()["groups"] == []
+    preview = client.post("/api/workspace/grouping/preview", json={"mode": "folder"}).json()
+    response = client.post("/api/workspace/grouping", json={"mode": "folder", "token": preview["token"]})
+    assert response.status_code == 200, response.text
+    assert len(client.get("/api/albums").json()) == 1

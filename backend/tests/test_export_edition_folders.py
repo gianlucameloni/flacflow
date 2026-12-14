@@ -5,7 +5,7 @@ import shutil
 import pytest
 from mutagen.flac import FLAC
 from sqlmodel import Session
-from test_export import open_ws, run_export, std_profile, wait_run
+from test_export import account_for_versions, open_ws, run_export, std_profile, wait_run
 
 from flacflow.db.models import ExportRun
 
@@ -13,6 +13,7 @@ from flacflow.db.models import ExportRun
 def test_album_suffixes_separate_editions_and_follow_run_and_recovery(client, library, settings):
     shutil.copytree(library / "OTOTOY" / "Night", library / "Qobuz" / "Night")
     open_ws(client)
+    account_for_versions(client)
     albums = [a for a in client.get("/api/albums").json() if a["name"] == "Night"]
     oto = next(a for a in albums if "/OTOTOY/" in a["folder_rel"])
     qobuz = next(a for a in albums if "/Qobuz/" in a["folder_rel"])

@@ -15,7 +15,7 @@ from sqlmodel import Session, col, func, select
 from starlette.concurrency import run_in_threadpool
 
 from ..core import cleanup as cleanup_mod
-from ..core import dest_check, sources, tiers
+from ..core import dest_check, overlay, sources, tiers, versions
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
 from ..core.export import audition, conflicts, planner, recovery, tag_preview
@@ -388,12 +388,19 @@ def _plan(
     profile = session.get(ExportProfile, body.profile_id)
     if profile is None:
         raise fail(404, "export.profile_not_found")
+    review = versions.review(session, ws)
+    album_ids = body.album_ids
+    if album_ids is None and review.excluded:
+        album_ids = sorted(review.members.keys() - review.excluded)
     try:
+        review.require_ready(set(review.members) if album_ids is None else set(album_ids))
         plan = planner.make_plan(
-            session, ws, settings, profile, list(body.destinations), body.album_ids,
+            session, ws, settings, profile, list(body.destinations), album_ids,
             body.force_tracks, album_folder_suffixes=body.album_folder_suffixes, include_space=include_space,
         )
         return plan, profile
+    except versions.VersionError as exc:
+        raise HTTPException(409, detail(exc)) from exc
     except planner.PlanError as exc:
         raise HTTPException(400, detail(exc)) from exc
     except ValidationError as exc:
@@ -628,7 +635,7 @@ def start_run(
     settings: Settings = Depends(get_settings_dep),
     exporter: ExportManager = Depends(exporter_dep),
 ) -> dict[str, Any]:
-    with JOB_SLOT:  # check-and-start is one step (see core/jobslot.py)
+    with JOB_SLOT, overlay.mutation(session):  # check-and-start is one step (see core/jobslot.py)
         if request.app.state.player_copy.is_running():
             raise fail(409, "player_copy.busy")
         if exporter.is_running():

@@ -202,6 +202,7 @@ export interface LyricsRequest {
 export type SourceKind = "lossless" | "lossy" | "mixed";
 
 export interface AlbumSummary {
+  version_status?: "pending" | "excluded" | null;
   id: number;
   folder_rel: string;
   folder_name: string;
@@ -2123,9 +2124,15 @@ export interface EditionTrack {
 }
 export interface WorkspaceVersions {
   workspace_id: number;
-  groups: { album_ids: number[]; reasons: VersionEvidence[] }[];
-  albums: Record<number, { bytes: number; cover: [number, number] | null; tracks: EditionTrack[] }>;
+  groups: { album_ids: number[]; reasons: VersionEvidence[]; token: string }[];
+  albums: Record<number, { bytes: number; cover: [number, number] | null; tags: Record<string, string[]>; tracks: EditionTrack[] }>;
 }
+
+export type VersionReviewRequest = { workspace_id: number } & (
+  | { action: "choose"; token: string; album_id: number }
+  | { action: "distinct"; token: string }
+  | { action: "restore"; album_id: number }
+);
 
 export interface LibraryFolder {
   id: number;

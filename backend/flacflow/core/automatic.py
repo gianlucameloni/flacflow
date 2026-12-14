@@ -44,7 +44,7 @@ from ..db.models import (
 from ..i18n import LocalizedError, Msg, code_of, error_msg, join
 from ..settings import Settings
 from . import cleanup as cleanup_mod
-from . import history, integrity, overlay
+from . import history, integrity, overlay, versions
 from .assisted_workspace import handoff
 from .events import EventBus
 from .export import planner
@@ -354,7 +354,7 @@ class AutoManager:
             providers = {p.id: p for p in s.exec(select(Provider)).all()}
             prov = providers[prov_id]
             conf = auto_of(prov)
-            if assisted or conf.get("assisted") or ws.intl_import_status != "done":
+            if assisted or conf.get("assisted") or ws.intl_import_status != "done" or versions.review(s, ws).pending:
                 from .automatic_simulation import simulate
 
                 self._stage_to("preview")

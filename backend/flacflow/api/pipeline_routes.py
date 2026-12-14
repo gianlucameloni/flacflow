@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlmodel import Session, col, select
 
-from ..core import overlay, tag_formats
+from ..core import overlay, tag_formats, versions
 from ..core import tags as T
 from ..core import template as tpl
 from ..core.events import EventBus
@@ -385,6 +385,18 @@ class ApplyRequest(PipelineRequest):
     token: str
 
 
+def _require_review(session: Session, ws: Workspace, body: PipelineRequest) -> None:
+    selected = set(body.album_ids or [])
+    if body.track_ids:
+        selected.update(session.exec(select(Track.album_id).where(
+            Track.workspace_id == ws.id, col(Track.id).in_(body.track_ids),
+        )))
+    try:
+        versions.review(session, ws).require_ready(selected)
+    except versions.VersionError as exc:
+        raise HTTPException(409, detail(exc)) from exc
+
+
 def _label(session: Session, album: Album, before: list[Any]) -> str:
     for t in before:
         v = T.get_first(t.tags, "ALBUM")
@@ -472,10 +484,12 @@ def preview_pipeline(
         raise fail(422, "pipeline.need_ids")
     for pid in {p for p in (body.providers or {}).values() if p is not None}:
         _provider(session, pid)
-    return plan_view(
-        session,
-        make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True, trace=body.trace),
-    )
+    with overlay.mutation(session):
+        _require_review(session, ws, body)
+        return plan_view(
+            session,
+            make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True, trace=body.trace),
+        )
 
 
 @router.post("/pipeline/apply")
@@ -491,7 +505,9 @@ def apply_pipeline(
     if not body.album_ids and not body.track_ids:
         raise fail(422, "pipeline.need_ids")
     try:
-        cs = apply_with_token(session, ws, body.album_ids, body.track_ids, body.token, body.providers)
+        with overlay.mutation(session):
+            _require_review(session, ws, body)
+            cs = apply_with_token(session, ws, body.album_ids, body.track_ids, body.token, body.providers)
     except StalePreviewError as exc:
         raise HTTPException(409, detail(exc)) from exc
     except overlay.OverlayError as exc:
