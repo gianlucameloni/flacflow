@@ -403,6 +403,8 @@ export const api = {
     disc_regex?: string;
     cover_names?: string[];
     auto_analyze?: boolean;
+    itunes_metadata?: boolean;
+    itunes_covers?: boolean;
     accuraterip_enabled?: boolean;
     dsd_rate?: string;
     cover_min_side?: number;

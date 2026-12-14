@@ -688,7 +688,8 @@ export interface UploadedPicture {
 
 export interface CoverCandidate {
   id: string;
-  provider: "caa" | "fanart";
+  provider: "caa" | "fanart" | "itunes";
+  store_url?: string;
   scope: "release" | "release-group";
   title: string;
   artist: string;
@@ -1542,6 +1543,8 @@ export interface GeneralSettings {
   cover_names: string[];
   default_cover_names: string[];
   auto_analyze: boolean;
+  itunes_metadata: boolean;
+  itunes_covers: boolean;
   accuraterip_enabled: boolean;
   /** DSD to PCM rate (DESIGN 17.2): auto = 88.2 kHz for DSD64, 176.4 kHz above */
   dsd_rate: "auto" | "88.2" | "176.4";

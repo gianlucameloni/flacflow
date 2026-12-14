@@ -40,6 +40,8 @@ router = APIRouter(prefix="/api/settings")
 class GeneralIn(BaseModel):
     disc_regex: str | None = None
     cover_names: list[str] | None = None
+    itunes_metadata: StrictBool | None = None
+    itunes_covers: StrictBool | None = None
     accuraterip_enabled: StrictBool | None = None
     auto_analyze: bool | None = None
     dsd_rate: str | None = None
@@ -170,6 +172,10 @@ def put_general(
         prof.set_setting(session, general.SETTING_FANART_KEY, new_fanart)
     if new_token is not None:
         prof.set_setting(session, general.SETTING_DISCOGS_TOKEN, new_token)
+    if body.itunes_metadata is not None:
+        prof.set_setting(session, "itunes_metadata", body.itunes_metadata)
+    if body.itunes_covers is not None:
+        prof.set_setting(session, "itunes_covers", body.itunes_covers)
     if body.accuraterip_enabled is not None:
         prof.set_setting(session, general.SETTING_ACCURATERIP_ENABLED, body.accuraterip_enabled)
     if body.auto_analyze is not None:

@@ -62,7 +62,10 @@ def cover_search(
     query_text = query.plain
     if not query_text:
         return {"candidates": [], "errors": [], "query": "", "current": current, "album_tracks": len(tracks)}
-    result = cs_.search(query, len(tracks), settings.version, fanart_key=general.fanart_key(session)[0])
+    result = cs_.search(
+        query, len(tracks), settings.version, fanart_key=general.fanart_key(session)[0],
+        itunes=general.itunes_covers(session),
+    )
     return {**result, "query": query_text, "current": current, "album_tracks": len(tracks)}
 
 
@@ -85,7 +88,10 @@ def cover_search_probe(
     allowed = not any(i.provider == "fanart" for i in body.items) or fanart.authorized(
         general.fanart_key(session)[0], cs_.user_agent(settings.version)
     )
-    items = [(i.provider if allowed or i.provider != "fanart" else "", i.full_url) for i in body.items]
+    blocked = set() if allowed else {"fanart"}
+    if not general.itunes_covers(session):
+        blocked.add("itunes")
+    items = [(i.provider if i.provider not in blocked else "", i.full_url) for i in body.items]
     answers = cs_.probe_many(items, settings.version)
     return {"results": [{"full_url": i.full_url, **a} for i, a in zip(body.items, answers, strict=True)]}
 
@@ -107,6 +113,8 @@ def cover_search_apply(
 ) -> dict[str, Any]:
     """Download the picked cover and make it the front cover of every track of the album (one changeset)."""
     album = _get_album(session, ws, album_id)
+    if body.provider == "itunes" and not general.itunes_covers(session):
+        raise HTTPException(422, detail(Msg("cover_search.unknown_provider")))
     if body.provider == "fanart" and not fanart.authorized(general.fanart_key(session)[0], cs_.user_agent(settings.version)):
         raise HTTPException(403, detail(Msg("fanart.unavailable")))
     try:

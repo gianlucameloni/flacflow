@@ -101,3 +101,12 @@ def _mb_json(url: str, ua: str) -> Any:
 def _q(**params: Any) -> str:
     return urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
 
+
+
+_itunes_window = _Window(20, 60.0)
+
+
+def itunes_json(ua: str, *, lookup: bool = False, **params: Any) -> Any:
+    """Share the iTunes request budget across artwork and metadata lookups."""
+    endpoint = "lookup" if lookup else "search"
+    return _json(f"https://itunes.apple.com/{endpoint}?{_q(**params)}", ua, gate=_itunes_window.wait)
