@@ -150,11 +150,12 @@ test("compare purchases, identify the store and resolve the shared folder", asyn
         path.join(root, store, "Night Signals"), { recursive: true });
     }
     await api.openWorkspace(path.basename(root));
-    await api.applyPipeline();
     await page.goto("/#/");
     await page.getByTestId("compare-versions").click();
-    await page.getByText("Includi tutte le versioni").click();
-    await page.getByTestId("versions-export").click();
+    await page.getByText("Mantieni come album separati").click();
+    await expect(page.getByTestId("version-comparison")).toHaveCount(0);
+    await api.applyPipeline();
+    await page.goto("/#/export");
     const start = page.getByTestId("start-export");
     await expect(page.getByText(/Usa «Nome cartella»/).first()).toBeVisible();
     await expect(start).toBeDisabled();

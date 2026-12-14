@@ -36,6 +36,16 @@ def open_ws(client: TestClient) -> None:
     wait_loaded(client)
 
 
+def account_for_versions(client: TestClient, keep: int | None = None) -> None:
+    data = client.get("/api/workspace/versions").json()
+    for group in data["groups"]:
+        choice = {"action": "distinct"} if keep is None else {"action": "choose", "album_id": keep}
+        response = client.post("/api/workspace/versions", json={
+            "workspace_id": data["workspace_id"], "token": group["token"], **choice,
+        })
+        assert response.status_code == 204, response.text
+
+
 def std_profile(client: TestClient) -> dict:
     """The seeded profile with the extra files switched off (they have their own tests)."""
     prof = next(p for p in client.get("/api/export-profiles").json() if p["name"] == "Standard")
@@ -200,6 +210,7 @@ def editions(settings, make_flac):
 
 def test_plan_blocks_normalized_album_folder_even_with_distinct_disc_paths(client, editions, settings):
     open_ws(client)
+    account_for_versions(client)
     profile = std_profile(client)
     request = {"profile_id": profile["id"], "destinations": ["flac"]}
     response = client.post("/api/export/plan", json=request, headers={"X-FlacFlow-Lang": "en"})
@@ -225,6 +236,7 @@ def test_plan_blocks_normalized_album_folder_even_with_distinct_disc_paths(clien
 @pytest.mark.parametrize("template", ["{album} - {title}", "{albumartist}/Mix/{album} - {title}"])
 def test_plan_preserves_templates_with_shared_folders(client, editions, template):
     open_ws(client)
+    account_for_versions(client)
     profile = std_profile(client)
     r = client.put(f"/api/export-profiles/{profile['id']}", json={
         **profile, "flac": {**profile["flac"], "template": template},
@@ -235,6 +247,7 @@ def test_plan_preserves_templates_with_shared_folders(client, editions, template
 
 def test_plan_warns_about_audio_already_in_album_folder_from_separate_run(client, editions, settings):
     open_ws(client)
+    account_for_versions(client)
     original, remaster = client.get("/api/albums").json()
     first = plan(client, ("flac",), [original["id"]])
     assert run_export(client, first)["status"] == "done"

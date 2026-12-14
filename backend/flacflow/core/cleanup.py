@@ -355,7 +355,7 @@ def _archive_only_candidates(
     """Find excluded purchase folders with a fully exported version in the same comparison group."""
     if ws.source_kind != "folder" or run.workspace_id != ws.id or run.status != "done" or not ok:
         return {}
-    from .versions import groups
+    from .versions import groups, review
 
     by_album: dict[int, list[Track]] = {}
     for t in session.exec(select(Track).where(Track.workspace_id == ws.id).order_by(col(Track.position))):
@@ -376,15 +376,13 @@ def _archive_only_candidates(
         return {}
     selected = set((run.recovery_inputs or {}).get("album_ids") or ())
     selected.update(it.album_id for it in items if it.album_id is not None)
-    compared = [
-        set(group["album_ids"]) for group in groups(session, ws)
-        if confirmed.intersection(group["album_ids"])
-    ]
-    excluded = set().union(*compared) - selected
-    if not excluded:
-        return {}
+    version_review = review(session, ws, by_album)
+    compared = [set(group["album_ids"]) for group in groups(session, ws)]
     confirmed -= {b["album_id"] for b in _unavailable_outputs(settings, items, confirmed)}
-    excluded = set().union(*(ids for ids in compared if ids & confirmed)) - selected
+    excluded = {
+        aid for ids in compared for aid in ids - selected
+        if any(not version_review.keep_separate(aid, exported) for exported in ids & confirmed)
+    }
     if not excluded:
         return {}
 

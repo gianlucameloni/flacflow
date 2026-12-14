@@ -1186,5 +1186,9 @@ IT: dict[str, Any] = {
     "intl_import.mode_invalid": "Scegli chiedi, ripristina o conserva per i tag originali importati",
     "intl_import.preview_changed": "Lo spazio di lavoro o i tag sono cambiati. Controlla l'anteprima aggiornata per continuare.",
     "intl_import.busy": "È in corso un'esportazione o una pulizia. Attendi che finisca prima di modificare i tag importati.",
+    "versions.busy": "Attendi la fine dell’esportazione o della pulizia prima di scegliere una copia.",
+    "versions.changed": "Le copie da rivedere sono cambiate. Riapri il confronto e riprova.",
+    "versions.excluded": "Un album selezionato è stato messo da parte. Rivedi la copia per includerla.",
+    "versions.pending": "Rivedi le possibili copie degli album selezionati prima di continuare.",
     "cs.online_fill": {"one": "Tag compilati da {source} ({n} tag)", "other": "Tag compilati da {source} ({n} tag)"},
 }

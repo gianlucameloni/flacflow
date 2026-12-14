@@ -1186,5 +1186,9 @@ EN: dict[str, Any] = {
     "intl_import.mode_invalid": "Choose ask, restore or keep for imported original tags",
     "intl_import.preview_changed": "The workspace or its tags changed. Review the current preview to continue.",
     "intl_import.busy": "An export or cleanup is running. Wait for it to finish before changing the imported tags.",
+    "versions.busy": "Wait for export or cleanup to finish before choosing an album copy.",
+    "versions.changed": "The copies available for review have changed. Reopen the comparison and try again.",
+    "versions.excluded": "An album in this selection was set aside. Review that copy again to include it.",
+    "versions.pending": "Review the possible copies of the selected albums before continuing.",
     "cs.online_fill": {"one": "Tags filled from {source} ({n} tag)", "other": "Tags filled from {source} ({n} tags)"},
 }

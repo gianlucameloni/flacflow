@@ -826,14 +826,16 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     return new Set(match[2]!.split(",").map(Number));
   }, [search.selection, workspaceId]);
   const scopedWorkspaceId = scopedIds ? workspaceId : undefined;
-  const list = useMemo(() => (albums.data ?? []).filter((a) => !scopedIds || scopedIds.has(a.id)), [albums.data, scopedIds]);
+  const scope = (albums.data ?? []).filter((a) => !scopedIds || scopedIds.has(a.id));
+  const list = scope.filter((a) => !a.version_status);
   const allIds = list.map((a) => a.id);
   const excluded = useMemo(() => new Set((search.exclude ?? "").split(",").map(Number)), [search.exclude]);
   // ?only=<id> (from the album page): that album alone; else every album but the excluded ones
   const only = search.only ? Number(search.only) : null;
+  const setAside = scope.filter((a) => a.version_status === "excluded" && (only === null || only === a.id));
   const sel = new Set(selected
     ? allIds.filter((id) => selected.has(id))
-    : only !== null && allIds.includes(only) ? [only] : allIds.filter((id) => !excluded.has(id)));
+    : only !== null ? allIds.filter((id) => id === only) : allIds.filter((id) => !excluded.has(id)));
   const activeDests = DESTINATIONS.filter((d) => dests?.[d]);
   const intlOff = hasAnyIntl((allTracks.data?.tracks ?? []).filter((track) => sel.has(track.album_id)))
     ? activeDests.filter((d) => profile?.[d]?.intl_titles === "off")
@@ -855,7 +857,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     workspace_id: scopedWorkspaceId,
     profile_id: profile.id,
     destinations: activeDests,
-    album_ids: !scopedIds && sel.size === allIds.length ? null : [...sel].sort((x, y) => x - y),
+    album_ids: !scopedIds && sel.size === (albums.data?.length ?? 0) ? null : [...sel].sort((x, y) => x - y),
     force_tracks: [...forced].sort((x, y) => x - y),
     album_folder_suffixes: selectedSuffixes,
   } : null;
@@ -1025,7 +1027,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
     }
     setForced(n); // the plan token depends on the forced set: the preview follows
   };
-  const missingAlbums = scopedIds ? scopedIds.size - allIds.length : 0;
+  const missingAlbums = scopedIds ? scopedIds.size - scope.length : 0;
   const titleCounts = new Map<string, number>();
   const titleKey = (a: AlbumSummary) => albumTitle(a).normalize("NFKC").trim().toLowerCase();
   for (const album of list) {
@@ -1071,6 +1073,26 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
       )}
       {missingAlbums > 0 && (
         <Alert tone="warn" data-testid="export-selection-missing">{t("export.selectionMissing", { n: missingAlbums })}</Alert>
+      )}
+      {scope.some((album) => album.version_status === "pending" && (only === null || only === album.id)) && (
+        <Alert tone="warn" data-testid="export-version-review">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("versions.reviewHelp")}</span>
+            <Link to="/" search={{ view: "review" }} className="btn btn-sm">{t("workspaceReview.tab")}</Link>
+          </div>
+        </Alert>
+      )}
+      {setAside.length > 0 && (
+        <Alert tone="info">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{t("versions.excludedNotice", { n: setAside.length })}</span>
+            {setAside.map((album) => (
+              <Link key={album.id} to="/album/$albumId" params={{ albumId: String(album.id) }} className="link" title={album.folder_rel}>
+                {albumTitle(album)}
+              </Link>
+            ))}
+          </div>
+        </Alert>
       )}
       <Section title={t("export.profileAndAlbums")} subtitle={t("export.chooseTheExport")} testId="export-step-1">
         <div className="flex flex-wrap items-end gap-4">

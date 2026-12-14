@@ -683,6 +683,23 @@ def test_simulation_keeps_mixed_purchases_together(aclient, aset, make_flac):
     assert not flacs(aset.export_flac)
 
 
+def test_automatic_purchase_with_copies_is_prepared_for_review(aclient, aset, make_flac):
+    enable(aclient, cleanup="archive", allow_warnings=True)
+    rel = "Acquisti/Bundle"
+    root = aset.source / rel
+    for folder in ("First", "Second"):
+        bandcamp_album(make_flac, root / folder)
+    files = {path: path.read_bytes() for path in flacs(root)}
+    assert submit(aclient, rel) == 1
+    assert wait_outcome(aclient, rel, {"prepared", "needs_attention"})["status"] == "prepared"
+    workspace = aclient.get("/api/workspace").json(raw=True)
+    assert workspace["assisted"]["reason"]["code"] == "versions.pending"
+    assert len(aclient.get("/api/workspace/versions").json()["groups"]) == 1
+    assert aclient.get("/api/history").json()["items"] == []
+    assert aclient.get("/api/export/runs").json() == []
+    assert {path: path.read_bytes() for path in flacs(root)} == files
+
+
 def test_assisted_purchase_hands_off_verified_workspace_for_explicit_approval(aclient, aset, make_flac):
     profile = enable(aclient, assisted=True, cleanup="archive", allow_warnings=True)
     rel = "Acquisti/Glass - Tidal"

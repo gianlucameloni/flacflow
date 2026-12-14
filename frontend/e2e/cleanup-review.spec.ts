@@ -120,13 +120,18 @@ test("archive only requires choosing the excluded folder and shows its destinati
       archive_rules: [...archive_rules, { source: excluded, destination: state.archive, keep_from: "source_root" }],
     });
     await api.openWorkspace(workspace);
-    await api.applyPipeline();
     const albums = await api.json<{ id: number; folder_rel: string }[]>("get", "/api/albums");
+    const chosen = albums.find((a) => a.folder_rel === exported)!.id;
+    const review = await api.json<{ workspace_id: number; groups: { token: string }[] }>("get", "/api/workspace/versions");
+    await api.json("post", "/api/workspace/versions", {
+      workspace_id: review.workspace_id, action: "choose", token: review.groups[0]!.token, album_id: chosen,
+    });
+    await api.applyPipeline([chosen]);
     const [profile] = await api.json<{ id: number }[]>("get", "/api/export-profiles");
     const inputs = {
       profile_id: profile!.id,
       destinations: ["flac"],
-      album_ids: [albums.find((a) => a.folder_rel === exported)!.id],
+      album_ids: [chosen],
     };
     const plan = await api.json<{ token: string }>("post", "/api/export/plan", inputs);
     const run = await api.json<{ id: number }>("post", "/api/export/runs", { ...inputs, token: plan.token });

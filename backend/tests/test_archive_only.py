@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 from test_archive import set_archive
 from test_archive_rules import put_rules, rule
 from test_cleanup import open_ws
-from test_export import plan, run_export
+from test_export import account_for_versions, plan, run_export
 
 from flacflow.core import cleanup, cleanup_job
 from flacflow.db.models import ExportItem
@@ -36,6 +36,7 @@ def editions(aclient, library, settings, arch):
 
 
 def _export(client, aid):
+    account_for_versions(client, aid)
     pl = plan(client, ("flac",), [aid])
     assert pl["ok"], pl
     run = run_export(client, pl)
@@ -178,3 +179,9 @@ def test_archive_only_ignores_partially_exported_albums(aclient, editions):
     preview = aclient.get(url).json()
     assert preview["archive"]["album_ids"] == [editions[EXPORTED]]
     assert preview["archive"]["archive_only_candidates"] == []
+
+
+def test_distinct_editions_are_not_archive_only_candidates(aclient, editions):
+    account_for_versions(aclient)
+    url = _export(aclient, editions[EXPORTED])
+    assert aclient.get(url).json()["archive"]["archive_only_candidates"] == []

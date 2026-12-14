@@ -1,7 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { api } from "../api/client";
 import type { AlbumSummary, EditionTrack, WorkspaceVersions } from "../api/types";
 import { Cover } from "../components/Cover";
+import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Dialog } from "../components/ui/Dialog";
@@ -24,6 +26,30 @@ function trackRows(tracks: EditionTrack[][]) {
   return [...rows.values()].sort((a, b) => a.disc - b.disc || a.pos - b.pos);
 }
 
+function useVersionDecision(onSuccess?: () => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.resolveVersions,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["albums"] });
+      onSuccess?.();
+    },
+  });
+}
+
+export function RestoreVersion({ workspaceId, albumId }: { workspaceId: number; albumId: number }) {
+  const t = useT();
+  const restore = useVersionDecision();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button size="sm" disabled={restore.isPending} onClick={() => restore.mutate({ workspace_id: workspaceId, action: "restore", album_id: albumId })}>
+        {t("versions.restore")}
+      </Button>
+      {restore.error && <span role="alert" className="text-sm text-red-700 dark:text-red-400">{restore.error.message}</span>}
+    </span>
+  );
+}
+
 export function VersionComparison({ albums, data, initial, onClose }: {
   albums: AlbumSummary[];
   data: WorkspaceVersions;
@@ -31,50 +57,52 @@ export function VersionComparison({ albums, data, initial, onClose }: {
   onClose: () => void;
 }) {
   const t = useT();
-  const navigate = useNavigate();
-  const [index, setIndex] = useState(initial);
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const group = data.groups[index] ?? data.groups[0]!;
+  const [token, setToken] = useState(data.groups[initial]?.token);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const resolution = useVersionDecision(onClose);
+  const group = data.groups.find((item) => item.token === token) ?? data.groups[0]!;
   const byId = new Map(albums.map((a) => [a.id, a]));
   const list = group.album_ids.flatMap((id) => byId.get(id) ?? []);
-  const selected = albums.filter((a) => picked.has(a.id));
-  const choose = (ids: number[], enabled: boolean) => setPicked((old) => {
-    const next = new Set(old);
-    for (const id of ids) enabled ? next.add(id) : next.delete(id);
-    return next;
-  });
-  const preview = () => {
-    const exclude = albums.filter((a) => !picked.has(a.id)).map((a) => a.id).join(",");
-    void navigate({ to: "/export", search: selected.length === 1 ? { only: String(selected[0]!.id) } : { exclude } });
-  };
+  const selected = list.find((a) => a.id === picked);
+  const valid = list.length === group.album_ids.length;
+  const context = { workspace_id: data.workspace_id, token: group.token };
   const cell = "border-b border-zinc-200 p-2 text-left align-top dark:border-zinc-700";
-  const row = (label: string, value: (a: AlbumSummary) => ReactNode) => (
-    <tr>
+  const row = (label: string, value: (a: AlbumSummary) => ReactNode, highlight = false) => (
+    <tr key={label} className={highlight ? "bg-amber-50/60 dark:bg-amber-400/10" : ""}>
       <th scope="row" className={`${cell} font-medium text-zinc-500 dark:text-zinc-400`}>{label}</th>
       {list.map((a) => <td key={a.id} className={cell}>{value(a)}</td>)}
     </tr>
   );
-  const [expanded, setExpanded] = useState(false);
+  const tags = Object.keys(data.albums[group.album_ids[0]!]!.tags);
   return (
-    <Dialog open size="lg" testId="version-comparison" onClose={onClose} title={t("versions.compare")}
+    <Dialog open size="full" busy={resolution.isPending} testId="version-comparison" onClose={onClose} title={t("versions.compare")}
       subtitle={t("versions.help")}
       footer={<>
-        <Button onClick={onClose}>{t("versions.later")}</Button>
-        <Button variant="primary" data-testid="versions-export" disabled={!selected.length} onClick={preview}>
-          {t("versions.preview", { n: selected.length })}
+        <Button disabled={resolution.isPending} onClick={onClose}>{t("versions.later")}</Button>
+        <Button disabled={!valid || resolution.isPending} onClick={() => resolution.mutate({ ...context, action: "distinct" })}>
+          {t("versions.distinct")}
+        </Button>
+        <Button variant="primary" data-testid="versions-choose" disabled={!selected || !valid || resolution.isPending}
+          onClick={() => selected && resolution.mutate({ ...context, action: "choose", album_id: selected.id })}>
+          {t("versions.choose")}
         </Button>
       </>}>
       {data.groups.length > 1 && (
-        <select className="select w-full" aria-label={t("versions.group")} value={index} onChange={(e) => setIndex(Number(e.target.value))}>
-          {data.groups.map((g, i) => {
+        <select className="select w-full" aria-label={t("versions.group")} value={group.token} disabled={resolution.isPending} onChange={(e) => {
+          setToken(e.target.value);
+          setPicked(null);
+          resolution.reset();
+        }}>
+          {data.groups.map((g) => {
             const a = byId.get(g.album_ids[0]!);
-            return <option key={i} value={i}>{i + 1}. {a?.artist} — {a && albumTitle(a)} · {t("count.album", { n: g.album_ids.length })}</option>;
+            return <option key={g.token} value={g.token}>{a?.artist} — {a && albumTitle(a)} · {t("count.album", { n: g.album_ids.length })}</option>;
           })}
         </select>
       )}
+      {resolution.error && <Alert tone="error">{resolution.error.message}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         {group.reasons.map((r) => <Badge key={r} tone="info">{t(`versions.match.${r}`)}</Badge>)}
-        <Button className="ml-auto" size="sm" onClick={() => choose(group.album_ids, true)}>{t("versions.all")}</Button>
       </div>
       <div className="overflow-auto">
         <table className="w-full text-sm tabular-nums">
@@ -82,8 +110,8 @@ export function VersionComparison({ albums, data, initial, onClose }: {
             <th className={cell} scope="col">{t("versions.include")}</th>
             {list.map((a) => <th key={a.id} scope="col" className={`${cell} min-w-48 max-w-80`}>
               <label className="flex cursor-pointer items-start gap-2">
-                <input type="checkbox" className="mt-1" data-testid="version-select" checked={picked.has(a.id)}
-                  onChange={(e) => choose([a.id], e.target.checked)} />
+                <input type="radio" name="workspace-version" className="mt-1" data-testid="version-select" checked={selected?.id === a.id}
+                  disabled={resolution.isPending} onChange={() => setPicked(a.id)} />
                 <span className="min-w-0 break-words">{albumTitle(a)}
                   <span className="block text-xs font-normal">{[a.artist, a.year, a.provider_name].filter(Boolean).join(" · ")}</span>
                   <span className="mt-1 block break-all text-xs font-normal text-zinc-500 dark:text-zinc-400">{a.folder_rel}</span>
@@ -96,7 +124,7 @@ export function VersionComparison({ albums, data, initial, onClose }: {
             {row(t("versions.length"), (a) => <>{t("count.track", { n: a.track_count })} · {formatDuration(a.duration)}</>)}
             {row(t("common.cover"), (a) => (
               <div className="flex items-center gap-2">
-                <Cover albumId={a.id} has={a.cover !== null} />
+                <Cover albumId={a.id} has={a.cover !== null} size={128} px={88} />
                 {data.albums[a.id]!.cover?.join(" × ") ?? (a.cover ? "" : t("workspace.noCover"))}
               </div>
             ))}
@@ -108,6 +136,12 @@ export function VersionComparison({ albums, data, initial, onClose }: {
             {row(t("versions.analysis"), (a) => a.analysis.done
               ? t("versions.measured", { n: a.analysis.done, suspects: a.analysis.suspects, dr: a.analysis.levels.dr ?? "—" })
               : "—")}
+            {tags.map((tag) => {
+              const values = list.map((a) => data.albums[a.id]!.tags[tag]!.join(" · "));
+              return values.some(Boolean) && row(tag, (a) => (
+                <span className="break-all">{data.albums[a.id]!.tags[tag]!.join(" · ") || "—"}</span>
+              ), new Set(values).size > 1);
+            })}
             <tr><td className="py-2" colSpan={list.length + 1}>
               <Button size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} data-testid="version-tracks">
                 {t(expanded ? "versions.hide" : "versions.tracks")}
@@ -129,7 +163,6 @@ export function VersionComparison({ albums, data, initial, onClose }: {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("versions.selection")}</p>
     </Dialog>
   );
 }

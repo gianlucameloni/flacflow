@@ -22,7 +22,7 @@ export function useFlowStatus(): FlowStatus {
   const loaded = ws.data?.status === "loaded";
   const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, enabled: loaded });
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, enabled: loaded });
-  const list = albums.data ?? [];
+  const list = (albums.data ?? []).filter((a) => a.version_status !== "excluded");
   const latest = runs.data?.[0];
   const toClean = !!latest && latest.status === "done" && !latest.cleanup && latest.totals.written + latest.totals.verified + latest.totals.skipped > 0;
   const exportedIds = new Set(

@@ -38,7 +38,7 @@ import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
 import { VersionComparison } from "./VersionComparison";
 import { FolderBrowser } from "./FolderBrowser";
 import { markWorkspaceClosed, useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
-import { labelMap, useT } from "../i18n";
+import { labelMap, msgCode, useT } from "../i18n";
 
 const AllTracksView = lazy(() => import("./AllTracksView").then((m) => ({ default: m.AllTracksView })));
 
@@ -90,6 +90,7 @@ function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () =>
           {albumTitle(a)}
         </Link>
         {compare && <button className="ml-2" onClick={compare} data-testid="version-badge"><Badge tone="info">{t("versions.badge")}</Badge></button>}
+        {a.version_status === "excluded" && <Badge className="ml-2">{t("versions.excludedBadge")}</Badge>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
         </div>
@@ -157,7 +158,12 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: 
   const stage: "pipeline" | "export" = list.some((a) => a.pipeline_pending) ? "pipeline" : "export";
   const allPicked = list.length > 0 && list.every((a) => picked.has(a.id));
   // scope of "Applica regole": the picked albums, else every album
-  const runRules = () => setRequest({ album_ids: picked.size > 0 ? [...picked] : all.map((a) => a.id) });
+  const ruleAlbums = all.filter((a) => !a.version_status && (picked.size === 0 || picked.has(a.id)));
+  const albumToReview = all.find((a) => compare.has(a.id) && (picked.size === 0 || picked.has(a.id)));
+  const runRules = () => {
+    if (albumToReview && (picked.size > 0 || ruleAlbums.length === 0)) compare.get(albumToReview.id)?.();
+    else if (ruleAlbums.length > 0) setRequest({ album_ids: ruleAlbums.map((a) => a.id) });
+  };
   return (
     <div className="space-y-3">
       <WorkspaceActionBar
@@ -200,7 +206,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: 
         onRunPipeline={runRules}
         rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
       />
-      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runRulesOnAlbumsN", { n: picked.size })} />
+      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runRulesOnAlbumsN", { n: picked.size })}
+        runDisabled={ruleAlbums.length === 0 && !albumToReview} />
       {missing && todo && (
         <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
           <span className="flex flex-wrap items-center justify-between gap-2">
@@ -316,15 +323,16 @@ export function WorkspacePage() {
     },
   });
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1" };
+  const search = useSearch({ strict: false }) as { missing?: string; coverage?: "1"; bulkfill?: "1"; view?: "review" };
   const setSearch = (next: { missing?: string; coverage?: "1"; bulkfill?: "1" }) => void navigate({ to: "/", search: next, replace: true });
   // Returning from an album restores this workspace’s tab. A new workspace starts with albums.
   type View = "albums" | "tracks" | "review";
   const [savedView, saveView] = usePersistentState<{ workspaceId: number; view: View } | null>("flacflow.workspaceView", null);
   const workspaceId = ws.data?.id;
-  const view = savedView && savedView.workspaceId === workspaceId ? savedView.view : "albums";
+  const view = search.view ?? (savedView && savedView.workspaceId === workspaceId ? savedView.view : "albums");
   const setView = (value: View) => {
     if (workspaceId != null) saveView({ workspaceId, view: value });
+    if (search.view) setSearch({ missing: search.missing, coverage: search.coverage, bulkfill: search.bulkfill });
   };
   // the flow buttons ("Applica regole…", "Vai all'export") sit next to the view switcher; the views render into this slot
   const [flowSlot, setFlowSlot] = useState<HTMLElement | null>(null);
@@ -387,7 +395,8 @@ export function WorkspacePage() {
     for (const id of g.album_ids) if (!compare.has(id)) compare.set(id, () => setComparison(index));
   });
   const review = workspaceReviewItems(albums.data ?? []);
-  const reviewCount = review.block.length + review.decision.length;
+  const versionGroups = matches?.groups ?? [];
+  const reviewCount = review.block.length + review.decision.length + versionGroups.length;
 
   return (
     <div className="space-y-4">
@@ -422,7 +431,7 @@ export function WorkspacePage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p>{t("autoAssisted.instructions")}</p>
-              {w.assisted.reason && <p className="mt-1">{t.msg(w.assisted.reason)}</p>}
+              {w.assisted.reason && msgCode(w.assisted.reason) !== "versions.pending" && <p className="mt-1">{t.msg(w.assisted.reason)}</p>}
             </div>
             <AutoSimulation prepared />
           </div>
@@ -439,15 +448,15 @@ export function WorkspacePage() {
       )}
       {w.id != null && <LibraryNotice key={w.id} workspaceId={w.id} albums={albums.data ?? []} />}
       {versions.error && <Alert tone="warn">{t("versions.failed")}</Alert>}
-      {matches && compare.size > 1 && (
-        <Alert data-testid="versions-notice">
+      {view !== "review" && versionGroups.length > 0 && (
+        <Alert tone="warn" data-testid="versions-notice">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{t("versions.notice", { n: compare.size })}</span>
             <Button size="sm" onClick={() => setComparison(0)} data-testid="compare-versions">{t("versions.compare")}</Button>
           </div>
         </Alert>
       )}
-      {matches && compare.size > 1 && comparison !== null && <VersionComparison key={w.id} albums={albums.data ?? []} data={matches}
+      {matches && versionGroups.length > 0 && comparison !== null && <VersionComparison key={w.id} albums={albums.data ?? []} data={matches}
             initial={comparison} onClose={() => setComparison(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -485,7 +494,8 @@ export function WorkspacePage() {
         ) : albums.error ? (
           <Alert tone="error">{albums.error.message}</Alert>
         ) : (
-          <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review} />
+          <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review}
+            versions={versionGroups} onCompare={setComparison} />
         )}
       </TabPanel>
       {dialog}

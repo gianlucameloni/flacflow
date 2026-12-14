@@ -10,7 +10,7 @@ from sqlmodel import Session, col, select
 from ..db.models import Album, Track, Workspace
 from ..i18n import Msg, error_msg
 from ..settings import Settings
-from . import integrity
+from . import integrity, versions
 from .automatic import Stop, _export_blocker, _profile_of
 from .export import planner, profiles
 from .pipeline_service import album_check_warnings, album_context, make_plan, tracks_by_album
@@ -20,6 +20,8 @@ from .summary import album_summary
 
 def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, Any]:
     by_album = tracks_by_album(session, ws)
+    review = versions.review(session, ws, by_album)
+    by_album = {aid: tracks for aid, tracks in by_album.items() if aid not in review.excluded}
     albums = [a for a in session.exec(
         select(Album).where(Album.workspace_id == ws.id).order_by(col(Album.position))
     ) if a.id in by_album]
@@ -52,6 +54,11 @@ def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, A
     }
     if not albums:
         return {**result, "reason": Msg("plan.no_albums")}
+    if review.pending:
+        reason = Msg("versions.pending")
+        for aid in review.pending:
+            rows[aid]["reasons"].append(reason)
+        return {**result, "reason": reason}
     unknown = [row["album"] for row in rows.values() if row["provider"] is None]
     if unknown:
         return {**result, "reason": Msg("auto.provider_unknown", names=", ".join(unknown[:3]))}
@@ -115,7 +122,8 @@ def simulate(session: Session, ws: Workspace, settings: Settings) -> dict[str, A
         if not dests:
             raise Stop(Msg("auto.no_dests", name=profile.name))
         preview = planner.make_plan(
-            session, ws, settings, profile, dests, projected_tracks=projected, projected_providers=assigned,
+            session, ws, settings, profile, dests, list(rows),
+            projected_tracks=projected, projected_providers=assigned,
         )
         result["destinations"] = [preview.labels[d] for d in preview.destinations]
         result["warnings"] = preview.warnings

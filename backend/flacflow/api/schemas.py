@@ -32,6 +32,13 @@ class IntlImportRequest(BaseModel):
     token: str | None = Field(default=None, min_length=64, max_length=64)
 
 
+class VersionReviewRequest(BaseModel):
+    workspace_id: int = Field(gt=0)
+    action: Literal["choose", "distinct", "restore"]
+    token: str | None = Field(default=None, min_length=64, max_length=64)
+    album_id: int | None = Field(default=None, gt=0)
+
+
 class TimelineMoveRequest(BaseModel):
     workspace_id: int = Field(gt=0)
     cursor: int = Field(ge=0)

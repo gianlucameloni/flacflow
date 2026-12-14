@@ -12,7 +12,7 @@ from conftest import jpeg_bytes, wait_loaded
 from fastapi.testclient import TestClient
 from mutagen.flac import FLAC
 from sqlmodel import Session, select
-from test_export import open_ws, plan, run_export
+from test_export import account_for_versions, open_ws, plan, run_export
 
 from flacflow.core.export import runner
 from flacflow.db.models import HistoryFile
@@ -203,6 +203,7 @@ def test_two_albums_in_one_folder_collide(client, settings, make_flac):
                                            ("TRACKNUMBER", "1" if folder == "One" else "2")])
         (s / folder / "booklet.pdf").write_bytes(b"x")
     open_ws(client)
+    account_for_versions(client)
     pl = plan(client, ("flac",), None, profile=profile(client))
     assert not pl["ok"]
     assert all("Più album" in e["errors"][0] for e in pl["extras"])

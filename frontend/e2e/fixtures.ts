@@ -27,9 +27,9 @@ export class Api {
       .toBe("loaded");
   }
 
-  /** Run the pipeline on every album (preview, then apply with its token), as the "Run pipeline" dialog does. */
-  async applyPipeline() {
-    const ids = (await this.albums()).map((a) => a.id);
+  /** Run the pipeline on the given albums (all by default) (preview, then apply with its token), as the "Run pipeline" dialog does. */
+  async applyPipeline(albumIds?: number[]) {
+    const ids = albumIds ?? (await this.albums()).map((a) => a.id);
     const plan = await this.json<{ token: string }>("post", "/api/pipeline/preview", { album_ids: ids });
     await this.json("post", "/api/pipeline/apply", { album_ids: ids, token: plan.token });
   }

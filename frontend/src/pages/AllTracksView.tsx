@@ -83,7 +83,17 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
 
 
   // scope of "Applica regole": the selected tracks, else every album
-  const runRules = (ids: number[]) => setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: (albumsQ.data ?? albums).map((a) => a.id) });
+  const ruleAlbums = (albumsQ.data ?? []).filter((a) => !a.version_status).map((a) => a.id);
+  const ruleIds = new Set(ruleAlbums);
+  const runRules = (ids: number[]) => {
+    const selected = new Set(ids);
+    const readyTracks = (all ?? []).filter((track) => selected.has(track.id) && ruleIds.has(track.album_id)).map((track) => track.id);
+    if (ids.length > 0) {
+      if (readyTracks.length > 0) setRequest({ track_ids: readyTracks });
+    } else if (ruleAlbums.length > 0) {
+      setRequest({ album_ids: ruleAlbums });
+    }
+  };
   const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRulesOnAll");
 
   const textFilter = (
@@ -142,7 +152,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   return (
     <div className="space-y-3">
       {/* the flow buttons come from the albums query: they are there before the tracks have loaded */}
-      <WorkflowButtons slot={flowSlot} onRun={() => runRules([...selection])} title={rulesTitle} />
+      <WorkflowButtons slot={flowSlot} onRun={() => runRules([...selection])} title={rulesTitle} runDisabled={ruleAlbums.length === 0} />
       {loading ?? (
         <TrackWorkbench
           tracks={filtered}
