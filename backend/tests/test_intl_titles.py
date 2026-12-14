@@ -30,7 +30,7 @@ from flacflow.core.online import http as oh
 from flacflow.core.rules.base import AlbumContext, TrackState
 from flacflow.core.scripts import has_cjk, intl_finding, is_latin_script
 from flacflow.core.template import TemplateContext
-from flacflow.db.models import Rule
+from flacflow.db.models import Rule, Track
 
 REAL: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "intl_real.json").read_text(encoding="utf-8"))
 
@@ -786,6 +786,59 @@ def test_api_apply_writes_intl_tags_as_one_undoable_changeset(client, library):
     r = client.post(f"/api/albums/{aid}/intl-titles/apply",
                     json={"edits": [{"tag": "TITLE", "track_ids": [ids["一"]], "value": ""}]})
     assert r.status_code == 200 and r.json()["changeset"] is None
+
+
+def test_export_preview_uses_profile_settings_without_writing_edits(client, library):
+    open_ws(client)
+    aid = album_id(client, "Night")
+    ids = japanese(client, aid)
+    tid = ids["一"]
+    put_profile(client, flac={"intl_titles": "intl_keep"}, mp3={"intl_titles": "compose_both"})
+    put_profile(client, name="FLAC copy", flac={"intl_titles": "intl_keep"}, mp3={"enabled": False})
+    assert client.put("/api/settings/general", json={"intl_format": "{international} / {original}"}).status_code == 200
+    url = f"/api/albums/{aid}/intl-titles/export-preview"
+    body = {"tag": "TITLE", "track_ids": [tid], "edits": [{"tag": "TITLE", "track_ids": [tid], "value": "One"}]}
+    result = client.post(url, json=body)
+    assert result.status_code == 200, result.text
+    destinations = result.json()["destinations"]
+    enabled = [row for row in destinations if row["enabled"]]
+    assert [(row["profile"], row["label"]) for row in enabled] == [
+        ("Standard", "FLAC"), ("Standard", "MP3"), ("FLAC copy", "FLAC"),
+    ]
+    assert [row["format"] for row in destinations if not row["enabled"]] == ["opus", "flac_lite", "mp3", "opus", "flac_lite"]
+    flac, mp3, copy = [row["outputs"] for row in enabled]
+    assert flac == copy == [{"tags": {"TITLE": ["One"], "TITLE_ORIGINAL": ["一"]}, "error": None, "track_ids": [tid]}]
+    assert mp3 == [{"tags": {"TITLE": ["One / 一"], "TITLE_ORIGINAL": ["一"], "TITLE_INTL": ["One"]},
+                    "error": None, "track_ids": [tid]}]
+    assert "TITLE_INTL" not in tags_of(client, tid)
+
+    assert client.post("/api/tracks/edit", json={"items": [{"track_id": tid, "ops": [
+        {"op": "set", "key": "TITLE_ORIGINAL", "values": ["Existing original"]},
+    ]}]}).status_code == 200
+    conflicts = client.post(url, json=body).json(raw=True)["destinations"]
+    assert len(conflicts) == 8
+    for row in conflicts:
+        if not row["enabled"]:
+            continue
+        out = row["outputs"][0]
+        assert out["tags"] == {}
+        assert out["error"]["code"] == "intl.original_conflict"
+    assert tags_of(client, tid)["TITLE_ORIGINAL"] == ["Existing original"]
+
+    other = album_id(client, "Live")
+    foreign = next(iter(tids(client, other).values()))
+    assert client.post(url, json={**body, "track_ids": [foreign]}).status_code == 400
+
+    # A lossy track restricts the whole album, including the lossless track in this preview.
+    with Session(client.app.state.engine) as session:
+        other_track = session.get(Track, ids["二"])
+        assert other_track is not None
+        other_track.lossy = True
+        other_track.codec = "mp3"
+        session.add(other_track)
+        session.commit()
+    mixed = client.post(url, json={**body, "edits": []}).json()["destinations"]
+    assert [row["format"] for row in mixed if row["outputs"]] == ["mp3", "mp3"]
 
 
 def test_api_apply_multi_value_artist_by_value(client, library):
