@@ -370,6 +370,34 @@ test("online comparison previews a distinct pair across sources and only uses th
   expect(seen.posts).toHaveLength(0);
 });
 
+test("comparison uses the iTunes candidate’s storefront for its tracklist", async ({ page, api }) => {
+  const { album: a, ids } = await album(api);
+  const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };
+  const requests: URLSearchParams[] = [];
+  await mockLookup(page, () => ({
+    ...canned(ids),
+    release_candidates: [onlinePairReleases[0], { ...release("itunes", "12345", "full", ids.length), store: "JP" }],
+  }), seen);
+  await page.route("**/edition-evidence?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    requests.push(params);
+    const title = params.get("store") === "JP" ? "Tokyo track title" : "Opening";
+    return route.fulfill({ json: {
+      release: params.get("release"),
+      facts: {},
+      tracks: [{ disc: 1, number: 1, duration: 133, title }],
+      error: null,
+    } });
+  });
+  await page.goto(`/#/album/${a.id}?review=online_fill`);
+  await page.getByTestId("compare-online-editions").click();
+  const comparison = page.getByTestId("edition-match");
+  await expect(comparison.getByTestId("edition-preview-release")).toContainText("iTunes");
+  await expect(comparison.getByTestId("edition-tracklist")).toContainText("Tokyo track title");
+  expect(requests.some((params) => params.get("release") === "itunes:12345" && params.get("store") === "JP")).toBe(true);
+  expect(seen.posts).toHaveLength(0);
+});
+
 test("online comparison retains available evidence after one source fails", async ({ page, api }) => {
   const { album: a, ids } = await album(api);
   const seen = { gets: [] as URLSearchParams[], posts: [] as unknown[] };

@@ -83,8 +83,8 @@ function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined)
   const t = useT();
   const candidateId = candidate?.id ?? "";
   const evidence = useQuery({
-    queryKey: ["edition-evidence", albumId, candidateId],
-    queryFn: () => api.editionEvidence(albumId, candidateId),
+    queryKey: ["edition-evidence", albumId, candidateId, candidate?.store],
+    queryFn: () => api.editionEvidence(albumId, candidateId, candidate?.store),
     enabled: !!candidate,
     retry: false,
     refetchOnWindowFocus: false,
@@ -106,7 +106,7 @@ function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined)
 function releaseDetails(release: IntlRelease) {
   return {
     date: release.date,
-    country: release.country,
+    country: release.store ?? release.country,
     format: releaseFormats(release),
     id: release.id.split(":")[1],
   };

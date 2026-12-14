@@ -1,0 +1,105 @@
+"""iTunes release metadata for lookups explicitly enabled by the user."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..intl_compose import same
+from . import http
+from . import identity as ident
+
+ID = re.compile(r"[1-9][0-9]{0,19}")
+STORES = {"US": None, "JP": "en_us"}
+MAX_ARTISTS = 3
+
+
+def _records(ua: str, **params: Any) -> list[dict[str, Any]]:
+    data = http.itunes_json(ua, **params)
+    if not isinstance(data, dict):
+        return []
+    return [record for record in data.get("results") or [] if isinstance(record, dict)]
+
+
+def _positive_id(value: Any) -> str:
+    value = str(value or "")
+    return value if ID.fullmatch(value) else ""
+
+
+def _release(
+    album: ident.AlbumIn, record: dict[str, Any], store: str, *, artist_match: bool = False, barcode: str = "",
+) -> ident.Release | None:
+    release_id = _positive_id(record.get("collectionId"))
+    if not release_id or record.get("wrapperType") not in (None, "collection"):
+        return None
+    title = ident._clean(record.get("collectionName"))
+    artist = ident._clean(record.get("collectionArtistName") or record.get("artistName"))
+    tracks = record.get("trackCount")
+    tracks = tracks if type(tracks) is int and tracks > 0 else None
+    date = str(record.get("releaseDate") or "")[:10]
+    conf = "full" if barcode else ident.confidence(album, date, tracks, title, artist)
+    if not title or conf is None:
+        return None
+    if not barcode and not artist_match and not any(same(artist, name) for name in album.artist_names()):
+        conf = "low"
+    return ident.Release(
+        "itunes", release_id, title, artist, date, tracks, conf, ident._detail(f"iTunes {store}", date, tracks),
+        {"rec": record}, {"store": store, "formats": [("digital", 1)], "barcode": barcode},
+    )
+
+
+def releases(album: ident.AlbumIn, names: list[str], ua: str) -> list[ident.Release]:
+    """Look up editions in the artist's catalog and fall back to an album search."""
+    found: dict[str, ident.Release] = {}
+    seen_artists: set[str] = set()
+    for name in list(dict.fromkeys(names))[:MAX_ARTISTS]:
+        hits = _records(ua, term=name, entity="musicArtist", limit=5, country="us")
+        for hit in hits:
+            artist_id = _positive_id(hit.get("artistId"))
+            if not artist_id or artist_id in seen_artists or not same(ident._clean(hit.get("artistName")), name):
+                continue
+            seen_artists.add(artist_id)
+            for store, lang in STORES.items():
+                for record in _records(ua, lookup=True, id=artist_id, entity="album", limit=200, country=store.lower(), lang=lang):
+                    if release := _release(album, record, store, artist_match=True):
+                        found.setdefault(release.id, release)
+            if len(seen_artists) >= MAX_ARTISTS or any(r.confidence == "full" for r in found.values()):
+                break
+        if len(seen_artists) >= MAX_ARTISTS or any(r.confidence == "full" for r in found.values()):
+            break
+    if names and album.album.strip() and not any(r.confidence == "full" for r in found.values()):
+        for store, lang in STORES.items():
+            hits = _records(ua, term=f"{names[0]} {album.album}", entity="album", limit=10, country=store.lower(), lang=lang)
+            for record in hits:
+                artist = ident._clean(record.get("collectionArtistName") or record.get("artistName"))
+                if release := _release(album, record, store, artist_match=any(same(artist, name) for name in names)):
+                    found.setdefault(release.id, release)
+    return sorted(found.values(), key=ident._release_order)[:ident.MAX_RELEASES]
+
+
+def barcode_releases(album: ident.AlbumIn, barcode: str, ua: str) -> list[ident.Release]:
+    hits = _records(ua, lookup=True, upc=barcode, entity="album", country="us")
+    found = [release for r in hits if (release := _release(album, r, "US", barcode=barcode))]
+    return found[:ident.MAX_RELEASES]
+
+
+def tracks(release_id: str, ua: str, store: str = "") -> list[ident.RemoteTrack]:
+    if not ID.fullmatch(release_id):
+        return []
+    for country in sorted(STORES, key=lambda country: country != store):
+        hits = _records(ua, lookup=True, id=release_id, entity="song", limit=200, country=country.lower(), lang=STORES[country])
+        found = []
+        for record in hits:
+            if record.get("wrapperType") != "track" or record.get("kind") not in (None, "song"):
+                continue
+            if record.get("collectionId") is not None and _positive_id(record["collectionId"]) != release_id:
+                continue
+            millis = record.get("trackTimeMillis")
+            found.append(ident.RemoteTrack(
+                record.get("discNumber"), record.get("trackNumber"),
+                millis / 1000 if type(millis) in (int, float) else None,
+                ident._clean(record.get("trackName")), ident._clean(record.get("artistName")),
+            ))
+        if found:
+            return found
+    return []

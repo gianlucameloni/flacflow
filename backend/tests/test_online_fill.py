@@ -371,7 +371,7 @@ def test_the_international_titles_review_starts_from_the_stored_release_and_stor
     assert lookup(client, night)["chosen"] == MB_REF
 
 
-def test_a_retired_release_does_not_block_barcode_or_edition_review(client, night, monkeypatch):
+def test_a_disabled_itunes_release_does_not_block_barcode_or_edition_review(client, night, monkeypatch):
     english(client, night, date="1999", barcode=BARCODE)
     legacy_ref = "itunes:77"
     with Session(client.app.state.engine) as s:
@@ -387,7 +387,7 @@ def test_a_retired_release_does_not_block_barcode_or_edition_review(client, nigh
     assert lookup(client, night, mode="edition", release=legacy_ref)["fields"] == []
     calls = len(net.calls)
     response = client.get(f"/api/albums/{night}/edition-evidence", params={"release": legacy_ref})
-    assert response.status_code == 422 and response.json(raw=True)["detail"]["code"] == "edition.invalid_release"
+    assert response.status_code == 422 and response.json(raw=True)["detail"]["code"] == "edition.itunes_unavailable"
     assert len(net.calls) == calls
     assert {urlsplit(url).netloc for url in net.calls} == {"musicbrainz.org"}
     lookup(client, night, release=MB_REF)

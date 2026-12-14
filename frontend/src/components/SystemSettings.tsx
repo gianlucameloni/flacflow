@@ -44,34 +44,34 @@ function ExperimentalForm({ saved, metadata, covers }: { saved: boolean; metadat
   });
   return (
     <div className="space-y-3">
-    <div className="card space-y-2 p-4">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={save.isPending}
-          onChange={(event) => setEnabled(event.target.checked)}
-          aria-describedby="accuraterip-setting-help"
-        />
-        {t("settingsSec.accurateRipEnable")}
-      </label>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400" id="accuraterip-setting-help">{t("settingsSec.accurateRipHelp")}</p>
-    </div>
-    <fieldset className="card space-y-3 p-4" disabled={save.isPending} aria-describedby="itunes-terms">
-      <legend className="px-1 text-sm font-medium">{t("settingsSec.itunes")}</legend>
-      <div id="itunes-terms" className="text-sm">
-        {t("settingsSec.itunesHelp")}{" "}
-        <a className="link" href="https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api" target="_blank" rel="noopener noreferrer">{t("settingsSec.itunesTerms")}</a>
+      <div className="card space-y-2 p-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={save.isPending}
+            onChange={(event) => setEnabled(event.target.checked)}
+            aria-describedby="accuraterip-setting-help"
+          />
+          {t("settingsSec.accurateRipEnable")}
+        </label>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400" id="accuraterip-setting-help">{t("settingsSec.accurateRipHelp")}</p>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={useMetadata} onChange={e => setMetadata(e.target.checked)} data-testid="itunes-metadata" />
-        {t("settingsSec.itunesMetadata")}
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={useCovers} onChange={e => setCovers(e.target.checked)} data-testid="itunes-covers" />
-        {t("settingsSec.itunesCovers")}
-      </label>
-    </fieldset>
+      <fieldset className="card space-y-3 p-4" disabled={save.isPending} aria-describedby="itunes-terms">
+        <legend className="px-1 text-sm font-medium">{t("settingsSec.itunes")}</legend>
+        <div id="itunes-terms" className="text-sm">
+          {t("settingsSec.itunesHelp")}{" "}
+          <a className="link" href="https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api" target="_blank" rel="noopener noreferrer">{t("settingsSec.itunesTerms")}</a>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useMetadata} onChange={e => setMetadata(e.target.checked)} data-testid="itunes-metadata" />
+          {t("settingsSec.itunesMetadata")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useCovers} onChange={e => setCovers(e.target.checked)} data-testid="itunes-covers" />
+          {t("settingsSec.itunesCovers")}
+        </label>
+      </fieldset>
     </div>
   );
 }

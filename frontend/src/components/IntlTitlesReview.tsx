@@ -13,7 +13,7 @@ import { artistCreditReview, emptyArtistCreditDraft, IntlArtistCredits } from ".
 import { toast } from "./Toast";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
-import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, recommendation, ReleaseSummary, releaseLabel, rowKey, toEdit, type RowState } from "./intlShared";
+import { SOURCE_NAME, SourceChip, chipText, initial, listedFields, recommendation, ReleaseSummary, releaseLabel, rowKey, titleSources, toEdit, type RowState } from "./intlShared";
 import { Spinner } from "./ui/Spinner";
 
 function trackNumber(t: TrackRow | undefined, multiDisc: boolean): string {
@@ -120,7 +120,7 @@ export function IntlTitlesReview({ albumId, onClose, release: initialRelease }: 
 
   const chosen: IntlRelease | undefined = data?.release_candidates.find((r) => r.id === data.chosen);
   const noMatch = !!data && (fields ?? []).every((f) => f.candidates.length === 0);
-  const sourcesAsked = ["MusicBrainz", ...(data?.sources.discogs === "ok" ? ["Discogs"] : [])].join(", ");
+  const sourcesAsked = titleSources(data?.sources);
   const albumFields = visibleFields.filter((f) => f.tag !== "TITLE");
   const order = ["ALBUMARTIST", "ALBUM", "ARTIST"];
   albumFields.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));

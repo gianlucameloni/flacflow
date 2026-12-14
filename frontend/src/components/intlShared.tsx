@@ -1,16 +1,26 @@
 import { Check, X } from "lucide-react";
-import type { IntlCandidate, IntlEdit, IntlField, IntlRelease } from "../api/types";
+import type { IntlCandidate, IntlEdit, IntlField, IntlRelease, IntlTitles } from "../api/types";
 import { hasCjk } from "../grid/intl";
 import { translate, useT } from "../i18n";
 import { Badge } from "./ui/Badge";
 
 /** Pieces shared by the international titles review panel and the inline lookup of the Suggestions row (DESIGN 18.10). */
 
-export const SOURCE_NAME = { discogs: "Discogs", musicbrainz: "MusicBrainz" } as const;
+export const SOURCE_NAME = { musicbrainz: "MusicBrainz", discogs: "Discogs", itunes: "iTunes" } as const;
+
+export function titleSources(sources: IntlTitles["sources"] | undefined): string {
+  return [
+    SOURCE_NAME.musicbrainz,
+    ...(sources?.discogs === "ok" ? [SOURCE_NAME.discogs] : []),
+    ...(sources?.itunes === "ok" ? [SOURCE_NAME.itunes] : []),
+  ].join(", ");
+}
 
 /** «MusicBrainz · official title»: the source and the kind of a candidate are always visible. */
 const CHIPS = {
   musicbrainz_official: "intlReview.chip.musicbrainz_official",
+  itunes_official: "intlReview.chip.itunes_store",
+  itunes_translation: "intlReview.chip.itunes_store",
   discogs_translation: "intlReview.chip.discogs_translation",
   musicbrainz_pseudo_release: "intlReview.chip.musicbrainz_pseudo_release",
   musicbrainz_alias: "intlReview.chip.musicbrainz_alias",
@@ -98,7 +108,7 @@ export function releaseFormats(r: IntlRelease): string {
 /** The facts that tell two editions apart: country, media, label + catalogue number, barcode / Discogs id. */
 export function releaseFacts(r: IntlRelease): string[] {
   return [
-    r.country ?? "",
+    r.store ?? r.country ?? "",
     releaseFormats(r),
     [r.label, r.catno].filter(Boolean).join(" "),
     r.discogs_id ? translate("intlReview.discogsId", { id: r.discogs_id }) : "",

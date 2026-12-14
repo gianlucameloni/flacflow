@@ -34,7 +34,7 @@ MAX_RELEASES = 10  # release candidates listed per source
 MAX_EDITIONS = 5  # Discogs editions whose tracklist is fetched
 
 SOURCES = ("musicbrainz", "discogs")
-SOURCE_NAMES = {"musicbrainz": "MusicBrainz", "discogs": "Discogs"}
+SOURCE_NAMES = {"musicbrainz": "MusicBrainz", "discogs": "Discogs", "itunes": "iTunes"}
 
 
 # ------------------------------------------------------------------ input model
@@ -112,6 +112,7 @@ class Release:
             "label": i.get("label") or None, "catno": i.get("catno") or None,
             "barcode": i.get("barcode") or None,
             "discogs_id": i.get("discogs_id") or None,
+            **({"store": i["store"]} if self.source == "itunes" and i.get("store") else {}),
             "provides": self.provides, "date_checked": self.date_checked,
         }
 
@@ -453,6 +454,8 @@ def find_release(
     *,
     token: str = "",
     ua: str | None = None,
+    itunes: bool = False,
+    extra_artist_names: Sequence[str] = (),
     on_source: Callable[[str, list[Release], Release | None], None] | None = None,
 ) -> IdentityResult:
     """The shared "which release is this album" service: ask the sources (one after the other) which of their
@@ -499,13 +502,18 @@ def find_release(
         pick("musicbrainz", attempt("musicbrainz", lambda: _mb_releases(album, query, ua)) or [])
     if "discogs" in sources and token:
         pick("discogs", attempt("discogs", lambda: _discogs_releases(album, query, token, ua)) or [])
+    if itunes:
+        from . import itunes as store
+
+        names = [query.strip()] if query and query.strip() else [*album.artist_names(), *extra_artist_names]
+        pick("itunes", attempt("itunes", lambda: store.releases(album, names, ua)) or [])
 
     checked = has_date(album)
     for r in releases:
         r.date_checked = checked
 
-    ordered = [r for s in SOURCES for r in releases if r.source == s]
+    ordered = [r for s in SOURCE_NAMES for r in releases if r.source == s]
     main = next((r for r in ordered if r.ref == release), None) or next(
-        (c for s in SOURCES if (c := chosen_by_source.get(s)) is not None and c.confidence == "full"), None
-    ) or next((c for s in SOURCES if (c := chosen_by_source.get(s)) is not None), None)
+        (c for s in SOURCE_NAMES if (c := chosen_by_source.get(s)) is not None and c.confidence == "full"), None
+    ) or next((c for s in SOURCE_NAMES if (c := chosen_by_source.get(s)) is not None), None)
     return IdentityResult(main, ordered, chosen_by_source, errors)

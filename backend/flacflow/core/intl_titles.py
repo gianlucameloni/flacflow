@@ -25,6 +25,7 @@ from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
 from .intl_compose import same
+from .online import itunes as store
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
     CACHE_SIZE,
     DISCOGS_PER_MINUTE,
@@ -125,6 +126,23 @@ _QUALIFIER = re.compile(
     r"|karaoke(?:\s+ver(?:sion|\.)?)?|off\s+vocal(?:\s+ver(?:sion|\.)?)?|tv\s+size(?:\s+ver(?:sion|\.)?)?)\s*[)\]]\s*$",
     re.IGNORECASE,
 )
+
+
+def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
+    title, kind = _val(rel.title, [album.album], "official")
+    out = [Cand("ALBUM", title, "itunes", kind, rel.confidence, rel.detail, release=rel.ref)]
+    names = album.artist_names()
+    if rel.artist:
+        artist, kind = _val(rel.artist, names, "official")
+        out.append(Cand("ARTIST", artist, "itunes", kind, rel.confidence, rel.detail, names=tuple(names), release=rel.ref))
+    local = {t.id: t.title for t in album.tracks}
+    for tid, remote in match_tracks(album.tracks, store.tracks(rel.id, ua, rel.info["store"])).items():
+        value, kind = _val(remote.title, [local[tid]], "official")
+        conf, note = rel.confidence, None
+        if _QUALIFIER.search(value) and not _QUALIFIER.search(local[tid]):
+            value, conf, note = _QUALIFIER.sub("", value).strip(), "low", Msg("intl.note_version")
+        out.append(Cand("TITLE", value, "itunes", kind, conf, rel.detail, note, tid, release=rel.ref))
+    return out
 
 
 def _discogs_cands(album: AlbumIn, rel: Release) -> list[Cand]:
@@ -315,9 +333,10 @@ def _mb_release_cands(
 # ------------------------------------------------------------------ assembling
 
 
-_RANK = {("musicbrainz", "official"): 0, ("discogs", "translation"): 1, ("musicbrainz", "alias"): 2,
-         ("musicbrainz", "pseudo_release"): 3, ("musicbrainz", "transliteration"): 4,
-         ("musicbrainz", "sort_name"): 4}
+_RANK = {("musicbrainz", "official"): 0, ("itunes", "official"): 1, ("itunes", "translation"): 1,
+         ("discogs", "translation"): 2, ("musicbrainz", "alias"): 3,
+         ("musicbrainz", "pseudo_release"): 4, ("musicbrainz", "transliteration"): 5,
+         ("musicbrainz", "sort_name"): 5}
 _FALLBACK_NAMES = ("transliteration", "sort_name", "pseudo_release")
 
 
@@ -442,6 +461,7 @@ def search(
     query: str | None = None,
     release: str | None = None,
     preference: IntlPreference = "automatic",
+    itunes: bool = False,
 ) -> dict[str, Any]:
     """Ask the sources (one after the other; a failing source only adds an entry to ``errors``).
 
@@ -472,6 +492,8 @@ def search(
             for r in found:
                 r.provides = provides_of(album, r, _discogs_cands(album, r))
             add(chosen, _discogs_cands(album, chosen))
+        elif source == "itunes":
+            add(chosen, _itunes_cands(album, chosen, ua))
         else:
             direct, alternatives = _mb_release_cands(album, chosen, ua, mb_error)
             add(chosen, direct)
@@ -483,7 +505,10 @@ def search(
         mb_error(exc)
 
     asked = ("musicbrainz", "discogs") if token else ("musicbrainz",)
-    result = find_release(album, asked, release, query, token=token, ua=ua, on_source=enrich)
+    aliases = [c.value for c in cands if c.scope == "ARTIST" and c.kind == "alias"]
+    result = find_release(
+        album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases, on_source=enrich,
+    )
     # an error of the artist search comes first, and a source reports only its first error
     errors += [e for e in result.errors if not any(x["source"] == e["source"] for x in errors)]
 
@@ -499,5 +524,5 @@ def search(
             preference=preference,
         ),
         "errors": errors,
-        "sources": {"discogs": "ok" if token else "not_configured"},
+        "sources": {"discogs": "ok" if token else "not_configured", **({"itunes": "ok"} if itunes else {})},
     }
