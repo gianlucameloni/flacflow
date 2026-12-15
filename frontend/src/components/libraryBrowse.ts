@@ -12,4 +12,3 @@ export function libraryParams(query: LibraryQuery): URLSearchParams {
   }
   return params;
 }
-

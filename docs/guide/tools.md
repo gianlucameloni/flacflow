@@ -72,9 +72,20 @@ ReplayGain is off by default. Choose track or album gain to use existing loudnes
 tags during playback. The player preloads the next track when possible. The gap
 between tracks still depends on the browser and codec.
 
+### Playlists and favorites
+
+Save the queue as a named playlist in *Now playing*. Unlike a smart playlist,
+it keeps the order and repeated entries you choose. You can rename, replace
+or remove a list. Favorites and playlists stay in this browser. Recent listening
+is off until you enable it. Clear it at any time.
+
+Download a playlist as M3U8 for a player that can read the same paths. If FlacFlow
+runs in Docker, these are container paths. Check the skipped count for tracks that
+moved, changed or went offline. The playlist contains paths and no audio.
+
 ### Find similar music
 
-Open an album, expand *Discover similar music* under a track and choose *Similar artists*
+Open an album, click the radio icon (*Discover similar music*) next to a track and choose *Similar artists*
 or *Similar tracks*. ListenBrainz suggests music people often play in the same listening
 session. Each result links to MusicBrainz.
 

@@ -46,6 +46,13 @@ export const libraryAudioUrl = (id: number) => `api/library/tracks/${id}/audio`;
 export const libraryCoverUrl = (id: number) => `api/library/albums/${id}/cover`;
 let lastKey = Date.now();
 
+export function isLibraryPlayItem(item: PlayItem | null | undefined): item is PlayItem & { libraryId: number } {
+  const id = item?.libraryId;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 && item?.id === -id
+    && item.audioUrl === libraryAudioUrl(id) && typeof item.title === "string" && typeof item.album === "string"
+    && Number.isFinite(item.duration) && item.duration >= 0;
+}
+
 export function queueEntries(items: readonly PlayItem[]): QueueEntry[] {
   return items.map((item) => ({ key: ++lastKey, item }));
 }
@@ -123,9 +130,7 @@ export function readLibraryPlayback(): LibraryPlayback | null {
     if (!stored || stored.version !== 1 || !Number.isFinite(stored.time) || stored.time < 0) return null;
     const { entries, active, original } = stored.queue;
     if (!Array.isArray(entries) || !entries.length || !entries.every(({ key, item }) => Number.isSafeInteger(key)
-      && Number.isSafeInteger(item.libraryId) && item.libraryId! > 0 && item.id === -item.libraryId!
-      && item.audioUrl === libraryAudioUrl(item.libraryId!) && typeof item.title === "string" && typeof item.album === "string"
-      && Number.isFinite(item.duration) && item.duration >= 0)) return null;
+      && isLibraryPlayItem(item))) return null;
     const keys = new Set(entries.map(({ key }) => key));
     if (keys.size !== entries.length || !keys.has(active)) return null;
     if (original && (!Array.isArray(original) || new Set(original).size !== keys.size || !original.every((key) => keys.has(key)))) return null;

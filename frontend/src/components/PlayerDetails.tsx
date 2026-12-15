@@ -1,14 +1,13 @@
 import { SimilarMusic } from "./SimilarMusic";
 import { ArrowDown, ArrowUp, ChartNoAxesCombined, Disc3, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
-import { readLibraryPlaylists, saveLibraryPlaylist, writeLibraryPlaylists } from "../audio/libraryPlaylists";
 import type { RepeatMode, ShuffleMode } from "../audio/playQueue";
 import type { ReplayGainMode } from "../audio/replayGain";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, usePlayer, usePlayerClock } from "./Player";
 import { PlayerLyrics } from "./PlayerLyrics";
-import { toast } from "./Toast";
+import { PlayerCollections, PlayerFavoriteButton } from "./PlayerCollections";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -17,28 +16,9 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
   const [lyrics, setLyrics] = useState(false);
-  const [name, setName] = useState("");
-  const [playlists, setPlaylists] = useState(readLibraryPlaylists);
   const [failedCover, setFailedCover] = useState<string>();
   const libraryActive = !!p.current?.libraryId;
   const cover = p.current?.coverUrl;
-
-  function save() {
-    if (!saveLibraryPlaylist(name, p.queue.entries.map((entry) => entry.item))) {
-      toast(t("player.playlistStorageError"), "error");
-      return;
-    }
-    setPlaylists(readLibraryPlaylists());
-    setName("");
-  }
-
-  function removePlaylist(id: string) {
-    if (!writeLibraryPlaylists(readLibraryPlaylists().filter((playlist) => playlist.id !== id))) {
-      toast(t("player.playlistStorageError"), "error");
-      return;
-    }
-    setPlaylists(readLibraryPlaylists());
-  }
 
   return <Dialog open size="lg" title={t("player.nowPlaying")} onClose={p.closeDetails} testId="player-details"
     footer={<Button onClick={p.closeDetails}>{t("common.close")}</Button>}>
@@ -54,6 +34,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             <Button icon={ListMusic} size="sm" aria-expanded={lyrics} onClick={() => setLyrics(!lyrics)}>{t("player.lyricsTitle")}</Button>
             <Button icon={SlidersHorizontal} size="sm" aria-haspopup="dialog" onClick={openEq}>{t("player.eqTitle")}</Button>
             <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t("spectrum.compare")}</Button>
+            {p.current.libraryId && <PlayerFavoriteButton item={p.current} />}
           </div>
         </div>
       </div>
@@ -125,22 +106,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
           </li>;
         })}
       </ol> : <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("player.queueEmpty")}</p>}
-      {libraryActive && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <label className="min-w-40 flex-1 text-sm">{t("player.playlistName")}
-          <input className="input mt-1 w-full" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-        </label>
-        <Button type="submit" disabled={!name.trim()}>{t("player.savePlaylist")}</Button>
-      </form>}
     </section>
-    {playlists.length > 0 && <section aria-labelledby="player-playlists-label" className="space-y-2">
-      <h3 id="player-playlists-label" className="text-sm font-semibold">{t("player.savedPlaylists")}</h3>
-      <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
-        {playlists.map((playlist) => <li key={playlist.id} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1">
-          <span className="min-w-0 flex-1 break-words text-sm">{playlist.name} · {t("count.track", { n: playlist.items.length })}</span>
-          <Button icon={Play} size="sm" variant="ghost" iconOnly label={t("player.queuePlay", { title: playlist.name })} onClick={() => p.playNow(playlist.items)} />
-          <Button icon={X} size="sm" variant="ghost" iconOnly label={t("player.queueRemove", { title: playlist.name })} onClick={() => removePlaylist(playlist.id)} />
-        </li>)}
-      </ul>
-    </section>}
+    <PlayerCollections />
   </Dialog>;
 }

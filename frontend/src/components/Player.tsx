@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { api } from "../api/client";
 import type { LibraryAlbum, LibraryTrack, Tags, TrackRow } from "../api/types";
 import type { EqSettings, ListenMode } from "../audio/equalizer";
+import { recordLibraryListening } from "../audio/libraryListening";
 import {
   EMPTY_QUEUE, insertQueue, libraryAudioUrl, libraryCoverUrl, moveQueueEntry, orderQueue, queueEntries,
   readLibraryPlayback, storeLibraryPlayback, type PlayItem, type PlayQueue, type QueueEntry, type RepeatMode, type ShuffleMode,
@@ -165,6 +166,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const position = useRef(0);
   const startAt = useRef<number | null>(null);
   const wantPlay = useRef(false);
+  const heard = useRef<number | null>(null);
   const errorTimer = useRef<number | undefined>(undefined);
   const wsId = useRef<number | undefined>(undefined);
   const qc = useQueryClient();
@@ -400,7 +402,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const cleanups = elements.current.map((a) => {
       const stillActive = (key: number) => a === audio.current && queueRef.current.active === key;
       const on = {
-        play: () => { if (audio.current === a && !a.paused) setPlaying(true); },
+        play: () => {
+          if (a !== audio.current || a.paused) return;
+          heard.current = null;
+          setPlaying(true);
+        },
+        playing: () => {
+          if (a !== audio.current || a.paused) return;
+          const current = queueRef.current;
+          if (heard.current === current.active) return;
+          const item = current.entries.find((entry) => entry.key === current.active)?.item;
+          if (recordLibraryListening(item)) heard.current = current.active;
+        },
         pause: () => { if (audio.current === a && a.paused) { setPlaying(false); persistPosition(); } },
         timeupdate: () => {
           if (a !== audio.current || startAt.current !== null || !a.getAttribute("src")) return;

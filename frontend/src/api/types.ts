@@ -2229,6 +2229,7 @@ export interface LibraryDirectory {
   albums: number;
 }
 export type LibraryQueueQuery = LibraryQuery & { album_ids?: number[]; track_ids?: number[]; scope?: "matches" | "albums" };
+export type LibraryTrackAvailability = "available" | "offline" | "stale" | "missing";
 export interface LibraryMatches {
   workspace_id: number | null;
   albums: Record<string, {
