@@ -908,9 +908,16 @@ function SanitisationCard() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["export-settings"], queryFn: api.exportSettings });
   const [rows, setRows] = useState<[string, string][]>([]);
+  const [dots, setDots] = useState(true);
+  const [spaces, setSpaces] = useState(true);
+  function reset(settings: Settings) {
+    setRows(orderRows(settings.replacements));
+    setDots(settings.strip_trailing_dots);
+    setSpaces(settings.collapse_spaces);
+  }
   useEffect(() => {
     if (q.data) {
-      setRows(orderRows(q.data.replacements));
+      reset(q.data);
     }
   }, [q.data]);
   // a character listed twice: only one replacement could be saved, so the save waits until it is fixed
@@ -918,7 +925,7 @@ function SanitisationCard() {
   for (const [k] of rows) if (k !== "") seen.set(k, (seen.get(k) ?? 0) + 1);
   const duplicates = new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
   const save = useMutation({
-    mutationFn: () => api.putExportSettings({ replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
+    mutationFn: () => api.putExportSettings({ strip_trailing_dots: dots, collapse_spaces: spaces, replacements: Object.fromEntries(rows.filter(([k]) => k !== "")) }),
     onSuccess: () => {
       toast(t("common.settingsSaved"));
       void qc.invalidateQueries({ queryKey: ["export-settings"] });
@@ -929,11 +936,12 @@ function SanitisationCard() {
   useFormGuard({
     id: "sanitize",
     label: t("exportSettings.nameSanitisation"),
-    dirty: !!q.data && JSON.stringify(rows) !== JSON.stringify(orderRows(q.data.replacements)),
+    dirty: !!q.data && (dots !== q.data.strip_trailing_dots || spaces !== q.data.collapse_spaces ||
+      JSON.stringify(rows) !== JSON.stringify(orderRows(q.data.replacements))),
     saving: save.isPending,
     valid: duplicates.size === 0,
     save: () => save.mutateAsync(),
-    discard: () => q.data && setRows(orderRows(q.data.replacements)),
+    discard: () => q.data && reset(q.data),
   });
   if (!q.data)
     return (
@@ -946,6 +954,20 @@ function SanitisationCard() {
     <div className="space-y-4">
       <div className="card space-y-3 p-4">
         <h3 className="text-lg font-semibold">{t("exportSettings.nameSanitisation")}</h3>
+        <div className="space-y-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+          <label className="flex flex-wrap items-center gap-2">
+            <input type="checkbox" checked={dots} onChange={(e) => setDots(e.target.checked)} />
+            {t("exportSettings.stripDots")}
+            <code className="text-xs">{t("exportSettings.dotExample")}{dots ? "" : "."}</code>
+          </label>
+          {!dots && <Alert tone="warn">{t("exportSettings.dotsWarning")}</Alert>}
+          <label className="flex flex-wrap items-center gap-2">
+            <input type="checkbox" checked={spaces} onChange={(e) => setSpaces(e.target.checked)} />
+            {t("exportSettings.collapseSpaces")}
+            <code className="whitespace-pre-wrap text-xs">{t("exportSettings.spacesExample")} → {spaces ? t("exportSettings.spacesExample").replace(/ +/g, " ") : t("exportSettings.spacesExample")}</code>
+          </label>
+          <p className="text-zinc-600 dark:text-zinc-400">{t("exportSettings.fixedRules")}</p>
+        </div>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t("exportSettings.replacementsAppliedTo")}
         </p>
@@ -998,7 +1020,7 @@ function SanitisationCard() {
           <Button icon={Plus} onClick={() => setRows([...rows, ["", ""]])}>
             {t("exportSettings.character")}
           </Button>
-          <Button onClick={() => setRows(orderRows(q.data.default_replacements))}>{t("common.defaults")}</Button>
+          <Button onClick={() => { setRows(orderRows(q.data.default_replacements)); setDots(true); setSpaces(true); }}>{t("common.defaults")}</Button>
         </div>
       </div>
     </div>

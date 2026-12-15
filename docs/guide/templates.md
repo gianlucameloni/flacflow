@@ -66,9 +66,19 @@ They run before the path is sanitized, so the sanitization still applies to the 
 
 ## Path sanitization
 
-Each path segment is sanitized (SMB/Windows compatible): `/ \ : * ? " < > |` are
-replaced according to a configurable table, with no trailing dots or spaces, at most 255 bytes; empty
-segments are dropped. In *Settings › Export › File names* those nine characters are locked rows: you can change
+In *Settings › Export › File names*, two switches control how export and restructuring
+format paths. Both are on by default. They leave the tags in your files alone.
+
+- **Remove trailing dots** turns `[2017] Your Name.` into `[2017] Your Name`. Turn it off
+  to keep the dot on file systems that support it. Check the share and the devices you use
+  to read it, since Windows and some SMB shares may shorten or reject the name.
+  A track named `Your Name.` then becomes `Your Name..flac`.
+- **Replace repeated spaces** turns two or more spaces into one. Leading and trailing
+  spaces are always removed.
+
+FlacFlow removes control characters, skips empty or dots-only segments and limits each
+name to 255 UTF-8 bytes including the extension. The table covers `/ \ : * ? " < > |`.
+Those nine characters are locked rows. You can change
 what each one becomes (for example `/` → `⧸`, or empty to remove it) but not delete the row, because they are never
 allowed in a file name. Rows you add for other characters can be removed; a character listed twice blocks the save. A segment that starts with `.` (hidden folders/files) has its leading dots
 replaced by `_`. If the value of a non-empty variable becomes empty after sanitization (for

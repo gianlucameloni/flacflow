@@ -493,7 +493,7 @@ def plan_from(
     relative to the base, so the plan is made in base coordinates (the plan's ``root`` is the base, paths
     carry the prefix): a file may move anywhere below the base, and a target outside the scanned folder is
     checked against the disk."""
-    token = _token(root, template, cfg.replacements, inv)
+    token = _token(root, template, cfg.signature(), inv)
     scope = prefix
     if prefix:
         base = root
@@ -1324,7 +1324,7 @@ def build_bundle(
                     updates[uid] = UpdateItem(uid, d.name, p.flac, p.derived, diff)
                 else:
                     uptodate[(d.name, p.flac)] = p.derived
-    token = _bundle_token(job, cfg.replacements, invs)
+    token = _bundle_token(job, cfg.signature(), invs)
     return Bundle(job, token, invs, plans, audio, flac_plan, pairing, updates, uptodate, pair_of)
 
 
@@ -1470,7 +1470,7 @@ class RestructureManager:
         if not isinstance(plan, Plan) or plan.token != token or plan.root != root or plan.template != template:
             raise stale
         inv = scan_tree(root, guard=guard)
-        if inv.truncated or _token(root, template, cfg.replacements, inv) != token:
+        if inv.truncated or _token(root, template, cfg.signature(), inv) != token:
             raise stale
         unknown = [f for f in files if f not in plan.new_path]
         if unknown:
@@ -1512,7 +1512,7 @@ class RestructureManager:
             if inv.truncated:
                 raise stale
             invs[name] = inv
-        if _bundle_token(job, cfg.replacements, invs) != token:
+        if _bundle_token(job, cfg.signature(), invs) != token:
             raise stale
         movable = bundle.movable
         selected = sorted(set(items))

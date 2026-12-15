@@ -136,6 +136,8 @@ def fresh_client(tmp_path: Path, settings: Settings) -> TestClient:
 
 def test_roundtrip_identical(client: TestClient, tmp_path: Path, settings: Settings):
     customise(client)
+    path_rules = {"strip_trailing_dots": False, "collapse_spaces": False}
+    assert client.put("/api/settings/export", json=path_rules).status_code == 200
     doc = client.get("/api/settings/file")
     assert doc.headers["content-disposition"].startswith("attachment")
     d1 = doc.json()
@@ -147,6 +149,7 @@ def test_roundtrip_identical(client: TestClient, tmp_path: Path, settings: Setti
         r = c2.post("/api/settings/file/import", json={"document": d1, "mode": "replace"})
         assert r.status_code == 200, r.text
         assert c2.get("/api/settings/file").json() == d1
+        assert path_rules.items() <= c2.get("/api/settings/export").json().items()
         # the imported Mini profile resolves its encoder by name
         mini = next(p for p in c2.get("/api/export-profiles").json() if p["name"] == "Mini")
         encs = {e["id"]: e["name"] for e in c2.get("/api/encoder-profiles").json()}

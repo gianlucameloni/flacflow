@@ -1016,6 +1016,8 @@ export type ExportProfileCreate = { name: string } & {
 };
 
 export interface ExportSettings {
+  strip_trailing_dots: boolean;
+  collapse_spaces: boolean;
   replacements: Record<string, string>;
   default_replacements: Record<string, string>;
   source_name: string;

@@ -71,7 +71,7 @@ def signature_for(session: Session, profile: ExportProfile, destinations: list[s
     cfg = prof.sanitize_config(session)
     blob = json.dumps(
         [ws_id, profile.id, profile.flac, profile.mp3, profile.opus,
-         sorted(destinations), cfg.replacements],
+         sorted(destinations), cfg.signature()],
         sort_keys=True, default=str,
     )
     return hashlib.sha256(blob.encode()).hexdigest()

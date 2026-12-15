@@ -11,7 +11,7 @@ import json
 import os
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -115,7 +115,7 @@ def dest_name(sub: str, cfg: SanitizeConfig) -> tuple[str, str | None]:
         else:
             stem, ext = os.path.splitext(part)
             ext = sanitize_segment(ext, cfg) if ext else ""
-            room = SanitizeConfig(cfg.replacements, max(1, cfg.max_bytes - len(ext.encode())))
+            room = replace(cfg, max_bytes=max(1, cfg.max_bytes - len(ext.encode())))
             seg = sanitize_segment(stem, room) + ext
         if not seg or seg in (".", ".."):
             return "", Msg("extras.bad_name", name=sub)
