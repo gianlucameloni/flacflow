@@ -247,6 +247,20 @@ def test_whitespace_and_dots():
     assert render_path("{album}/{title}", ctx(t)).segments == ["Dots", "spaced out"]
 
 
+def test_optional_path_cleanup_preserves_punctuation_without_allowing_relative_paths():
+    cfg = SanitizeConfig(strip_trailing_dots=False, collapse_spaces=False)
+    tags = {"ALBUM": ["Your Name."], "TITLE": ["  Blue  Moon. "]}
+    result = render_path("../[2017] {album}/./.../.test/{title}", ctx(tags), cfg, reserve_last=5)
+    assert result.segments == ["[2017] Your Name.", "_test", "Blue  Moon."]
+    assert sanitize_segment("..", cfg) == ""
+    assert sanitize_segment("... ", SanitizeConfig(max_bytes=2, strip_trailing_dots=False)) == ""
+    assert sanitize_segment("..abc", SanitizeConfig(max_bytes=2, strip_trailing_dots=False)) == ""
+    assert sanitize_segment("Blue  Moon.", SanitizeConfig(strip_trailing_dots=False)) == "Blue Moon."
+    assert sanitize_segment("Blue  Moon.", SanitizeConfig(collapse_spaces=False)) == "Blue  Moon"
+    assert render_path("{title}", ctx({"TITLE": [".."]}), cfg).sanitized_empty == ["title"]
+    assert cfg.signature() != SanitizeConfig().signature()
+
+
 def test_dot_dot_segments_dropped():
     assert render_path("../{title}/./..", ctx({"TITLE": ["t"]})).segments == ["t"]
     assert render_path("{title}", ctx({"TITLE": [".."]})).segments == []

@@ -659,8 +659,8 @@ def _apply_edition_suffix(
     segments = path.split("/")
     prefix = segments[depth - 1] if depth else album_name
     limit = cfg.max_bytes - len(suffix.encode()) - 1
-    stem = tpl.truncate_bytes(prefix, max(0, limit)).rstrip(" .")
-    if not stem:
+    stem = tpl.truncate_bytes(prefix, max(0, limit)).rstrip(" ." if cfg.strip_trailing_dots else " ")
+    if not stem.strip(" ."):
         return path, depth, Msg("plan.edition_too_long")
     segment = f"{stem} {suffix}"
     if depth:
@@ -1264,7 +1264,7 @@ def make_plan(
             if enc is None
             else [enc.id, enc.mode, enc.vbr_quality, enc.min_bitrate, enc.max_bitrate,
                   enc.bitrate, enc.crc, enc.id3_version, enc.id3v1],
-            "repl": cfg.replacements,
+            "repl": cfg.signature(),
             "intl_format": intl_format,
             "dest": destinations,
             "bases": {d: str(b) for d, b in bases.items()},

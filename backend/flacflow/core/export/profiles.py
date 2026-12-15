@@ -23,6 +23,7 @@ DEFAULT_TEMPLATE = (
     "{albumartist|artist}/{year?[{year}] }{album}/{multidisc?Disc {disc}/}{track:02}. {title}"
 )
 
+PATH_OPTIONS = ("strip_trailing_dots", "collapse_spaces")
 SETTING_REPLACEMENTS = "sanitize_replacements"
 
 # file types that can travel with a FLAC album (DESIGN 13.7); "jpg" also stands for ".jpeg"
@@ -383,12 +384,16 @@ def get_setting(session: Session, key: str, default: Any = None) -> Any:
 
 
 def set_setting(session: Session, key: str, value: Any) -> None:
+    store_setting(session, key, value)
+    session.commit()
+
+
+def store_setting(session: Session, key: str, value: Any) -> None:
     row = session.get(AppSetting, key)
     if row is None:
         row = AppSetting(key=key)
     row.value = value
     session.add(row)
-    session.commit()
 
 
 def get_intl_format(session: Session) -> str:
@@ -405,7 +410,11 @@ def get_replacements(session: Session) -> dict[str, str]:
 
 
 def sanitize_config(session: Session) -> SanitizeConfig:
-    return SanitizeConfig(replacements=get_replacements(session))
+    return SanitizeConfig(replacements=get_replacements(session), **path_options(session))
+
+
+def path_options(session: Session) -> dict[str, bool]:
+    return {key: get_setting(session, key) is not False for key in PATH_OPTIONS}
 
 
 def validate_replacements(table: dict[str, str]) -> dict[str, str]:

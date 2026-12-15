@@ -1016,6 +1016,8 @@ export type ExportProfileCreate = { name: string } & {
 };
 
 export interface ExportSettings {
+  strip_trailing_dots: boolean;
+  collapse_spaces: boolean;
   replacements: Record<string, string>;
   default_replacements: Record<string, string>;
   source_name: string;
@@ -1327,6 +1329,7 @@ export interface ExportRun {
   created_at: string;
   finished_at: string | null;
   cleanup: CleanupReport | null;
+  can_retry_failed: boolean;
   replaygain: ReplayGainReport | null;
   rg_progress?: { done: number; total: number; active: boolean } | null;
   totals: RunTotals;

@@ -26,3 +26,26 @@ test("name sanitisation: mandatory characters are locked rows, their replacement
     await request.put(`${state.baseURL}/api/settings/export`, { data: { replacements: DEFAULTS } });
   }
 });
+
+test("path cleanup switches save, reset and discard independently", async ({ page, request, state }) => {
+  const url = state.baseURL + "/api/settings/export";
+  try {
+    await page.goto("/#/settings?tab=export&section=names");
+    const dots = page.getByRole("checkbox", { name: /Rimuovi i punti finali/ });
+    const spaces = page.getByRole("checkbox", { name: /Riduci gli spazi/ });
+    await expect(dots).toBeChecked();
+    await dots.uncheck();
+    await expect(page.getByText(/Windows e alcune condivisioni/)).toBeVisible();
+    await page.getByTestId("unsaved-save").click();
+    await expect(page.getByTestId("unsaved-save")).toBeHidden();
+    await page.reload();
+    await expect(dots).not.toBeChecked();
+    await expect(spaces).toBeChecked();
+    await spaces.uncheck();
+    await page.getByTestId("unsaved-discard").click();
+    await expect(spaces).toBeChecked();
+    await expect(dots).not.toBeChecked();
+  } finally {
+    await request.put(url, { data: { strip_trailing_dots: true, collapse_spaces: true } });
+  }
+});

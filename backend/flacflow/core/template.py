@@ -564,6 +564,18 @@ DERIVED_VARS = (
 class SanitizeConfig:
     replacements: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_REPLACEMENTS))
     max_bytes: int = MAX_SEGMENT_BYTES
+    strip_trailing_dots: bool = True
+    collapse_spaces: bool = True
+
+    def signature(self) -> dict[str, str]:
+        # Preserve existing recovery signatures with the portable defaults. Replacement keys
+        # are single characters, so these option names cannot collide with them.
+        data = dict(self.replacements)
+        if not self.strip_trailing_dots:
+            data["strip_trailing_dots"] = "off"
+        if not self.collapse_spaces:
+            data["collapse_spaces"] = "off"
+        return data
 
 
 def _apply_table(value: str, table: dict[str, str]) -> str:
@@ -587,15 +599,21 @@ def truncate_bytes(value: str, max_bytes: int) -> str:
 _HIDDEN = re.compile(r"^\.+")
 
 
-def _clean(value: str) -> str:
-    return re.sub(r"\s+", " ", value).strip().rstrip(" .")
+def _clean(value: str, cfg: SanitizeConfig) -> str:
+    value = value.strip()
+    if cfg.collapse_spaces:
+        value = re.sub(r"\s+", " ", value)
+    # Check again after truncation. Dot-only segments must never become relative paths.
+    if cfg.strip_trailing_dots or not value.strip(" ."):
+        return value.rstrip(" .")
+    return value
 
 
 def sanitize_segment(value: str, config: SanitizeConfig | None = None) -> str:
     """Sanitize one already-assembled path segment (may return "")."""
     cfg = config or SanitizeConfig()
-    seg = _clean(_apply_table(value, cfg.replacements))
-    return _clean(truncate_bytes(seg, cfg.max_bytes))
+    seg = _clean(_apply_table(value, cfg.replacements), cfg)
+    return _clean(truncate_bytes(seg, cfg.max_bytes), cfg)
 
 
 # ------------------------------------------------------------------ rendering
@@ -666,7 +684,7 @@ class _Renderer:
                     v = _apply_table(v, self.cfg.replacements)
                     if v and source is not None:
                         self.segment_vars[-1].add(source)
-                    if not _clean(v):
+                    if not _clean(v, self.cfg):
                         label = "|".join(node.names)
                         if label not in self.sanitized_empty:
                             self.sanitized_empty.append(label)
@@ -720,15 +738,15 @@ def render_path(
     segment_vars: list[set[str]] = []
     dropped = 0
     for part, variables in zip(raw.split(SEP), r.segment_vars, strict=True):
-        seg = _clean(_apply_table(part, cfg.replacements))
+        seg = _clean(_apply_table(part, cfg.replacements), cfg)
         if seg:
             segments.append(seg)
             segment_vars.append(variables)
         else:
             dropped += 1
-    segments = [_clean(truncate_bytes(s, cfg.max_bytes)) for s in segments]
+    segments = [_clean(truncate_bytes(s, cfg.max_bytes), cfg) for s in segments]
     if segments and reserve_last:
-        segments[-1] = _clean(truncate_bytes(segments[-1], cfg.max_bytes - reserve_last))
+        segments[-1] = _clean(truncate_bytes(segments[-1], cfg.max_bytes - reserve_last), cfg)
     # a leading dot would create a hidden file/folder: each leading dot becomes "_"
     surviving = [(s, variables) for s, variables in zip(segments, segment_vars, strict=True) if s]
     segments = [_HIDDEN.sub(lambda m: "_" * len(m.group()), s) for s, _ in surviving]

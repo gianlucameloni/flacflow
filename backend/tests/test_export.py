@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import errno
 import hashlib
+import json
 import shutil
 import subprocess
 import time
@@ -711,6 +713,104 @@ def test_recover_partial_export(client, library, settings):
     assert hash_tree(settings.export_flac) == preserved
 
 
+def test_retry_failed_export_only_rewrites_failed_file_and_deferred_sidecars(client, library, settings, monkeypatch):
+    open_ws(client)
+    profile = std_profile(client)
+    profile["flac"] = {**profile["flac"], "manifest": True, "checksums": "ffp", "playlist": True}
+    profile_url = f"/api/export-profiles/{profile['id']}"
+    assert client.put(profile_url, json=profile).status_code == 200
+    preview = plan(client, profile=profile)
+    failed = next(i for i in preview["items"] if i["destination"] == "flac" and i["path"].startswith("Yuki/"))
+    failed_path = settings.export_flac / failed["path"]
+    export_track = runner.ExportManager._export_track
+    attempts = []
+
+    def fail_once(self, job, cfg):
+        if job.dest == failed_path:
+            attempts.append(job.path)
+            if len(attempts) == 1:
+                raise OSError(errno.EINVAL, "Invalid argument", str(job.dest.parent))
+        return export_track(self, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_export_track", fail_once)
+    original = run_export(client, preview, conflict="overwrite")
+    assert original["can_retry_failed"]
+    assert original["totals"]["error"] == 1
+    assert original["errors"][0]["path"] == failed["path"]
+    assert "Invalid argument" in original["errors"][0]["message"]
+    assert not failed_path.exists()
+    retry = f"/api/export/runs/{original['id']}/retry"
+
+    # A recreated output remains protected, even if the original run used overwrite.
+    failed_path.write_bytes(b"arrived")
+    response = client.post(retry)
+    assert response.status_code == 409
+    assert response.json(raw=True)["detail"]["code"] == "export.retry_existing"
+    assert failed_path.read_bytes() == b"arrived"
+    failed_path.unlink()
+
+    changed = {**profile, "flac": {**profile["flac"], "template": "Different/" + profile["flac"]["template"]}}
+    assert client.put(profile_url, json=changed).status_code == 200
+    response = client.post(retry)
+    assert response.status_code == 409
+    assert response.json(raw=True)["detail"]["code"] == "export.recovery_changed"
+    assert client.put(profile_url, json=profile).status_code == 200
+
+    # A missing output that succeeded in the original run is outside the retry.
+    good = next(item for item in preview["items"] if item["destination"] == "mp3")
+    unrelated = settings.export_mp3 / good["path"]
+    unrelated.unlink()
+    before_flac = hash_tree(settings.export_flac)
+    before_mp3 = hash_tree(settings.export_mp3)
+    started = client.post(retry)
+    assert started.status_code == 202, started.text
+    final = wait_run(client, started.json()["id"])
+    assert final["status"] == "done"
+    assert final["policy"] == "skip"
+    assert not final["can_retry_failed"]
+    assert final["totals"]["verified"] == 4  # track, playlist, checksum and manifest
+    after_flac = hash_tree(settings.export_flac)
+    assert {name: after_flac[name] for name in before_flac} == before_flac
+    assert hash_tree(settings.export_mp3) == before_mp3
+    assert attempts == [failed["path"]] * 2
+    assert failed_path.is_file()
+    manifest_path = next(settings.export_flac / m["path"] for m in preview["manifests"]
+                         if m["album_id"] == failed["album_id"])
+    manifest = json.loads(manifest_path.read_text())
+    assert any(entry["path"] == failed_path.relative_to(manifest_path.parent).as_posix()
+               for entry in manifest["files"])
+    cleanup = client.get(f"/api/export/runs/{final['id']}/cleanup?include_unverified=true").json()
+    assert good["album_id"] not in cleanup["album_ids"]
+    assert any(row["kind"] == "output_unavailable" and str(unrelated) in row["files"]
+               for row in cleanup["blocked"])
+    assert client.post(retry).status_code == 409
+    assert client.post(f"/api/export/runs/{final['id']}/retry").status_code == 409
+
+
+def test_retry_keeps_track_that_failed_verification(client, library, settings, monkeypatch):
+    open_ws(client)
+    preview = plan(client, dests=("flac",))
+    failed = preview["items"][0]
+    verify_track = runner.ExportManager._verify_track
+
+    def fail_verify(self, run_id, job, cfg, prepared):
+        if job.path == failed["path"]:
+            return "verify_failed", "test verification failure"
+        return verify_track(self, run_id, job, cfg, prepared)
+
+    monkeypatch.setattr(runner.ExportManager, "_verify_track", fail_verify)
+    run = run_export(client, preview)
+    assert run["can_retry_failed"]
+    assert run["totals"]["verify_failed"] == 1
+    output = settings.export_flac / failed["path"]
+    before = hash_tree(settings.export_flac)
+    response = client.post(f"/api/export/runs/{run['id']}/retry")
+    assert response.status_code == 409
+    assert response.json(raw=True)["detail"]["code"] == "export.retry_existing"
+    assert output.is_file()
+    assert hash_tree(settings.export_flac) == before
+
+
 def test_recovery_publish_preserves_concurrent_file(tmp_path):
     from flacflow.core.export.publication import publish, recovery_write
     tmp = tmp_path / "temporary"
@@ -740,3 +840,21 @@ def test_space_estimates_follow_conflict_policy(client, library, settings):
         sizes = after["space"][dest]
         assert sizes["skip"] == dict(exact_bytes=0, estimated_bytes=0, estimated_files=0, unknown_files=0)
         assert sizes["overwrite"] == original["space"][dest]["overwrite"]
+
+
+def test_path_rules_change_export_path_but_not_album_tag(client, settings, make_flac):
+    make_flac(settings.source / "Acquisti" / "OST" / "01.flac", [
+        ("ARTIST", "RADWIMPS"), ("ALBUMARTIST", "RADWIMPS"), ("DATE", "2017"),
+        ("ALBUM", "Your Name."), ("TITLE", "Blue  Moon"), ("TRACKNUMBER", "1"),
+    ])
+    open_ws(client)
+    before = plan(client, ("flac",))
+    assert before["items"][0]["path"] == "RADWIMPS/[2017] Your Name/01. Blue Moon.flac"
+    url = "/api/settings/export"
+    assert client.put(url, json={"strip_trailing_dots": "no"}).status_code == 422
+    assert client.put(url, json={"strip_trailing_dots": False, "collapse_spaces": False}).status_code == 200
+    after = plan(client, ("flac",))
+    expected = "RADWIMPS/[2017] Your Name./01. Blue  Moon.flac"
+    assert after["items"][0]["path"] == expected
+    assert run_export(client, after)["totals"]["verified"] == 1
+    assert FLAC(settings.export_flac / expected)["ALBUM"] == ["Your Name."]
