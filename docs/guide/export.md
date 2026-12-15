@@ -343,6 +343,31 @@ atomically, follows the usual conflict choice (skip or overwrite), appears in th
 `SYNCEDLYRICS` is never written as a tag in the audio files of any destination; `LYRICS` still goes to the `LYRICS` Vorbis comment, the ID3 `USLT` frame or the MP4 `©lyr` atom.
 *Apply structure* moves a `.lrc` that has the same name as a track along with it, renaming it with the track.
 
+## Multiple artists
+
+In *Settings › Export › Export profiles*, open *Advanced* for each destination.
+Under *Multiple artists*, choose how players should see a collaboration.
+
+- **Full credit and separate names where supported** keeps a readable credit in
+  `ARTIST` and `ALBUMARTIST`. A player might show “Kazuma Jinnouchi, RADWIMPS”
+  while indexing the two names separately from `ARTISTS`. Album credits use
+  `ALBUMARTISTS`. A guest on one song stays on that song.
+- **Full credit only** omits the two list tags.
+- **Keep workspace grouping** preserves the current arrangement of artist tags.
+  Your international name settings and the file format still apply.
+
+FLAC, FLAC Lite and Opus repeat the list field for each name. MP3 with ID3v2.4
+stores multiple values in a user-defined text frame. M4A uses custom fields.
+Some players ignore these lists.
+
+For MP3 with ID3v2.3 the default is the full credit alone. If your player can
+split text, set its separator in the MP3 destination. Entering a semicolon
+followed by a space writes a single list value like `AC/DC; RADWIMPS`.
+A slash would split the name of the band.
+
+Before exporting, click a destination filename to see the tags for that file.
+Click the source filename to compare them with the original tags.
+
 ## International titles
 
 In *Settings › Export › Export profiles*, open a destination’s advanced options. Under

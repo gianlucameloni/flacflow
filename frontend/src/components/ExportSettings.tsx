@@ -123,6 +123,50 @@ function IntlNamesField({ mode, onChange, ext, template, open, intlFormat }: {
   );
 }
 
+function ArtistOutputField({ ext, config, onChange, id3Version }: {
+  ext: string;
+  config: DestinationConfig;
+  onChange: (patch: Partial<DestinationConfig>) => void;
+  id3Version?: EncoderProfile["id3_version"];
+}) {
+  const t = useT();
+  const mode = config.artist_mode ?? "credit_list";
+  const legacy = id3Version === "2.3";
+  const separator = config.artist_separator ?? "";
+  return (
+    <div className="space-y-2 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid={`artist-output-${ext}`}>
+      <Field label={t("artistOut.title")}>
+        <select className="input" value={mode} onChange={(e) => onChange({ artist_mode: e.target.value as DestinationConfig["artist_mode"] })}>
+          {(["credit_list", "credit_only", "keep"] as const).map((m) => (
+            <option key={m} value={m}>{t(`artistOut.${m}`)}</option>
+          ))}
+        </select>
+      </Field>
+      <p className="text-zinc-600 dark:text-zinc-400">{t(`artistOut.help.${mode}`)}</p>
+      {mode === "credit_list" && legacy && (
+        <Field label={t("artistOut.separator")} hint={t("artistOut.legacy")}>
+          <input className="input font-mono" maxLength={32} placeholder="; " value={separator}
+            onChange={(e) => onChange({ artist_separator: e.target.value })} />
+        </Field>
+      )}
+      {mode !== "keep" && (
+        <div className="space-y-1">
+          <div className="text-zinc-600 dark:text-zinc-400">{t("artistOut.example")}{id3Version && t("artistOut.idVersion", { version: id3Version })}</div>
+          <div><code>{t("artistOut.tag")}</code>　{t("artistOut.display")}</div>
+          {mode === "credit_list" && (!legacy || separator) && (
+            <div className="flex flex-wrap items-center gap-1">
+              <code className="mr-2">{t("artistOut.plural")}</code>
+              {(legacy ? [t("artistOut.first") + separator + t("artistOut.second")] : [t("artistOut.first"), t("artistOut.second")]).map((v) =>
+                <span key={v} className="wrap-anywhere whitespace-pre-wrap rounded bg-zinc-100 px-2 py-0.5 dark:bg-zinc-800">{v}</span>)}
+            </div>
+          )}
+          {mode === "credit_list" && !legacy && <p className="text-zinc-600 dark:text-zinc-400">{t(ext === "m4a" ? "artistOut.mp4" : id3Version ? "artistOut.id3" : "artistOut.vorbis")}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DestinationEditor<T extends DestinationConfig>({
   title,
   ext,
@@ -132,7 +176,9 @@ function DestinationEditor<T extends DestinationConfig>({
   roots,
   extra,
   advanced,
+  id3Version,
 }: {
+  id3Version?: EncoderProfile["id3_version"];
   title: string;
   ext: "flac" | "mp3" | "opus" | "m4a" | "flac_lite";
   value: T;
@@ -295,6 +341,7 @@ function DestinationEditor<T extends DestinationConfig>({
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.lrcHint")}</span>
             </span>
           </label>
+          <ArtistOutputField ext={ext} config={value} onChange={set} id3Version={id3Version} />
           <IntlNamesField mode={intlTitles} onChange={(intl_titles) => set({ intl_titles })} ext={ext} template={value.template} open={advOpen} intlFormat={intlFormat} />
           <p className="-mt-1 text-xs">
             <SettingsLink group="export" section="names" testId={`intl-format-link-${ext}`}>
@@ -583,6 +630,7 @@ function ProfileEditor({ profile, encoders, settings }: { profile: ExportProfile
       <DestinationEditor<Mp3Config>
         title="MP3"
         ext="mp3"
+        id3Version={encoders.find((e) => e.id === draft.mp3.encoder_profile_id)?.id3_version ?? "2.4"}
         value={draft.mp3}
         onChange={(mp3) => setDraft({ ...draft, mp3 })}
         presets={settings.cover_presets}

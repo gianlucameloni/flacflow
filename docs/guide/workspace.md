@@ -337,6 +337,19 @@ artist, title, album and duration of each track, and a `User-Agent` with the pro
 
 The seeded `tag_whitelist` keeps `LYRICS` and `SYNCEDLYRICS` (see [Rules](rules.md)).
 
+## Multiple artists
+
+A comma can separate two artists or belong to one band. When a credit is ambiguous,
+open *Review artist credits* in the album list or the Review tab. Check the affected
+tracks before confirming. FlacFlow applies each decision to matching credits throughout
+the workspace. You can undo it.
+
+For `Kazuma Jinnouchi, RADWIMPS`, select the comma and confirm the two names.
+For `Earth, Wind & Fire`, choose *Keep as one artist*. If the file already lists
+the artists separately, FlacFlow can recognise them without asking.
+
+Choose [how each destination writes the names](export.md#multiple-artists) in its export profile.
+
 ## International titles
 
 Names in the original script (Japanese, Korean, Chinese) are hard to read in a player or a folder listing that does not show them. A note on the album, *Titles in original script*,

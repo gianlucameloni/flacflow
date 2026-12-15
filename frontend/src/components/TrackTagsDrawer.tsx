@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import type { ScrobbleCheck, Tags } from "../api/types";
+import type { ArtistOutput, ScrobbleCheck, Tags } from "../api/types";
 import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -10,7 +10,7 @@ import { Spinner } from "./ui/Spinner";
 export const TRACK_TAGS_DRAWER_ID = "export-track-tags";
 export type TrackTagsSide = "source" | "destination";
 
-export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, scrobble, onClose }: {
+export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, scrobble, artistOutput, onClose }: {
   side: TrackTagsSide;
   label: string | undefined;
   path: string;
@@ -19,6 +19,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
   error: string | undefined;
   gainPending?: boolean;
   scrobble?: ScrobbleCheck;
+  artistOutput?: ArtistOutput;
   onClose: () => void;
 }) {
   const t = useT();
@@ -59,6 +60,17 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
         ) : tags ? (
           <>
             {gainPending && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t("export.destinationTagsGainPending")}</p>}
+            {artistOutput?.artist_mode && (
+              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="artist-output-summary">
+                <h3 className="font-semibold">{t("artistOut.title")}{artistOutput.id3_version && t("artistOut.idVersion", { version: artistOutput.id3_version })}</h3>
+                <p>{t(`artistOut.${artistOutput.artist_mode}`)}</p>
+                {artistOutput.artist_mode === "credit_list" && (
+                  <p className="text-zinc-600 dark:text-zinc-400">{artistOutput.id3_version === "2.3"
+                    ? artistOutput.artist_separator ? t("artistOut.singleText") : t("artistOut.noList")
+                    : t("artistOut.preview")}</p>
+                )}
+              </section>
+            )}
             {scrobble && (
               <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="scrobble-check"
                 aria-label={t("export.scrobbleTitle")}>
@@ -80,7 +92,13 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
                 {keys.map((k) => (
                   <div key={k} data-tag={k}>
                     <dt className="wrap-anywhere text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{k}</dt>
-                    {tags[k]?.map((v, i) => <dd key={i} className="wrap-anywhere whitespace-pre-wrap text-sm">{v}</dd>)}
+                    {tags[k]?.map((v, i) => (
+                      <dd key={i} className="wrap-anywhere whitespace-pre-wrap text-sm">
+                        {/^(ALBUM)?ARTISTS?$/i.test(k) && tags[k]!.length > 1
+                          ? <span className="my-0.5 inline-block rounded bg-zinc-200 px-2 py-0.5 dark:bg-zinc-800">{v}</span>
+                          : v}
+                      </dd>
+                    ))}
                   </div>
                 ))}
               </dl>
