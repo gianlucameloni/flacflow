@@ -52,6 +52,7 @@ class TrackOps(BaseModel):
 
 
 class EditTracksRequest(BaseModel):
+    workspace_id: int | None = None
     items: list[TrackOps] = Field(min_length=1)
     label: Any = None  # a message {code, params} (or a plain text)
 
@@ -59,7 +60,6 @@ class EditTracksRequest(BaseModel):
 @router.post("/tracks/edit")
 def edit_tracks(
     body: EditTracksRequest,
-    ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     bus: EventBus = Depends(get_bus),
     manager: WorkspaceManager = Depends(get_manager),
@@ -75,14 +75,18 @@ def edit_tracks(
         for it in body.items
         if it.pictures is not None
     ]
-    try:
-        if pics:
-            cs = covers.edit_combined(session, ws, items, pics, label_of(body.label))
-        else:
-            cs = overlay.edit_tracks(session, ws, items, label_of(body.label))
-    except (covers.CoverError, overlay.OverlayError) as exc:
-        raise _bad_request(exc) from exc
-    return _history_result(cs, session, ws, bus, manager)
+    with overlay.mutation(session):
+        ws = require_workspace(session, manager)
+        if body.workspace_id is not None and ws.id != body.workspace_id:
+            raise fail(409, "workspace.remove_changed")
+        try:
+            if pics:
+                cs = covers.edit_combined(session, ws, items, pics, label_of(body.label))
+            else:
+                cs = overlay.edit_tracks(session, ws, items, label_of(body.label))
+        except (covers.CoverError, overlay.OverlayError) as exc:
+            raise _bad_request(exc) from exc
+        return _history_result(cs, session, ws, bus, manager)
 
 
 # ------------------------------------------------------------------ bulk actions
@@ -161,7 +165,8 @@ def import_picture(
     """Import an image found in the album's source folder (read-only access to the source)."""
     try:
         path = covers.safe_source_image(settings.source, ws, body.path)
-        pic = covers.ingest_image(session, settings.pictures_dir, path.read_bytes())
+        with path.open("rb") as stream:
+            pic = covers.ingest_image(session, settings.pictures_dir, stream.read(covers.MAX_IMAGE_BYTES + 1))
     except covers.CoverError as exc:
         raise HTTPException(422, detail(exc)) from exc
     return _picture_view(pic)

@@ -750,3 +750,50 @@ def test_assisted_settings_round_trip_with_default_export_profile(client):
     saved = next(p for p in client.get("/api/providers").json()["providers"] if p["name"] == "Bandcamp")
     assert {key: saved["auto"][key] for key in body} == body
     assert client.patch(f"/api/providers/{pid}", json={"auto": {"assisted": "false"}}).status_code == 422
+
+
+def test_stopping_automatic_mode_leaves_workspace_until_encoder_exits(aclient, aset, make_flac, monkeypatch):
+    from flacflow.db.models import ExportRun
+
+    enable(aclient)
+    bandcamp_album(make_flac, aset.source / "Acquisti" / "Glass - Tidal")
+    exporter = aclient.app.state.exporter
+    running = threading.Event()
+    release = threading.Event()
+    run = exporter._run
+
+    def hold(*args):
+        running.set()
+        release.wait(25)
+        run(*args)
+
+    monkeypatch.setattr(exporter, "_run", hold)
+    try:
+        assert submit(aclient, "Acquisti/Glass - Tidal") == 1
+        assert running.wait(15)
+        aclient.app.state.automatic.stop()
+        assert exporter.is_running()
+        assert db_count(aclient, Workspace) == db_count(aclient, ExportRun) == 1
+        assert db_count(aclient, Track) > 0
+    finally:
+        release.set()
+        exporter.shutdown()
+
+
+def test_interrupted_automatic_export_reopens_for_manual_recovery(aset):
+    from flacflow.db.models import ExportRun
+
+    engine = make_engine(aset.db_path)
+    run_migrations(engine)
+    with Session(engine) as session:
+        ws = Workspace(root_rel="Acquisti/A", name="A", status="loaded", automatic=True)
+        session.add(ws)
+        session.flush()
+        session.add(ExportRun(workspace_id=ws.id, status="running", profile_name="Standard"))
+        session.commit()
+    engine.dispose()
+    with TestClient(create_app(aset)) as client:
+        assert client.get("/api/workspace").json()["status"] == "loaded"
+        with Session(client.app.state.engine) as session:
+            assert session.exec(select(ExportRun)).one().status == "interrupted"
+            assert not session.exec(select(Workspace)).one().automatic

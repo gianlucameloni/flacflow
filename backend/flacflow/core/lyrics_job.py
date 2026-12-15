@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -41,7 +42,7 @@ def _empty_summary() -> dict[str, int]:
 
 
 def has_lyrics(tags: T.Tags) -> bool:
-    return any(v.strip() for v in T.get_values(tags, "LYRICS"))
+    return any(v.strip() for key in ("LYRICS", "SYNCEDLYRICS") for v in T.get_values(tags, key))
 
 
 @dataclass
@@ -49,6 +50,7 @@ class LyricsJob:
     settings: Settings
     engine: Engine
     bus: EventBus
+    export_running: Callable[[], bool] = field(default=lambda: False)
     _thread: threading.Thread | None = None
     _cancel: threading.Event = field(default_factory=threading.Event)
     _discard: bool = False
@@ -145,7 +147,9 @@ class LyricsJob:
                     self._summary = dict(summary)
                 self._emit()
             if results and not self._discard:
-                changeset = self._store(ws_id, results)
+                changeset = self._store(ws_id, results, overwrite, summary)
+        except LyricsError as exc:
+            error = exc.msg
         except Exception as exc:  # noqa: BLE001 - the job never dies silently
             error = Msg("error.exception", type=type(exc).__name__, error=str(exc))
         finally:
@@ -188,7 +192,9 @@ class LyricsJob:
         else:
             summary["errors"] += 1
 
-    def _store(self, ws_id: int, results: dict[int, Lyrics]) -> int | None:
+    def _store(
+        self, ws_id: int, results: dict[int, Lyrics], overwrite: bool, summary: dict[str, int]
+    ) -> int | None:
         items: list[tuple[int, list[TagOp]]] = []
         for tid, res in results.items():
             ops = [TagOp("set", "LYRICS", [res.plain])]
@@ -198,6 +204,21 @@ class LyricsJob:
             ws = s.get(Workspace, ws_id)
             if ws is None or ws.status != "loaded":
                 return None
+            if self._discard:
+                return None
+            if self.export_running():
+                raise LyricsError(Msg("lyrics.export_running"))
+            if not overwrite:
+                candidates = select(Track).where(Track.workspace_id == ws_id, col(Track.id).in_(results))
+                current = {t.id for t in s.exec(candidates) if not has_lyrics(t.current_tags)}
+                for tid, result in results.items():
+                    if tid not in current:
+                        summary["found"] -= 1
+                        summary["synced"] -= int(bool(result.synced))
+                        summary["skipped_existing"] += 1
+                items = [(tid, ops) for tid, ops in items if tid in current]
+                if not items:
+                    return None
             changes = overlay.tag_changes(s, ws, items)
             cs = overlay.record_changeset(s, ws, Msg("cs.lyrics", n=len(items)), changes, kind="bulk")
             return cs.id if cs is not None else None

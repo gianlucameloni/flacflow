@@ -121,7 +121,19 @@ class WorkspaceManager:
         with Session(self.engine) as s:
             ws = self.current_any(s)
             leftover = ws is not None and ws.automatic
-        if leftover:  # an automatic job is not resumed: its workspace is discarded (DESIGN 14.11)
+            if ws is not None and ws.automatic and ws.status == "loaded":
+                interrupted = s.exec(select(ExportRun).where(
+                    ExportRun.workspace_id == ws.id,
+                    col(ExportRun.status).in_(("running", "cancelled", "interrupted")),
+                )).first()
+                if interrupted is not None:
+                    # Keep staged audio and the recovery plan for manual review.
+                    # ExportManager.recover marks unfinished rows after this step.
+                    ws.automatic = False
+                    s.add(ws)
+                    s.commit()
+                    leftover = False
+        if leftover:  # never automatically resume a job after a restart
             self.close()
         with Session(self.engine) as s:
             ws = self.current_any(s)
