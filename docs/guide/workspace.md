@@ -161,6 +161,28 @@ export path. **Decide later** leaves the affected albums pending. You can still
 apply rules to other albums and export them. Decisions apply to this workspace.
 The comparison runs locally and leaves your purchases untouched.
 
+### Integrate metadata from another purchase
+
+Select the copy whose audio you want to use, then choose **Integrate metadata**.
+Pick another purchase as the metadata copy. You can use its embedded front cover
+or folder cover, where available, and choose tags independently of the cover.
+
+FlacFlow pairs tracks using their titles and durations, using disc and track
+numbers to distinguish repeated titles. For a track that needs a decision,
+choose its match or keep its current tags. You can change an automatic match.
+Tracks found only in the metadata copy stay with that copy.
+
+**Select missing fields** selects the proposed additions. Review conflicting
+values and edition-specific tags such as barcode, catalog number, label and
+date individually. Expand a track to see the proposed and final values and
+where each one comes from. The name preview shows the final original,
+international and combined names, including compound artist credits.
+
+**Apply integration and use audio copy** keeps the selected tracks and their
+audio for rules and export, adds the chosen metadata to the workspace, and
+sets aside the other copies. Undo restores all the tags, artwork and the copy
+selection together. The original purchases stay unchanged.
+
 ## Grouping albums
 
 FlacFlow groups tracks by their source folders when you open a workspace, keeping disc subfolders

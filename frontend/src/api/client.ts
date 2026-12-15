@@ -5,6 +5,8 @@ import type {
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   WorkspaceVersions,
   VersionReviewRequest,
+  VersionIntegrationInput,
+  VersionIntegrationPreview,
   TagCoverage,
   ReviewCorrection,
   AutoOptions,
@@ -251,6 +253,10 @@ export const api = {
   libraryMatches: () => request<LibraryMatches>("api/library/matches"),
   workspaceVersions: () => request<WorkspaceVersions>("api/workspace/versions"),
   resolveVersions: (body: VersionReviewRequest) => request<void>("api/workspace/versions", { method: "POST", ...json(body) }),
+  previewVersionIntegration: (body: VersionIntegrationInput, signal?: AbortSignal) =>
+    request<VersionIntegrationPreview>("api/workspace/versions/integration/preview", { method: "POST", ...json(body), signal }),
+  applyVersionIntegration: (body: VersionIntegrationInput & { token: string }) =>
+    writeHistory("api/workspace/versions/integration/apply", { method: "POST", ...json(body) }),
   albums: () => request<AlbumSummary[]>("api/albums"),
   albumTracks: (id: number) => request<AlbumTracks>(`api/albums/${id}/tracks`),
   undo: (revision?: string | null) => {

@@ -94,7 +94,7 @@ def _matches(
     return result
 
 
-def _tracks(session: Session, ws: Workspace) -> dict[int, list[Track]]:
+def tracks_by_album(session: Session, ws: Workspace) -> dict[int, list[Track]]:
     albums: dict[int, list[Track]] = defaultdict(list)
     for t in session.exec(
         select(Track)
@@ -115,7 +115,7 @@ def _picks(session: Session, ws: Workspace) -> dict[int, str]:
 
 
 def groups(session: Session, ws: Workspace) -> list[dict[str, Any]]:
-    return _matches(_tracks(session, ws), _picks(session, ws))
+    return _matches(tracks_by_album(session, ws), _picks(session, ws))
 
 
 def _token(members: list[str]) -> str:
@@ -148,7 +148,7 @@ class Review:
 def review(
     session: Session, ws: Workspace, tracks: dict[int, list[Track]] | None = None,
 ) -> Review:
-    tracks = _tracks(session, ws) if tracks is None else tracks
+    tracks = tracks_by_album(session, ws) if tracks is None else tracks
     members = {
         aid: _token([str(aid), *(t.rel_path for t in items)])
         for aid, items in tracks.items() if items
@@ -221,7 +221,7 @@ def resolve(
 
 
 def comparison(session: Session, ws: Workspace) -> dict[str, Any]:
-    albums = _tracks(session, ws)
+    albums = tracks_by_album(session, ws)
     matches = review(session, ws, albums).matches
     ids = {aid for m in matches for aid in m["album_ids"]}
     covers = {i: next((h for t in albums[i] if (h := front_hash(t))), None) for i in ids}

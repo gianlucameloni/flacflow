@@ -9,6 +9,7 @@ import { Button } from "../components/ui/Button";
 import { Dialog } from "../components/ui/Dialog";
 import { useT } from "../i18n";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
+import { VersionIntegration } from "./VersionIntegration";
 
 function trackRows(tracks: EditionTrack[][]) {
   const rows = new Map<string, { disc: number; pos: number; cells: Map<number, EditionTrack> }>();
@@ -60,6 +61,7 @@ export function VersionComparison({ albums, data, initial, onClose }: {
   const [token, setToken] = useState(data.groups[initial]?.token);
   const [picked, setPicked] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [integration, setIntegration] = useState(false);
   const resolution = useVersionDecision(onClose);
   const group = data.groups.find((item) => item.token === token) ?? data.groups[0]!;
   const byId = new Map(albums.map((a) => [a.id, a]));
@@ -75,6 +77,11 @@ export function VersionComparison({ albums, data, initial, onClose }: {
     </tr>
   );
   const tags = Object.keys(data.albums[group.album_ids[0]!]!.tags);
+  if (integration && selected && valid) {
+    return <VersionIntegration workspaceId={data.workspace_id} group={group.token} audio={selected}
+      alternatives={list.filter((album) => album.id !== selected.id)}
+      onBack={() => setIntegration(false)} onApply={onClose} />;
+  }
   return (
     <Dialog open size="full" busy={resolution.isPending} testId="version-comparison" onClose={onClose} title={t("versions.compare")}
       subtitle={t("versions.help")}
@@ -82,6 +89,9 @@ export function VersionComparison({ albums, data, initial, onClose }: {
         <Button disabled={resolution.isPending} onClick={onClose}>{t("versions.later")}</Button>
         <Button disabled={!valid || resolution.isPending} onClick={() => resolution.mutate({ ...context, action: "distinct" })}>
           {t("versions.distinct")}
+        </Button>
+        <Button disabled={!selected || !valid || resolution.isPending} onClick={() => setIntegration(true)}>
+          {t("versionIntegration.open")}
         </Button>
         <Button variant="primary" data-testid="versions-choose" disabled={!selected || !valid || resolution.isPending}
           onClick={() => selected && resolution.mutate({ ...context, action: "choose", album_id: selected.id })}>

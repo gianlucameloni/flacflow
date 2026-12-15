@@ -69,7 +69,8 @@ def locked(fn: Callable[..., Any]) -> Callable[..., Any]:
 class TrackChange:
     track_id: int
     # facets: "tags" ({key: [values]}), "pictures" ([refs]) and/or "album"
-    # ({"album_id": int, "position": int}: grouping corrections, DESIGN 3.2)
+    # ({"album_id": int, "position": int}: grouping corrections, DESIGN 3.2).
+    # One row may also carry changed workspace edition exclusions ({member token: bool}).
     before: dict[str, Any]
     after: dict[str, Any]
 
@@ -169,6 +170,17 @@ def _set_facets(track: Track, facets: dict[str, Any]) -> None:
         track.position = int(facets["album"]["position"])
 
 
+def _set_edition_exclusions(ws: Workspace, facets: dict[str, Any]) -> None:
+    if "edition_exclusions" in facets:
+        excluded = set(ws.version_review.get("excluded", []))
+        for member, is_excluded in facets["edition_exclusions"].items():
+            if is_excluded:
+                excluded.add(member)
+            else:
+                excluded.discard(member)
+        ws.version_review = {**ws.version_review, "excluded": sorted(excluded)}
+
+
 @locked
 def record_changeset(
     session: Session, ws: Workspace, label: Any, changes: list[TrackChange], kind: str = "edit"
@@ -191,6 +203,7 @@ def record_changeset(
     for c in changes:
         session.add(Change(changeset_id=cs.id, track_id=c.track_id, before=c.before, after=c.after))
         _set_facets(tracks[c.track_id], c.after)
+        _set_edition_exclusions(ws, c.after)
         session.add(tracks[c.track_id])
     ws.undo_cursor = cs.seq
     session.add(ws)
@@ -309,7 +322,7 @@ def undo(session: Session, ws: Workspace, expected_revision: str | None = None) 
         raise OverlayError(Msg("history.changed"))
     if cs is None:
         return None
-    _apply(session, cs, "before")
+    _apply(session, ws, cs, "before")
     ws.undo_cursor = cs.seq - 1
     session.add(ws)
     session.commit()
@@ -321,7 +334,7 @@ def redo(session: Session, ws: Workspace) -> Changeset | None:
     cs = _changeset_at(session, ws, ws.undo_cursor + 1)
     if cs is None:
         return None
-    _apply(session, cs, "after")
+    _apply(session, ws, cs, "after")
     ws.undo_cursor = cs.seq
     session.add(ws)
     session.commit()
@@ -341,14 +354,14 @@ def move_history(
         raise OverlayError(Msg("history.timeline_changed"))
     backwards = target < cursor
     for cs in reversed(steps) if backwards else steps:
-        _apply(session, cs, "before" if backwards else "after")
+        _apply(session, ws, cs, "before" if backwards else "after")
     ws.undo_cursor = target
     session.add(ws)
     session.commit()
     return steps[0] if backwards else steps[-1]
 
 
-def _apply(session: Session, cs: Changeset, side: Literal["before", "after"]) -> None:
+def _apply(session: Session, ws: Workspace, cs: Changeset, side: Literal["before", "after"]) -> None:
     changes = session.exec(select(Change).where(Change.changeset_id == cs.id)).all()
     tracks = {
         t.id: t
@@ -359,7 +372,9 @@ def _apply(session: Session, cs: Changeset, side: Literal["before", "after"]) ->
     for c in changes:
         t = tracks.get(c.track_id)
         if t is not None:
-            _set_facets(t, c.before if side == "before" else c.after)
+            facets = c.before if side == "before" else c.after
+            _set_facets(t, facets)
+            _set_edition_exclusions(ws, facets)
             session.add(t)
 
 
