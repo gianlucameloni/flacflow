@@ -70,6 +70,13 @@ def run_migrations(engine: Engine, legacy_roots: dict[str, str] | None = None) -
             conn.commit()
 
 
+def begin_write(session: Session) -> None:
+    """Reserve the SQLite writer before reading state for a dependent update."""
+    connection = session.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def session_scope(engine: Engine) -> Iterator[Session]:
     with Session(engine) as session:
         yield session

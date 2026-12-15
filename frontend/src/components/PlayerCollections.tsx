@@ -1,4 +1,4 @@
-import { Download, Heart, ListEnd, Pencil, Play, Trash2 } from "lucide-react";
+import { Download, Heart, ListEnd, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { memo, useState } from "react";
 import type { LibraryTrackAvailability } from "../api/types";
 import { clearListeningHistory, setListeningHistory, toggleLibraryFavorite, useLibraryListening } from "../audio/libraryListening";
@@ -9,6 +9,7 @@ import {
 import type { PlayItem } from "../audio/playQueue";
 import { fmtDateTime, useT } from "../i18n";
 import { usePlayer } from "./Player";
+import { SharePlaylistDialog } from "./SharedLibraryCollections";
 import { toast } from "./Toast";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -35,6 +36,7 @@ export const PlayerCollections = memo(function PlayerCollections() {
   const { favorites, historyEnabled, history } = useLibraryListening();
   const [playlists, setPlaylists] = useState(readLibraryPlaylists);
   const [name, setName] = useState("");
+  const [share, setShare] = useState<{ name: string; items: PlayItem[] }>();
   const [newName, setNewName] = useState("");
   const [confirm, setConfirm] = useState<Confirmation>();
   const [conflict, setConflict] = useState(false);
@@ -111,6 +113,7 @@ export const PlayerCollections = memo(function PlayerCollections() {
         <input className="input mt-1 w-full" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
       </label>
       <Button type="submit" disabled={!name.trim()}>{t("player.savePlaylist")}</Button>
+      <Button icon={Share2} onClick={() => setShare({ name, items: queue })}>{t("shared.shareQueue")}</Button>
     </form>}
     {(playlists.length > 0 || favorites.length > 0 || history.length > 0) && availability.isError &&
       <div role="status" className="flex items-center justify-between gap-2 text-sm">
@@ -133,6 +136,8 @@ export const PlayerCollections = memo(function PlayerCollections() {
                 disabled={available.length === 0} onClick={() => p.append(available)} />
               <Button icon={Download} size="sm" variant="ghost" iconOnly label={t("player.collectionExport", { name: playlist.name })}
                 disabled={!!exporting} onClick={() => void download(playlist)} />
+              <Button icon={Share2} size="sm" variant="ghost" iconOnly label={t("shared.shareCopy", { name: playlist.name })}
+                onClick={() => setShare({ name: playlist.name, items: playlist.items })} />
               <Button icon={Pencil} size="sm" variant="ghost" iconOnly label={t("player.collectionRename", { name: playlist.name })}
                 onClick={() => { setNewName(playlist.name); setConflict(false); setConfirm({ type: "rename", playlist }); }} />
               <Button icon={Trash2} size="sm" variant="ghost" iconOnly label={t("player.queueRemove", { title: playlist.name })}
@@ -168,6 +173,7 @@ export const PlayerCollections = memo(function PlayerCollections() {
         {history.map(({ item, playedAt }) => renderTrack(item, item.libraryId!, playedAt))}
       </ol>}
     </details>
+    {share && <SharePlaylistDialog initialName={share.name} items={share.items} close={() => setShare(undefined)} />}
     {confirm && <Dialog open destructive={confirm.type !== "rename"} onClose={() => setConfirm(undefined)}
       title={confirm.type === "clear" ? t("player.clearHistoryConfirm") : confirm.type === "rename" ? t("player.collectionRename", { name: confirm.playlist.name })
         : confirm.type === "replace" ? t("player.collectionReplace", { name: confirm.playlist.name }) : t("player.collectionDelete", { name: confirm.playlist.name })}

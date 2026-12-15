@@ -543,3 +543,21 @@ class LibraryListen(SQLModel, table=True):
     track: int | None = None
     seconds: float | None = None
     coverage: float | None = None
+
+
+class LibrarySharedPlaylist(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    name_key: str = Field(unique=True)
+    track_ids: list[int] = Field(sa_column=Column(JSON, nullable=False))
+    comment: str = ""
+    created_at: int = Field(sa_type=BigInteger)
+    updated_at: int = Field(sa_type=BigInteger)
+    revision: int = 1
+
+
+class LibrarySharedFavorite(SQLModel, table=True):
+    track_id: int = Field(primary_key=True)
+    created_at: int = Field(sa_type=BigInteger)

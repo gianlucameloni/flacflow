@@ -17,7 +17,8 @@ from ..db.models import (
     LibraryListeningOptions,
     LibraryTrack,
 )
-from . import library, library_formats, library_playlist, subsonic_catalog
+from ..db.session import begin_write
+from . import library, library_formats, library_playlist, library_shared, subsonic_catalog
 from .versions import normalized
 
 DAY_MS = 86_400_000
@@ -32,10 +33,6 @@ def now_ms() -> int:
 
 def options(session: Session) -> LibraryListeningOptions:
     return session.get(LibraryListeningOptions, 1) or LibraryListeningOptions()
-
-
-def begin_write(session: Session) -> None:
-    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def _prune(session: Session, config: LibraryListeningOptions, now: int) -> None:
@@ -219,7 +216,7 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         "history": [_event_view(event, entries[event.track_id].status == "available") for event in recent[:PAGE_SIZE]],
         "more": len(recent) > PAGE_SIZE, "plays": 0, "seconds": 0.0, "unknown": 0, "completed": 0, "trend": [],
         "hours": [], "weekdays": [], "artists": [], "albums": [], "tracks": [],
-        "unfinished": [], "unfinished_albums": [], "rediscover": [], "unheard": [],
+        "unfinished": [], "unfinished_albums": [], "rediscover": [], "old_favorites": [], "unheard": [],
     }
     if config.started_at is None:
         return result
@@ -280,6 +277,14 @@ def dashboard(session: Session, access: library.Access, days: int, page: int) ->
         result["rediscover"] = _pick_matching(session, access, (
             row for row in session.exec(ordered).yield_per(128) if key_for(row[0], row[1]) in old
         ))
+    old_favorites = [row for row in library_shared.favorites(session) if row.created_at <= now - 30 * DAY_MS]
+    available_favorites = library_shared.exports(session, access, (row.track_id for row in old_favorites))
+    for favorite in old_favorites:
+        entry = available_favorites.get(favorite.track_id)
+        if entry and (key_for(entry.track, entry.album) not in latest or key_for(entry.track, entry.album) in old):
+            result["old_favorites"].append(_track_view(entry.track, entry.album))
+            if len(result["old_favorites"]) == DISCOVERY_SIZE:
+                break
     incomplete = {key for key, event in latest.items() if event.coverage is not None and event.coverage < COMPLETE}
     if incomplete:
         result["unfinished"] = _pick_matching(session, access, (

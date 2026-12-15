@@ -87,11 +87,7 @@ function ListeningDialog({ close }: { close: () => void }) {
     </Alert>}
     {!options.error && (options.isPending || (config?.started_at && stats.isPending && tab !== "privacy"))
       && <p role="status">{t("common.loading")}</p>}
-    {config && !config.enabled && tab !== "privacy" && <Alert>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {t("listening.off")} <Button size="sm" onClick={() => changeTab("privacy")}>{t("listening.privacy")}</Button>
-      </div>
-    </Alert>}
+    {config && !config.enabled && tab !== "privacy" && <Alert>{t("listening.off")}</Alert>}
     {tab === "overview" && stats.data && <>
       <label className="flex items-center gap-2 text-sm">{t("listening.period")}
         <select className="select" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
@@ -120,6 +116,7 @@ function ListeningDialog({ close }: { close: () => void }) {
     {tab === "discover" && stats.data && <div className="grid gap-3 sm:grid-cols-2">
       <TrackGroup title="listening.unheard" tracks={stats.data.unheard} />
       <TrackGroup title="listening.rediscover" tracks={stats.data.rediscover} />
+      <TrackGroup title="listening.oldFavorites" tracks={stats.data.old_favorites} />
       <TrackGroup title="listening.unfinishedAlbums" tracks={stats.data.unfinished_albums}
         detail={(row) => t("listening.albumProgress", { n: row.completed, total: row.total })} />
       <TrackGroup title="listening.unfinishedTracks" tracks={stats.data.unfinished} />
