@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
@@ -33,6 +33,7 @@ from ..db.models import ExportRun, MediaServer, utcnow
 from ..i18n import LocalizedError, LocalizedValueError, Msg, join
 from .events import EventBus
 from .export.profiles import DESTINATIONS
+from .http_policy import OPENER, same_origin
 from .notifications import Notifier, validate_url
 
 log = logging.getLogger("flacflow.media_servers")
@@ -96,21 +97,6 @@ def clean_path_map(raw: Any) -> list[dict[str, str]]:
             raise LocalizedValueError(Msg("media.v.map_server_prefix"))
         out.append({"from": Path(src).as_posix(), "to": dst if dst in ("/", "\\") else dst.rstrip("/\\")})
     return out
-
-
-def origin(url: Any) -> tuple[str, str, int | None]:
-    """``(scheme, host, port)`` of a URL (default ports filled in), for the "same server?" check."""
-    parts = urlsplit(str(url or "").strip())
-    scheme = parts.scheme.lower()
-    try:
-        port = parts.port or {"http": 80, "https": 443}.get(scheme)
-    except ValueError:
-        port = None
-    return scheme, (parts.hostname or "").lower(), port
-
-
-def same_origin(a: Any, b: Any) -> bool:
-    return origin(a) == origin(b)
 
 
 def clean_config(
@@ -306,17 +292,6 @@ def build_test(kind: str, cfg: dict[str, Any], salt: str | None = None) -> list[
 
 
 # ------------------------------------------------------------------ transport
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Never follow a redirect: the tokens are in the request headers / query and must not be
-    forwarded to another address."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]  # noqa: ANN001, ANN201
-        return None
-
-
-OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def http_send(req: Req, timeout: float) -> tuple[int, bytes]:

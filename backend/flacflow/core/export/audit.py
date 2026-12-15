@@ -27,6 +27,7 @@ from ...settings import Settings
 from .. import history, overlay, replaygain, sources
 from .. import tags as T
 from ..lossy import payload_digest
+from ..media_input import LOCAL_AUDIO
 from ..paths import resolve_inside
 from ..procgate import ProcessGate
 from . import verify
@@ -238,8 +239,7 @@ def _audio(
             "-hide_banner",
             "-v",
             "error",
-            "-i",
-            str(path),
+            *LOCAL_AUDIO, "-i", str(path),
             "-vn",
             "-f",
             "s16le",

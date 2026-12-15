@@ -237,7 +237,7 @@ def download_settings(
     return Response(
         json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 

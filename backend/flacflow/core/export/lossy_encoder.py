@@ -32,6 +32,7 @@ from mutagen.oggopus import OggOpus
 
 from ...i18n import LocalizedError, Msg
 from .. import tags as T
+from ..media_input import LOCAL_AUDIO
 from .flac_lite import DEPTH_CAP, LiteDecision
 from .flac_lite import decide as lite_decide
 from .flac_writer import Cancelled, tmp_path_for
@@ -52,7 +53,7 @@ def _encoder_names() -> frozenset[str]:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return frozenset()
-    r = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True)
+    r = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20)
     return frozenset(
         parts[1] for line in r.stdout.splitlines()
         if len(parts := line.split()) > 1 and parts[0].startswith(("A", "V", "S")) and len(parts[0]) == 6
@@ -82,7 +83,7 @@ def alac_decision(cfg: OpusConfig, sample_rate: int, bit_depth: int) -> LiteDeci
 
 def alac_ffmpeg_args(src: Path, out: Path, d: LiteDecision, bit_depth: int) -> list[str]:
     args = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src),
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *LOCAL_AUDIO, "-i", str(src),
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
         "-fflags", "+bitexact", "-flags:a", "+bitexact",
     ]
@@ -110,7 +111,7 @@ def ffmpeg_args(src: Path, out: Path, cfg: OpusConfig, sample_rate: int, channel
     if af and has_soxr():
         af.append("resampler=soxr")
     args = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src),
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *LOCAL_AUDIO, "-i", str(src),
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
         "-fflags", "+bitexact", "-flags:a", "+bitexact",
     ]

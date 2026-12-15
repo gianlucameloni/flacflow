@@ -20,17 +20,15 @@ mkdir -p "$CFG"
 probe="$CFG"
 [ -e "$CFG/flacflow.db" ] && probe="$CFG/flacflow.db"
 if [ "$(stat -c '%u:%g' "$probe")" != "$PUID:$PGID" ] || [ "$(stat -c '%u:%g' "$CFG")" != "$PUID:$PGID" ]; then
-    chown -R "$PUID:$PGID" "$CFG" 2>/dev/null || echo "entrypoint: warning: could not chown $CFG" >&2
+    find "$CFG" -path "$CFG/hooks" -prune -o -exec chown -h "$PUID:$PGID" {} + 2>/dev/null || echo "entrypoint: warning: could not chown $CFG" >&2
 fi
 
-# Command after export (DESIGN 17.10): the administrator drops scripts into /config/hooks on the
-# host; the app only lists and runs them (as PUID, never as root). ``tmp`` holds the result file
-# handed to them. Created here when missing, owned like the rest of /config.
-for d in hooks tmp; do
-    if [ ! -d "$CFG/$d" ]; then
-        mkdir -p "$CFG/$d" && chown "$PUID:$PGID" "$CFG/$d" 2>/dev/null || echo "entrypoint: warning: could not create $CFG/$d" >&2
-    fi
-done
+# The administrator controls hooks. Never change ownership of existing scripts.
+if [ ! -e "$CFG/hooks" ] && [ ! -L "$CFG/hooks" ]; then
+    mkdir -m 755 "$CFG/hooks"
+fi
+mkdir -p "$CFG/tmp"
+chown -h "$PUID:$PGID" "$CFG/tmp"
 
 # Optional staging volume for extracted ZIPs (FLACFLOW_STAGING): make its root writable for the app
 if [ -n "${FLACFLOW_STAGING:-}" ]; then

@@ -29,6 +29,7 @@ from . import tags as T
 from .export.flac_writer import decoded_pcm_md5, source_md5
 from .export.lossy_encoder import atoms_to_tags
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 
 DSD_AUTO, DSD_882, DSD_1764 = "auto", "88.2", "176.4"
 DSD_RATES = (DSD_AUTO, DSD_882, DSD_1764)
@@ -100,10 +101,13 @@ def probe(path: Path, dsd_setting: str = DSD_AUTO) -> Probe:
     be converted (AAC in an ``.m4a``, compressed codecs in WAV/AIFF, unreadable files)."""
     ext = path.suffix.lower()
     exe = _tool("ffprobe")
-    r = subprocess.run(
-        [exe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", "--", str(path)],
-        capture_output=True, text=True, stdin=subprocess.DEVNULL,
-    )
+    try:
+        r = subprocess.run(
+            [exe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", *LOCAL_AUDIO, "--", str(path)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ConvertError(Msg("convert.unreadable", name=path.name, error="ffprobe timeout")) from exc
     try:
         doc = json.loads(r.stdout or "{}")
     except ValueError:
@@ -310,7 +314,7 @@ def write_flac_tags(path: Path, tags: T.Tags, pics: list[Picture]) -> None:
 
 
 def _ffmpeg_cmd(ffmpeg: str, p: Probe) -> list[str]:
-    cmd = [ffmpeg, "-v", "error", "-nostdin", "-i", str(p.path), "-map", "0:a:0", "-vn", "-sn"]
+    cmd = [ffmpeg, "-v", "error", "-nostdin", *LOCAL_AUDIO, "-i", str(p.path), "-map", "0:a:0", "-vn", "-sn"]
     if p.kind == "dsd":
         cmd += ["-ar", str(p.sample_rate)]
     return [*cmd, "-acodec", f"pcm_s{p.bits}le", "-f", f"s{p.bits}le", "-"]

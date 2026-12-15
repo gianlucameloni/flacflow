@@ -4,7 +4,7 @@ Clean up album tags and covers before you add a purchase to your music library. 
 
 Edits stay in a local database. You can compare the original filenames with the proposed ones, then export a FLAC copy for your library and a smaller copy for your phone in one pass. The originals stay where they are unless you choose to move or delete them during cleanup.
 
-![Seven albums in the workspace, five ready to export and two awaiting a decision](docs/assets/workspace.png)
+![Seven albums in the workspace, four ready to export and three awaiting a decision](docs/assets/workspace.png)
 
 ## Try FlacFlow
 
@@ -26,6 +26,7 @@ The [online guide](https://gianlucameloni.github.io/flacflow/) walks through the
 
 - Open [folders or ZIP downloads](docs/guide/workspace.md#opening-purchases), including ALAC, WAV, AIFF and DSD sources. Split a [single-image FLAC using its CUE sheet](docs/guide/workspace.md#cue-sheets-with-one-flac-image) and keep both originals.
 - Fix recurring tag issues with [provider rules](docs/guide/rules.md) or edit tracks in the [tag grid](docs/guide/workspace.md#tag-grid). Save [column layouts](docs/guide/workspace.md#column-layouts), revisit [earlier edits](docs/guide/workspace.md#edit-timeline), and use `Ctrl+K` or `⌘K` to [find a command](docs/guide/workspace.md#command-palette). You can also [look up lyrics](docs/guide/workspace.md#lyrics), [compare cover artwork](docs/guide/quality.md#find-a-better-cover), and [check tags against an online release](docs/guide/workspace.md#compare-online-editions).
+- [Check tag coverage](docs/guide/workspace.md#tag-coverage-and-online-fill) across a purchase, look up missing fields in bulk and review suggested changes before applying them.
 - Download an [album quality report](docs/guide/quality.md#album-quality-report) with integrity, spectral findings, dynamic range, true peak and clipping. Compare [two editions in the same workspace](docs/guide/quality.md#compare-two-editions).
 - Choose a [starter export profile](docs/guide/export.md#starter-profiles), choose a [folder layout](docs/guide/templates.md#ready-made-naming-templates) and check the preview. Export to FLAC, MP3, Opus, AAC, ALAC or reduced-resolution FLAC. [Verify the output](docs/guide/export.md#post-export-verification) or [recover missing files from an interrupted run](docs/guide/export.md#recovering-a-partial-export).
 - [Copy missing tracks](docs/guide/tools.md#copy-to-player) to a mounted player or memory card, or choose albums and playlists. You can opt in to updates of copies that FlacFlow previously verified. On macOS exFAT, you can copy new tracks and leave existing ones in place.

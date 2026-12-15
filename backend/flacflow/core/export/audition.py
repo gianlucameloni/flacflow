@@ -14,6 +14,7 @@ import mutagen
 from ...db.models import EncoderProfile, Track
 from ...i18n import fail
 from ..audio_window import MAX_PCM_BYTES, WINDOW_SECONDS
+from ..media_input import LOCAL_AUDIO
 from . import flac_lite, lossy_encoder, mp3_encoder, profiles
 
 MAX_BYTES = 96 * 1024 * 1024
@@ -80,7 +81,7 @@ def pipeline(
     # A non-seekable MP4 needs fragments. Decode the actual encoded packets and
     # transport them losslessly so playback does not require browser ALAC/AAC.
     args[-3:] = ["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4", "-"]
-    decode = ["ffmpeg", "-nostdin", "-v", "error", "-i", "-", "-map", "0:a:0",
+    decode = ["ffmpeg", "-nostdin", "-v", "error", *LOCAL_AUDIO, "-i", "pipe:0", "-map", "0:a:0",
               "-c:a", "flac", "-sample_fmt", "s32", "-f", "flac", "-"]
     return Preview([args], phone.codec.upper(), "FLAC", "audio/flac", decode)
 
@@ -105,7 +106,7 @@ def render_window(
     trim = (f"atrim=start_sample={priming},asetpts=N/SR/TB,aresample={rate},"
             f"atrim=start_sample={frame}:end_sample={frame + frames}")
     pcm = [
-        "ffmpeg", "-nostdin", "-v", "error", "-i", "-", "-map", "0:a:0", "-af", trim,
+        "ffmpeg", "-nostdin", "-v", "error", *LOCAL_AUDIO, "-i", "pipe:0", "-map", "0:a:0", "-af", trim,
         "-ac", str(channels), "-f", "f32le", "-c:a", "pcm_f32le", "-",
         # Drain the rest of the bounded input after the final output frame.
         # Otherwise FFmpeg can close its input early and break the encoder pipe.

@@ -18,6 +18,7 @@ from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.accuraterip_routes import router as accuraterip_router
+from .api.analysis_routes import _SPECTROGRAM_PROCS
 from .api.analysis_routes import router as analysis_router
 from .api.artist_credit_routes import router as artist_credit_router
 from .api.backup_routes import router as backup_router
@@ -47,6 +48,7 @@ from .api.routes import router
 from .api.settings_routes import router as settings_router
 from .api.subsonic_routes import access_filter
 from .api.subsonic_routes import router as subsonic_router
+from .core.accuraterip import DECODERS as ACCURATERIP_DECODERS
 from .core.analysis_job import AnalysisManager
 from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
@@ -153,12 +155,11 @@ class UploadCapMiddleware:
                         length = int(v)
                     except ValueError:
                         length = None
-            if length is None and cap == MAX_UPLOAD_BYTES:
-                # a chunked body has no declared size: the comparison upload needs it up front
+            if length is None or length < 0:
+                # a chunked body has no declared size: require a bounded upload before spooling
                 resp = JSONResponse({"detail": detail(Msg("cmp.length_required"))}, status_code=411)
                 await resp(scope, receive, send)
                 return
-            length = length or 0
             if length > cap + 64 * 1024:
                 resp = JSONResponse({"detail": detail(msg)}, status_code=413)
                 await resp(scope, receive, send)
@@ -316,6 +317,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backups.stop()
         purchases.stop()
         auto.stop()
+        _SPECTROGRAM_PROCS.kill_all()
+        ACCURATERIP_DECODERS.kill_all()
         integrity.cancel()
         analysis.cancel()
         lyrics.cancel(wait=True, discard=True)
@@ -340,7 +343,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CustomHeaderMiddleware)
     app.add_middleware(LangMiddleware)
     hosts = settings.allowed_host_list
-    if hosts != ["*"]:  # added last = outermost: the Host check runs first
+    if hosts == ["*"]:
+        logging.getLogger("flacflow").warning(
+            "Host validation is disabled. Set FLACFLOW_ALLOWED_HOSTS to your server names and addresses."
+        )
+    else:  # added last = outermost: the Host check runs first
         # loopback names are always accepted: the container healthcheck calls 127.0.0.1, and a DNS
         # rebinding page sends its own host name, never a loopback one
         hosts = [*hosts, *(h for h in LOOPBACK_HOSTS if h not in hosts)]

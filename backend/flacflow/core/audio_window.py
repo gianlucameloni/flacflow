@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.responses import Response
 
 from ..i18n import fail
+from .media_input import LOCAL_AUDIO
 from .procgate import ProcessGate
 
 WINDOW_SECONDS = 24
@@ -28,7 +29,7 @@ def read_audio_window(
     coarse = max(0.0, start - 1.0)
     seek = ["-ss", f"{coarse:.6f}"] if coarse else []
     cmd = [
-        "ffmpeg", "-nostdin", "-v", "error", *seek, "-i", str(path), "-ss", f"{start - coarse:.6f}",
+        "ffmpeg", "-nostdin", "-v", "error", *seek, *LOCAL_AUDIO, "-i", str(path), "-ss", f"{start - coarse:.6f}",
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", f"{seconds:.6f}", "-ar", str(rate),
         "-ac", str(channels), "-f", "f32le", "-c:a", "pcm_f32le", "-",
     ]

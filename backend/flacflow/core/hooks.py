@@ -96,10 +96,13 @@ def script_usable(folder: Path, name: str) -> bool:
         return False
     p = folder / name
     try:
+        folder_mode = os.lstat(folder).st_mode
+        if not stat.S_ISDIR(folder_mode) or folder_mode & stat.S_IWOTH:
+            return False
         st = os.lstat(p)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and os.access(p, os.X_OK)
+    return stat.S_ISREG(st.st_mode) and not st.st_mode & stat.S_IWOTH and os.access(p, os.X_OK)
 
 
 def list_scripts(settings: Settings) -> list[str]:

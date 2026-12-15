@@ -53,7 +53,8 @@ services:
       FLACFLOW_FANART_API_KEY: "${FLACFLOW_FANART_API_KEY:-}"
       FLACFLOW_DISCOGS_TOKEN: "${FLACFLOW_DISCOGS_TOKEN:-}"
 
-      # Recommended. List the hostnames and IP addresses you use to reach FlacFlow.
+      # Set this to the hostnames and IP addresses you use to reach FlacFlow.
+      # An unset value accepts any Host header and leaves DNS rebinding protection off.
       # FLACFLOW_ALLOWED_HOSTS: "localhost,flacflow.home.lan,192.168.1.10"
       # ROOT_PATH: "/flacflow"     # Only when a proxy serves the app under this prefix
       # FLACFLOW_DISC_REGEX: ""    # Initial disc folder pattern. Later, edit it in Settings.

@@ -25,6 +25,7 @@ from sqlmodel import Session, col, select
 
 from ..db.models import NotificationTarget, utcnow
 from ..i18n import LANGS, LocalizedError, LocalizedValueError, Msg, error_msg, is_msg, join, render
+from .http_policy import OPENER, same_origin
 
 log = logging.getLogger("flacflow.notifications")
 
@@ -93,8 +94,12 @@ def validate_url(raw: Any, what: Any = "URL") -> str:
     if not isinstance(raw, str) or not raw.strip():
         raise LocalizedValueError(Msg("notify.v.missing", what=what))
     raw = raw.strip()
-    parts = urlsplit(raw)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    try:
+        parts = urlsplit(raw)
+        valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+    except ValueError:
+        valid = False
+    if not valid:
         raise LocalizedValueError(Msg("notify.v.url_invalid", what=what))
     return raw
 
@@ -127,12 +132,14 @@ def clean_config(
     kind: str, cfg: dict[str, Any], old: dict[str, Any] | None = None, require_secret: bool = True
 ) -> dict[str, Any]:
     """Validate and normalize the provider settings. ``token`` / ``headers`` given as ``None``
-    (or absent) keep the stored value from ``old``; a string / dict replaces it. A missing Gotify
+    (or absent) keep the stored value only at the same origin; a string / dict replaces it. A missing Gotify
     token is an error unless ``require_secret`` is off (settings import)."""
     old = old or {}
     if kind not in KINDS:
         raise LocalizedValueError(Msg("notify.v.unknown_kind"))
     out: dict[str, Any] = {"url": validate_url(cfg.get("url"), Msg("notify.v.what_server_url"))}
+    if not same_origin(old.get("url"), out["url"]):
+        old = {}
     token = cfg.get("token")
     out["token"] = old.get("token", "") if token is None else str(token).strip()
     if kind == "ntfy":
@@ -323,7 +330,7 @@ def build_message(event: str, data: dict[str, Any], lang: str = DEFAULT_LANGUAGE
 
 def _post(url: str, data: bytes, headers: dict[str, str]) -> None:
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
+    with OPENER.open(req, timeout=TIMEOUT) as resp:  # noqa: S310
         if resp.status >= 400:
             raise NotificationError(Msg("notify.http", code=resp.status))
         resp.read(4096)
@@ -394,7 +401,7 @@ def send_once(kind: str, cfg: dict[str, Any], msg: Message, version: str = "") -
             return
         except urllib.error.HTTPError as exc:
             last = Msg("notify.http", code=exc.code)
-            if 400 <= exc.code < 500 and exc.code != 429:
+            if 300 <= exc.code < 500 and exc.code != 429:
                 break  # a client error will not fix itself
         except urllib.error.URLError as exc:
             last = Msg("notify.conn_failed", reason=str(exc.reason))

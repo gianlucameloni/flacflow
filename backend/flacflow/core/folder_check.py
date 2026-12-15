@@ -59,6 +59,7 @@ from .export.verify import VerifyCancelled, VerifyError, _decoded_pcm_hash
 from .export.verify import _run as run_cmd
 from .history import streaminfo_md5
 from .integrity import run_flac_test
+from .media_input import LOCAL_AUDIO
 from .procgate import ProcessGate
 
 AUDIO_EXTS = {".flac": "flac", ".mp3": "mp3", ".opus": "opus", ".m4a": "aac"}
@@ -143,7 +144,7 @@ def decode_check(
         return "error", res.message
     try:
         rc, err, _, _ = run_cmd(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(path), "-vn", "-f", "null", "-"],
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(path), "-vn", "-f", "null", "-"],
             registry, cancel,
         )
     except VerifyCancelled as exc:
@@ -202,10 +203,15 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
     """Compare the files a ``flacflow.json`` lists with what is on disk."""
     res: dict[str, Any] = {"present": True, "checked": 0, "ok": 0, "mismatched": [], "missing": [], "error": None}
     try:
-        doc = json.loads((folder / MANIFEST_NAME).read_text(encoding="utf-8"))
+        root = folder.resolve()
+        manifest = folder / MANIFEST_NAME
+        if not dst.inside(root, manifest.resolve()):
+            raise ValueError
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
         files = doc["files"]
-        assert isinstance(files, list)
-    except (OSError, ValueError, KeyError, AssertionError) as exc:
+        if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         res["error"] = Msg("fcheck.manifest_unreadable", type=type(exc).__name__)
         return res
     for f in files:
@@ -213,7 +219,11 @@ def check_manifest(folder: Path, cancel: threading.Event) -> dict[str, Any]:
             raise InterruptedError
         rel = str(f.get("path", ""))
         p = (folder / rel)
-        if not rel or ".." in Path(rel).parts or Path(rel).is_absolute():
+        try:
+            inside = dst.inside(root, p.resolve())
+        except (RuntimeError, OSError, ValueError):
+            inside = False
+        if not inside or not rel or ".." in Path(rel).parts or Path(rel).is_absolute():
             res["mismatched"].append({"path": rel, "reason": Msg("fcheck.manifest_bad_path")})
             continue
         res["checked"] += 1

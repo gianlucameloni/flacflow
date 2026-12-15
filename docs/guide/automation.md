@@ -5,16 +5,16 @@ New purchase detection, automatic mode, notifications, media servers and the com
 ## New purchases
 
 A periodic check looks at the first two levels of `/source` (only the file listing and dates: no extraction and no
-writing) and reports folders and ZIPs with FLACs still to process that are not the open workspace. It does not look at the history:
+writing) and reports folders containing supported audio and ZIPs containing FLACs still to process that are not the open workspace. It does not look at the history:
 whatever is in `/source` has to be processed, and the cleanup (*Archive originals* or *Delete sources and remove*) takes it off the list. If you remove albums from the workspace or copy them to the archive by hand, the originals stay in `/source` and show up again.
 
 - The tray icon in the header is a counter of the new purchases and links to the Workspace, whose empty state lists
-  them (name, type, size, FLACs, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
+  them (name, type, size, audio file count, when found) with *Open*, *Ignore*, *Ignore all* and *Check now* (an immediate check even if the
   automatic one is off). With a workspace open the Workspace says how many are waiting.
 - The inbox keeps *Ignored*, *Deferred* and *Needs attention* states across restarts. Expand *Deferred and ignored* to restore an item. Automatic runs that need intervention retain their reason. Changed audio files or replaced ZIPs are treated as new purchases after they settle. The periodic interval is in Settings › Automation › New purchases (default 5 minutes, `0` = off). The first scan sends one summary of active new purchases.
-- A top-level container (`Acquisti`, `Bandcamp`) with no FLACs of its own is not a purchase: its folders and its
-  ZIPs are. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
-  without FLACs is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.
+- A top-level container (`Acquisti`, `Bandcamp`) with no supported audio of its own is not a purchase: its folders and its
+  ZIPs are, including when it contains only ZIPs. A folder touched less than 30 seconds ago is considered to be copying and is reported on the next check. A folder
+  without audio is looked at again only if its date changes (or with *Check now*). Items that disappeared from the source are forgotten.
 
 ## Automatic mode
 
@@ -50,6 +50,8 @@ Enable the provider's automatic mode and choose *Assisted* under *Mode*. When a 
 
 Use *Review preparation* to see the current proposal. Use *Apply rules…* to approve the tag changes and the normal Export page to approve and start the export separately. The Export page initially selects the preparation's export profile. Source cleanup remains a separate choice after export. Preparation itself leaves the tags, destinations, and source files untouched. The per-provider mode is included when exporting and importing settings.
 
+If the app stops during an automatic export, the interrupted purchase opens in the regular Workspace after restart. Review the export report and recover the missing files before deciding how to handle the originals. No cleanup runs automatically on restart.
+
 ### Simulate automatic mode
 
 With a workspace open, choose *Simulate automatic mode…* in its header. The preview uses the saved recognition settings, provider and Common rules, warning policy, export profile and current destination paths. It shows the proposed audio paths by album, whether the purchase would proceed and what would stop it. A purchase with mixed or uncertain providers is handled as one purchase, so the automatic job would stop before exporting any of its albums.
@@ -70,7 +72,9 @@ export finished (with counts and errors), export failed or interrupted, cleanup 
   go to the log. *Send test notification* sends a message immediately.
 - Tokens and header values are stored in the database, are never returned by the API (you can only replace or remove them) and are not
   in the settings file, except with the *Include secrets* checkbox (off by default) in Import / export. When importing a file without secrets,
-  an existing notification with the same name keeps its own.
+  an existing notification keeps its credentials only when the name, provider, URL scheme, host and port match.
+  Enter credentials again after moving a destination. A Gotify target imported without its token stays disabled.
+  Notifications do not follow redirects. Use the final server URL.
 
 ## Media servers
 
@@ -111,7 +115,7 @@ call a webhook, and so on. The web interface can never run arbitrary commands:
   (for the Unraid stack, `/mnt/user/appdata/flacflow/hooks`) with `chmod +x`. FlacFlow creates the folder at startup if it is missing.
   The interface cannot upload, create, edit or delete a script, and has no field for a command, a path or arguments.
 - What counts as a script: only regular, executable files directly in that folder, with a name made of letters, digits, `.`, `-` and `_`. Symbolic links,
-  sub-folders and any other file are ignored and never listed. Only what is in the folder can run.
+  sub-folders and any other file are ignored and never listed. The hooks folder cannot be a symbolic link. Neither the folder nor its scripts may be world-writable. Only what is in the folder can run.
 - What the interface does: it lists those files and, for each, lets you switch it on, choose the destinations that trigger it (a script runs when the run wrote
   files to one of them), the maximum time (default 300 seconds, up to 3600) and whether it also runs for *automatic mode* runs (default yes). These options are stored in the
   database, travel in the settings file (script names and options only, no secrets) and, when importing, an entry whose script is not in this installation's folder is kept switched off with a warning.

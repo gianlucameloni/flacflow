@@ -57,13 +57,14 @@ For reference folders see [Tools](tools.md#reference-folders).
 | `FLACFLOW_DISC_REGEX` | regex `CD1`/`Disc 2`/… | Initial value of the disc regex (then changed in Settings › Albums and tags › Reading the source) |
 | `FLACFLOW_FANART_API_KEY` | empty | Optional [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for extra album covers. A nonempty environment variable overrides the key in Online services. |
 | `FLACFLOW_DISCOGS_TOKEN` | empty | Optional Discogs personal access token for the [international titles](workspace.md#international-titles) lookup. Wins over the token saved in Settings › Albums and tags › Online services; without any token Discogs is not asked |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Comma-separated addresses of trusted reverse proxies whose forwarding headers Uvicorn should use |
 | `FLACFLOW_ALLOWED_HOSTS` | `*` | Comma-separated list of accepted `Host` headers: protection against DNS rebinding. **Always set it**, e.g. `flacflow.home.lan,192.168.1.10` (the name on the Caddy proxy + the LAN IP/name you open the UI with); `*` = no check. `127.0.0.1`, `localhost` and `::1` are always accepted, so the container healthcheck works |
 
 ## User and permissions
 
 The container starts as root only to apply `PUID`/`PGID`/`UMASK` and drops
-privileges right afterwards (`setpriv`): `/config` is reassigned to `PUID:PGID` (recursively, only if the ownership
-of the database or the folder differs); root's supplementary groups are discarded and, if
+privileges right afterwards (`setpriv`). When database or directory ownership differs, the entrypoint assigns
+`/config` and its contents to `PUID:PGID`, excluding `/config/hooks`. It discards root’s supplementary groups. If
 `PUID` matches a known user in the image, that user's groups are initialized, otherwise only
 the `PGID` group remains. Base images are pinned by digest (`@sha256`, see `Containerfile`).
 
@@ -74,11 +75,12 @@ With `user: "99:100"` in the compose file the container starts unprivileged. The
 - The entrypoint no longer changes the ownership of `/config`, so `/mnt/user/appdata/flacflow` must already belong to 99:100. If Docker creates it, it is owned by root and the database cannot be written. Fix it with:
 
   ```sh
-  mkdir -p /mnt/user/appdata/flacflow && chown -R 99:100 /mnt/user/appdata/flacflow
+  config=/mnt/user/appdata/flacflow
+  mkdir -p "$config" && find "$config" -path "$config/hooks" -prune -o -exec chown -h 99:100 {} +
   ```
 
   An installation that already ran with `PUID`/`PGID` is already owned correctly.
-- The same applies to a separate `FLACFLOW_STAGING` volume and to `/config/hooks` and `/config/tmp`.
+- The same applies to a separate `FLACFLOW_STAGING` volume and to `/config/tmp`. Keep `/config/hooks` administrator-owned. Mount it read-only when possible. The entrypoint preserves its ownership. Executable scripts and their folder must not be world-writable or symlinks.
 - Supplementary groups are not initialised: only the primary group applies. Use `group_add:` in the compose file if the user needs more.
 
 `/source`, `/export`, `/archive` and `/reference` are never chowned in either mode. Command-after-export scripts run as that user in both modes, and running the container as root is refused for them.
@@ -97,7 +99,9 @@ ghcr.io/gianlucameloni/flacflow:latest
 Pin an exact version and check the [release notes](https://github.com/gianlucameloni/flacflow/releases) before upgrading.
 The running version is shown next to the logo and at `/api/version`.
 
-The image includes Python 3.12, `lame`, `flac` and a static build of `ffmpeg`.
+For maintainers, **Attach local build to release** prepares a `stable-channels-<version>` workflow artifact from the final portable ZIP. After the multi-architecture image is ready, review `stable-channels.patch` and apply it with `git apply stable-channels.patch` in the usual channel update branch. To regenerate it locally, run `python3 packaging/channels.py --version X.Y.Z --archive flacflow.zip` using Python 3.11 or later and the matching release download. Run `python3 packaging/channels.py` without arguments to check all five files.
+
+The image includes Python 3.12, `lame`, `flac` and static builds of `ffmpeg` and `ffprobe`.
 
 ## Portainer stack
 

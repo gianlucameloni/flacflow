@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ...i18n import Msg
 from .. import tags as T
+from ..media_input import LOCAL_AUDIO
 from .flac_writer import PictureSpec, rewrite_metadata, tmp_path_for, write_flac
 from .images import CoverOptions
 from .mp3_encoder import EncodeError, ProcessRegistry, has_soxr
@@ -95,7 +96,7 @@ def ffmpeg_args(src: Path, out: Path, cfg: FlacLiteConfig, d: LiteDecision) -> l
     else:
         opts.append("out_sample_fmt=s32")
     args = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src),
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *LOCAL_AUDIO, "-i", str(src),
         "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
         "-fflags", "+bitexact", "-flags:a", "+bitexact",
         "-af", "aresample=" + ":".join(opts),

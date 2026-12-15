@@ -42,6 +42,7 @@ from mutagen.mp3 import MP3
 
 from ...i18n import LocalizedError, Msg, error_msg, join
 from .. import tags as T
+from ..media_input import LOCAL_AUDIO
 from .flac_lite import LiteDecision
 from .flac_writer import PictureSpec, prepare_pictures
 from .id3 import build_id3
@@ -74,8 +75,9 @@ def _run(
     proc = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-    if registry is not None:
-        registry.add(proc, cancel)
+    # Direct checks (for example during cleanup) also need a watchdog.
+    registry = registry or ProcessRegistry()
+    registry.add(proc, cancel)
     h = hashlib.sha256()
     n = 0
     err_chunks: list[bytes] = []
@@ -91,8 +93,7 @@ def _run(
         proc.wait()
         t.join()
     finally:
-        if registry is not None:
-            registry.remove(proc)
+        registry.remove(proc)
     if cancel is not None and cancel.is_set():
         raise VerifyCancelled
     return proc.returncode, b"".join(err_chunks).decode(errors="replace").strip(), h.hexdigest(), n
@@ -265,7 +266,7 @@ def verify_mp3(
         sr, ch = int(info.sample_rate), int(info.channels)
         # full decode: any decoder complaint is a failure; the decoded length gives the duration
         rc, err, _, nbytes = _run(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(dest),
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(dest),
              "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-"],
             registry, cancel,
         )
@@ -347,7 +348,7 @@ def verify_lossy(
         audio = OggOpus(dest) if codec == "opus" else MP4(dest)
         ch = max(1, int(audio.info.channels))
         rc, err, _, nbytes = _run(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(dest),
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(dest),
              "-vn", "-ar", str(_DECODE_RATE), "-ac", str(ch), "-f", "s16le", "-acodec", "pcm_s16le", "-"],
             registry, cancel,
         )
@@ -422,7 +423,7 @@ def _decoded_pcm_hash(
     FLAC and ALAC of the same audio, whatever the depth (samples are left-aligned). ``lenient`` (a
     source known to be corrupt) accepts decoder complaints."""
     rc, err, digest, n = _run(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(path), *_PCM_DECODE],
+        ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(path), *_PCM_DECODE],
         registry, cancel, hash_stdout=True,
     )
     if (rc != 0 or err) and not lenient:
