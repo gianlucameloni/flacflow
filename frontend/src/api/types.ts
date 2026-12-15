@@ -202,6 +202,7 @@ export interface LyricsRequest {
 export type SourceKind = "lossless" | "lossy" | "mixed";
 
 export interface AlbumSummary {
+  has_liner_notes?: boolean;
   version_status?: "pending" | "excluded" | null;
   id: number;
   folder_rel: string;

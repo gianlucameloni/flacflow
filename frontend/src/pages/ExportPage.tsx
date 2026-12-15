@@ -7,6 +7,7 @@ import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
 import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, ProjectedImage, RunAlbum } from "../api/types";
+import { LinerNotes } from "../components/LinerNotes";
 import { AlbumFolderSuffix } from "../components/AlbumFolderSuffix";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
@@ -711,7 +712,8 @@ function RunOutcomes({ r }: { r: ExportRun }) {
 
 // ------------------------------------------------------------------ section 1: profile and albums
 
-function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder }: {
+function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder, onNotes }: {
+  onNotes?: () => void;
   a: AlbumSummary; showSource: boolean; checked: boolean; suffix?: string; onToggle: () => void; onEditFolder: () => void;
 }) {
   const t = useT();
@@ -736,6 +738,10 @@ function AlbumChoiceRow({ a, showSource, checked, suffix, onToggle, onEditFolder
           <AlbumStatus album={a} density="cell" />
         </span>
       </label>
+      {onNotes && <button type="button" disabled={!checked} className="link mr-3 shrink-0 text-xs disabled:opacity-40"
+        aria-label={t("notes.title", { album: albumTitle(a) })} onClick={onNotes}>
+        {t(a.has_liner_notes ? "notes.edit" : "notes.add")}
+      </button>}
       <button
         type="button"
         className="link mr-3 shrink-0 text-xs disabled:opacity-40"
@@ -801,6 +807,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const [dests, setDests] = useState<Record<Destination, boolean> | null>(null);
   const [selected, setSelected] = useState<Set<number> | null>(() => restored ? new Set(restored.selected) : null);
   const [albumSuffixes, setAlbumSuffixes] = useState(() => readExportSuffixes(workspaceId));
+  const [notesAlbum, setNotesAlbum] = useState<AlbumSummary | null>(null);
   const [editingFolder, setEditingFolder] = useState<number | null>(null);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
@@ -1156,7 +1163,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           <SelectionSummary albums={selectedAlbums} />
           <ul ref={albumList} className="max-h-80 divide-y divide-zinc-100 overflow-auto rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" data-testid="album-select">
             {list.map((a) => (
-              <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} />
+              <AlbumChoiceRow key={a.id} a={a} showSource={(titleCounts.get(titleKey(a)) ?? 0) > 1} checked={sel.has(a.id)} suffix={albumSuffixes[a.id]} onToggle={() => toggleAlbum(a.id)} onEditFolder={() => setEditingFolder(a.id)} onNotes={activeDests.includes("flac") ? () => setNotesAlbum(a) : undefined} />
             ))}
           </ul>
         </div>
@@ -1399,6 +1406,9 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
         )}
       </Section>
 
+      {notesAlbum && <LinerNotes album={notesAlbum}
+        tags={(allTracks.data?.tracks ?? []).filter((tr) => tr.album_id === notesAlbum.id).map((tr) => tr.original_tags)} onClose={() => setNotesAlbum(null)}
+        onSaved={() => { setNotesAlbum(null); setTick((n) => n + 1); }} />}
       {folderAlbum && (
         <AlbumFolderSuffix key={folderAlbum.id} album={folderAlbum} suffix={albumSuffixes[folderAlbum.id] ?? ""}
           onApply={(value) => applySuffix(folderAlbum.id, value)} onClose={() => setEditingFolder(null)} />

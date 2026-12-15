@@ -451,6 +451,8 @@ IT: dict[str, Any] = {
     "audition.busy": "Tutti i codificatori sono occupati. Riprova tra poco.",
     "audition.window_large": "Il passaggio supera il limite di memoria del confronto. Scegline uno più breve.",
     "audition.window_range": "Scegli un passaggio all’interno della traccia.",
+    "notes.wait": "Attendi due secondi prima di richiedere un’altra pagina.",
+    "notes.unavailable": "Note non disponibili. Verifica l’URL pubblico di un album o brano Bandcamp oppure incolla le note a mano.",
     "export.plan_changed": "Lo stato è cambiato dopo l'anteprima: rigenera l'anteprima.",
     "export.no_audio": "Nessun file audio compatibile. Scegli una destinazione che corrisponda al formato sorgente.",
     "export.plan_errors": {"one": "Il piano ha {n} errore bloccante", "other": "Il piano ha {n} errori bloccanti"},

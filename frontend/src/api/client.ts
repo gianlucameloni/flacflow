@@ -606,6 +606,12 @@ export const api = {
   trackAudioUrl: (trackId: number) => `api/tracks/${trackId}/audio`,
   spectrogramUrl: (trackId: number, w = 1000, h = 500) => `api/tracks/${trackId}/spectrogram?w=${w}&h=${h}`,
   integrityCancel: () => request<unknown>("api/integrity/cancel", { method: "POST" }),
+  bandcampNotes: (album: number, url: string) =>
+    request<{ source: string; text: string; title: string }>(`api/albums/${album}/liner-notes/bandcamp`, { method: "POST", ...json({ url }) }),
+  linerNotes: (album: number) =>
+    request<{ text: string; source: string; revision: string | null }>(`api/albums/${album}/liner-notes`),
+  saveLinerNotes: ({ album, ...body }: { album: number; text: string; source: string; revision: string | null }) =>
+    request<{ saved: boolean }>(`api/albums/${album}/liner-notes`, { method: "PUT", ...json(body) }),
   exportPlan: (b: ExportPlanInput) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>

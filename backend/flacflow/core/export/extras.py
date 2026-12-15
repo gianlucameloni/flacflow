@@ -31,10 +31,11 @@ MANIFEST_VERSION = 1
 @dataclass
 class SourceExtra:
     sub: str  # POSIX path relative to the album folder ("booklet.pdf", "CD1/cover.png")
-    src: Path
+    src: Path | None
     src_rel: str  # identity (plain relative path, or ``zip!inner``)
     size: int
     mtime_ns: int
+    notes: dict[str, str] | None = None
 
 
 def album_dirs(settings: Settings, album: Album, tracks: Iterable[Track]) -> tuple[Path | None, list[Path]]:
@@ -148,7 +149,7 @@ def build_manifest(
         "profile": profile,
         "album": album,
         "files": [
-            {k: f[k] for k in ("path", "kind", "size", "sha256", "audio_md5") if k in f}
+            {k: f[k] for k in ("path", "kind", "size", "sha256", "audio_md5", "liner_notes") if k in f}
             for f in sorted(files, key=lambda f: (f["path"].casefold(), f["path"]))
         ],
     }

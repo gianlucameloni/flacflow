@@ -451,6 +451,8 @@ EN: dict[str, Any] = {
     "audition.busy": "All encoders are busy. Try again shortly.",
     "audition.window_large": "This comparison passage exceeds the audio memory limit. Choose a shorter passage.",
     "audition.window_range": "Choose a passage within this track.",
+    "notes.wait": "Wait two seconds before requesting another page.",
+    "notes.unavailable": "No readable notes. Check the public Bandcamp album or track URL, or paste your notes manually.",
     "export.plan_changed": "The state changed after the preview: regenerate the preview.",
     "export.no_audio": "No compatible audio files. Choose a destination matching the source format.",
     "export.plan_errors": {"one": "The plan has {n} blocking error", "other": "The plan has {n} blocking errors"},

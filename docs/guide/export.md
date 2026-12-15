@@ -422,6 +422,14 @@ Change the combined format in *Settings › Export › File names*. Existing pro
 output. If an earlier export still exists under a different name, the preview can warn you using
 the saved export history. Check both paths before writing another copy.
 
+## Liner notes for an album
+
+With FLAC selected, choose **Notes** beside the album. Paste plain text, add an optional source and save. This keeps the notes in the current workspace until you remove them or close the workspace. Clear the text and save to leave notes out of future exports. Existing exported files stay in place.
+
+For a public Bandcamp album or track, open **Bandcamp** in the notes dialog. FlacFlow suggests an unambiguous link found in the original tags. **Preview notes** requests only the public page from the artist’s Bandcamp subdomain. It sends no audio or tags. Private links, custom domains, redirects and tracking parameters are unsupported. Compare the title and credits with your purchase before replacing your draft. If the page has no readable credits or description, paste the text manually.
+
+Check the extra files in the preview. Each FLAC album folder receives a verified UTF-8 `liner-notes.txt`. A source extra with the same destination causes a plan conflict. When the provenance manifest is enabled, the entry includes the user-supplied source, save time and SHA-256. Avoid putting private links in the source field.
+
 ## Extra files and provenance manifest
 
 Two export profile options, for the FLAC destination only.

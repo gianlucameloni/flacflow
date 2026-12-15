@@ -224,6 +224,7 @@ def album_summary(album: Album, tracks: list[Track]) -> dict[str, Any]:
     return {
         "id": album.id,
         "folder_rel": album.folder_rel,
+        "has_liner_notes": bool(album.liner_notes),
         "folder_name": folder_name(album.folder_rel) or album.folder_rel,
         "name": name,
         "artist": artist,
