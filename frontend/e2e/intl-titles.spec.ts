@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Route } from "@playwright/test";
-import type { ExportProfile } from "../src/api/types";
+import type { ExportProfile, ExportRun } from "../src/api/types";
 import { type Api, expect, test } from "./fixtures";
 
 // DESIGN 18.10: the international titles review. The lookup itself (MusicBrainz, Discogs) is mocked at the
@@ -179,6 +179,10 @@ test("one name applies to solo, confirmed inline and multi-value artist credits 
   await expect(destination(albumPreview, "flac").getByTestId("intl-export-ALBUMARTIST").locator("div")).toHaveText([
     `${person} (${alternate})、${commaName} (Hoshino, Inc.)`, "RADWIMPS",
   ]);
+  await panel.getByTestId("intl-clear").click();
+  await expect(nameInput).toHaveValue(alternate);
+  await expect(panel.getByTestId("intl-apply")).toBeDisabled();
+  await panel.getByRole("checkbox", { name: "Includi le modifiche ai singoli artisti" }).check();
   await panel.getByTestId("intl-apply").click();
   await expect(panel).toBeHidden();
   expect(seen.posts).toHaveLength(1);
@@ -207,6 +211,8 @@ test("the review lists the rows with their sources, preselects only the certain 
   await expect(rel).toContainText("MusicBrainz");
   await expect(rel).toContainText("Your Name.");
   await expect(rel.locator('[data-ok="1"]')).toHaveCount(2);
+  await expect(panel.getByTestId("intl-release-select")).toBeHidden();
+  await panel.getByTestId("intl-change-release").click();
   await expect(panel.getByTestId("intl-release-select").locator("option")).toHaveCount(2);
   await expect(panel.getByTestId("intl-errors")).toContainText("MusicBrainz: MusicBrainz non risponde");
   await expect(panel.getByTestId("intl-discogs-hint")).toContainText("Discogs non configurato");
@@ -215,13 +221,11 @@ test("the review lists the rows with their sources, preselects only the certain 
   // rows: the Latin artist is not listed; album + three Japanese titles are
   await expect(panel.getByTestId("intl-hidden")).toContainText("1 campo già in caratteri latini");
   const rows = panel.getByTestId("intl-row");
-  // the album table and the tracks table share their columns: the headers line up
-  const headX = async (table: string) => panel.getByTestId(table).locator("th").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
-  expect(await headX("intl-album-rows")).toEqual(await headX("intl-track-rows"));
+  await expect(panel.getByRole("columnheader", { name: "Spazio di lavoro · *_INTL" })).toHaveCount(1);
   await expect(rows).toHaveCount(4);
   const albumRow = rows.filter({ hasText: "君の名は。" }).first();
   await expect(albumRow.getByTestId("intl-recommended")).toContainText("Your Name.");
-  await expect(albumRow.getByTestId("intl-recommended").getByTestId("intl-chip")).toHaveText("MusicBrainz · titolo ufficiale");
+  await expect(albumRow.getByTestId("intl-chip")).toHaveText("MusicBrainz · titolo ufficiale");
   await expect(albumRow.getByTestId("intl-result")).toHaveValue("Your Name.");
   const preview = await openExportPreview(albumRow);
   await expect(preview.getByTestId("intl-export-destination").filter({ visible: true })).toHaveCount(2);
@@ -232,11 +236,11 @@ test("the review lists the rows with their sources, preselects only the certain 
   await expect(evoking.getByTestId("intl-check")).toBeChecked();
   await expect(evoking.getByTestId("intl-result")).toHaveValue("Evoking Memories");
 
-  // transliteration only: shown with its (different) chip in the menu, never recommended nor checked
+  // A transliteration alone is visible, with its source and a manual action.
   const translit = rows.filter({ hasText: "夢灯籠" });
   await expect(translit.getByTestId("intl-check")).not.toBeChecked();
   await expect(translit.getByTestId("intl-result")).toHaveValue("");
-  await expect(translit.getByTestId("intl-others").locator("option").nth(1)).toContainText("MusicBrainz · traslitterazione");
+  await expect(translit.getByTestId("intl-chip")).toContainText("MusicBrainz · traslitterazione");
 
   // low confidence: unchecked, with its note
   const low = rows.filter({ hasText: "前前前世" });
@@ -246,8 +250,8 @@ test("the review lists the rows with their sources, preselects only the certain 
   const apply = panel.getByTestId("intl-apply");
   await expect(apply).toHaveText("Applica selezionati (2)");
 
-  // choosing a candidate from the menu fills the result and checks the row; typing a value checks a free row
-  await translit.getByTestId("intl-others").selectOption({ index: 1 });
+  // Using a suggestion or typing a name selects the edit.
+  await translit.getByTestId("intl-use").press("Enter");
   await expect(translit.getByTestId("intl-result")).toHaveValue("Yume Tourou");
   await expect(translit.getByTestId("intl-check")).toBeChecked();
   await expect(apply).toHaveText("Applica selezionati (3)");
@@ -332,7 +336,7 @@ test("no match: the message, manual entry and Keep original titles (the note goe
   await row.getByTestId("intl-result").fill("");
   await expect(panel.getByTestId("intl-apply")).toBeDisabled();
 
-  await panel.getByTestId("intl-keep-original-banner").click();
+  await panel.getByTestId("intl-keep-original").click();
   await expect(panel).toBeHidden();
   await expect(page).not.toHaveURL(/review=/);
   const albums = await api.json<{ id: number; findings: { key: string; dismissed: boolean }[] }[]>("get", "/api/albums");
@@ -480,6 +484,7 @@ test("editions that look alike show what tells them apart, and what each one pro
   const rels = editions(ids);
   await mockLookup(page, { release_candidates: rels, chosen: "musicbrainz:11", fields: [fld("ALBUM", ids, "君の名は。", [cand("Your Name.", "musicbrainz", "official")], 0)], errors: [], sources: { discogs: "ok" } }, seen);
   const panel = await openReviewFromNote(page, album.id);
+  await panel.getByTestId("intl-change-release").click();
   const labels = await panel.getByTestId("intl-release-select").locator("option").allTextContents();
   expect(labels).toHaveLength(4);
   expect(new Set(labels).size).toBe(4);
@@ -519,11 +524,12 @@ test("picking a Discogs release puts its values first, preselected, and keeps th
   const row = panel.getByTestId("intl-row").first();
   await expect(row.getByTestId("intl-result")).toHaveValue("Evoking Memories");
   const before = seen.gets.length; // the inline lookup and the panel each asked once
+  await panel.getByTestId("intl-change-release").click();
   await panel.getByTestId("intl-release-select").selectOption("discogs:21");
   await expect.poll(() => seen.gets.length).toBe(before + 1);
   expect(decodeURIComponent(seen.gets[before]!)).toContain("release=discogs:21");
   await expect(row.getByTestId("intl-result")).toHaveValue("Memories Awakened");
-  await expect(row.getByTestId("intl-recommended").getByTestId("intl-chip")).toHaveText("Discogs · edizione occidentale");
+  await expect(row.getByTestId("intl-chip")).toHaveText("Discogs · edizione occidentale");
   await expect(row.getByTestId("intl-check")).toBeChecked();
   // the MusicBrainz name stays available in «Altri nomi»
   const others = row.getByTestId("intl-others");
@@ -541,13 +547,13 @@ test("a release without Latin track titles says so once instead of a column of e
     {
       release_candidates: rels, chosen: "discogs:21", errors: [], sources: { discogs: "ok" },
       fields: [
-        fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [cand("Evoking Memories", "musicbrainz", "official")], null),
+        fld("TITLE", [ids[0]!], "記憶を呼び起こす瀧", [], null),
         fld("TITLE", [ids[1]!], "夢灯籠", [], null),
       ],
     },
     seen,
   );
-  const panel = await openReviewFromNote(page, album.id);
+  const panel = await openReviewFromNote(page, album.id, true);
   await expect(panel.getByTestId("intl-no-latin-tracks")).toHaveText(
     "Questa uscita non ha titoli dei brani in caratteri latini (fonte: Discogs). Scegli un'altra uscita o inseriscili a mano.",
   );
@@ -586,8 +592,8 @@ test("tracklist evidence keeps a date mismatch visible on a confirmed release", 
   }, seen);
   const panel = await openReviewFromNote(page, album.id);
   const evidence = panel.getByTestId("intl-confidence");
-  await expect(evidence.locator('[data-ok="0"]')).toHaveText("data di uscita");
-  await expect(evidence.locator('[data-ok="1"]')).toHaveText(["numero di tracce", "posizione e durata delle tracce"]);
+  await expect(evidence.locator('[data-ok="0"]')).toHaveText("La data di uscita è diversa");
+  await expect(evidence.locator('[data-ok="1"]')).toHaveText(["Il numero di tracce coincide", "Posizione e durata delle tracce coincidono"]);
   await expect(panel.getByTestId("intl-check").first()).toBeChecked();
 });
 
@@ -699,6 +705,7 @@ test("a stored value is kept over an automatic recommendation, but not over the 
   const row = panel.getByTestId("intl-row").first();
   await expect(row.getByTestId("intl-result")).toHaveValue("Old Name");
   await expect(row.getByTestId("intl-check")).not.toBeChecked();
+  await panel.getByTestId("intl-change-release").click();
   await panel.getByTestId("intl-release-select").selectOption("discogs:21");
   await expect(row.getByTestId("intl-result")).toHaveValue("Memories Awakened");
   await expect(row.getByTestId("intl-check")).toBeChecked();
@@ -719,7 +726,7 @@ test("community tracklists remain visible and require an explicit choice", async
   await expect(row).toBeVisible();
   await expect(row.getByTestId("intl-check")).not.toBeChecked();
   await expect(row.getByTestId("intl-low-note")).toHaveCount(0);
-  await row.getByTestId("intl-others").selectOption({ index: 1 });
+  await row.getByTestId("intl-use").click();
   await expect(row.getByTestId("intl-check")).toBeChecked();
   await expect(row.getByRole("link")).toHaveAttribute("href", `https://musicbrainz.org/release/${id}`);
 });
@@ -752,7 +759,7 @@ test("the saved title preference keeps alternate forms available for manual revi
       ],
     }, seen);
     const panel = await openReviewFromNote(page, album.id);
-    await expect(panel.getByTestId("intl-recommended")).toContainText("MusicBrainz · scaletta romanizzata dalla community");
+    await expect(panel.getByTestId("intl-row").first().getByTestId("intl-chip")).toHaveText("MusicBrainz · scaletta romanizzata dalla community");
     expect(seen.gets.every((query) => !new URLSearchParams(query).get("release"))).toBe(true);
     const rows = panel.getByTestId("intl-row");
     await expect(rows.nth(1).getByTestId("intl-check")).not.toBeChecked();
@@ -763,24 +770,38 @@ test("the saved title preference keeps alternate forms available for manual revi
   }
 });
 
-test("international names stay aligned with the result even when a row has alternatives", async ({ api, page }) => {
+test("one grid aligns names and controls across groups and stacks them on mobile", async ({ api, page }) => {
   const { album, ids } = await japaneseAlbum(api);
   await mockLookup(page, canned(ids), { gets: [], posts: [] });
   const panel = await openReviewFromNote(page, album.id, true);
-  await expect(panel.getByTestId("intl-recommended").first()).toBeVisible();
-  for (const width of [1512, 900, 390]) {
+  const rows = panel.getByTestId("intl-row");
+  await expect(rows).toHaveCount(4);
+  await page.setViewportSize({ width: 1512, height: 900 });
+  const columns = await rows.evaluateAll((elements) => elements.map((row) => [...row.children].map((cell) => cell.getBoundingClientRect().x)));
+  for (const row of columns) expect(row).toEqual(columns[0]);
+  const deltas = await rows.evaluateAll((elements) => elements.flatMap((row) => {
+    const center = (selector: string) => {
+      const rect = row.querySelector(selector)!.getBoundingClientRect();
+      return rect.y + rect.height / 2;
+    };
+    return ['[data-testid="intl-check"]', '[data-testid="intl-current"]', '.intl-name-primary', '[data-testid="intl-export-toggle"]']
+      .map((selector) => Math.abs(center(selector) - center('[data-testid="intl-result"]')));
+  }));
+  expect(Math.max(...deltas)).toBeLessThan(3);
+  for (const width of [900, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const deltas = await panel.getByTestId("intl-row").evaluateAll((rows) => rows.flatMap((row) => {
-      const bounds = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
-      const input = bounds('[data-testid="intl-result"]');
-      const center = input.y + input.height / 2;
-      const check = bounds('[data-testid="intl-check"]');
-      const current = bounds('[data-testid="intl-current"] > div');
-      const suggestion = bounds('[data-testid="intl-recommended"] > div:first-child, td:nth-child(4) > span:first-child');
-      return [check, current, suggestion].map((r) => r.y + r.height / 2 - center);
+    const layout = await rows.evaluateAll((elements) => elements.map((row) => {
+      const input = row.querySelector('[data-testid="intl-result"]')!.getBoundingClientRect();
+      const original = row.querySelector('[data-testid="intl-current"]')!.getBoundingClientRect();
+      return [input.y > original.y, input.right <= row.getBoundingClientRect().right];
     }));
-    expect(Math.max(...deltas.map(Math.abs))).toBeLessThan(2);
+    expect(layout.flat().every(Boolean)).toBe(true);
+    expect(await panel.locator('[data-dialog-body]').evaluate((body) => body.scrollWidth === body.clientWidth)).toBe(true);
   }
+  await rows.first().getByTestId("intl-export-toggle").press("Enter");
+  await expect(rows.first().getByTestId("intl-export-toggle")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
 });
 
 test("export preview uses saved destination settings and follows the selected track edits", async ({ api, page }) => {
@@ -800,7 +821,7 @@ test("export preview uses saved destination settings and follows the selected tr
   const panel = await openReviewFromNote(page, album.id, true);
   const row = panel.locator('[data-testid="intl-row"][data-current="記憶を呼び起こす瀧"]');
   await expect(row.getByTestId("intl-result")).toHaveValue("Evoking Memories");
-  await expect(panel.getByRole("columnheader", { name: "International name (*_INTL)" })).toHaveCount(2);
+  await expect(panel.getByRole("columnheader", { name: "Workspace · *_INTL" })).toHaveCount(1);
   expect(previewRequests).toHaveLength(0);
   const preview = await openExportPreview(row);
   const flacRow = destination(preview, "flac");
@@ -814,7 +835,7 @@ test("export preview uses saved destination settings and follows the selected tr
   await expect(flacRow).toBeInViewport({ ratio: 1 });
   await expect(mp3Row).toBeInViewport({ ratio: 1 });
   await expect.poll(() => mp3Row.evaluate((element) => {
-    const footer = element.closest("[data-dialog-body]")!.querySelector("[data-intl-review-footer]")!;
+    const footer = element.closest("dialog")!.querySelector("[data-dialog-footer]")!;
     return element.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top;
   })).toBe(true);
 
@@ -841,4 +862,107 @@ test("export preview uses saved destination settings and follows the selected tr
   await expect(destination(internationalOnly, "mp3").getByTestId("intl-export-TITLE")).toHaveText("記憶を呼び起こす瀧 (Evoking Memories)");
   const { tracks } = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album.id}/tracks`);
   expect(tracks.find((track) => track.id === ids[0])?.tags.TITLE_INTL).toBeUndefined();
+});
+
+test("a low-confidence release offers explicit choices during export and saves only after it finishes", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti/Bandcamp/Glass Harbor - Tidal Maps");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: Trk[] }>("get", `/api/albums/${album!.id}/tracks`);
+  const ids = tracks.map((track) => track.id);
+  const originalAlbum = "導き、捧げて e.p";
+  const titles = ["導き、捧げて", "人だった", "栄えた都市", "惑星かぞえて"];
+  const savedTitles = ["Guide and Devote", "Ex Human", "A Flourished City", "Counting Planets"];
+  const suggestedTitles = ["A Parallel Universe", "Pure Circle", "Euclid", "A Parallel Definition"];
+  await api.json("post", "/api/tracks/edit", {
+    items: ids.map((track_id, index) => ({ track_id, ops: [
+      { op: "set", key: "ALBUM", values: [originalAlbum] },
+      { op: "set", key: "ALBUM_INTL", values: ["Guide and Devote EP"] },
+      { op: "set", key: "ARTIST", values: ["Jyocho"] },
+      { op: "set", key: "ALBUMARTIST", values: ["Jyocho"] },
+      { op: "set", key: "DATE", values: ["2024"] },
+      { op: "set", key: "TITLE", values: [titles[index]] },
+      { op: "set", key: "TITLE_INTL", values: [savedTitles[index]] },
+    ] })),
+  });
+  const [profile] = await api.json<[ExportProfile]>("get", "/api/export-profiles");
+  await api.json("put", `/api/export-profiles/${profile.id}`, {
+    ...profile,
+    flac: { ...profile.flac, intl_titles: "intl_both" },
+    mp3: { ...profile.mp3, intl_titles: "compose" },
+  });
+  const first = { ...relBase, id: "itunes:101", source: "itunes", title: "A Parallel Universe - EP", artist: "Jyocho", tracks: ids.length,
+    confidence: "low", date: "2018-12-05", date_matches: false, store: "US", provides: provides(true, false, 4, 4), detail: msg("iTunes") };
+  const second = { ...first, id: "itunes:102", title: "Guide and Devote EP", confidence: "full", date: "2024-12-18", date_matches: true };
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  await mockLookup(page, (release) => {
+    const picked = release === second.id;
+    const field = (tag: string, trackIds: number[], original: string, suggestion: string, existing: string) => ({
+      ...fld(tag, trackIds, original, [cand(picked ? existing : suggestion, "itunes", "official", { confidence: picked ? "full" : "low", release: picked ? second.id : first.id })], picked ? 0 : null),
+      existing,
+    });
+    return {
+      release_candidates: [first, second], chosen: picked ? second.id : first.id,
+      fields: [fld("ARTIST", ids, "Jyocho", [], null), fld("ALBUMARTIST", ids, "Jyocho", [], null),
+        field("ALBUM", ids, originalAlbum, first.title, second.title),
+        ...titles.map((title, index) => field("TITLE", [ids[index]!], title, suggestedTitles[index]!, savedTitles[index]!))],
+      errors: [], sources: { discogs: "ok", itunes: "ok" },
+    };
+  }, seen);
+  let exporting = true;
+  const run: ExportRun = {
+    id: 1, status: "running", error: null, profile_name: profile.name, destinations: ["flac", "mp3"], policy: "skip",
+    created_at: "2026-01-01T10:00:00Z", finished_at: null, cleanup: null, replaygain: null,
+    totals: { total: 4, done: 0, pending: 3, running: 1, written: 0, verified: 0, verify_failed: 0, skipped: 0, error: 0, cancelled: 0 },
+    by_destination: {}, albums: [], current: [], eta_seconds: null,
+  };
+  await page.route("**/api/export/runs", (route) => route.fulfill({ json: exporting ? [run] : [] }));
+  await page.route(`**/api/export/runs/${run.id}`, (route) => route.fulfill({ json: run }));
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 1280, height: 929 });
+  const panel = await openReviewFromNote(page, album!.id, true);
+  const row = panel.locator('[data-testid="intl-row"][data-current="導き、捧げて"]');
+  const apply = panel.getByTestId("intl-apply");
+  await expect(panel.getByTestId("intl-release")).toContainText("Release date differs");
+  await expect(panel.getByTestId("intl-release")).toContainText("Track count matches");
+  await expect(row.getByTestId("intl-status")).toHaveText("Saved");
+  await expect(row.getByTestId("intl-result")).toHaveValue("Guide and Devote");
+  await expect(row.getByTestId("intl-check")).not.toBeChecked();
+  await expect(row.getByTestId("intl-use")).toHaveText("Use →");
+  await expect(row.getByTestId("intl-chip")).toHaveCount(0);
+  await expect(row.getByTitle("iTunes · store title")).toBeVisible();
+  await row.getByTestId("intl-use").press("Enter");
+  await expect(row.getByTestId("intl-result")).toHaveValue("A Parallel Universe");
+  await expect(row.getByTestId("intl-status")).toHaveText("Review");
+  await expect(row.getByTestId("intl-check")).toBeChecked();
+  await expect(apply).toHaveText("Apply selected (1)");
+  await expect(apply).toBeDisabled();
+  await expect(panel.getByTestId("intl-keep-original")).toBeDisabled();
+  const preview = await openExportPreview(row);
+  await expect(destination(preview, "flac").getByTestId("intl-export-TITLE")).toHaveText("A Parallel Universe");
+  await expect(destination(preview, "mp3").getByTestId("intl-export-TITLE")).toHaveText("導き、捧げて (A Parallel Universe)");
+  await expect(panel.getByTestId("intl-row").last()).toBeInViewport({ ratio: 1 });
+  const screenshot = process.env.FLACFLOW_INTL_SCREENSHOT;
+  if (screenshot) await page.screenshot({ path: screenshot, animations: "disabled" });
+  await panel.getByTestId("intl-clear").click();
+  await expect(row.getByTestId("intl-result")).toHaveValue("A Parallel Universe");
+  await expect(row.getByTestId("intl-status")).toHaveText("Excluded");
+  await expect(destination(preview, "flac").getByTestId("intl-export-TITLE")).toHaveText("Guide and Devote");
+  const changeRelease = panel.getByTestId("intl-change-release");
+  await expect(changeRelease).toHaveAttribute("aria-expanded", "false");
+  await changeRelease.press("Enter");
+  await expect(panel.getByTestId("intl-query")).toBeVisible();
+  await panel.getByTestId("intl-release-select").selectOption(second.id);
+  await expect(panel.getByTestId("intl-release")).toContainText(second.title);
+  await expect(row.getByTestId("intl-result")).toHaveValue("A Parallel Universe");
+  await panel.getByTestId("intl-query").fill("Jyocho");
+  await panel.getByTestId("intl-query").press("Enter");
+  await expect.poll(() => seen.gets.some((query) => new URLSearchParams(query).get("q") === "Jyocho" && !new URLSearchParams(query).get("release"))).toBe(true);
+  expect(seen.posts).toHaveLength(0);
+  await row.getByTestId("intl-check").check();
+  exporting = false;
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(panel).toBeHidden();
+  expect(seen.posts).toEqual([{ edits: [{ tag: "TITLE", track_ids: [ids[0]], value: "A Parallel Universe", source: "itunes" }] }]);
 });

@@ -140,7 +140,7 @@ export function releaseLabel(r: IntlRelease, withSource: boolean): string {
 }
 
 /** The matched release, available international names, and the evidence used to identify it. */
-export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | undefined; trackCount: number }) {
+export function ReleaseSummary({ chosen, trackCount, compact }: { chosen: IntlRelease | undefined; trackCount: number; compact?: boolean }) {
   const t = useT();
   if (!chosen) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("intlReview.noRelease")}</p>;
   const tracksOk = chosen.tracks !== null && chosen.tracks === trackCount;
@@ -149,31 +149,49 @@ export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | u
       {ok ? <Check size={12} className="inline" aria-hidden /> : <X size={12} className="inline" aria-hidden />} {label}
     </span>
   );
+  const heading = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Badge tone="info">{SOURCE_NAME[chosen.source]}</Badge>
+      <span className={compact ? "text-base font-semibold [overflow-wrap:anywhere]" : "font-medium"}>{chosen.title}</span>
+    </div>
+  );
+  const facts = (
+    <div className="text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">
+      {[chosen.artist, chosen.date.slice(0, 4), chosen.tracks !== null ? t("count.track", { n: chosen.tracks }) : "", ...releaseFacts(chosen)].filter(Boolean).join(" · ")}
+    </div>
+  );
+  const coverage = chosen.provides && (
+    <div className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-provides">
+      {providesText(chosen)}
+    </div>
+  );
+  const evidence = (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-testid="intl-confidence">
+      {chosen.date_checked ? (
+        mark(chosen.date_matches, t(compact ? chosen.date_matches ? "intlReview.dateAgrees" : "intlReview.dateDiffers" : "intlReview.dateMatches"))
+      ) : (
+        <span className="text-zinc-500 dark:text-zinc-400" data-ok="n/a" data-testid="intl-date-unchecked">
+          {t("intlReview.dateNotChecked")}
+        </span>
+      )}
+      {compact && (chosen.tracks === null || !trackCount) ? (
+        <span className="text-zinc-600 dark:text-zinc-400" data-ok="n/a">{t("intlReview.trackCountUnknown")}</span>
+      ) : mark(tracksOk, t(compact ? tracksOk ? "intlReview.trackCountAgrees" : "intlReview.trackCountDiffers" : "intlReview.tracksMatch"))}
+      {chosen.tracklist_matches !== undefined && mark(chosen.tracklist_matches, t(compact ? chosen.tracklist_matches ? "intlReview.tracklistAgrees" : "intlReview.tracklistDiffers" : "intlReview.tracklistMatches"))}
+    </div>
+  );
   return (
     <div className="space-y-1" data-testid="intl-release">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="info">{SOURCE_NAME[chosen.source]}</Badge>
-        <span className="font-medium">{chosen.title}</span>
-      </div>
-      <div className="text-xs text-zinc-600 dark:text-zinc-300">
-        {[chosen.artist, chosen.date.slice(0, 4), chosen.tracks !== null ? t("count.track", { n: chosen.tracks }) : "", ...releaseFacts(chosen)].filter(Boolean).join(" · ")}
-      </div>
-      {chosen.provides && (
-        <div className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-provides">
-          {providesText(chosen)}
-        </div>
-      )}
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-testid="intl-confidence">
-        {chosen.date_checked ? (
-          mark(chosen.date_matches, t("intlReview.dateMatches"))
-        ) : (
-          <span className="text-zinc-500 dark:text-zinc-400" data-ok="n/a" data-testid="intl-date-unchecked">
-            {t("intlReview.dateNotChecked")}
-          </span>
-        )}
-        {mark(tracksOk, t("intlReview.tracksMatch"))}
-        {chosen.tracklist_matches !== undefined && mark(chosen.tracklist_matches, t("intlReview.tracklistMatches"))}
-      </div>
+      {compact ? (
+        <>
+          <div className="flex min-h-7.5 flex-wrap items-center gap-x-3 gap-y-1">{heading}{facts}</div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {chosen.confidence === "low" && <strong className="text-sm text-amber-800 dark:text-amber-300">{t("intlReview.checkRelease")}</strong>}
+            {evidence}
+            {coverage}
+          </div>
+        </>
+      ) : <>{heading}{facts}{coverage}{evidence}</>}
     </div>
   );
 }

@@ -1,0 +1,199 @@
+@reference "../index.css";
+
+.intl-name-dialog {
+  max-width: min(97vw, 1350px);
+  max-height: calc(100dvh - 32px);
+  border-radius: 12px;
+}
+
+.intl-name-dialog > [data-dialog-header] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px 22px;
+}
+
+.intl-name-dialog [data-dialog-header-aside] {
+  margin-inline-start: auto;
+}
+
+.intl-name-dialog > [data-dialog-body] {
+  container-type: inline-size;
+  padding: 18px 22px;
+}
+
+.intl-name-dialog > [data-dialog-footer] {
+  padding: 16px 22px;
+}
+
+.intl-release-card {
+  @apply rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-800/60;
+}
+
+.intl-release-card[data-review="true"] {
+  @apply border-amber-700/25 bg-amber-50/60 dark:border-amber-300/20 dark:bg-amber-300/5;
+}
+
+.intl-release-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.intl-release-line > :first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.intl-name-grid {
+  display: grid;
+  grid-template-columns: 26px 62px minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 1.45fr) 84px 86px;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  @apply border-b border-zinc-200 dark:border-zinc-700/70;
+}
+
+.intl-name-head {
+  @apply text-xs font-semibold text-zinc-600 dark:text-zinc-400;
+}
+
+.intl-name-head .intl-name-grid {
+  padding-block: 8px;
+}
+
+.intl-name-row {
+  align-items: start;
+  @apply text-sm;
+}
+
+.intl-name-check,
+.intl-name-field,
+.intl-name-original,
+.intl-name-primary,
+.intl-name-status,
+.intl-name-export {
+  min-height: 36px;
+}
+
+.intl-name-check,
+.intl-name-original,
+.intl-name-status,
+.intl-name-export {
+  display: flex;
+  align-items: center;
+}
+
+.intl-name-field {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.intl-name-row[data-selected="true"] {
+  @apply bg-indigo-50 dark:bg-indigo-400/10;
+}
+
+.intl-name-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  @apply accent-indigo-600 disabled:opacity-50 dark:accent-indigo-400;
+}
+
+.intl-name-field {
+  font-variant-numeric: tabular-nums;
+}
+
+.intl-name-group {
+  min-height: 36px;
+  padding: 8px 12px;
+  @apply bg-zinc-100 text-xs font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200;
+}
+
+.intl-name-group span {
+  margin-inline-start: 12px;
+  @apply font-medium text-zinc-600 dark:text-zinc-400;
+}
+
+.intl-name-action {
+  padding: 4px 2px;
+  white-space: nowrap;
+  @apply cursor-pointer rounded text-sm text-blue-700 hover:enabled:underline disabled:cursor-default disabled:opacity-55 dark:text-blue-300;
+}
+
+.intl-name-preview {
+  padding: 10px 16px 12px 50px;
+  @apply border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700/70 dark:bg-zinc-950/60;
+}
+
+.intl-name-mobile-label {
+  display: none;
+}
+
+@container (max-width: 900px) {
+  .intl-name-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .intl-name-grid {
+    grid-template-columns: 20px 56px minmax(0, 1fr) auto;
+    gap: 6px 8px;
+  }
+
+  .intl-name-original {
+    grid-column: 3 / -1;
+  }
+
+  .intl-name-suggestion,
+  .intl-name-workspace {
+    grid-column: 3 / -1;
+  }
+
+  .intl-name-mobile-label {
+    display: block;
+    margin-block-end: 2px;
+    @apply text-xs text-zinc-600 dark:text-zinc-400;
+  }
+
+  .intl-name-status {
+    grid-column: 3;
+  }
+
+  .intl-name-export {
+    grid-column: 4;
+  }
+
+  .intl-name-preview {
+    padding-inline: 12px;
+  }
+
+  .intl-name-primary,
+  .intl-name-status,
+  .intl-name-export {
+    min-height: 28px;
+  }
+}
+
+@media (max-width: 600px) {
+  .intl-name-dialog {
+    max-height: calc(100dvh - 16px);
+  }
+
+  .intl-name-dialog > [data-dialog-header],
+  .intl-name-dialog > [data-dialog-body],
+  .intl-name-dialog > [data-dialog-footer] {
+    padding: 10px 12px;
+  }
+
+  .intl-name-dialog [data-dialog-header-aside] {
+    margin-inline-start: 0;
+  }
+}
