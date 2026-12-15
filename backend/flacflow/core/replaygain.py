@@ -33,10 +33,11 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from ..db.models import ReplayGainCache
-from ..i18n import LocalizedError, Msg, error_msg, is_msg
+from ..i18n import LocalizedError, Msg, error_msg, is_msg, raw
 from . import tags as T
 from .export.flac_writer import Cancelled
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 from .procgate import ProcessGate
 
 REFERENCE_LUFS = -18.0
@@ -155,8 +156,8 @@ def run_ffmpeg(
             registry.add(proc, cancel)
         try:
             assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.decode(errors="replace").strip()
+            for chunk in proc.stdout:
+                line = chunk.decode(errors="replace").strip()
                 if line.startswith("lavfi.r128.") and "=" in line:
                     k, _, v = line.partition("=")
                     with contextlib.suppress(ValueError):
@@ -185,7 +186,7 @@ def track_cmd(path: Path) -> list[str]:
         f"[b]volume={PEAK_BOOST_DB:g}dB:precision=double,ebur128=peak=true:metadata=1:framelog=quiet,"
         "ametadata=mode=print:key=lavfi.r128.true_peak:file=-[o2]"
     )
-    return [*_base(), "-i", str(path), "-filter_complex", graph,
+    return [*_base(), *LOCAL_AUDIO, "-i", str(path), "-filter_complex", graph,
             "-map", "[o1]", "-f", "null", "-", "-map", "[o2]", "-f", "null", "-"]
 
 
@@ -202,7 +203,7 @@ def album_cmd(paths: list[Path], rate: int, channels: int) -> list[str]:
     )
     cmd = _base()
     for p in paths:
-        cmd += ["-i", str(p)]
+        cmd += [*LOCAL_AUDIO, "-i", str(p)]
     return [*cmd, "-filter_complex", ";".join(parts), "-map", "[o]", "-f", "null", "-"]
 
 

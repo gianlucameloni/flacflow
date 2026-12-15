@@ -378,8 +378,8 @@ export const api = {
     `api/source-image?path=${encodeURIComponent(path)}&size=${size}`,
 
   // --- grid edits
-  editTracks: (items: EditItem[], label?: Msg) =>
-    writeHistory("api/tracks/edit", { method: "POST", ...json({ items, label }) }),
+  editTracks: (items: EditItem[], label?: Msg, workspace_id?: number) =>
+    writeHistory("api/tracks/edit", { method: "POST", ...json({ items, label, workspace_id }) }),
   bulk: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>
     writeHistory("api/tracks/bulk", { method: "POST", ...json({ action, track_ids, params }) }),
   bulkPreview: (action: BulkAction, track_ids: number[], params: Record<string, unknown>) =>

@@ -65,3 +65,33 @@ def test_unrelated_album_keeps_its_undo_history(client, library):
     assert client.post(URL, json={**body, "token": preview["token"]}).status_code == 200
     assert client.post("/api/workspace/undo").status_code == 200
     assert client.get(f"/api/albums/{b}/tracks").json()["tracks"][0]["tags"]["TITLE"] != ["edited"]
+
+
+def test_last_album_worker_can_finish_before_close(client, library, monkeypatch):
+    import threading
+
+    from flacflow.core import overlay
+
+    open_ws(client)
+    ws = client.get("/api/workspace").json()
+    body = {"workspace_id": ws["id"], "album_ids": [a["id"] for a in client.get("/api/albums").json()]}
+    preview = client.post(URL, json=body).json()
+    integrity = client.app.state.integrity
+    cancel = integrity.cancel
+    finished = threading.Event()
+
+    def finalizer():
+        with overlay.MUTATION_LOCK:
+            finished.set()
+
+    def stop():
+        if not finished.is_set():
+            worker = threading.Thread(target=finalizer, daemon=True)
+            worker.start()
+            assert finished.wait(2)
+            worker.join()
+        cancel()
+
+    monkeypatch.setattr(integrity, "cancel", stop)
+    assert client.post(URL, json={**body, "token": preview["token"]}).json()["closed"]
+    assert finished.is_set()

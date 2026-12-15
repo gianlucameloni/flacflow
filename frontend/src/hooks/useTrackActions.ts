@@ -57,7 +57,7 @@ export function useTrackActions(): TrackActions {
           return { ...t, tags, modified_keys: mk, modified: mk.length > 0 || t.pictures_modified };
         });
         try {
-          const res = await api.editTracks(items, label);
+          const res = await api.editTracks(items, label, qc.getQueryData<WorkspaceInfo>(["workspace"])?.id);
           done(res);
           return res;
         } catch (e) {

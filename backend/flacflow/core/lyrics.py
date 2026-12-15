@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 
 from ..i18n import Msg
 from ..settings import LRCLIB_URL
+from .http_policy import OPENER
 
 __all__ = ["LRCLIB_URL", "Lyrics", "fetch_lyrics", "plain_from_synced", "clear_cache"]
 
@@ -76,8 +77,11 @@ def _request(base: str, path: str, params: dict[str, Any], version: str) -> Any:
         url, headers={"User-Agent": f"FlacFlow/{version}", "Accept": "application/json"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
-            body = resp.read()
+        with OPENER.open(req, timeout=TIMEOUT) as resp:  # noqa: S310
+            limit = 2 * 1024 * 1024
+            body = resp.read(limit + 1)
+            if len(body) > limit:
+                raise _Failure(Msg("lyrics.bad_response"))
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             raise _NotFound from exc
@@ -112,12 +116,14 @@ def _pick(candidates: Any, album: str, duration: int | None) -> dict[str, Any] |
     ok = [
         c for c in candidates
         if isinstance(c, dict) and isinstance(c.get("duration"), int | float)
+        and _from_record(c).status != "not_found"
         and (duration is None or abs(float(c["duration"]) - duration) <= DURATION_TOLERANCE)
     ]
     if not ok:
         return None
     want = album.casefold()
     ok.sort(key=lambda c: (
+        bool(c.get("instrumental")),
         not str(c.get("syncedLyrics") or "").strip(),
         not (want and str(c.get("albumName") or "").casefold() == want),
     ))

@@ -250,7 +250,9 @@ class AutoManager:
             log.exception("elaborazione automatica di %s", path)
             self._finish_attention(path, info, Msg("auto.unexpected", type=type(exc).__name__, error=error_msg(exc)))
         finally:
-            if opened and self.manager.automatic_active():
+            # A shutdown may interrupt _wait while the encoder still uses SQLite and
+            # staging. Leave that workspace for startup recovery until the worker stops.
+            if opened and self.manager.automatic_active() and not self.exporter.is_running():
                 self._stage_to("closing")
                 try:
                     self.manager.close()  # the automatic workspace is always discarded
@@ -420,6 +422,8 @@ class AutoManager:
             run = None
             while run is None:
                 with JOB_SLOT:  # no other job may start between the check and the start
+                    if self._stop.is_set():
+                        raise Interrupted
                     if not self.others_running():
                         try:
                             run = self.exporter.start(s, ws, eplan, profile, "skip", enc)
@@ -439,6 +443,8 @@ class AutoManager:
                 raise Stop(Msg("auto.export_problems", problems=problems))
 
             # ---- cleanup chosen for the provider: Lascia or Archivia, never Elimina (DESIGN 12.7)
+            if self._stop.is_set():
+                raise Interrupted
             self._stage_to("cleanup")
             mode = conf["cleanup"] if conf["cleanup"] in AUTO_CLEANUPS else "keep"
             try:

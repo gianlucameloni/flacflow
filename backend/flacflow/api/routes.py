@@ -374,15 +374,16 @@ def remove_albums(
     manager: WorkspaceManager = Depends(get_manager),
 ) -> dict[str, Any]:
     """Preview first. Only the exact selection, edits and history reviewed can be discarded."""
-    with JOB_SLOT, overlay.mutation(session):
-        state = request.app.state
+    state = request.app.state
+    selected = set(body.album_ids)
+
+    def validate() -> tuple[Workspace, list[int], dict[str, Any]]:
         if (state.exporter.is_running() or state.cleanup.is_running() or state.automatic.is_active()
                 or state.online_fill_job.is_running() or state.lyrics.is_running()):
             raise fail(409, "workspace.remove_busy")
         ws = manager.current(session)
         if ws is None or ws.status != "loaded" or ws.id != body.workspace_id:
             raise fail(409, "workspace.remove_changed")
-        selected = set(body.album_ids)
         by_album = _tracks_by_album(session, ws)
         if len(selected) != len(body.album_ids) or not selected.issubset(by_album):
             raise fail(409, "workspace.remove_changed")
@@ -399,19 +400,31 @@ def remove_albums(
         snapshot = [ws.id, ws.undo_cursor, overlay.revision(history[-1]) if history else None,
                     close, sorted(pending), [(t.id, overlay.track_digest(t)) for t in tracks]]
         token = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
-        if body.token is None:
-            return {"token": token, "track_count": len(ids), "unexported": len(pending),
-                    "reset_history": reset_history, "close": close}
-        if token != body.token:
+        if body.token is not None and token != body.token:
             raise fail(409, "workspace.remove_changed")
-        if close:
+        return ws, ids, {"token": token, "track_count": len(ids), "unexported": len(pending),
+                         "reset_history": reset_history, "close": close}
+
+    with JOB_SLOT:
+        with overlay.mutation(session):
+            ws, ids, preview = validate()
+            if body.token is None:
+                return preview
+            if not preview["close"]:
+                cleanup._forget(session, ws, ids, reset_history=preview["reset_history"])
+                state.dest_check.reset()
+                bus.publish("workspace.changed", {"status": "loaded"})
+                bus.publish("history.changed", {"album_grouping": True})
+                return {"removed": len(selected), "closed": False}
+
+        # Both workers take MUTATION_LOCK in their finalizers. Join outside it,
+        # then revalidate the token in case the user edited a track meanwhile.
+        state.integrity.cancel()
+        state.analysis.cancel()
+        with overlay.mutation(session):
+            validate()
             manager.close()
-        else:
-            cleanup._forget(session, ws, ids, reset_history=reset_history)
-            state.dest_check.reset()
-            bus.publish("workspace.changed", {"status": "loaded"})
-            bus.publish("history.changed", {"album_grouping": True})
-        return {"removed": len(selected), "closed": close}
+        return {"removed": len(selected), "closed": True}
 
 
 @router.get("/history")

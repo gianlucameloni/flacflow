@@ -247,6 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         restructure = RestructureManager(settings=settings, engine=engine, bus=bus)
         exporter = ExportManager(settings=settings, engine=engine, bus=bus, gate=gate)
         cleanup_job = CleanupManager(settings=settings, engine=engine, bus=bus)
+        lyrics.export_running = exporter.is_running
         exporter.on_event = user_notify
         media_servers = MediaServerHub(engine, notifier, bus)  # DESIGN 14.9
         library_index = LibraryIndex(settings, engine, bus)

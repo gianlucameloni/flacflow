@@ -419,3 +419,45 @@ def test_restructure_moves_the_lrc_with_its_track(client, root, make_flac):  # n
     assert (root / "Rina/Blue/01 T1.lrc").read_text(encoding="utf-8") == "[00:01.00]a\n"
     assert sum(1 for f in rep["files"] if f["kind"] == "lrc" and f["status"] == "moved") == 2
 
+
+
+def test_synced_lyrics_alone_are_protected(lclient, stub):
+    tid = track_ids(lclient)["T11"]
+    stub.found["T11"] = [rec(duration=0, plainLyrics="new")]
+    item = {"track_id": tid, "ops": [{"op": "set", "key": "SYNCEDLYRICS", "values": [SYNCED.strip()]}]}
+    assert lclient.post("/api/tracks/edit", json={"items": [item]}).status_code == 200
+    assert fetch(lclient, scope="tracks", track_ids=[tid]).status_code == 202
+    assert wait_lyrics(lclient)["last"]["summary"]["skipped_existing"] == 1
+    assert all_tags(lclient)["T11"]["SYNCEDLYRICS"] == [SYNCED.strip()]
+
+
+def test_empty_and_instrumental_results_cannot_hide_actual_lyrics(stub):
+    stub.found["Song"] = [rec(duration=180), rec(duration=180, instrumental=True),
+                          rec(duration=180, plainLyrics="lyrics")]
+    assert call(stub).plain == "lyrics"
+
+
+def test_lyrics_recheck_at_save_respects_concurrent_edit(lclient, monkeypatch):
+    from flacflow.core import lyrics_job
+
+    tid = track_ids(lclient)["T11"]
+    started = threading.Event()
+    release = threading.Event()
+
+    def lookup(*args):
+        started.set()
+        release.wait(5)
+        return ly.Lyrics("found", "theirs")
+
+    monkeypatch.setattr(lyrics_job, "fetch_lyrics", lookup)
+    assert fetch(lclient, scope="tracks", track_ids=[tid]).status_code == 202
+    try:
+        assert started.wait(3)
+        item = {"track_id": tid, "ops": [{"op": "set", "key": "SYNCEDLYRICS", "values": [SYNCED.strip()]}]}
+        assert lclient.post("/api/tracks/edit", json={"items": [item]}).status_code == 200
+    finally:
+        release.set()
+    last = wait_lyrics(lclient)["last"]
+    assert last["summary"]["skipped_existing"] == 1 and last["summary"]["found"] == 0
+    assert last["changeset"] is None and not last["error"]
+    assert all_tags(lclient)["T11"]["SYNCEDLYRICS"] == [SYNCED.strip()]
