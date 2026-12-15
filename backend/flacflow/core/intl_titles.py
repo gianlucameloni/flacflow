@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -25,6 +25,7 @@ from . import cover_search as cs_
 from . import tags as T
 from .general import IntlPreference
 from .intl_compose import same
+from .online import identity as ident
 from .online import itunes as store
 from .online.http import (  # noqa: F401 - re-exported: the callers and the tests use these names from here
     CACHE_SIZE,
@@ -136,7 +137,8 @@ def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
         artist, kind = _val(rel.artist, names, "official")
         out.append(Cand("ARTIST", artist, "itunes", kind, rel.confidence, rel.detail, names=tuple(names), release=rel.ref))
     local = {t.id: t.title for t in album.tracks}
-    for tid, remote in match_tracks(album.tracks, store.tracks(rel.id, ua, rel.info["store"])).items():
+    tracklist = rel.tracklist if rel.tracklist is not None else store.tracks(rel.id, ua, rel.info["store"])
+    for tid, remote in match_tracks(album.tracks, tracklist).items():
         value, kind = _val(remote.title, [local[tid]], "official")
         conf, note = rel.confidence, None
         if _QUALIFIER.search(value) and not _QUALIFIER.search(local[tid]):
@@ -145,14 +147,22 @@ def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
     return out
 
 
-def _discogs_cands(album: AlbumIn, rel: Release) -> list[Cand]:
+def _confirm_tracklist(album: AlbumIn, rel: Release, remote: Sequence[RemoteTrack], names: list[str]) -> None:
+    if rel.confidence == "full" or rel.tracks != len(album.tracks) or not any(same(rel.artist, name) for name in names):
+        return
+    if ident.track_durations_match(ident.positioned_durations(album.tracks), remote):
+        rel.tracklist_matches = True
+        rel.confidence = "full"
+
+
+def _discogs_cands(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> list[Cand]:
     title, kind = _val(rel.title, [album.album], "translation")
     cands = [Cand("ALBUM", title, "discogs", kind, rel.confidence, rel.detail)]
     if rel.artist:
         name, kind = _val(rel.artist, album.artist_names(), "translation")
         cands.append(Cand("ARTIST", name, "discogs", kind, rel.confidence, rel.detail, names=tuple(album.artist_names())))
     local = {t.id: t for t in album.tracks}
-    for tid, r in match_tracks(album.tracks, _discogs_tracks(rel.raw["rec"])).items():
+    for tid, r in match_tracks(album.tracks, remote).items():
         value, conf, note = r.title, rel.confidence, None
         combined = split_combined(value, local[tid].title)
         if combined:  # "回想増えた (New Reminiscences)": the Latin part is the translation
@@ -279,15 +289,16 @@ def _mb_tracklist_cands(
 
 
 def _mb_release_cands(
-    album: AlbumIn, rel: Release, ua: str, on_error: Callable[[Exception], None]
+    album: AlbumIn, rel: Release, ua: str, names: list[str], on_error: Callable[[Exception], None]
 ) -> tuple[list[Cand], list[Cand]]:
     """Keep the matched edition's names separate from names found on other editions in its release group."""
     rec = _mb_lookup(rel.id, ua, anchor=True)
+    remote = _mb_tracks(rec)
+    _confirm_tracklist(album, rel, remote, names)
     native_language = _native_language(rec)
     group = rec.get("release-group") or {}
     detail = Msg("intl.detail_mb_alias")
     cands = [Cand("ALBUM", v, "musicbrainz", "alias", rel.confidence, detail) for v in _en_aliases(group)]
-    remote = _mb_tracks(rec)
     matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
     for tid, r in matched.items():
         cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid) for v in r.aliases)
@@ -490,12 +501,16 @@ def search(
         assert chosen is not None
         if source == "discogs":
             for r in found:
-                r.provides = provides_of(album, r, _discogs_cands(album, r))
-            add(chosen, _discogs_cands(album, chosen))
+                remote = _discogs_tracks(r.raw["rec"])
+                if r is chosen:
+                    _confirm_tracklist(album, r, remote, known_names)
+                    add(r, _discogs_cands(album, r, remote))
+                else:
+                    r.provides = provides_of(album, r, _discogs_cands(album, r, remote))
         elif source == "itunes":
             add(chosen, _itunes_cands(album, chosen, ua))
         else:
-            direct, alternatives = _mb_release_cands(album, chosen, ua, mb_error)
+            direct, alternatives = _mb_release_cands(album, chosen, ua, known_names, mb_error)
             add(chosen, direct)
             cands.extend(alternatives)
 
@@ -505,9 +520,15 @@ def search(
         mb_error(exc)
 
     asked = ("musicbrainz", "discogs") if token else ("musicbrainz",)
-    aliases = [c.value for c in cands if c.scope == "ARTIST" and c.kind == "alias"]
+    local_names = album.artist_names()
+    aliases = [
+        c.value for c in cands if c.scope == "ARTIST" and c.kind == "alias"
+        and any(same(original, name) for original in local_names for name in c.names)
+    ]
+    known_names = [*local_names, *aliases]
     result = find_release(
-        album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases, on_source=enrich,
+        album, asked, release, query, token=token, ua=ua, itunes=itunes, extra_artist_names=aliases,
+        verify_itunes_tracks=True, on_source=enrich,
     )
     # an error of the artist search comes first, and a source reports only its first error
     errors += [e for e in result.errors if not any(x["source"] == e["source"] for x in errors)]

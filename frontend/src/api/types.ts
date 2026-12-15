@@ -762,6 +762,9 @@ export interface IntlRelease {
   provides: { album: boolean; artist: boolean; tracks: number | null; tracks_total: number } | null;
   /** false when the album has no DATE tag: the release date is not checked */
   date_checked: boolean;
+  date_matches: boolean;
+  /** duration comparison once all tracks have been matched by disc and track number */
+  tracklist_matches?: boolean;
 }
 export interface IntlArtistCredit {
   tag: "ARTIST" | "ALBUMARTIST";
