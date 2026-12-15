@@ -2,6 +2,13 @@ import type { Message } from "./core";
 
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
+  "ui.pageError": "Impossibile visualizzare la pagina.",
+  "ui.reloadPage": "Ricarica",
+  "ui.reconnecting": "Riconnessione in corso…",
+  "ui.searchSettings": "Cerca nelle impostazioni",
+  "ui.inventory": "Scansione cartelle · {n} file audio trovati",
+  "ui.applyRules": "Applica regole",
+  "ui.trackList": "Elenco tracce",
   "intlImport.title": "Ripristina i tag originali",
   "intlImport.setting": "Quando vengono rilevati tag originali importati",
   "intlImport.settingHint": "Si applica all’apertura di uno spazio di lavoro con tag ARTIST_ORIGINAL, ALBUMARTIST_ORIGINAL, ALBUM_ORIGINAL o TITLE_ORIGINAL.",
@@ -2028,7 +2035,6 @@ export const it = {
   "tools.audioFilesN": { one: "{n} file audio", other: "{n} file audio" },
   "tools.automaticMode": "Modalità automatica",
   "tools.checkRequiredTags": "regola «Controlla tag obbligatori» delle regole comuni",
-  "tools.checkStartedOn": { one: "Verifica avviata su {n} file", other: "Verifica avviata su {n} file" },
   "tools.checkedSummary": "{files}: {ok} ok, {warnings}, {errors}",
   "tools.chooseAFolder": "Scegli una cartella dentro le radici di export e il template che decide dove va ogni file.",
   "tools.chooseFolder": "Scegli cartella…",

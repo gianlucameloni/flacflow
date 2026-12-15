@@ -26,7 +26,7 @@ export function MultiValueEditor({
   const set = (i: number, v: string) => setValues(values.map((x, j) => (j === i ? v : x)));
   const save = () => onSave(values.map((v) => v.trim()).filter((v) => v !== ""));
   return (
-    <Popover anchor={anchor} onClose={onCancel} className="w-80 p-3" label={t("workspace.multipleValuesEditor")}>
+    <Popover role="dialog" anchor={anchor} onClose={onCancel} className="w-80 p-3" label={t("workspace.multipleValuesEditor")}>
       <div
         data-testid="multi-editor"
         onKeyDown={(e) => {

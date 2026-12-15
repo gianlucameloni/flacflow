@@ -93,7 +93,7 @@ test("grid keyboard navigation reaches its controls and the toolbar in both dire
   const sort = grid.locator('[data-col-head="_cover"] button').first();
   await expect(sort).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(sort.getByLabel("crescente")).toBeVisible();
+  await expect(sort.locator("xpath=ancestor-or-self::*[@role='columnheader'][1]")).toHaveAttribute("aria-sort", "ascending");
   await page.keyboard.press("Tab");
   await expect(grid.getByTestId("colmenu-_cover")).toBeFocused();
   await page.keyboard.press("Enter");

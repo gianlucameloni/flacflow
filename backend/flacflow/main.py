@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -337,7 +337,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(
-        title="FlacFlow", version="0.1.0", root_path=settings.root_path, lifespan=lifespan,
+        title="FlacFlow", version=settings.version, root_path=settings.root_path, lifespan=lifespan,
         default_response_class=LocalizedJSONResponse,
     )
     app.add_middleware(UploadCapMiddleware)
@@ -390,12 +390,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
-        def spa(full_path: str) -> FileResponse:
+        def spa(full_path: str, request: Request) -> Response:
             if full_path.startswith("api/") or full_path == "api":
                 raise HTTPException(404)
             candidate = (static / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
                 return FileResponse(candidate)
+            if full_path:
+                # Stay relative to the application root behind a path-prefixed proxy.
+                base = "../" * full_path.count("/") or "./"
+                query = f"?{request.url.query}" if request.url.query else ""
+                return RedirectResponse(f"{base}#/{full_path}{query}")
             return FileResponse(static / "index.html")
 
     return app

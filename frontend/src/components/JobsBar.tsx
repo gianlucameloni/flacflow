@@ -98,16 +98,16 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     queryFn: api.cleanupJob,
     refetchInterval: (q) => (q.state.data?.running ? 3000 : false),
   });
-  const [confirmStop, setConfirmStop] = useState(false);
+  const [stopId, setStopId] = useState<number | null>(null);
   const stopIntegrity = useMutation({ mutationFn: api.integrityCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["integrity"] }) });
   const stopAnalysis = useMutation({ mutationFn: api.analysisCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["analysis"] }) });
   const stopLyrics = useMutation({ mutationFn: api.lyricsCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["lyrics"] }) });
   const stopBulkFill = useMutation({ mutationFn: api.bulkFillCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["bulk-fill"] }) });
   const stopCompare = useMutation({ mutationFn: api.compareCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["compare-session"] }) });
   const stopExport = useMutation({
-    mutationFn: () => api.cancelExport(runningRun!.id),
+    mutationFn: (id: number) => api.cancelExport(id),
     onSettled: () => {
-      setConfirmStop(false);
+      setStopId(null);
       void qc.invalidateQueries({ queryKey: ["export-runs"] });
     },
   });
@@ -144,10 +144,10 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       stopping: closeWs.isPending,
     });
   // other lossless / DSD sources converted to FLAC while the workspace loads (DESIGN 17.2)
-  if (ws.data?.status === "loading" && ws.data.progress?.stage === "converting")
+  if (ws.data?.status === "loading" && ws.data.progress && ["converting", "splitting"].includes(ws.data.progress.stage))
     jobs.push({
       key: "convert",
-      label: t("common.convertingSources"),
+      label: t(ws.data.progress.stage === "splitting" ? "loadStage.splitting" : "common.convertingSources"),
       done: ws.data.progress.done,
       total: ws.data.progress.total,
       onStop: () => closeWs.mutate(),
@@ -190,7 +190,7 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
       done: tot.done,
       total: tot.total,
       eta: fmtEta(run.data?.eta_seconds ?? runningRun.eta_seconds),
-      onStop: () => setConfirmStop(true),
+      onStop: () => setStopId(runningRun.id),
       stopping: stopExport.isPending,
       stopLabel: t("common.stopEllipsis"),
       link: (
@@ -218,6 +218,8 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     jobs.push({
       key: "folder-check",
       label: t("common.folderCheck"),
+      plain: !folderCheck.data.total,
+      detail: !folderCheck.data.total ? t("ui.inventory", { n: folderCheck.data.counts.found ?? 0 }) : undefined,
       done: folderCheck.data.done,
       total: folderCheck.data.total,
       onStop: () => stopFolderCheck.mutate(),
@@ -269,23 +271,22 @@ export function useRunningJobs(): { jobs: Job[]; confirmStop: ReactNode } {
     jobs,
     confirmStop: (
       <ConfirmDialog
-        open={confirmStop}
+        open={stopId !== null && stopId === runningRun?.id}
         title={t("export.stopTheExport")}
         message={stopExportMessage()}
         confirmLabel={t("export.stopExport2")}
         cancelLabel={t("export.continueTheExport")}
         danger
         busy={stopExport.isPending}
-        onConfirm={() => stopExport.mutate()}
-        onCancel={() => setConfirmStop(false)}
+        onConfirm={() => stopId !== null && stopId === runningRun?.id && stopExport.mutate(stopId)}
+        onCancel={() => setStopId(null)}
       />
     ),
   };
 }
 
 /**
- * Global status bar under the header. It overlays the top padding of the page (absolute, no layout
- * space), so a job starting never moves the grid or the toolbar.
+ * Keep the bar in header flow so the ResizeObserver includes it in --header-h.
  */
 export function JobsBar() {
   const t = useT();
@@ -297,7 +298,7 @@ export function JobsBar() {
           data-testid="jobs-bar"
           role="status"
           aria-label={t("common.jobsInProgress")}
-          className="absolute inset-x-0 top-full z-10 border-b border-sky-200 bg-sky-50/95 shadow-sm backdrop-blur dark:border-sky-900 dark:bg-sky-950/90"
+          className="relative z-10 max-h-[30vh] overflow-auto border-b border-sky-200 bg-sky-50/95 shadow-sm backdrop-blur dark:border-sky-900 dark:bg-sky-950/90"
         >
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-1">
             <Badge tone="info" className="!bg-transparent !px-0">

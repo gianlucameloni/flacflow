@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "../components/Toast";
 import { tMsg, translate, useLang } from "../i18n";
 import { BULK_FILL_REVIEW_HASH } from "../hooks/useBulkFill";
@@ -10,6 +10,7 @@ import type { BulkFillState, CleanupJobState, LyricsState, AnalysisState, DestCh
 export function useServerEvents() {
   const qc = useQueryClient();
   const lang = useLang();
+  const [disconnected, setDisconnected] = useState(false);
   useEffect(() => {
     // EventSource cannot send headers: the language travels as a query parameter (same meaning as X-FlacFlow-Lang)
     const es = new EventSource(`api/events?lang=${lang}`);
@@ -190,10 +191,20 @@ export function useServerEvents() {
     });
     es.addEventListener("purchases.changed", () => void qc.invalidateQueries({ queryKey: ["purchases"] }));
     // After a reconnect we may have missed events.
-    es.addEventListener("hello", () => void qc.invalidateQueries());
+    let missedEvents = false;
+    es.onerror = () => {
+      missedEvents = true;
+      setDisconnected(true);
+    };
+    es.addEventListener("hello", () => {
+      setDisconnected(false);
+      if (missedEvents) void qc.invalidateQueries();
+      missedEvents = false;
+    });
     return () => {
       window.clearTimeout(timer);
       es.close();
     };
   }, [qc, lang]);
+  return disconnected;
 }

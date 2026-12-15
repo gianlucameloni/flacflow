@@ -104,7 +104,7 @@ def safe_source_image(source: Path, ws: Workspace, rel: str) -> Path:
     try:
         path = resolve_in(source, rel)
     except UnsafePathError as exc:
-        raise CoverError(str(exc)) from exc
+        raise CoverError(exc.msg) from exc
     root = workspace_root(source, ws)
     if not (path == root or path.is_relative_to(root)):
         raise CoverError(Msg("cover.outside"))

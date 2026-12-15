@@ -34,7 +34,7 @@ function status(current: string, latest: number[]) {
 
 export function ReleaseCheck({ version }: { version: string }) {
   const t = useT();
-  const check = useMutation({ mutationFn: latestRelease, networkMode: "always", retry: false });
+  const check = useMutation({ mutationFn: latestRelease, meta: { inline: true }, networkMode: "always", retry: false });
   return (
     <div className="space-y-2 pt-2">
       <Button disabled={check.isPending} onClick={() => check.mutate()}>{t("release.check")}</Button>

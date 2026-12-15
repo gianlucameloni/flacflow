@@ -4,9 +4,9 @@ Each new workspace opens in *By album*. If you switch to *Review* or *All tracks
 
 ## Command palette
 
-Open the command palette with the command icon in the header or press Ctrl+K (⌘K on Mac). Type part of a command name, use the arrow keys to select it, and press Enter. Press Esc to return to the previous control. Commands depend on where you are. For example, *Go to the filter* appears when a track grid is open.
+Open the command palette with the command icon in the header or press Ctrl+K (⌘K on Mac). Type part of a command name, use the arrow keys to select it, and press Enter. Press Esc to return to the previous control. Commands depend on where you are. For example, *Go to the filter* appears when a track grid is open. Type a settings section name to open it directly. In the workspace you can open the rules dialog or, with one album in scope, search for metadata and international titles when applicable.
 
-In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce.
+In italiano, la *Tavolozza dei comandi* si apre dall'icona nella barra in alto o con Ctrl+K (⌘K su Mac). Digita parte del nome del comando, selezionalo con le frecce e premi Invio. Esc riporta al controllo precedente. Per esempio, *Vai al filtro* è disponibile quando è aperta la griglia delle tracce. Puoi anche cercare una sezione delle impostazioni, aprire la finestra delle regole o cercare metadati per un singolo album.
 
 ## Column layouts
 
@@ -125,11 +125,13 @@ and lossy albums.
   can be removed as a whole).
 - **Not supported**: lossy audio inside a ZIP (the ZIP workspace extracts FLACs only), and FLAC in an Ogg container.
 
+If a cover is embedded in only some tracks, the album needs review. The export preview counts the affected output files. Use **Apply to entire album** on an embedded front cover to set it for all tracks. For a new picture select **Scope: whole album** before choosing the file.
+
 ### CUE sheets with one FLAC image
 
 In *Browse source*, go to the folder containing the `.cue` sheet and its FLAC image, then choose *Open CUE sheet*. FlacFlow reads the image into separate temporary FLAC tracks. It splits at each `INDEX 01` on a 1/75-second frame boundary and preserves the PCM sample rate, bit depth and channels. Audio between `INDEX 00` and `INDEX 01` stays at the end of the preceding track. FlacFlow uses the album and track titles and performers from the sheet when available.
 
-The sheet must name one FLAC image in the same folder and list consecutive audio tracks, each with an `INDEX 01`. The first track must start at `00:00:00`. Sheets that generate gaps with `PREGAP` or `POSTGAP` need to be prepared separately. Open the CUE entry to split the album. Opening the folder reads the image as one file.
+The sheet must name one FLAC image in the same folder and list consecutive audio tracks, each with an `INDEX 01`. The first track starts at `00:00:00` with either `INDEX 00` or `INDEX 01`. A declared leading pregap stays with track one. FlacFlow accepts UTF-8 and BOM-marked UTF-16 sheets. For legacy CP932 and Windows-1252 sheets, check the encoding warning and review the imported names. The album date, genre, barcode and track ISRC are carried over when available. Sheets that generate gaps with `PREGAP` or `POSTGAP` need to be prepared separately. Open the CUE entry to split the album. Opening the folder reads the image as one file.
 
 Review and export the split tracks as usual. Cleanup offers *Remove from workspace*. The CUE and image remain in the source folder. The temporary tracks are removed when the workspace closes.
 
@@ -256,9 +258,16 @@ cleaned up: the next time you open the folder, everything is shown again.
 
 ### Review panel
 
-A finding whose action is a review opens a panel on the right of the album page, next to the track grid (which stays visible and usable);
-*Close* (or Esc) hides it. From the Workspace list or the Export page the action takes you to the album page with the panel open
-(`#/album/<id>?review=cover`). The reviews are the cover search and the [international titles](#international-titles).
+A review opens a dialog over the album page. Close it or press Esc to return to the grid. A finding in Workspace or Export can take you directly to the dialog, for example `#/album/<id>?review=cover`. The available reviews are cover search, [international titles](#international-titles) and online fill.
+
+### Tag coverage and online fill
+
+1. Open a workspace and choose **Tools › Tag coverage**. Each row shows how many albums have the tag on all, some or none of their tracks. **Show albums** filters the workspace.
+2. Choose **Fill from online** for one tag or **Fill all missing tags from online** to search across albums. Review the proposed values, source and edition before applying any changes.
+3. For one album, use the command palette to open online fill. To compare existing values too, choose **⋯ › Check against online databases**. Check the track list and edition before accepting a suggested replacement.
+4. Use **Guided review** to step through findings with J and K. The workspace holds the edits until you export. You can undo them from the edit history.
+
+An automatic match needs a matching track count plus title or artist evidence and the tagged date when available. A barcode lookup also checks the track count. Edition-specific values come from the selected edition only. Check the source, year, country and catalogue number shown beside each field when available. A release artist ID belongs to `MUSICBRAINZ_ALBUMARTISTID`. It never populates the individual track artist ID.
 
 The album list shows the artist, year, tracks, format ("from ALAC") and *N unexported changes* under the album name; the
 provider evidence ("why suggested") is the tooltip of the provider select.
@@ -282,7 +291,7 @@ The album list, the *All tracks* view and the album page share one toolbar row u
 
   In *All tracks*, **Album: all ▾** limits the grid to one album and **Show: All ▾** narrows it down: *All (n)*, *Modified (n)* (tracks with at least one changed tag), *Missing required (n)* (a track without one of ALBUMARTIST, ALBUM, DATE, DISCTOTAL, TRACKTOTAL, the tags the *check required* rule checks), *Integrity problems (n)* and *Suspects (n)* (the last two turn their column on while they are active). An option with no tracks is disabled. The choice lasts for the session: it survives the switch to *By album* and back, and is reset when the workspace changes. With grouping on, each album header shows its cover, name, artist and track count, the status pill (click it for the items to fix, like in *By album*) and the suggestion badges; the ▾/▸ chevron collapses the album, and its checkbox selects the album's tracks: when the selection is exactly all the tracks of one album, the side panel switches to *album mode* and writes the album fields to that album only.
 - *Tag tools ▾*: renumber, tags from file name, change case, compute totals, *Find and replace…* and *Set a value…* (these two are also in each column menu). In the album list the track actions apply to all the tracks of the picked albums, or to all the tracks of the workspace when no album is picked.
-- *⋯* (More): *Verify integrity*, *Spectral analysis*, *Merge albums…*, *Move tracks…* (needs a selection), *Fetch lyrics…*, *International titles…* (when the album has such text), *Open the panel on selection*, *How to edit* and *Keyboard shortcuts*.
+- *⋯* (More): *Verify integrity*, *Spectral analysis*, *Merge albums…*, *Move tracks…* (needs a selection), *Fetch lyrics…*, *Check against online databases* for a single album, *International titles…* (when the album has such text), *Open the panel on selection*, *How to edit* and *Keyboard shortcuts*.
 - With at least one row selected the left part of the same row becomes the selection bar (same height, nothing below it moves, indigo tint): ✕, *n tracks selected*, *Edit in the panel →*, *Tag tools ▾*, *Move to another album…*, *Apply rules to n* and *⋯*. In the album list it reads *n albums selected*, with *Assign provider…* and no panel button. *Columns* and *Edit* stay on the right. Esc or ✕ deselects; with nothing selected no count or *Deselect* is shown.
 
 ### Columns
@@ -323,7 +332,7 @@ rules stay deterministic and never use the network. The computer running FlacFlo
 artist, title, album and duration of each track, and a `User-Agent` with the program name and version.
 
 - **Scope.** The whole workspace, the album you are in (or the selected albums in the album list), or the selected tracks. The narrowest one is preselected.
-- **Replace existing lyrics.** Off by default: a track that already has a non-empty `LYRICS` tag is skipped. When it is on, the lyrics found replace
+- **Replace existing lyrics.** Off by default: FlacFlow skips tracks with existing `LYRICS` or `SYNCEDLYRICS`, checking again before saving. When it is on, the lyrics found replace
   `LYRICS` and `SYNCEDLYRICS` (an old synced text is removed if the new match has none).
 - **How a track is matched.** FlacFlow asks LRCLIB for the exact match (artist, title, album, duration). If there is none, it searches by title and artist and takes the
   result whose duration is within 2 seconds of the track, preferring one with synced lyrics, then the same album.
@@ -358,13 +367,13 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
-  "International titles from … (N tags)", so one *Undo* takes it all back. The rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
+  "International titles from … (N tags)", so one *Undo* takes it all back. When you reorder or remove artists, FlacFlow keeps alternatives matched to unambiguous original names. The seeded `tag_whitelist` keeps them (an update adds them to the
   whitelists you already have). Each [export profile](export.md#international-titles) controls which tags reach your files.
 - **Where the names come from.** FlacFlow looks up artist names, aliases and track lists on MusicBrainz. If you have configured a Discogs token, it also checks Discogs.
   For tracks in Japanese, Chinese or Korean, FlacFlow looks for the same recording on another edition of the album. An official release may use a Latin spelling or an English translation.
   A community tracklist can supply another spelling even when no such edition was sold. Review these suggestions before choosing one.
-  FlacFlow only offers names in Latin script that differ from the original.
-- **Which one is preselected.** You can choose a release yourself. Otherwise, check the suggested names before applying them. Community tracklists are always a manual choice.
+  FlacFlow suggests distinct names in Latin script. Numeric titles and mixed Greek and Latin stage names remain available for manual review.
+- **Which one is preselected.** You can choose a release yourself. Otherwise, check the suggested names before applying them. A romanized community tracklist may be preselected when you set a preference for transliteration. Review the selected rows before applying them. Only applying a choice writes it to the workspace.
 - **Privacy.** With the temporary iTunes metadata option enabled, searches also send album and artist details to Apple (`itunes.apple.com`). The standard requests go to MusicBrainz (`musicbrainz.org`) and, with a token, Discogs (`api.discogs.com`). They carry the artist, album and title text and the
   number of tracks, and a `User-Agent` with the program name and version. Nothing is sent when a workspace is opened, by the rules or by anything but opening the review; a result already asked for
   is remembered until FlacFlow restarts. MusicBrainz is asked at most once per second and Discogs at most 60 times per minute.

@@ -1,40 +1,24 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { CommandAction } from "../hooks/useCommands";
+import { useEffect, useId, useRef, useState } from "react";
 import { isHistoryRoute, useHistory } from "../hooks/useHistory";
 import { useT, type MessageKey } from "../i18n";
+import { GROUPS, GROUP_LABEL, SECTION_LABEL, sectionsOf } from "../pages/settingsSections";
 import { TOOLS } from "./toolsList";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
-
-export type CommandAction = { label: MessageKey; run: () => void };
-const WorkbenchCommands = createContext<(commands: CommandAction[]) => void>(() => {});
-
-/** Publish actions only while a track grid is mounted. */
-export function useWorkbenchCommands(focusFilter: () => void, editSelection: () => void, hasSelection: boolean) {
-  const setCommands = useContext(WorkbenchCommands);
-  const actions = useRef({ focusFilter, editSelection });
-  actions.current = { focusFilter, editSelection };
-  useEffect(() => {
-    setCommands([
-      { label: "shortcuts.filter", run: () => actions.current.focusFilter() },
-      ...(hasSelection ? [{ label: "commands.editSelection" as const, run: () => actions.current.editSelection() }] : []),
-    ]);
-    return () => setCommands([]);
-  }, [setCommands, hasSelection]);
-}
-
-export const WorkbenchCommandsProvider = WorkbenchCommands.Provider;
 
 function searchText(text: string) {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands }: {
+export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands, workspaceCommands }: {
   path: string;
   toClean: boolean;
   onShortcuts: () => void;
   workbenchCommands: CommandAction[];
+  workspaceCommands: CommandAction[];
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -70,7 +54,7 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands }: {
     run();
   }, [open]);
 
-  const commands: CommandAction[] = [
+  const commands: (CommandAction & { groupLabel?: MessageKey })[] = [
     { label: "nav.workspace", run: () => void navigate({ to: "/" }) },
     { label: "nav.library", run: () => void navigate({ to: "/library" }) },
     { label: "nav.settings", run: () => void navigate({ to: "/settings" }) },
@@ -79,6 +63,11 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands }: {
     })),
     { label: "common.keyboardShortcuts", run: onShortcuts },
     ...workbenchCommands,
+    ...workspaceCommands,
+    ...GROUPS.flatMap((tab) => sectionsOf(tab).map((section) => ({
+      label: SECTION_LABEL[section], groupLabel: GROUP_LABEL[tab],
+      run: () => void navigate({ to: "/settings", search: { tab, section } }),
+    }))),
   ];
   if (loaded) {
     commands.push({ label: "common.export", run: () => void navigate({ to: "/export" }) });
@@ -90,7 +79,10 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands }: {
   }
 
   const terms = searchText(query).trim().split(/\s+/);
-  const results = commands.filter(({ label }) => terms.every((term) => searchText(t(label)).includes(term)));
+  const results = commands.filter(({ label, groupLabel }) => {
+    const text = searchText(groupLabel ? `${t("nav.settings")} ${t(groupLabel)} ${t(label)}` : t(label));
+    return terms.every((term) => text.includes(term));
+  });
   const selected = Math.min(active, results.length - 1);
   const optionId = (index: number) => `${optionsId}-${index}`;
   useEffect(() => {
@@ -141,17 +133,17 @@ export function CommandMenu({ path, toClean, onShortcuts, workbenchCommands }: {
           }}
         />
         <ul id={optionsId} role="listbox" aria-label={t("commands.title")} className="max-h-64 overflow-auto">
-          {results.map(({ label }, i) => (
+          {results.map(({ label, groupLabel }, i) => (
             <li
               id={optionId(i)}
-              key={label}
+              key={`${groupLabel ?? ""}-${label}`}
               role="option"
               aria-selected={i === selected}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(i)}
               className={`cursor-pointer rounded px-3 py-2 text-sm ${i === selected ? "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
             >
-              {t(label)}
+              {groupLabel && <span className="text-xs opacity-80">{t(groupLabel)} › </span>}{t(label)}
             </li>
           ))}
         </ul>

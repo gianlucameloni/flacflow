@@ -1,0 +1,19 @@
+{
+	"files": { "includes": ["src/**/*.ts", "src/**/*.tsx"] },
+	"linter": {
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"noUnusedImports": "error",
+				"noUnreachable": "error",
+				"noUnreachableSuper": "error",
+				"noInvalidUseBeforeDeclaration": "error"
+			},
+			"suspicious": {
+				"noDuplicateJsxProps": "error",
+				"noDuplicateObjectKeys": "error",
+				"noDuplicateParameters": "error"
+			}
+		}
+	}
+}

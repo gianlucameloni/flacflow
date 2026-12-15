@@ -346,32 +346,26 @@ class FolderCheckManager:
     def start(
         self, raw_path: str, *, duplicates: bool = False,
         on_finish: Callable[[dict[str, Any]], None] | None = None,
-    ) -> int:
-        """Start the check of ``raw_path``; returns the number of audio files (0: none, nothing
-        started)."""
+    ) -> None:
+        """Start a cancellable inventory. Its total is known only after traversal."""
         folder = safe_folder(self.settings, raw_path)
         with self._start_lock:
             if self.is_running():
                 raise FolderCheckBusy(Msg("fcheck.busy"))
-            files, manifests, sums = self._collect(folder)
-            if not files:
-                return 0
             with Session(self.engine) as s:
                 required, source = required_tags(s)
                 cover_names = general.get_cover_names(s)
             self._cancel = threading.Event()
             with self._lock:
-                self._total, self._done, self._counts = len(files), 0, Counter()
+                self._total, self._done, self._counts = 0, 0, Counter()
                 self._folder, self._active, self._report = str(folder), True, None
             self._thread = threading.Thread(
                 target=self._run,
-                args=(folder, files, manifests, sums, required, source, cover_names, self._cancel, duplicates, on_finish),
+                args=(folder, required, source, cover_names, self._cancel, duplicates, on_finish),
                 name="folder-check", daemon=True,
             )
+            self.bus.publish("foldercheck.started", {"total": 0})
             self._thread.start()
-        self.bus.publish("foldercheck.started", {"total": len(files)})
-        self._emit(force=True)
-        return len(files)
 
     def cancel(self, wait: bool = False) -> bool:
         running = self.is_running()
@@ -386,20 +380,27 @@ class FolderCheckManager:
 
     # -------------------------------------------------------------- internals
 
-    @staticmethod
-    def _collect(folder: Path) -> tuple[list[Path], list[Path], list[Path]]:
+    def _collect(self, folder: Path, cancel: threading.Event) -> tuple[list[Path], list[Path], list[Path]]:
         files: list[Path] = []
         manifests: list[Path] = []
         sums: list[Path] = []
-        for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        def failed(exc: OSError) -> None:
+            raise exc
+
+        for dirpath, dirnames, filenames in os.walk(folder, followlinks=False, onerror=failed):
+            _raise_if(cancel)
             dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
             for name in sorted(filenames):
+                _raise_if(cancel)
                 if name.startswith("."):
                     continue
                 if name == MANIFEST_NAME:
                     manifests.append(Path(dirpath))
                 elif os.path.splitext(name)[1].lower() in AUDIO_EXTS:
                     files.append(Path(dirpath) / name)
+                    with self._lock:
+                        self._counts["found"] += 1
+                    self._emit()
                 elif os.path.splitext(name)[1].lower().lstrip(".") in cks.KINDS:
                     sums.append(Path(dirpath) / name)
         return files, manifests, sums
@@ -455,7 +456,7 @@ class FolderCheckManager:
         return entry
 
     def _run(
-        self, root: Path, files: list[Path], manifests: list[Path], sums: list[Path],
+        self, root: Path,
         required: list[str], source: str, cover_names: list[str], cancel: threading.Event, duplicates: bool,
         on_finish: Callable[[dict[str, Any]], None] | None,
     ) -> None:
@@ -464,8 +465,19 @@ class FolderCheckManager:
         albums: list[dict[str, Any]] = []
         checksums: list[dict[str, Any]] = []
         error: Any = None
+        files: list[Path] = []
         try:
-            folder_covers = {d: folder_cover(d, cover_names) for d in {f.parent for f in files}}
+            files, manifests, sums = self._collect(root, cancel)
+            _raise_if(cancel)
+            with self._lock:
+                self._total = len(files)
+            self._emit(force=True)
+            if not files:
+                error = Msg("check.no_audio")
+            folder_covers = {}
+            for d in {f.parent for f in files}:
+                _raise_if(cancel)
+                folder_covers[d] = folder_cover(d, cover_names)
             n = max(1, self.settings.max_encoders)
             with ThreadPoolExecutor(max_workers=n) as pool:
                 for res in pool.map(

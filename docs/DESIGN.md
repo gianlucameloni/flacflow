@@ -108,6 +108,10 @@ An export profile stores per-destination templates, folders, codec and cover opt
 
 ## 7. Screens
 
+The purchase queue feeds the workspace one purchase at a time. Version integration and multi-artist review record changes in the workspace overlay. Export audit compares planned and existing copies and can narrow a new preview to a single destination. Listening to copies and applying player EQ do not modify audio files.
+
+The [Library](guide/tools.md) indexes copies separately from the active workspace. It supplies search, playlists and optional Subsonic playback. Refresh reuses unchanged track metadata and search facets when the album context stays the same. A change to the derivation of indexed fields requires a header revision bump or a migration to rebuild them.
+
 *Workspace* owns the purchase browser, album and track views, and the cross-album review. *Export* and *Cleanup* are steps in that workspace. *Tools* opens operations such as Compare, Folder check, Apply structure and tags, and Export history. *Settings* holds configuration that survives the session. A shared jobs bar exposes progress while the user navigates. See [Tools](guide/tools.md) and [Settings](guide/settings.md).
 
 ## 8. Runtime architecture
@@ -159,13 +163,13 @@ A destination can write track gain or track and album gain. FFmpeg measures EBU 
 
 ### 12.4 Verification and comparison
 
-Output verification reads the published audio and metadata using checks appropriate to the codec. For example, a lossless FLAC checks the audio MD5 or decoded PCM, tags and pictures. MP3 verification checks decoding, duration within encoder tolerance, ID3 settings and the expected frames. A failed verification appears on the item and restricts cleanup.
+For verified audio replacements, the worker verifies the temporary file before publication. Output verification reads audio and metadata using checks appropriate to the codec. For example, a lossless FLAC checks the audio MD5 or decoded PCM, tags and pictures. MP3 verification checks decoding, duration within encoder tolerance, ID3 settings and the expected frames. A failed verification appears on the item and restricts cleanup.
 
 Compare matches a reference to a workspace track using tags and duration, with manual correction available. *Match by sound* compares short decoded introductions across frequency bands within a 1.5-second duration window. The user confirms those suggested pairs. Compare produces a temporary export under the chosen profile. Besides tags, artwork and codec settings, it compares lossless PCM or aligns decoded lossy audio and measures fidelity against the source. The SNR and loudness tolerances depend on the codec. MP3 uses 1 dB and 0.2 LU, AAC 1.5 dB and 0.2 LU, and Opus 2 dB and 0.3 LU. This permits small differences between encoders and dithered runs. See [Tools](guide/tools.md).
 
 ### 12.5 Run records and cleanup eligibility
 
-Export history records source identities, paths, run dates and file details. Cleanup uses the items from the selected workspace run and checks the current state of the sources and overlay. It can therefore distinguish an album that still matches its export from one that has since been edited. Before permanent deletion, both the preview and the cleanup job open the requested output copies to check that each still contains readable data. A forced track is ineligible for deletion. A whole-folder operation inventories hidden entries too. Unexported audio or an uncertain entry restricts cleanup to individual eligible tracks. ZIP deletion requires qualifying exports for all its audio members. CUE cleanup can remove tracks from the workspace and leaves the original sheet and FLAC image in place. See the [cleanup guide](guide/cleanup.md) for mode-specific conditions and confirmations.
+Export history records source identities, paths, run dates and file details. Cleanup uses the items from the selected workspace run and checks the current state of the sources and overlay. It can therefore distinguish an album that still matches its export from one that has since been edited. Before permanent deletion, the preview and the cleanup job check the requested output hashes and require a verified full-quality copy for each source. A skipped FLAC requires an audio comparison. Converted originals and ZIP purchases have a separate SHA-256 captured at import. A forced track is ineligible for deletion. A whole-folder operation inventories hidden entries too. Unexported audio or an uncertain entry restricts cleanup to individual eligible tracks. ZIP deletion requires qualifying exports for all its audio members. CUE cleanup can remove tracks from the workspace and leaves the original sheet and FLAC image in place. See the [cleanup guide](guide/cleanup.md) for mode-specific conditions and confirmations.
 
 ### 12.6 Configurable export folders
 
@@ -231,7 +235,7 @@ The Phone destination uses the profile key `opus` and supports Opus, AAC and ALA
 
 ### 13.12 Single-image FLAC with a CUE sheet
 
-An explicitly opened CUE sheet can name one FLAC image in the same folder. The importer validates the sheet and streams decoded PCM into staging, splitting at integer sample offsets derived from each `INDEX 01` at 75 frames per second. Rate, bit depth and channel count are preserved. The first index starts at zero and the import uses gaps present in the image. Tracks and their checks resolve to the staged FLACs. Cleanup removes workspace tracks and leaves the sheet and image in the source folder.
+An explicitly opened CUE sheet can name one FLAC image in the same folder. The importer validates the sheet and streams decoded PCM into staging, splitting at integer sample offsets derived from each `INDEX 01` at 75 frames per second. Rate, bit depth and channel count are preserved. The first track starts at zero. A declared first-track pregap beginning at INDEX 00 stays with the first track. Tracks and their checks resolve to the staged FLACs. Cleanup removes workspace tracks and leaves the sheet and image in the source folder.
 
 The experimental AccurateRip check is off by default. Enabling it in Settings applies to everyone on the same server. For an eligible complete CD-format import, FlacFlow derives the disc ID from the CD-sector-aligned tracks. It tests v1 and v2 checksums at zero offset against the supplied dBAR file. A disc match requires every track to agree with one record under the same algorithm. See [CUE import](guide/workspace.md#cue-sheets-with-one-flac-image) and [AccurateRip checks](guide/quality.md#check-a-cd-rip-against-an-accuraterip-reference).
 
@@ -415,7 +419,7 @@ The preview groups targets by rule, shows destinations and conflicts, and includ
 
 ### 18.7 Cleanup page and job
 
-The preview lists eligible albums for each mode and explains exclusions. Starting cleanup rechecks the run, source state, archive preview and required confirmations. A background worker reports current albums, file counts and final outcomes. Cleanup holds the shared job slot against incompatible operations. Once moves start, cleanup runs to completion so cancellation cannot interrupt a folder move. A partially successful cleanup leaves the remaining tracks in the workspace.
+The preview lists eligible albums for each mode and explains exclusions. Starting cleanup rechecks the run, source state, archive preview and required confirmations. A background worker reports current albums, file counts and final outcomes. Cleanup holds the shared job slot against incompatible operations. The user can cancel background verification before deletion. Once moving or deleting starts, cleanup runs to completion. A partially successful cleanup leaves the remaining tracks in the workspace.
 
 ### 18.8 Disc totals and date normalization
 

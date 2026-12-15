@@ -389,3 +389,22 @@ def test_library_legacy_metadata_remains_searchable_and_refresh_backfills(client
     [refreshed] = tracks(client, album["id"])
     assert refreshed["id"] == track["id"] and refreshed["path"] == str(file)
     assert hash_tree(root) == initial
+
+
+def test_refresh_reuses_facets_but_reindexes_changed_artwork(client, settings, make_flac, monkeypatch):
+    root = settings.export_flac / "Collection"
+    tagged(make_flac, root / "Album" / "01.flac")
+    folder_id = add(client, root)
+    indexed = []
+    original = library.browse_values
+
+    def count(track, album, kind):
+        indexed.append(track["path"])
+        return original(track, album, kind)
+
+    monkeypatch.setattr(library, "browse_values", count)
+    assert refresh(client, folder_id)["status"] == "done"
+    assert indexed == []
+    (root / "Album" / "cover.jpg").write_bytes(jpeg_bytes())
+    assert refresh(client, folder_id)["status"] == "done"
+    assert len(indexed) == 1

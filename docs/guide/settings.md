@@ -6,18 +6,17 @@ How the settings are organised, the interface language, import and export of the
 
 Settings follows the order of the workflow. A navigation list on the left groups the sections by phase (on a narrow screen it
 is a menu at the top of the page). Every section opens with one sentence about what it is for and one line about where it
-takes effect, with a link to that place.
+takes effect, with a link to that place. Filter the sidebar by group or section name, or press `Ctrl+K` or `⌘K` from anywhere and type a section name. Copy the address to return to the same section.
 
 **1 · Albums and tags**
 
 - *Rules*: the providers, the editor of each provider (name, rules, *Use common rules (after these)*, recognition clues), the common rules and the rule suggestion card. The provider editor shows one line, *Automatic mode: on / off · edit*, that opens [Automatic mode](automation.md#automatic-mode).
 - *Recognition*: the threshold and the margin for recognising a provider (see [Provider recognition](workspace.md#provider-detection)), with *Restore default* on each number, and a link to the clues of each provider.
-- *Reading the source* also controls how FlacFlow handles imported `*_ORIGINAL` tags. For example, a file with `TITLE=Wind` and `TITLE_ORIGINAL=風` can reopen with `TITLE=風` and `TITLE_INTL=Wind` in the workspace. The default asks once per workspace. Choose automatic recovery to restore eligible fields on load, or *Keep as found* to leave them alone. Recovery is one undoable edit. Conflicting values and ambiguous credits stay as found for review. The source files stay intact.
-- *Reading the source*: the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
-- *Album fields*: the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
+- *Reading the source* controls how FlacFlow handles imported `*_ORIGINAL` tags. For example, a file with `TITLE=Wind` and `TITLE_ORIGINAL=風` can reopen with `TITLE=風` and `TITLE_INTL=Wind` in the workspace. The default asks once per workspace. Choose automatic recovery to restore eligible fields on load, or *Keep as found* to leave them alone. Recovery is one undoable edit. Conflicting values and ambiguous credits stay as found for review. The source files stay intact. The section also sets the disc folder regex (with a live test on sample names; it must contain a `(?P<disc>…)` group), the names of the images treated as covers when files have no embedded one (default `cover, folder, front, albumart, album`) and the DSD conversion rate (see [Other source formats](workspace.md#other-source-formats)). Changes apply from the next workspace load: an open workspace is not scanned again. This is the only place that says so.
+- *Tags* defines the schema, including required and recommended tags and the ordered list of tags that the side panel of the album page shows for the whole album when no track is selected (default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`). Add a tag name, remove it or move it up and down; *Defaults* restores the list. Tag names follow the usual rule (printable ASCII, no `=`); an empty list is allowed. The side panel's *Customize fields…* link opens this section.
+- *Formats* controls which values count as valid for tags such as dates. Review formatting issues and proposed corrections in the workspace.
 - *Checks and analysis*: the minimum cover side for the cover warning (default 500 px, `0` turns the check off) and *Analyse automatically after loading* (see [Quality checks](quality.md)).
-- In *Online services*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own.
-- *Online services* lets you add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
+- In *Online services*, choose how to rank international suggestions. For 春の歌, an official edition might say “Spring Song” while a romanized edition might say “Haru no Uta”. Automatic uses the default ranking. A preference changes which available candidate comes first. You can still pick another name or enter your own. You can add a Discogs personal token for [metadata](workspace.md#international-titles) and a [personal fanart.tv key](https://fanart.tv/get-an-api-key/) for [album covers](quality.md#find-a-better-cover). Both are optional.
 
   On desktop or in a container, paste the personal key into the fanart.tv field. *Test* checks it against a known public album without saving it. *Save* stores it in the local database. To delete it, choose *Remove* and then *Save*. Neither credential appears in the settings JSON, even if you include secrets. Protect your database backups.
 
@@ -39,7 +38,6 @@ takes effect, with a link to that place.
 - *New purchases*: how often the source folder is checked (default 5 minutes, `0` = off). See [Automation](automation.md).
 - *Automatic mode*: a table with one row per provider: on or off, the export profile (by name), cleanup (leave the originals or archive), whether it exports even with warnings, and a badge when *Archive* is chosen but no archive folder is set. A row expands to the editor of that provider's automatic mode. See [Automatic mode](automation.md#automatic-mode).
 - *Notifications*: ntfy, Gotify and webhook destinations and the notification language (see [Notifications](automation.md#notifications)).
-- [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
 - *Media server*: Navidrome, Jellyfin and Plex (see [Media servers](automation.md#media-servers)).
 - *Command after export*: scripts that FlacFlow runs after an export (see [Command after export](automation.md#command-after-export)).
 
@@ -53,8 +51,8 @@ Notifications, media servers and the command after export show an empty state th
 - *Language*: the interface language (see below).
 - *Backup*: scheduled and manual backup of the configuration (see [Configuration backup](#configuration-backup)).
 - *Import/export*: a single JSON file (see below).
-- *Experimental features* includes two temporary iTunes options while we review [Apple’s licence requirements](https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api). Both are off by default. You can enable metadata and international names, cover searches, or both. These settings apply to everyone on the server and stay out of exported settings. Searches send album and artist details to Apple. Enabling artwork search does not grant permission to reuse images.
-- *Experimental features*: enable [offline AccurateRip verification](quality.md#check-a-cd-rip-against-an-accuraterip-reference) if you have a local `dBAR` file. This setting is off by default, applies to the whole server and stays out of settings JSON files.
+- [Subsonic server](tools.md#listen-with-a-subsonic-client) lets players browse and stream indexed exports.
+- *Experimental features* includes two temporary iTunes options while we review [Apple’s licence requirements](https://performance-partners.apple.com/resources/documentation/itunes-store-web-service-search-api). Both are off by default. You can enable metadata and international names, cover searches, or both. These settings apply to everyone on the server and stay out of exported settings. Searches send album and artist details to Apple. Enabling artwork search does not grant permission to reuse images. You can also enable [offline AccurateRip verification](quality.md#check-a-cd-rip-against-an-accuraterip-reference) if you have a local `dBAR` file. This setting is off by default, applies to the whole server and stays out of settings JSON files.
 - *Info*: the version and the configuration that comes from the environment, read-only: export, archive and reference roots with their status, the staging folder, the LRCLIB address and the allowed hosts.
 
 ### Check for updates
@@ -65,10 +63,10 @@ Update through the same channel you used to install FlacFlow. The check itself i
 
 ## Links and old addresses
 
-A section has an address of the form `/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
-`automation` and `system`; the sections are `rules`, `recognition`, `source`, `fields`, `checks`, `online` (albums),
+A section has an address of the form `/#/settings?tab=<group>&section=<id>`. The groups are `albums`, `export`, `cleanup`,
+`automation` and `system`; the sections are `rules`, `tags`, `recognition`, `source`, `formats`, `checks`, `online` (albums),
 `profiles`, `encoders`, `names`, `history` (export), `archive` (cleanup), `purchases`, `auto`, `notifications`, `media`,
-`hooks` (automation) and `language`, `equalizer`, `backup`, `transfer`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
+`hooks` (automation) and `language`, `equalizer`, `backup`, `transfer`, `subsonic`, `experimental`, `info` (system). `?provider=<id>` selects a provider in *Rules*.
 
 The names of the old tabs still work and land on the right section: `providers` and `provider` open *Albums and tags › Rules*,
 `export` and `template` *Export › Export profiles*, `general` *Reading the source*, `notifications` *Automation › Notifications*,

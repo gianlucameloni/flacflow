@@ -3,6 +3,7 @@ import { ChevronDown, LayoutGrid } from "lucide-react";
 import { useRef, useState } from "react";
 import { useT } from "../i18n";
 import { Popover, anchorOf, type Anchor } from "./Popover";
+import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { TOOLS } from "./toolsList";
 
 const ITEM = "flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800";
@@ -11,6 +12,7 @@ const ITEM = "flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-zinc-10
 export function ToolsMenu({ className, activeClassName }: { className: string; activeClassName: string }) {
   const t = useT();
   const navigate = useNavigate();
+  const loaded = useWorkspaceLoaded();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const active = path === "/tools" || path.startsWith("/tools/");
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -43,11 +45,11 @@ export function ToolsMenu({ className, activeClassName }: { className: string; a
       {anchor && (
         <Popover anchor={anchor} onClose={close} className="w-80 py-1" label={t("nav.tools")}>
           {TOOLS.map((tool) => (
-            <button key={tool.id} role="menuitem" tabIndex={-1} className={ITEM} data-testid={`tools-menu-${tool.id}`} onClick={() => go(tool.to, tool.search)}>
+            <button key={tool.id} disabled={!!tool.search && !loaded} role="menuitem" tabIndex={-1} className={ITEM} data-testid={`tools-menu-${tool.id}`} onClick={() => go(tool.to, tool.search)}>
               <tool.icon size={18} aria-hidden className="mt-0.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
               <span className="min-w-0">
                 <span className="block font-medium">{t(tool.title)}</span>
-                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t(tool.description)}</span>
+                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{tool.search && !loaded ? t("common.noWorkspaceLoaded") : t(tool.description)}</span>
               </span>
             </button>
           ))}

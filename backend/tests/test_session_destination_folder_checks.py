@@ -407,6 +407,28 @@ def report(client: TestClient) -> dict:
     return r.json()
 
 
+def test_folder_inventory_is_interruptible(client, settings, monkeypatch):
+    from threading import Event
+
+    entered, release = Event(), Event()
+    manager = client.app.state.folder_check
+    original = manager._collect
+
+    def slow(folder, cancel):
+        entered.set()
+        release.wait(5)
+        return original(folder, cancel)
+
+    monkeypatch.setattr(manager, "_collect", slow)
+    assert start_check(client, settings.export_flac).status_code == 202
+    assert entered.wait(1)
+    assert manager.progress()["running"]
+    assert client.post("/api/folder-check/cancel").json()["cancelling"]
+    release.set()
+    wait_folder(client)
+    assert report(client)["cancelled"]
+
+
 def test_folder_check_of_a_clean_export_is_all_ok(client, library, settings):
     root = exported_night(client, settings)
     assert start_check(client, root).status_code == 202
@@ -500,8 +522,10 @@ def test_folder_check_accepts_only_folders_inside_the_export_roots(client, libra
         assert start_check(client, bad).status_code == 400, bad
     settings.export_flac.mkdir(parents=True, exist_ok=True)
     assert start_check(client, settings.export_flac / "nope").status_code == 400
-    assert start_check(client, settings.export_flac).status_code == 404  # no audio there
     assert client.get("/api/folder-check/report").status_code == 404
+    assert start_check(client, settings.export_flac).status_code == 202
+    wait_folder(client)
+    assert report(client)["error"]
 
 
 def test_folder_check_is_read_only_busy_and_cancellable(client, library, settings, monkeypatch):

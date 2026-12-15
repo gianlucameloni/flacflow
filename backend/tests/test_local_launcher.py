@@ -98,6 +98,11 @@ def test_local_server_serves_browser_and_api(tmp_path, monkeypatch):
                 conn.request("GET", path)
                 response = conn.getresponse()
                 assert response.status == 200 and content in response.read()
+            conn.request("GET", "/tools/folder-check")
+            redirect = conn.getresponse()
+            assert redirect.status == 307
+            assert redirect.getheader("Location") == "../#/tools/folder-check"
+            redirect.read()
             conn.request("GET", "/api/config")
             roots = json.loads(conn.getresponse().read())["export_roots"]
             assert [Path(root["path"]) for root in roots] == [(tmp_path / "out").resolve(), card.resolve()]
