@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, select
 from starlette.concurrency import run_in_threadpool
@@ -250,11 +250,14 @@ def delete_export_profile(profile_id: int, session: Session = Depends(get_sessio
 
 
 class ExportSettingsIn(BaseModel):
+    strip_trailing_dots: StrictBool | None = None
+    collapse_spaces: StrictBool | None = None
     replacements: dict[str, str] | None = None
 
 
 def _settings_view(session: Session, settings: Settings) -> dict[str, Any]:
     return {
+        **prof.path_options(session),
         "replacements": prof.get_replacements(session),
         "default_replacements": DEFAULT_REPLACEMENTS,
         "source_name": settings.source.name or "source",
@@ -283,7 +286,11 @@ def put_export_settings(
             table = prof.validate_replacements(body.replacements)
         except ValueError as exc:
             raise HTTPException(400, detail(exc)) from exc
-        prof.set_setting(session, prof.SETTING_REPLACEMENTS, table)
+        prof.store_setting(session, prof.SETTING_REPLACEMENTS, table)
+    for key in prof.PATH_OPTIONS:
+        if (option := getattr(body, key)) is not None:
+            prof.store_setting(session, key, option)
+    session.commit()
     return _settings_view(session, settings)
 
 

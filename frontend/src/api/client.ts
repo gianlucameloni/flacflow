@@ -468,7 +468,7 @@ export const api = {
   createExportFolder: (parent: string, name: string, kind: "export" | "archive" | "check" = "export") =>
     request<{ path: string; name: string }>("api/export/folders", { method: "POST", ...json({ parent, name, kind }) }),
   exportSettings: () => request<ExportSettings>("api/settings/export"),
-  putExportSettings: (b: { replacements?: Record<string, string>; auto_analyze?: boolean }) =>
+  putExportSettings: (b: { strip_trailing_dots?: boolean; collapse_spaces?: boolean; replacements?: Record<string, string>; auto_analyze?: boolean }) =>
     request<ExportSettings>("api/settings/export", { method: "PUT", ...json(b) }),
   checkFanart: (key?: string) =>
     request<{ status: "absent" | "valid" | "invalid" | "unavailable" }>("api/settings/general/test-fanart", { method: "POST", ...json({ key }) }),

@@ -740,3 +740,21 @@ def test_space_estimates_follow_conflict_policy(client, library, settings):
         sizes = after["space"][dest]
         assert sizes["skip"] == dict(exact_bytes=0, estimated_bytes=0, estimated_files=0, unknown_files=0)
         assert sizes["overwrite"] == original["space"][dest]["overwrite"]
+
+
+def test_path_rules_change_export_path_but_not_album_tag(client, settings, make_flac):
+    make_flac(settings.source / "Acquisti" / "OST" / "01.flac", [
+        ("ARTIST", "RADWIMPS"), ("ALBUMARTIST", "RADWIMPS"), ("DATE", "2017"),
+        ("ALBUM", "Your Name."), ("TITLE", "Blue  Moon"), ("TRACKNUMBER", "1"),
+    ])
+    open_ws(client)
+    before = plan(client, ("flac",))
+    assert before["items"][0]["path"] == "RADWIMPS/[2017] Your Name/01. Blue Moon.flac"
+    url = "/api/settings/export"
+    assert client.put(url, json={"strip_trailing_dots": "no"}).status_code == 422
+    assert client.put(url, json={"strip_trailing_dots": False, "collapse_spaces": False}).status_code == 200
+    after = plan(client, ("flac",))
+    expected = "RADWIMPS/[2017] Your Name./01. Blue  Moon.flac"
+    assert after["items"][0]["path"] == expected
+    assert run_export(client, after)["totals"]["verified"] == 1
+    assert FLAC(settings.export_flac / expected)["ALBUM"] == ["Your Name."]

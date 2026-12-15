@@ -148,6 +148,7 @@ def export_document(
         "format": FORMAT,
         "version": VERSION,
         "general": {
+            **prof.path_options(session),
             "disc_regex": general.get_disc_regex(session, settings),
             "cover_names": general.get_cover_names(session),
             "dsd_rate": general.get_dsd_rate(session),
@@ -292,6 +293,11 @@ def parse_document(doc: Any, settings: Settings) -> Parsed:
         else:
             out: dict[str, Any] = {}
             try:
+                for key in prof.PATH_OPTIONS:
+                    if key in g:
+                        if not isinstance(g[key], bool):
+                            raise LocalizedValueError(Msg("imp.path_bool", key=key))
+                        out[key] = g[key]
                 if "disc_regex" in g:
                     out["disc_regex"] = general.validate_disc_regex(g["disc_regex"])
                 if "cover_names" in g:
@@ -859,6 +865,7 @@ def apply(session: Session, p: Parsed, mode: Mode) -> None:
         _put(session, prof.SETTING_REPLACEMENTS, table)
     if p.general:
         keys = {
+            **{key: key for key in prof.PATH_OPTIONS},
             "disc_regex": general.SETTING_DISC_REGEX,
             "cover_names": general.SETTING_COVER_NAMES,
             "dsd_rate": general.SETTING_DSD_RATE,

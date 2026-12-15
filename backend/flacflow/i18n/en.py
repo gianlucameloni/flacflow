@@ -989,6 +989,7 @@ EN: dict[str, Any] = {
     "imp.rule_unknown": "{where}: unknown rule type “{type}”",
     "imp.rule_params_obj": "{where} ({type}): “params” must be an object",
     "imp.rule_params": "{where} ({type}): {error}",
+    "imp.path_bool": "Set {key} to true or false.",
     "imp.enabled_bool": "{where}: “enabled” must be true/false",
     "imp.enabled_bool_short": "“enabled” must be true/false",
     "imp.name_missing": "{where}[{i}]: name missing",
