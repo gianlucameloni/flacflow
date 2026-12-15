@@ -1463,6 +1463,7 @@ function AlbumRow({ a, ok }: { a: RunAlbum; ok: boolean }) {
 
 function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void; onStarted: (id: number) => void }) {
   const t = useT();
+  const qc = useQueryClient();
   const run = useQuery({
     queryKey: ["export-run", runId],
     queryFn: () => api.exportRun(runId),
@@ -1471,6 +1472,13 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
   const cancel = useMutation({
     mutationFn: () => api.cancelExport(runId),
     onSettled: () => setConfirmStop(false),
+  });
+  const retry = useMutation({
+    mutationFn: api.retryFailedExport,
+    onSuccess: (next) => {
+      void qc.invalidateQueries({ queryKey: ["export-runs"] });
+      onStarted(next.id);
+    },
   });
   const [showErrors, setShowErrors] = useState(true);
   const [albumsOpen, setAlbumsOpen] = useState<boolean | null>(null);
@@ -1531,8 +1539,16 @@ function RunView({ runId, onNew, onStarted }: { runId: number; onNew: () => void
     <div className="space-y-4" data-testid="run-view" data-status={r.status}>
       {!running && !cleaned && (!success || problems) && <ExportRecovery key={runId} runId={runId} onStarted={onStarted} />}
       {!running && (
-        <div className="flex justify-end" data-testid="run-actions">
-          <Button onClick={onNew}>{t("export.newExport")}</Button>
+        <div className="space-y-2" data-testid="run-actions">
+          <div className="flex flex-wrap justify-end gap-2">
+            {r.can_retry_failed && (
+              <Button variant="primary" onClick={() => retry.mutate(runId)} disabled={retry.isPending}>
+                {retry.isPending ? t("export.starting") : t("export.retryFailedFiles")}
+              </Button>
+            )}
+            <Button onClick={onNew} disabled={retry.isPending}>{t("export.newExport")}</Button>
+          </div>
+          {retry.error && retry.variables === runId && <Alert tone="error">{errMsg(retry.error)}</Alert>}
         </div>
       )}
 
