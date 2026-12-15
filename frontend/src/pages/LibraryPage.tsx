@@ -3,13 +3,14 @@ import { FolderPlus, LayoutGrid, Library, Play, RefreshCw, Search, Table2, X } f
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type {
-  LibraryAlbum, LibraryArtistRole, LibraryFilters as FilterValues, LibraryFolder,
+  CreditRole, LibraryAlbum, LibraryArtistRole, LibraryFilters as FilterValues, LibraryFolder,
   LibraryQuery, LibraryQueueQuery, LibraryTagField,
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
 import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryStats, type Metric } from "../components/LibraryStats";
+import { creditLabels } from "../components/LibraryNavigation";
 import { LibraryFilters } from "../components/LibraryFilters";
 import {
   LibraryArtists, LibraryDirectories, LibraryTags, releasePath, type BrowseDirectory, type DrillValue,
@@ -42,7 +43,7 @@ type BrowseView = {
   filters: FilterValues;
   columns: TrackColumn[];
   offset: number;
-  artist?: DrillValue<LibraryArtistRole>;
+  artist?: DrillValue<LibraryArtistRole | CreditRole>;
   artistRole?: LibraryArtistRole;
   tagPath?: LibraryTagField[];
   tagTrail?: DrillValue<LibraryTagField>[];
@@ -284,7 +285,7 @@ export function LibraryPage() {
       {(view.artist || trail.length > 0 || directories.length > 0) && <div className="flex flex-wrap gap-2">
         {view.artist && <Button size="sm" icon={X} title={t("library.removeScope", { value: view.artist.value })}
           onClick={() => update({ artist: undefined }, true)}>
-          {t(view.artist.field === "main_artist" ? "builder.artist" : "library.guest")}: {view.artist.value}
+          {t(creditLabels[view.artist.field])}: {view.artist.value}
         </Button>}
         {trail.map(({ field, value }, i) => <Button size="sm" icon={X} key={field}
           title={t("library.removeScope", { value })} onClick={() => update({ tagTrail: trail.slice(0, i) }, true)}>

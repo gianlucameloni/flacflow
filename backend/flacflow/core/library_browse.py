@@ -14,14 +14,15 @@ from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackV
 from ..i18n import LocalizedValueError, Msg
 from . import library_stats
 from .library import Access, album_view, track_view
+from .library_credits import ROLE_FIELDS
 from .library_formats import Variant, grouped, selected_ids
 from .scan import natural_key
 from .versions import normalized
 
 FACETS = ("artist", "genre", "year", "label", "format", "resolution", "source", "missing")
 TagField = Literal["genre", "albumartist", "year", "composer", "work", "performer", "conductor", "grouping", "label"]
-ArtistRole = Literal["main_artist", "guest_artist"]
-_DRILL_FIELDS = frozenset((*get_args(TagField), *get_args(ArtistRole)))
+ArtistRole = Literal["main_artist", "guest_artist", "credit"]
+_DRILL_FIELDS = frozenset((*ROLE_FIELDS, *get_args(TagField), *get_args(ArtistRole)))
 Value = Annotated[str, StringConstraints(max_length=1000)]
 
 
@@ -207,7 +208,19 @@ def browse_values(session: Session, field: TagField | ArtistRole, query: GroupPa
         select(groups.c.key, groups.c.value, groups.c.tracks, groups.c.albums)
         .order_by(groups.c.key).offset(query.offset).limit(query.limit),
     )
-    return {"items": [{"key": key, "value": value, "tracks": tracks, "albums": albums}
+    rows = rows.all()
+    roles: dict[str, dict[str, int]] = {}
+    if field == "credit" and rows:
+        counts = session.exec(select(
+            LibraryTrackValue.key, LibraryTrackValue.field, func.count(),
+        ).select_from(LibraryTrackValue).join(LibraryTrack).join(LibraryAlbum).where(
+            col(LibraryTrackValue.key).in_([r[0] for r in rows]),
+            col(LibraryTrackValue.field).in_(ROLE_FIELDS), *_conditions(session, query),
+        ).group_by(LibraryTrackValue.key, LibraryTrackValue.field))
+        for key, role, count in counts:
+            roles.setdefault(key, {})[role] = count
+    return {"items": [{"key": key, "value": value, "tracks": tracks, "albums": albums,
+                       **({"roles": roles.get(key, {})} if field == "credit" else {})}
                       for key, value, tracks, albums in rows], "total": total}
 
 
