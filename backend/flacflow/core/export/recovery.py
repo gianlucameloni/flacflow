@@ -1,6 +1,7 @@
 """Reconcile a fresh export plan with the original run's confirmed output hashes."""
 from collections import Counter
 from dataclasses import dataclass, field
+from os.path import lexists
 
 from sqlmodel import Session, select
 
@@ -10,22 +11,38 @@ from ..history import fingerprint
 from ..paths import resolve_inside
 from .planner import ExportPlan
 
+OutputKey = tuple[str, str]
+FAILED = ("error", "verify_failed")
+DEFERRED = {
+    "export.checksum_not_written", "export.lrc_not_written", "export.manifest_not_written",
+    "export.playlist_not_written",
+}
+
 
 @dataclass
 class Recovery:
-    confirmed: dict[tuple[str, str], tuple[int, int, str]] = field(default_factory=dict)
+    confirmed: dict[OutputKey, tuple[int, int, str]] = field(default_factory=dict)
     missing: Counter[str] = field(default_factory=Counter)
     conflicts: list[dict[str, str]] = field(default_factory=list)
+    retry: set[OutputKey] | None = None
+    deferred: set[OutputKey] = field(default_factory=set)
+    kept: dict[OutputKey, str] = field(default_factory=dict)
 
 
-def inspect(session: Session, run: ExportRun, plan: ExportPlan) -> Recovery:
+def can_retry(run: ExportRun) -> bool:
+    return run.status in ("done", "error") and not run.cleanup and bool(run.recovery_inputs)
+
+
+def inspect(session: Session, run: ExportRun, plan: ExportPlan, *, failed_only: bool = False) -> Recovery:
     if run.cleanup or not run.recovery_inputs or run.status == "running":
         raise fail(409, "export.recovery_unavailable")
     rows = session.exec(select(ExportItem).where(ExportItem.run_id == run.id)).all()
-    if run.status == "done" and not any(i.status in ("error", "verify_failed", "cancelled") for i in rows):
+    if run.status == "done" and not any(i.status in (*FAILED, "cancelled") for i in rows):
         raise fail(409, "export.recovery_unavailable")
-    if plan.error_count or plan.recovery_signature != run.recovery_inputs["signature"]:
+    if plan.error_count or plan.recovery_signature != run.recovery_inputs.get("signature"):
         raise fail(409, "export.recovery_changed")
+    if failed_only:
+        return _inspect_failures(run, plan, rows)
     result = Recovery()
     for row in rows:
         if code_of(row.message) == "export.cover_shared":
@@ -44,4 +61,37 @@ def inspect(session: Session, run: ExportRun, plan: ExportPlan) -> Recovery:
         except OSError:
             pass
         result.conflicts.append({"destination": row.destination, "path": row.path})
+    return result
+
+
+def _inspect_failures(run: ExportRun, plan: ExportPlan, rows: list[ExportItem]) -> Recovery:
+    failed = [row for row in rows if row.status in FAILED]
+    if not can_retry(run) or not failed:
+        raise fail(409, "export.recovery_unavailable")
+    result = Recovery(retry={(row.destination, row.path) for row in failed})
+    for row in failed:
+        if lexists(plan.bases[row.destination] / row.path):
+            raise fail(409, "export.retry_existing", path=row.path)
+
+    # A deferred sidecar may need outputs from the original run as well as the retry.
+    affected = {(row.destination, row.album_id) for row in failed}
+    for row in rows:
+        if (row.destination, row.album_id) not in affected or row.status in FAILED:
+            continue
+        key = (row.destination, row.path)
+        code = code_of(row.message)
+        base = plan.bases[row.destination]
+        path = resolve_inside(base, row.path)
+        if row.status == "skipped":
+            if code in DEFERRED and not lexists(base / row.path):
+                result.deferred.add(key)
+            elif code == "export.no_cover" or code == "export.already_present" and path.is_file():
+                result.kept[key] = row.message
+        if row.output_sha256 and path.is_file():
+            try:
+                fp = fingerprint(path)
+            except OSError:
+                continue
+            if fp[2] == row.output_sha256:
+                result.confirmed[key] = fp
     return result
