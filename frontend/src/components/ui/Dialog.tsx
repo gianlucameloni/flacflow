@@ -15,6 +15,7 @@ export interface DialogProps {
   onClose: () => void;
   title: ReactNode;
   subtitle?: ReactNode;
+  headerAside?: ReactNode;
   size?: DialogSize;
   /** right-aligned buttons: secondary first, primary last */
   footer?: ReactNode;
@@ -46,7 +47,7 @@ function unlockPageScroll(): void {
  * The one modal: native <dialog> (focus trap + inert background via showModal), header with title and
  * subtitle, scrollable body, footer aligned right. Content is mounted only while open.
  */
-export function Dialog({ open, onClose, title, subtitle, size = "md", footer, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
+export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md", footer, busy, destructive, children, testId, dataKind, className = "" }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -88,11 +89,12 @@ export function Dialog({ open, onClose, title, subtitle, size = "md", footer, bu
     >
       {open && (
         <>
-          <div className="border-b border-zinc-200 px-5 py-3 dark:border-zinc-700">
+          <div data-dialog-header className="border-b border-zinc-200 px-5 py-3 dark:border-zinc-700">
             <h2 id={titleId} className="text-lg font-semibold">
               {title}
             </h2>
             {subtitle && <p className="text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
+            {headerAside && <div data-dialog-header-aside className="text-sm text-zinc-500 dark:text-zinc-400">{headerAside}</div>}
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain px-5 py-4" data-dialog-body>
             {children}

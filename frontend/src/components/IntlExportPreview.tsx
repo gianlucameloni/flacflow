@@ -4,11 +4,12 @@ import { api } from "../api/client";
 import type { IntlExportPreviewRequest, IntlExportProjection } from "../api/types";
 import { tMsg, useT } from "../i18n";
 
-export function IntlExportedTags({ albumId, body, trackLabel, id }: {
+export function IntlExportedTags({ albumId, body, trackLabel, id, draft }: {
   albumId: number;
   id?: string;
   body: IntlExportPreviewRequest;
   trackLabel: (id: number) => string;
+  draft?: boolean;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
@@ -39,12 +40,10 @@ export function IntlExportedTags({ albumId, body, trackLabel, id }: {
     if (updating || revealed.current || !element) return;
     revealed.current = true;
     const scroller = element.closest<HTMLElement>("[data-dialog-body]");
-    const footer = scroller?.querySelector("[data-intl-review-footer]");
-    if (!scroller || !footer) return;
-    const top = scroller.getBoundingClientRect().top;
-    const bottom = footer.getBoundingClientRect().top;
+    if (!scroller) return;
+    const { top, bottom } = scroller.getBoundingClientRect();
     const bounds = element.getBoundingClientRect();
-    // The sticky footer sits inside the scrollable body and can cover the final rows.
+    // Reveal the expanded projection without scrolling away its heading.
     const offset = Math.min(bounds.bottom - bottom + 8, bounds.top - top - 8);
     if (offset > 0) scroller.scrollTop += offset;
   }, [updating]);
@@ -55,9 +54,10 @@ export function IntlExportedTags({ albumId, body, trackLabel, id }: {
     <div
       id={id}
       ref={panel}
-      className="@container space-y-1 rounded border border-zinc-200 p-2 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:border-zinc-700 dark:text-zinc-400"
+      className={`@container space-y-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400 ${draft === undefined ? "rounded border border-zinc-200 p-2 dark:border-zinc-700" : ""}`}
       aria-busy={updating}
     >
+      {draft !== undefined && <p className="text-sm">{t(draft ? "intlReview.previewSelected" : "intlReview.previewSaved")}</p>}
       {updating && <p role="status">{t("intlReview.exportLoading")}</p>}
       {q.isError && !updating && <p role="status">{t("intlReview.exportUnavailable")}</p>}
       {q.data?.destinations.length === 0 && <p>{t("intlReview.exportNoDestinations")}</p>}
@@ -82,12 +82,12 @@ function DestinationTags({ destinations, tag, trackLabel }: {
   const t = useT();
   const keys = [tag, `${tag}_ORIGINAL`, `${tag}_INTL`];
   return (
-    <table className="w-full text-left">
+    <table className="w-full table-fixed text-left">
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-700">
         {destinations.map(({ profile_id, profile, format, label, outputs }) => (
           <tr key={`${profile_id}-${format}`} data-testid="intl-export-destination" data-format={format}>
-            <th scope="row" className="w-1/4 py-1.5 pr-2 align-top font-medium text-zinc-900 dark:text-zinc-100 @lg:w-36">
-              {profile}<span className="block font-normal text-zinc-600 dark:text-zinc-400">{tMsg(label)}</span>
+            <th scope="row" className="w-1/4 py-1.5 pr-2 align-top text-sm font-semibold text-zinc-900 dark:text-zinc-100 @lg:w-28">
+              {tMsg(label)}<span className="block text-xs font-normal text-zinc-600 dark:text-zinc-400">{profile}</span>
             </th>
             <td className="space-y-1 py-1.5 align-top">
               {outputs.length === 0 && <p>{t("intlReview.exportIncompatible")}</p>}
@@ -97,11 +97,11 @@ function DestinationTags({ destinations, tag, trackLabel }: {
                   {error ? (
                     <p className="text-amber-700 dark:text-amber-300">{tMsg(error)}</p>
                   ) : (
-                    <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-zinc-700 dark:text-zinc-300 @lg:grid-cols-3">
+                    <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-zinc-800 dark:text-zinc-200 @lg:grid-cols-3">
                       {keys.map((tag) => (
-                        <div className="contents @lg:block" key={tag}>
-                          <dt className="max-w-32 font-mono [overflow-wrap:anywhere] @lg:max-w-none">{tag}</dt>
-                          <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid={`intl-export-${tag}`}>
+                        <div className="min-w-0" key={tag}>
+                          <dt className="mb-0.5 font-mono text-[11px] text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">{tag}</dt>
+                          <dd className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]" data-testid={`intl-export-${tag}`}>
                             {tags[tag] ? tags[tag].map((value, i) => <div key={i}>{value}</div>)
                               : <span className="text-zinc-500 dark:text-zinc-400">{t("intlReview.exportOmitted")}</span>}
                           </dd>

@@ -346,7 +346,7 @@ changed unless you look it up (the *Look up* button of the *Suggestions* row) an
 - **What is stored.** The originals stay where they are. The international value of `ARTIST`, `ALBUMARTIST`, `ALBUM` and `TITLE` goes in a separate tag next to it:
   `ARTIST_INTL`, `ALBUMARTIST_INTL`, `ALBUM_INTL`, `TITLE_INTL` (a multi-value `ARTIST` gets its `ARTIST_INTL` value by value, in the same order). Applying the choices is one change,
   "International titles from … (N tags)", so one *Undo* takes it all back. The rules never modify these tags, and the seeded `tag_whitelist` keeps them (an update adds them to the
-  whitelists you already have). They are never written as tags in exported files: see [International titles on export](export.md#international-titles).
+  whitelists you already have). Each [export profile](export.md#international-titles) controls which tags reach your files.
 - **Where the names come from.** FlacFlow looks up artist names, aliases and track lists on MusicBrainz. If you have configured a Discogs token, it also checks Discogs.
   For tracks in Japanese, Chinese or Korean, FlacFlow looks for the same recording on another edition of the album. An official release may use a Latin spelling or an English translation.
   A community tracklist can supply another spelling even when no such edition was sold. Review these suggestions before choosing one.
@@ -372,14 +372,13 @@ The suggestion *Titles in original script* has the inline *Look up* and the *Rev
 and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
 
 - **Matched release.** The review shows the source, title, artist, year, track count and coverage of international names. When release dates differ, matching artist credits and a complete set of matching track positions and durations can still confirm the names.
-  A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
-  artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
+  Open *Change release* to choose another edition or repeat the search with a different artist name. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
 
 - **Artist credits.** Choose *Individual artists* and mark the separators between people. Leave a comma inside a band name unmarked. Enter `Kazuma Jinnouchi` once for `陣内一真` to use it across this album, including solo tracks and collaborations. With the default format, `陣内一真, RADWIMPS` becomes `陣内一真 (Kazuma Jinnouchi), RADWIMPS`. Choose *Original* with *Alternative* in the destination profile to keep the original credit in `ARTIST` and write `Kazuma Jinnouchi, RADWIMPS` in `ARTIST_INTL`. Use *Whole credits* to edit a credit as one name.
 
-- **Album and artists, Tracks.** One row per album artist, album and artist value (an artist shared by all tracks is one row) and one per track title: *checkbox*, field, original tag, provider suggestion, international name (`*_INTL`). The suggestion shows where it
-  comes from, always: *MusicBrainz · official title*, *MusicBrainz · community tracklist*, *Discogs · Western edition*, *MusicBrainz · alias* or *MusicBrainz · transliteration* (dashed chip: a transliteration is a weaker answer). A menu *Other names* lists the other candidates;
-  choosing one fills the international name and ticks the row. You can edit the name or enter one by hand. Open *Export preview* to see the tag values that each destination would write with the selected edits.
+- **Review names.** Each row shows the original name, the provider’s suggestion and the international name in your workspace.
+  Choose *Use* to copy a suggestion, select an alternative or type a name yourself. Check the status before applying a change.
+  *Preview* shows what each destination would write. Unticked rows use the saved name.
   Each profile and format has its own row for the main tag and the separate `_ORIGINAL` and `_INTL` tags, with omitted tags marked. Expand *Formats off by default* to see destinations you can select manually in Export. Fields already in Latin script are not listed (a note says how many).
 - **What is preselected.** Only rows with a certain suggestion (full confidence, see above). A row with candidates of low confidence only is shown unticked with a note; a row that already has a stored international value
   shows it and stays unticked until you change it. *Accept all recommended* ticks the certain rows again, *Clear selection* unticks all.

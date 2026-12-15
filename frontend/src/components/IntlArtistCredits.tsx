@@ -75,11 +75,12 @@ export function artistCreditReview(credits: IntlArtistCredit[], draft: ArtistCre
   return { names: [...nameRows.values()], previews, edits };
 }
 
-export function IntlArtistCredits({ review, draft, previewFor, onChange }: {
+export function IntlArtistCredits({ review, draft, previewFor, onChange, disabled }: {
   review: ReturnType<typeof artistCreditReview>;
   draft: ArtistCreditDraft;
   previewFor: (tag: IntlArtistCredit["tag"], trackIds: number[], name: string, hasAlternate: boolean) => ReactNode;
   onChange: (draft: ArtistCreditDraft) => void;
+  disabled?: boolean;
 }) {
   const t = useT();
   return (
@@ -105,7 +106,7 @@ export function IntlArtistCredits({ review, draft, previewFor, onChange }: {
                         className="rounded px-0.5 text-blue-700 underline decoration-dotted underline-offset-2 aria-pressed:bg-blue-100 aria-pressed:decoration-solid disabled:opacity-50 dark:text-blue-300 dark:aria-pressed:bg-blue-950"
                         aria-label={t("intlReview.artistBoundary", { mark: part.trim(), n: (i + 1) / 2, credit: credit.original })}
                         aria-pressed={separators.includes(i)}
-                        disabled={!namesOf(divide(credit.parts, next)).every((name) => name.trim())}
+                        disabled={disabled || !namesOf(divide(credit.parts, next)).every((name) => name.trim())}
                         data-testid="intl-artist-separator"
                         onClick={() => onChange({ ...draft, separators: { ...draft.separators, [index]: next } })}
                       >
@@ -137,6 +138,7 @@ export function IntlArtistCredits({ review, draft, previewFor, onChange }: {
                 aria-label={t("intlReview.resultFor", { name })}
                 placeholder={mixed ? t("intlReview.artistMixed") : undefined}
                 data-testid="intl-artist-name"
+                disabled={disabled}
                 value={value}
                 onChange={(e) => onChange({ ...draft, names: { ...draft.names, [key]: e.target.value } })}
               />
