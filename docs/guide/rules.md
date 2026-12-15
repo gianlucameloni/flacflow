@@ -8,6 +8,7 @@ The rule types available in provider rules and in the common rules, and how the 
 |---|---|
 | `tag_from_path` | Derives tags from a file or folder name with a named-group regex (`disc`, `track`, `title`…); *Only if empty* or *Overwrite* |
 | `normalize_unicode` | NFC form on values (composed accents, as macOS and SMB expect), cleanup of double spaces and of leading or trailing spaces, target tags of your choice (default all). Option *Full-width → ASCII*: converts only Latin letters, digits and punctuation in full width (`Ａ１！` → `A1!`) and the ideographic space; it is not NFKC, so CJK, `㈱`, `½` and superscripts are left intact. Option to normalize tag names too |
+| `canonicalize_genres` | Optional [GENRE cleanup](#standardise-genres) with your aliases, whitespace cleanup, deduplication and optional splitting on semicolons |
 | `normalize_date` | Writes the date tags as `YYYY-MM-DD` (tags: default `DATE`, `ORIGINALDATE`). ISO timestamps lose the time and the zone (`2014-03-07T12:34:56.000Z` → `2014-03-07`); `YYYY/MM/DD`, `YYYY.MM.DD` and `YYYYMMDD` are converted when they are a real date. Option *Midnight of January 1st = year only* (on by default): a timestamp at `00:00` on January 1st, which is how stores write a release whose day is unknown, becomes just `YYYY`; a plain `YYYY-01-01` without a time is never reduced. `YYYY`, `YYYY-MM`, `YYYY-MM-DD` and anything the rule does not recognise are left as they are, without a warning. Multi-value tags are handled value by value |
 | `normalize_keys` | Tag names in upper case (`Artist` → `ARTIST`), merging of duplicates |
 | `split_total` | `3/12` → `3` + `TRACKTOTAL=12` (same for the disc); if the total exists and differs: warning |
@@ -32,6 +33,12 @@ Each rule has its own form and a live test on an album in the workspace.
 In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
 
 With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. The default *Keep* list is empty. Add optional identifiers such as `ISRC`, `BARCODE`, `CATALOGNUMBER` or MusicBrainz IDs to preserve them wherever the store supplied them.
+
+## Standardise genres
+
+In *Settings › Albums and tags › Rules › Common rules*, add *Standardise genres* to enable it. The rule starts with an empty alias list. Enter one literal pair per line, for example `Hip Hop = Hip-Hop`. Matching ignores case and folds repeated spaces. Map each spelling directly to its final form. Conflicting or chained aliases are rejected.
+
+The rule trims whitespace and keeps the first occurrence of each genre, ignoring case when comparing duplicates. Turn on *Split on semicolons* to convert `Jazz; Soul` into two values before matching aliases. Slashes and commas stay intact, so `Pop/Rock` remains one value. Unfamiliar genres are kept. Use *Apply rules* to preview the changes and *Undo* to revert the application. The [side panel](workspace.md#genre-suggestions) can also suggest a single correction without adding a rule.
 
 ## Save a replacement from the tag grid
 

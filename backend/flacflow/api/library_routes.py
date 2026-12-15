@@ -106,6 +106,11 @@ def statistics(session: Session = Depends(get_session)) -> dict:
     return library_stats.summary(session)
 
 
+@router.get("/genres")
+def list_genres(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    return library_browse.genre_spellings(session)
+
+
 @router.get("/facets")
 def list_facets(session: Session = Depends(get_session)) -> dict[str, Any]:
     return library_browse.facet_choices(session)

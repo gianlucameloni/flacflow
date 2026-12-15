@@ -926,6 +926,7 @@ EN: dict[str, Any] = {
     "workspace.none": "No workspace open",
     "workspace.not_ready": "Workspace not ready ({status})",
     # ---- rules
+    "rule.genre_alias_invalid": "Use one source = destination per line, without semicolons, conflicting entries or chained aliases.",
     "rule.regex_invalid": "invalid regex: {error}",
     "rule.digits": "digits: 0 or 2",
     "rule.mode_invalid": "invalid mode",

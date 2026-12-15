@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import (
+    canonicalize_genres,
     check_consistency,
     check_numbering,
     check_required,
@@ -33,6 +34,7 @@ _MODULES = [
     normalize_keys,
     normalize_unicode,
     normalize_date,
+    canonicalize_genres,
     split_total,
     strip_patterns,
     tag_whitelist,

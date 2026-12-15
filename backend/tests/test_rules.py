@@ -47,6 +47,7 @@ def run(rule: str, ctx: AlbumContext, **params):
 
 def test_registry_has_all_types_and_schemas():
     expected = {
+        "canonicalize_genres",
         "tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
         "tag_blacklist", "tag_replace", "tag_case", "tag_set", "compute_totals", "pad_numbers",
         "picture_policy", "check_required", "check_numbering", "normalize_unicode",
@@ -465,3 +466,23 @@ def test_provider_score_and_hints():
     assert provider_score(ctx, prov2, []) == 0.4  # folder only
     ctx.tracks[0].tags = {"comment": ["from Bandcamp"]}
     assert provider_score(ctx, prov2, []) == pytest.approx(1 - 0.6 * (1 - 0.8 / 3), abs=1e-4)
+
+
+def test_genres_opt_in_literal_aliases_and_split():
+    assert not any(rule["type"] == "canonicalize_genres" for rule in SEED_COMMON)
+    values = ["  Hip  Hop ", "Hip-Hop", "Soul; jazz", " JAZZ ", "Pop/Rock", "A, B", "新  世代", "soul"]
+    ctx = album(track(1, {"Genre": values, "STYLE": ["Hip Hop"]}), track(2))
+    clean = run("canonicalize_genres", ctx)
+    assert clean.tracks[0].tags["Genre"] == ["Hip Hop", *values[1:3], "JAZZ", "Pop/Rock", "A, B", "新 世代", "soul"]
+    params = {"aliases": ["hip hop = Hip-Hop", "jazz = Jazz"], "split_semicolons": True}
+    result = run("canonicalize_genres", ctx, **params)
+    assert not result.warnings and not result.tracks[1].tags
+    assert result.tracks[0].tags == {"Genre": ["Hip-Hop", "Soul", "Jazz", "Pop/Rock", "A, B", "新 世代"], "STYLE": ["Hip Hop"]}
+    assert run("canonicalize_genres", album(*result.tracks), **params) == result
+    assert ctx.tracks[0].tags["Genre"] == values
+
+
+@pytest.mark.parametrize("aliases", [["jazz"], ["a="], ["=a"], ["a=b;c"], ["a=b", "A=c"], ["a=b", "b=c"], ["a=b", "b=a"]])
+def test_genres_reject_ambiguous_aliases(aliases):
+    with pytest.raises(ValueError):
+        run("canonicalize_genres", album(track(1)), aliases=aliases)

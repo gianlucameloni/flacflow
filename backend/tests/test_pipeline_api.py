@@ -95,7 +95,7 @@ def test_seed_only_when_empty(settings):
 
 def test_rule_types_endpoint(client):
     types = client.get("/api/rule-types").json()
-    assert len(types) == 20 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering"}
+    assert len(types) == 21 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering", "canonicalize_genres"}
     assert all("fields" in t for t in types)
 
 
@@ -561,3 +561,26 @@ def test_rule_trace_shows_intermediate_changes_for_selected_tracks(client, store
         ("changed", ["First"], ["Second"]),
         ("removed", ["Second"], []),
     ]
+
+
+def test_common_genre_alias_preview_apply_and_undo(client, store):
+    open_ws(client)
+    album_id = albums_by_name(client)["Night Signals"]["id"]
+    track_id = tracks_of(client, album_id)[0]["id"]
+    original = ["Hip Hop", "Pop/Rock"]
+    assert client.post("/api/tracks/edit", json={"items": [
+        {"track_id": track_id, "ops": [{"op": "set", "key": "GENRE", "values": original}]},
+    ]}).status_code == 200
+    rule = client.post("/api/rules", json={
+        "provider_id": None, "type": "canonicalize_genres", "params": {"aliases": ["Hip Hop = Hip-Hop"]},
+    }).json()
+    assert rule["pipeline"] == "common"
+    selection = {"album_ids": [album_id]}
+    preview = client.post("/api/pipeline/preview", json={**selection, "trace": True}).json()
+    step = next(s for s in preview["albums"][0]["rule_trace"] if s["rule_id"] == rule["id"])
+    assert step["tracks"][0]["tags"][0]["new"] == ["Hip-Hop", "Pop/Rock"]
+    assert tracks_of(client, album_id)[0]["tags"]["GENRE"] == original
+    assert client.post("/api/pipeline/apply", json={**selection, "token": preview["token"]}).status_code == 200
+    assert tracks_of(client, album_id)[0]["tags"]["GENRE"] == ["Hip-Hop", "Pop/Rock"]
+    assert client.post("/api/workspace/undo").status_code == 200
+    assert tracks_of(client, album_id)[0]["tags"]["GENRE"] == original

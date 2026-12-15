@@ -926,6 +926,7 @@ IT: dict[str, Any] = {
     "workspace.none": "Nessun workspace aperto",
     "workspace.not_ready": "Workspace non pronto ({status})",
     # ---- rules
+    "rule.genre_alias_invalid": "Usa una coppia origine = destinazione per riga, senza punti e virgola, conflitti o alias concatenati.",
     "rule.regex_invalid": "regex non valida: {error}",
     "rule.digits": "cifre: 0 oppure 2",
     "rule.mode_invalid": "modalità non valida",
