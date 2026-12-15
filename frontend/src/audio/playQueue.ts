@@ -14,6 +14,10 @@ export interface PlayItem {
   gainTags?: Tags;
   channels?: number;
   sampleRate?: number;
+  format?: string;
+  bitDepth?: number;
+  sourcePeakDb?: number;
+  preview?: { sourceFormat?: string; sourceSampleRate?: number; sourceBitDepth?: number; encoder?: string };
   size?: number;
   /** Explicit same-origin source for a track outside the workspace. */
   audioUrl?: string;

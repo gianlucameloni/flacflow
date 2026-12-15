@@ -9,7 +9,7 @@ import {
   EMPTY_QUEUE, insertQueue, libraryAudioUrl, libraryCoverUrl, moveQueueEntry, orderQueue, queueEntries,
   readLibraryPlayback, storeLibraryPlayback, type PlayItem, type PlayQueue, type QueueEntry, type RepeatMode, type ShuffleMode,
 } from "../audio/playQueue";
-import { replayGainLevel, type ReplayGainMode } from "../audio/replayGain";
+import { replayGainTrackPeak, resolveReplayGain, type AppliedReplayGain, type ReplayGainMode } from "../audio/replayGain";
 import { useAbRepeat } from "../audio/useAbRepeat";
 import { useMediaSession } from "../audio/useMediaSession";
 import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
@@ -32,26 +32,33 @@ export const PLAYER_H = 48;
 export const playItemAudioUrl = (item: PlayItem) => item.audioUrl ?? api.trackAudioUrl(item.id);
 const audioIdentity = (item: PlayItem | null | undefined) => item ? playItemAudioUrl(item) : null;
 
-export const toPlayItem = (t: TrackRow, albumName?: string): PlayItem => ({
-  id: t.id,
-  title: lookup(t.tags, "TITLE")?.[0] || t.filename,
-  album: t.album_name ?? albumName ?? "",
-  artist: lookup(t.tags, "ARTIST")?.join(", ") || t.album_artist || undefined,
-  albumId: t.album_id,
-  coverUrl: api.coverUrl(t.album_id, 320),
-  gainTags: t.original_tags,
-  duration: t.duration,
-  channels: t.channels,
-  sampleRate: t.sample_rate,
-  size: t.size,
-  corrupt: t.integrity?.status === "corrupt",
-});
+export function toPlayItem(t: TrackRow, albumName?: string): PlayItem {
+  const levels = t.analysis?.data?.levels;
+  return {
+    id: t.id,
+    title: lookup(t.tags, "TITLE")?.[0] || t.filename,
+    album: t.album_name ?? albumName ?? "",
+    artist: lookup(t.tags, "ARTIST")?.join(", ") || t.album_artist || undefined,
+    albumId: t.album_id,
+    coverUrl: api.coverUrl(t.album_id, 320),
+    gainTags: t.original_tags,
+    duration: t.duration,
+    channels: t.channels,
+    sampleRate: t.sample_rate,
+    format: t.lossy ? t.format_label : "FLAC",
+    bitDepth: t.lossy ? undefined : t.bit_depth,
+    sourcePeakDb: levels?.true_peak_db ?? levels?.peak_db ?? undefined,
+    size: t.size,
+    corrupt: t.integrity?.status === "corrupt",
+  };
+}
 
 export const toLibraryPlayItem = (track: LibraryTrack, album: LibraryAlbum): PlayItem => ({
   id: -track.id, libraryId: track.id, albumId: album.id, title: track.title, artist: track.artist || album.artist,
   album: album.title, coverUrl: album.cover ? libraryCoverUrl(album.id) : undefined, duration: track.duration,
   disc: track.disc, track: track.track, channels: track.channels, size: track.size, sampleRate: track.sample_rate,
-  audioUrl: libraryAudioUrl(track.id),
+  audioUrl: libraryAudioUrl(track.id), format: track.format?.split(" ")[0],
+  bitDepth: Number(track.format?.match(/\/(\d+) bit$/)?.[1]) || undefined,
 });
 
 /** The tracks of the album of `track`, in the order of `all`. */
@@ -72,6 +79,9 @@ interface PlayerState {
   audioReady: boolean;
   audioUnavailable: boolean;
   sampleRate: number | null;
+  monitorOutput: ReturnType<typeof usePlayerEqualizer>["monitorOutput"];
+  appliedReplayGain: AppliedReplayGain;
+  replayGainPeak: number | undefined;
   playbackRate: number;
   volume: number;
   setVolume: (volume: number) => void;
@@ -144,7 +154,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     elements.current = [audio.current, standby.current];
   }
   const { eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume, sampleRate,
-    audioReady, audioUnavailable, resumeAudio, setPlaybackGain } = usePlayerEqualizer(audio);
+    audioReady, audioUnavailable, resumeAudio, setPlaybackGain, monitorOutput } = usePlayerEqualizer(audio);
   const { controls: repeat, beforeSeek, restartAtEnd } = useAbRepeat(audio);
   const { clear: clearRepeat } = repeat;
   const [stored] = useState(readLibraryPlayback);
@@ -181,9 +191,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const following = queue.entries[idx + 1] ?? (loopQueue ? queue.entries[0] : undefined);
   const previous = queue.entries[idx - 1] ?? (loopQueue ? queue.entries.at(-1) : undefined);
   const gain = useQuery({ ...replayGainQuery(libraryId ?? 0), enabled: !!libraryId && replayGain !== "off" });
+  const gainTags = libraryId ? gain.data : current?.gainTags;
+  const appliedReplayGain = useMemo(() => resolveReplayGain(gainTags, replayGain), [gainTags, replayGain]);
+  const replayGainPeak = replayGainTrackPeak(gainTags);
   useEffect(() => {
-    setPlaybackGain(replayGainLevel(libraryId ? gain.data : current?.gainTags, replayGain));
-  }, [setPlaybackGain, gain.data, libraryId, current, replayGain]);
+    setPlaybackGain(appliedReplayGain.level);
+  }, [setPlaybackGain, appliedReplayGain]);
 
   const setQueue = useCallback((next: PlayQueue) => {
     queueRef.current = next;
@@ -254,7 +267,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setClock({ time, duration });
     saveLibrary(q, time);
     const tags = item.libraryId ? qc.getQueryData<Tags>(replayGainKey(item.libraryId)) : item.gainTags;
-    setPlaybackGain(replayGainLevel(tags, prefs.current.replayGain), false);
+    setPlaybackGain(resolveReplayGain(tags, prefs.current.replayGain).level, false);
     a.preload = autoplay ? "auto" : "metadata";
     if (!reused) a.src = src;
     if (ready) a.currentTime = Math.min(time, duration || time);
@@ -545,12 +558,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useMediaSession({ current, playing, playbackRate, ...clock, resume, pause, seek, now, prev, next, hasPrev, hasNext });
   const state = useMemo<PlayerState>(
     () => ({ prepareAudio: resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
-      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails }),
     [resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
-      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate,
+      eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails],

@@ -508,16 +508,22 @@ async def audition_track(
                                 (body.destination == "opus" and cfgs["opus"].codec != "alac")):
             channels = min(channels, 2)
         headers = {"Cache-Control": "no-store", "X-Audio-Duration": str(track.duration),
-                   "X-Audio-Channels": str(channels)}
+                   "X-Audio-Channels": str(channels), "X-Audio-Source-Codec": audition.source_codec(track),
+                   "X-Audio-Source-Rate": str(track.sample_rate),
+                   "X-Audio-Source-Depth": str(track.bit_depth if not track.lossy else 0)}
         with request.app.state.gate.slot(cancel, timeout=1) as available:
             if not available:
                 raise fail(503, "audition.busy")
-            commands, mime = audition.pipeline(src, track, body.destination, cfgs, enc)
-            if not commands:
+            preview = audition.pipeline(src, track, body.destination, cfgs, enc)
+            headers["X-Audio-Transport"] = preview.transport
+            if not preview.commands:
                 # The audio is unchanged. Let the browser use the existing range endpoint.
                 return Response(status_code=204, headers=headers)
-            data = audition.render(commands, cancel)
-            return Response(data, media_type=mime, headers=headers)
+            data = audition.render(preview.commands, cancel)
+            headers["X-Audio-Codec"] = preview.codec
+            if rate := preview.sample_rate(data):
+                headers["X-Audio-Sample-Rate"] = str(rate)
+            return Response(data, media_type=preview.mime, headers=headers)
 
     future = asyncio.create_task(run_in_threadpool(prepare))
     try:

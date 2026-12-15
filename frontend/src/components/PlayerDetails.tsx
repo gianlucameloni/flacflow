@@ -7,6 +7,7 @@ import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, usePlayer, usePlayerClock } from "./Player";
 import { PlayerLyrics } from "./PlayerLyrics";
+import { PlayerSignalPath } from "./PlayerSignalPath";
 import { PlayerCollections, PlayerFavoriteButton } from "./PlayerCollections";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -16,6 +17,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
   const p = usePlayer();
   const { time, duration } = usePlayerClock();
   const [lyrics, setLyrics] = useState(false);
+  const [signalOpen, setSignalOpen] = useState(false);
   const [failedCover, setFailedCover] = useState<string>();
   const libraryActive = !!p.current?.libraryId;
   const cover = p.current?.coverUrl;
@@ -34,6 +36,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             <Button icon={ListMusic} size="sm" aria-expanded={lyrics} onClick={() => setLyrics(!lyrics)}>{t("player.lyricsTitle")}</Button>
             <Button icon={SlidersHorizontal} size="sm" aria-haspopup="dialog" onClick={openEq}>{t("player.eqTitle")}</Button>
             <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t("spectrum.compare")}</Button>
+            <Button size="sm" aria-expanded={signalOpen} onClick={() => setSignalOpen(!signalOpen)}>{t("signal.title")}</Button>
             {p.current.libraryId && <PlayerFavoriteButton item={p.current} />}
           </div>
         </div>
@@ -50,6 +53,7 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
       </div>
       {lyrics && <PlayerLyrics inline key={playItemAudioUrl(p.current)} item={p.current} time={time} duration={duration}
         onSeek={p.seek} onClose={() => setLyrics(false)} />}
+      {signalOpen && <PlayerSignalPath key={playItemAudioUrl(p.current)} item={p.current} />}
       <div className="flex flex-wrap gap-3 text-sm">
         {libraryActive && <>
           <label className="flex items-center gap-2">{t("player.shuffle")}

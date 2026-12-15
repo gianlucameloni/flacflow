@@ -100,6 +100,32 @@ export function createLiveEqualizer(context: AudioContext) {
   volume.connect(context.destination);
 
   return {
+    monitorOutput(channels: number) {
+      const count = Math.max(1, Math.min(8, channels || 8));
+      const splitter = context.createChannelSplitter(count);
+      const meters = Array.from({ length: count }, (_, channel) => {
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 16384;
+        splitter.connect(analyser, channel);
+        return analyser;
+      });
+      const waveform = new Float32Array(16384);
+      volume.connect(splitter);
+      return {
+        peak() {
+          let peak = 0;
+          for (const meter of meters) {
+            meter.getFloatTimeDomainData(waveform);
+            for (const sample of waveform) peak = Math.max(peak, Math.abs(sample));
+          }
+          return peak;
+        },
+        disconnect() {
+          volume.disconnect(splitter);
+          splitter.disconnect();
+        },
+      };
+    },
     attach(audio: HTMLMediaElement) {
       const source = context.createMediaElementSource(audio);
       source.connect(dry);

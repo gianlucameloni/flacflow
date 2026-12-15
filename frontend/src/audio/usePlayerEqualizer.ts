@@ -5,7 +5,7 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
   const [eqSettings, updateEqSettings] = useState<EqSettings>(DEFAULT_EQ);
   const [listenMode, setListenMode] = useState<ListenMode>("normal");
   const [volume, setVolume] = useState(1);
-  const [sampleRate, setSampleRate] = useState<number | null>(null);
+  const [, setLastAttached] = useState<HTMLAudioElement | null>(null);
   const [audioUnavailable, setAudioUnavailable] = useState(typeof AudioContext === "undefined");
   const context = useRef<AudioContext | null>(null);
   const graph = useRef<ReturnType<typeof createLiveEqualizer> | null>(null);
@@ -43,7 +43,7 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
         attached.current.add(element);
         element.volume = 1;
         graph.current = live;
-        setSampleRate(currentContext.sampleRate);
+        setLastAttached(element);
       } catch {
         element.volume = Math.min(1, values.current.volume * playbackGain.current);
         if (context.current === currentContext && !graph.current) {
@@ -83,8 +83,10 @@ export function usePlayerEqualizer(audio: RefObject<HTMLAudioElement | null>) {
     if (ctx) void ctx.close().catch(() => undefined);
   }, []);
 
+  const monitorOutput = useCallback((channels: number) => graph.current?.monitorOutput(channels), []);
+  const sampleRate = audio.current && attached.current.has(audio.current) ? context.current?.sampleRate ?? null : null;
   return {
     eqSettings, setEqSettings, listenMode, setListenMode, volume, setVolume,
-    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, setPlaybackGain,
+    sampleRate, audioReady: sampleRate !== null, audioUnavailable, resumeAudio, setPlaybackGain, monitorOutput,
   };
 }
