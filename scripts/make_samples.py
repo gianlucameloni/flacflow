@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
+import time
 import shutil
 import subprocess
 import sys
@@ -203,10 +205,22 @@ def main() -> int:
     if (dest / MARKER).exists() and not args.force:
         print(f"Samples already present in {dest} (use --force to regenerate)")
         return 0
-    shutil.rmtree(dest / "Acquisti", ignore_errors=True)
+    samples = dest / "Acquisti"
+    if samples.is_symlink() or (dest / MARKER).is_symlink():
+        ap.error("Refusing to overwrite a symbolic link")
+    if samples.exists():
+        if not (dest / MARKER).is_file() or (dest / MARKER).read_text() != "ok\n":
+            ap.error("Acquisti already exists and is not a recognised sample folder")
+        # A previous demo may contain the user's own purchases. Preserve it even with --force.
+        backup = Path(tempfile.mkdtemp(prefix="previous-samples-", dir=dest.parent))
+        samples.rename(backup / samples.name)
+        print(f"Previous samples preserved in {backup}")
     dest.mkdir(parents=True, exist_ok=True)
     try:
         build(dest)
+        settled = time.time() - 120
+        for path in [*samples.rglob("*"), samples]:
+            os.utime(path, (settled, settled))
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
     n = sum(1 for _ in (dest / "Acquisti").rglob("*.flac"))

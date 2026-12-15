@@ -11,7 +11,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1013,7 +1013,7 @@ class ExportManager:
             with self._lock:
                 pending = [i for i, r in self._rows.items() if r[4] in ("pending", "running")]
             for item_id in pending:
-                self._set_status(run_id, item_id, "cancelled", "Annullato")
+                self._set_status(run_id, item_id, "cancelled", Msg("export.item_cancelled"))
             self._remove_tmps()
             with Session(self.engine) as s:
                 run = s.get(ExportRun, run_id)
@@ -1129,11 +1129,17 @@ class ExportManager:
         status, message = "written", None
         wrote = False
         fp: tuple[int, int, str] | None = None
-        publication = recovery_write.set(cfg.recovering)
+        # All verified overwrites, including sidecars, target a private sibling until reread.
+        original = job
+        staged = cfg.policy == "overwrite" and cfg.cfgs[job.destination].verify and not cfg.recovering
+        if staged:
+            job = replace(original, dest=tmp_path_for(original.dest))
+            self._reg(job.dest)
+        publication = recovery_write.set(cfg.recovering or cfg.policy != "overwrite")
         try:
             if cfg.recovering and os.path.lexists(job.dest):
                 raise ExportError(Msg("export.recovery_arrived"))
-            if job.dest.exists() and cfg.policy != "overwrite":
+            if os.path.lexists(job.dest) and cfg.policy != "overwrite":
                 status, message = "skipped", Msg("export.already_present")
             elif isinstance(job, TrackJob):
                 assert self.gate is not None
@@ -1141,8 +1147,8 @@ class ExportManager:
                     if not got:
                         raise Cancelled
                     prepared = self._export_track(job, cfg)
-                    wrote = True
-                    fp = hist.fingerprint(job.dest)  # the final bytes, right after the rename
+                    wrote = not staged
+                    fp = hist.fingerprint(job.dest)
                     if cfg.cfgs[job.destination].verify:
                         status, message = self._verify_track(run_id, job, cfg, prepared)
                     if job.filled_md5:
@@ -1180,14 +1186,29 @@ class ExportManager:
                 wrote = status in ("written", "verified", "verify_failed")
                 if status in ("written", "verified"):
                     fp = hist.fingerprint(job.dest)
+            if staged and status == "verified":
+                self._check_cancel()
+                publish(job.dest, original.dest)
+        except FileExistsError as exc:
+            if cfg.policy != "overwrite" and not cfg.recovering and os.path.lexists(job.dest):
+                status, message = "skipped", Msg("export.already_present")
+            else:
+                status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         except (Cancelled, VerifyCancelled):
             status, message = "cancelled", Msg("export.item_cancelled")
-            if wrote:
+            if wrote and not staged:
                 message = Msg("export.verify_cancelled")
         except Exception as exc:  # noqa: BLE001
             status, message = "error", Msg("export.exception", type=type(exc).__name__, error=error_msg(exc))
         finally:
             recovery_write.reset(publication)
+            if staged:
+                with contextlib.suppress(OSError):
+                    job.dest.unlink(missing_ok=True)
+                self._unreg(job.dest)
+                if isinstance(original, TrackJob) and isinstance(job, TrackJob):
+                    original.filled_md5 = job.filled_md5
+                job = original
             with self._lock:
                 self._running.pop(job.item_id, None)
         job.fp, job.status, job.message = fp, status, message

@@ -464,6 +464,8 @@ class AutoManager:
 
 
 def _export_blocker(eplan: planner.ExportPlan, warnings: list[Any], allow_warnings: bool) -> Msg | None:
+    if not eplan.items:
+        return Msg("export.no_audio")
     if eplan.error_count:
         errors = eplan.errors or [
             error

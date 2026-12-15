@@ -705,6 +705,8 @@ def start_run(
             raise fail(409, "export.plan_changed")
         if plan.error_count:
             raise fail(400, "export.plan_errors", n=plan.error_count)
+        if not plan.items:
+            raise fail(400, "export.no_audio")
         if plan.existing_count and body.conflict is None:
             raise fail(400, "export.existing_files", n=plan.existing_count)
         review = None
@@ -888,7 +890,7 @@ class CleanupRequest(BaseModel):
     confirm_count: int | None = None
     # albums with "skipped" (already present, unverifiable) files take part in delete
     include_unverified: bool = False
-    # delete although the run wrote no FLAC destination (the FLAC sources would be the only copy)
+    # Accepted for old clients only. Cannot bypass per-source quality checks.
     allow_delete_without_flac: bool = False
     # archive mode: the choices made in the preview; without them the rules' defaults apply and a name
     # that exists is kept as "(2)" (what the automatic mode does)
@@ -997,6 +999,11 @@ def cleanup_run(
         job.start(ws.id, run.id, body.mode, body.confirm_count, body.include_unverified,  # type: ignore[arg-type]
                   body.allow_delete_without_flac, choice, finish, body.discard_album_ids)
     return job.state()
+
+
+@router.post("/export/runs/{run_id}/cleanup/cancel")
+def cancel_cleanup_verification(run_id: int, request: Request) -> dict[str, bool]:
+    return {"cancelled": request.app.state.cleanup.cancel_verification(run_id)}
 
 
 @router.get("/export/cleanup-job")

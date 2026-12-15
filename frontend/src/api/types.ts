@@ -1519,7 +1519,7 @@ export interface CleanupPreview {
   has_flac: boolean;
   extra_files: string[];
   extra_files_more: number;
-  blocked: { album_id: number; name: string; reason: MsgText; kind: "failed" | "modified" | "output_unavailable" }[];
+  blocked: { album_id: number; name: string; reason: MsgText; files?: string[]; kind: "failed" | "modified" | "output_unavailable" }[];
   whole_folders: string[];
   files: string[];
   left: string[];

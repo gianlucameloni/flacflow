@@ -272,6 +272,22 @@ def test_cleanup_keep_leaves_originals_and_drops_staging(client, settings):
     assert d.is_dir() and other.is_dir()
 
 
+@pytest.mark.parametrize("before_export", [True, False])
+def test_changed_original_blocks_delete(client, settings, before_export):
+    d = wav_album(settings)
+    open_ws(client)
+    if not before_export:
+        run = export(client, ["W"])
+    original = d / "01.wav"
+    data = original.read_bytes()
+    original.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    if before_export:
+        run = export(client, ["W"])
+    before = hash_tree(settings.source)
+    assert do_cleanup(client, run, "delete", 3).status_code == 400
+    assert hash_tree(settings.source) == before
+
+
 def test_cleanup_delete_removes_the_originals(client, settings):
     d = wav_album(settings)
     keep = wav_album(settings, "Other")

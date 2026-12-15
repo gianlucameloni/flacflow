@@ -346,7 +346,7 @@ def test_verify_flac_and_mp3_success_and_unverifiable_source(client, library, se
     assert (settings.export_mp3 / "Yuki/Night/Disc 1/01. T11.mp3").is_file()
 
 
-def test_verify_disabled_leaves_written_and_counts_for_cleanup(client, library):
+def test_verify_disabled_allows_keep_and_archive_but_blocks_delete(client, library):
     open_ws(client)
     p = std_profile(client)
     off = client.post("/api/export-profiles", json={
@@ -358,7 +358,8 @@ def test_verify_disabled_leaves_written_and_counts_for_cleanup(client, library):
     run = run_export(client, pl)
     assert run["totals"]["written"] == pl["item_count"] and run["totals"]["verified"] == 0
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
-    assert pv["album_ids"] == [album]
+    assert not pv["album_ids"] and pv["blocked"][0]["album_id"] == album
+    assert pv["keep_album_ids"] == pv["archive"]["album_ids"] == [album]
 
 
 def test_verify_failure_flac_tags(client, library, monkeypatch):

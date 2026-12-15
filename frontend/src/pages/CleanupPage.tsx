@@ -185,7 +185,6 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const [lastMode] = usePersistentState<Mode | null>("flacflow.cleanupMode", null);
   const [confirm, setConfirm] = useState("");
   const [includeUnverified, setIncludeUnverified] = useState(false);
-  const [allowNoFlac, setAllowNoFlac] = useState(false);
   const [defaulted, setDefaulted] = useState(false);
   // what the user changed for this run in the archive preview (DESIGN 18.6): by group id
   const [changes, setChanges] = useState<Record<string, GroupChange>>({});
@@ -244,7 +243,6 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
         discard_album_ids: mode === "keep" ? discardIds ?? [] : undefined,
         confirm_count: mode === "delete" ? Number(confirm) : undefined,
         include_unverified: includeUnverified,
-        allow_delete_without_flac: allowNoFlac,
         archive:
           mode === "archive" && ap
             ? {
@@ -266,8 +264,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
       if (mode === "archive") void archiveQ.refetch(); // a stale preview is replaced by the current one
     },
   });
-  const needNoFlacOk = mode === "delete" && p !== undefined && !p.has_flac;
-  const deleteConfirmed = p !== undefined && confirm.trim() === String(p.file_count) && (!needNoFlacOk || allowNoFlac);
+  const deleteConfirmed = p !== undefined && confirm.trim() === String(p.file_count);
   const nothing =
     !p ||
     (mode === "keep"
@@ -333,7 +330,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const exclusions = [
     ...(includeUnverified ? [] : p.unverified),
     ...(mode === "delete" ? p.forced_albums : []),
-    ...p.blocked.filter((b) => mode === "delete" || b.kind !== "output_unavailable"),
+    ...p.blocked.filter((b) => b.kind !== "output_unavailable"),
   ].filter((b) => !modeIds.has(b.album_id));
   const notEligible = [...new Map(exclusions.map((b) => [b.album_id, b])).values()];
   const zipReason = mode === "delete" ? p.zip?.reason : mode === "archive" ? archive.zip?.reason : null;
@@ -370,7 +367,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
           {zipReason && <p className="mt-1 font-medium text-amber-700 dark:text-amber-400" data-testid="cleanup-zip-reason">{t.msg(zipReason)}</p>}
         </div>
       )}
-      {p.unverified.length > 0 && (
+      {mode === "archive" && p.unverified.length > 0 && (
         <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-800 dark:bg-sky-950/40" data-testid="cleanup-unverified">
           <ul className="space-y-0.5">
             {p.unverified.map((u) => (
@@ -428,6 +425,14 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             !p.delete_allowed,
           )}
         </div>
+        {p.blocked.filter((b) => b.kind === "output_unavailable").map((b) => (
+          <div key={b.album_id} role="status" className="break-words rounded-md border border-amber-400 p-2 text-sm" data-testid="cleanup-delete-blocked">
+            <strong>{b.name}</strong> · {t.msg(b.reason)}
+            {b.files && b.files.length > 1 && (
+              <ul className="ml-4 list-disc">{b.files.map((path) => <li key={path}>{path}</li>)}</ul>
+            )}
+          </div>
+        ))}
         {mode === "archive" && (
           <fieldset className="space-y-2" disabled={busy}>
             <legend className="text-sm font-medium">{t("cleanup.archiveAction")}</legend>
@@ -515,7 +520,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
           </table>
         </div>
         {notEligible.length > 0 && (
-          <details className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked">
+          <details className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-800 dark:bg-amber-950/40" data-testid="cleanup-blocked" open={mode === "delete" ? true : undefined}>
             <summary className="cursor-pointer font-medium">{t("cleanup.notEligible", { n: notEligible.length })}</summary>
             <ul className="mt-1 list-disc pl-4">
               {notEligible.map((b) => (
@@ -729,12 +734,6 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
               onChange={(e) => setConfirm(e.target.value)}
             />
           </label>
-          {!p.has_flac && (
-            <label className="flex items-start gap-2" data-testid="cleanup-noflac">
-              <input type="checkbox" checked={allowNoFlac} onChange={(e) => setAllowNoFlac(e.target.checked)} className="mt-1" />
-              <span className="font-medium text-red-700 dark:text-red-400">{t("export.thisExportContains")}</span>
-            </label>
-          )}
         </div>
       </Dialog>
       <ConfirmDialog
@@ -780,16 +779,22 @@ function Summary({ archiveAction, mixed, albums, files, destinations, conflicts,
 /** Progress of the cleanup job, in place of the run button: albums bar, current album, files, phase. */
 function CleanupProgress({ job }: { job: CleanupJobState }) {
   const t = useT();
+  const cancel = useMutation({ mutationFn: api.stopCleanupVerification });
   return (
     <div className="space-y-1" data-testid="cleanup-progress" data-phase={job.phase}>
-      <Progress done={job.albums_done} total={Math.max(job.albums_total, 1)} />
+      {job.albums_total > 0 && <Progress done={job.albums_done} total={job.albums_total} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         <span className="inline-flex items-center gap-1 font-medium"><Spinner size={12} /> {t.dyn("cleanup.phase", job.phase)}</span>
-        <span>{t("cleanup.albumsOf", { done: job.albums_done, total: job.albums_total })}</span>
-        <span>{t("cleanup.filesOf", { done: job.files_done, total: job.files_total })}</span>
+        {job.albums_total > 0 && <span>{t("cleanup.albumsOf", { done: job.albums_done, total: job.albums_total })}</span>}
+        {job.files_total > 0 && <span>{t("cleanup.filesOf", { done: job.files_done, total: job.files_total })}</span>}
         {job.current && <span className="min-w-0 truncate text-zinc-600 dark:text-zinc-400" data-testid="cleanup-current">{job.current}</span>}
       </div>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("cleanup.runningHint")}</p>
+      {job.phase === "verifying" && job.run_id !== null ? (
+        <Button disabled={cancel.isPending} onClick={() => cancel.mutate(job.run_id!)}>{t("common.stop")}</Button>
+      ) : (
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("cleanup.runningHint")}</p>
+      )}
+      {cancel.isError && <p role="alert">{cancel.error.message}</p>}
     </div>
   );
 }

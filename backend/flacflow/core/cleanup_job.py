@@ -5,7 +5,7 @@ starts it only validates and returns; this job does the work and reports where i
 status of every album) through the event bus and ``state()``. Everything that can refuse the cleanup is checked
 before the job starts (``execute_cleanup(check_only=True)``). The final report has the shape the synchronous
 endpoint used to return and stays available through ``state()`` until the next cleanup starts, so a page reload
-during (or after) the run recovers it. There is no cancel: a stop would have to leave a folder half moved.
+during (or after) the run recovers it. Delete can be stopped during verification, before the first filesystem change.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine
@@ -22,7 +23,7 @@ from sqlmodel import Session
 from ..db.models import ExportRun, Workspace
 from ..i18n import Msg, error_msg
 from ..settings import Settings
-from .cleanup import ArchiveChoice, CleanupError, execute_cleanup
+from .cleanup import ArchiveChoice, CleanupError, execute_cleanup, verification_progress
 from .events import EventBus
 
 PUBLIC = ("running", "run_id", "mode", "copy_only", "phase", "current", "albums_total", "albums_done", "files_total", "files_done", "album_status")
@@ -45,6 +46,23 @@ class CleanupManager:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _state: dict[str, Any] = field(default_factory=_idle)
     _last_emit: float = 0.0
+    _stop: threading.Event = field(default_factory=threading.Event)
+
+    def cancel_verification(self, run_id: int) -> bool:
+        with self._lock:
+            if self._state["run_id"] != run_id or self._state["phase"] != "verifying":
+                return False
+            self._stop.set()
+            return True
+
+    def _check_stop(self) -> None:
+        if self._stop.is_set():
+            raise CleanupError(Msg("cleanup.stopped"))
+
+    def _tick(self, path: Path) -> None:
+        self._check_stop()
+        if time.monotonic() - self._last_emit > 0.1:
+            self.say(current=path.name)
 
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
@@ -74,6 +92,7 @@ class CleanupManager:
         if self.is_running():
             raise CleanupError(Msg("cleanup.job_running"))
         with self._lock:
+            self._stop.clear()
             self._state = {
                 **_idle(), "run_id": run_id, "mode": mode, "copy_only": bool(archive and archive.copy_only),
                 "phase": "preparing", "running": True,
@@ -91,6 +110,8 @@ class CleanupManager:
     def say(self, **fields: Any) -> None:
         """Progress callback of ``execute_cleanup``: ``album_status`` is merged, everything else replaces."""
         with self._lock:
+            if self._state["phase"] == "verifying":
+                self._check_stop()
             status = fields.pop("album_status", None)
             self._state.update(fields)
             if status:
@@ -116,10 +137,16 @@ class CleanupManager:
                 ws = s.get(Workspace, ws_id)
                 run = s.get(ExportRun, run_id)
                 assert ws is not None and run is not None
-                report = execute_cleanup(
-                    s, self.settings, ws, run, mode, confirm_count, include_unverified, allow_no_flac, archive,
-                    progress=self.say, discard_album_ids=discard_album_ids,
-                )
+                if mode == "delete":
+                    self.say(phase="verifying")
+                token = verification_progress.set(self._tick if mode == "delete" else None)
+                try:
+                    report = execute_cleanup(
+                        s, self.settings, ws, run, mode, confirm_count, include_unverified, allow_no_flac, archive,
+                        progress=self.say, discard_album_ids=discard_album_ids,
+                    )
+                finally:
+                    verification_progress.reset(token)
                 finish(s, ws, report)
         except Exception as exc:  # noqa: BLE001 - a job never dies silently: the page shows what happened
             error = error_msg(exc)

@@ -340,8 +340,12 @@ class WorkspaceManager:
     ) -> None:
         settings = self.settings
         settings.ensure_dirs()
+        zip_sha256 = None
         if zip_job is not None:
+            from .history import file_sha256
+
             zip_file, zplan = zip_job
+            zip_sha256 = file_sha256(zip_file)
 
             def on_bytes(done: int, total: int) -> None:
                 p.done, p.total = done, total
@@ -349,6 +353,8 @@ class WorkspaceManager:
 
             self._emit_progress(p, force=True)
             zipimport.extract(zip_file, zplan, root, cancel.is_set, on_bytes)
+            if file_sha256(zip_file) != zip_sha256:
+                raise zipimport.ZipImportError(Msg("zip.changed"))
             p.stage, p.done, p.total, p.message = "scanning", 0, 0, Msg("progress.scanning")
             self._emit_progress(p, force=True)
         if cue_sheet is not None:
@@ -431,7 +437,7 @@ class WorkspaceManager:
 
         p.stage, p.message = "saving", Msg("progress.saving")
         self._emit_progress(p, force=True)
-        self._persist(ws_id, root, scanned, results, warnings, cancel)
+        self._persist(ws_id, root, scanned, results, warnings, cancel, zip_sha256)
         p.stage, p.message = "done", ""
         if not cancel.is_set():
             self.bus.publish("workspace.changed", {"status": "loaded"})
@@ -494,7 +500,13 @@ class WorkspaceManager:
             rel = sources.source_rel(settings, pr.path)
             dest = staging / convert.staged_name(rel)
             try:
+                from .history import file_sha256
+
+                pr.original_sha256 = file_sha256(pr.path)
                 convert.convert_file(pr, dest, cancel.is_set, self.registry)
+                if file_sha256(pr.path) != pr.original_sha256:
+                    dest.unlink(missing_ok=True)
+                    return idx, Msg("cleanup.modified")
                 return idx, dest
             except convert.ConvertCancelled:
                 return idx, None
@@ -523,6 +535,7 @@ class WorkspaceManager:
         results: dict[tuple[int, int], LoadedTrack],
         warnings: list[str],
         cancel: threading.Event,
+        zip_sha256: str | None = None,
     ) -> None:
         settings = self.settings
 
@@ -612,6 +625,7 @@ class WorkspaceManager:
                     if import_mode != "keep" and any(T.is_original_key(key) for key in row.original_tags):
                         imported.append(row)
                 n_tracks += len(rows)
+            ws.zip_sha256 = zip_sha256
             ws.status = "loaded"
             ws.loaded_at = utcnow()
             ws.track_count = n_tracks

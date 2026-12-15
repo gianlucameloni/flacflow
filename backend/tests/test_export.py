@@ -726,7 +726,7 @@ def test_retry_failed_export_only_rewrites_failed_file_and_deferred_sidecars(cli
     attempts = []
 
     def fail_once(self, job, cfg):
-        if job.dest == failed_path:
+        if job.path == failed["path"] and job.destination == failed["destination"]:
             attempts.append(job.path)
             if len(attempts) == 1:
                 raise OSError(errno.EINVAL, "Invalid argument", str(job.dest.parent))
@@ -809,6 +809,56 @@ def test_retry_keeps_track_that_failed_verification(client, library, settings, m
     assert response.json(raw=True)["detail"]["code"] == "export.retry_existing"
     assert output.is_file()
     assert hash_tree(settings.export_flac) == before
+
+
+def test_overwrite_verifies_before_replacing(client, library, settings, monkeypatch):
+    open_ws(client)
+    preview = plan(client, dests=("flac",))
+    output = settings.export_flac / preview["items"][0]["path"]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"keep")
+    preview = plan(client, dests=("flac",))
+    monkeypatch.setattr(runner.ExportManager, "_verify_track", lambda *_: ("verify_failed", "failed"))
+    run = run_export(client, preview, conflict="overwrite")
+    assert run["totals"]["verify_failed"] and output.read_bytes() == b"keep"
+    assert not list(settings.export_flac.rglob(".fftmp-*"))
+
+
+def test_skip_preserves_arrival_during_encoding(client, library, settings, monkeypatch):
+    open_ws(client)
+    preview = plan(client, dests=("flac",))
+    output = settings.export_flac / preview["items"][0]["path"]
+    original = runner.ExportManager._export_track
+
+    def arrive(self, job, cfg):
+        if job.dest == output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(b"arrived")
+        return original(self, job, cfg)
+
+    monkeypatch.setattr(runner.ExportManager, "_export_track", arrive)
+    run = run_export(client, preview, conflict="skip")
+    assert output.read_bytes() == b"arrived"
+    assert run["totals"]["skipped"] == 1 and not run["totals"]["error"]
+
+
+def test_exclusive_publication_without_hard_links(tmp_path, monkeypatch):
+    import errno
+
+    from flacflow.core.export import publication
+
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "no links")
+
+    tmp, dest = tmp_path / "temporary", tmp_path / "destination"
+    tmp.write_bytes(b"verified")
+    monkeypatch.setattr(publication.os, "link", unsupported)
+    token = publication.recovery_write.set(True)
+    try:
+        publication.publish(tmp, dest)
+    finally:
+        publication.recovery_write.reset(token)
+    assert dest.read_bytes() == b"verified" and not tmp.exists()
 
 
 def test_recovery_publish_preserves_concurrent_file(tmp_path):

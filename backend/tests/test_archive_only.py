@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import errno
-import os
 import shutil
 from pathlib import Path
 
@@ -77,14 +76,14 @@ def test_archive_only_uses_the_archive_rule_and_records_the_action(
     assert f"{EXCLUDED}/Artwork/booklet.pdf" in pv["extra_files"]
     assert pv["token"] != default["archive"]["token"]
 
-    rename = os.rename
+    rename = cleanup.rename_exclusive
 
     def cross_device(src, dest, *args, **kwargs):
         if Path(src) == settings.source / EXCLUDED:
             raise OSError(errno.EXDEV, "cross-device move")
         return rename(src, dest, *args, **kwargs)
 
-    monkeypatch.setattr(cleanup.os, "rename", cross_device)
+    monkeypatch.setattr(cleanup, "rename_exclusive", cross_device)
     result = cleanup_post(aclient, url, json={
         "mode": "archive", "archive": _choice(pv, editions[EXCLUDED], copy_only=copy_only),
     })

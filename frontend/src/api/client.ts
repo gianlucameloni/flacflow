@@ -688,6 +688,8 @@ export const api = {
       };
     } = {},
   ) => request<CleanupJobState>(`api/export/runs/${id}/cleanup`, { method: "POST", ...json({ mode, ...opts }) }),
+  stopCleanupVerification: (id: number) =>
+    request<{ cancelled: boolean }>(`api/export/runs/${id}/cleanup/cancel`, { method: "POST" }),
   cleanupJob: () => request<CleanupJobState>("api/export/cleanup-job"),
 };
 

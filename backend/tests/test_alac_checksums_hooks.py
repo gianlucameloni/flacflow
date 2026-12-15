@@ -174,6 +174,9 @@ def test_alac_limits_path(client, library, settings):
     lo = settings.export_mp3 / "Yuki" / "Night" / "Disc 1" / "01. T11.m4a"
     assert (MP4(lo).info.sample_rate, MP4(lo).info.bits_per_sample) == (44100, 16)  # within the limits
     assert pcm(lo) == pcm(library / "OTOTOY" / "Night" / "1_01_T11.flac")
+    cleanup = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
+    assert len(cleanup["album_ids"]) == 1
+    assert len(cleanup["blocked"]) == 1 and "Hires" in cleanup["blocked"][0]["files"][0]
     assert src.exists()
 
 

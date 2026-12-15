@@ -7,15 +7,15 @@ The cleanup modes after an export and the archiving of original purchases.
 Cleanup is step 3 and has its own page (`#/cleanup`), reached from the *Cleanup* step or from *Continue to cleanup* in the export report. It is available once an export of the workspace has finished successfully; with a workspace but nothing to clean it explains why and links to Export, with no workspace it goes back to the Workspace. The old address `#/export?step=cleanup` redirects here. From top to bottom:
 
 1. *What happens to the sources*: the three modes as cards.
-2. *Albums*: a table with one row per album (name, source folder relative to the source root, number of files, status). With more than 10 albums a filter box appears. Albums that cannot be taken by cleanup are listed in a collapsed *Not eligible* section, each with the reason.
+2. *Albums*: a table with one row per album (name, source folder relative to the source root, number of files, status). With more than 10 albums a filter box appears. The source cards show any missing or changed copies and loss of audio quality that block deletion. The *Not eligible* section lists other exclusions.
 3. *Archive* (only for *Archive originals*): one card per group of albums (an archive rule, or the default). The header of a card shows the group name, the number of albums and files, the destination (with *Browse…*) and *Keep the path from*. Below it, a table with one row per album: *Album*, *From* (the path in the source), *To* (the full destination path), *Files* and *Conflicts* (in red when not zero). With several groups, or more than 10 albums, the groups start collapsed. A conflict list (expandable) and the policy for existing files follow.
 4. A footer that stays on screen: a summary ("N albums, M files → K destinations; X conflicts, policy …"), the button for the chosen mode and *Back to export*.
 
-Deleting asks for a final confirmation in a small dialog (type the number of files; one more tick when the export had no FLAC destination). *Overwrite* as the policy for existing files asks for a separate confirmation.
+Deleting asks for a final confirmation in a small dialog (type the number of files after reviewing the eligible albums). *Overwrite* as the policy for existing files asks for a separate confirmation.
 
 ### Progress
 
-The cleanup runs as a background job: pressing the button checks everything that can refuse it (confirmations, the preview token, the eligibility) and, if all is well, starts it at once. In place of the footer you see a progress bar (albums), the phase (preparing, moving, copying and verifying across disks, deleting, removing empty folders), the album being processed and the file counts; each row of the albums table gets a status (waiting, in progress, done, not moved, failed). The jobs bar shows it on every page, and reloading the page during or after the run brings the progress or the report back. It cannot be stopped: a stop would leave a folder half moved. While it runs the workspace cannot be closed and no export, folder check or *Apply structure* can start. When it ends the page shows the report and *Continue* lands on the Workspace.
+The cleanup runs as a background job: pressing the button checks everything that can refuse it (confirmations, the preview token, the eligibility) and, if all is well, starts it at once. In place of the footer you see a progress bar (albums), the phase (preparing, moving, copying and verifying across disks, deleting, removing empty folders), the album being processed and the file counts; each row of the albums table gets a status (waiting, in progress, done, not moved, failed). The jobs bar shows it on every page, and reloading the page during or after the run brings the progress or the report back. During the background verification that precedes deletion, you can select *Stop*. Once files start moving or deletion starts, the job runs to completion. While it runs the workspace cannot be closed and no export, folder check or *Apply structure* can start. When it ends the page shows the report and *Continue* lands on the Workspace.
 
 ## Choosing a mode
 
@@ -47,20 +47,24 @@ Safety rules:
   counts, and blocks the album even for *Remove from workspace*). Files *skipped* because they were already
   present at the destination count only for FLAC, and only if the existing FLAC has the same audio MD5
   (STREAMINFO, non-null) as the source; skipped MP3 files cannot be verified.
-  Albums with unverified skipped files appear in a notice and are
-  admitted only to *Remove from workspace*, unless you tick *Include these albums anyway in “Archive originals” and “Delete sources and remove” (I accept the risk)* (an explicit opt-in).
+  You can explicitly include albums with unverified skipped files in *Archive originals*.
+  They can also be removed from the workspace. They cannot be deleted.
 - If tags, covers, album grouping or the source file were modified after the export,
   the album is blocked for *Delete sources and remove* (“modified after the export: export again”); *Remove from workspace*
   remains available. When it would discard unexported edits to tags, covers or album grouping, the preview lists the affected albums. Export the edits first, or confirm that those albums’ edits may be discarded. Cleanup checks the list again before it forgets the tracks.
-- Before permanent deletion, both the preview and the cleanup job open every requested audio copy at the
-  path recorded by the export and check that it contains readable data. This includes skipped files
-  explicitly accepted above. If a copy is missing or unreadable, cleanup shows its expected path.
-  Restore the copy and refresh the preview, or export again. The other albums can still be deleted.
-  A remaining MP3 cannot authorize deletion when the requested FLAC is unavailable. The availability check
-  uses the workspace export records and reads one byte per file. It does not repeat the export verification.
-  *Remove from workspace* and *Archive originals* remain available under their usual eligibility rules.
-- If the export had no FLAC destination (MP3 only), *Delete sources and remove* requires an extra
-  explicit confirmation: the source FLACs would be the only ones.
+- Before permanent deletion, FlacFlow checks every requested audio copy against its recorded SHA-256.
+  A skipped FLAC must match the original audio, including a decoded PCM comparison.
+  Restore missing or changed files, or export again with verification enabled.
+  Select *Stop* during the background verification to leave the originals untouched.
+  The deletion itself cannot be stopped once it starts.
+- Each lossless source needs a verified copy that preserves the full audio. When a mixed album
+  leaves only an MP3 copy of a FLAC, deletion is blocked for that album. There is no override.
+  A verified ALAC or reduced-profile FLAC qualifies if the sample rate and channels are unchanged,
+  bit depth is preserved or increased and the decoded samples match. A verified copy of a lossy
+  source without re-encoding qualifies for that source only.
+  For DSD converted to PCM and sources reduced to 24 bits, archive the original or keep it in place.
+- Converted originals and ZIP purchases are checked against the hash captured during import.
+  Reopen and re-export older purchases that lack this information.
 - A whole-folder delete or archive requires a complete inventory, including hidden files and directories.
   Unexported audio such as `.take.flac` or `.draft/take.flac`, an unreadable directory, or a symbolic link
   limits cleanup to individual exported tracks. The remaining files stay in the source.
@@ -96,7 +100,7 @@ Archiving keeps purchases as they arrived, separate from the processed FLACs/MP3
   `Qobuz/Artist/Album` in the source becomes `<archive>/Qobuz/Artist/Album`.
   It does not follow symbolic links, re-checks the overlap right before writing and never overwrites unless you choose so for the files that exist already (see [Existing files](#existing-files-and-folders)).
   When moving between folders on the same disk, FlacFlow can rename the folder. To move across disks, it copies,
-  verifies (size and sha256 of the audio files) and only then deletes the source: if anything fails the
+  verifies (size and SHA-256 of every file) and only then deletes the source: if anything fails the
   copy is undone and the source stays where it was. A ZIP source is archived as a single file, at the same
   path (the ZIP's own path from the starting point).
 - Empty folders: after the moves (or the deletion), the folders left empty in the source are removed walking up
@@ -134,6 +138,10 @@ Until now the archived path was relative to the **workspace folder**: opening `A
 `Acquisti/OTOTOY/Night` gave `<archive>/OTOTOY/Night`. The default is now the path relative to the **source root**
 (`<archive>/Acquisti/OTOTOY/Night`), whatever folder the workspace was opened on, so the same purchase lands in the same place
 however it was opened. This also applies to the automatic mode. To get the old shape for a provider, use an archive rule that keeps the path from the rule's folder.
+
+If two albums would use the same archive folder, choose distinct destinations or keep more of
+the source path. Cleanup blocks the collision even with *Overwrite*. A path through a symbolic
+link is also refused.
 
 ### Archive rules
 

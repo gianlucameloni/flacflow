@@ -5,7 +5,7 @@ moved or copied to the archive folder unchanged (``archive``, DESIGN 12.7) or de
 with forced tracks (corrupt sources exported on request) can be kept or archived - moving
 destroys nothing - but never deleted. ``skipped`` items (destination
 already present) count only when the existing FLAC destination provably carries the same audio
-(STREAMINFO MD5). Other skipped outputs require an explicit opt-in for archive or delete. A changed
+(STREAMINFO MD5). Other skipped outputs require an explicit opt-in for archive and block deletion. A changed
 source or overlay leaves only ``keep`` available. Forgetting unexported edits requires confirmation.
 
 Conservative by design:
@@ -19,7 +19,7 @@ Conservative by design:
 * ``archive`` (DESIGN 18.6) sends each album to the destination of the archive rule it matches, keeping the
   part of its path the rule says. It never overwrites unless the user chose the *overwrite* policy for the
   run (``skip`` and ``keep_both`` with `` (2)`` are the others), merges into folders that already exist
-  without touching what is there, never follows symlinks, copies + verifies (size and sha256 of audio) +
+  without touching what is there, never follows symlinks, copies + verifies (size and SHA-256 of every file) +
   deletes across devices and rolls the copy back on any failure, keeping the source. The destination
   directories are checked with the overlap guard right before writing.
 """
@@ -33,7 +33,9 @@ import json
 import os
 import secrets
 import shutil
+import unicodedata
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -54,6 +56,7 @@ from ..i18n import LocalizedError, Msg, error_msg, join
 from ..settings import Settings
 from . import archive_rules, general, overlay, sources, zipimport
 from .export import destinations as dst
+from .export.publication import rename_exclusive
 from .paths import is_inside, logical_rel, resolve_inside, to_rel
 from .scan import SOURCE_EXTS
 from .summary import album_summary
@@ -93,6 +96,8 @@ class CleanupPlan:
     extra_files_more: int = 0
     # track ids covered by each fs target (rel path -> ids), for _forget
     target_tracks: dict[str, list[int]] = field(default_factory=dict)
+    # Runtime-only inventory. Recheck immediately before a whole-folder deletion.
+    inventory: dict[Path, _Inventory] = field(default_factory=dict)
     # ZIP workspace (DESIGN 13.2): the ZIP is the single, indivisible target
     zip: dict[str, Any] | None = None
     archive_only_candidates: list[dict[str, Any]] = field(default_factory=list)
@@ -159,6 +164,8 @@ def _inventory(folder: Path) -> _Inventory:
                         inventory.uncertain.add(path)
         except OSError:
             inventory.uncertain.add(directory)
+    inventory.directories.sort()
+    inventory.extras.sort()
     return inventory
 
 
@@ -199,6 +206,10 @@ def _unchanged(settings: Settings, item: ExportItem, track: Track | None) -> boo
     if overlay.track_digest(track) != item.track_digest:
         return False
     try:
+        if track.staged_path:
+            original = sources.resolve_original(settings, track.rel_path)
+            if (track.conversion or {}).get("original_sha256") != _sha256(original):
+                return False
         st = sources.resolve_source(settings, track.rel_path).stat()
     except (OSError, ValueError):
         return False
@@ -221,12 +232,72 @@ def _unavailable_output(settings: Settings, item: ExportItem) -> str | None:
         path = base / item.path
         dest = resolve_inside(base, item.path)
         if dest.is_file() and not dest.is_relative_to(settings.source.resolve()):
-            with dest.open("rb", buffering=0) as stream:
-                if stream.read(1):
-                    return None
+            if item.output_sha256 and dest.stat().st_size and _sha256(dest) == item.output_sha256:
+                return None
+            if item.status == "skipped" and _skipped_verified(settings, item, item.src_rel):
+                return None
     except (OSError, ValueError, RuntimeError):
         pass
     return str(path)
+
+
+def _full_quality(settings: Settings, item: ExportItem, track: Track) -> bool:
+    """Only verified, unreduced audio can justify deleting a physical original."""
+    details = track.conversion or {}
+    if details.get("kind") == "dsd" or details.get("note") == "bit24":
+        return False
+    if item.status == "verified" and (track.lossy or item.destination == "flac"):
+        return True
+    if item.status not in ("verified", "skipped") or track.lossy:
+        return False
+    return _same_pcm(settings, item)
+
+
+def _same_pcm(settings: Settings, item: ExportItem) -> bool:
+    from mutagen import MutagenError
+
+    from .export.verify import VerifyError, _decoded_pcm_hash
+
+    if item.destination not in ("flac", "flac_lite", "opus"):
+        return False
+    try:
+        base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
+        dest = resolve_inside(base, item.path)
+        from mutagen.flac import FLAC
+        from mutagen.mp4 import MP4
+
+        src = sources.resolve_source(settings, item.src_rel)
+        source = FLAC(src).info
+        target = MP4(dest).info if item.destination == "opus" else FLAC(dest).info
+        if item.destination == "opus" and not str(target.codec).lower().startswith("alac"):
+            return False
+        if (target.sample_rate != source.sample_rate or target.channels != source.channels
+                or target.bits_per_sample < source.bits_per_sample):
+            return False
+        digest, size = _decoded_pcm_hash(src, None, None)
+        return size > 0 and (digest, size) == _decoded_pcm_hash(dest, None, None)
+    except (OSError, ValueError, VerifyError, MutagenError):
+        return False
+
+
+def _quality_blocks(session: Session, settings: Settings, ws: Workspace, items: list[ExportItem],
+                    candidates: set[int]) -> list[dict[str, Any]]:
+    by_track: dict[int, list[ExportItem]] = {}
+    for item in items:
+        if item.kind == "track" and item.track_id is not None and item.album_id in candidates:
+            by_track.setdefault(item.track_id, []).append(item)
+    blocked: dict[int, list[str]] = {}
+    names: dict[int, str] = {}
+    for track in session.exec(select(Track).where(Track.workspace_id == ws.id)):
+        if track.id is None or track.id not in by_track:
+            continue
+        rows = by_track[track.id]
+        if not any(_full_quality(settings, row, track) for row in rows):
+            blocked.setdefault(track.album_id, []).append(track.rel_path)
+            names[track.album_id] = rows[0].album_name
+    return [{"album_id": aid, "name": names[aid], "kind": "output_unavailable",
+             "reason": Msg("cleanup.quality", path=paths[0]), "files": paths}
+            for aid, paths in blocked.items()]
 
 
 def _unavailable_outputs(settings: Settings, items: list[ExportItem], album_ids: set[int]) -> list[dict[str, Any]]:
@@ -431,6 +502,9 @@ def plan_cleanup(
     forced_ids = {r.album_id for r in forced_rows if r.album_id is not None}
     candidates = {*ok, *(u["album_id"] for u in unverified)}
     unavailable = _unavailable_outputs(settings, items, candidates - forced_ids) if mode == "delete" else []
+    if mode == "delete":
+        unavailable.extend(_quality_blocks(session, settings, ws, items,
+                                           candidates - forced_ids - {row["album_id"] for row in unavailable}))
     unavailable_ids = {row["album_id"] for row in unavailable}
     fs_albums = [
         a
@@ -440,7 +514,7 @@ def plan_cleanup(
     plan = CleanupPlan(
         fs_albums, track_ids=[], blocked=[*failed, *modified, *unavailable], whole_folders=[], files=[], left=[],
         file_count=0, track_count=0, unverified=unverified,
-        has_flac="flac" in (run.destinations or []),
+        has_flac=any(i.destination == "flac" and i.status == "verified" for i in items),
     )
     archive_only_ids = set(archive_only_album_ids or ())
     if (archive_only_ids or review_archive_only) and mode == "archive":
@@ -515,6 +589,7 @@ def plan_cleanup(
         left.update(unknown_audio | inventory.uncertain)
         if folder in folders and inventory.audio and not unknown_audio and not inventory.uncertain:
             whole.append(folder)
+            plan.inventory[folder] = inventory
             whole_file_count += len(inventory.audio) + len(inventory.extras)
             extras.extend(p.relative_to(source).as_posix() for p in inventory.extras)
     loose = sorted(p for p in exported if not any(p.is_relative_to(w) for w in whole))
@@ -579,8 +654,10 @@ def _previous_zip_outputs(
             verified_skip = item.status == "skipped" and _skipped_verified(settings, item, item.src_rel)
             if item.forced or not (counts_as_exported(item) or verified_skip):
                 return Msg("cleanup.zip_unexported_audio", path=member)
-        if not any(item.destination == "flac" for item in outputs):
-            plan.has_flac = False  # deleting older MP3-only originals also needs explicit confirmation
+        if not any(item.destination == "flac" and (
+            item.status == "verified" or (item.status == "skipped" and _same_pcm(settings, item))
+        ) for item in outputs):
+            return Msg("cleanup.quality", path=member)
     return None
 
 
@@ -598,6 +675,8 @@ def _plan_zip(
     try:
         zp = sources.zip_path(settings, ws)
         size = zp.stat().st_size
+        if not ws.zip_sha256 or _sha256(zp) != ws.zip_sha256:
+            reason = reason or Msg("zip.changed")
         members = zipimport.member_paths(zp)
     except (OSError, ValueError, zipimport.ZipImportError):
         reason = reason or Msg("zip.invalid")
@@ -723,6 +802,17 @@ class _Target:
     to: Path | None = None
 
 
+def _entry_identity(path: Path) -> tuple[int, ...] | None:
+    try:
+        st = path.lstat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    except OSError:
+        return None
+
+
+_Approved = dict[tuple[str, str], tuple[int, ...] | None]
+
+
 @dataclass
 class _Group:
     id: str
@@ -735,6 +825,7 @@ class _Group:
     error: Any = None
     targets: list[_Target] = field(default_factory=list)
     conflicts: list[dict[str, Any]] = field(default_factory=list)
+    approved: _Approved = field(default_factory=dict)
 
     @property
     def moves(self) -> bool:
@@ -890,6 +981,32 @@ def build_archive_plan(
             if g.error is None:
                 g.conflicts += _find_conflicts(t, g.id)
 
+    # Reserve entire album trees, including across rules and case-insensitive volumes.
+    reserved: dict[tuple[str, ...], _Group] = {}
+    parents: dict[tuple[str, ...], _Group] = {}
+    for group in ordered:
+        if group.do_not_move or group.error is not None:
+            continue
+        for target in group.targets:
+            if target.to is None or not target.inside:
+                continue
+            key = tuple(unicodedata.normalize("NFC", p).casefold() for p in target.to.parts)
+            error = Msg("cleanup.archive_collision", path=str(target.to))
+            if target.to.parent.resolve() != target.to.parent:
+                group.error = error
+            if key in parents:
+                group.error = parents[key].error = error
+            for i in range(1, len(key) + 1):
+                prefix = key[:i]
+                if prefix in reserved:
+                    group.error = reserved[prefix].error = error
+                if prefix != key:
+                    parents[prefix] = group
+            reserved[key] = group
+        for conflict in group.conflicts:
+            pair = (conflict["from"], conflict["to"])
+            group.approved[pair] = _entry_identity(Path(conflict["to"]))
+
     digest = hashlib.sha256()
     digest.update(json.dumps({
         "run": run.id, "default": default_raw, "rules": rules,
@@ -901,7 +1018,7 @@ def build_archive_plan(
             {"id": g.id, "dest": str(g.destination), "keep_from": g.keep_from, "no_move": g.do_not_move,
              "error": g.error is not None,
              "targets": [[t.key, str(t.to), t.inside] for t in g.targets],
-             "conflicts": [[c["from"], c["to"], c["kind"]] for c in g.conflicts]}
+             "conflicts": [[c["from"], c["to"], c["kind"], g.approved.get((c["from"], c["to"]))] for c in g.conflicts]}
             for g in ordered
         ],
     }, sort_keys=True).encode())
@@ -1015,7 +1132,7 @@ def archive_preview(
         "file_count": plan.file_count,
         "moves": moves,
         "groups": groups,
-        "conflicts": conflicts[:LIST_CAP],
+        "conflicts": conflicts,
         "conflict_count": len(conflicts),
         "token": token,
         "left": plan.left,
@@ -1038,29 +1155,33 @@ def _unique(path: Path) -> Path:
         n += 1
 
 
+# Set only during the background preflight. Moving and deleting are not interruptible.
+verification_progress: ContextVar[Callable[[Path], None] | None] = ContextVar("verification_progress", default=None)
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    tick = verification_progress.get()
+    with path.open("rb") as f:
         while chunk := f.read(1 << 20):
+            if tick:
+                tick(path)
             h.update(chunk)
     return h.hexdigest()
 
 
-def _copy_file_verified(src: Path, dest: Path, *, copy_only: bool = False) -> None:
+def _copy_file_verified(src: Path, dest: Path) -> None:
     if _is_link(src):
         raise CleanupError(Msg("cleanup.symlink_skipped", name=src.name))
     created = False
     try:
-        if copy_only:
-            with src.open("rb") as source, dest.open("xb") as target:
-                created = True
-                shutil.copyfileobj(source, target, 1 << 20)
-            shutil.copystat(src, dest)
-        else:
-            shutil.copy2(src, dest)
+        with src.open("rb") as source, dest.open("xb") as target:
+            created = True
+            shutil.copyfileobj(source, target, 1 << 20)
+        shutil.copystat(src, dest)
         if dest.stat().st_size != src.stat().st_size:
             raise CleanupError(Msg("cleanup.copy_size", name=src.name))
-        if (copy_only or src.name.lower().endswith(AUDIO_EXT)) and _sha256(src) != _sha256(dest):
+        if _sha256(src) != _sha256(dest):
             raise CleanupError(Msg("cleanup.copy_sha", name=src.name))
     except BaseException:
         if created:
@@ -1068,19 +1189,18 @@ def _copy_file_verified(src: Path, dest: Path, *, copy_only: bool = False) -> No
         raise
 
 
-def _copy_verified(src: Path, dest: Path, *, copy_only: bool = False) -> int:
+def _copy_verified(src: Path, dest: Path) -> int:
     """Copy a file or a tree (never following symlinks) to the not yet existing ``dest`` and
     verify it. Returns the number of files; raises ``CleanupError`` / ``OSError`` on any problem
-    (copy-only rolls back its own destination, the move caller rolls back its destination)."""
+    and remove only a destination created by this operation."""
     if not src.is_dir() or _is_link(src):
-        _copy_file_verified(src, dest, copy_only=copy_only)
+        _copy_file_verified(src, dest)
         return 1
     dest.mkdir()
     try:
-        return _copy_tree_verified(src, dest, copy_only=copy_only)
+        return _copy_tree_verified(src, dest)
     except BaseException:
-        if copy_only:
-            shutil.rmtree(dest, ignore_errors=True)
+        shutil.rmtree(dest, ignore_errors=True)
         raise
 
 
@@ -1088,7 +1208,7 @@ def _walk_error(exc: OSError) -> None:
     raise exc
 
 
-def _copy_tree_verified(src: Path, dest: Path, *, copy_only: bool) -> int:
+def _copy_tree_verified(src: Path, dest: Path) -> int:
     n = 0
     for dirpath, dirnames, filenames in os.walk(src, onerror=_walk_error, followlinks=False):
         here = Path(dirpath)
@@ -1098,7 +1218,7 @@ def _copy_tree_verified(src: Path, dest: Path, *, copy_only: bool) -> int:
                 raise CleanupError(Msg("cleanup.symlink_skipped", name=d))
             (target / d).mkdir()
         for f in filenames:
-            _copy_file_verified(here / f, target / f, copy_only=copy_only)
+            _copy_file_verified(here / f, target / f)
             n += 1
     seen = sum(len(fs) for _, _, fs in os.walk(src, onerror=_walk_error))
     if seen != n or sum(len(fs) for _, _, fs in os.walk(dest, onerror=_walk_error)) != n:
@@ -1118,16 +1238,6 @@ def _mkdirs(path: Path, stop: Path) -> list[Path]:
     return missing
 
 
-def _rollback(dest: Path, created: list[Path]) -> None:
-    try:
-        if dest.is_dir() and not _is_link(dest):
-            shutil.rmtree(dest, ignore_errors=True)
-        else:
-            dest.unlink(missing_ok=True)
-    finally:
-        _remove_created_dirs(created)
-
-
 def _remove_created_dirs(created: list[Path]) -> None:
     for d in created:  # deepest first; only those this operation created
         with contextlib.suppress(OSError):
@@ -1137,7 +1247,7 @@ def _remove_created_dirs(created: list[Path]) -> None:
 def _copy_into_archive(src: Path, dest: Path, stop: Path) -> int:
     created = _mkdirs(dest.parent, stop)
     try:
-        return _copy_verified(src, dest, copy_only=True)
+        return _copy_verified(src, dest)
     except BaseException:
         _remove_created_dirs(created)
         raise
@@ -1156,14 +1266,14 @@ def _move_into_archive(src: Path, dest: Path, stop: Path) -> int:
     try:
         files = sum(len(fs) for _, _, fs in os.walk(src)) if src.is_dir() else 1
         try:
-            os.rename(src, dest)
+            rename_exclusive(src, dest)
             return files
         except OSError as exc:
-            if exc.errno != errno.EXDEV:
+            if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
                 raise
         files = _copy_verified(src, dest)
     except BaseException:
-        _rollback(dest, created)
+        _remove_created_dirs(created)
         raise
     try:
         if src.is_dir() and not _is_link(src):
@@ -1183,6 +1293,7 @@ class PartialMove(CleanupError):
 class _Done:
     """What archiving one target did (files archived, skipped, replaced, renamed)."""
 
+    approved: _Approved = field(default_factory=dict)
     files: int = 0
     whole: bool = False  # every file of the target is archived
     archived: set[Path] = field(default_factory=set)  # source paths of the files archived (merge only)
@@ -1200,16 +1311,12 @@ def _move_file(src: Path, dest: Path) -> None:
     if os.path.lexists(dest):
         raise FileExistsError(errno.EEXIST, "destination exists", str(dest))
     try:
-        os.rename(src, dest)
+        rename_exclusive(src, dest)
         return
     except OSError as exc:
-        if exc.errno != errno.EXDEV:
+        if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
             raise
-    try:
-        _copy_file_verified(src, dest)
-    except BaseException:
-        dest.unlink(missing_ok=True)
-        raise
+    _copy_file_verified(src, dest)
     try:
         src.unlink()
     except OSError as exc:
@@ -1222,7 +1329,7 @@ def _replace_file(src: Path, dest: Path, *, copy_only: bool = False) -> None:
     before the rename the source and the old ``dest`` are as they were."""
     tmp = dest.with_name(f".{dest.name}.flacflow-{secrets.token_hex(4)}.tmp")
     if copy_only:
-        _copy_file_verified(src, tmp, copy_only=True)
+        _copy_file_verified(src, tmp)
         try:
             os.replace(tmp, dest)
         finally:
@@ -1231,17 +1338,17 @@ def _replace_file(src: Path, dest: Path, *, copy_only: bool = False) -> None:
     renamed = False
     try:
         try:
-            os.rename(src, tmp)
+            rename_exclusive(src, tmp)
             renamed = True
         except OSError as exc:
-            if exc.errno != errno.EXDEV:
+            if exc.errno not in (errno.EXDEV, errno.ENOTSUP):
                 raise
             _copy_file_verified(src, tmp)
         os.replace(tmp, dest)
     except BaseException:
         if renamed:
             with contextlib.suppress(OSError):
-                os.rename(tmp, src)  # put the source back
+                rename_exclusive(tmp, src)  # put the source back
         else:
             tmp.unlink(missing_ok=True)
         raise
@@ -1261,7 +1368,8 @@ def _place_file(src: Path, dest: Path, policy: str, done: _Done, src_rel: str, *
             done.skipped.append((src_rel, str(dest), Msg("cleanup.skipped_exists")))
             return None
         if policy == "overwrite":
-            if _is_link(dest) or not dest.is_file():
+            expected = done.approved.get((src_rel, str(dest)))
+            if not expected or _entry_identity(dest) != expected or _is_link(dest) or not dest.is_file():
                 done.skipped.append((src_rel, str(dest), Msg("cleanup.not_overwritable")))
                 return None
             _replace_file(src, dest, copy_only=copy_only)
@@ -1272,7 +1380,7 @@ def _place_file(src: Path, dest: Path, policy: str, done: _Done, src_rel: str, *
         dest = _unique(dest)  # keep_both
         renamed = True
     if copy_only:
-        _copy_file_verified(src, dest, copy_only=True)
+        _copy_file_verified(src, dest)
     else:
         _move_file(src, dest)
     done.files += 1
@@ -1283,7 +1391,7 @@ def _place_file(src: Path, dest: Path, policy: str, done: _Done, src_rel: str, *
 
 def _archive_one(
     src: Path, dest: Path, stop: Path, policy: str, src_rel: str, *,
-    copy_only: bool, guard: dst.Guard,
+    copy_only: bool, guard: dst.Guard, approved: _Approved,
 ) -> _Done:
     """Archive one target (folder, loose file or ZIP) at ``dest``.
 
@@ -1291,7 +1399,9 @@ def _archive_one(
     An existing destination *folder* is merged: the files go into it one by one, those already there are
     handled by ``policy`` and nothing else in it is touched. Never follows symlinks, never replaces a
     folder by a file or the reverse."""
-    done = _Done(dest=dest)
+    if dest.parent.resolve() != dest.parent:
+        raise CleanupError(Msg("cleanup.archive_collision", path=str(dest)))
+    done = _Done(dest=dest, approved=approved)
     place_target = _copy_into_archive if copy_only else _move_into_archive
     is_dir = src.is_dir() and not _is_link(src)
     if not os.path.lexists(dest):
@@ -1327,11 +1437,10 @@ def _merge_dir(
             here = Path(dirpath)
             parts = here.relative_to(src).parts
             tdir = dest.joinpath(*parts)
-            if copy_only:
-                if _is_link(tdir):
-                    raise CleanupError(Msg("cleanup.symlink_skipped", name=tdir.name))
-                if (problem := guard.dir_problem(tdir)) is not None:
-                    raise CleanupError(problem)
+            if tdir.resolve() != tdir or _is_link(tdir):
+                raise CleanupError(Msg("cleanup.symlink_skipped", name=tdir.name))
+            if (problem := guard.dir_problem(tdir)) is not None:
+                raise CleanupError(problem)
             if not tdir.is_dir():
                 _mkdirs(tdir, stop)
             keep = []
@@ -1402,6 +1511,8 @@ def _archive_targets(
     if choice.token is not None and choice.token != ap.token:
         raise CleanupError(Msg("cleanup.archive_stale"))
     policy = choice.policy
+    if policy == "overwrite" and choice.confirm_overwrite and not choice.token:
+        raise CleanupError(Msg("cleanup.archive_stale"))
     if policy == "overwrite" and not choice.confirm_overwrite:
         if ap.conflicts or plan.archive_only_targets:
             raise CleanupError(Msg("cleanup.overwrite_unconfirmed"))
@@ -1419,7 +1530,7 @@ def _archive_targets(
     for g in ap.groups:
         if g.moves:
             assert g.destination is not None
-            if copy_only and (problem := guard.dir_problem(g.destination)):
+            if problem := guard.dir_problem(g.destination):
                 raise CleanupError(problem)
             try:
                 g.destination.mkdir(parents=True, exist_ok=True)  # only below the (existing) archive root
@@ -1502,7 +1613,8 @@ def _archive_targets(
                     continue
                 try:
                     done = _archive_one(path, t.to, g.destination, policy, rel,
-                                        copy_only=copy_only, guard=guard)
+                                        copy_only=copy_only, guard=guard,
+                                        approved=g.approved)
                 except PartialMove as exc:
                     fail(Msg("cleanup.partial", dest=str(t.to), error=error_msg(exc)))
                     continue
@@ -1574,6 +1686,21 @@ def _archive_targets(
     return handled
 
 
+def _deletion_inputs(session: Session, settings: Settings, ws: Workspace, run: ExportRun
+                     ) -> dict[int, dict[Path, tuple[int, ...] | None]]:
+    """Capture filesystem identities before slow checks, indexed by affected track."""
+    stamps: dict[int, dict[Path, tuple[int, ...] | None]] = {}
+    for item in session.exec(select(ExportItem).where(ExportItem.run_id == run.id, ExportItem.kind == "track")):
+        if item.track_id is None:
+            continue
+        paths = stamps.setdefault(item.track_id, {})
+        base = Path(item.base_path) if item.base_path else settings.default_base(item.destination)
+        physical = ws.root_rel if sources.is_zip(ws) else item.src_rel
+        for path in (settings.source / physical, base / item.path):
+            paths[path] = _entry_identity(path)
+    return stamps
+
+
 def _delete_target(
     path: Path, key: str, root: Path, settings: Settings, plan: CleanupPlan, report: dict[str, Any], handled: set[int]
 ) -> None:
@@ -1587,6 +1714,8 @@ def _delete_target(
     rel = to_rel(settings.source, path)
     try:
         if path.is_dir():
+            if plan.inventory.get(path) != _inventory(path):
+                raise CleanupError(Msg("cleanup.modified"))
             shutil.rmtree(path)
         else:
             path.unlink()
@@ -1627,6 +1756,7 @@ def execute_cleanup(
         raise ConfirmationError(Msg("cleanup.archive_only_review"))
     if archive and archive.copy_only and (mode != "archive" or not archive.token):
         raise ConfirmationError(Msg("cleanup.archive_stale"))
+    stamps = _deletion_inputs(session, settings, ws, run) if mode == "delete" and not check_only else {}
     plan = plan_cleanup(session, settings, ws, run, include_unverified, mode=mode,
                         archive_only_album_ids=archive_only_ids)
     if plan.errors:
@@ -1659,8 +1789,6 @@ def execute_cleanup(
         if plan.zip and plan.zip["reason"]:
             raise CleanupError(plan.zip["reason"])
         raise CleanupError(Msg("cleanup.no_eligible"))
-    if mode == "delete" and not plan.has_flac and not allow_delete_without_flac:
-        raise ConfirmationError(Msg("cleanup.no_flac_confirm"))
     if mode == "delete" and confirm_count != plan.file_count:
         raise ConfirmationError(Msg("cleanup.wrong_confirm", n=plan.file_count, received=confirm_count))
     report["albums"] = len(plan.album_ids)
@@ -1683,7 +1811,15 @@ def execute_cleanup(
             nerr = len(report["errors"])
             n_files = _all_files(path) if path.is_dir() else 1
             try:
-                _delete_target(path, key, root, settings, plan, report, handled)
+                changed = next((
+                    entry for tid in plan.target_tracks.get(key, [])
+                    for entry, stamp in stamps.get(tid, {}).items()
+                    if stamp is None or _entry_identity(entry) != stamp
+                ), None)
+                if changed is not None:
+                    report["errors"].append(Msg("cleanup.error_line", path=str(changed), reason=MODIFIED_REASON))
+                else:
+                    _delete_target(path, key, root, settings, plan, report, handled)
             finally:
                 seen.update(ids)
                 ok = len(report["errors"]) == nerr

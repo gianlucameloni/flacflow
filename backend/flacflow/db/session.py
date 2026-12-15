@@ -60,6 +60,8 @@ def run_migrations(engine: Engine, legacy_roots: dict[str, str] | None = None) -
         conn.commit()  # ends SQLAlchemy's autobegun txn (pysqlite itself has no BEGIN open)
         try:
             with conn.begin():
+                # pysqlite legacy mode otherwise commits DDL before the first DML.
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
                 cfg.attributes["connection"] = conn
                 command.upgrade(cfg, "head")
                 bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
