@@ -106,7 +106,7 @@ export function PurchaseList({ onOpened, workspaceOpen = false, className = "car
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                     <Badge tone={it.kind === "zip" ? "info" : "neutral"}>{it.kind === "zip" ? "ZIP" : t("common.folder")}</Badge>
-                    <span>{it.flac_count} FLAC</span>
+                    <span>{t("tools.audioFilesN", { n: it.flac_count })}</span>
                     <span>{fmtSize(it.size)}</span>
                     <span title={it.found_at}>{t("common.foundAt", { when: fmtDateTime(it.found_at) })}</span>
                   </div>

@@ -489,7 +489,7 @@ export function ComparePage() {
                     value: "reference",
                     icon: Library,
                     title: t("compare.referenceFolders"),
-                    hint: hasReference ? refRoots.map((r) => r.path).join(", ") : t("compare.referenceNotMounted"),
+                    hint: hasReference ? refRoots.map((r) => r.path).join(", ") : t(cfg.data?.local ? "local.reference" : "compare.referenceNotMounted"),
                     disabled: !hasReference,
                   },
                   { value: "export", icon: FolderOutput, title: t("compare.exportFolders"), hint: t("compare.exportFoldersHint") },

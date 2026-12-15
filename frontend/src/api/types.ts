@@ -1060,6 +1060,7 @@ export interface ExportRoot {
 }
 /** GET /api/config: the roots carry an error when they are ignored (DESIGN 12.6, 14.13). */
 export interface AppConfig {
+  local: boolean;
   version: string;
   source_path: string;
   source_exists: boolean;

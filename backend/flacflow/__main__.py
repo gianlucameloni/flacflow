@@ -35,6 +35,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--export", type=Path, help="folder for exported libraries")
     p.add_argument("--extra-export-root", type=Path, metavar="DIR",
                    help="also allow exports and folder tools in this existing directory")
+    p.add_argument("--archive", type=Path, help="existing root for archiving purchases")
+    p.add_argument("--reference", type=Path, help="existing read-only comparison root")
     p.add_argument("--config", type=Path, help="folder for the database, settings and cache")
     p.add_argument("--demo", action="store_true", help="try synthetic purchases in a disposable library")
     p.add_argument("--port", type=int, default=8080, help="local HTTP port (default: 8080)")
@@ -77,13 +79,22 @@ def local_settings(args: argparse.Namespace, base: Path, static: Path):
         stat = folder.stat()
         extra = (folder, stat.st_dev, stat.st_ino)
         folders.append(folder)
+    optional = {}
+    for key in ("archive", "reference"):
+        if arg := getattr(args, key, None):
+            folder = arg.expanduser().resolve()
+            if not folder.is_dir():
+                raise launcher_error(Msg("launcher.extra_directory", path=folder))
+            stat = folder.stat()
+            optional[key] = (folder, stat.st_dev, stat.st_ino)
+            folders.append(folder)
     for first, second in combinations(folders, 2):
         if first.is_relative_to(second) or second.is_relative_to(first):
             raise launcher_error(Msg("launcher.overlap", first=first, second=second))
     if args.source and not source.is_dir():
         raise launcher_error(Msg("launcher.missing_source", path=source))
     return LocalSettings(source=source, export_flac=export / "flac", export_mp3=export / "mp3",
-                         config=config, static_dir=static, allowed_hosts=HOST, extra_export=extra,
+                         config=config, static_dir=static, allowed_hosts=HOST, extra_export=extra, local_roots=optional,
                          version=os.getenv("FLACFLOW_VERSION", "0.0.0-dev"))
 
 
@@ -193,8 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if not 0 <= args.port <= 65535:
         p.error("--port must be between 0 and 65535")
-    if args.demo and any((args.source, args.export, args.config, args.extra_export_root)):
-        p.error("--demo creates its own folders. Omit --source, --export, --extra-export-root and --config.")
+    if args.demo and any((args.source, args.export, args.config, args.extra_export_root, args.archive, args.reference)):
+        p.error("--demo creates its own folders. Omit --source, --export, --extra-export-root, --archive, --reference and --config.")
     try:
         static = preflight()
         if args.display == "window" and not window_helper().is_file():

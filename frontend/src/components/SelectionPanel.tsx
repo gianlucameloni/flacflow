@@ -501,7 +501,7 @@ export function SelectionPanel({
         </div>
         <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
           <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.covers")}</div>
-          <CoverPanel selected={tracks} actions={actions} />
+          <CoverPanel selected={tracks} actions={actions} albumTracks={tracks} />
         </div>
         {addTagBlock}
         <p className="border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="panel-footer">
@@ -547,7 +547,7 @@ export function SelectionPanel({
       </div>
       <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t("workspace.covers")}</div>
-        <CoverPanel selected={selected} actions={actions} />
+        <CoverPanel selected={selected} actions={actions} albumTracks={albumView ? tracks : undefined} />
       </div>
     </div>
   );

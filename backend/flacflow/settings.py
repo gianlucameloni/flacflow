@@ -265,6 +265,18 @@ class LocalSettings(Settings):
 
     # Keep removable media tied to the directory present at launch, even if its path is reused.
     extra_export: tuple[Path, int, int] | None = None
+    local_roots: dict[str, tuple[Path, int, int]] = Field(default_factory=dict)
+
+    def _active_roots(self, kind: str) -> list[Path]:
+        if entry := self.local_roots.get(kind):
+            folder, device, inode = entry
+            try:
+                stat = folder.lstat()
+                if (stat.st_dev, stat.st_ino) == (device, inode):
+                    return [folder]
+            except OSError:
+                pass
+        return []
 
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
@@ -286,8 +298,8 @@ class LocalSettings(Settings):
 
     @property
     def archive_root_paths(self) -> list[Path]:
-        return []
+        return self._active_roots("archive")
 
     @property
     def reference_root_paths(self) -> list[Path]:
-        return []
+        return self._active_roots("reference")

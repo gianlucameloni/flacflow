@@ -71,7 +71,7 @@ def prepare(data: bytes, mime: str, opts: CoverOptions, cache_key: str | None = 
     else:
         with Image.open(io.BytesIO(data)) as im:
             w, h = im.size
-            if max(w, h) > opts.max_px:
+            if max(w, h) > opts.max_px or im.getexif().get(274, 1) != 1:
                 im.load()
                 im = ImageOps.exif_transpose(im)
                 im.thumbnail((opts.max_px, opts.max_px), Image.Resampling.LANCZOS)
@@ -84,6 +84,15 @@ def prepare(data: bytes, mime: str, opts: CoverOptions, cache_key: str | None = 
                 _cache.clear()
             _cache[ck] = out
     return out
+
+
+def mp4_cover(cover: PreparedImage) -> PreparedImage:
+    """MP4 supports JPEG and PNG. Read the actual format rather than trusting a tag."""
+    with Image.open(io.BytesIO(cover.data)) as im:
+        if im.format in ("JPEG", "PNG"):
+            return PreparedImage(cover.data, Image.MIME[im.format], *im.size, depth=_depth(im))
+        im = ImageOps.exif_transpose(im)
+        return PreparedImage(_to_jpeg(im, 90), "image/jpeg", *im.size)
 
 
 def prepare_cover_jpg(data: bytes, mime: str, opts: CoverOptions) -> bytes:

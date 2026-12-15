@@ -40,7 +40,7 @@ from ..core.summary import album_summary, track_view
 from ..core.workspace import WorkspaceBusy, WorkspaceError, WorkspaceManager
 from ..db.models import Album, Change, Changeset, Picture, Track, Workspace
 from ..i18n import Msg, detail, fail, get_lang, label_of, localize  # noqa: F401
-from ..settings import Settings
+from ..settings import LocalSettings, Settings
 from .deps import (
     get_bus,
     get_manager,
@@ -99,6 +99,7 @@ def config(settings: Settings = Depends(get_settings_dep)) -> dict[str, Any]:
         "max_encoders": settings.max_encoders,
         "disc_regex": settings.disc_regex,
         "export_roots": [r.view() for r in dst.check_roots(settings)],
+        "local": isinstance(settings, LocalSettings),
         "archive_roots": [r.view() for r in dst.check_roots(settings, kind="archive")],
         "reference_roots": [r.view() for r in dst.check_roots(settings, kind="reference")],
         # environment-only values, shown read-only in Settings > System > Info (DESIGN 18.14)

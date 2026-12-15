@@ -179,6 +179,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
   const [selectedCopy, setCopyOnly] = useState(lastCopyOnly);
   const mode = job?.mode ?? selectedMode;
   const copyOnly = job ? !!job.copy_only : selectedCopy;
+  const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
   const archiveAction = t(copyOnly ? "cleanup.copyOriginals" : "cleanup.moveOriginals");
   const skipArchive = t(copyOnly ? "archive.doNotCopy" : "archive.doNotMove");
   // the last mode the user ran (null = never; «delete» is never remembered): offered again when it still applies
@@ -408,7 +409,7 @@ function CleanupForm({ runId, job, lastCopyOnly, onStarted }: { runId: number; j
             ) : (
               <>
                 {t("export.notAvailableReason", { reason: p.archive.roots_configured ? t("export.noArchiveFolder") : t("export.noArchiveRoot") })}{" "}
-                {!p.archive.roots_configured && <>{t("export.noArchiveRootHow")} </>}
+                {!p.archive.roots_configured && <>{t(cfg.data?.local ? "local.archive" : "export.noArchiveRootHow")} </>}
                 <Link to="/settings" search={{ tab: "cleanup", section: "archive" }} className="link" data-testid="cleanup-archive-settings">
                   {t("export.settingsArchive")}
                 </Link>

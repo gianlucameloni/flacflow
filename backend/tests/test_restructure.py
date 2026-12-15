@@ -671,3 +671,20 @@ def test_scan_job_shows_in_progress_while_running_move_excludes_scan(client: Tes
     assert client.get("/api/restructure").json()["phase"] == "move"
     gate.release.set()
     wait_job(client)
+
+
+def test_in_place_related_files(client, root, make_flac):
+    make_album(root, make_flac)
+    assert run(client, root, "old/{title}").status_code == 202
+    totals = wait_job(client)["totals"]
+    assert totals["playlists_rewritten"] == totals["manifests_rewritten"] == 1
+    assert "T1.flac" in (root / "old" / "Blue.m3u8").read_text().splitlines()
+    assert json.loads((root / "old" / "flacflow.json").read_text())["files"][0]["path"] == "T1.flac"
+
+
+def test_in_place_partial_playlist(client, root, make_flac):
+    make_album(root, make_flac)
+    assert run(client, root, "old/{title}", files=["old/1.flac"]).status_code == 202
+    assert wait_job(client)["totals"]["playlists_rewritten"] == 1
+    lines = (root / "old" / "Blue.m3u8").read_text().splitlines()
+    assert [line for line in lines if line.endswith(".flac")] == ["T1.flac", "2.flac", "../other/z.flac"]

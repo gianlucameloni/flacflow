@@ -46,7 +46,7 @@ export function PurchasesBell() {
         )}
       </button>
       {anchor && (
-        <Popover anchor={anchor} onClose={close} className="max-h-[70vh] w-[28rem] max-w-[calc(100vw-1rem)] overflow-auto" label={t("common.newPurchases")}>
+        <Popover role="dialog" anchor={anchor} onClose={close} className="max-h-[70vh] w-[28rem] max-w-[calc(100vw-1rem)] overflow-auto" label={t("common.newPurchases")}>
           <PurchaseList
             className=""
             workspaceOpen={wsOpen}

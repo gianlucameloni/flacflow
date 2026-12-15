@@ -868,6 +868,9 @@ def make_plan(
                 "skipped": [d for d in destinations if d in skipped],
             }
         active = [d for d in destinations if d not in skipped]
+        missing_cover = sum(not t.current_pictures for t in tracks)
+        if active and 0 < missing_cover < len(tracks):
+            plan_warnings.append(Msg("plan.partial_cover", album=summary["name"], n=missing_cover * len(active)))
         provider = prov.name if prov else ""
         suffix_template = suffixes.get(album.id)
         suffix_by_dest: dict[str, tuple[str, Msg | None]] = {}

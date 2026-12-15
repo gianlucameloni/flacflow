@@ -16,9 +16,7 @@ the destination is called `opus` and covers all three codecs, which you choose w
   96 kHz sources). AAC: ffmpeg's native `aac` encoder in an `.m4a` file, CBR 256 kbps by default or VBR with
   quality `-q:a` (0.1 to 2). More than two channels are mixed down to two. This destination also writes to a temporary file
   and renames atomically.
-- Base folder and template: its own, inside the export roots (same checks as the other destinations). The
-  default base folder is the MP3 one and may coincide with the FLAC and MP3 ones: the files have a different extension
-  (`.opus` or `.m4a`), so there is no conflict. The default template is the same as for MP3, with the codec's extension.
+- Base folder and template: its own, inside the export roots (same checks as the other destinations). Use the suggested `phone` sibling folder when available or choose your own. The default template is the same as for MP3, with the codec's extension.
 - Cover: the front cover (as source or resized, as for MP3) is embedded in
   `METADATA_BLOCK_PICTURE` for Opus and in the `covr` atom for AAC. `cover.jpg` can be written here too.
 - Tags: Opus uses Vorbis comments like FLAC. AAC uses MP4 atoms: `©nam`, `©ART`, `©alb`, `aART`, `©gen`, `©wrt`,

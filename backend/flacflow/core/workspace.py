@@ -404,6 +404,8 @@ class WorkspaceManager:
             ((ai, ti), t.path) for ai, a in enumerate(scanned) for ti, t in enumerate(a.tracks)
         ]
         warnings: list[Any] = []
+        if cue_sheet and cue_sheet.encoding_guess:
+            warnings.append(Msg("cue.encoding_guess", encoding=cue_sheet.encoding_guess))
         # lossy files (MP3, AAC, Opus, Ogg) are read as they are: they never go through the conversion
         lossy_idx = {idx for idx, path in jobs if lossy.is_lossy_file(path)}
         converted = self._convert_sources(

@@ -727,6 +727,7 @@ export function IntlFormatCard() {
 // ------------------------------------------------------------------ cleanup › originals archive
 
 function ArchiveForm({ d }: { d: GeneralSettings }) {
+  const cfg = useQuery({ queryKey: ["app-config"], queryFn: api.appConfig, staleTime: 60_000 });
   const t = useT();
   const [archiveDir, setArchiveDir] = useState(d.archive_dir);
   const [rules, setRules] = useState<RuleDraft[]>(draftsOf(d.archive_rules));
@@ -755,7 +756,7 @@ function ArchiveForm({ d }: { d: GeneralSettings }) {
       <p className={hint}>{t("settings.archiveOriginalsClean")}</p>
       {d.archive_roots.length === 0 ? (
         <Alert tone="info" data-testid="archive-no-roots">
-          {t.rich("settings.noArchiveRoots", { mount: <code>{"- /mnt/user/Music/Originali:/archive"}</code>, env: <code>{"FLACFLOW_ARCHIVE_ROOTS"}</code> })}
+          {cfg.data?.local ? t("local.archive") : t.rich("settings.noArchiveRoots", { mount: <code>{"- /mnt/user/Music/Originali:/archive"}</code>, env: <code>{"FLACFLOW_ARCHIVE_ROOTS"}</code> })}
         </Alert>
       ) : (
         <>

@@ -8,7 +8,10 @@ import { Button } from "./ui/Button";
 
 export function FirstExportGuide({ onBrowse }: { onBrowse: () => void }) {
   const [dismissed, setDismissed] = usePersistentState("flacflow.firstExportGuideDismissed", false);
-  return dismissed ? null : <Guide onBrowse={onBrowse} onDismiss={() => setDismissed(true)} />;
+  const t = useT();
+  return dismissed ? (
+    <Button size="sm" variant="ghost" onClick={() => setDismissed(false)}>{t("firstExport.reopen")}</Button>
+  ) : <Guide onBrowse={onBrowse} onDismiss={() => setDismissed(true)} />;
 }
 
 function Guide({ onBrowse, onDismiss }: { onBrowse: () => void; onDismiss: () => void }) {
@@ -56,7 +59,7 @@ function Guide({ onBrowse, onDismiss }: { onBrowse: () => void; onDismiss: () =>
           <p>{t("firstExport.previewHelp")}</p>
         </li>
       </ol>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("firstExport.mounts")}</p>
+      {config.data?.local === false && <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("firstExport.mounts")}</p>}
     </section>
   );
 }

@@ -25,6 +25,7 @@ NOTE: Tier = "note"
 ALBUM_WARNING_TIERS: dict[str, Tier] = {
     "mixed_album_tag": DECISION,
     "cover_folder_only": DECISION,
+    "partial_cover": DECISION,
     "no_cover": NOTE,
     "mixed_format": NOTE,
     "mixed_lossy": DECISION,

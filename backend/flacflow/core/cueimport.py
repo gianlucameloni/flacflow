@@ -33,6 +33,7 @@ class CueTrack:
     indexes: dict[int, int] = field(default_factory=dict)
     title: str | None = None
     performer: str | None = None
+    isrc: str | None = None
 
 
 @dataclass
@@ -41,21 +42,40 @@ class CueSheet:
     tracks: list[CueTrack]
     title: str | None = None
     performer: str | None = None
+    metadata: dict[str, str] = field(default_factory=dict)
+    encoding_guess: str | None = None
 
 
 def inspect_sheet(path: Path) -> CueSheet:
-    """Read a bounded UTF-8/Windows-1252 sheet and validate every meaningful boundary."""
+    """Read a bounded sheet and validate every meaningful boundary."""
     try:
         with path.open("rb") as f:
             raw = f.read(MAX_SHEET_BYTES + 1)
     except OSError as exc:
         raise CueError(Msg("cue.invalid")) from exc
-    if len(raw) > MAX_SHEET_BYTES or b"\x00" in raw:
+    if len(raw) > MAX_SHEET_BYTES:
         raise CueError(Msg("cue.invalid"))
+    encoding_guess = None
+    utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
     try:
-        data = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        data = raw.decode("cp1252", errors="replace")
+        data = raw.decode("utf-16" if utf16 else "utf-8-sig")
+    except UnicodeDecodeError as exc:
+        if utf16:
+            raise CueError(Msg("cue.invalid")) from exc
+        for encoding in ("cp932", "cp1252"):
+            try:
+                data = raw.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+            if encoding == "cp932" and not re.search("[ぁ-ヿ一-龯]", data):
+                continue
+            encoding_guess = encoding
+            break
+        else:
+            raise CueError(Msg("cue.invalid")) from exc
+    if "\x00" in data:
+        raise CueError(Msg("cue.invalid"))
+    metadata = {}
     album_title = performer = None
     sheet: CueSheet | None = None
     track: CueTrack | None = None
@@ -99,6 +119,14 @@ def inspect_sheet(path: Path) -> CueSheet:
             if track.indexes and offset <= max(track.indexes.values()):
                 raise invalid
             track.indexes[index] = offset
+        elif key == "REM" and track is None:
+            rem = value.split(maxsplit=1)
+            if len(rem) == 2 and rem[0].upper() in {"DATE", "GENRE"}:
+                metadata[rem[0].upper()] = rem[1].strip('"')
+        elif key == "CATALOG" and value.isdigit():
+            metadata["BARCODE"] = value
+        elif key == "ISRC" and track is not None:
+            track.isrc = value.strip('"')
         elif key in {"PREGAP", "POSTGAP"}:
             raise CueError(Msg("cue.generated_gap"))
         elif key in {"TITLE", "PERFORMER"}:
@@ -115,12 +143,13 @@ def inspect_sheet(path: Path) -> CueSheet:
     if not sheet or not sheet.tracks:
         raise CueError(Msg("cue.invalid"))
     sheet.title, sheet.performer = album_title, performer
+    sheet.metadata, sheet.encoding_guess = metadata, encoding_guess
     previous = -1
     for track in sheet.tracks:
         if 1 not in track.indexes or min(track.indexes.values()) <= previous:
             raise CueError(Msg("cue.bad_indexes"))
         previous = max(track.indexes.values())
-    if sheet.tracks[0].indexes[1] != 0:
+    if sheet.tracks[0].indexes[1] != 0 and sheet.tracks[0].indexes.get(0) != 0:
         raise CueError(Msg("cue.leading_audio"))
     return sheet
 
@@ -163,6 +192,7 @@ def split(sheet: CueSheet, source: FLAC, staging: Path, registry: ProcessRegistr
     info = source.info
     frame_bytes = info.channels * (info.bits_per_sample // 8)
     boundaries = [t.indexes[1] * (info.sample_rate // 75) for t in sheet.tracks] + [info.total_samples]
+    boundaries[0] = 0  # keep a declared INDEX 00 pregap with the first track
     original = sheet.image.stat()
     raw = ["--force-raw-format", "--endian=little", "--sign=signed"]
     decode = [flac, "--silent", "--decode", "--stdout", *raw, "--", str(sheet.image)]
@@ -191,9 +221,10 @@ def split(sheet: CueSheet, source: FLAC, staging: Path, registry: ProcessRegistr
                 if new.info.total_samples != end - start:
                     raise CueError(Msg("cue.split_failed"))
                 for name, value in (source.tags or {}).items():
-                    if name.upper() not in {"TITLE", "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "CUESHEET", "ISRC"}:
+                    if not name.upper().startswith("REPLAYGAIN_") and name.upper() not in {"TITLE", "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "CUESHEET", "ISRC"}:
                         new[name] = value
                 for name, value in {
+                    **sheet.metadata, "ISRC": track.isrc,
                     "ALBUM": sheet.title, "ALBUMARTIST": sheet.performer,
                     "ARTIST": track.performer or sheet.performer,
                     "TITLE": track.title, "TRACKNUMBER": str(track.number), "TRACKTOTAL": str(len(sheet.tracks)),

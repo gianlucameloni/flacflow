@@ -157,7 +157,21 @@ def estimate_bytes(p: Probe) -> int:
 # ------------------------------------------------------------------ tags
 
 
+# MusicBrainz identifiers as ``build_id3`` writes them (Picard's TXXX descriptions) -> the normalized key
+_MB_TXXX = {
+    "musicbrainz album id": "MUSICBRAINZ_ALBUMID",
+    "musicbrainz artist id": "MUSICBRAINZ_ARTISTID",
+    "musicbrainz album artist id": "MUSICBRAINZ_ALBUMARTISTID",
+    "musicbrainz release group id": "MUSICBRAINZ_RELEASEGROUPID",
+    "musicbrainz release track id": "MUSICBRAINZ_RELEASETRACKID",
+    "musicbrainz work id": "MUSICBRAINZ_WORKID",
+    "musicbrainz album type": "RELEASETYPE",
+    "musicbrainz album status": "RELEASESTATUS",
+    "musicbrainz album release country": "RELEASECOUNTRY",
+}
+
 _ID3_TEXT = {
+    "TPE4": "REMIXER", "TMED": "MEDIA",
     "TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUMARTIST", "TCON": "GENRE",
     "TCOM": "COMPOSER", "TPE3": "CONDUCTOR", "TPUB": "LABEL", "TSRC": "ISRC", "TBPM": "BPM",
     "TIT1": "GROUPING", "TIT3": "SUBTITLE", "TEXT": "LYRICIST", "TCOP": "COPYRIGHT",
@@ -214,11 +228,15 @@ def _id3_to_tags(id3: Any) -> tuple[T.Tags, list[Picture]]:
             add("TRACKNUMBER", [str(t) for t in frame.text])
         elif fid == "TPOS":
             add("DISCNUMBER", [str(t) for t in frame.text])
-        elif fid in ("TDRC", "TYER", "TDAT"):
-            if "DATE" not in tags:
-                add("DATE", [str(t) for t in frame.text])
+        elif fid == "TDRC":
+            add("DATE", [str(t) for t in frame.text])
         elif fid == "TXXX":
-            add(str(frame.desc).upper() or "TXXX", [str(t) for t in frame.text])
+            desc = str(frame.desc)
+            add(_MB_TXXX.get(desc.casefold(), desc.upper() or "TXXX"), [str(t) for t in frame.text])
+        elif fid == "UFID" and getattr(frame, "owner", "") == "http://musicbrainz.org":
+            add("MUSICBRAINZ_TRACKID", [bytes(frame.data).decode("ascii", "replace")])
+        elif fid in ("TORY", "TDOR") and "ORIGINALDATE" not in tags:
+            add("ORIGINALDATE", [str(t) for t in frame.text])
         elif fid == "COMM":
             if not frame.desc:
                 add("COMMENT", [str(t) for t in frame.text])
@@ -231,6 +249,17 @@ def _id3_to_tags(id3: Any) -> tuple[T.Tags, list[Picture]]:
             pic.desc = frame.desc or ""
             pic.data = bytes(frame.data)
             pics.append(pic)
+    if "TXXX:DATE" in id3:
+        tags["DATE"] = [str(t) for t in id3["TXXX:DATE"].text]
+    if "DATE" not in tags and "TYER" in id3:
+        year = str(id3["TYER"])
+        day_month = str(id3.get("TDAT", ""))
+        if day_month.isdigit() and len(day_month) == 4:
+            from datetime import date
+
+            with contextlib.suppress(ValueError):
+                year = date(int(year), int(day_month[2:]), int(day_month[:2])).isoformat()
+        add("DATE", [year])
     return tags, pics
 
 

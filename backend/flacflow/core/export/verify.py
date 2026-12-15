@@ -46,7 +46,7 @@ from ..media_input import LOCAL_AUDIO
 from .flac_lite import LiteDecision
 from .flac_writer import PictureSpec, prepare_pictures
 from .id3 import build_id3
-from .images import CoverOptions, PreparedImage
+from .images import CoverOptions, PreparedImage, mp4_cover
 from .mp3_encoder import ProcessRegistry
 
 DURATION_TOLERANCE_S = 0.1
@@ -406,7 +406,7 @@ def _verify_mp4_meta(audio: Any, tags: T.Tags, cover: PreparedImage | None) -> t
     covr = (audio.tags or {}).get("covr") or []
     if cover is None and covr:
         return False, Msg("verify.cover_unexpected")
-    if cover is not None and (len(covr) != 1 or bytes(covr[0]) != cover.data):
+    if cover is not None and (len(covr) != 1 or bytes(covr[0]) != mp4_cover(cover).data):
         return False, Msg("verify.cover_differs" if covr else "verify.cover_missing")
     return True, None
 

@@ -25,6 +25,8 @@ test("the empty workspace guide shows configured paths and can be dismissed", as
   await page.reload();
   await expect(browse).toBeVisible();
   await expect(guide).toHaveCount(0);
+  await page.getByRole("button", { name: "Show setup guide" }).click();
+  await expect(guide).toBeVisible();
 });
 
 test("a loaded workspace skips the setup guide", async ({ page, api }) => {
