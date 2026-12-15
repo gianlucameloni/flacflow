@@ -20,6 +20,7 @@ from ..core import (
     library_matches,
     library_media,
     library_playlist,
+    library_stats,
 )
 from ..core.online import similar
 from ..core.tags import Tags
@@ -97,6 +98,11 @@ def list_tracks(
     session: Session = Depends(get_session), settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     return library_browse.tracks(session, library.Access(settings), query)
+
+
+@router.get("/statistics")
+def statistics(session: Session = Depends(get_session)) -> dict:
+    return library_stats.summary(session)
 
 
 @router.get("/facets")

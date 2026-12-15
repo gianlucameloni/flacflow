@@ -37,6 +37,21 @@ Choose *Check indexed files* to see paths that have changed or gone offline and
 possible duplicates with matching FLAC audio signatures. The check leaves the index
 and files untouched. Use the *Missing* filter to find incomplete tags or missing artwork.
 
+### Library statistics
+
+Open *Library statistics* to explore all indexed exports. The album, track,
+main artist and duration totals count equivalent formats once, preferring
+FLAC. Choose the release decade or the original decade. An absent date stays
+unknown. A track with several genres counts in each genre.
+
+The storage section counts each audio file, including the MP3 copies of FLAC
+albums. Switch between file counts and bytes. The totals come from the last
+scan and exclude external covers, playlists and filesystem overhead. Refresh
+older indexes once to read original dates and bitrate data.
+
+Select a bar to start a new filter. Add other filters and save the view to
+play the matching tracks later.
+
 ### Browse by artist, tag or folder
 
 Use *Artists* to switch between main credits and guest appearances. In *Tags*,

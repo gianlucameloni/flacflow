@@ -29,7 +29,14 @@ from .export import destinations as dst
 from .export.extras import MANIFEST_FORMAT, MANIFEST_VERSION
 from .export.profiles import MANIFEST_NAME
 from .general import get_cover_names, get_disc_regex
-from .library_media import AUDIO_MIME, file_signature, musicbrainz_id, read_track, tag_number
+from .library_media import (
+    AUDIO_MIME,
+    HEADER_REVISION,
+    file_signature,
+    musicbrainz_id,
+    read_track,
+    tag_number,
+)
 from .library_metadata import browse_values
 from .scan import COVER_EXTS, disc_number, find_cover_file, natural_key
 from .versions import normalized
@@ -267,7 +274,7 @@ def _scan(
                     continue
                 signature = file_signature(info)
                 old = previous.get(str(path))
-                if old and old["signature"] == signature and old["browse_tags"] is not None:
+                if old and old["signature"] == signature and old["browse_tags"] is not None and old.get("header_revision") == HEADER_REVISION:
                     track = {**old, "disc": tag_number(T.get_first(old["album_tags"], "DISCNUMBER"))}
                 else:
                     track = read_track(path, signature)

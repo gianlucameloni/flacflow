@@ -76,3 +76,8 @@ def grouped(session: Session, conditions: list, preferred: str) -> dict[int, lis
         ranked = sorted(group, key=lambda a: (a.codec != preferred, PREFERENCE.index(a.codec)))
         result[ranked[0].id] = ranked
     return result
+
+
+def selected_ids(ids: list[int]):
+    # A single SQL parameter supports selections spanning any number of pages.
+    return select(func.json_each(json.dumps(ids)).table_valued("value").c.value)

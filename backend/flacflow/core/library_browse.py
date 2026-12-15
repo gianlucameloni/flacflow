@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
@@ -13,8 +12,9 @@ from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack, LibraryTrackValue
 from ..i18n import LocalizedValueError, Msg
+from . import library_stats
 from .library import Access, album_view, track_view
-from .library_formats import Variant, grouped
+from .library_formats import Variant, grouped, selected_ids
 from .scan import natural_key
 from .versions import normalized
 
@@ -26,6 +26,7 @@ Value = Annotated[str, StringConstraints(max_length=1000)]
 
 
 class Browse(BaseModel):
+    metric: Value = ""
     preferred_format: Literal["", "FLAC", "ALAC", "MP3", "Opus", "AAC", "Vorbis"] = ""
     q: str = Field("", max_length=300)
     folder_id: int | None = Field(None, ge=1)
@@ -65,12 +66,14 @@ class Queue(Browse):
     scope: Literal["matches", "albums"] = "matches"
 
 
-def _conditions(query: Browse) -> list:
+def _conditions(session: Session, query: Browse) -> list:
     conditions = [
         or_(col(LibraryAlbum.search_text).contains(term, autoescape=True),
             col(LibraryTrack.search_text).contains(term, autoescape=True))
         for term in dict.fromkeys(normalized(query.q).split())
     ]
+    if query.metric:
+        conditions.append(library_stats.condition(session, query.metric))
     if query.folder_id is not None:
         conditions.append(LibraryAlbum.folder_id == query.folder_id)
     if query.directory:
@@ -130,12 +133,12 @@ def _format_groups(session: Session, conditions: list, query: Browse) -> dict[in
     groups = grouped(session, conditions, query.preferred_format)
     hidden = [variant.id for variants in groups.values() for variant in variants[1:]]
     if hidden:
-        conditions.append(col(LibraryAlbum.id).not_in(_selected(hidden)))
+        conditions.append(col(LibraryAlbum.id).not_in(selected_ids(hidden)))
     return groups
 
 
 def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
-    conditions = _conditions(query)
+    conditions = _conditions(session, query)
     groups = _format_groups(session, conditions, query)
     matches = (
         select(LibraryTrack.album_id, func.count().label("matched_tracks")).join(LibraryAlbum).where(*conditions)
@@ -161,7 +164,7 @@ def albums(session: Session, access: Access, query: Page) -> dict[str, Any]:
 
 
 def tracks(session: Session, access: Access, query: Page) -> dict[str, Any]:
-    conditions = _conditions(query)
+    conditions = _conditions(session, query)
     _format_groups(session, conditions, query)
     total = session.exec(select(func.count()).select_from(LibraryTrack).join(LibraryAlbum).where(*conditions)).one()
     rows = session.exec(_track_rows().where(*conditions).order_by(*_TRACK_ORDER).offset(query.offset).limit(query.limit))
@@ -196,7 +199,7 @@ def browse_values(session: Session, field: TagField | ArtistRole, query: GroupPa
         .where(
             LibraryTrackValue.field == field,
             col(LibraryTrackValue.key).contains(normalized(query.value_search), autoescape=True),
-            *_conditions(query),
+            *_conditions(session, query),
         ).group_by(col(LibraryTrackValue.key)).subquery()
     )
     total = session.exec(select(func.count()).select_from(groups)).one()
@@ -209,7 +212,7 @@ def browse_values(session: Session, field: TagField | ArtistRole, query: GroupPa
 
 
 def browse_folders(session: Session, query: Browse) -> dict[str, Any]:
-    conditions = _conditions(query)
+    conditions = _conditions(session, query)
     if query.folder_id is None:
         roots = session.exec(
             select(LibraryFolder.id, LibraryFolder.path, func.count(), func.count(func.distinct(LibraryTrack.album_id)))
@@ -239,7 +242,7 @@ def browse_folders(session: Session, query: Browse) -> dict[str, Any]:
 
 
 def detail(session: Session, access: Access, album: LibraryAlbum, folder: LibraryFolder, query: Browse) -> dict[str, Any]:
-    conditions = _conditions(query)
+    conditions = _conditions(session, query)
     rows = sorted(
         session.exec(select(LibraryTrack).where(LibraryTrack.album_id == album.id)),
         key=lambda tr: (tr.disc or 1, tr.track or 10**9, natural_key(tr.path)),
@@ -258,18 +261,16 @@ def detail(session: Session, access: Access, album: LibraryAlbum, folder: Librar
     }
 
 
-def _selected(ids: list[int]):
-    # A single SQL parameter supports selections spanning any number of pages.
-    return select(func.json_each(json.dumps(ids)).table_valued("value").c.value)
+
 
 
 def queue(session: Session, access: Access, query: Queue) -> dict[str, Any]:
-    conditions = _conditions(query)
+    conditions = _conditions(session, query)
     _format_groups(session, conditions, query)
     if query.album_ids is not None:
-        conditions.append(col(LibraryAlbum.id).in_(_selected(query.album_ids)))
+        conditions.append(col(LibraryAlbum.id).in_(selected_ids(query.album_ids)))
     if query.track_ids is not None:
-        conditions.append(col(LibraryTrack.id).in_(_selected(query.track_ids)))
+        conditions.append(col(LibraryTrack.id).in_(selected_ids(query.track_ids)))
     if query.scope == "albums":
         conditions = [col(LibraryAlbum.id).in_(
             select(LibraryTrack.album_id).join(LibraryAlbum).where(*conditions),

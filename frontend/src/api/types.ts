@@ -2234,7 +2234,7 @@ export type LibraryFilters = Partial<Record<LibraryFacet, string[]>>;
 export const libraryTagFields = ["genre", "albumartist", "year", "composer", "work", "performer", "conductor", "grouping", "label"] as const;
 export type LibraryTagField = (typeof libraryTagFields)[number];
 export type LibraryArtistRole = "main_artist" | "guest_artist";
-export type LibraryQuery = LibraryFilters & { preferred_format?: string; q?: string; folder_id?: number; drill?: string[]; directory?: string };
+export type LibraryQuery = LibraryFilters & { metric?: string; preferred_format?: string; q?: string; folder_id?: number; drill?: string[]; directory?: string };
 export interface LibraryGroup extends LibraryFacetValue {
   albums: number;
 }

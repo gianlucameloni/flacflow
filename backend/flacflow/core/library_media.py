@@ -13,6 +13,7 @@ from typing import Any
 
 import mutagen
 from mutagen.flac import FLAC, Picture
+from mutagen.mp3 import BitrateMode
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
@@ -26,6 +27,7 @@ from .lossy import _id3_tags
 from .replaygain import R128_KEYS, RG_KEYS
 from .versions import normalized
 
+HEADER_REVISION = 1
 AUDIO_MIME = {
     ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
     ".opus": "audio/ogg", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav",
@@ -103,6 +105,10 @@ def read_track(path: Path, signature: str) -> dict[str, Any]:
         "title": (T.get_first(tags, "TITLE") or path.stem)[:500], "artist": (T.get_first(tags, "ARTIST") or "")[:500],
         "disc": tag_number(T.get_first(tags, "DISCNUMBER")), "track": tag_number(T.get_first(tags, "TRACKNUMBER")),
         "format": f"{codec}{detail}", "duration": duration if math.isfinite(duration) and duration > 0 else 0,
+        "header_revision": HEADER_REVISION,
+        "bitrate": round((getattr(info, "bitrate", 0) or 0) / 1000),
+        "bitrate_mode": {BitrateMode.CBR: "CBR", BitrateMode.VBR: "VBR", BitrateMode.ABR: "ABR"}.get(
+            getattr(info, "bitrate_mode", None)),
         "sample_rate": rate or None, "channels": channels or None,
         "audio_key": audio_key(md5, rate, depth, channels), "embedded_cover": cover,
         "album_tags": {k: v for k, v in album_tags.items() if v}, "browse_tags": read_tags(tags),
