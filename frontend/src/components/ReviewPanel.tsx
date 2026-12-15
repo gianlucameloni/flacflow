@@ -36,6 +36,7 @@ export const isReviewKind = (k: unknown): k is ReviewKind => typeof k === "strin
 
 export function ReviewPanel({ albumId, kind, onClose, release, field, mode }: { albumId: number; kind: ReviewKind; onClose: () => void; release?: string; field?: string; mode?: string }) {
   const t = useT();
+  if (kind === "intl_titles") return <IntlTitlesReview key={albumId} albumId={albumId} onClose={onClose} release={release} />;
   const { title, Body, size } = REVIEWS[kind];
   return (
     <Dialog open onClose={onClose} title={t(title)} size={size} testId="review-panel" dataKind={kind}>
