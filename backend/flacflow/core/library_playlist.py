@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from typing import Literal
 
+from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
@@ -21,6 +24,18 @@ class Entry:
     status: Availability
     track: LibraryTrack | None = None
     path: Path | None = None
+
+
+def indexed_tracks():
+    return (
+        select(LibraryTrack, LibraryAlbum, LibraryFolder)
+        .join(LibraryAlbum, col(LibraryAlbum.id) == col(LibraryTrack.album_id))
+        .join(LibraryFolder, col(LibraryFolder.id) == col(LibraryAlbum.folder_id))
+    )
+
+
+def selected(ids: Iterable[int]):
+    return select(func.json_each(json.dumps(list(ids))).table_valued("value").c.value)
 
 
 def resolve(session: Session, access: Access, ids: list[int]) -> dict[int, Entry]:

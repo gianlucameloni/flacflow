@@ -107,6 +107,33 @@ Download a playlist as M3U8 for a player that can read the same paths. If FlacFl
 runs in Docker, these are container paths. Check the skipped count for tracks that
 moved, changed or went offline. The playlist contains paths and no audio.
 
+### Shared listening history
+
+Open *Library → Listening history → Listening privacy* and enable server
+history. It starts off. The server stores listening dates, track details and
+time measured by the web player in the FlacFlow database. Browser playback is
+measured while indexed music advances. Pauses, seeks, previews and workspace
+playback are excluded. Your browser's recent list and queue have their own
+local storage.
+
+*Listening statistics* ranks artists, albums and tracks by plays over the
+selected period and shows measured minutes and listening patterns in UTC.
+Equivalent format copies group together when the index identifies the same
+edition. Repeated plays still count separately. *Rediscover* offers tracks with
+no retained plays, tracks last played more than 30 days ago, and unfinished
+tracks and albums. A web play completes after at least 90% of the track has
+been heard.
+
+Use *Listening privacy* to exclude this browser or individual Subsonic devices,
+stop recording, change the retention period, or clear all shared history.
+Remove individual plays from *Recent plays*. The default retention is 90 days.
+Old records are pruned on startup and daily, and shortening retention removes
+old entries immediately.
+
+Subsonic clients can report plays with a scrobble submission. FlacFlow counts
+these plays with unknown time and completion. Now-playing notices, stream
+requests and downloads alone do not contribute a play.
+
 ### Listen with a Subsonic client
 
 Add your export folders to Library, then open *Settings → System → Subsonic server*.
@@ -126,9 +153,9 @@ the player's cached library.
 
 The server is disabled by default. It provides read-only browsing, search, artwork, downloads
 and streaming for indexed exports. It excludes purchases, the workspace and
-reference folders. Playlists, favorites and listening history in the FlacFlow
-browser stay local. Players that require legacy password authentication or
-additional Subsonic features may not work.
+reference folders. Browser playlists and favorites stay local. Listening history
+records submitted plays if you enable it. Players that require legacy password
+authentication or additional Subsonic features may not work.
 
 **Keep administration private.** FlacFlow itself has no login. For remote use,
 route only `/rest/` through a dedicated HTTPS reverse proxy. Keep the application

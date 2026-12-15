@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, ListMusic, ListOrdered, Pause, Play, Repeat2, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { LibraryAlbum, LibraryTrack, Tags, TrackRow } from "../api/types";
+import type { LibraryAlbum, LibraryTrack, ListeningOptions, Tags, TrackRow } from "../api/types";
 import type { EqSettings, ListenMode } from "../audio/equalizer";
 import { recordLibraryListening } from "../audio/libraryListening";
 import {
@@ -10,6 +10,7 @@ import {
   readLibraryPlayback, storeLibraryPlayback, type PlayItem, type PlayQueue, type QueueEntry, type RepeatMode, type ShuffleMode,
 } from "../audio/playQueue";
 import { replayGainTrackPeak, resolveReplayGain, type AppliedReplayGain, type ReplayGainMode } from "../audio/replayGain";
+import { createListeningRecorder, listeningDataKey, listeningOptionsKey } from "../audio/sharedListening";
 import { useAbRepeat } from "../audio/useAbRepeat";
 import { useMediaSession } from "../audio/useMediaSession";
 import { usePlayerEqualizer } from "../audio/usePlayerEqualizer";
@@ -189,6 +190,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const idx = queue.entries.findIndex((entry) => entry.key === queue.active);
   const current = queue.entries[idx]?.item ?? null;
   const libraryId = current?.libraryId;
+  useQuery({
+    queryKey: listeningOptionsKey, queryFn: api.libraryListeningOptions, enabled: !!libraryId,
+    staleTime: 5000, refetchInterval: playing ? 15_000 : false, retry: false,
+  });
+  const listening = useMemo(() => createListeningRecorder(
+    () => qc.getQueryData<ListeningOptions>(listeningOptionsKey),
+    () => { void qc.invalidateQueries({ queryKey: listeningDataKey }); },
+  ), [qc]);
   const loopQueue = !!libraryId && repeatMode === "all";
   const following = queue.entries[idx + 1] ?? (loopQueue ? queue.entries[0] : undefined);
   const previous = queue.entries[idx - 1] ?? (loopQueue ? queue.entries.at(-1) : undefined);
@@ -264,6 +273,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!a) return;
     window.clearTimeout(errorTimer.current);
     const { item } = entry;
+    listening.finish();
     const q = { ...queueRef.current, active: entry.key };
     const src = playItemAudioUrl(item);
     const preloaded = standby.current;
@@ -295,10 +305,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!reused) a.src = src;
     if (ready) a.currentTime = Math.min(time, duration || time);
     if (autoplay) resume();
-  }, [clearRepeat, interruptComparison, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
+  }, [clearRepeat, interruptComparison, listening, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
 
   const close = useCallback(() => {
     interruptComparison();
+    listening.finish();
     const q = queueRef.current;
     if (q.entries.some((entry) => entry.item.libraryId)) {
       library.current = null;
@@ -316,19 +327,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     startAt.current = null;
     position.current = 0;
     setClock({ time: 0, duration: 0 });
-  }, [clearRepeat, interruptComparison, setListenMode, setQueue]);
+  }, [clearRepeat, interruptComparison, listening, setListenMode, setQueue]);
 
   const seek = useCallback((sec: number) => {
     const a = audio.current;
     if (!a?.getAttribute("src") || !Number.isFinite(sec)) return;
     const at = Math.max(0, Number.isFinite(a.duration) ? Math.min(sec, a.duration) : sec);
+    listening.suspend();
     beforeSeek(at);
     if (a.readyState < 1) startAt.current = at;
     else a.currentTime = at;
     position.current = at;
     setClock((c) => ({ ...c, time: at }));
     persistPosition();
-  }, [beforeSeek, persistPosition]);
+  }, [beforeSeek, listening, persistPosition]);
 
   const toggle = useCallback(() => {
     if (audio.current?.paused) resume();
@@ -437,7 +449,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Register before restoring, including on the standby element. Ignore events from inactive sources.
   useEffect(() => {
     const cleanups = elements.current.map((a) => {
+      let audible = false;
       const stillActive = (key: number) => a === audio.current && queueRef.current.active === key;
+      const item = () => {
+        const q = queueRef.current;
+        return q.entries.find((entry) => entry.key === q.active)?.item;
+      };
+      const interrupt = () => {
+        audible = false;
+        if (audio.current === a) listening.suspend();
+      };
+      const restart = () => {
+        if (audio.current !== a || a.paused || a.seeking || a.readyState < 3) return;
+        audible = true;
+        listening.sample(a, item());
+      };
       const on = {
         play: () => {
           if (a !== audio.current || a.paused) return;
@@ -446,14 +472,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         },
         playing: () => {
           if (a !== audio.current || a.paused) return;
-          const current = queueRef.current;
-          if (heard.current === current.active) return;
-          const item = current.entries.find((entry) => entry.key === current.active)?.item;
-          if (recordLibraryListening(item)) heard.current = current.active;
+          restart();
+          if (heard.current !== queueRef.current.active && recordLibraryListening(item())) heard.current = queueRef.current.active;
         },
-        pause: () => { if (audio.current === a && a.paused) { setPlaying(false); persistPosition(); } },
+        waiting: interrupt,
+        seeking: interrupt,
+        seeked: restart,
+        ratechange: () => { interrupt(); restart(); },
+        pause: () => {
+          if (audio.current !== a || !a.paused) return;
+          if (audible) listening.sample(a, item(), true);
+          interrupt();
+          setPlaying(false);
+          persistPosition();
+        },
         timeupdate: () => {
           if (a !== audio.current || startAt.current !== null || !a.getAttribute("src")) return;
+          if (audible && !a.paused) listening.sample(a, item());
           position.current = a.currentTime;
           setClock((c) => ({ ...c, time: a.currentTime }));
           if (Math.abs((library.current?.time ?? 0) - a.currentTime) >= 2) persistPosition();
@@ -469,7 +504,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         },
         ended: () => {
           if (a !== audio.current) return;
+          if (audible) listening.sample(a, item(), true);
           if (restartAtEnd()) { resume(); return; }
+          listening.finish();
           const q = queueRef.current;
           const i = q.entries.findIndex((entry) => entry.key === q.active);
           const entry = q.entries[i];
@@ -479,6 +516,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           else { wantPlay.current = false; seek(0); }
         },
         error: () => {
+          interrupt();
           if (a !== audio.current || !a.getAttribute("src") || !wantPlay.current) return;
           const q = queueRef.current;
           const index = q.entries.findIndex((entry) => entry.key === q.active);
@@ -518,12 +556,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       for (const [event, handler] of Object.entries(on)) a.addEventListener(event, handler);
       return () => { for (const [event, handler] of Object.entries(on)) a.removeEventListener(event, handler); };
     });
-    window.addEventListener("pagehide", persistPosition);
+    const pagehide = () => {
+      listening.suspend();
+      persistPosition();
+    };
+    window.addEventListener("pagehide", pagehide);
     return () => {
       for (const cleanup of cleanups) cleanup();
-      window.removeEventListener("pagehide", persistPosition);
+      window.removeEventListener("pagehide", pagehide);
     };
-  }, [close, persistPosition, qc, restartAtEnd, resume, seek, load]);
+  }, [close, listening, persistPosition, qc, restartAtEnd, resume, seek, load]);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;

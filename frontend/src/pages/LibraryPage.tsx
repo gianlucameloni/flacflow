@@ -8,6 +8,7 @@ import type {
 } from "../api/types";
 import { ExportFolderPicker } from "../components/ExportFolderPicker";
 import { LibraryBrowseDetail } from "../components/LibraryBrowseDetail";
+import { LibraryListening } from "../components/LibraryListening";
 import { LibraryInspection } from "../components/LibraryInspection";
 import { LibraryStats, type Metric } from "../components/LibraryStats";
 import { creditLabels } from "../components/LibraryNavigation";
@@ -172,7 +173,7 @@ export function LibraryPage() {
   const add = <Button icon={FolderPlus} disabled={busy} variant="primary" data-testid="library-add"
     onClick={() => setPicker(true)}>{t("library.add")}</Button>;
   return <div className="space-y-3">
-    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>} />
+    <PageHeader title={t("nav.library")} subtitle={t("library.intro")} actions={<><LibraryListening />{roots.length > 0 && <><Button size="sm" onClick={player.openDetails}>{t("player.nowPlaying")}</Button><LibraryInspection />{add}</>}</>} />
     {error && !remove && <Alert tone="error">{error.message}</Alert>}
     {folders.isPending && <p role="status">{t("common.loading")}</p>}
     {state && running && <Alert data-testid="library-scanning">
