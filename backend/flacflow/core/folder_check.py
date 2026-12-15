@@ -163,6 +163,9 @@ def missing_tags(path: Path, kind: str, required: list[str]) -> list[str]:
     for tag in required:
         t = tag.upper()
         if kind == "mp3":
+            pair = {"TRACKTOTAL": "TRCK", "DISCTOTAL": "TPOS"}.get(t)
+            if pair and any(str(v).partition("/")[2].strip() for v in frames.get(pair, {}).get("values", [])):
+                continue
             fid = ID3_FRAMES.get(t)
             vals = [
                 v for k, e in frames.items()

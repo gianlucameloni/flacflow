@@ -18,6 +18,8 @@ Press **W** in the launcher menu, or open a terminal inside the extracted folder
 
 For report or settings downloads and links that open a new tab, copy the `http://127.0.0.1:…` address from the terminal into your regular browser. Keep the desktop window open while you use that browser session. Both show the same library and server-side edits.
 
+The optional flags `--archive DIR` and `--reference DIR` select existing archive and read-only comparison folders. Use separate directories outside the source, export and configuration folders. If a folder is unmounted or replaced, restart FlacFlow to recognize the new location. These flags are unavailable in demo mode.
+
 The helper’s source archive and license are in `desktop`. The window uses macOS WebKit, the x64 Microsoft Edge WebView2 Evergreen Runtime on Windows, or GTK 3 and WebKitGTK 4.1 on Linux. The Windows ZIP includes the WebView2 loader and its license. On Ubuntu 24.04 the runtime package is `libwebkit2gtk-4.1-0`. Use a graphical session. If the window cannot start, run the launcher without `--window`.
 
 Keep your configuration, exports and music outside the application folder. Extract upgrades into a fresh folder.

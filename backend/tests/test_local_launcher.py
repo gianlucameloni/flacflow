@@ -231,3 +231,17 @@ def test_window_option_requires_helper_before_demo(tmp_path, monkeypatch, capsys
     with pytest.raises(SystemExit) as exc:
         launcher.parser().parse_args(["--no-browser", "--window"])
     assert exc.value.code == 2
+
+
+def test_optional_native_roots_are_tied_to_original_directories(tmp_path):
+    archive = tmp_path / "Old purchases"
+    reference = tmp_path / "Comparison"
+    archive.mkdir()
+    reference.mkdir()
+    args = launcher.parser().parse_args(["--archive", str(archive), "--reference", str(reference)])
+    settings = launcher.local_settings(args, tmp_path, tmp_path)
+    assert settings.archive_root_paths == [archive]
+    assert settings.reference_root_paths == [reference]
+    archive.rename(tmp_path / "Detached")
+    archive.mkdir()
+    assert settings.archive_root_paths == []

@@ -232,7 +232,9 @@ def _allow_musicbrainz(url: str) -> bool:
 
 def _cover_subjects(q: Query, track_count: int, ua: str) -> tuple[list[CoverSubject], list[CoverSubject]]:
     """One throttled search finds both edition MBIDs and their associated release-group MBIDs."""
-    term = q.text or f'release:"{_lucene(q.album)}" AND artist:"{_lucene(q.artist)}"'
+    term = q.text or " AND ".join(
+        f'{field}:"{_lucene(value)}"' for field, value in (("release", q.album), ("artist", q.artist)) if value
+    )
     params = urllib.parse.urlencode({"query": term, "fmt": "json", "limit": MAX_RELEASES})
     _throttle_musicbrainz()
     records = _get_json(MUSICBRAINZ_URL + "?" + params, ua, _allow_musicbrainz)["releases"]

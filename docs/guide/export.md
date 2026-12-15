@@ -215,6 +215,12 @@ Examples:
 
 ## Post-export verification
 
+When verification is enabled, *Overwrite* checks each replacement audio file in a temporary
+location before publishing it. A failed check leaves the previous file in place. *Skip* preserves
+files that appear while an encoder is running. An empty plan with no compatible audio tracks
+cannot start. If the planned files already exist, review the conflicts and choose the policy
+to apply.
+
 With *Verify each file after writing* on (per destination), each written file is read back before it is considered done;
 the item goes from *written* to verified, or to verification failed (with the detail):
 
@@ -363,7 +369,7 @@ Some players ignore these lists.
 For MP3 with ID3v2.3 the default is the full credit alone. If your player can
 split text, set its separator in the MP3 destination. Entering a semicolon
 followed by a space writes a single list value like `AC/DC; RADWIMPS`.
-A slash would split the name of the band.
+A slash would split the name of the band. ID3v2.3 also joins other multi-value text frames with `/`. Use ID3v2.4 to preserve separate values where supported.
 
 Before exporting, click a destination filename to see the tags for that file.
 Click the source filename to compare them with the original tags.

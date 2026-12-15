@@ -121,3 +121,16 @@ def test_missing_tags_are_one_kind_of_finding():
         ("tag_missing", "TRACKNUMBER", "block"),
         ("tag_missing", "TITLE", "decision"),
     ]
+
+
+def test_partial_cover_is_a_decision_until_all_tracks_are_covered():
+    from types import SimpleNamespace
+
+    from flacflow.core import summary
+
+    tracks = [SimpleNamespace(current_tags={}, current_pictures=pics, sample_rate=44100, bit_depth=16, suggested_disc=None)
+              for pics in ([{"type": 3}], [])]
+    codes = summary.album_warnings(tracks, True)
+    assert "partial_cover" in codes and tiers.ALBUM_WARNING_TIERS["partial_cover"] == "decision"
+    tracks[1].current_pictures = [{"type": 3}]
+    assert "partial_cover" not in summary.album_warnings(tracks, True)

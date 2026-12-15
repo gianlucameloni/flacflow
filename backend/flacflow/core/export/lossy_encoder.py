@@ -36,7 +36,7 @@ from ..media_input import LOCAL_AUDIO
 from .flac_lite import DEPTH_CAP, LiteDecision
 from .flac_lite import decide as lite_decide
 from .flac_writer import Cancelled, tmp_path_for
-from .images import PreparedImage
+from .images import PreparedImage, mp4_cover
 from .mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
 from .profiles import OPUS_SAMPLE_RATE, OpusConfig
 from .publication import publish
@@ -336,8 +336,9 @@ def write_mp4_tags(path: Path, tags: T.Tags, cover: PreparedImage | None) -> Non
     assert f.tags is not None
     f.tags.clear()
     for atom, vals in build_mp4_atoms(tags).items():
-        f.tags[atom] = vals
+        f.tags[atom] = vals[0] if atom == "cpil" else vals
     if cover is not None:
+        cover = mp4_cover(cover)
         fmt = MP4Cover.FORMAT_PNG if cover.mime.lower() == "image/png" else MP4Cover.FORMAT_JPEG
         f.tags["covr"] = [MP4Cover(cover.data, imageformat=fmt)]
     f.save()

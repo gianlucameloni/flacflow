@@ -653,10 +653,12 @@ def compute_related(plan: Plan, selected: set[str]) -> tuple[list[RelatedMove], 
     out: list[RelatedMove] = []
     for d in sorted(by_dir):
         if direct.get(d):
-            s = direct[d]
-            if not all(r in moving for r in s):
+            s = [r for r in direct[d] if r in moving]
+            if not s:
                 continue
             targets = {posixpath.dirname(plan.new_path[r]) for r in s}
+            if len(s) != len(direct[d]) and targets != {d}:
+                continue
             if len(targets) != 1:
                 continue
             target = next(iter(targets))
@@ -668,11 +670,12 @@ def compute_related(plan: Plan, selected: set[str]) -> tuple[list[RelatedMove], 
             target = posixpath.commonpath(dirs) if all(dirs) else ""
             if not target:
                 continue
-        if target == d:
-            continue
-        folder_map[d] = target
+        if target != d:
+            folder_map[d] = target
         album = plan.album_of[s[0]]
         for rel, kind in by_dir[d]:
+            if target == d and kind not in ("playlist", "manifest", "checksum"):
+                continue
             out.append(RelatedMove(rel, posixpath.join(target, posixpath.basename(rel)) if target else posixpath.basename(rel), kind, album))
 
     # conflicts of the related files: never over something that stays, or over another moved file
@@ -1827,6 +1830,9 @@ class RestructureManager:
                 if (why := dir_problem(src.parent) or dir_problem(target.parent)) is not None:
                     raise LocalizedOSError(why)
                 if m.kind in ("playlist", "manifest", "checksum"):
+                    st_src = src.lstat()
+                    if src.is_symlink() or plan.inv.files[m.src] != (st_src.st_size, st_src.st_mtime_ns):
+                        raise LocalizedOSError(Msg("restructure.changed_after_preview"))
                     self._move_rewritten(root, m, src, target, follows, counts)
                     entry(m.src, m.dst, "moved", m.kind, "rewrite")
                 else:
@@ -1898,14 +1904,28 @@ class RestructureManager:
                 data = text.encode("utf-8")
             else:
                 data, n = rewrite_manifest(raw, old_dir, new_dir, moved)
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, TypeError, AttributeError) as exc:
+            if src == target:
+                raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), str(src)) from exc
             move_file(src, target, threading.Event())
             counts["related_moved"] += 1
             return
-        if os.path.lexists(target):
-            raise FileExistsError(str(target))
-        write_new(target, data)
-        os.unlink(src)
+        if src == target:
+            if not n:
+                return
+            tmp = target.with_name(f".fftmp-{uuid.uuid4().hex}")
+            try:
+                write_new(tmp, data)
+                if src.is_symlink() or src.read_bytes() != raw:
+                    raise FileExistsError(str(src))
+                os.replace(tmp, target)
+            finally:
+                tmp.unlink(missing_ok=True)
+        else:
+            if os.path.lexists(target):
+                raise FileExistsError(str(target))
+            write_new(target, data)
+            os.unlink(src)
         counts[{"playlist": "playlists_rewritten", "checksum": "checksums_rewritten"}.get(
             m.kind, "manifests_rewritten")] += 1
         counts["related_moved"] += 1

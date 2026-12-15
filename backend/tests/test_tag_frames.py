@@ -94,3 +94,37 @@ def test_mp4_non_numeric_bpm_and_compilation_stay_freeform():
     atoms = build_mp4_atoms({"BPM": ["fast"], "COMPILATION": ["yes"]})
     assert "tmpo" not in atoms and "cpil" not in atoms
     assert "----:com.apple.iTunes:BPM" in atoms and "----:com.apple.iTunes:COMPILATION" in atoms
+
+
+@pytest.mark.parametrize("codec", ["aac", "alac"])
+def test_compilation_false_and_webp_cover(tmp_path, codec):
+    import io
+
+    from PIL import Image
+
+    from flacflow.core.export.images import PreparedImage
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "red").save(buf, "WEBP")
+    cover = PreparedImage(buf.getvalue(), "image/webp", 4, 4)
+    tags = {"COMPILATION": ["0"]}
+    path = _silence(tmp_path / "test.m4a", codec)
+    write_mp4_tags(path, tags, cover)
+    audio = MP4(path)
+    assert audio["cpil"] is False
+    assert bytes(audio["covr"][0]).startswith(b"\xff\xd8")
+    assert _verify_mp4_meta(audio, tags, cover) == (True, None)
+
+
+def test_folder_check_reads_id3_totals_and_full_date(tmp_path):
+    from flacflow.core.convert import _id3_to_tags as read_source_id3
+    from flacflow.core.folder_check import missing_tags
+
+    path = _silence(tmp_path / "test.mp3", "libmp3lame")
+    tags = {**TAGS, "DISCNUMBER": ["1"], "DISCTOTAL": ["2"]}
+    write_id3(path, build_id3(tags, None, "2.3"), "2.3")
+    assert missing_tags(path, "mp3", ["TRACKTOTAL", "DISCTOTAL"]) == []
+    raw = ID3(path, translate=False)
+    decoded, _ = read_source_id3(raw)
+    for key in ("DATE", "MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ALBUMID"):
+        assert decoded[key] == TAGS[key]

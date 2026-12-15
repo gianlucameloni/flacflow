@@ -8,7 +8,7 @@ Start with one album. You’ll check its tags, preview the filenames and export 
 
 **On a server**, [mount the purchase, export and configuration folders](deploy.md#volumes). Open the server’s address in your browser, for example `http://<server>:8080`. The paths you see inside FlacFlow belong to the container.
 
-In an empty Workspace, *Your first export* shows the source path and the destinations that are on. The *Standard* profile makes FLAC and MP3 copies. Choose *Edit export profiles* to change a destination or [create another profile](export.md#export-profiles-and-encoder-profiles). *Hide setup guide* remembers your choice in this browser.
+In an empty Workspace, *Your first export* shows the source path and the destinations that are on. The *Standard* profile makes FLAC and MP3 copies. Choose *Edit export profiles* to change a destination or [create another profile](export.md#export-profiles-and-encoder-profiles). *Hide setup guide* remembers your choice in this browser. Use *Show setup guide* to reopen it.
 
 ## The main path
 

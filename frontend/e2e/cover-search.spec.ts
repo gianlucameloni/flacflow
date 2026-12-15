@@ -244,3 +244,20 @@ test("cover search shows fanart.tv provenance and applies the selected release-g
   expect(request.postDataJSON()).toEqual({ full_url: fanart.full_url, provider: "fanart" });
   await expect(page.getByText("Copertina da fanart.tv applicata")).toBeVisible();
 });
+
+test("partial cover can be extended to the full album", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", "/api/tracks");
+  await api.json("post", "/api/tracks/pictures", { action: "remove_all", track_ids: tracks.slice(1).map((track) => track.id) });
+  await page.goto(`/#/album/${album!.id}`);
+  const button = page.getByTestId("cover-extend");
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await expect.poll(async () => {
+    const current = await api.json<{ tracks: { pictures: unknown[] }[] }>("get", "/api/tracks");
+    return current.tracks.filter((track) => track.pictures.length > 0).length;
+  }).toBe(tracks.length);
+});

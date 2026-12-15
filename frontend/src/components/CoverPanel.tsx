@@ -32,7 +32,7 @@ function CoverSearchButton({ albumId }: { albumId: number }) {
   );
 }
 
-export function CoverPanel({ selected, actions }: { selected: TrackRow[]; actions: TrackActions }) {
+export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: TrackRow[]; selected: TrackRow[]; actions: TrackActions }) {
   const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
   const [wholeAlbum, setWholeAlbum] = useState(false);
@@ -52,6 +52,7 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
     }
   }
   const firstAlbum = selected[0]?.album_id;
+  const albumSize = albumTracks?.length;
 
   const applyHash = (hash: string, whole = wholeAlbum) =>
     actions.pictures({ track_ids: ids, action: "set_front", hash, whole_album: whole });
@@ -110,7 +111,10 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
               {g.pic.width}×{g.pic.height} · {formatBytes(g.pic.size)} · {g.pic.mime}
             </div>
             <div className="text-zinc-500 dark:text-zinc-400">
-              {t("workspace.onTracksOf", { n: g.ids.length, total: selected.length })}
+              {t("workspace.onTracksOf", {
+                n: albumTracks?.filter((track) => track.pictures.some((pic) => pic.hash === g.pic.hash && pic.type === g.pic.type)).length ?? g.ids.length,
+                total: albumSize ?? selected.length,
+              })}
             </div>
             <div className="mt-1 flex flex-wrap gap-1">
               {/* Hide "Use as cover" if the picture is already the front cover of every selected track. */}
@@ -122,6 +126,11 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
                   title={wholeAlbum ? t("workspace.setAsCover") : t("workspace.setAsCoverOfThe")}
                 >
                   {t("workspace.useAsCover")}
+                </Button>
+              )}
+              {!wholeAlbum && g.pic.type === 3 && albumTracks?.some((track) => !track.pictures.some((pic) => pic.type === 3 && pic.hash === g.pic.hash)) && (
+                <Button size="sm" icon={Check} data-testid="cover-extend" onClick={() => void applyHash(g.pic.hash, true)}>
+                  {t("workspace.extendCover")}
                 </Button>
               )}
               <Button size="sm" icon={Crop} onClick={() => setCrop(g)} title={t("crop.titleHint")} data-testid="crop-open">
@@ -139,6 +148,9 @@ export function CoverPanel({ selected, actions }: { selected: TrackRow[]; action
           <AlertTriangle size={12} aria-hidden />
           {without === selected.length ? t("workspace.noCover") : t("workspace.tracksWithoutCoverN", { n: without })}
         </p>
+      )}
+      {albumSize !== undefined && !wholeAlbum && albumSize > ids.length && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">{t("workspace.coverSelection", { n: ids.length, total: albumSize })}</p>
       )}
       <label className="flex items-center gap-1.5 text-xs">
         <input type="checkbox" checked={wholeAlbum} onChange={(e) => setWholeAlbum(e.target.checked)} />

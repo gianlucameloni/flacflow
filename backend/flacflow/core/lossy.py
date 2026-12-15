@@ -27,27 +27,14 @@ from typing import Any
 from mutagen.flac import Picture
 
 from . import tags as T
-from .convert import _finish, _id3_to_tags, _mp4_covers
+from .convert import _finish, _mp4_covers
+from .convert import _id3_to_tags as _id3_tags
 from .export.lossy_encoder import atoms_to_tags
+from .media_input import LOCAL_AUDIO
 from .scan import LOSSY_EXTS  # ``.m4a`` is lossy only when it holds AAC (not ALAC)
 
 CODECS = ("mp3", "aac", "opus", "vorbis")
 CODEC_LABEL = {"mp3": "MP3", "aac": "AAC", "opus": "Opus", "vorbis": "Vorbis"}
-
-# MusicBrainz identifiers as ``build_id3`` writes them (Picard's TXXX descriptions) -> the normalized key
-_MB_TXXX = {
-    "musicbrainz album id": "MUSICBRAINZ_ALBUMID",
-    "musicbrainz artist id": "MUSICBRAINZ_ARTISTID",
-    "musicbrainz album artist id": "MUSICBRAINZ_ALBUMARTISTID",
-    "musicbrainz release group id": "MUSICBRAINZ_RELEASEGROUPID",
-    "musicbrainz release track id": "MUSICBRAINZ_RELEASETRACKID",
-    "musicbrainz work id": "MUSICBRAINZ_WORKID",
-    "musicbrainz album type": "RELEASETYPE",
-    "musicbrainz album status": "RELEASESTATUS",
-    "musicbrainz album release country": "RELEASECOUNTRY",
-}
-_ID3_EXTRA_TEXT = {"TPE4": "REMIXER", "TMED": "MEDIA", "TORY": "ORIGINALDATE", "TDOR": "ORIGINALDATE"}
-
 
 class LossyError(Exception):
     """The file is not a readable lossy source (the message is for the log; the load reports the file)."""
@@ -169,29 +156,6 @@ def read_lossy(path: Path) -> tuple[LossyProbe, T.Tags, list[T.PictureData]]:
 
 def _pics(pics: list[Picture]) -> list[T.PictureData]:
     return [T.make_picture(bytes(p.data), p.mime, int(p.type), p.desc or "", p.width, p.height) for p in pics]
-
-
-def _id3_tags(id3: Any) -> tuple[T.Tags, list[Picture]]:
-    """The convert module's ID3 reader plus the frames ``build_id3`` writes that it leaves as raw names."""
-    tags, pics = _id3_to_tags(id3)
-    for frame in id3.values():
-        fid = frame.FrameID
-        if fid == "TXXX":
-            desc = str(frame.desc)
-            canon = _MB_TXXX.get(desc.casefold())
-            if canon is not None:
-                tags.pop(desc.upper(), None)
-                tags.setdefault(canon, []).extend(str(t) for t in frame.text)
-            elif desc.upper() == "DATE":  # the full date a non-ISO year/month/day cannot be written as TDRC
-                tags["DATE"] = [str(t) for t in frame.text]
-        elif fid == "UFID" and getattr(frame, "owner", "") == "http://musicbrainz.org":
-            tags.setdefault("MUSICBRAINZ_TRACKID", []).append(bytes(frame.data).decode("ascii", "replace"))
-        elif fid in _ID3_EXTRA_TEXT:
-            key = _ID3_EXTRA_TEXT[fid]
-            if fid in ("TORY", "TDOR") and key in tags:
-                continue
-            tags.setdefault(key, []).extend(str(t) for t in frame.text)
-    return tags, pics
 
 
 def _read_mp3(path: Path) -> tuple[LossyProbe, T.Tags, list[T.PictureData]]:
@@ -342,8 +306,8 @@ def decoded_md5(path: Path) -> str:
     if exe is None:
         raise LossyError("ffmpeg_missing")
     r = subprocess.run(
-        [exe, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "md5", "-"],
-        capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        [exe, "-v", "error", "-nostdin", *LOCAL_AUDIO, "-i", str(path), "-map", "0:a:0", "-f", "md5", "-"],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=1800,
     )
     out = r.stdout.strip()
     if r.returncode != 0 or r.stderr.strip() or not out.startswith("MD5="):

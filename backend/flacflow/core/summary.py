@@ -172,6 +172,8 @@ def album_warnings(tracks: list[Track], has_cover: bool) -> list[str]:
     w: list[str] = []
     if not has_cover:
         w.append("no_cover")
+    elif 0 < sum(bool(getattr(t, "current_pictures", ())) for t in tracks) < len(tracks):
+        w.append("partial_cover")
     kind = source_kind(tracks)
     if kind == "mixed":  # lossless and lossy files together: one decision, instead of "mixed formats"
         w.append("mixed_lossy")

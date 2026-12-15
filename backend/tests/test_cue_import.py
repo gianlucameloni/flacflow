@@ -65,3 +65,18 @@ def test_invalid_cue_is_rejected(tmp_path, old, new):
     path.write_text(SHEET.replace(old, new), encoding="utf-8")
     with pytest.raises(cueimport.CueError):
         cueimport.inspect_sheet(path)
+
+
+@pytest.mark.parametrize("encoding", ["cp932", "utf-16"])
+def test_import_legacy_cue(tmp_path, encoding):
+    (tmp_path / "image.flac").touch()
+    path = tmp_path / "test.cue"
+    sheet = 'REM DATE 2026\nREM GENRE "City Pop"\nCATALOG 1234567890123\n' + SHEET.replace(
+        'TITLE "First"', 'TITLE "春の歌"\n    ISRC JPABC1234567\n    INDEX 00 00:00:00'
+    ).replace("INDEX 01 00:00:00", "INDEX 01 00:00:01")
+    path.write_bytes(sheet.encode(encoding))
+    parsed = cueimport.inspect_sheet(path)
+    assert parsed.tracks[0].title == "春の歌"
+    assert parsed.tracks[0].isrc == "JPABC1234567"
+    assert parsed.metadata == {"DATE": "2026", "GENRE": "City Pop", "BARCODE": "1234567890123"}
+    assert parsed.encoding_guess == ("cp932" if encoding == "cp932" else None)

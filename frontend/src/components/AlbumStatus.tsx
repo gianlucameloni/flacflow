@@ -432,7 +432,7 @@ function PillStatus({ album, density, onFocusTag }: { album: AlbumSummary; densi
         </button>
         <SuggestionBadges album={album} items={model.suggestions} />
         {anchor && (
-          <Popover anchor={anchor} onClose={() => setAnchor(null)} className="w-80 space-y-2 p-3" label={name}>
+          <Popover role="dialog" anchor={anchor} onClose={() => setAnchor(null)} className="w-80 space-y-2 p-3" label={name}>
             {model.level === "pending" && <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("status.rulesPendingHint")}</p>}
             {actions.length > 0 && (
               <ul className="space-y-1.5">
