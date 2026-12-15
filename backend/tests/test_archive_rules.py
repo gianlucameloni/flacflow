@@ -21,6 +21,7 @@ from test_provider_detection_automatic_mode import (
 )
 
 from flacflow.core import archive_rules as ar
+from flacflow.core import cleanup
 from flacflow.db.models import ArchiveMove
 from flacflow.main import create_app
 from flacflow.settings import Settings
@@ -309,6 +310,33 @@ def test_policy_keep_both_is_the_default_and_renames_with_a_suffix(aclient, libr
     assert rep["moved"][0]["files"] == 4 and rep["moved"][0]["renamed_files"] == 1
 
 
+def test_batch_collision_is_blocked_before_any_move(aclient, settings, arch, make_flac):
+    for artist in ("A", "B"):
+        make_flac(settings.source / "Acquisti" / artist / "Hits" / "01.flac",
+                  [("ARTIST", artist), ("ALBUM", artist + " Collection"), ("TITLE", artist + " Song"), ("TRACKNUMBER", "1")])
+    assert put_rules(aclient, [rule("Acquisti", arch, "album")]).status_code == 200
+    open_ws(aclient)
+    run = export(aclient)
+    before = hash_tree(settings.source)
+    pv = preview(aclient, run)
+    assert pv["groups"][0]["error"]
+    assert run_archive(aclient, run, pv, policy="overwrite", confirm_overwrite=True).status_code == 400
+    assert hash_tree(settings.source) == before and not (arch / "Hits").exists()
+
+
+def test_intermediate_link_blocks_archive(aclient, settings, arch, library, tmp_path):
+    set_archive(aclient, str(arch))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (arch / "Acquisti").symlink_to(outside, target_is_directory=True)
+    open_ws(aclient)
+    run = export(aclient, ["Night"])
+    pv = preview(aclient, run)
+    assert pv["groups"][0]["error"]
+    assert run_archive(aclient, run, pv).status_code == 400
+    assert not any(outside.iterdir()) and (settings.source / NIGHT).exists()
+
+
 def test_policy_skip_leaves_the_file_and_the_folder_in_the_source(aclient, library, settings, arch):
     set_archive(aclient, str(arch))
     dest = seed_conflict(arch)
@@ -377,14 +405,14 @@ def test_merge_across_devices_verifies_and_keeps_existing_files(aclient, library
     dest = seed_conflict(arch)
     open_ws(aclient)
     run = export(aclient, ["Night"])
-    real = os.rename
+    real = cleanup.rename_exclusive
 
     def exdev(src, dst, *a, **k):
         if str(dst).startswith(str(arch)):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real(src, dst, *a, **k)
 
-    monkeypatch.setattr(os, "rename", exdev)
+    monkeypatch.setattr(cleanup, "rename_exclusive", exdev)
     pv = preview(aclient, run)
     rep = run_archive(aclient, run, pv, policy="overwrite", confirm_overwrite=True).json()
     assert rep["errors"] == [] and rep["overwritten_count"] == 1 and rep["moved"][0]["files"] == 4
@@ -399,7 +427,7 @@ def test_merge_failure_keeps_the_rest_in_the_source(aclient, library, settings, 
     dest.mkdir(parents=True)
     open_ws(aclient)
     run = export(aclient, ["Night"])
-    real = os.rename
+    real = cleanup.rename_exclusive
     n = {"i": 0}
 
     def flaky(src, dst, *a, **k):
@@ -409,7 +437,7 @@ def test_merge_failure_keeps_the_rest_in_the_source(aclient, library, settings, 
                 raise OSError(errno.ENOSPC, "No space left on device")
         return real(src, dst, *a, **k)
 
-    monkeypatch.setattr(os, "rename", flaky)
+    monkeypatch.setattr(cleanup, "rename_exclusive", flaky)
     rep = archive(aclient, run).json()
     assert len(rep["failed"]) == 1 and "2" in str(rep["failed"][0]["reason"])
     assert len(list(dest.glob("*.flac"))) == 2 and len(list((settings.source / NIGHT).glob("*.flac"))) == 2

@@ -6,6 +6,22 @@ import pytest
 from flacflow import __main__ as launcher
 
 
+@pytest.mark.parametrize("args", [[], ["--force"]])
+def test_sample_generator_protects_unowned_purchases(tmp_path, args):
+    import subprocess
+    import sys
+
+    source = tmp_path / "Acquisti"
+    source.mkdir()
+    original = source / "purchase.flac"
+    original.write_bytes(b"precious")
+    script = Path(__file__).resolve().parents[2] / "scripts" / "make_samples.py"
+    run = subprocess.run([sys.executable, str(script), "--dest", str(tmp_path), *args],
+                         capture_output=True, text=True, timeout=30)
+    assert run.returncode != 0 and "Acquisti" in run.stderr
+    assert original.read_bytes() == b"precious"
+
+
 def test_local_paths_ignore_container_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("FLACFLOW_EXPORT_ROOTS", "/export")
     monkeypatch.setenv("FLACFLOW_STAGING", "/somewhere-else")

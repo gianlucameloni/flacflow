@@ -49,7 +49,7 @@ def inspect(session: Session, run: ExportRun, plan: ExportPlan, *, failed_only: 
             continue
         path = resolve_inside(plan.bases[row.destination], row.path)
         try:
-            if not path.exists():
+            if not lexists(path):
                 if code_of(row.message) != "export.no_cover":
                     result.missing[row.destination] += 1
                 continue

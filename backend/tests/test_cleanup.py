@@ -38,6 +38,64 @@ def tree(root: Path) -> set[str]:
     return {str(p.relative_to(root)) for p in root.rglob("*")}
 
 
+@pytest.mark.parametrize("damage", ["truncate", "same_size"])
+def test_changed_output_blocks_delete(client, library, settings, damage):
+    open_ws(client)
+    run = export(client, ["Blue"])
+    path = next(settings.export_flac.rglob("*.flac"))
+    data = path.read_bytes()
+    path.write_bytes(data[:1] if damage == "truncate" else data[:-1] + bytes([data[-1] ^ 1]))
+    before = hash_tree(settings.source)
+    assert do_cleanup(client, run, "delete", 4).status_code == 400
+    assert hash_tree(settings.source) == before
+
+
+def test_stop_during_worker_verification_keeps_every_original(client, library, settings, monkeypatch):
+    import threading
+
+    open_ws(client)
+    run = export(client, ["Night"])
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    before = hash_tree(settings.source)
+    waiting = threading.Event()
+    release = threading.Event()
+    digest = cleanup._sha256
+
+    def suspend(path):
+        if cleanup.verification_progress.get():
+            waiting.set()
+            assert release.wait(10)
+        return digest(path)
+
+    monkeypatch.setattr(cleanup, "_sha256", suspend)
+    try:
+        assert client.post(url, json={"mode": "delete", "confirm_count": 4}).status_code == 202
+        assert waiting.wait(10)
+        assert client.post(url + "/cancel").json()["cancelled"]
+    finally:
+        release.set()
+    client.app.state.cleanup.join(10)
+    assert hash_tree(settings.source) == before
+    assert client.get(url + "/status").json()["phase"] == "error"
+    assert not client.post(url + "/cancel").json()["cancelled"]
+
+
+def test_new_files_after_verification_block_whole_folder_delete(client, library, settings, monkeypatch):
+    open_ws(client)
+    run = export(client, ["Night"])
+    original = cleanup._delete_target
+    incoming = settings.source / "Acquisti/OTOTOY/Night/late.flac"
+
+    def late_file(*args):
+        incoming.write_bytes(b"arrived")
+        original(*args)
+
+    monkeypatch.setattr(cleanup, "_delete_target", late_file)
+    result = do_cleanup(client, run, "delete", 4)
+    assert result.json()["errors"] and not result.json()["deleted"]
+    assert incoming.read_bytes() == b"arrived" and len(list(incoming.parent.glob("*.flac"))) == 5
+
+
 def test_keep_forgets_albums_without_touching_source(client, library, settings):
     open_ws(client)
     before = hash_tree(settings.source)

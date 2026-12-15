@@ -352,13 +352,40 @@ def test_unsafe_albums_are_never_archived(aclient, library, settings, arch, why)
     assert hash_tree(settings.source) == before and not any(arch.rglob("*.flac"))
 
 
+def test_cross_device_corrupt_zip_survives(tmp_path, monkeypatch):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    source = tmp_path / "purchase.zip"
+    source.write_bytes(b"purchase")
+    _exdev(monkeypatch, archive)
+    monkeypatch.setattr(shutil, "copyfileobj", lambda src, dest, length: dest.write(b"corrupt!"))
+    with pytest.raises(cleanup.CleanupError):
+        cleanup._move_into_archive(source, archive / source.name, archive)
+    assert source.read_bytes() == b"purchase" and not any(archive.iterdir())
+
+
+def test_archive_late_file_survives_failed_rename(tmp_path, monkeypatch):
+    src, dest = tmp_path / "source", tmp_path / "destination"
+    src.write_bytes(b"original")
+    rename = cleanup.rename_exclusive
+
+    def intervene(*args):
+        dest.write_bytes(b"arrived")
+        return rename(*args)
+
+    monkeypatch.setattr(cleanup, "rename_exclusive", intervene)
+    with pytest.raises(FileExistsError):
+        cleanup._move_into_archive(src, dest, tmp_path)
+    assert src.read_bytes() == b"original" and dest.read_bytes() == b"arrived"
+
+
 def test_cross_device_copy_verify_delete(aclient, library, settings, arch, monkeypatch):
     set_archive(aclient, str(arch))
     open_ws(aclient)
     run = export(aclient, ["Night"])
     original = hash_tree(settings.source / "Acquisti" / "OTOTOY" / "Night")
     renames: list[str] = []
-    real = os.rename
+    real = cleanup.rename_exclusive
 
     def exdev(src, dst, *a, **k):
         renames.append(str(src))
@@ -366,7 +393,7 @@ def test_cross_device_copy_verify_delete(aclient, library, settings, arch, monke
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real(src, dst, *a, **k)
 
-    monkeypatch.setattr(os, "rename", exdev)
+    monkeypatch.setattr(cleanup, "rename_exclusive", exdev)
     rep = archive(aclient, run).json()
     assert renames and rep["errors"] == [] and rep["moved"][0]["files"] == 4
     assert hash_tree(arch / "Acquisti" / "OTOTOY" / "Night") == original
@@ -374,14 +401,14 @@ def test_cross_device_copy_verify_delete(aclient, library, settings, arch, monke
 
 
 def _exdev(monkeypatch, arch: Path) -> None:
-    real = os.rename
+    real = cleanup.rename_exclusive
 
     def exdev(src, dst, *a, **k):
         if str(dst).startswith(str(arch)):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real(src, dst, *a, **k)
 
-    monkeypatch.setattr(os, "rename", exdev)
+    monkeypatch.setattr(cleanup, "rename_exclusive", exdev)
 
 
 def test_cross_device_verify_failure_rolls_back_and_keeps_source(aclient, library, settings, arch, monkeypatch):
@@ -390,19 +417,18 @@ def test_cross_device_verify_failure_rolls_back_and_keeps_source(aclient, librar
     run = export(aclient, ["Night"])
     before = hash_tree(settings.source)
     _exdev(monkeypatch, arch)
-    real_copy = shutil.copy2
+    real_copy = shutil.copyfileobj
     calls = {"n": 0}
 
-    def bad_copy(src, dest, **k):
-        out = real_copy(src, dest, **k)
+    def bad_copy(src, dest, length):
+        out = real_copy(src, dest, length)
         calls["n"] += 1
         if calls["n"] == 3:  # same size, different audio bytes
-            data = bytearray(Path(dest).read_bytes())
-            data[-1] ^= 0xFF
-            Path(dest).write_bytes(bytes(data))
+            dest.seek(-1, os.SEEK_CUR)
+            dest.write(bytes([Path(src.name).read_bytes()[-1] ^ 0xFF]))
         return out
 
-    monkeypatch.setattr(cleanup.shutil, "copy2", bad_copy)
+    monkeypatch.setattr(cleanup.shutil, "copyfileobj", bad_copy)
     r = archive(aclient, run)
     assert r.status_code == 200
     rep = r.json()
@@ -421,16 +447,16 @@ def test_copy_failure_midway_rolls_back(aclient, library, settings, arch, monkey
     run = export(aclient, ["Night"])
     before = hash_tree(settings.source)
     _exdev(monkeypatch, arch)
-    real_copy = shutil.copy2
+    real_copy = shutil.copyfileobj
     n = {"i": 0}
 
-    def flaky(src, dest, **k):
+    def flaky(src, dest, length):
         n["i"] += 1
         if n["i"] == 2:
             raise OSError(errno.ENOSPC, "No space left on device")
-        return real_copy(src, dest, **k)
+        return real_copy(src, dest, length)
 
-    monkeypatch.setattr(cleanup.shutil, "copy2", flaky)
+    monkeypatch.setattr(cleanup.shutil, "copyfileobj", flaky)
     rep = archive(aclient, run).json()
     assert rep["moved"] == [] and len(rep["failed"]) == 1
     assert hash_tree(settings.source) == before and tree(arch) == set()

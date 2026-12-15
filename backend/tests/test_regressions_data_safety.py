@@ -52,7 +52,7 @@ def test_skipped_flac_with_same_audio_is_verified(client, library, settings):
     assert do_cleanup(client, run, "delete", pv["file_count"]).status_code == 200
 
 
-def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, settings):
+def test_skipped_unverifiable_flac_never_deletable(client, library, settings):
     open_ws(client)
     export(client, ["Blue"])
     dest = next((settings.export_flac).rglob("*.flac"))
@@ -63,9 +63,9 @@ def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, se
     before = hash_tree(settings.source)
     assert do_cleanup(client, run, "delete", 4).status_code == 400
     assert hash_tree(settings.source) == before
-    # explicit opt-in lifts the restriction
+    # Explicit opt-in can enable Archive only.
     pv2 = preview(client, run, include_unverified="true")
-    assert len(pv2["album_ids"]) == 1
+    assert not pv2["album_ids"] and pv2["archive"]["album_ids"]
     dest.unlink()
     assert preview(client, run, include_unverified="true")["album_ids"] == []
     url = f"/api/export/runs/{run['id']}/cleanup"
@@ -77,7 +77,7 @@ def test_skipped_unverifiable_flac_only_keep_unless_opted_in(client, library, se
     r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
         json={"mode": "delete", "include_unverified": True, "confirm_count": pv2["file_count"]},
     )
-    assert r.status_code == 200 and r.json()["deleted"]
+    assert r.status_code == 400 and hash_tree(settings.source) == before
 
 
 def test_skipped_unverifiable_allows_keep(client, library, settings):
@@ -373,19 +373,20 @@ def test_failed_delete_keeps_tracks_in_workspace(client, library, settings, monk
 # ------------------------------------------------------------------ 11. cleanup UX data
 
 
-def test_mp3_only_run_delete_needs_explicit_flag(client, library, settings):
+def test_mp3_only_run_delete_cannot_be_forced(client, library, settings):
     open_ws(client)
     run = export(client, ["Blue"], dests=("mp3",))
     pv = preview(client, run)
-    assert pv["has_flac"] is False and len(pv["album_ids"]) == 1
+    assert pv["has_flac"] is False and not pv["album_ids"]
     before = hash_tree(settings.source)
     r = do_cleanup(client, run, "delete", pv["file_count"])
-    assert r.status_code == 400 and "FLAC" in r.json()["detail"]
+    assert r.status_code == 400 and pv["blocked"][0]["files"]
     assert hash_tree(settings.source) == before
     r = cleanup_post(client, f"/api/export/runs/{run['id']}/cleanup",
         json={"mode": "delete", "confirm_count": pv["file_count"], "allow_delete_without_flac": True},
     )
-    assert r.status_code == 200
+    assert r.status_code == 400
+    assert hash_tree(settings.source) == before
 
 
 def test_whole_folder_extra_files_are_listed_by_name(client, library, settings):

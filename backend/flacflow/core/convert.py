@@ -64,8 +64,11 @@ class Probe:
     dsd_multiple: int = 0
     tags: dict[str, Any] | None = None  # ffprobe container tags (RIFF INFO fallback)
 
+    original_sha256: str | None = None
+
     def details(self) -> dict[str, Any]:
         d: dict[str, Any] = {
+            "original_sha256": self.original_sha256,
             "kind": self.kind, "src_bits": self.src_bits, "src_rate": self.src_rate,
             "out_rate": self.sample_rate, "out_bits": self.bits, "note": self.note,
         }

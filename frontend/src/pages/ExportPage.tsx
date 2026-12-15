@@ -1049,7 +1049,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
   const runPipelineFor = (albumId: number) => setPipeAlbum(albumId);
   const selectedAlbums = list.filter((a) => sel.has(a.id));
   const excludeAlbums = (ids: number[]) => setSelected(new Set([...sel].filter((id) => !ids.includes(id))));
-  const canStart = !!plan && fresh && plan.ok && !start.isPending;
+  const canStart = !!plan && fresh && plan.ok && plan.items.length > 0 && !start.isPending;
   const overwriteCurrent = canStart && confirmOverwrite !== null && confirmOverwrite === plan && conflict === "overwrite";
   const existingAudio = plan?.items.filter((item) => item.exists).length ?? 0;
   const existingAccessories = (plan?.existing_count ?? 0) - existingAudio;
@@ -1174,6 +1174,8 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
               <span className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400" data-testid="plan-computing" role="status">
                 <Spinner /> {t("export.computingThePreview")}
               </span>
+            ) : fresh && plan && plan.ok && !plan.items.length ? (
+              <Alert tone="warn" title={t("be.export.no_audio")} />
             ) : !fresh || !plan ? (
               <span className="text-zinc-500 dark:text-zinc-400" data-testid="plan-waiting">{t("export.previewWaiting")}</span>
             ) : (

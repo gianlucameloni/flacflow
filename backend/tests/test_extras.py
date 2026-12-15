@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import zipfile
 from pathlib import Path
 
@@ -262,7 +261,7 @@ def test_verify_failure_is_reported(client, library, settings, monkeypatch):
     open_ws(client)
     prof = profile(client)
     pl = plan(client, ("flac",), None, profile=prof)
-    real = os.replace
+    real = runner.publish
 
     def evil(src, dst):  # noqa: ANN001
         real(src, dst)
@@ -270,7 +269,7 @@ def test_verify_failure_is_reported(client, library, settings, monkeypatch):
             with open(dst, "ab") as f:
                 f.write(b"garbage")
 
-    monkeypatch.setattr(runner.os, "replace", evil)
+    monkeypatch.setattr(runner, "publish", evil)
     run = run_export(client, pl)
     items = client.get(f"/api/export/runs/{run['id']}/items").json()["items"]
     extra = next(i for i in items if i["kind"] == "extra")
@@ -422,14 +421,14 @@ def test_failed_extra_keeps_the_originals_safe(client, library, settings, monkey
     open_ws(client)
     prof = profile(client)
     pl = plan(client, ("flac",), None, profile=prof)
-    real = os.replace
+    real = runner.publish
 
     def evil(src, dst):  # noqa: ANN001
         real(src, dst)
         if str(dst).endswith(".pdf"):
             Path(dst).write_bytes(b"garbage")
 
-    monkeypatch.setattr(runner.os, "replace", evil)
+    monkeypatch.setattr(runner, "publish", evil)
     run = run_export(client, pl)
     pv = client.get(f"/api/export/runs/{run['id']}/cleanup").json()
     blue = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Blue")

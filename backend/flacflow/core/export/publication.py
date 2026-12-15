@@ -11,8 +11,16 @@ recovery_write: ContextVar[bool] = ContextVar("recovery_write", default=False)
 
 def publish(tmp: Path, dest: Path) -> None:
     if recovery_write.get():
-        os.link(tmp, dest)
-        tmp.unlink()
+        try:
+            os.link(tmp, dest)
+        except FileExistsError:
+            raise
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTSUP, errno.EPERM, errno.ENOSYS, errno.EINVAL):
+                raise
+            rename_exclusive(tmp, dest)
+        else:
+            tmp.unlink()
     else:
         os.replace(tmp, dest)
 
@@ -24,6 +32,12 @@ def _move_new(source: Path | str, dest: Path | str, *, dir_fd: int | None = None
         os.rename(source, dest)
     elif dir_fd is None or not _rename_new(dir_fd, os.fsencode(source), os.fsencode(dest)):
         raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+
+def rename_exclusive(source: Path, dest: Path) -> None:
+    """Atomic no-replace for absolute paths, including directories crossing parent folders."""
+    # The directory descriptors are ignored for absolute names (AT_FDCWD).
+    _move_new(source.absolute(), dest.absolute(), dir_fd=-2 if sys.platform == "darwin" else -100)
 
 
 def move_player_backup(source: Path | str, dest: Path | str, *, dir_fd: int | None = None) -> None:

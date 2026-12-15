@@ -258,6 +258,14 @@ def test_plan_mixed_album_follows_the_stricter_rule(client, lib, settings, make_
     # the FLAC destination would have to re-encode the MP3: skipped for the album; MP3: the FLAC is encoded, the MP3 copied
     assert {i["destination"] for i in pl["items"]} == {"mp3"} and len(pl["items"]) == 2
     assert sorted(i["lossy"] for i in pl["items"]) == [False, True]
+    before = hash_tree(settings.source)
+    run = run_export(client, pl)
+    url = f"/api/export/runs/{run['id']}/cleanup"
+    pv = client.get(url).json()
+    assert not pv["album_ids"] and pv["blocked"][0]["files"][0].endswith("01 a.flac")
+    assert client.post(url, json={"mode": "delete", "confirm_count": 2,
+                                  "allow_delete_without_flac": True}).status_code == 400
+    assert hash_tree(settings.source) == before
 
 
 def test_lossless_plan_is_unchanged_by_the_lossy_rules(client, library):
@@ -289,6 +297,7 @@ def test_mp3_export_copies_the_audio_and_rewrites_the_id3(client, lib, settings)
     assert run["status"] == "done" and run["totals"]["verified"] >= 2 and run["totals"]["error"] == 0, run
     out = next(settings.export_mp3.rglob("01. Sun*.mp3"))
     assert not list(settings.export_flac.rglob("*"))  # the FLAC destination has nothing for it
+    assert client.get(f"/api/export/runs/{run['id']}/cleanup").json()["delete_allowed"]
     s, d = lossy.mp3_payload_bounds(src), lossy.mp3_payload_bounds(out)
     assert lossy.payload_digest(src, "mp3") == lossy.payload_digest(out, "mp3")  # the MPEG frames, byte for byte
     assert src.read_bytes()[s[0]:s[1]] == out.read_bytes()[d[0]:d[1]]
@@ -374,8 +383,9 @@ def test_vorbis_export_writes_nothing(client, lib, settings):
     open_ws(client)
     prof = set_phone(client, settings, "opus")
     pl = plan(client, ("flac", "mp3", "opus"), [album_id(client, "Pop Vorbis")], profile=prof)
-    run = run_export(client, pl)
-    assert run["totals"]["total"] == 0
+    body = {key: pl[key] for key in ("profile_id", "destinations", "album_ids", "token")}
+    assert client.post("/api/export/runs", json=body).status_code == 400
+    assert client.get("/api/export/runs").json() == []
     assert not list(settings.export_flac.rglob("*")) and not list(settings.export_mp3.rglob("*"))
     assert not list((settings.export_flac.parent / "phone").rglob("*.*"))
 

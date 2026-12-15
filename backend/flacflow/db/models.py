@@ -74,12 +74,14 @@ class Workspace(SQLModel, table=True):
     source_kind: str = "folder"  # folder | zip
     staging_dir: str | None = None
     zip_size: int | None = None
+    zip_sha256: str | None = None
     zip_mtime_ns: int | None = Field(default=None, sa_type=BigInteger)
     # internal workspace of an automatic job (DESIGN 14.11): invisible to the user's API
     automatic: bool = False
 
 
 class Album(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}  # stale clients must never target a later workspace
     id: int | None = Field(default=None, primary_key=True)
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     folder_rel: str  # relative to FLACFLOW_SOURCE
@@ -100,6 +102,7 @@ class Picture(SQLModel, table=True):
 
 
 class Track(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}  # stale clients must never target a later workspace
     id: int | None = Field(default=None, primary_key=True)
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     album_id: int = Field(foreign_key="album.id", index=True)
