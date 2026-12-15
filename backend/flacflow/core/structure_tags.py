@@ -54,6 +54,7 @@ from .intl_compose import (
     source_names,
     writable_titles,
 )
+from .works import project_title
 
 MAX_CHANGES = 20  # differences listed per file in the preview (the count is the real one)
 SHOWN = 80  # characters of a value in a difference
@@ -142,6 +143,8 @@ def wanted_tags(
     else:
         out = export_tags(T.writable(original), cfg.intl_titles, fmt)
     out = project_artists(original, out, cfg, fmt, id3_version)
+    if cfg.compose_work_title:
+        out = project_title(out)
     out = rgm.strip_replaygain(out)
     out = {k: v for k, v in out.items() if k.casefold() not in {r.casefold() for r in rgm.R128_KEYS}}
     mode = cfg.replaygain

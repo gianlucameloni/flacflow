@@ -192,6 +192,7 @@ _MP4_TEXT = {
     "LYRICS": "\xa9lyr", "DATE": "\xa9day",
     # sort and grouping atoms, as iTunes and Picard write them
     "ARTISTSORT": "soar", "ALBUMARTISTSORT": "soaa", "ALBUMSORT": "soal", "TITLESORT": "sonm",
+    "WORK": "©wrk", "MOVEMENT": "©mvn",
     "COMPOSERSORT": "soco", "GROUPING": "\xa9grp",
 }
 # MusicBrainz identifiers: Picard's freeform names in the iTunes namespace
@@ -207,7 +208,9 @@ _MP4_FREEFORM_NAMES = {
     "RELEASESTATUS": "MusicBrainz Album Status",
     "RELEASECOUNTRY": "MusicBrainz Album Release Country",
 }
+_MOVEMENT_ATOMS = {"MOVEMENTNUMBER": "©mvi", "MOVEMENTTOTAL": "©mvc"}
 _MP4_CONSUMED = {
+    *_MOVEMENT_ATOMS,
     *T.INTL_CREDIT_KEYS,
     *_MP4_TEXT, "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS",
     "BPM", "COMPILATION", "SYNCEDLYRICS",
@@ -247,6 +250,13 @@ def build_mp4_atoms(tags: T.Tags) -> dict[str, list[Any]]:
             out[atom] = [p]
         elif isinstance(p, str):  # not a number: keep the text
             extra[num] = [p]
+    for key, atom in _MOVEMENT_ATOMS.items():
+        values = [v for v in T.get_values(tags, key) if v]
+        # Preserve Roman numerals and padded or otherwise noncanonical values verbatim.
+        if len(values) == 1 and re.fullmatch(r"[1-9][0-9]{0,4}", values[0]):
+            out[atom] = [int(values[0])]
+        elif values:
+            extra[key] = values
     bpm = (T.get_first(tags, "BPM") or "").strip()
     if bpm:
         if re.fullmatch(r"\d{1,5}", bpm) and int(bpm) < 65536:  # tmpo is a 16-bit integer
@@ -294,6 +304,7 @@ def atoms_to_tags(atoms: Any) -> T.Tags:
     atoms keep their full ``----:mean:name`` key and unknown atoms their four-character name.
     ``covr`` is left out (the cover has its own section)."""
     text_by_atom = {atom: key for key, atom in _MP4_TEXT.items()}
+    text_by_atom.update({atom: key for key, atom in _MOVEMENT_ATOMS.items()})
     rg_upper = {k.lower(): k for k in _RG_LOWER}
     mb_keys = {v.casefold(): k for k, v in _MP4_FREEFORM_NAMES.items()}
     out: T.Tags = {}

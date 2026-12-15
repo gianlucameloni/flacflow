@@ -194,6 +194,10 @@ def _id3_to_tags(frames: dict[str, Any]) -> T.Tags:
             name = TXXX_TO_TAG.get(name, name)
         elif fid == "COMM":
             name = "COMMENT" if key.split(":")[1:2] == [""] else ""
+        elif fid == "GRP1":
+            name = "GROUPING"
+        elif fid == "TIT1" and "GRP1" in frames:
+            name = "WORK"
         elif fid == "TYER":
             name = "" if "TDRC" in frames else "DATE"
         else:

@@ -969,6 +969,7 @@ export interface UsbPreview {
 export interface DestinationConfig {
   usb?: UsbTarget | null;
   folder_cover?: FolderCover | null;
+  compose_work_title?: boolean;
   artist_mode?: ArtistMode;
   artist_separator?: string;
   enabled: boolean;

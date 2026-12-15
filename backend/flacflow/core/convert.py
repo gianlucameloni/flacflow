@@ -174,6 +174,7 @@ _ID3_TEXT = {
     "TPE4": "REMIXER", "TMED": "MEDIA",
     "TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUMARTIST", "TCON": "GENRE",
     "TCOM": "COMPOSER", "TPE3": "CONDUCTOR", "TPUB": "LABEL", "TSRC": "ISRC", "TBPM": "BPM",
+    "GRP1": "GROUPING", "MVNM": "MOVEMENT", "MVIN": "MOVEMENTNUMBER",
     "TIT1": "GROUPING", "TIT3": "SUBTITLE", "TEXT": "LYRICIST", "TCOP": "COPYRIGHT",
     "TENC": "ENCODEDBY", "TSOP": "ARTISTSORT", "TSOA": "ALBUMSORT", "TSO2": "ALBUMARTISTSORT",
     "TSOT": "TITLESORT", "TSOC": "COMPOSERSORT", "TMOO": "MOOD", "TLAN": "LANGUAGE",
@@ -222,7 +223,9 @@ def _id3_to_tags(id3: Any) -> tuple[T.Tags, list[Picture]]:
 
     for frame in id3.values():
         fid = frame.FrameID
-        if fid in _ID3_TEXT:
+        if fid == "TIT1" and "GRP1" in id3:
+            add("WORK", [str(t) for t in frame.text])
+        elif fid in _ID3_TEXT:
             add(_ID3_TEXT[fid], [str(t) for t in frame.text])
         elif fid == "TRCK":
             add("TRACKNUMBER", [str(t) for t in frame.text])

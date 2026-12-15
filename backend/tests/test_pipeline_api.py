@@ -5,6 +5,7 @@ from conftest import hash_tree, jpeg_bytes, wait_loaded
 from sqlmodel import Session
 
 from flacflow.core.providers import seed_providers
+from flacflow.core.rules import REGISTRY
 from flacflow.db.session import make_engine, run_migrations
 
 
@@ -95,7 +96,7 @@ def test_seed_only_when_empty(settings):
 
 def test_rule_types_endpoint(client):
     types = client.get("/api/rule-types").json()
-    assert len(types) == 21 and {t["type"] for t in types} >= {"tag_from_path", "check_numbering", "canonicalize_genres"}
+    assert {t["type"] for t in types} == set(REGISTRY)
     assert all("fields" in t for t in types)
 
 

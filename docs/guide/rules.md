@@ -19,6 +19,7 @@ The rule types available in provider rules and in the common rules, and how the 
 | `tag_case` | Title Case / lower case / UPPER CASE / sentence case, with exceptions; CJK text is left untouched |
 | `tag_set` | Sets a tag to a value that can be a template, e.g. `{artist}`; *Only if empty* or *Overwrite* |
 | `compute_totals` | when missing: `TRACKTOTAL` per disc, `DISCTOTAL`, `DISCNUMBER` (single disc or disc folder) and `ALBUMARTIST` (the main artist all tracks share; `feat.` / `ft.` / `featuring` guests, bare or in `()` / `[]`, are ignored, `A & B` is not split; the `compilation` rule runs first and wins when artists differ) |
+| `parse_work_movement` | Optional [work and movement extraction](#extract-work-and-movement) from a numbered title |
 | `pad_numbers` | Adds or removes leading zeros in `TRACKNUMBER` / `DISCNUMBER` |
 | `picture_policy` | Keep only the front cover / remove all / keep all |
 | `split_feat` | Detects guests in `ARTIST` (`A feat. B`, `A (ft. B)`, `A [featuring B]`; configurable markers, whole words, case-insensitive; optional `with`, `&`, `x`, `vs.`; also `ALBUMARTIST`). Modes: title (`ARTIST` = main artist, `TITLE` + ` (feat. B)` if not already there), ARTISTS (multi-value tag `[main, B…]`, guests separated by `,`, `&`, `and`, `e`, `、`) or warning only. It is not in the seeds: you enable it from the rules you want (with `tag_whitelist` in the common rules, put it before or add `ARTISTS` to the kept tags) |
@@ -43,6 +44,12 @@ The rule trims whitespace and keeps the first occurrence of each genre, ignoring
 ## Save a replacement from the tag grid
 
 In the grid’s *Find and replace* dialog, choose a single tag and check the preview on the current rows. Select *Save as provider rule…*, choose the provider, and confirm with *Save provider rule*. The rule is added to the end of that provider’s list and runs on the target tag when you next apply the provider’s rules. To edit the current rows immediately, use *Apply* in the replacement dialog.
+
+## Extract work and movement
+
+Add *Extract work and movement* to the Common rules to split titles like `Suite: II. Adagio` or `Score: 2. Departure`. The rule expects a single colon followed by a space, a positive number (one to three decimal digits or uppercase Roman I–XCIX), a period and a space. It fills `WORK`, `MOVEMENTNUMBER` and `MOVEMENT` only if all three are absent. It leaves `TITLE` and `GROUPING` intact. The rule skips unnumbered titles and multiple title values.
+
+Add the fields to *Keep* if your pipeline uses a whitelist. Review the rule trace in *Apply rules* and use *Undo* to revert the application. For playback on a portable player, see [Works, movements and score cues](destinations.md#works-movements-and-score-cues).
 
 ## Pattern builder
 

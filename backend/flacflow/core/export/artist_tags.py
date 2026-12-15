@@ -12,6 +12,7 @@ from ..intl_compose import (
     export_tags,
     same,
 )
+from ..works import project_title
 from .profiles import DestinationConfig, Mp3Config
 
 
@@ -81,4 +82,5 @@ def project_artists(
 
 
 def destination_tags(tags: T.Tags, cfg: DestinationConfig, fmt: str, id3_version: str = "2.4") -> T.Tags:
-    return project_artists(tags, export_tags(tags, cfg.intl_titles, fmt), cfg, fmt, id3_version)
+    projected = project_artists(tags, export_tags(tags, cfg.intl_titles, fmt), cfg, fmt, id3_version)
+    return project_title(projected) if cfg.compose_work_title else projected

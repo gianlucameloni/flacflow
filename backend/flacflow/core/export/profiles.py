@@ -113,6 +113,7 @@ class DestinationConfig(BaseModel):
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
     lrc: bool = True  # <track>.lrc next to every track with SYNCEDLYRICS (DESIGN 18.1)
     intl_titles: IntlMode = "compose"
+    compose_work_title: bool = False
     artist_mode: ArtistMode = "credit_list"
     artist_separator: str = ""  # optional separator for the plural artist tags in ID3v2.3
 
