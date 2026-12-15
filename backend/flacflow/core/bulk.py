@@ -26,7 +26,7 @@ from .providers import load_book
 from .rules import compute_totals, tag_case, tag_from_path
 from .rules.base import AlbumContext
 from .rules.pipeline import format_validation_error
-from .template import TemplateError, parse, render_text
+from .template import parse, render_text
 
 Action = Literal[
     "set_value", "find_replace", "case", "rename_tag", "renumber", "from_filename", "totals"
@@ -54,10 +54,7 @@ class SetValueParams(BaseModel):
     @field_validator("value")
     @classmethod
     def _value(cls, v: str) -> str:
-        try:
-            parse(v)
-        except TemplateError as exc:
-            raise ValueError(str(exc)) from exc
+        parse(v)  # Keep the localized ValueError in the Pydantic error context.
         return v
 
 
@@ -329,7 +326,7 @@ def make_plan(
 
     before = {t.id: t.current_tags for t in tracks}  # type: ignore[misc]
     after = {
-        tid: tags
+        tid: overlay.align_alternatives(before[tid], tags)
         for tid, tags in new_tags.items()
         if not overlay.tags_equal(tags, before[tid])
     }

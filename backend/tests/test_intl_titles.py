@@ -177,11 +177,11 @@ def test_date_and_confidence_rules():
     assert not it.date_matches("2016-08-24", "2016-08-26") and not it.date_matches("2016-08-24", "")
     assert it.date_matches("2016", "2016-12-27") and not it.date_matches("2016", "2017-01-01")
     al = it.AlbumIn("a", "a", "b", "2016-08-24", [it.TrackIn(i, 1, i, None, "t") for i in range(1, 4)])
-    assert it.confidence(al, "2016-08-24T07:00:00Z", 3) == "full"
+    assert it.confidence(al, "2016-08-24T07:00:00Z", 3) == "low"
     assert it.confidence(al, "2016-08-24", 9) == "low" and it.confidence(al, "2020-01-01", 3) == "low"
     assert it.confidence(al, "2020-01-01", 9) is None and it.confidence(al, None, None) is None
     yearly = it.AlbumIn("a", "a", "b", "2016", al.tracks)
-    assert it.confidence(yearly, "2016-12-31", 3) == "full"  # only a year known: the year decides
+    assert it.confidence(yearly, "2016-12-31", 3, title="b") == "full"  # only a year known: the year decides
 
 
 def test_tracks_match_by_number_then_duration():
@@ -624,7 +624,9 @@ def test_musicbrainz_variant_lookup_is_bounded_and_fails_softly(monkeypatch):
 
 
 def tiny_mb():
-    return mb_releases([mb_release(77, "Night", [[(1, "One"), (2, "Two")], [(3, "Three"), (4, "Four")]])])
+    release = mb_release(77, "Night", [[(1, "One"), (2, "Two")], [(3, "Three"), (4, "Four")]])
+    release["artist-credit"] = [{"name": "Yuki"}]
+    return mb_releases([release])
 
 
 def empty_mb(url: str) -> Any:
@@ -1359,13 +1361,13 @@ def test_album_without_date_is_full_when_tracks_and_title_or_artist_match():
     assert it.confidence(nodate, "2013-10-16", 3, artist="TOE") == "full"
     assert it.confidence(nodate, "2013-10-16", 3, title="Other", artist="Other") == "low"  # tracks only
     assert it.confidence(nodate, "2013-10-16", 4, title="For Long Tomorrow") is None
-    # CJK local text: a Latin title never equals it, the source's best hit does
+    # CJK local text: provider ranking alone cannot establish identity
     cjk = it.AlbumIn("ジョチョ", "ジョチョ", "しあわせ", "", tr)
     assert it.confidence(cjk, None, 3, title="Happy", artist="JYOCHO") == "low"
-    assert it.confidence(cjk, None, 3, title="Happy", artist="JYOCHO", best_hit=True) == "full"
+    assert it.confidence(cjk, None, 3, title="Happy", artist="JYOCHO", best_hit=True) == "low"
     # with a DATE nothing changes
     dated = it.AlbumIn("toe", "toe", "For Long Tomorrow", "2013-10-16", tr)
-    assert it.confidence(dated, "2013-10-16", 3) == "full" and it.confidence(dated, "2014-01-01", 3, title="For Long Tomorrow") == "low"
+    assert it.confidence(dated, "2013-10-16", 3, title="For Long Tomorrow") == "full" and it.confidence(dated, "2014-01-01", 3, title="For Long Tomorrow") == "low"
 
 
 def test_no_date_discogs_release_is_full_and_says_the_date_was_not_checked(monkeypatch):
@@ -1417,3 +1419,49 @@ def test_toe_latin_album_with_japanese_tracks_recommends_every_track(monkeypatch
     assert [f["recommended"] for f in rows] == [0, 0, 0] and all(f["existing"] is None for f in rows)
     assert all(f["candidates"][0]["confidence"] == "full" for f in rows)
     assert field(res, "ALBUM", "For Long Tomorrow")["candidates"] == []  # Latin and identical: nothing to offer
+
+
+def test_artist_alternatives_follow_names():
+    from flacflow.core.overlay import TagOp, apply_ops
+
+    tags = {"ARTIST": ["春", "秋"], "ARTIST_INTL": ["Haru", "Aki"]}
+    assert apply_ops(tags, [TagOp("set", "ARTIST", ["秋"])])["ARTIST_INTL"] == ["Aki"]
+    assert apply_ops(tags, [TagOp("set", "ARTIST", ["秋", "春"])])["ARTIST_INTL"] == ["Aki", "Haru"]
+    assert "ARTIST_INTL" not in apply_ops(tags, [TagOp("set", "ARTIST", ["冬"])])
+
+
+def test_various_does_not_become_a_track_credit():
+    from flacflow.i18n import Msg
+
+    album = it.AlbumIn("宇多田ヒカル", "Various Artists", "夜", "2016", [it.TrackIn(1, 1, 1, None, "夢")])
+    release = it.Release("discogs", "1", "Night", "Various", "2016", 1, "full", Msg("intl.detail_mb_alias"))
+    rows = it.rows_of(album, {1: {"ARTIST": ["宇多田ヒカル"], "ALBUMARTIST": ["Various Artists"]}})
+    artist = it.build_fields(rows, it._discogs_cands(album, release, []))[0]
+    assert artist["tag"] == "ARTIST" and artist["candidates"] == []
+
+
+def test_additional_artists_and_regional_aliases(monkeypatch):
+    def mb(url):
+        if urlsplit(url).path.endswith("/artist") and "秋" in _q(url)["query"]:
+            return {"artists": [{"name": "秋", "aliases": [{"name": "Aki", "locale": "en_US"}]}]}
+        return empty_mb(url)
+
+    use(monkeypatch, mb)
+    tracks = [it.TrackIn(1, 1, 1, 2, "一"), it.TrackIn(2, 1, 2, 3, "二")]
+    album = it.AlbumIn("春", "Various Artists", "季節", "", tracks)
+    result = go(album, {1: {"ARTIST": ["春"]}, 2: {"ARTIST": ["夏", "秋"]}})
+    assert values(field(result, "ARTIST", "秋")) == [("Aki", "musicbrainz", "alias", "full")]
+    assert field(result, "ARTIST", "春")["candidates"] == []
+
+
+def test_musicbrainz_recording_credit_alias_stays_with_its_track(monkeypatch):
+    release = mb_release(77, "Season", [[(1, "Spring"), (2, "Autumn")]])
+    release["media"][0]["tracks"][1]["recording"]["artist-credit"] = [
+        {"artist": {"name": "秋", "aliases": [{"name": "Autumn Singer", "locale": "en-GB"}]}}
+    ]
+    use(monkeypatch, mb_releases([release]))
+    tracks = [it.TrackIn(1, 1, 1, 2, "一"), it.TrackIn(2, 1, 2, 3, "二")]
+    album = it.AlbumIn("春", "Various Artists", "Season", "2020", tracks)
+    result = go(album, {1: {"ARTIST": ["春"]}, 2: {"ARTIST": ["秋"]}})
+    assert values(field(result, "ARTIST", "秋")) == [("Autumn Singer", "musicbrainz", "alias", "full")]
+    assert field(result, "ARTIST", "春")["candidates"] == []

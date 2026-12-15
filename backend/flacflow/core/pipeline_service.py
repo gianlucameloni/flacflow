@@ -212,6 +212,7 @@ def make_plan(
         )
         for after in res.tracks:
             if after.id in selected:
+                after.tags = overlay.align_alternatives(before[after.id].tags, after.tags)
                 d = diff_track(before[after.id], after)
                 if d is not None:
                     plan.diffs.append(d)
@@ -305,6 +306,7 @@ def dry_run_rules(
     plan.provider_id = album.provider_id
     plan.provider_source = "assigned" if album.provider_id is not None else "none"
     for after in res.tracks:
+        after.tags = overlay.align_alternatives(before[after.id].tags, after.tags)
         d = diff_track(before[after.id], after)
         if d is not None:
             plan.diffs.append(d)

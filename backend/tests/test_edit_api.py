@@ -528,7 +528,7 @@ def test_migration_0003_fresh_db_gets_seeded_rule_once(tmp_path):
     assert _common(engine)[0] == []
     seed_providers(engine)
     assert _common(engine)[0].count("compute_totals") == 1
-    assert _common(engine)[0][-3:] == ["compute_totals", "check_consistency", "check_required"]
+    assert _common(engine)[0][-4:] == ["compute_totals", "sort_tags", "check_consistency", "check_required"]
 
 
 def test_migration_0014_inserts_into_existing_common_and_is_idempotent(tmp_path, monkeypatch):

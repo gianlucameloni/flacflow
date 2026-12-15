@@ -60,7 +60,9 @@ def _album_in(tracks: list[Track]) -> it.AlbumIn:
 
 
 @router.get("/albums/{album_id}/intl-titles")
+@router.post("/albums/{album_id}/intl-titles")
 def lookup(
+    request: Request,
     album_id: int,
     q: str = "",
     release: str = "",
@@ -70,7 +72,7 @@ def lookup(
 ) -> dict[str, Any]:
     """Look up international titles on MusicBrainz and, with a configured token, Discogs.
 
-    ``q`` replaces the artist searched. ``release`` (``source:id``) switches and remembers the matched release.
+    ``q`` replaces the artist searched. ``release`` (``source:id``) previews a release. POST also remembers a valid selection.
     """
     album = _get_album(session, ws, album_id)
     tracks = _tracks(session, album.id)  # type: ignore[arg-type]
@@ -95,7 +97,7 @@ def lookup(
         preference=general.get_intl_preference(session),
         itunes=itunes,
     )
-    if picked and result["chosen"] == picked:
+    if request.method == "POST" and picked and result["chosen"] == picked:
         of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
     return {**result, "artist_credits": credits.review_rows(tags_by_track)}
 

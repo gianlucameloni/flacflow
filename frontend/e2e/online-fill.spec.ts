@@ -53,7 +53,7 @@ async function mockLookup(page: Page, body: (q: URLSearchParams) => unknown, see
   const handler = async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
-    if (req.method() === "GET" && url.pathname.endsWith("/online-fill")) {
+    if (url.pathname.endsWith("/online-fill")) {
       seen.gets.push(url.searchParams);
       return route.fulfill({ json: body(url.searchParams) });
     }

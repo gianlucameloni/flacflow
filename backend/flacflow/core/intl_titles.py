@@ -15,6 +15,7 @@ An explicit release choice takes precedence over automatic recommendations.
 from __future__ import annotations
 
 import re
+import unicodedata
 import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -132,8 +133,8 @@ _QUALIFIER = re.compile(
 def _itunes_cands(album: AlbumIn, rel: Release, ua: str) -> list[Cand]:
     title, kind = _val(rel.title, [album.album], "official")
     out = [Cand("ALBUM", title, "itunes", kind, rel.confidence, rel.detail, release=rel.ref)]
-    names = album.artist_names()
-    if rel.artist:
+    names = [album.albumartist or album.artist]
+    if rel.artist and rel.artist.casefold() not in ("various", "various artists"):
         artist, kind = _val(rel.artist, names, "official")
         out.append(Cand("ARTIST", artist, "itunes", kind, rel.confidence, rel.detail, names=tuple(names), release=rel.ref))
     local = {t.id: t.title for t in album.tracks}
@@ -158,9 +159,9 @@ def _confirm_tracklist(album: AlbumIn, rel: Release, remote: Sequence[RemoteTrac
 def _discogs_cands(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> list[Cand]:
     title, kind = _val(rel.title, [album.album], "translation")
     cands = [Cand("ALBUM", title, "discogs", kind, rel.confidence, rel.detail)]
-    if rel.artist:
+    if rel.artist and rel.artist.casefold() not in ("various", "various artists"):
         name, kind = _val(rel.artist, album.artist_names(), "translation")
-        cands.append(Cand("ARTIST", name, "discogs", kind, rel.confidence, rel.detail, names=tuple(album.artist_names())))
+        cands.append(Cand("ARTIST", name, "discogs", kind, rel.confidence, rel.detail, names=(album.albumartist or album.artist,)))
     local = {t.id: t for t in album.tracks}
     for tid, r in match_tracks(album.tracks, remote).items():
         value, conf, note = r.title, rel.confidence, None
@@ -175,8 +176,8 @@ def _discogs_cands(album: AlbumIn, rel: Release, remote: list[RemoteTrack]) -> l
 
 
 def _en_aliases(rec: dict[str, Any]) -> list[str]:
-    """The aliases with locale ``en`` exactly, the primary one first; any other locale is ignored."""
-    al = [a for a in rec.get("aliases") or [] if isinstance(a, dict) and a.get("locale") == "en" and a.get("name")]
+    """English aliases, including region-specific ones, primary first."""
+    al = [a for a in rec.get("aliases") or [] if isinstance(a, dict) and re.fullmatch(r"en(?:[_-][a-z]+)?", str(a.get("locale")), re.I) and a.get("name")]
     al.sort(key=lambda a: not a.get("primary"))
     return [_clean(a["name"]) for a in al]
 
@@ -196,8 +197,9 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
             for v in _en_aliases(a):
                 out.append(Cand("ARTIST", v, "musicbrainz", "alias", "full", detail_alias, names=(name,)))
             sort = _clean(a.get("sort-name"))
-            if sort and "," not in sort and not same(sort, _clean(a.get("name"))):
-                out.append(Cand("ARTIST", sort, "musicbrainz", "sort_name", "full", detail_sort, names=(name,)))
+            if sort and not same(sort, _clean(a.get("name"))):
+                confidence = "low" if "," in sort else "full"
+                out.append(Cand("ARTIST", sort, "musicbrainz", "sort_name", confidence, detail_sort, names=(name,)))
             break
     return out
 
@@ -205,6 +207,20 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
 @dataclass
 class _MBTrack(RemoteTrack):
     recording_id: str = ""
+    artist_aliases: tuple[tuple[str, str], ...] = ()
+
+
+def _track_aliases(track: dict[str, Any], recording: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Only pair a credited name with aliases of the very same artist."""
+    out = []
+    for credit in track.get("artist-credit") or recording.get("artist-credit") or []:
+        if not isinstance(credit, dict):
+            continue
+        artist = credit.get("artist") or {}
+        for original in (_clean(credit.get("name")), _clean(artist.get("name"))):
+            if original and original.casefold() not in ("various", "various artists"):
+                out.extend((original, name) for name in _en_aliases(artist))
+    return tuple(out)
 
 
 def _mb_id(value: Any) -> str:
@@ -222,12 +238,13 @@ def _mb_tracks(rec: dict[str, Any]) -> list[_MBTrack]:
                 medium.get("position"), int(number) if str(number or "").isdigit() else None,
                 length / 1000.0 if isinstance(length, int | float) else None,
                 _clean(t.get("title")), aliases=_en_aliases(recording), recording_id=_mb_id(recording.get("id")),
+                artist_aliases=_track_aliases(t, recording),
             ))
     return out
 
 
 def _mb_lookup(release_id: str, ua: str, *, anchor: bool = False) -> dict[str, Any]:
-    include = "recordings+release-groups+aliases" if anchor else "recordings"
+    include = "recordings+release-groups+aliases+artist-credits" if anchor else "recordings"
     path = urllib.parse.quote(release_id, safe="")
     return _mb_json(f"{MUSICBRAINZ_URL}/release/{path}?{_q(inc=include, fmt='json')}", ua)
 
@@ -302,6 +319,9 @@ def _mb_release_cands(
     matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
     for tid, r in matched.items():
         cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid) for v in r.aliases)
+        for original, value in r.artist_aliases:
+            cands.append(Cand("ARTIST", value, "musicbrainz", "alias", rel.confidence, detail,
+                              track_id=tid, names=(original,), release=rel.ref))
 
     group_id = _mb_id(group.get("id"))
     alternatives: list[Cand] = []
@@ -316,9 +336,10 @@ def _mb_release_cands(
             releases = []
         seen = set()
         counts = dict.fromkeys(_MB_TRACKLIST_KINDS.values(), 0)
+        preferred = {"eng", native_language}
+        releases = [r for r in releases if isinstance(r, dict)]
+        releases.sort(key=lambda r: (r.get("text-representation") or {}).get("language") not in preferred)
         for candidate in releases:
-            if not isinstance(candidate, dict):
-                continue
             candidate_id, kind = _mb_id(candidate.get("id")), _mb_tracklist_kind(candidate)
             if not candidate_id or kind is None or candidate_id in seen:
                 continue
@@ -361,7 +382,10 @@ def _rank(c: Cand, preference: IntlPreference) -> tuple[bool, int]:
 
 def usable(value: str, original: str) -> bool:
     """A candidate is kept only when it differs from the original and is written in the Latin script."""
-    return bool(value.strip()) and not same(value, original) and is_latin_script(value)
+    if not value.strip() or same(value, original):
+        return False
+    # Numeric titles and mixed Greek/Latin stage names can be considered manually.
+    return value.isdecimal() or is_latin_script("".join(c for c in value if not unicodedata.name(c, "").startswith("GREEK ")))
 
 
 def recommend(cands: list[Cand], explicit: bool = False, preference: IntlPreference = "automatic") -> int | None:
@@ -371,7 +395,7 @@ def recommend(cands: list[Cand], explicit: bool = False, preference: IntlPrefere
     user selects a preference. The legacy sort-name fallback avoids competing with a weak edition title or alias.
     """
     for i, c in enumerate(cands):
-        if c.confidence != "full" or (explicit and not c.confirmed):
+        if not is_latin_script(c.value) or c.confidence != "full" or (explicit and not c.confirmed):
             continue
         if not explicit and c.kind == "pseudo_release" and (preference == "automatic" or not c.romanized):
             continue
@@ -426,6 +450,8 @@ def _applies(c: Cand, row: dict[str, Any]) -> bool:
     if c.scope == "ALBUM":
         return row["tag"] == "ALBUM"
     if c.scope == "ARTIST":
+        if c.track_id is not None and (row["tag"] != "ARTIST" or c.track_id not in row["track_ids"]):
+            return False
         return row["tag"] in ("ARTIST", "ALBUMARTIST") and any(same(row["current"], n) for n in c.names)
     return row["tag"] == "TITLE" and c.track_id in row["track_ids"]
 
@@ -481,7 +507,10 @@ def search(
     treated as confirmed by the user and are the only ones recommended.
     """
     ua = cs_.user_agent(version)
-    names = [query.strip()] if query and query.strip() else album.artist_names()
+    names = [query.strip()] if query and query.strip() else list(dict.fromkeys(
+        v for tags in tags_by_track.values() for base in ("ALBUMARTIST", "ARTIST")
+        for v in T.get_values(tags, base) if v.strip()
+    ))
     cands: list[Cand] = []
     errors: list[dict[str, Any]] = []
 
@@ -499,6 +528,10 @@ def search(
     def enrich(source: str, found: list[Release], chosen: Release | None) -> None:
         """Discogs carries its tracklists. MusicBrainz enrichment starts with the selected release."""
         assert chosen is not None
+        # A known alias adds identity evidence for international names only.
+        if (chosen.tracks == len(album.tracks) and ident.date_matches(album.date, chosen.date)
+                and any(same(chosen.artist, name) for name in aliases)):
+            chosen.confidence = "full"
         if source == "discogs":
             for r in found:
                 remote = _discogs_tracks(r.raw["rec"])

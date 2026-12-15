@@ -29,7 +29,9 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/albums/{album_id}/online-fill")
+@router.post("/albums/{album_id}/online-fill")
 def lookup(
+    request: Request,
     album_id: int,
     q: str = "",
     release: str = "",
@@ -39,7 +41,7 @@ def lookup(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """The matched release, the release candidates and the proposed fields (the server asks MusicBrainz and,
-    with a token, Discogs). ``release`` (``source:id``) is the release the user picked: it is remembered for the
+    with a token, Discogs). ``release`` (``source:id``) is the release the user picked: POST remembers it for the
     album (a workspace row, nothing is written to the files); without it the remembered one is used. ``mode=validate``
     also returns ``differs``: the present values that probably disagree with the confirmed release (warnings)."""
     album = _get_album(session, ws, album_id)
@@ -68,7 +70,7 @@ def lookup(
         itunes=itunes,
     )
 
-    if picked and result["chosen"] == picked:
+    if request.method == "POST" and picked and result["chosen"] == picked:
         of.store_release(session, ws.id, album.id, picked, itunes=itunes)  # type: ignore[arg-type]
     return result
 

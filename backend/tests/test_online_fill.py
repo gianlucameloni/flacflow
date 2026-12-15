@@ -108,7 +108,8 @@ def english(client: TestClient, aid: int, date: str | None = None, barcode: str 
 
 
 def lookup(client: TestClient, aid: int, **params: str) -> dict[str, Any]:
-    r = client.get(f"/api/albums/{aid}/online-fill", params=params)
+    request = client.post if params.get("release") else client.get
+    r = request(f"/api/albums/{aid}/online-fill", params=params)
     assert r.status_code == 200, r.text
     return r.json(raw=True)
 
@@ -123,7 +124,7 @@ def set_schema(client: TestClient, required: list[str], recommended: list[str]) 
 
 
 EXTENDED = ["GENRE", "ORIGINALDATE", "LABEL", "CATALOGNUMBER", "BARCODE", "COMPILATION",
-            "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID"]
+            "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ALBUMARTISTID"]
 
 
 @pytest.fixture
@@ -177,7 +178,7 @@ def test_the_schema_is_the_switch_for_which_fields_are_offered(client, night, mo
     set_schema(client, ["TITLE", "ALBUMARTIST"], EXTENDED)
     f = by_tag(lookup(client, night))
     assert f["BARCODE"]["value"] == BARCODE and f["CATALOGNUMBER"]["value"] == "ABC-1"
-    assert (f["MUSICBRAINZ_ALBUMID"]["value"], f["MUSICBRAINZ_RELEASEGROUPID"]["value"], f["MUSICBRAINZ_ARTISTID"]["value"]) == (MB_ID, RG_ID, ARTIST_ID)
+    assert (f["MUSICBRAINZ_ALBUMID"]["value"], f["MUSICBRAINZ_RELEASEGROUPID"]["value"], f["MUSICBRAINZ_ALBUMARTISTID"]["value"]) == (MB_ID, RG_ID, ARTIST_ID)
     assert "COMPILATION" not in f and "DATE" not in f  # not a compilation; DATE is no longer in the schema
     # a tag out of the schema disappears again
     set_schema(client, ["TITLE"], ["GENRE"])
@@ -186,11 +187,11 @@ def test_the_schema_is_the_switch_for_which_fields_are_offered(client, night, mo
 
 def test_compilation_comes_with_various_artists(client, night, monkeypatch):
     english(client, night)
-    set_schema(client, ["ALBUMARTIST"], ["COMPILATION", "MUSICBRAINZ_ARTISTID"])
+    set_schema(client, ["ALBUMARTIST"], ["COMPILATION", "MUSICBRAINZ_ALBUMARTISTID"])
     use(monkeypatch, mb_night(various=True))
     f = by_tag(lookup(client, night))
     assert (f["ALBUMARTIST"]["value"], f["COMPILATION"]["value"], f["COMPILATION"]["ticked"]) == ("Various Artists", "1", True)
-    assert "MUSICBRAINZ_ARTISTID" not in f  # there is no one artist
+    assert "MUSICBRAINZ_ALBUMARTISTID" not in f  # there is no one artist
 
 
 def test_only_what_is_missing_on_at_least_one_track_is_offered(client, night, monkeypatch):
@@ -368,6 +369,8 @@ def test_the_international_titles_review_starts_from_the_stored_release_and_stor
     lookup(client, night, release=DISCOGS_REF)
     assert client.get(url).json(raw=True)["chosen"] == DISCOGS_REF
     assert client.get(url, params={"release": MB_REF}).json(raw=True)["chosen"] == MB_REF
+    assert lookup(client, night)["chosen"] == DISCOGS_REF
+    assert client.post(url, params={"release": MB_REF}).json(raw=True)["chosen"] == MB_REF
     assert lookup(client, night)["chosen"] == MB_REF
 
 
@@ -598,3 +601,11 @@ def test_discogs_master_date_is_not_an_edition_date():
     )
     schema = {"required": ["DATE"], "recommended": ["ORIGINALDATE"], "keep": []}
     assert of.edition_fields({1: {}}, release, None, schema, "keep") == ([], [])
+
+
+def test_shared_barcode_does_not_confirm_wrong_track_count(client, night, monkeypatch):
+    english(client, night, barcode=BARCODE)
+    use(monkeypatch, mb_night(count=5))
+    result = lookup(client, night)
+    assert result["by_barcode"] and not result["confirmed"]
+    assert result["fields"] == []

@@ -104,6 +104,22 @@ def track_digest(track: Track) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+def align_alternatives(before: T.Tags, after: T.Tags) -> T.Tags:
+    """Keep automatic positional associations only when the original is unambiguous."""
+    for base in T.INTL_BASES:
+        key = base + T.INTL_SUFFIX
+        old, new = T.get_values(before, base), T.get_values(after, base)
+        alternatives = T.get_values(before, key)
+        if old == new or not alternatives or alternatives != T.get_values(after, key):
+            continue
+        known = {name: alt for name, alt in zip(old, alternatives, strict=False) if old.count(name) == 1}
+        values = [known.get(name, "") if new.count(name) == 1 else "" for name in new]
+        while values and not values[-1]:
+            values.pop()
+        after = T.set_values(after, key, values)
+    return after
+
+
 def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
     out = copy.deepcopy(tags)
     for op in ops:
@@ -120,7 +136,7 @@ def apply_ops(tags: T.Tags, ops: list[TagOp]) -> T.Tags:
             out = T.rename_key(out, op.key, validate_key(op.new_key.strip()))
         else:  # pragma: no cover
             raise OverlayError(Msg("overlay.unknown_op", op=op.op))
-    return out
+    return align_alternatives(tags, out)
 
 
 def tags_equal(a: T.Tags, b: T.Tags) -> bool:
@@ -201,6 +217,8 @@ def record_changeset(
     session.add(cs)
     session.flush()
     for c in changes:
+        if kind not in {"intl_import", "restore"} and "tags" in c.after and "tags" in c.before:
+            c.after["tags"] = align_alternatives(c.before["tags"], c.after["tags"])
         session.add(Change(changeset_id=cs.id, track_id=c.track_id, before=c.before, after=c.after))
         _set_facets(tracks[c.track_id], c.after)
         _set_edition_exclusions(ws, c.after)

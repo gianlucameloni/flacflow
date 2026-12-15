@@ -56,8 +56,9 @@ def intl_finding(album_tracks: Iterable[Any]) -> dict[str, Any] | None:
     for item in album_tracks:
         tags = _tags_of(item)
         for base in FIELDS:
-            has_intl = any(v.strip() for v in T.get_values(tags, base + T.INTL_SUFFIX))
-            if not has_intl and any(has_cjk(v) for v in T.get_values(tags, base)):
+            alternatives = T.get_values(tags, base + T.INTL_SUFFIX)
+            if any(has_cjk(v) and (i >= len(alternatives) or not alternatives[i].strip())
+                   for i, v in enumerate(T.get_values(tags, base))):
                 return {
                     "key": "intl_titles",
                     "tier": "note",

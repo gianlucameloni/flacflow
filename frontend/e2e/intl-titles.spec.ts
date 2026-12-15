@@ -73,7 +73,7 @@ async function mockLookup(page: Page, body: unknown | ((release: string | null) 
   const handler = async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
-    if (req.method() === "GET" && url.pathname.endsWith("/intl-titles")) {
+    if (url.pathname.endsWith("/intl-titles")) {
       seen.gets.push(url.search);
       // like the server: a release asked for becomes the chosen one
       const asked = url.searchParams.get("release");

@@ -404,13 +404,13 @@ export const api = {
   coverProbe: (items: { provider: string; full_url: string }[]) =>
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
-    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`),
+    request<IntlTitles>(`api/albums/${albumId}/intl-titles?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}`, { method: release ? "POST" : "GET" }),
   intlExportPreview: (albumId: number, body: IntlExportPreviewRequest, signal: AbortSignal) =>
     request<IntlExportProjection>(`api/albums/${albumId}/intl-titles/export-preview`, { method: "POST", ...json(body), signal }),
   intlApply: (albumId: number, edits: (IntlEdit | IntlCreditEdit)[]) =>
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/intl-titles/apply`, { method: "POST", ...json({ edits }) }),
   onlineFill: (albumId: number, q: string, release: string, mode: "fill" | "validate" | "edition" = "fill") =>
-    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`),
+    request<OnlineFill>(`api/albums/${albumId}/online-fill?q=${encodeURIComponent(q)}&release=${encodeURIComponent(release)}&mode=${mode}`, { method: release ? "POST" : "GET" }),
   editionEvidence: (albumId: number, release: string, store?: string) =>
     request<EditionEvidence>(`api/albums/${albumId}/edition-evidence?${new URLSearchParams({ release, ...(store ? { store } : {}) })}`),
   onlineFillApply: (albumId: number, edits: OnlineFillEdit[], release?: string) =>

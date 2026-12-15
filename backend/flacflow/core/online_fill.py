@@ -35,7 +35,7 @@ GROUP_TAGS = (ORIGINALDATE,)  # release-group level: no confirmed edition needed
 HINT_TAGS = ("GENRE",)  # a hint: offered, never pre-ticked
 EDITION_TAGS = (
     "DATE", "ALBUMARTIST", "COMPILATION", "LABEL", "CATALOGNUMBER", "BARCODE",
-    "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID",
+    "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ALBUMARTISTID",
 )
 FILLABLE = (ORIGINALDATE, *EDITION_TAGS, *HINT_TAGS)
 REPLACEABLE = tag_compare.COMPARED  # the tags a validate-mode row may replace (never GENRE, never a name)
@@ -111,10 +111,10 @@ def identify(
     album: ident.AlbumIn, barcode: str | None, release: str | None, query: str | None, token: str, ua: str,
     *, itunes: bool = False,
 ) -> tuple[ident.IdentityResult, bool]:
-    """Ask supported sources for the barcode first. A hit matches the edition at full confidence.
+    """Ask supported sources for the barcode first. A barcode hit also needs the right track count.
     Use the ordinary search when the barcode has no hits or does not identify the user's chosen release."""
     errors: list[dict[str, Any]] = []
-    if barcode:
+    if barcode and not query:
         lookups = {"musicbrainz": ident.mb_barcode_releases}
         if itunes:
             lookups["itunes"] = store.barcode_releases
@@ -190,8 +190,8 @@ def facts_of(rel: ident.Release, detail: dict[str, Any] | None) -> dict[str, str
             out["ALBUMARTIST"] = VARIOUS if various else name
         if various:
             out["COMPILATION"] = "1"
-        elif credit and (aid := (credit[0].get("artist") or {}).get("id")):
-            out["MUSICBRAINZ_ARTISTID"] = str(aid)
+        elif len(credit) == 1 and (aid := (credit[0].get("artist") or {}).get("id")):
+            out["MUSICBRAINZ_ALBUMARTISTID"] = str(aid)
         if rel.tracks:
             out["TRACKTOTAL"] = str(rel.tracks)
     elif rel.source == "itunes":
@@ -253,7 +253,7 @@ def propose(
         if not ids:
             continue
         for rel in releases:
-            ok = confirmed(rel, picked)
+            ok = rel is releases[0] and confirmed(rel, picked)
             if (tag in GROUP_TAGS and rel.source != "musicbrainz") or (tag in EDITION_TAGS and not ok):
                 continue
             value = tag_formats.canonical(tag, facts[rel.ref].get(tag, ""), precision)
@@ -392,7 +392,9 @@ def lookup(
     errors = list(res.errors)
     chosen = res.chosen
     rels: list[ident.Release] = []
-    for r in ([chosen] if chosen else []) + list(res.chosen_by_source.values()):  # type: ignore[operator]
+    if chosen:
+        rels.append(chosen)
+    for r in res.chosen_by_source.values():
         if r is not None and r not in rels:
             rels.append(r)
     picked = release if any(r.ref == release for r in rels) else None
@@ -414,7 +416,7 @@ def lookup(
         )
     else:
         fields = [] if unsure else propose(tags_by_track, rels, details, picked, schema, precision)
-        differs = differences(tags_by_track, rels, details, picked, schema, precision) if validate and not unsure else []
+        differs = differences(tags_by_track, rels[:1], details, picked, schema, precision) if validate and not unsure else []
     return {
         "release_candidates": [r.view() for r in res.releases],
         "chosen": chosen.ref if chosen else None,

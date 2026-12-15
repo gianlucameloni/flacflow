@@ -31,7 +31,7 @@ Each rule has its own form and a live test on an album in the workspace.
 
 In the *Apply rules* preview, select *Show rule trace* to see each rule that changes tags in execution order. Each step shows the affected files and the value before and after the rule, including removals and intermediate changes that a later rule reverses. The preview runs the whole album through the rules and shows the trace for the tracks you selected.
 
-With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. Put optional identifiers such as `ISRC` in *Keep* to preserve them wherever the store supplied them.
+With *Use the tag schema* enabled, the whitelist preserves all three lists in *Settings › Albums and tags › Tags*, along with the tags FlacFlow’s tools manage. A missing required tag raises a warning and a missing recommended tag appears as a note. The default *Keep* list is empty. Add optional identifiers such as `ISRC`, `BARCODE`, `CATALOGNUMBER` or MusicBrainz IDs to preserve them wherever the store supplied them.
 
 ## Save a replacement from the tag grid
 
@@ -60,10 +60,10 @@ On existing installations a migration adds `normalize_unicode` (first) and
 `normalize_date` sits right before `tag_whitelist` in the seeded common rules. On existing installations a migration inserts it there (at the end when there is no
 `tag_whitelist`), enabled and with its default parameters, if the common rules have no `normalize_date` yet; the downgrade removes it.
 
-New installations get `compilation` (before the whitelist) and `sort_tags` (after it) enabled in the common
+New installations get `compilation` (before the whitelist) and `sort_tags` (after `compute_totals` so newly filled album artists get sort keys) enabled in the common
 rules, and the whitelist also keeps `COMPILATION`, `ARTISTSORT` and `ALBUMARTISTSORT`. Existing installations are not
 changed: *Settings › Albums and tags › Rules › Common rules* shows once a card, "New rules available: Compilation, Sort tags", with
-*Add to the common rules* (inserts them, enabled, right after your `tag_whitelist`) and *Dismiss*. The choice is
+*Add to the common rules* (places compilation after the whitelist and sort tags after totals, when present) and *Dismiss*. The choice is
 remembered.
 
 The seeded whitelist also keeps `LYRICS` and `SYNCEDLYRICS`, the tags filled by *Fetch lyrics…* (see [Lyrics](workspace.md#lyrics)). A migration adds them to the
