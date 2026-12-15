@@ -12,6 +12,7 @@ import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
 import { albumStatus } from "../components/statusModel";
 import { ExportRecovery } from "../components/ExportRecovery";
+import { ExportAudit } from "../components/ExportAudit";
 import { ExportSpace } from "../components/ExportSpace";
 import { useExportListen } from "../components/ExportListen";
 import { ExportTree } from "../components/ExportTree";
@@ -1356,6 +1357,15 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
             )}
 
             <ExportSpace plan={plan} policy={conflict} />
+            {fresh && request && <ExportAudit key={plan.token} input={{ ...request, workspace_id: workspaceId }} plan={plan}
+              onPreview={(albumId, destination) => {
+                setSelected(new Set([albumId]));
+                setDests({ flac: destination === "flac", mp3: destination === "mp3", opus: false, flac_lite: false });
+                setForced(new Set());
+                setConflict("skip");
+                setRowsOpen(true);
+                setTick((n) => n + 1);
+              }} />}
             <details open={rowsOpen} onToggle={(e) => setRowsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="plan-rows">
               <summary className="cursor-pointer text-sm font-medium">{t("export.fileDetailsN", { n: plan.item_count })}</summary>
               <div className="mt-2">
