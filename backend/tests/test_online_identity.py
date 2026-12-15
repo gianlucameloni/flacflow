@@ -90,11 +90,11 @@ def test_on_source_sees_each_answer_and_its_failure_is_that_sources_error(monkey
     assert res.chosen is not None and res.chosen.ref == MB_REF
 
 
-def test_query_searches_discogs_free_text_and_drops_musicbrainz_artist_filter(monkeypatch):
+def test_query_searches_discogs_free_text_and_changes_musicbrainz_artist_filter(monkeypatch):
     net = use(monkeypatch, mb_night(), discogs_night())
     res = ident.find_release(night(), query="Other Band Night", token="test-token")
     assert [r.ref for r in res.releases] == [MB_REF, DISCOGS_REF]
-    assert _q(net.hosts("musicbrainz.org")[0])["query"] == 'release:"Night" AND tracks:4'
+    assert _q(net.hosts("musicbrainz.org")[0])["query"] == 'release:"Night" AND artist:"Other Band Night" AND tracks:4'
     assert _q(net.hosts("api.discogs.com")[0])["q"] == "Other Band Night"
 
 
@@ -112,3 +112,25 @@ def test_discogs_uses_free_text_when_the_exact_search_is_empty(monkeypatch):
     search = [_q(url) for url in net.hosts("api.discogs.com") if urlsplit(url).path == "/database/search"]
     assert search[0]["artist"] == "Yuki"
     assert search[1]["q"] == "Yuki Night"
+
+
+def test_discogs_reissue_uses_its_own_date(monkeypatch):
+    def discogs(url):
+        if "/database/search" in url:
+            return {"results": [{"id": 77, "master_id": 8, "year": 2020}]}
+        if "/masters/" in url:
+            return {"versions": [{"id": 77, "country": "JP"}, {"id": 78, "country": "US"}]}
+        if "/releases/78" in url:
+            return discogs_night(date="2024-01-01")(url.replace("/78", "/77"))
+        return discogs_night()(url)
+
+    use(monkeypatch, discogs)
+    result = ident.find_release(night(), sources=("discogs",), token="test-token")
+    assert result.chosen.id == "77"
+    assert [(r.id, r.confidence, r.date_matches) for r in result.releases] == [("77", "full", True), ("78", "low", False)]
+
+
+def test_upc_to_ean_search(monkeypatch):
+    use(monkeypatch, mb_night(barcode="0036000291452"))
+    found = ident.mb_barcode_releases(night(), "036000291452", "test")
+    assert found[0].ref == MB_REF

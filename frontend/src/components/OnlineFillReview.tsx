@@ -247,7 +247,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                     </thead>
                     <tbody>
                       {fields.map((f) => (
-                        <FieldRow key={f.tag} f={f} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} editionMode={editionMode} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
+                        <FieldRow key={f.tag} f={f} evidence={candidates.find((r) => r.id === f.release)} total={trackCount} first={field?.toUpperCase() === f.tag} checked={!!checked[f.tag]} editionMode={editionMode} onChange={(v) => setChecked((c) => ({ ...c, [f.tag]: v }))} />
                       ))}
                     </tbody>
                   </table>
@@ -290,7 +290,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
                           </thead>
                           <tbody>
                             {differs.map((f) => (
-                              <DiffRow key={f.tag} f={f} total={trackCount} checked={!!replace[f.tag]} editionMode={editionMode} onChange={(v) => setReplace((c) => ({ ...c, [f.tag]: v }))} />
+                              <DiffRow key={f.tag} f={f} evidence={candidates.find((r) => r.id === f.release)} total={trackCount} checked={!!replace[f.tag]} editionMode={editionMode} onChange={(v) => setReplace((c) => ({ ...c, [f.tag]: v }))} />
                             ))}
                           </tbody>
                         </table>
@@ -329,7 +329,7 @@ export function OnlineFillReview({ albumId, onClose, release: initialRelease, fi
   );
 }
 
-function FieldRow({ f, total, first, checked, editionMode, onChange }: { f: OnlineFillField; total: number; first: boolean; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
+function FieldRow({ f, evidence, total, first, checked, editionMode, onChange }: { f: OnlineFillField; evidence: IntlRelease | undefined; total: number; first: boolean; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
     <tr className={`${RT.row} ${first ? RT.rowHighlight : ""}`} data-testid="of-row" data-tag={f.tag} data-first={first ? "1" : "0"}>
@@ -353,6 +353,9 @@ function FieldRow({ f, total, first, checked, editionMode, onChange }: { f: Onli
           {SOURCE_NAME[f.source]}
           {f.level === "hint" ? ` · ${t("onlineFill.hint")}` : ""}
         </Badge>
+        {evidence && <div className="text-xs text-zinc-500 dark:text-zinc-400 [overflow-wrap:anywhere]" title={releaseLabel(evidence, true)}>
+          {[evidence.date?.slice(0, 4), evidence.country, evidence.catno].filter(Boolean).join(" · ")}
+        </div>}
       </td>
       <td className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.selectRow", { tag: f.tag })} data-testid="of-check" onChange={(e) => onChange(e.target.checked)} />
@@ -361,7 +364,7 @@ function FieldRow({ f, total, first, checked, editionMode, onChange }: { f: Onli
   );
 }
 
-function DiffRow({ f, total, checked, editionMode, onChange }: { f: OnlineFillDiff; total: number; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
+function DiffRow({ f, evidence, total, checked, editionMode, onChange }: { f: OnlineFillDiff; evidence: IntlRelease | undefined; total: number; checked: boolean; editionMode: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
   return (
     <tr className={RT.row} data-testid="of-diff-row" data-tag={f.tag} data-severity={f.severity}>
@@ -385,6 +388,9 @@ function DiffRow({ f, total, checked, editionMode, onChange }: { f: OnlineFillDi
         <Badge tone="info" data-source={f.source}>
           {SOURCE_NAME[f.source]}
         </Badge>
+        {evidence && <div className="text-xs text-zinc-500 dark:text-zinc-400 [overflow-wrap:anywhere]" title={releaseLabel(evidence, true)}>
+          {[evidence.date?.slice(0, 4), evidence.country, evidence.catno].filter(Boolean).join(" · ")}
+        </div>}
       </td>
       <td className={RT.td}>
         <input type="checkbox" checked={checked} aria-label={t("onlineFill.replaceRow", { tag: f.tag })} data-testid="of-diff-check" onChange={(e) => onChange(e.target.checked)} />

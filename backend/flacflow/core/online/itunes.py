@@ -39,7 +39,9 @@ def _release(
     tracks = record.get("trackCount")
     tracks = tracks if type(tracks) is int and tracks > 0 else None
     date = str(record.get("releaseDate") or "")[:10]
-    conf = "full" if barcode else ident.confidence(album, date, tracks, title, artist)
+    conf = ("full" if tracks == len(album.tracks) else "low") if barcode else ident.confidence(album, date, tracks, title, artist)
+    if artist_match and tracks == len(album.tracks) and ident.date_matches(album.date, date):
+        conf = "full"
     if not title or conf is None:
         return None
     if not barcode and not artist_match and not any(same(artist, name) for name in album.artist_names()):

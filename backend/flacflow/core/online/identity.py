@@ -1,8 +1,8 @@
 """Which remote release (MusicBrainz, Discogs) is this local album? (DESIGN 18.10)
 
 ``find_release`` is the shared service; the per-source searches, the confidence of a match and the release order
-are its parts. A release is *full* only when it matches the album on its release date and its track count (an
-album without DATE: its track count and its title or artist); one criterion alone is *low*.
+are its parts. A heuristic match requires title or artist evidence, the same track count and a matching date
+when one is available. The order of search hits cannot supply identity evidence.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from typing import Any
 
 from ...i18n import Msg
 from .. import cover_search as cs_
-from ..intl_compose import same
 from ..scripts import has_cjk, is_latin_script
 from .http import (
     DISCOGS_URL,
@@ -58,11 +57,8 @@ class AlbumIn:
     tracks: list[TrackIn]
 
     def artist_names(self) -> list[str]:
-        out: list[str] = []
-        for n in (self.albumartist, self.artist):
-            if n.strip() and not any(same(n, o) for o in out):
-                out.append(n.strip())
-        return out
+        name = self.albumartist.strip() or self.artist.strip()
+        return [name] if name else []
 
 
 @dataclass
@@ -184,21 +180,19 @@ def split_combined(value: str, local: str) -> tuple[str, str] | None:
 
 
 def identity_matches(album: AlbumIn, title: str, artist: str, best_hit: bool) -> bool:
-    """The release is the same work: its title or its artist is the local one, or (CJK local text, which a
-    Latin title can never equal) it is the source's best hit for the artist + title search."""
+    """Match the work on a title or a named artist. Provider ranking is never proof."""
     if title and _loose(title) == _loose(album.album):
         return True
     if title and (sp := split_combined(title, album.album)) is not None and _loose(sp[0]) == _loose(album.album):
         return True
-    if artist and any(_loose(artist) == _loose(n) for n in album.artist_names()):
-        return True
-    return best_hit and any(has_cjk(x) for x in (album.album, *album.artist_names()))
+    name = _loose(artist)
+    return name not in {"", "various", "variousartists"} and any(name == _loose(n) for n in album.artist_names())
 
 
 def confidence(
     album: AlbumIn, rel_date: Any, rel_tracks: int | None, title: str = "", artist: str = "", best_hit: bool = False
 ) -> str | None:
-    """``full``: date and track count agree; ``low``: only one of them; ``None``: neither.
+    """``full``: date, identity and track count agree; ``low``: only one of them; ``None``: neither.
 
     An album without a DATE has nothing to check the date against: it is "not checked", not "not matching". Then
     ``full`` needs the track count AND the same title or artist (see ``identity_matches``); the track count alone is ``low``.
@@ -209,7 +203,7 @@ def confidence(
             return None
         return "full" if identity_matches(album, title, artist, best_hit) else "low"
     ok = int(date_matches(album.date, rel_date)) + int(tracks_ok)
-    return "full" if ok == 2 else "low" if ok == 1 else None
+    return "full" if ok == 2 and identity_matches(album, title, artist, best_hit) else "low" if ok else None
 
 
 def match_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> dict[int, RemoteTrack]:
@@ -332,11 +326,16 @@ def _discogs_position(pos: Any) -> tuple[int | None, int | None]:
 
 
 def _discogs_tracks(rec: dict[str, Any]) -> list[RemoteTrack]:
-    return [
-        RemoteTrack(*_discogs_position(t.get("position")), _duration(t.get("duration")), _clean(t.get("title")))
-        for t in rec.get("tracklist", [])
-        if isinstance(t, dict) and t.get("type_", "track") == "track"
-    ]
+    out = []
+    for t in rec.get("tracklist", []):
+        if not isinstance(t, dict) or t.get("type_", "track") != "track":
+            continue
+        pos = t.get("position")
+        disc, number = _discogs_position(pos)
+        if re.fullmatch(r"[A-Z]\d+", str(pos), re.I):
+            disc, number = 1, len(out) + 1
+        out.append(RemoteTrack(disc, number, _duration(t.get("duration")), _clean(t.get("title"))))
+    return out
 
 
 def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) -> list[Release]:
@@ -359,22 +358,30 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
     if master_id:
         versions = _discogs_json(f"/masters/{master_id}/versions?per_page=100", token, ua).get("versions", [])
         editions = [v for v in versions if isinstance(v, dict) and v.get("id")]
-        editions.sort(key=lambda v: not _western(v.get("country")))
-        editions = [v for v in editions if _western(v.get("country"))] or [hit]
+        editions = [hit, *(v for v in editions if v["id"] != hit["id"])] if hit.get("id") else editions
+        editions.sort(key=lambda v: not date_matches(album.date, v.get("released") or v.get("year")))
     else:
         editions = [hit]
     out: list[Release] = []
+    failures = []
     for v in editions[:MAX_EDITIONS]:
-        rec = _discogs_json(f"/releases/{v['id']}", token, ua)
+        try:
+            rec = _discogs_json(f"/releases/{v['id']}", token, ua)
+        except Exception as exc:  # noqa: BLE001 - other editions may still be available
+            failures.append(exc)
+            continue
         if not isinstance(rec, dict):
             continue
         tracks = len(_discogs_tracks(rec))
-        year = rec.get("year") or hit.get("year")
+        year = rec.get("released") or rec.get("year") or v.get("released") or v.get("year")
         artists = [a for a in rec.get("artists", []) if isinstance(a, dict)]
-        name = _DISCOGS_SUFFIX.sub("", _clean((artists[0].get("anv") or artists[0].get("name")) if len(artists) == 1 else ""))
+        name = " ".join(
+            part for a in artists
+            for part in (_DISCOGS_SUFFIX.sub("", _clean(a.get("anv") or a.get("name"))), _clean(a.get("join")))
+            if part
+        )
         title = _clean(rec.get("title"))
-        # the edition's own year is the Western one: the date criterion is the year of the release the search found
-        conf = confidence(album, hit.get("year") or year, tracks, title, name, best_hit=True)
+        conf = confidence(album, year, tracks, title, name)
         if conf is None:
             continue
         country = _clean(v.get("country") or rec.get("country"))
@@ -393,8 +400,8 @@ def _discogs_releases(album: AlbumIn, query: str | None, token: str, ua: str) ->
                 "catno": _clean(labels[0].get("catno")) if labels else "",
             },
         ))
-        if conf == "full":
-            break
+    if not out and failures:
+        raise failures[0]
     out.sort(key=_release_order)
     return out
 
@@ -404,7 +411,7 @@ def _lucene(s: str) -> str:
 
 
 def _mb_release(album: AlbumIn, r: dict[str, Any], conf: str | None, best_hit: bool = False) -> Release | None:
-    """One MusicBrainz search hit as a release; ``conf`` forces the confidence (a barcode hit is ``full``)."""
+    """One MusicBrainz search hit as a release; ``conf`` forces the confidence (barcode match checked separately)."""
     tracks = r.get("track-count") if isinstance(r.get("track-count"), int) else None
     credit = (r.get("artist-credit") or [{}])[0]
     artist = _clean(credit.get("name") or (credit.get("artist") or {}).get("name") or "")
@@ -426,17 +433,27 @@ def _mb_release(album: AlbumIn, r: dict[str, Any], conf: str | None, best_hit: b
 
 
 def mb_barcode_releases(album: AlbumIn, barcode: str, ua: str) -> list[Release]:
-    """The MusicBrainz releases with this barcode: the same edition, so full confidence."""
-    data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=f'barcode:{barcode}', fmt='json', limit=5)}", ua)
-    out = [_mb_release(album, r, "full") for r in data.get("releases", []) if isinstance(r, dict)]
+    """UPC-A and zero-prefixed EAN-13 represent the same barcode."""
+    out = []
+    variants = [barcode]
+    if len(barcode) == 12:
+        variants.append("0" + barcode)
+    elif len(barcode) == 13 and barcode.startswith("0"):
+        variants.append(barcode[1:])
+    for value in variants:
+        data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=f'barcode:{value}', fmt='json', limit=5)}", ua)
+        out = [_mb_release(album, r, "full" if r.get("track-count") == len(album.tracks) else "low")
+               for r in data.get("releases", []) if isinstance(r, dict) and r.get("barcode", value) in variants]
+        if out:
+            break
     return sorted((r for r in out if r is not None), key=_release_order)
 
 
 def _mb_releases(album: AlbumIn, query: str | None, ua: str) -> list[Release]:
     names = album.artist_names()
-    parts = [f'release:"{_lucene(album.album)}"']
-    if names and not query:
-        parts.append(f'artist:"{_lucene(names[0])}"')
+    parts = [f'release:"{_lucene(album.album)}"'] if album.album.strip() else []
+    if artist := query or (names[0] if names else ""):
+        parts.append(f'artist:"{_lucene(artist)}"')
     parts.append(f"tracks:{len(album.tracks)}")
     term = " AND ".join(parts)
     data = _mb_json(f"{MUSICBRAINZ_URL}/release?{_q(query=term, fmt='json', limit=5)}", ua)
@@ -485,7 +502,7 @@ def find_release(
     releases is the local album and rank what they answer.
 
     ``sources`` is the subset of ``SOURCES`` to ask (Discogs also needs ``token``). ``query`` is the free text of the
-    Discogs search and drops the artist filter at MusicBrainz. ``release`` (``<source>:<id>``) is the release the
+    Discogs search and overrides the artist at MusicBrainz. ``release`` (``<source>:<id>``) is the release the
     user picked: for its source it is the chosen one, and it is "the" match of the result.
 
     Without ``release`` the chosen release of a source is its best one (full confidence first, then Western

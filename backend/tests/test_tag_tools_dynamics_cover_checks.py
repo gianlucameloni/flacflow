@@ -153,7 +153,7 @@ def test_suggestion_add_for_existing_install(client):
     assert {x["type"] for x in r.json()} == {"compilation", "sort_tags"}
     data = client.get("/api/providers").json()
     types = [x["type"] for x in data["common"]]
-    assert types.index("tag_whitelist") < types.index("compilation") < types.index("sort_tags") < types.index("compute_totals")
+    assert types.index("tag_whitelist") < types.index("compilation") < types.index("compute_totals") < types.index("sort_tags")
     assert data["rule_suggestion"] == []
     assert all(x["enabled"] for x in data["common"])
     assert [x["position"] for x in data["common"]] == list(range(len(types)))

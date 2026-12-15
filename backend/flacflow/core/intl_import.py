@@ -175,7 +175,7 @@ def apply(session: Session, ws: Workspace, plan: Plan, *, show_skipped: bool = F
     """The caller holds the overlay mutation lock across preview validation and commit."""
     ws.intl_import_status = "skipped" if show_skipped and any(row.reason for row in plan.rows) else "done"
     session.add(ws)
-    cs = overlay.record_changeset(session, ws, Msg("cs.intl_import"), plan.changes)
+    cs = overlay.record_changeset(session, ws, Msg("cs.intl_import"), plan.changes, kind="intl_import")
     if cs is None:
         session.commit()
     return cs

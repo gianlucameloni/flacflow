@@ -140,8 +140,8 @@ SEED_COMMON: list[dict[str, Any]] = [
     {"type": "compilation", "params": {"value": "Various Artists"}},
     {"type": "normalize_date", "params": {"tags": ["DATE", "ORIGINALDATE"], "placeholder_year_only": True}},
     {"type": "tag_whitelist", "params": {"from_schema": True, "tags": tag_schema.whitelist_tags(tag_schema.default_schema())}},
-    {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {"type": "compute_totals", "params": {}},
+    {"type": "sort_tags", "params": {"articles": DEFAULT_ARTICLES, "composer": False}},
     {
         "type": "check_consistency",
         "params": {
@@ -221,7 +221,10 @@ def add_suggested_rules(session: Session) -> list[Rule]:
         r = Rule(provider_id=None, pipeline=COMMON, position=0, type=t, params=rt.params_model().model_dump())
         new.append(r)
     for i, r in enumerate(new):
-        order.insert(pos + i, r)
+        after = pos + i
+        if r.type == "sort_tags":
+            after = max([after, *(j + 1 for j, existing in enumerate(order) if existing.type == "compute_totals")])
+        order.insert(after, r)
     for i, r in enumerate(order):
         r.position = i
         session.add(r)
