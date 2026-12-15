@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ListFilter } from "lucide-react";
+import { ListFilter, X } from "lucide-react";
 import { libraryFacets, type LibraryFacet, type LibraryFacetValue, type LibraryFilters as FilterValues } from "../api/types";
 import { type MessageKey, useT } from "../i18n";
 import { Button } from "./ui/Button";
@@ -14,6 +14,13 @@ const missingLabels: Record<string, MessageKey> = {
   albumartist: "library.albumArtist", genre: "library.genre", label: "edition.factLabel", year: "library.year",
 };
 
+function display(t: ReturnType<typeof useT>, field: LibraryFacet, option: LibraryFacetValue) {
+  if (field === "missing" && missingLabels[option.key]) return t(missingLabels[option.key]!);
+  if (field === "source" && option.key === "export") return t("library.export");
+  if (field === "source" && option.key === "reference") return t("library.reference");
+  return option.value;
+}
+
 function Facet({ field, options, selected, change }: {
   field: LibraryFacet;
   options: LibraryFacetValue[];
@@ -24,17 +31,11 @@ function Facet({ field, options, selected, change }: {
   const [text, setText] = useState("");
   const [limit, setLimit] = useState(24);
   const label = t(libraryFacetLabels[field]);
-  function display(option: LibraryFacetValue) {
-    if (field === "missing" && missingLabels[option.key]) return t(missingLabels[option.key]!);
-    if (field === "source" && option.key === "export") return t("library.export");
-    if (field === "source" && option.key === "reference") return t("library.reference");
-    return option.value;
-  }
   // Keep a saved or active filter removable when the index no longer contains its value.
   const choices = [
     ...selected.map((key) => options.find((option) => option.key === key) ?? { key, value: key, tracks: 0 }),
     ...options.filter((option) => !selected.includes(option.key)),
-  ].filter((option) => selected.includes(option.key) || display(option).toLocaleLowerCase().includes(text.trim().toLocaleLowerCase()));
+  ].filter((option) => selected.includes(option.key) || display(t, field, option).toLocaleLowerCase().includes(text.trim().toLocaleLowerCase()));
   return <details className="min-w-0 rounded-md border border-zinc-200 px-2 py-1.5 dark:border-zinc-700">
     <summary className="cursor-pointer break-words text-sm font-medium">{label}{selected.length ? ` (${selected.length})` : ""}</summary>
     {options.length > 24 && <input className="input my-2 w-full" type="search" value={text}
@@ -47,7 +48,7 @@ function Facet({ field, options, selected, change }: {
           <input type="checkbox" className="mt-1 shrink-0" checked={selected.includes(option.key)}
             disabled={!selected.includes(option.key) && selected.length >= 100}
             onChange={(e) => change(e.target.checked ? [...selected, option.key] : selected.filter((v) => v !== option.key))} />
-          <span>{display(option)} <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">({option.tracks})</span></span>
+          <span>{display(t, field, option)} <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">({option.tracks})</span></span>
         </label>
       </li>)}
       {choices.length > limit && <li><Button size="sm" variant="ghost" onClick={() => setLimit(limit + 48)}>
@@ -64,7 +65,8 @@ export function LibraryFilters({ options, values, change }: {
 }) {
   const t = useT();
   const active = Object.values(values).reduce((total, entries) => total + entries.length, 0);
-  return <details className="card px-4 py-3" data-testid="library-filters">
+  return <>
+  <details className="card px-3 py-2" data-testid="library-filters">
     <summary className="cursor-pointer text-sm font-medium">
       <ListFilter aria-hidden size={16} className="mr-2 inline align-text-bottom" />
       {t("library.filters")}{active > 0 && ` (${active})`}
@@ -77,5 +79,16 @@ export function LibraryFilters({ options, values, change }: {
       {libraryFacets.map((field) => <Facet key={field} field={field} options={options?.[field] ?? []} selected={values[field] ?? []}
         change={(next) => change({ ...values, [field]: next })} />)}
     </div>
-  </details>;
+  </details>
+  {active > 0 && <div className="flex flex-wrap gap-2">
+    {libraryFacets.flatMap(field => (values[field] ?? []).map(key => {
+      const match = options?.[field].find(option => option.key === key);
+      const label = display(t, field, match ?? { key, value: key, tracks: 0 });
+      return <Button key={field + key} size="sm" icon={X} title={t("library.removeScope", { value: label })}
+        onClick={() => change({ ...values, [field]: values[field]?.filter(item => item !== key) })}>
+        {t(libraryFacetLabels[field])} · {label}
+      </Button>;
+    }))}
+  </div>}
+  </>;
 }

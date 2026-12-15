@@ -75,28 +75,28 @@ export function LibraryBrowseDetail({ album, query, filtered, close }: {
     <ol className="divide-y divide-zinc-200 dark:divide-zinc-800">
       {tracks.filter((tr) => !matchesOnly || tr.matched).map((tr) => {
         const active = player.current?.id === -tr.id;
-        return <li key={tr.id}>
-          <div className="flex items-center gap-1">
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
-            aria-current={active ? "true" : undefined} disabled={!tr.available}
-            title={tr.path} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)}>
-            <span className="w-10 shrink-0 text-right tabular-nums">{[tr.disc, tr.track].filter((n) => n != null).join(".")}</span>
-            <span className="min-w-0 flex-1 break-words">{tr.title}
-              {tr.artist && tr.artist !== a.artist && <span className="block text-xs">{tr.artist}</span>}
-            </span>
-            {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
-            <span className="hidden text-xs text-zinc-500 sm:block dark:text-zinc-400">{tr.format}</span>
-            <span className="tabular-nums">{formatDuration(tr.duration)}</span>
-            {active && player.playing ? t("player.pause") : t("player.play")}
-          </button>
-          {tr.available && <>
-            <Button icon={ListStart} size="sm" variant="ghost" iconOnly label={t("player.playNextTrack", { title: tr.title })}
-              onClick={() => player.playNext([libraryPlayTrack(tr, a)])} />
-            <Button icon={ListEnd} size="sm" variant="ghost" iconOnly label={t("player.appendTrack", { title: tr.title })}
-              onClick={() => player.append([libraryPlayTrack(tr, a)])} />
-          </>}
+        return <li key={tr.id} className="relative">
+          <div className="flex items-center gap-1 pr-8">
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded px-2 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 aria-current:bg-indigo-50 dark:hover:bg-zinc-800 dark:aria-current:bg-indigo-950"
+              aria-current={active ? "true" : undefined} disabled={!tr.available}
+              title={tr.path} onClick={() => active ? player.toggle() : play(matchesOnly ? matched : available, tr.id)}>
+              <span className="w-10 shrink-0 text-right tabular-nums">{[tr.disc, tr.track].filter((n) => n != null).join(".")}</span>
+              <span className="min-w-0 flex-1 break-words">{tr.title}
+                {tr.artist && tr.artist !== a.artist && <span className="block text-xs">{tr.artist}</span>}
+              </span>
+              {filtered && tr.matched && <Badge tone="info">{t("library.match")}</Badge>}
+              <span className="hidden text-xs text-zinc-500 sm:block dark:text-zinc-400">{tr.format}</span>
+              <span className="tabular-nums">{formatDuration(tr.duration)}</span>
+              {active && player.playing ? t("player.pause") : t("player.play")}
+            </button>
+            {tr.available && <>
+              <Button icon={ListStart} size="sm" variant="ghost" iconOnly label={t("player.playNextTrack", { title: tr.title })}
+                onClick={() => player.playNext([libraryPlayTrack(tr, a)])} />
+              <Button icon={ListEnd} size="sm" variant="ghost" iconOnly label={t("player.appendTrack", { title: tr.title })}
+                onClick={() => player.append([libraryPlayTrack(tr, a)])} />
+            </>}
           </div>
-          {tr.available && <SimilarMusic trackId={tr.id} artist={tr.artist} title={tr.title} />}
+          {tr.available && <SimilarMusic compact trackId={tr.id} artist={tr.artist} title={tr.title} />}
         </li>;
       })}
     </ol>
