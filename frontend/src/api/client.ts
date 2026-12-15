@@ -1,4 +1,5 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
+import type { WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
   LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
@@ -94,6 +95,7 @@ import type {
   AnalysisState,
   LyricsRequest,
   LyricsState,
+  ArtistOutput,
   ExportProfile,
   FolderListing,
   ExportProfileCreate,
@@ -197,6 +199,11 @@ export const api = {
     request<IntlImportPreview>(`api/workspace/intl-import?${new URLSearchParams({ workspace_id: String(workspace_id), offset: String(offset) })}`),
   resolveIntlImport: (workspace_id: number, action: "restore" | "keep", token?: string) =>
     writeHistory("api/workspace/intl-import", { method: "POST", ...json({ workspace_id, action, token }) }),
+  workspaceArtistCredits: () => request<WorkspaceArtistCredits>("api/workspace/artist-credits"),
+  confirmArtistCredit: (decision: WorkspaceArtistDecision) =>
+    writeHistory<HistoryResult & { tracks_changed: number }>("api/workspace/artist-credits", {
+      method: "POST", ...json(decision),
+    }),
   openWorkspace: (path: string) =>
     request<WorkspaceInfo>("api/workspace/open", {
       method: "POST",
@@ -600,7 +607,7 @@ export const api = {
   exportPlan: (b: ExportPlanInput) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>
-    request<{ tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
+    request<ArtistOutput & { tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
   recoveryPreview: (id: number) => request<{
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
     request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };
