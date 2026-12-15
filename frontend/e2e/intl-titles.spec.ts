@@ -173,11 +173,17 @@ test("one name applies to solo, confirmed inline and multi-value artist credits 
   await expect(artistCredit(albumartist).getByTestId("intl-artist-alternate")).toHaveText(`${alternate}、Hoshino, Inc.`);
   const forwardPreview = await openExportPreview(artistCredit(artistCredits[1]!.original));
   await expect(destination(forwardPreview, "flac").getByTestId("intl-export-ARTIST")).toHaveText(`${person} (${alternate}), RADWIMPS`);
+  await expect(destination(forwardPreview, "flac").getByTestId("intl-export-ARTISTS").locator("div")).toHaveText([
+    `${person} (${alternate})`, "RADWIMPS",
+  ]);
   const reversePreview = await openExportPreview(artistCredit(artistCredits[2]!.original));
   await expect(destination(reversePreview, "flac").getByTestId("intl-export-ARTIST")).toHaveText(`RADWIMPS,  ${person} (${alternate})`);
   const albumPreview = await openExportPreview(artistCredit(albumartist));
   await expect(destination(albumPreview, "flac").getByTestId("intl-export-ALBUMARTIST").locator("div")).toHaveText([
-    `${person} (${alternate})、${commaName} (Hoshino, Inc.)`, "RADWIMPS",
+    `${person} (${alternate})、${commaName} (Hoshino, Inc.), RADWIMPS`,
+  ]);
+  await expect(destination(albumPreview, "flac").getByTestId("intl-export-ALBUMARTISTS").locator("div")).toHaveText([
+    `${person} (${alternate})`, `${commaName} (Hoshino, Inc.)`, "RADWIMPS",
   ]);
   await panel.getByTestId("intl-clear").click();
   await expect(nameInput).toHaveValue(alternate);
