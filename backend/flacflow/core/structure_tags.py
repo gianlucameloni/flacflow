@@ -31,6 +31,7 @@ from ..i18n import LocalizedError, Msg
 from . import replaygain as rgm
 from . import tags as T
 from .export import verify as V
+from .export.artist_tags import project_artists
 from .export.flac_lite import decide as lite_decide
 from .export.flac_writer import PictureSpec, prepare_pictures, rewrite_metadata, tmp_path_for
 from .export.id3 import build_id3, write_id3
@@ -132,7 +133,7 @@ def path_tags(flac_tags: T.Tags, spec: DestSpec) -> tuple[T.Tags, T.Tags]:
 
 
 def wanted_tags(
-    flac_tags: T.Tags, cfg: DestinationConfig, source_mode: IntlMode = "off", fmt: str = DEFAULT_FORMAT,
+    flac_tags: T.Tags, cfg: DestinationConfig, source_mode: IntlMode = "off", fmt: str = DEFAULT_FORMAT, id3_version: str = "2.4",
 ) -> T.Tags:
     """Use the processed FLAC's names and gain values according to the destination profile."""
     original = source_names(flac_tags, source_mode, fmt)
@@ -140,6 +141,7 @@ def wanted_tags(
         out = writable_titles(T.writable(flac_tags), cfg.intl_titles)
     else:
         out = export_tags(T.writable(original), cfg.intl_titles, fmt)
+    out = project_artists(original, out, cfg, fmt, id3_version)
     out = rgm.strip_replaygain(out)
     out = {k: v for k, v in out.items() if k.casefold() not in {r.casefold() for r in rgm.R128_KEYS}}
     mode = cfg.replaygain
@@ -282,7 +284,7 @@ def _diff_flac(path: Path, spec: DestSpec, tags: T.Tags, pictures: list[PictureS
 
 def compare(spec: DestSpec, src: FlacSource, path: Path) -> TagDiff:
     """What differs between ``path`` and what the export would write for it (empty: up to date)."""
-    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format)
+    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format, spec.id3_version)
     if spec.name == "flac_lite":
         return _diff_flac(path, spec, tags, src.pictures)
     cover = wanted_cover(src, spec)
@@ -321,7 +323,7 @@ def _verify(spec: DestSpec, src: FlacSource, tmp: Path, tags: T.Tags, cover: Pre
 def write_tags(spec: DestSpec, src: FlacSource, path: Path, cancel: threading.Event) -> None:
     """Rewrite the tags and cover of ``path`` (never the audio): write a copy, verify it, rename it over
     the original. Raises on any failure, with the original untouched and no temporary file left."""
-    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format)
+    tags = wanted_tags(src.tags, spec.cfg, spec.source_intl_titles, spec.intl_format, spec.id3_version)
     cover = None if spec.name == "flac_lite" else wanted_cover(src, spec)
     tmp = tmp_path_for(path)
     try:

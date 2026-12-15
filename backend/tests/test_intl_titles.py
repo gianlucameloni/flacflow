@@ -941,17 +941,19 @@ def test_individual_artist_credits_round_trip_and_export(client, library, settin
     export = plan(client, ("flac",), [aid], profile=profile)
     assert export["ok"], export
     assert run_export(client, export)["totals"]["error"] == 0
-    for title, expected, original, tid in zip(
+    composed = mode in ("compose", "compose_keep")
+    name_out = f"{name} ({intl})" if composed else name
+    other_out = f"{other} (Hoshino, Inc.)" if composed else other
+    for title, credit, members, tid in zip(
         ("一", "二", "三", "四"),
-        ([f"{name} ({intl})"], [f"{name} ({intl}), RADWIMPS"], [f"RADWIMPS,  {name} ({intl})"], [other, f"{name} ({intl})"]),
-        orig_artists, ids,
+        (name_out, f"{name_out}, RADWIMPS", f"RADWIMPS,  {name_out}", f"{other}, {name_out}"),
+        ([], [name_out, "RADWIMPS"], ["RADWIMPS", name_out], [other, name_out]), ids,
         strict=True,
     ):
         audio = flac_of(settings.export_flac, f"{title}.flac")
-        composed = mode in ("compose", "compose_keep")
-        assert audio["ARTIST"] == (expected if composed else original)
-        combined = f"{name} ({intl})、{other} (Hoshino, Inc.)"
-        assert audio["ALBUMARTIST"] == [combined if composed else group, "RADWIMPS"]
+        assert audio["ARTIST"] == [credit] and audio.get("ARTISTS", []) == members
+        assert audio["ALBUMARTIST"] == [f"{name_out}、{other_out}, RADWIMPS"]
+        assert audio["ALBUMARTISTS"] == [name_out, other_out, "RADWIMPS"]
         for key in ("ARTIST_INTL", "ALBUMARTIST_INTL"):
             if mode in ("keep", "compose_keep"):
                 assert audio[key] == T.get_values(tags_of(client, tid), key)

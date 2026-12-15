@@ -45,8 +45,10 @@ def compare(session, settings, base: Path, item: PlanItem, cfg, intl, encoder_id
             return "unknown", None
         data = (settings.pictures_dir / f"{pic.hash}.{pic.ext}").read_bytes()
         specs.append(PictureSpec(data, pic.mime, int(ref.get("type", 3)), ref.get("description", ""), pic.hash))
-    expected = lossy_tags(track, cfg, intl)
     codec = track.codec if item.lossy else cfg.codec if isinstance(cfg, OpusConfig) else item.destination
+    enc = session.get(EncoderProfile, encoder_id) if codec == "mp3" and encoder_id else None
+    version = enc.id3_version if enc else "2.4"
+    expected = lossy_tags(track, cfg, intl, version)
     identical_audio = item.lossy or codec in ("flac", "flac_lite", "alac")
     if codec in ("flac", "flac_lite"):
         info = FLAC(dest).info
@@ -62,8 +64,7 @@ def compare(session, settings, base: Path, item: PlanItem, cfg, intl, encoder_id
         front = next((p for p in specs if p.pic_type == tags.FRONT_COVER), specs[0] if specs else None)
         cover = prepare(front.data, front.mime, opts, front.cache_key) if front else None
         if codec == "mp3":
-            enc = session.get(EncoderProfile, encoder_id) if encoder_id else None
-            ok, reason = verify._verify_id3(dest, expected, cover, enc.id3_version if enc else "2.4", enc.id3v1 if enc else False)
+            ok, reason = verify._verify_id3(dest, expected, cover, version, enc.id3v1 if enc else False)
         elif codec == "opus":
             ok, reason = verify._verify_opus_meta(OggOpus(dest), expected, cover)
         elif codec in ("alac", "aac"):

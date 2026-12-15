@@ -81,6 +81,11 @@ function DestinationTags({ destinations, tag, trackLabel }: {
 }) {
   const t = useT();
   const keys = [tag, `${tag}_ORIGINAL`, `${tag}_INTL`];
+  const plural = `${tag}S`;
+  if ((tag === "ARTIST" || tag === "ALBUMARTIST") &&
+      destinations.some((dest) => dest.outputs.some((out) => out.tags[plural]?.length))) {
+    keys.push(plural);
+  }
   return (
     <table className="w-full table-fixed text-left">
       <tbody className="divide-y divide-zinc-200 dark:divide-zinc-700">
@@ -97,7 +102,7 @@ function DestinationTags({ destinations, tag, trackLabel }: {
                   {error ? (
                     <p className="text-amber-700 dark:text-amber-300">{tMsg(error)}</p>
                   ) : (
-                    <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-zinc-800 dark:text-zinc-200 @lg:grid-cols-3">
+                    <dl className={`grid grid-cols-1 gap-x-3 gap-y-1 text-zinc-800 dark:text-zinc-200 ${keys.length === 4 ? "@lg:grid-cols-2 @3xl:grid-cols-4" : "@lg:grid-cols-3"}`}>
                       {keys.map((tag) => (
                         <div className="min-w-0" key={tag}>
                           <dt className="mb-0.5 font-mono text-[11px] text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">{tag}</dt>

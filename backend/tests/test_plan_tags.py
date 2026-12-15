@@ -138,7 +138,10 @@ def test_separate_intl_tags_match_preview_and_file(client, settings, codec, mode
     if composed:
         expected_base = {"ARTIST": ["Yuki (雪)", "Wind (風)"], "ALBUMARTIST": ["Yuki (雪)"],
                          "ALBUM": ["Night (夜)"], "TITLE": ["Rain (雨)"]}
-    expected = {**expected_base, **international}
+    expected = {
+        **expected_base, **international,
+        "ARTIST": [", ".join(expected_base["ARTIST"])], "ARTISTS": expected_base["ARTIST"],
+    }
     assert {k: preview[k] for k in expected} == expected
     run = run_export(client, pl)
     assert run["status"] == "done" and run["totals"]["verified"] == 1, run
@@ -190,8 +193,8 @@ def test_international_primary_and_original_tags_round_trip(client, settings, co
     assert result.status_code == 200, result.text
     preview = {k.upper(): v for k, v in result.json()["tags"].items()}
     expected = {
-        "ARTIST": ["Yuki", "風", "Moon"], "ARTIST_ORIGINAL": ["雪", "風", "月"],
-        "ALBUMARTIST": ["Yuki", "風"], "ALBUMARTIST_ORIGINAL": ["雪", "風"],
+        "ARTIST": ["Yuki, 風, Moon"], "ARTISTS": ["Yuki", "風", "Moon"], "ARTIST_ORIGINAL": ["雪", "風", "月"],
+        "ALBUMARTIST": ["Yuki, 風"], "ALBUMARTISTS": ["Yuki", "風"], "ALBUMARTIST_ORIGINAL": ["雪", "風"],
         "ALBUM": ["Night"], "ALBUM_ORIGINAL": ["夜"], "TITLE": ["雨"],
     }
     assert {k: preview[k] for k in expected} == expected
@@ -204,13 +207,49 @@ def test_international_primary_and_original_tags_round_trip(client, settings, co
         actual = dict(FLAC(path))
     elif codec == "mp3":
         assert ID3(path)["TXXX:ARTIST_ORIGINAL"].text == expected["ARTIST_ORIGINAL"]
+        assert ID3(path)["TPE1"].text == expected["ARTIST"]
+        assert ID3(path)["TXXX:ARTISTS"].text == expected["ARTISTS"]
         _, actual, _ = read_lossy(path)
     elif codec == "opus":
         actual = {k: v for k, v in dict(OggOpus(path)).items() if k.upper() != "METADATA_BLOCK_PICTURE"}
     else:
+        assert [bytes(v) for v in MP4(path)["----:com.apple.iTunes:ARTISTS"]] == [v.encode() for v in expected["ARTISTS"]]
         actual = _finish(atoms_to_tags(MP4(path).tags))
     assert {k.upper(): v for k, v in actual.items()} == preview
     assert hash_tree(settings.source) == snapshot
+
+
+@pytest.mark.parametrize("separator", ["", " | "])
+def test_id3v23_artist_list_separator_matches_preview_and_written_frames(client, settings, separator):
+    source = hires(settings)
+    audio = FLAC(source)
+    audio["ARTIST"] = ["Duo, Inc.", "Yuki"]
+    audio["ALBUMARTISTS"] = ["Momo", "Neko"]
+    audio.save()
+    open_ws(client)
+    [enc, *_] = client.get("/api/encoder-profiles").json()
+    enc_id = enc.pop("id")
+    assert client.put(f"/api/encoder-profiles/{enc_id}", json={**enc, "id3_version": "2.3"}).is_success
+    profile = put_profile(client, mp3={"artist_separator": separator, "encoder_profile_id": enc_id})
+    pl = plan(client, ["mp3"], profile=profile)
+    preview = client.post(URL, json=request_for(pl, "mp3")).json()
+    assert preview["artist_mode"] == "credit_list" and preview["artist_separator"] == separator
+    assert preview["id3_version"] == "2.3"
+    tags = preview["tags"]
+    assert tags["ARTIST"] == ["Duo, Inc., Yuki"] and tags["ALBUMARTIST"] == ["Momo, Neko"]
+    assert tags.get("ARTISTS") == (["Duo, Inc. | Yuki"] if separator else None)
+    assert tags.get("ALBUMARTISTS") == (["Momo | Neko"] if separator else None)
+    run = run_export(client, pl)
+    assert run["totals"]["verified"] == 1, run
+    path = settings.export_mp3 / pl["items"][0]["path"]
+    frames = ID3(path, translate=False)
+    assert frames.version[:2] == (2, 3) and frames["TPE1"].text == tags["ARTIST"]
+    assert frames["TPE2"].text == tags["ALBUMARTIST"]
+    if separator:
+        assert frames["TXXX:ARTISTS"].text == tags["ARTISTS"]
+        assert frames["TXXX:ALBUMARTISTS"].text == tags["ALBUMARTISTS"]
+    else:
+        assert all(key not in frames for key in ("TXXX:ARTISTS", "TXXX:ALBUMARTISTS"))
 
 
 @pytest.mark.parametrize(("mode", "primary", "keep_intl", "keep_original"), [

@@ -303,7 +303,7 @@ def _audit_one(
     if not path.is_file():
         return {"state": "unknown", "reasons": [Msg("plan.dir_at_dest")]}
     before = path.stat()
-    values = lossy_tags(track, cfg, intl_format)
+    values = lossy_tags(track, cfg, intl_format, enc.id3_version if enc else "2.4")
     ignore: set[str] = set()
     if not track.lossy and cfg.replaygain != "off":
         # The writer replaces these tags after measuring the audio. It can omit them on

@@ -44,6 +44,7 @@ MD5_EXT = "md5"
 OPUS_DEFAULT_BITRATE = 160
 AAC_DEFAULT_BITRATE = 256
 OPUS_SAMPLE_RATE = 48000  # Opus always runs at 48 kHz
+ArtistMode = Literal["credit_list", "credit_only", "keep"]
 
 
 class EncoderProfileIn(BaseModel):
@@ -95,6 +96,15 @@ class DestinationConfig(BaseModel):
     playlist: bool = False  # one <album>.m3u8 per album folder (DESIGN 13.11)
     lrc: bool = True  # <track>.lrc next to every track with SYNCEDLYRICS (DESIGN 18.1)
     intl_titles: IntlMode = "compose"
+    artist_mode: ArtistMode = "credit_list"
+    artist_separator: str = ""  # optional separator for the plural artist tags in ID3v2.3
+
+    @field_validator("artist_separator")
+    @classmethod
+    def _artist_separator(cls, v: str) -> str:
+        if len(v) > 32 or (v and not v.isprintable()):
+            raise LocalizedValueError(Msg("profile.artist_separator_invalid"))
+        return v
 
     @field_validator("base_path")
     @classmethod

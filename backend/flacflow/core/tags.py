@@ -165,6 +165,11 @@ def main_artist(value: str | None) -> str:
     return re.sub(r"\s+", " ", out).strip()
 
 
+def artist_credit(names: list[str]) -> str:
+    """The readable credit for separately stored names, preserving each name as written."""
+    return ", ".join(name for name in names if name.strip())
+
+
 # ---------------------------------------------------------------- FLAC reading
 
 

@@ -398,6 +398,7 @@ EN: dict[str, Any] = {
     "profile.cbr_invalid": "invalid CBR bitrate: {value}",
     "profile.abr_range": "ABR bitrate out of range (8-320)",
     "profile.base_invalid": "invalid base folder",
+    "profile.artist_separator_invalid": "the artist list separator must be at most 32 printable characters",
     "profile.template_empty": "empty template",
     "profile.template_invalid": "invalid template: {error}",
     "profile.cover_size": "cover size out of range (100-10000)",
@@ -1213,4 +1214,7 @@ EN: dict[str, Any] = {
     "versions.excluded": "An album in this selection was set aside. Review that copy again to include it.",
     "versions.pending": "Review the possible copies of the selected albums before continuing.",
     "cs.online_fill": {"one": "Tags filled from {source} ({n} tag)", "other": "Tags filled from {source} ({n} tags)"},
+    "cs.artist_credit": {"one": "Reviewed artist credit “{name}” ({n} track)", "other": "Reviewed artist credit “{name}” ({n} tracks)"},
+    "artist_credit.changed": "The workspace or credit changed. Review the current credit before saving.",
+    "artist_credit.busy": "Wait for export or cleanup to finish before reviewing artist credits.",
 }

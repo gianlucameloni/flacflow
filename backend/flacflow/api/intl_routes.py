@@ -143,13 +143,18 @@ def new_intl_values(
 
 
 def _update_credit(
-    edit: Edit, orig: list[str], layouts: dict[str, credits.Credit],
-) -> str | list[str]:
+    edit: Edit, orig: list[str], current: list[str], layouts: dict[str, credits.Credit],
+) -> list[str]:
     if edit.credit_separators is None:
-        for original in list(layouts):
-            if edit.original is None or same(edit.original, original):
-                del layouts[original]
-        return edit.value
+        translated = new_intl_values(orig, current, edit.value, edit.original)
+        for i, original in enumerate(orig):
+            layout = layouts.get(original)
+            if layout is None or (edit.original is not None and not same(edit.original, original)):
+                continue
+            value = translated[i] if i < len(translated) else ""
+            if not layout.matches(value):
+                layouts[original] = credits.confirmed_credit(original, layout.separators, value)
+        return translated
 
     original = edit.original
     separators = edit.credit_separators
@@ -161,13 +166,14 @@ def _update_credit(
         raise overlay.OverlayError(Msg("intl.credit_invalid"))
 
     if not separators:
-        layouts.pop(original, None)
-        return values[0]
+        if len(parts) > 1 or original in layouts:
+            layouts[original] = credits.confirmed_credit(original, [], values[0])
+        return new_intl_values(orig, current, values[0], original, exact=True)
     names = credits.divide(parts, separators)[::2]
     international = ["" if same(name, value) else value.strip() for name, value in zip(names, values, strict=True)]
     credit = credits.Credit(original, separators, international)
     layouts[original] = credit
-    return credit.alternate
+    return new_intl_values(orig, current, credit.alternate, original, exact=True)
 
 
 def _edit_ops(tracks: dict[int, Track], edits: list[Edit]) -> dict[int, list[overlay.TagOp]]:
@@ -183,18 +189,16 @@ def _edit_ops(tracks: dict[int, Track], edits: list[Edit]) -> dict[int, list[ove
             if track is None:
                 raise overlay.OverlayError(Msg("intl.track_not_in_album", id=tid))
             orig = T.get_values(track.current_tags, base)
-            value = edit.value
+            current = working.get((tid, key), T.get_values(track.current_tags, key))
             if artist:
                 layout_key = credits.layout_key(base)
                 layouts = credits.decode_layouts(
                     working.get((tid, layout_key), T.get_values(track.current_tags, layout_key))
                 )
-                value = _update_credit(edit, orig, layouts)
+                working[(tid, key)] = _update_credit(edit, orig, current, layouts)
                 working[(tid, layout_key)] = [c.serialized() for c in layouts.values()]
-            working[(tid, key)] = new_intl_values(
-                orig, working.get((tid, key), T.get_values(track.current_tags, key)),
-                value, edit.original, exact=edit.credit_separators is not None,
-            )
+            else:
+                working[(tid, key)] = new_intl_values(orig, current, edit.value, edit.original)
     ops: dict[int, list[overlay.TagOp]] = {}
     for (tid, key), values in working.items():
         ops.setdefault(tid, []).append(overlay.TagOp("set", key, values) if values else overlay.TagOp("remove", key))
@@ -255,6 +259,8 @@ def export_preview(
     ]
     lossy_tracks = [track for track in tracks.values() if track.lossy]
     keys = (body.tag, body.tag + T.ORIGINAL_SUFFIX, body.tag + T.INTL_SUFFIX)
+    if body.tag in T.INTL_ARTIST_BASES:
+        keys += (body.tag + "S",)
     fmt = profiles.get_intl_format(session)
     destinations: list[dict[str, Any]] = []
     for profile in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))):

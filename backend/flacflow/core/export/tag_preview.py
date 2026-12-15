@@ -11,6 +11,7 @@ from .. import replaygain, tags
 from ..convert import _finish
 from ..intl_compose import COMPOSE_MODES
 from ..lossy import _id3_tags
+from .artist_tags import project_artists
 from .id3 import build_id3
 from .lossy_encoder import atoms_to_tags, build_mp4_atoms
 from .profiles import DestinationConfig, OpusConfig
@@ -22,7 +23,7 @@ SCROBBLE_KEYS = ("ARTIST", "TITLE")
 def planned_tags(
     track: Track, destination: str, cfg: DestinationConfig, intl_format: str, id3_version: str
 ) -> tuple[tags.Tags, bool, dict[str, list[str]]]:
-    values = lossy_tags(track, cfg, intl_format)
+    values = lossy_tags(track, cfg, intl_format, id3_version)
     codec = cfg.codec if isinstance(cfg, OpusConfig) else destination
     pending = not track.lossy and cfg.replaygain != "off"
     if pending:
@@ -37,8 +38,8 @@ def planned_tags(
     if cfg.intl_titles in COMPOSE_MODES:
         # Compare in the destination's representation so merged ID3v2.3 text and ordinary punctuation
         # in source tags don't look like names composed by the export.
-        original = _project({k: v for k, v in track.current_tags.items() if k.upper() in SCROBBLE_KEYS},
-                            codec, id3_version)
+        source = {k: v for k, v in track.current_tags.items() if k.upper() in (*SCROBBLE_KEYS, "ARTISTS")}
+        original = _project(project_artists(source, source, cfg, intl_format, id3_version), codec, id3_version)
         composed = [key for key in SCROBBLE_KEYS if key not in missing
                     and tags.get_values(projected, key) != tags.get_values(original, key)]
     return projected, pending, {"missing": missing, "composed": composed}

@@ -1400,6 +1400,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           loading={openTags.side === "source" ? allTracks.isPending : destinationTags.isPending}
           error={openTags.side === "source" ? allTracks.error?.message : destinationTags.error?.message}
           gainPending={openTags.side === "destination" && destinationTags.data?.gain_pending}
+          artistOutput={openTags.side === "destination" ? destinationTags.data : undefined}
           scrobble={openTags.side === "destination" ? destinationTags.data?.scrobble : undefined}
           onClose={closeTags}
         />

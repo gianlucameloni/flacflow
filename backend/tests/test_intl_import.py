@@ -70,6 +70,21 @@ def test_import_preview_restore_and_undo_across_reload(client, settings, make_fl
         assert restarted.get("/api/tracks").json()["tracks"][0]["tags"] == track["tags"]
 
 
+def test_import_restores_joined_artist_credit_with_corroborating_list(client, settings, make_flac):
+    make_flac(settings.source / "Imported" / "01.flac", [
+        ("ARTIST", "Hikaru, Sakura"), ("ARTISTS", "Hikaru"), ("ARTISTS", "Sakura"),
+        ("ARTIST_ORIGINAL", "ひかる"), ("ARTIST_ORIGINAL", "さくら"),
+    ])
+    ws = open_import(client)
+    plan = preview(client, ws)
+    assert plan["restorable"] == 1 and plan["rows"][0]["restored_intl"] == ["Hikaru", "Sakura"]
+    result = client.post("/api/workspace/intl-import", json={"workspace_id": ws["id"], "action": "restore", "token": plan["token"]})
+    assert result.is_success, result.text
+    assert client.get("/api/tracks").json()["tracks"][0]["tags"] == {
+        "ARTIST": ["ひかる", "さくら"], "ARTISTS": ["ひかる", "さくら"], "ARTIST_INTL": ["Hikaru", "Sakura"],
+    }
+
+
 def test_import_rules_preserve_originals_until_choice_and_stale_preview_is_rejected(client, settings, make_flac):
     make_flac(settings.source / "Imported" / "01.flac", [
         ("ARTIST", "One"), ("ALBUM", "Two"), ("TITLE", "English"), ("title_original", "日本語"),

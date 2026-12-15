@@ -936,7 +936,16 @@ export type IntlTitleMode =
   | "intl" | "intl_keep" | "intl_both"
   | "compose" | "compose_keep" | "compose_both";
 
+export type ArtistMode = "credit_list" | "credit_only" | "keep";
+export interface ArtistOutput {
+  artist_mode: ArtistMode;
+  artist_separator: string;
+  id3_version: "2.3" | "2.4" | null;
+}
+
 export interface DestinationConfig {
+  artist_mode?: ArtistMode;
+  artist_separator?: string;
   enabled: boolean;
   /** absolute container path inside an allowed export root */
   base_path: string;
