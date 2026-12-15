@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Archive, ArrowRight, ChevronDown, Play, X } from "lucide-react";
 import { Suspense, lazy, useState } from "react";
 import { api } from "../api/client";
+import type { WorkspaceArtistCredits } from "../api/artistCredits";
 import type { AlbumSummary, PipelineRequest, Progress as LoadProgress } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { toPlayItem, usePlayer } from "../components/Player";
@@ -22,6 +23,7 @@ import { LibraryNotice } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
 import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
 import { ChangedLegend, WorkspaceActionBar } from "../components/WorkspaceActionBar";
+import { WorkspaceArtistCreditReview } from "../components/WorkspaceArtistCreditReview";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { albumTitle, fmtSize, formatDuration } from "../lib";
 import { Alert } from "../components/ui/Alert";
@@ -62,7 +64,10 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
-function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void }) {
+function AlbumRow({ a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
+  onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
+  multiArtist: boolean; reviewCredits?: () => void;
+}) {
   const t = useT();
   const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
@@ -94,6 +99,14 @@ function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () =>
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
         </div>
+        {(multiArtist || reviewCredits) && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {multiArtist && <Badge tone="info" data-testid="workspace-multi-artist">{t("artistCredits.multiple")}</Badge>}
+            {reviewCredits && <button type="button" className="link text-xs" onClick={reviewCredits}>
+              {t("artistCredits.review")}
+            </button>}
+          </div>
+        )}
       </td>
       <td className="px-3 py-2">
         <SourceBadge kind={a.source_kind} summary={a.source_summary} />
@@ -108,7 +121,11 @@ function AlbumRow({ a, checked, onToggle, compare, onListen }: { onListen: () =>
   );
 }
 
-function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: { workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null; missing?: string; onClearMissing: () => void }) {
+function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, artistCredits, onReviewCredits }: {
+  workspaceId: number | undefined; compare: Map<number, () => void>; flowSlot: HTMLElement | null;
+  missing?: string; onClearMissing: () => void;
+  artistCredits?: WorkspaceArtistCredits; onReviewCredits: (albumId: number) => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const wsLoaded = useWorkspaceLoaded();
@@ -151,6 +168,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: 
       </p>
     );
   const list = todo ? all.filter((a) => todo.has(a.id)) : all;
+  const multiple = new Set(artistCredits?.multiple_album_ids);
+  const toReview = new Set(artistCredits?.pending.flatMap((credit) => credit.tracks.map((track) => track.album_id)));
   // scope everywhere = the picked albums, else every album (DESIGN 18.5)
   const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
   const tracks = allTracks.data?.tracks ?? [];
@@ -265,6 +284,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare }: 
                 a={a}
                 checked={picked.has(a.id)}
                 compare={compare.get(a.id)}
+                multiArtist={multiple.has(a.id)}
+                reviewCredits={toReview.has(a.id) ? () => onReviewCredits(a.id) : undefined}
                 onListen={() => {
                   player.prepareAudio();
                   if (!listen.isPending) listen.mutate(a.id);
@@ -329,6 +350,12 @@ export function WorkspacePage() {
   type View = "albums" | "tracks" | "review";
   const [savedView, saveView] = usePersistentState<{ workspaceId: number; view: View } | null>("flacflow.workspaceView", null);
   const workspaceId = ws.data?.id;
+  const credits = useQuery({
+    queryKey: ["albums", "artist-credits", workspaceId],
+    queryFn: api.workspaceArtistCredits,
+    enabled: ws.data?.status === "loaded",
+  });
+  const [creditReview, setCreditReview] = useState<{ workspaceId: number; albumId?: number } | null>(null);
   const view = search.view ?? (savedView && savedView.workspaceId === workspaceId ? savedView.view : "albums");
   const setView = (value: View) => {
     if (workspaceId != null) saveView({ workspaceId, view: value });
@@ -397,6 +424,8 @@ export function WorkspacePage() {
   const review = workspaceReviewItems(albums.data ?? []);
   const versionGroups = matches?.groups ?? [];
   const reviewCount = review.block.length + review.decision.length + versionGroups.length;
+  const artistCredits = credits.data?.workspace_id === w.id ? credits.data : undefined;
+  const pendingCredits = artistCredits?.pending ?? [];
 
   return (
     <div className="space-y-4">
@@ -473,7 +502,9 @@ export function WorkspacePage() {
         <div ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
-        <AlbumList key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing} onClearMissing={() => setSearch({})} />
+        <AlbumList key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}
+          onClearMissing={() => setSearch({})} artistCredits={artistCredits}
+          onReviewCredits={(albumId) => w.id != null && setCreditReview({ workspaceId: w.id, albumId })} />
       </TabPanel>
       <TabPanel idPrefix="ws-view" value="tracks" active={view === "tracks"}>
         <Suspense
@@ -494,10 +525,24 @@ export function WorkspacePage() {
         ) : albums.error ? (
           <Alert tone="error">{albums.error.message}</Alert>
         ) : (
-          <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review}
-            versions={versionGroups} onCompare={setComparison} />
+          <>
+            {pendingCredits.length > 0 && w.id != null && (
+              <div className="card mb-4 flex flex-wrap items-center justify-between gap-2 p-3">
+                <span className="text-sm">{t("artistCredits.pending", { n: pendingCredits.length })}</span>
+                <Button size="sm" onClick={() => setCreditReview({ workspaceId: w.id! })}>{t("artistCredits.review")}</Button>
+              </div>
+            )}
+            <WorkspaceReview workspaceId={w.id} flowSlot={flowSlot} albums={albums.data ?? []} review={review}
+              versions={versionGroups} onCompare={setComparison} />
+          </>
         )}
       </TabPanel>
+      {creditReview && creditReview.workspaceId === w.id && (
+        <WorkspaceArtistCreditReview workspaceId={creditReview.workspaceId} albums={albums.data ?? []}
+          credits={pendingCredits.filter((credit) => creditReview.albumId === undefined
+            || credit.tracks.some((track) => track.album_id === creditReview.albumId))}
+          onClose={() => setCreditReview(null)} />
+      )}
       {dialog}
       <BulkFillReview open={search.bulkfill === "1"} onClose={() => setSearch(search.missing ? { missing: search.missing } : {})} />
       <TagCoverageDialog

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -86,7 +87,6 @@ def decode_layouts(values: list[str]) -> dict[str, Credit]:
         if (
             isinstance(original, str)
             and isinstance(separators, list)
-            and separators
             and all(type(i) is int for i in separators)
             and valid_separators(choices(original), separators)
             and isinstance(international, list)
@@ -95,6 +95,63 @@ def decode_layouts(values: list[str]) -> dict[str, Credit]:
         ):
             out[original] = Credit(original, separators, international)
     return out
+
+
+def _name(value: str) -> str:
+    return unicodedata.normalize("NFC", value.strip()).casefold()
+
+
+def _structured_match(original: str, names: list[str]) -> bool:
+    """Recognize boundaries already described by the companion plural tag."""
+    parts = choices(original)
+    remaining = iter(names)
+    wanted = next(remaining)
+    start = 0
+    for stop in range(1, len(parts), 2):
+        if _name("".join(parts[start:stop])) == wanted:
+            wanted = next(remaining, "")
+            if not wanted:
+                return False
+            start = stop + 1
+    return _name("".join(parts[start:])) == wanted and next(remaining, None) is None
+
+
+def workspace_credit(tags: T.Tags, base: str) -> tuple[bool, str | None]:
+    """Return whether a field has multiple named artists and whether its primary credit needs review."""
+    originals = [value for value in T.get_values(tags, base) if value.strip()]
+    names = [_name(value) for value in T.get_values(tags, base + "S") if value.strip()]
+    multiple_names = len(set(names)) > 1
+    if len(originals) != 1:
+        return len({_name(value) for value in originals}) > 1 or multiple_names, None
+    original = originals[0]
+    saved = layouts(tags, base).get(original)
+    if saved is not None:
+        return bool(saved.separators) or multiple_names, None
+    if _name(original) in names or (multiple_names and _structured_match(original, names)):
+        return multiple_names, None
+    parts = choices(original)
+    possible = any(valid_separators(parts, [i]) for i in range(1, len(parts), 2))
+    return multiple_names, original if possible else None
+
+
+def confirmed_credit(original: str, separators: list[int], international: str) -> Credit:
+    """Retain aligned translated names when the current alternate has the same boundaries."""
+    parts = choices(original)
+    names = divide(parts, separators)[::2]
+    alternate = choices(international)
+    blank = Credit(original, separators, [""] * len(names))
+    if not international.strip() or not valid_separators(alternate, separators):
+        return blank
+    if len(alternate) != len(parts) and separators:
+        return blank
+    if any(alternate[i] != parts[i] for i in separators):
+        return blank
+    values = [
+        translated.strip() if _name(name) != _name(translated) else ""
+        for name, translated in zip(names, divide(alternate, separators)[::2], strict=True)
+    ]
+    credit = Credit(original, separators, values)
+    return credit if credit.matches(international) else blank
 
 
 def review_rows(tags_by_track: dict[int, T.Tags]) -> list[dict[str, Any]]:

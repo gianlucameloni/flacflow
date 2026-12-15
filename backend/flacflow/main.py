@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .api.accuraterip_routes import router as accuraterip_router
 from .api.analysis_routes import router as analysis_router
+from .api.artist_credit_routes import router as artist_credit_router
 from .api.backup_routes import router as backup_router
 from .api.check_routes import router as check_router
 from .api.compare_routes import router as compare_router
@@ -363,6 +364,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(library_listening_router)
     app.include_router(library_shared_router)
     app.include_router(intl_router)
+    app.include_router(artist_credit_router)
     app.include_router(online_fill_router)
     app.include_router(online_fill_job_router)
     app.include_router(settings_router)

@@ -398,6 +398,7 @@ IT: dict[str, Any] = {
     "profile.cbr_invalid": "bitrate CBR non valido: {value}",
     "profile.abr_range": "bitrate ABR fuori intervallo (8-320)",
     "profile.base_invalid": "cartella base non valida",
+    "profile.artist_separator_invalid": "il separatore dell'elenco artisti può contenere al massimo 32 caratteri stampabili",
     "profile.template_empty": "template vuoto",
     "profile.template_invalid": "template non valido: {error}",
     "profile.cover_size": "dimensione copertina fuori intervallo (100-10000)",
@@ -1213,4 +1214,7 @@ IT: dict[str, Any] = {
     "versions.excluded": "Un album selezionato è stato messo da parte. Rivedi la copia per includerla.",
     "versions.pending": "Rivedi le possibili copie degli album selezionati prima di continuare.",
     "cs.online_fill": {"one": "Tag compilati da {source} ({n} tag)", "other": "Tag compilati da {source} ({n} tag)"},
+    "cs.artist_credit": {"one": "Credito artista «{name}» controllato ({n} brano)", "other": "Credito artista «{name}» controllato ({n} brani)"},
+    "artist_credit.changed": "Il workspace o il credito è cambiato. Controlla il credito aggiornato prima di salvare.",
+    "artist_credit.busy": "Attendi la fine dell’esportazione o della pulizia prima di controllare i crediti degli artisti.",
 }
