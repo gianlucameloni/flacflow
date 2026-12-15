@@ -38,8 +38,15 @@ class Receiver:
                 })
                 code = outer.statuses.pop(0) if outer.statuses else 200
                 self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", "/redirect")
                 self.end_headers()
                 self.wfile.write(b"ok")
+
+            def do_GET(self) -> None:  # noqa: N802
+                outer.requests.append({"path": self.path})
+                self.send_response(200)
+                self.end_headers()
 
             def log_message(self, *a) -> None:  # noqa: ANN002
                 pass
@@ -688,3 +695,38 @@ def test_manual_purchase_queue_order_and_workspace_guard(client, watcher, settin
     assert open_next("One").status_code == 202
     wait_loaded(client)
     assert client.get("/api/purchases").json()["queue"] == []
+
+
+def test_store_containing_only_zip(client, watcher, settings, make_flac, tmp_path):
+    mk_zip(make_flac, tmp_path, settings.source / "Bandcamp" / "Night.zip")
+    for _ in range(2):
+        client.post("/api/purchases/check").raise_for_status()
+        assert names(client) == ["Bandcamp/Night.zip"]
+
+
+@pytest.mark.parametrize("new_url", ["http://other", "https://server", "http://server:8080"])
+def test_secrets_are_bound_to_origin(new_url):
+    old = {"url": "http://server", "token": "private", "headers": {"X-Key": "private"}}
+    assert nt.clean_config("ntfy", {"url": new_url, "topic": "a"}, old)["token"] == ""
+    assert nt.clean_config("webhook", {"url": new_url}, old)["headers"] == {}
+    assert nt.clean_config("gotify", {"url": "http://SERVER:80/a"}, old)["token"] == "private"
+
+
+def test_notification_import_with_changed_origin_drops_stored_secret(client):
+    make_target(client, name="g", kind="gotify", token="private")
+    doc = client.get("/api/settings/file").json()
+    doc["notifications"][0]["url"] = "https://new.example"
+    result = client.post("/api/settings/file/import", json={"document": doc, "mode": "merge"})
+    assert result.status_code == 200
+    target = client.get("/api/notifications").json()["targets"][0]
+    assert not target["enabled"] and not target["has_token"]
+
+
+def test_notification_redirect_is_not_followed(rx):
+    import urllib.error
+
+    rx.statuses = [302]
+    with pytest.raises(urllib.error.HTTPError) as error:
+        nt._post(rx.url, b"{}", {"X-Gotify-Key": "fixture"})
+    assert error.value.code == 302
+    assert len(rx.requests) == 1

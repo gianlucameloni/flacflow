@@ -37,6 +37,7 @@ import numpy as np
 from ..i18n import Msg, raw
 from .analysis import AnalysisError
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 
 BLOCK_SECONDS = 3.0
 TOP_FRACTION = 0.2
@@ -249,7 +250,7 @@ def measure_file(
     own estimate (it is evaluated on every sample, which matters for clipped material)."""
     ch = max(1, channels or 2)
     cmd = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-v", "info", "-i", str(path), "-vn",
+        "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-v", "info", *LOCAL_AUDIO, "-i", str(path), "-vn",
         "-filter_complex", _GRAPH,
         "-map", "[a]", "-f", "s32le", "-c:a", "pcm_s32le", "pipe:1",
         "-map", "[tp]", "-f", "null", "-",

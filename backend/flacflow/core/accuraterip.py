@@ -19,6 +19,9 @@ from mutagen import MutagenError
 from mutagen.flac import FLAC
 
 from ..i18n import LocalizedError, Msg
+from .export.mp3_encoder import ProcessRegistry
+
+DECODERS = ProcessRegistry()
 
 SAMPLES_PER_SECTOR = 588
 DISCARD = SAMPLES_PER_SECTOR * 5
@@ -99,14 +102,17 @@ def flac_checksums(path: Path, samples: int, first: bool, last: bool) -> tuple[i
            "--endian=little", "--sign=signed", "--", str(path)]
     try:
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            DECODERS.add(process)
             assert process.stdout is not None
             try:
                 crcs = checksums(iter(lambda: process.stdout.read(1024 * 1024), b""), samples, first, last)
+                if process.wait():
+                    raise AccurateRipError(Msg("accuraterip.unreadable"))
             except BaseException:
                 process.kill()
                 raise
-            if process.wait():
-                raise AccurateRipError(Msg("accuraterip.unreadable"))
+            finally:
+                DECODERS.remove(process)
     except (OSError, ValueError) as exc:
         raise AccurateRipError(Msg("accuraterip.unreadable")) from exc
     return crcs

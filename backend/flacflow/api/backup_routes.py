@@ -75,7 +75,7 @@ def download(
     if path is None:
         raise fail(404, "backup.not_found")
     media = "application/json" if kind == "json" else "application/vnd.sqlite3"
-    return FileResponse(path, media_type=media, filename=path.name)
+    return FileResponse(path, media_type=media, filename=path.name, headers={"Cache-Control": "no-store"})
 
 
 @router.delete("/{name}", status_code=204)

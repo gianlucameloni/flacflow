@@ -29,6 +29,7 @@ import numpy as np
 
 from ..i18n import LocalizedError, Msg, dec, join, raw
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 
 ANALYSIS_VERSION = 2  # 2: adds ``levels`` (DR, true peak, clipping; DESIGN 17.6)
 
@@ -103,7 +104,7 @@ def ffmpeg_decoder(
     def decode(start: float, length: float) -> np.ndarray:
         cmd = [
             "ffmpeg", "-nostdin", "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-t",
-            f"{length:.3f}", "-i", str(path), "-vn", "-map", "0:a:0", "-f", "s32le",
+            f"{length:.3f}", *LOCAL_AUDIO, "-i", str(path), "-vn", "-map", "0:a:0", "-f", "s32le",
             "-c:a", "pcm_s32le", "-",
         ]  # fmt: skip
         try:

@@ -150,6 +150,8 @@ class Guard:
                 entries.append(("workspace", wd))
         entries.append(("source", src))
         entries.append(("config", settings.config.resolve()))
+        if settings.staging is not None:
+            entries.append(("staging", settings.staging_dir.resolve()))
         if with_archive:
             for ar in settings.archive_root_paths:
                 entries.append(("archive", ar.resolve()))

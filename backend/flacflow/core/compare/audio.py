@@ -27,6 +27,7 @@ from ...i18n import LocalizedError, Msg, raw
 from .. import replaygain as rgm
 from ..analysis import find_cutoff, plan_windows, power_spectrum
 from ..export.mp3_encoder import ProcessRegistry, has_soxr, target_sample_rate
+from ..media_input import LOCAL_AUDIO
 
 MAX_LAG = 4096  # samples, half-width of the fine alignment search
 SEGMENT_SECONDS = 10.0
@@ -49,7 +50,7 @@ def decode_f32(
     if has_soxr():
         opts.append("resampler=soxr")
     cmd = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(path), "-map", "0:a:0",
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(path), "-map", "0:a:0",
         "-vn", "-sn", "-dn", "-af", "aresample=" + ":".join(opts), "-ac", str(channels),
         "-f", "f32le", "-y", str(out),
     ]  # fmt: skip

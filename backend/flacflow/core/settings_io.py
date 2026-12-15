@@ -720,14 +720,15 @@ def _apply_notifications(session: Session, items: list[dict[str, Any]], mode: Mo
         if row is None:
             row = NotificationTarget(name=d["name"], position=pos)
             pos += 1
-            if d["kind"] == "gotify" and not cfg.get("token"):
-                enabled = False
-        elif not d["has_secret"] and row.kind == d["kind"]:  # the file carries no secrets: keep ours
+        elif (not d["has_secret"] and row.kind == d["kind"]
+              and nt.same_origin((row.config or {}).get("url"), cfg.get("url"))):
             old = row.config or {}
             if d["kind"] in ("ntfy", "gotify"):
                 cfg["token"] = old.get("token", "")
             else:
                 cfg["headers"] = dict(old.get("headers") or {})
+        if d["kind"] == "gotify" and not cfg.get("token"):
+            enabled = False
         row.kind, row.enabled, row.config, row.events = d["kind"], enabled, cfg, d["events"]
         session.add(row)
 

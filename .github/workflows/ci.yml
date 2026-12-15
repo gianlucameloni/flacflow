@@ -259,8 +259,13 @@ jobs:
           file: Containerfile
           platforms: linux/amd64
           push: false
+          load: true
+          tags: flacflow:smoke
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Import WAV and ALAC in the final image
+        run: docker run --rm -i flacflow:smoke python - < container/smoke.py
 
   release:
     name: Release (semantic-release)

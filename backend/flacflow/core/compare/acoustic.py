@@ -10,13 +10,14 @@ import numpy as np
 
 from ...i18n import Msg
 from ..export.mp3_encoder import ProcessRegistry
+from ..media_input import LOCAL_AUDIO
 from .audio import AudioCompareError
 
 
 def fingerprint(path: Path, registry: ProcessRegistry, cancel: threading.Event) -> np.ndarray | None:
     """Compare changes in band energy, ignoring overall gain and static EQ."""
     cmd = [
-        "ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn",
+        "ffmpeg", "-nostdin", "-v", "error", *LOCAL_AUDIO, "-i", str(path), "-map", "0:a:0", "-vn",
         "-t", "30", "-ar", "8000", "-ac", "1", "-f", "f32le", "-",
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

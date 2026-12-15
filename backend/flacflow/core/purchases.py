@@ -283,15 +283,15 @@ class PurchaseWatcher:
                 return
             res.checked += 1
             cand = _zip_candidate(p, src, disc_re) if is_zip else _walk(p, src, disc_re)
-            if not cand.flac_count:
-                self._items.pop(rel, None)
-                self._memo[rel] = (PENDING, mt)
-                return
             if level == 1 and not is_zip and not cand.has_direct:
                 self._items.pop(rel, None)
                 self._memo[rel] = (CONTAINER, mt)  # holds albums, is not one
                 for c in entries(p):
                     evaluate(c, 2)
+                return
+            if not cand.flac_count:
+                self._items.pop(rel, None)
+                self._memo[rel] = (PENDING, mt)
                 return
             if not settled(cand):
                 self._items.pop(rel, None)

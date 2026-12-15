@@ -14,6 +14,7 @@ from pathlib import Path
 from ...db.models import EncoderProfile
 from ...i18n import LocalizedError, Msg
 from .. import tags as T
+from ..media_input import LOCAL_AUDIO
 from .flac_writer import Cancelled, tmp_path_for
 from .id3 import build_id3, write_id3
 from .images import PreparedImage
@@ -44,7 +45,7 @@ def has_soxr() -> bool:
     r = subprocess.run(
         [ffmpeg, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=0.01",
          "-af", "aresample=resampler=soxr", "-f", "null", "-"],
-        capture_output=True,
+        capture_output=True, timeout=20,
     )
     return r.returncode == 0
 
@@ -59,7 +60,7 @@ def ffmpeg_args(src: Path, sample_rate: int, channels: int) -> list[str]:
         if has_soxr():
             opts.append("resampler=soxr")
     args = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", str(src),
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", *LOCAL_AUDIO, "-i", str(src),
         "-map", "0:a:0", "-vn", "-sn", "-dn",
         "-af", "aresample=" + ":".join(opts),
     ]
@@ -73,6 +74,7 @@ class ProcessRegistry:
 
     def __init__(self) -> None:
         self._procs: set[subprocess.Popen] = set()
+        self._timeouts: dict[subprocess.Popen, threading.Timer] = {}
         self._lock = threading.Lock()
 
     def add(
@@ -92,6 +94,11 @@ class ProcessRegistry:
         """
         with self._lock:
             self._procs.add(p)
+            # A stalled reader may be blocked on a pipe rather than in wait().
+            watchdog = threading.Timer(3600, self._expire, args=(p,))
+            watchdog.daemon = True
+            self._timeouts[p] = watchdog
+            watchdog.start()
         try:
             if cancel is not None and cancel.is_set():
                 with contextlib.suppress(OSError):
@@ -105,9 +112,16 @@ class ProcessRegistry:
             self.remove(p)
             raise
 
+    def _expire(self, p: subprocess.Popen) -> None:
+        with self._lock, contextlib.suppress(OSError):
+            if p in self._procs:
+                p.kill()
+
     def remove(self, p: subprocess.Popen) -> None:
         with self._lock:
             self._procs.discard(p)
+            if watchdog := self._timeouts.pop(p, None):
+                watchdog.cancel()
 
     def kill_all(self) -> None:
         with self._lock:

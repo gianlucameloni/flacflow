@@ -32,6 +32,10 @@ class ProcessGate:
             ):
                 yield False
                 return
+        if cancel is not None and cancel.is_set():
+            self._sem.release()
+            yield False
+            return
         with self._lock:
             self.active += 1
             self.peak = max(self.peak, self.active)

@@ -30,6 +30,7 @@ from . import lossy as L
 from . import overlay, sources
 from .events import EventBus
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 from .paths import UnsafePathError
 from .procgate import ProcessGate
 
@@ -127,7 +128,7 @@ def run_original_test(
         return CheckResult("error", Msg("plan.source_missing"))
     try:
         proc = subprocess.Popen(
-            [exe, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+            [exe, "-v", "error", "-nostdin", *LOCAL_AUDIO, "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
     except OSError as exc:

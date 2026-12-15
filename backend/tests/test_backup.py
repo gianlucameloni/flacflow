@@ -227,6 +227,8 @@ def test_download_and_delete(client: TestClient, settings: Settings) -> None:
     assert "attachment" in j.headers["content-disposition"]
     db = client.get(f"/api/backup/{name}/db")
     assert db.status_code == 200 and db.content.startswith(b"SQLite format 3")
+    assert db.headers["cache-control"] == j.headers["cache-control"] == "no-store"
+    assert client.get("/api/settings/file?include_secrets=true").headers["cache-control"] == "no-store"
     assert client.get(f"/api/backup/{name}/zip").status_code == 404
     assert client.delete(f"/api/backup/{name}", headers=H).status_code == 204
     assert client.get("/api/backup").json()["backups"] == []

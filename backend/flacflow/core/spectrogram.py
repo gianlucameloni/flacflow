@@ -21,6 +21,7 @@ from pathlib import Path
 
 from ..i18n import LocalizedError, Msg, raw
 from .export.mp3_encoder import ProcessRegistry
+from .media_input import LOCAL_AUDIO
 from .procgate import ProcessGate
 
 MIN_W, MAX_W, DEFAULT_W = 400, 2400, 1000
@@ -143,7 +144,7 @@ def generate(
             f"color=intensity:drange={DYNAMIC_RANGE_DB}:limit=0:"
             "win_func=hann:orientation=vertical:gain=1:start=0:stop=0"
         )
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vn", "-lavfi", flt,
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *LOCAL_AUDIO, "-i", str(src), "-vn", "-lavfi", flt,
                "-frames:v", "1", "-f", "image2", str(tmp)]  # fmt: skip
 
         def run() -> None:

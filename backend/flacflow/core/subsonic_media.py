@@ -25,6 +25,7 @@ from ..db.models import LibraryAlbum, LibraryFolder, LibraryTrack
 from ..settings import Settings
 from . import library, library_media, subsonic_catalog
 from .export.lossy_encoder import _encoder_names
+from .media_input import LOCAL_AUDIO
 from .procgate import ProcessGate
 
 log = logging.getLogger(__name__)
@@ -200,7 +201,7 @@ def _command(source: _Candidate, target: str, bitrate: int, *, copy: bool = Fals
             encoding = ["-strict", "experimental", "-ac", "2"]
     return [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", "1",
-        "-protocol_whitelist", "file,pipe", "-format_whitelist", "flac,mp3,ogg,mov,aac,wav,aiff,dsf",
+        *LOCAL_AUDIO,
         "-threads", "1", "-i", str(source.path), "-map", "0:a:0", "-map_metadata", "-1",
         "-c:a", encoder, "-threads", "1", *encoding, "-f", muxer, "pipe:1",
     ]

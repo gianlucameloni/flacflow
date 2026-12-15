@@ -309,6 +309,8 @@ class BackupManager:
         tmp = {k: d / f".{name}{ext}.tmp" for k, ext in KINDS.items()}
         final = {k: d / (name + ext) for k, ext in KINDS.items()}
         try:
+            for target in tmp.values():
+                target.touch(mode=0o600, exist_ok=False)
             _copy_database(self.settings.db_path, tmp["db"])
             tmp["json"].write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             for t in tmp.values():
