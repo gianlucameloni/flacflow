@@ -1763,7 +1763,7 @@ export interface FolderCheckState {
   running: boolean;
   done: number;
   total: number;
-  counts: Partial<Record<"ok" | "warning" | "error" | "manifest_problems" | "checksum_problems", number>>;
+  counts: Partial<Record<"found" | "ok" | "warning" | "error" | "manifest_problems" | "checksum_problems", number>>;
   folder: string;
   has_report: boolean;
 }

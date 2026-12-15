@@ -52,14 +52,12 @@ def folder_check_start(
         if reason := blocked(request.app.state):
             raise fail(409, reason)
         try:
-            n = mgr.start(body.path, duplicates=body.duplicates)
+            mgr.start(body.path, duplicates=body.duplicates)
         except FolderCheckBusy as exc:
             raise HTTPException(409, detail(exc)) from exc
         except FolderCheckError as exc:
             raise HTTPException(400, detail(exc)) from exc
-    if n == 0:
-        raise fail(404, "check.no_audio")
-    return {"started": True, "total": n}
+    return {"started": True, "total": 0}
 
 
 class ScheduleRequest(BaseModel):

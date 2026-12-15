@@ -2,6 +2,13 @@ import type { Message, MessageKey } from "./core";
 
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
+  "ui.pageError": "The page could not be displayed.",
+  "ui.reloadPage": "Reload",
+  "ui.reconnecting": "Reconnecting…",
+  "ui.searchSettings": "Search settings",
+  "ui.inventory": "Scanning folders · {n} audio files found",
+  "ui.applyRules": "Apply rules",
+  "ui.trackList": "Track list",
   "intlImport.title": "Restore original tags",
   "intlImport.setting": "On detecting imported original tags",
   "intlImport.settingHint": "Applies when you open a workspace with ARTIST_ORIGINAL, ALBUMARTIST_ORIGINAL, ALBUM_ORIGINAL or TITLE_ORIGINAL tags.",
@@ -2028,7 +2035,6 @@ export const en: Record<MessageKey, Message> = {
   "tools.audioFilesN": { one: "{n} audio file", other: "{n} audio files" },
   "tools.automaticMode": "Automatic mode",
   "tools.checkRequiredTags": "“Check required tags” rule of the common rules",
-  "tools.checkStartedOn": { one: "Check started on {n} file", other: "Check started on {n} files" },
   "tools.checkedSummary": "{files}: {ok} ok, {warnings}, {errors}",
   "tools.chooseAFolder": "Choose a folder inside the export roots and the template that decides where each file goes.",
   "tools.chooseFolder": "Choose folder…",

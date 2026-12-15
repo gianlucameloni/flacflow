@@ -715,7 +715,7 @@ export function TrackGrid({
         const right = left + head.offsetWidth;
         // the checkbox and identity columns are sticky: a cell must not be revealed under them
         const idHead = sc.querySelector<HTMLElement>(`[data-col-head="${identityId}"]`);
-        const pinned = CHECK_W + (idHead && pos.col !== identityId ? idHead.offsetWidth : 0);
+        const pinned = CHECK_W + (idHead && getComputedStyle(idHead).position === "sticky" && pos.col !== identityId ? idHead.offsetWidth : 0);
         if (pos.col === identityId) sc.scrollLeft = 0;
         else if (left < sc.scrollLeft + pinned) sc.scrollLeft = Math.max(0, left - pinned);
         else if (right > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = right - sc.clientWidth + 8;
@@ -1163,13 +1163,23 @@ export function TrackGrid({
       onPaste={onPaste}
       className="card max-h-[70vh] min-h-[200px] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       data-testid="track-grid"
+      role="grid"
+      aria-label={t("ui.trackList")}
+      aria-multiselectable="true"
+      aria-colcount={leafCols.length + 1}
+      aria-rowcount={items.length + 1}
+      aria-activedescendant={active && virt.getVirtualItems().some(({ index }) => {
+        const item = items[index];
+        return item?.kind === "row" && item.row.original.id === active.id;
+      }) ? `cell-${active.id}-${active.col}` : undefined}
     >
       <div style={{ width: totalWidth, minWidth: "100%" }}>
         <div
           className="sticky top-0 z-10 flex border-b border-zinc-200 bg-zinc-100 text-xs uppercase tracking-wide text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
+          role="row" aria-rowindex={1}
           style={{ height: HEADER_H }}
         >
-          <div className="sticky left-0 z-[2] flex shrink-0 items-center justify-center bg-zinc-100 dark:bg-zinc-800" style={{ width: CHECK_W }}>
+          <div role="columnheader" className="sticky left-0 z-[2] flex shrink-0 items-center justify-center bg-zinc-100 dark:bg-zinc-800" style={{ width: CHECK_W }}>
             <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label={t("workspace.selectAll")} />
           </div>
           {leafCols.map((c) => {
@@ -1179,6 +1189,8 @@ export function TrackGrid({
             return (
               <div
                 key={c.id}
+                role="columnheader"
+                aria-sort={s ? (s.desc ? "descending" : "ascending") : undefined}
                 data-col-head={c.id}
                 draggable={!sizingInfo.isResizingColumn}
                 onDragStart={() => setDragCol(c.id)}
@@ -1187,7 +1199,7 @@ export function TrackGrid({
                 onDragEnd={() => setDragCol(null)}
                 style={{ width: c.getSize(), ...(c.id === identityId ? { left: CHECK_W } : {}) }}
                 className={`relative flex h-full shrink-0 items-center gap-1 px-2 font-medium ${dragCol === c.id ? "opacity-50" : ""} ${
-                  c.id === identityId ? `sticky z-[2] bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
+                  c.id === identityId ? `sm:sticky z-[2] max-sm:!left-auto bg-zinc-100 dark:bg-zinc-800 ${STICKY_EDGE}` : ""
                 }`}
               >
                 <button className="min-w-0 flex-1 truncate text-left uppercase" onClick={() => toggleSort(c.id)} title={meta.preview ? t("workspace.originalPreview", { profile: meta.preview.profile, destinations: meta.preview.destinations }) : meta.kind === "analysis" ? `${t("workspace.sortBy", { name: meta.label })}\n${t("analysisLevels.tip")}` : t("workspace.sortBy", { name: meta.label })}>
@@ -1195,7 +1207,7 @@ export function TrackGrid({
                   {meta.kind === "tag" && (
                     <Pencil size={11} aria-hidden className="ml-1 inline text-zinc-400 dark:text-zinc-500" data-testid="edit-mark" />
                   )}
-                  {s && (s.desc ? <ArrowDown size={12} aria-label="decrescente" className="ml-1 inline" /> : <ArrowUp size={12} aria-label="crescente" className="ml-1 inline" />)}
+                  {s && (s.desc ? <ArrowDown size={12} aria-hidden className="ml-1 inline" /> : <ArrowUp size={12} aria-hidden className="ml-1 inline" />)}
                 </button>
                 <button
                   className="rounded px-1 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700"
@@ -1257,12 +1269,13 @@ export function TrackGrid({
                 <div
                   key={`g${item.albumId}`}
                   style={style}
+                  role="row" aria-rowindex={v.index + 2}
                   data-group-id={item.albumId}
                   data-testid="album-group"
                   className="flex items-center border-b border-zinc-200 bg-zinc-50 text-sm font-medium dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   {/* the label sticks to the left edge: scrolled horizontally the band never turns empty */}
-                  <div className="sticky left-0 z-[1] flex h-full items-center gap-2 bg-zinc-50 px-2 pr-6 dark:bg-zinc-900">
+                  <div role="rowheader" aria-colspan={leafCols.length + 1} className="sticky left-0 z-[1] flex h-full items-center gap-2 bg-zinc-50 px-2 pr-6 dark:bg-zinc-900">
                   <input
                     type="checkbox"
                     checked={nSel === item.ids.length && nSel > 0}
@@ -1302,6 +1315,7 @@ export function TrackGrid({
               <div
                 key={row.id}
                 style={style}
+                role="row" aria-rowindex={v.index + 2} aria-selected={sel}
                 data-row-id={trk.id}
                 data-selected={sel ? "1" : undefined}
                 onContextMenu={(e) => {
@@ -1320,6 +1334,7 @@ export function TrackGrid({
                 }`}
               >
                 <div
+                  role="gridcell"
                   className={`sticky left-0 z-[1] flex h-full shrink-0 items-center justify-center ${stickyBg(sel)}`}
                   style={{ width: CHECK_W }}
                   onClick={(e) => {
@@ -1328,7 +1343,7 @@ export function TrackGrid({
                     else toggleOne(trk.id);
                   }}
                 >
-                  <input type="checkbox" checked={sel} onChange={() => undefined} aria-label={t("workspace.selectTrack")} />
+                  <input type="checkbox" checked={sel} onChange={() => undefined} aria-label={`${t("workspace.selectTrack")} ${trk.rel_path}`} />
                 </div>
                 {row.getVisibleCells().map((cell) => {
                   const meta = cell.column.columnDef.meta as ColMeta;
@@ -1399,6 +1414,7 @@ export function TrackGrid({
                   return (
                     <div
                       key={cell.id}
+                      role="gridcell" id={`cell-${trk.id}-${colId}`} aria-readonly={meta.kind !== "tag"}
                       data-cell={`${trk.id}:${colId}`}
                       data-active={isActive ? "1" : undefined}
                       style={{
@@ -1411,7 +1427,7 @@ export function TrackGrid({
                       className={`flex h-full shrink-0 items-center overflow-hidden px-2 ${
                         meta.kind === "tag" && !isEditing ? `group/cell cursor-text ${isActive ? "" : "hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-zinc-300 dark:hover:outline-zinc-600"} ` : ""
                       }${
-                        colId === identityId ? `sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
+                        colId === identityId ? `sm:sticky z-[1] ${stickyBg(sel)} ${STICKY_EDGE}` : ""
                       } ${
                         isActive ? "outline outline-2 -outline-offset-2 outline-indigo-500" : ""
                       } ${copied && copied.col === colId && copied.ids.has(trk.id) ? "copied-cell" : ""}`}
@@ -1548,10 +1564,10 @@ export function TrackGrid({
             </MenuItem>
           )}
           <MenuSep />
-          <MenuItem hint="⌘C" disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
+          <MenuItem hint={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘C" : "Ctrl+C"} disabled={!active} onClick={() => (setCtxMenu(null), void menuCopy())}>
             {t("workspace.copy")}
           </MenuItem>
-          <MenuItem hint="⌘V" disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
+          <MenuItem hint={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V"} disabled={!active || !isCellEditable(active.col)} onClick={() => (setCtxMenu(null), void menuPaste())}>
             {t("workspace.paste")}
           </MenuItem>
           <MenuItem onClick={() => (setCtxMenu(null), void copyRows())}>{t("workspace.copyRowsTsv")}</MenuItem>

@@ -75,6 +75,7 @@ export function FlowSteps() {
               ) : (
                 <span aria-disabled="true" tabIndex={0} title={it.why} className={`${BASE} cursor-not-allowed text-zinc-400 dark:text-zinc-600`}>
                   {content}
+                  <span className="sr-only">{it.why}</span>
                 </span>
               )}
             </li>

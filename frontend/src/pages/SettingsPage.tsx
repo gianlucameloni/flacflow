@@ -16,7 +16,6 @@ import { SubsonicSection } from "../components/SubsonicSettings";
 import { ExperimentalSection, InfoSection, LanguageSection } from "../components/SystemSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { useLeave } from "../hooks/useUnsaved";
 import { useT } from "../i18n";
 import { FIRST, GROUPS, GROUP_LABEL, SECTIONS, SECTION_LABEL, type SectionId, type SettingsGroup, type SettingsTarget, resolveTarget, targetKey } from "./settingsSections";
 
@@ -120,14 +119,24 @@ function Section({ id }: { id: SectionId }): ReactNode {
 /** Left navigation grouped by phase; on narrow screens a select at the top. */
 function SettingsNavigation({ target, onGo }: { target: SettingsTarget; onGo: (t: SettingsTarget) => void }) {
   const t = useT();
+  const [filter, setFilter] = useState("");
+  useEffect(() => setFilter(""), [target.section]);
+  const term = filter.trim().toLocaleLowerCase();
+  const groups = GROUPS.map((group) => ({
+    group, sections: SECTIONS[group].filter((s) =>
+      `${t(GROUP_LABEL[group])} ${t(SECTION_LABEL[s])}`.toLocaleLowerCase().includes(term)),
+  })).filter((g) => g.sections.length);
   return (
     <>
-      <nav aria-label={t("settings.settingsSections")} className="card hidden h-fit space-y-3 p-3 md:sticky md:top-4 md:block" data-testid="settings-nav">
-        {GROUPS.map((g) => (
+      <nav aria-label={t("settings.settingsSections")} className="card hidden h-fit space-y-3 p-3 md:sticky md:top-[calc(var(--header-h)+1rem)] md:block md:max-h-[calc(100dvh-var(--header-h)-var(--player-h,0px)-2rem)] md:overflow-auto" data-testid="settings-nav">
+        <input type="search" className="input w-full" aria-label={t("ui.searchSettings")} placeholder={t("ui.searchSettings")}
+          value={filter} onChange={(e) => setFilter(e.target.value)} />
+        {!groups.length && <p role="status" className="text-sm">{t("commands.empty")}</p>}
+        {groups.map(({ group: g, sections }) => (
           <div key={g} data-testid={`settings-nav-group-${g}`}>
             <div className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t(GROUP_LABEL[g])}</div>
             <ul className="space-y-0.5">
-              {SECTIONS[g].map((s) => {
+              {sections.map((s) => {
                 const active = target.group === g && target.section === s;
                 return (
                   <li key={s}>
@@ -179,27 +188,24 @@ function SettingsContent() {
   const t = useT();
   const [stored, setStored] = usePersistentState<string>("flacflow.settingsTab", targetKey(FIRST));
   // the stored choice may be one of the old tab names («general», «providers»…): it is mapped to a section
-  const target = resolveTarget(stored) ?? FIRST;
-  const [provider, setProvider] = useState<number | null>(null);
-  const leave = useLeave();
+
   const navigate = useNavigate();
   const wanted = useSearch({ strict: false }) as SettingsSearch;
 
-  const go = useCallback(
-    (to: SettingsTarget, extra?: { provider?: number }) =>
-      leave(() => {
-        setStored(targetKey(to));
-        setProvider(extra?.provider ?? null);
-      }),
-    [leave, setStored],
-  );
-  // deep links: ?tab=<group>&section=<id> (old tab names too) and ?provider=<id>; the URL is cleaned once read
+  const target = resolveTarget(wanted.tab, wanted.section) ?? resolveTarget(stored) ?? FIRST;
+  const provider = /^\d+$/.test(wanted.provider ?? "") ? Number(wanted.provider) : null;
+  const key = targetKey(target);
   useEffect(() => {
-    if (wanted.tab === undefined) return;
-    const r = resolveTarget(wanted.tab, wanted.section);
-    if (r) go(r, { provider: /^\d+$/.test(wanted.provider ?? "") ? Number(wanted.provider) : undefined });
-    void navigate({ to: "/settings", search: {}, replace: true });
-  }, [wanted.tab, wanted.section, wanted.provider, go, navigate]);
+    if (key !== stored) setStored(key);
+  }, [key, stored, setStored]);
+
+  // The router's SettingsGuard protects URL changes and browser history alike.
+  const go = useCallback((to: SettingsTarget, extra?: { provider?: number }) => {
+    void navigate({ to: "/settings", search: {
+      tab: to.group, section: to.section,
+      ...(extra?.provider != null ? { provider: String(extra.provider) } : {}),
+    } });
+  }, [navigate]);
 
   const nav: SettingsNav = { go, provider };
   return (

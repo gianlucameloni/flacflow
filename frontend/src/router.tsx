@@ -6,6 +6,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { type ReactNode, Suspense, lazy } from "react";
+import { PageError } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { Spinner } from "./components/ui/Spinner";
 import { tNow } from "./i18n";
@@ -157,7 +158,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([indexRoute, albumRoute, exportRoute, cleanupRoute, oldCompareRoute, libraryRoute, toolsRoute, compareRoute, folderCheckRoute, playerCopyRoute, historyRoute, applyStructureRoute, settingsRoute]);
 
 // Hash history keeps every URL relative to the page, so the app works behind any reverse-proxy path.
-export const router = createRouter({ routeTree, history: createHashHistory() });
+export const router = createRouter({ routeTree, defaultErrorComponent: PageError, history: createHashHistory() });
 
 declare module "@tanstack/react-router" {
   interface Register {

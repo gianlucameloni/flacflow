@@ -253,8 +253,8 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
           <MenuItem onClick={() => (setAssignMenu(null), assign.mutate({ album_ids: [...picked], provider_id: null }))}>{t("common.none")}</MenuItem>
         </Popover>
       )}
-      <div className="card relative">
-        <table className="w-full table-fixed text-left text-sm">
+      <div className="card relative max-w-full overflow-x-auto">
+        <table className="w-full min-w-[62rem] table-fixed text-left text-sm">
           <colgroup>
             <col className="w-10" />
             <col className="w-20" />

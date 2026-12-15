@@ -64,7 +64,7 @@ export function setLangChoice(choice: LangChoice) {
     /* ignore */
   }
   const next = resolveLang(choice);
-  if (next === current) return;
+  // An explicit choice can resolve to the same language as Auto.
   current = next;
   if (typeof document !== "undefined") document.documentElement.lang = next;
   for (const l of listeners) l();

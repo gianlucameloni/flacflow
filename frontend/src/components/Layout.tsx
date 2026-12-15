@@ -5,7 +5,8 @@ import { api } from "../api/client";
 import { useServerEvents } from "../api/events";
 import { isHistoryRoute, useUndoShortcuts } from "../hooks/useHistory";
 import { isTextEntry } from "../grid/tags";
-import { CommandMenu, WorkbenchCommandsProvider, type CommandAction } from "./CommandMenu";
+import { CommandMenu } from "./CommandMenu";
+import { WorkbenchCommandsProvider, WorkspaceCommandsProvider, type CommandAction } from "../hooks/useCommands";
 import { JobsBar } from "./JobsBar";
 import { PlayerBar, PlayerProvider } from "./Player";
 import { useFlowStatus } from "../hooks/useFlowStatus";
@@ -39,7 +40,7 @@ function NavBadge({ short, long, tone = "neutral", testId }: { short: string; lo
 
 export function Layout() {
   const t = useT();
-  useServerEvents();
+  const disconnected = useServerEvents();
   const path = useRouterState({ select: (s) => s.location.pathname });
   useUndoShortcuts(isHistoryRoute(path));
   const flow = useFlowStatus();
@@ -53,6 +54,7 @@ export function Layout() {
         ? `${t("common.toExportN", { n: flow.todo })}. ${t("common.writeTheAlbums")}`
         : `${t("count.album", { n: flow.albums })}${flow.modified ? ` · ${t("common.modifiedN", { n: flow.modified })}` : ""}. ${t("common.prepareTheTags")}`;
   const [sheet, setSheet] = useState(false);
+  const [workspaceCommands, setWorkspaceCommands] = useState<CommandAction[]>([]);
   const [workbenchCommands, setWorkbenchCommands] = useState<CommandAction[]>([]);
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: Infinity });
   // "?" opens the shortcut sheet (never while typing or with another dialog open)
@@ -101,7 +103,7 @@ export function Layout() {
         {t("common.skipToContent")}
       </a>
       <header ref={headerRef} className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 xl:gap-6">
+        <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 lg:px-4 xl:gap-6">
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
             {/* the same mark as the favicon (index.html): a waveform on the indigo square */}
             <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden data-testid="app-logo">
@@ -118,7 +120,7 @@ export function Layout() {
               </span>
             )}
           </div>
-          <nav aria-label={t("common.main")} className="flex shrink-0 gap-0.5 xl:gap-1">
+          <nav aria-label={t("common.main")} className="flex gap-0.5 max-lg:order-last max-lg:w-full max-lg:overflow-x-auto xl:gap-1">
             <Link
               to="/"
               className={`${NAV_LINK} ${workspaceActive ? NAV_ACTIVE : ""}`}
@@ -145,15 +147,18 @@ export function Layout() {
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1 xl:gap-3">
             <PurchasesBell />
-            <CommandMenu path={path} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} />
+            <CommandMenu path={path} toClean={flow.toClean} onShortcuts={() => setSheet(true)} workbenchCommands={workbenchCommands} workspaceCommands={workspaceCommands} />
             <ShortcutButton onClick={() => setSheet(true)} />
           </div>
         </div>
+        {disconnected && <p role="status" className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">{t("ui.reconnecting")}</p>}
         <JobsBar />
       </header>
       <main id="main-content" tabIndex={-1} className="mx-auto outline-none max-w-[1600px] px-4 pb-[calc(1.5rem+var(--player-h,0px))] pt-9">
         <WorkbenchCommandsProvider value={setWorkbenchCommands}>
-          <Outlet />
+          <WorkspaceCommandsProvider value={setWorkspaceCommands}>
+            <Outlet />
+          </WorkspaceCommandsProvider>
         </WorkbenchCommandsProvider>
       </main>
       <ShortcutSheet open={sheet} onClose={() => setSheet(false)} />

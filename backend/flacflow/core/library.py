@@ -477,36 +477,45 @@ class LibraryIndex:
             for data, rows in catalog:
                 _alive(cancel)
                 album = albums.pop(data["key"], None)
+                changed = album is None or any(getattr(album, k) != v for k, v in data.items())
                 if album is None:
                     album = LibraryAlbum(folder_id=folder_id, **data)
-                else:
+                    session.add(album)
+                elif changed:
                     album.sqlmodel_update(data)
-                session.add(album)
-                targets.append((album, rows))
+                targets.append((album, rows, changed or folder.kind != kind))
             session.flush()
-            session.execute(delete(LibraryTrackValue).where(col(LibraryTrackValue.track_id).in_(
-                select(LibraryTrack.id).join(LibraryAlbum).where(LibraryAlbum.folder_id == folder_id)
-            )))
             facets = []
+            replace_ids: list[int] = []
 
             def write_values() -> None:
                 session.flush()
+                if replace_ids:
+                    session.execute(delete(LibraryTrackValue).where(col(LibraryTrackValue.track_id).in_(replace_ids)))
+                    replace_ids.clear()
                 batch = [{"track_id": track.id, **value} for track, values in facets for value in values]
                 if batch:
                     session.execute(insert(LibraryTrackValue), batch)
                 facets.clear()
 
-            for album, rows in targets:
+            for album, rows, changed in targets:
                 album_data = album.model_dump()
                 for row in rows:
                     _alive(cancel)
                     track = tracks.get(row["path"])
+                    # Reuse facets only when the scan reused this exact header and
+                    # the album context is unchanged (including manifest and artwork).
+                    if (track is not None and not changed and track.album_id == album.id
+                            and "search_text" in row and all(getattr(track, k) == v for k, v in row.items())):
+                        continue
                     text, values = browse_values(row, album_data, kind)
                     updates = {"album_id": album.id, "search_text": text}
                     if track is None:
                         track = LibraryTrack(**{**row, **updates})
                         session.add(track)
                     else:
+                        assert track.id is not None
+                        replace_ids.append(track.id)
                         track.sqlmodel_update(row, update=updates)
                     facets.append((track, values))
                     if len(facets) >= 256:

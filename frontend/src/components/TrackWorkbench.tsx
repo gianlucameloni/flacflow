@@ -8,7 +8,7 @@ import { COMMON_KEYS, FIXED_LABELS, isTextEntry, isValidKey, unionKeys } from ".
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useTrackActions } from "../hooks/useTrackActions";
 import { GridLayouts, useGridLayouts } from "./GridLayouts";
-import { useWorkbenchCommands } from "./CommandMenu";
+import { useWorkbenchCommands } from "../hooks/useCommands";
 import { MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
 import { Popover, MenuHeading, MenuItem, MenuSep, anchorOf, type Anchor } from "./Popover";
@@ -162,9 +162,32 @@ export function TrackWorkbench({
   }, [focusRequest?.id]);
   useEffect(() => {
     if (!open || wide) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && setDrawerOpen(false);
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const drawer = workbenchRef.current?.querySelector<HTMLElement>('[data-testid="side-drawer"]');
+    if (!drawer) return;
+    const previous = document.activeElement;
+    const controls = () => [...drawer.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]"
+    )].filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
+    if (!drawer.contains(previous)) controls()[0]?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector("dialog[open], [role=menu]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDrawerOpen(false);
+      } else if (e.key === "Tab" && drawer.contains(document.activeElement)) {
+        const list = controls();
+        const first = list[0], last = list.at(-1);
+        if (document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      if (previous instanceof HTMLElement && document.activeElement === document.body) previous.focus({ preventScroll: true });
+    };
   }, [open, wide]);
 
   // "Edit in the panel →" and the E key: open the panel and put the cursor in its first field
@@ -398,6 +421,7 @@ export function TrackWorkbench({
         <aside
           className="fixed bottom-[var(--player-h,0px)] right-0 top-[var(--header-h,3.5rem)] z-20 w-[min(26rem,100vw)] overflow-auto border-l border-zinc-200 bg-zinc-50 p-3 pt-10 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
           aria-label={t("workspace.selectionPanel")}
+          role="dialog"
           data-testid="side-drawer"
         >
           <Button className="absolute right-3 top-2" size="sm" icon={X} onClick={() => setDrawerOpen(false)}>

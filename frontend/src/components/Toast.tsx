@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { useSyncExternalStore } from "react";
 
 export type ToastKind = "info" | "warn" | "error";
@@ -19,6 +20,7 @@ function emit() {
 
 /** Show a transient message (bottom-center, so it never covers the side panel). Problematic outcomes use "warn". */
 export function toast(text: string, kind: ToastKind = "info", action?: ToastItem["action"]) {
+  if (!text.trim()) return () => {};
   const id = nextId++;
   items = [...items, { id, text, kind, action }];
   emit();
@@ -41,12 +43,14 @@ function subscribe(l: () => void) {
 }
 
 export function Toaster() {
+  const translate = useT();
   const list = useSyncExternalStore(subscribe, () => items);
   return (
-    <div className="pointer-events-none fixed bottom-[calc(1rem+var(--player-h,0px))] left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-[calc(1rem+var(--player-h,0px))] left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
       {list.map((t) => (
         <div
           key={t.id}
+          role={t.kind === "error" ? "alert" : "status"}
           data-testid="toast"
           className={`pointer-events-auto rounded-md border px-3 py-2 text-sm shadow-lg ${
             t.kind === "error"
@@ -56,7 +60,9 @@ export function Toaster() {
                 : "border-zinc-200 bg-white text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           }`}
         >
-          <span>{t.text}</span>
+          <button type="button" className="float-right ml-2 px-1" aria-label={translate("common.close")}
+            onClick={() => { items = items.filter((item) => item.id !== t.id); emit(); }}>×</button>
+          <span className="break-words">{t.text}</span>
           {t.action && (
             <button
               className="link ml-3 font-medium underline"

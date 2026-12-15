@@ -708,7 +708,7 @@ export function PlayerBar() {
       className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
       style={{ height: PLAYER_H }}
     >
-      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-1 px-2 sm:gap-2 sm:px-4">
+      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-1 overflow-x-auto px-2 sm:gap-2 sm:px-4">
         <button type="button" className={btn} onClick={p.prev} disabled={!p.hasPrev && time <= 3} aria-label={t("player.previous")} title={t("player.previous")} data-testid="player-prev">
           <SkipBack size={16} />
         </button>
@@ -719,7 +719,7 @@ export function PlayerBar() {
           <SkipForward size={16} />
         </button>
         <button type="button" onClick={p.openDetails} aria-label={t("player.nowPlaying")} aria-haspopup="dialog"
-          className="flex w-40 min-w-0 items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
+          className="flex w-40 min-w-16 items-center gap-1.5 rounded px-1 text-start leading-tight hover:bg-zinc-500/10 sm:mx-2 sm:w-56" data-testid="player-title">
           <ListOrdered size={16} className="hidden shrink-0 text-zinc-500 sm:block dark:text-zinc-400" aria-hidden />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{p.current.title}</span>

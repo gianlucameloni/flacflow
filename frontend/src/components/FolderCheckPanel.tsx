@@ -175,7 +175,7 @@ export function FolderCheckPanel() {
   const report = useQuery({ queryKey: ["folder-check-report"], queryFn: api.folderCheckReport, enabled: hasReport });
   const start = useMutation({
     mutationFn: () => api.folderCheckStart(path, duplicates),
-    onSuccess: (r) => (toast(t("tools.checkStartedOn", { n: r.total }), "info"), void qc.invalidateQueries({ queryKey: ["folder-check"] })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }),
     onError: (e) => toast(errMsg(e), "error"),
   });
   const stop = useMutation({ mutationFn: api.folderCheckCancel, onSuccess: () => void qc.invalidateQueries({ queryKey: ["folder-check"] }) });
@@ -208,7 +208,8 @@ export function FolderCheckPanel() {
             </Button>
           )}
         </div>
-        {running && st.data && <Progress size="sm" done={st.data.done} total={st.data.total} label={t("common.folderCheck")} detail={`${st.data.done}/${st.data.total}`} />}
+        {running && st.data && !st.data.total && <p role="status">{t("ui.inventory", { n: st.data.counts.found ?? 0 })}</p>}
+        {running && st.data && st.data.total > 0 && <Progress size="sm" done={st.data.done} total={st.data.total} label={t("common.folderCheck")} detail={`${st.data.done}/${st.data.total}`} />}
       </div>
       <AuditSchedule path={path} duplicates={duplicates} />
       {report.data && !running && (

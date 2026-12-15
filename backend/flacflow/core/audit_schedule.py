@@ -72,6 +72,8 @@ class AuditSchedule:
                         return  # the user disabled or replaced the schedule
                     counts = report["totals"]
                     status = "cancelled" if report["cancelled"] else "failed" if report["error"] else "done"
+                    if not report["cancelled"] and (report["error"] or {}).get("code") == "check.no_audio":
+                        status = "empty"
                     current["last"] = {
                         "time": report["finished_at"], "status": status, "files": counts["files"],
                         "errors": counts["errors"] + counts["checksum_problems"] + counts["manifest_problems"],
@@ -80,8 +82,8 @@ class AuditSchedule:
                     self._save(current)
 
             try:
-                n = self.manager.start(plan["path"], duplicates=plan["duplicates"], on_finish=finish)
-                result = "started" if n else "empty"
+                self.manager.start(plan["path"], duplicates=plan["duplicates"], on_finish=finish)
+                result = "started"
             except (FolderCheckError, OSError):
                 result = "unavailable"
             plan.update(due=due, last={"time": now.isoformat(), "status": result})

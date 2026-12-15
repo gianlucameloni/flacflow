@@ -86,8 +86,7 @@ export function useT(): TFn {
 }
 
 export function useLangChoice(): [LangChoice, (c: LangChoice) => void] {
-  useContext(LangContext); // re-render on change
-  return [readChoice(), setLangChoice];
+  return [useSyncExternalStore(subscribeLang, readChoice), setLangChoice];
 }
 
 export { lookup, pick };

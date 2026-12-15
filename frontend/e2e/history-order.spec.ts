@@ -93,8 +93,8 @@ test("two same-label removals, paste and a silent edit retire superseded toast a
   await page.keyboard.press("Delete");
   const removals = page.getByTestId("toast").filter({ hasText: "«TITLE» rimosso" });
   await expect(removals).toHaveCount(2);
-  await expect(removals.first().getByRole("button")).toHaveCount(0);
-  await removals.last().getByRole("button").click();
+  await expect(removals.first().getByTestId("toast-action")).toHaveCount(0);
+  await removals.last().getByTestId("toast-action").click();
   await expect(cells.nth(1)).toHaveText(second);
   await expect(cells.first().locator('[data-removed="1"]')).toHaveText("Opening");
 
@@ -104,7 +104,7 @@ test("two same-label removals, paste and a silent edit retire superseded toast a
     data.setData("text/plain", "Pasted");
     grid.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
   });
-  await expect(page.getByTestId("toast").filter({ hasText: "Incollato" }).getByRole("button")).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Incollato" }).getByTestId("toast-action")).toBeVisible();
   await editTitle(page, cells.nth(1), "Silent edit");
   await expect(actions).toHaveCount(0);
   await expect(cells.first()).toContainText("Pasted");

@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "lint": "biome lint src",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "prebuild": "npm run check:i18n",
     "build": "tsc -b && vite build",
@@ -26,6 +28,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.7",

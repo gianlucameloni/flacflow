@@ -10,6 +10,7 @@ import { useTrackActions } from "../hooks/useTrackActions";
 import { useT } from "../i18n";
 import { MergeDialog, MoveDialog } from "./AlbumDialogs";
 import { BulkDialog, type BulkSpec } from "./BulkDialog";
+import { useWorkspaceCommands } from "../hooks/useCommands";
 import { LyricsDialog } from "./LyricsDialog";
 import { MenuHeading, MenuItem, MenuSep, Popover, anchorOf, type Anchor } from "./Popover";
 import { SHORTCUTS_EVENT } from "./ShortcutSheet";
@@ -129,6 +130,8 @@ export function WorkspaceActionBar({
     return ids.length === 1 ? (ids[0] as number) : null;
   };
 
+  useWorkspaceCommands(onRunPipeline, onlineAlbumId(), intlAlbumId());
+
   // Esc deselects (the grid handles it itself while it has the focus; this covers the rest of the page)
   useEffect(() => {
     if (nSelected === 0) return;
@@ -202,7 +205,7 @@ export function WorkspaceActionBar({
             {idle}
           </div>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2" data-zone="trailing">
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-2" data-zone="trailing">
           {!selecting && (
             <>
               {toolsButton}

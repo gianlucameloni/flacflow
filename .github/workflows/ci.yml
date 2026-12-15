@@ -25,6 +25,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Check stable release pins
+        run: |
+          python3 packaging/channels.py
+          python3 packaging/test_channels.py
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -93,6 +97,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
       - name: Package the browser and Python sources
         working-directory: .
@@ -181,6 +187,21 @@ jobs:
           ./flacflow-x86_64.AppImage --appimage-extract-and-run --version | grep -Fx "FlacFlow $VERSION"
           sha256sum flacflow-x86_64.AppImage > flacflow-x86_64.AppImage.sha256
           gh release upload "v$VERSION" flacflow-x86_64.AppImage flacflow.json flacflow*.zip flacflow*.sha256 --repo "$GITHUB_REPOSITORY"
+
+      - name: Prepare stable channel updates for review
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          python3 packaging/channels.py --version "$VERSION" --archive flacflow.zip
+          python3 packaging/channels.py
+          git diff --check
+          git diff -- Formula/flacflow.rb README.md compose.yaml container/unraid/my-FlacFlow.xml docs/guide/deploy.md > stable-channels.patch
+          test -s stable-channels.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-channels-${{ needs.release.outputs.version }}
+          path: stable-channels.patch
+          retention-days: 14
 
   e2e:
     name: End-to-end (Playwright)

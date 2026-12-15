@@ -1,6 +1,6 @@
 # Tools
 
-Use Tools to compare files, check folders, apply structure and tags, copy to a player or open export history.
+Use Tools to [check tag coverage](workspace.md#tag-coverage-and-online-fill) in an open workspace, compare files, check folders, apply structure and tags, copy to a player or open export history.
 
 Open a tool from the *Tools* menu or see the available tools under *All tools*. The old `#/compare`, `#/export?view=verify` and `#/export?view=history` addresses redirect to their current pages.
 
@@ -208,6 +208,8 @@ What is compared:
 Each track gets two separate judgments, so a tag difference never hides how the audio compares. *Audio* is *Better* when the only audio difference is FlacFlow's fidelity to the source beating the reference by more than the tolerance (ΔSNR > 1 dB for MP3); *Same* when the settings that matter are equal (mode, VBR quality, minimum bitrate or target, sample rate, channels) and |ΔSNR| ≤ 1 dB and |ΔLUFS| ≤ 0.2 LU; *Different* otherwise, with the causes listed (for example *different VBR quality*). *Metadata* is *Same* or *Different* (tags, cover or ID3 version; differences of form only, such as `2020` versus `2020-01-01`, count as the same). A track at +0.8 dB is *Same*, not worse: per-track ΔSNR varies with the material, so read the album's average fidelity card for the overall picture. The JSON report keeps the combined verdict too (`equivalent`, `metadata_differences`, `audio_differences`, `audio_better`) next to `audio` and `metadata`. The thresholds are constants in `backend/flacflow/core/compare/verdict.py`. Two MP3s from the same source are never byte-for-byte identical (dither, lame version): that is why fidelity to the source is used instead of file equality.
 
 ## Folder check
+
+During the initial scan the jobs bar shows how many audio files have been found. You can stop the job during this step too. If a folder is empty or unreadable, check the report for the reason.
 
 Tools › *Folder check* checks a folder inside the export roots (you choose it with the same folder picker as the
 exports, limited to the roots; folders inside `FLACFLOW_REFERENCE_ROOTS` are accepted too). It does not use the history and changes nothing. For each audio file (`.flac`, `.mp3`, `.opus`, `.m4a`):
