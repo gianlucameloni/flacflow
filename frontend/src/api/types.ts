@@ -1324,6 +1324,7 @@ export interface ExportRun {
   created_at: string;
   finished_at: string | null;
   cleanup: CleanupReport | null;
+  can_retry_failed: boolean;
   replaygain: ReplayGainReport | null;
   rg_progress?: { done: number; total: number; active: boolean } | null;
   totals: RunTotals;
