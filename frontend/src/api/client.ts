@@ -71,6 +71,10 @@ import type {
   HookSettingInput,
   HooksView,
   MediaServersView,
+  SubsonicSettings,
+  SubsonicDevice,
+  SubsonicDeviceInput,
+  SubsonicCredentials,
   NotificationInput,
   NotificationTarget,
   NotificationsView,
@@ -494,6 +498,14 @@ export const api = {
   deleteMediaServer: (id: number) => request<void>(`api/media-servers/${id}`, { method: "DELETE" }),
   testMediaServer: (id: number) =>
     request<{ ok: boolean; message: MsgText; server: MediaServer | null }>(`api/media-servers/${id}/test`, { method: "POST" }),
+  subsonicSettings: () => request<SubsonicSettings>("api/subsonic"),
+  setSubsonicEnabled: (enabled: boolean) => request<SubsonicSettings>("api/subsonic", { method: "PUT", ...json({ enabled }) }),
+  createSubsonicDevice: (device: SubsonicDeviceInput) =>
+    request<SubsonicCredentials>("api/subsonic/devices", { method: "POST", ...json(device) }),
+  updateSubsonicDevice: (username: string, device: SubsonicDeviceInput) =>
+    request<SubsonicDevice>(`api/subsonic/devices/${encodeURIComponent(username)}`, { method: "PUT", ...json(device) }),
+  revokeSubsonicDevice: (username: string) =>
+    request<{ ok: boolean }>(`api/subsonic/devices/${encodeURIComponent(username)}`, { method: "DELETE" }),
   testDiscRegex: (disc_regex: string, names: string[]) =>
     request<RegexTestResult>("api/settings/general/test-regex", { method: "POST", ...json({ disc_regex, names }) }),
   previewSettingsImport: (document: unknown, mode: ImportMode) =>

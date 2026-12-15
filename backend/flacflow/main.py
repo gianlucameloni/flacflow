@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -41,6 +42,8 @@ from .api.player_copy_routes import router as player_copy_router
 from .api.restructure_routes import router as restructure_router
 from .api.routes import router
 from .api.settings_routes import router as settings_router
+from .api.subsonic_routes import access_filter
+from .api.subsonic_routes import router as subsonic_router
 from .core.analysis_job import AnalysisManager
 from .core.audit_schedule import AuditSchedule
 from .core.automatic import AutoManager
@@ -68,6 +71,7 @@ from .core.procgate import ProcessGate
 from .core.providers import seed_providers
 from .core.purchases import PurchaseWatcher
 from .core.restructure import RestructureManager
+from .core.subsonic_devices import Devices
 from .core.workspace import WorkspaceManager
 from .db.session import make_engine, run_migrations
 from .i18n import Msg, detail, localize, reset_lang, resolve_lang, set_lang
@@ -264,6 +268,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         compare.purge_stale(all_=True)  # sessions are in memory: leftovers are orphans
         app.state.compare = compare
         app.state.settings = settings
+        app.state.subsonic = Devices(settings.config)
+        logging.getLogger("uvicorn.access").addFilter(access_filter)
         app.state.engine = engine
         app.state.bus = bus
         app.state.manager = manager
@@ -337,6 +343,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hosts = [*hosts, *(h for h in LOOPBACK_HOSTS if h not in hosts)]
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
+    app.include_router(subsonic_router)
     app.include_router(router)
     app.include_router(pipeline_router)
     app.include_router(edit_router)

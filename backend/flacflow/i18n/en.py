@@ -31,6 +31,7 @@ EN: dict[str, Any] = {
     "integrity.none_matching": "No matching track",
     "name.empty": "Empty name",
     "media.exists": "A media server with this name already exists",
+    "subsonic.device_missing": "Subsonic device not found",
     "media.not_found": "Media server not found",
     "notify.exists": "A notification with this name already exists",
     "notify.not_found": "Notification not found",

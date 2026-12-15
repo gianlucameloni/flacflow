@@ -1,0 +1,97 @@
+import hashlib
+import logging
+import os
+from xml.etree import ElementTree as ET
+
+from flacflow.api.subsonic_routes import access_filter
+from flacflow.core.subsonic_devices import Devices
+
+ADMIN = "/api/subsonic"
+DEVICES = ADMIN + "/devices"
+
+
+def credentials(client, name="Phone", fmt="MP3"):
+    response = client.post(DEVICES, json={"name": name, "format": fmt})
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    user = response.json()
+    salt = "0123456789"
+    token = hashlib.md5((user["password"] + salt).encode(), usedforsecurity=False).hexdigest()
+    return user, {"u": user["username"], "s": salt, "t": token, "c": "test", "v": "1.16.1", "f": "json"}
+
+
+def test_devices_opt_in_and_revoke(client, settings):
+    assert client.get(ADMIN).json() == {"enabled": False, "devices": []}
+    phone, first = credentials(client)
+    _, second = credentials(client, "Desktop", "FLAC")
+    url = "/rest/ping.view"
+    assert client.get(url, params=first).status_code == 404
+    assert client.post(DEVICES, json={"name": "  "}).status_code == 422
+    assert client.post(DEVICES, json={"name": "Phone", "format": "bad"}).status_code == 422
+    state = client.put(ADMIN, json={"enabled": True})
+    assert "password" not in state.text and phone["password"] not in state.text
+    assert [d["format"] for d in state.json()["devices"]] == ["MP3", "FLAC"]
+    private = Devices(settings.config)
+    assert private.read().find(first["u"]).accepts(first)
+    if os.name == "posix":
+        assert private.path.stat().st_mode & 0o077 == 0
+    for params in ({"f": "json"}, first | {"p": phone["password"]}, first | {"t": "bogus"},
+                   first | {"u": second["u"]}, first | {"s": ""}):
+        body = client.get(url, params=params).json()["subsonic-response"]
+        assert body["status"] == "failed" and body["error"]["code"] == 40
+    assert client.post("/rest/ping", data=first).json()["subsonic-response"]["status"] == "ok"
+    device = DEVICES + "/" + first["u"]
+    updated = client.put(device, json={"name": "New", "format": "FLAC"})
+    assert updated.json() == {"name": "New", "format": "FLAC", "username": first["u"]}
+    assert private.read().find(first["u"]).format == "FLAC"
+    assert client.get(url, params=first).json()["subsonic-response"]["status"] == "ok"
+    assert client.delete(device).is_success
+    assert client.get(url, params=first).json()["subsonic-response"]["error"]["code"] == 40
+    assert client.get(url, params=second).json()["subsonic-response"]["status"] == "ok"
+    assert client.put(ADMIN, json={"enabled": False}).is_success
+    assert client.get(url, params=second).status_code == 404
+
+
+def test_xml_and_invalid_store(client, settings):
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    del auth["f"]
+    xml = ET.fromstring(client.get("/rest/ping", params=auth).content)
+    assert xml.tag == "{http://subsonic.org/restapi}subsonic-response" and xml.get("status") == "ok"
+    xml = ET.fromstring(client.get("/rest/getUser", params=auth).content)
+    assert xml[0].get("username") == auth["u"] and xml[0].get("adminRole") == "false"
+    assert client.post("/rest/ping", content=b"a" * 17000).status_code == 413
+    Devices(settings.config).path.write_text("{", encoding="utf-8")
+    assert client.get("/rest/ping", params=auth).status_code == 503
+
+
+def test_uvicorn_access_query_redaction():
+    record = logging.LogRecord("uvicorn.access", 20, "", 1, "%s %s %s %s %s",
+                               ("host", "GET", "/prefix/rest/ping.view?t=token", "1.1", 200), None)
+    assert access_filter.filter(record)
+    assert "token" not in record.getMessage() and "ping.view" in record.getMessage()
+
+
+def test_authenticated_client_stream_and_browse(client, settings, make_flac):
+    from test_library import add, tagged
+
+    path = tagged(make_flac, settings.export_flac / "Music" / "01.flac", GENRE="Soundtrack")
+    folder = add(client, settings.export_flac)
+    _, auth = credentials(client)
+    client.put(ADMIN, json={"enabled": True})
+    user = client.get("/rest/getUser", params=auth).json()["subsonic-response"]["user"]
+    assert user["folder"] == [folder]
+    result = client.get("/rest/search3.view", params={**auth, "query": ""})
+    [track] = result.json()["subsonic-response"]["searchResult3"]["song"]
+    assert track["title"] == "Opening" and track["suffix"] == "flac"
+    params = {**auth, "id": track["id"]}
+    raw = client.get("/rest/stream.view", params={**params, "format": "raw"}, headers={"Range": "bytes=0-3"})
+    assert raw.status_code == 206 and raw.content == b"fLaC"
+    assert client.post("/rest/download", data=params).content == path.read_bytes()
+    mp3 = client.post("/rest/stream", data={**params, "maxBitRate": "0"})
+    assert mp3.headers["content-type"] == "audio/mpeg" and mp3.content[:3] == b"ID3"
+    assert client.post("/rest/stream", data={**params, "format": "flac"}).content == path.read_bytes()
+    assert client.get("/rest/stream", params=params | {"t": "bad"}).json()["subsonic-response"]["error"]["code"] == 40
+    assert client.get("/rest/stream", params=params | {"id": "0"}).json()["subsonic-response"]["error"]["code"] == 10
+    assert client.get("/rest/stream", params=params | {"id": "123456"}).json()["subsonic-response"]["error"]["code"] == 70
+    xml = ET.fromstring(client.get("/rest/getGenres", params=auth | {"f": "xml"}).content)
+    assert xml[0][0].text == "Soundtrack"

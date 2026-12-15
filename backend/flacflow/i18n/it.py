@@ -31,6 +31,7 @@ IT: dict[str, Any] = {
     "integrity.none_matching": "Nessuna traccia corrispondente",
     "name.empty": "Nome vuoto",
     "media.exists": "Esiste già un media server con questo nome",
+    "subsonic.device_missing": "Dispositivo Subsonic non trovato",
     "media.not_found": "Media server non trovato",
     "notify.exists": "Esiste già una notifica con questo nome",
     "notify.not_found": "Notifica non trovata",

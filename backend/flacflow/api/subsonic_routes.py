@@ -1,0 +1,176 @@
+"""Administration stays under FlacFlow's private API. Only /rest is for music clients."""
+
+from __future__ import annotations
+
+import logging
+import re
+from urllib.parse import parse_qsl
+from xml.etree import ElementTree as ET
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ValidationError
+from sqlmodel import Session
+from starlette.concurrency import run_in_threadpool
+
+from ..core.subsonic_catalog import catalog
+from ..core.subsonic_devices import DeviceOptions, Devices
+from ..core.subsonic_media import media
+from ..i18n import fail
+
+router = APIRouter()
+PRIVATE = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+
+
+class AccessFilter(logging.Filter):
+    """Uvicorn's normal access log includes the query, which can contain reusable tokens."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, url, version, status = record.args
+            if isinstance(url, str) and "/rest/" in url.partition("?")[0]:
+                record.args = client, method, url.partition("?")[0], version, status
+        return True
+
+
+access_filter = AccessFilter()
+
+
+def store(request: Request, response: Response) -> Devices:
+    response.headers.update(PRIVATE)
+    return request.app.state.subsonic
+
+
+class Switch(BaseModel):
+    enabled: bool
+
+
+@router.get("/api/subsonic")
+def info(devices: Devices = Depends(store)) -> dict:
+    return devices.read().public()
+
+
+@router.put("/api/subsonic")
+def configure(body: Switch, devices: Devices = Depends(store)) -> dict:
+    with devices.lock:
+        state = devices.read()
+        state.enabled = body.enabled
+        devices.save(state)
+        return state.public()
+
+
+@router.post("/api/subsonic/devices")
+def issue(body: DeviceOptions, devices: Devices = Depends(store)) -> dict:
+    with devices.lock:
+        state = devices.read()
+        device = state.issue(body)
+        devices.save(state)
+        return {"username": device.username, "password": device.password.get_secret_value()}
+
+
+@router.put("/api/subsonic/devices/{username}")
+def update(username: str, body: DeviceOptions, devices: Devices = Depends(store)) -> dict:
+    with devices.lock:
+        state = devices.read()
+        device = state.find(username)
+        if not device:
+            raise fail(404, "subsonic.device_missing")
+        device.name, device.format = body.name, body.format
+        devices.save(state)
+        return device.model_dump(exclude={"password"})
+
+
+@router.delete("/api/subsonic/devices/{username}")
+def revoke(username: str, devices: Devices = Depends(store)) -> dict:
+    with devices.lock:
+        state = devices.read()
+        state.devices = [d for d in state.devices if d.username != username]
+        devices.save(state)
+        return {"ok": True}
+
+
+def _xml(node: ET.Element, obj: dict) -> None:
+    for key, value in obj.items():
+        if isinstance(value, dict):
+            _xml(ET.SubElement(node, key), value)
+        elif isinstance(value, list):
+            for item in value:
+                _xml(node, {key: item if isinstance(item, dict) else {"value": item}})
+        elif key == "value":
+            node.text = str(value)
+        elif value is not None:
+            node.set(key, str(value).lower() if isinstance(value, bool) else str(value))
+
+
+def reply(params: dict, payload: dict) -> Response:
+    body = {"status": "failed" if "error" in payload else "ok", "version": "1.16.1", **payload}
+    if params.get("f") == "json":
+        return JSONResponse({"subsonic-response": body}, headers=PRIVATE)
+    node = ET.Element("subsonic-response", xmlns="http://subsonic.org/restapi")
+    _xml(node, body)
+    raw = ET.tostring(node, encoding="utf-8", xml_declaration=True)
+    return Response(re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", raw), media_type="application/xml", headers=PRIVATE)
+
+
+def error(params: dict, code: int, message: str) -> Response:
+    return reply(params, {"error": {"code": code, "message": message}})
+
+
+def dispatch(request: Request, method: str, params: dict[str, str]) -> Response:
+    app = request.app.state
+    try:
+        state = app.subsonic.read()
+    except (OSError, ValidationError):
+        return Response(status_code=503)
+    if not state.enabled:
+        return Response(status_code=404, headers=PRIVATE)
+    device = state.find(params.get("u", ""))
+    if not device or not device.accepts(params):
+        return error(params, 40, "Use a valid device username and token.")
+    if method == "ping":
+        return reply(params, {})
+    if method == "getLicense":
+        return reply(params, {"license": {"valid": True}})
+    try:
+        with Session(app.engine) as session:
+            if method in {"stream", "download", "getCoverArt"}:
+                result = media(
+                    session, app.settings, method, params, device.format, gate=app.gate,
+                    error=lambda code, message: error(params, code, message),
+                )
+                result.headers.update(PRIVATE)
+                return result
+            if method == "getUser":
+                if params.get("username", device.username) != device.username:
+                    return error(params, 50, "Access denied.")
+                folders = catalog(session, app.settings, "getMusicFolders", {}, device.format)
+                return reply(params, {"user": {
+                    "username": device.username, "streamRole": True, "downloadRole": True,
+                    "adminRole": False, "folder": [f["id"] for f in folders["musicFolders"]["musicFolder"]],
+                }})
+
+            return reply(params, catalog(session, app.settings, method, params, device.format))
+    except NotImplementedError:
+        return error(params, 0, "Unsupported method.")
+    except (KeyError, FileNotFoundError):
+        return error(params, 70, "Resource unavailable.")
+    except (ValueError, OverflowError):
+        return error(params, 10, "Invalid or missing parameter.")
+
+
+@router.api_route("/rest/{method}", methods=["GET", "POST", "HEAD"], include_in_schema=False)
+async def rest(method: str, request: Request) -> Response:
+    data = bytearray(request.scope["query_string"])
+    if request.method == "POST":
+        data.extend(b"&")
+        async for part in request.stream():
+            if len(data) + len(part) > 16384:
+                return Response(status_code=413)
+            data.extend(part)
+    if len(data) > 16384:
+        return Response(status_code=413)
+    try:
+        params = dict(parse_qsl(data.decode(), max_num_fields=100, keep_blank_values=True))
+    except ValueError:
+        return Response(status_code=400)
+    return await run_in_threadpool(dispatch, request, method.removesuffix(".view"), params)
