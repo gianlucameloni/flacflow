@@ -610,6 +610,7 @@ export const api = {
     token: string;
     conflict: "skip" | "overwrite" | null;
   }) => request<ExportRun>("api/export/runs", { method: "POST", ...json(b) }),
+  retryFailedExport: (id: number) => request<ExportRun>(`api/export/runs/${id}/retry`, { method: "POST" }),
   exportRuns: () => request<ExportRun[]>("api/export/runs"),
   exportRun: (id: number) => request<ExportRun>(`api/export/runs/${id}`),
   exportRunItems: (id: number, status?: string) =>

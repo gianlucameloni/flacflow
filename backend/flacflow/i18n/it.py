@@ -440,6 +440,8 @@ IT: dict[str, Any] = {
     "export.recovery_review": "Ci sono file esistenti da controllare oppure non mancano file. Aggiorna l’anteprima di ripresa.",
     "export.recovery_arrived": "È comparso un file durante la ripresa. Il file è stato conservato.",
     "export.recovery_kept": "Conservato il file confermato dell’esportazione precedente.",
+    "export.retry_existing": "Esiste già un file in «{path}». Controllalo prima di riprovare.",
+    "export.retry_untouched": "Lasciato invariato durante il nuovo tentativo.",
     "audition.large": "L’anteprima supera il limite di memoria di 96 MiB.",
     "audition.failed": "Impossibile codificare l’anteprima. Controlla il file sorgente e il codificatore scelto.",
     "audition.unavailable": "Scegli una traccia riproducibile nel piano di esportazione attuale.",

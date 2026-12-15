@@ -75,6 +75,7 @@ from .profiles import (
     load_configs,
 )
 from .publication import publish, recovery_write
+from .recovery import Recovery
 from .verify import (
     VerifyCancelled,
     verify_alac,
@@ -442,14 +443,14 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
-        confirmed: dict[tuple[str, str], tuple[int, int, str]] | None = None,
+        recovery: Recovery | None = None,
     ) -> ExportRun:
         # the check and the thread start are one critical section: two parallel POSTs cannot
         # both pass ``is_running()``
         with self._start_lock:
             if self.is_running():
                 raise ExportBusy(Msg("export.busy"))
-            return self._start(session, ws, plan, profile, policy, encoder, confirmed)
+            return self._start(session, ws, plan, profile, policy, encoder, recovery)
 
     def _start(
         self,
@@ -459,7 +460,7 @@ class ExportManager:
         profile: ExportProfile,
         policy: str,
         encoder: EncoderProfile | None,
-        confirmed: dict[tuple[str, str], tuple[int, int, str]] | None = None,
+        recovery: Recovery | None = None,
     ) -> ExportRun:
         cfgs = load_configs(profile)
         intl_format = get_intl_format(session)
@@ -778,21 +779,31 @@ class ExportManager:
                 )
             )
             rows[row.id] = (ci.album_id, name, ci.destination, "checksum", "pending")  # type: ignore[index]
-        if confirmed is not None:
+        if recovery is not None:
             pending = []
             for job in jobs:
-                fp = confirmed.get((job.destination, job.path))
-                if fp is None:
+                key = (job.destination, job.path)
+                fp = recovery.confirmed.get(key)
+                if (recovery.retry is None and fp is None) or self._should_retry(job, recovery):
+                    if recovery.retry is not None:
+                        # Keep the final filename unresolved so a symlink arriving after planning
+                        # occupies the destination and cannot redirect publication.
+                        relative = Path(job.path)
+                        parent = resolve_inside(plan.bases[job.destination], relative.parent.as_posix())
+                        job.dest = parent / relative.name
                     pending.append(job)
                     continue
                 # Accessory jobs retain references to these members and can use their checked hashes.
-                job.fp = fp
-                job.status = "verified" if cfgs[job.destination].verify else "written"
+                if fp is not None:
+                    job.fp = fp
+                    job.status = "verified" if cfgs[job.destination].verify else "written"
+                elif key in recovery.kept:
+                    job.status, job.message = "skipped", recovery.kept[key]
                 row = session.get(ExportItem, job.item_id)
                 assert row is not None
                 row.status = "skipped"
-                row.message = Msg("export.recovery_kept")
-                row.output_sha256 = fp[2]
+                row.message = Msg("export.recovery_kept") if fp else job.message or Msg("export.retry_untouched")
+                row.output_sha256 = fp[2] if fp else None
                 rows[job.item_id] = (*rows[job.item_id][:4], "skipped")
                 session.add(row)
             jobs = pending
@@ -803,7 +814,7 @@ class ExportManager:
             policy, cfgs, encoder, self.settings.pictures_dir, max(1, self.settings.max_encoders),
             hist_run_id, dict(plan.bases), dst.Guard(self.settings, sources.guard_dir(self.settings, ws)).dir_problem,
         )
-        cfg.recovering = confirmed is not None
+        cfg.recovering = recovery is not None
         cfg.rg_albums = self._rg_requests(jobs, cfg, by_album_tracks, album_refs)
         with self._lock:
             self._rows = rows
@@ -822,6 +833,24 @@ class ExportManager:
         self._thread.start()
         self.bus.publish("export.started", {"run_id": run.id})
         return run
+
+    @staticmethod
+    def _should_retry(job: Job, recovery: Recovery) -> bool:
+        retry = recovery.retry
+        if retry is None:
+            return False
+        key = (job.destination, job.path)
+        if key in retry:
+            return True
+        if key not in recovery.deferred:
+            return False
+        if isinstance(job, LrcJob):
+            members = [job.member] if job.member is not None else []
+        elif isinstance(job, ManifestJob | PlaylistJob | ChecksumJob):
+            members = job.members
+        else:
+            return False
+        return any((member.destination, member.path) in retry for member in members)
 
     def _manifest_meta(
         self, ws: Workspace, album: Album, tracks: list[Track], plan: ExportPlan,
@@ -1102,7 +1131,7 @@ class ExportManager:
         fp: tuple[int, int, str] | None = None
         publication = recovery_write.set(cfg.recovering)
         try:
-            if cfg.recovering and job.dest.exists():
+            if cfg.recovering and os.path.lexists(job.dest):
                 raise ExportError(Msg("export.recovery_arrived"))
             if job.dest.exists() and cfg.policy != "overwrite":
                 status, message = "skipped", Msg("export.already_present")

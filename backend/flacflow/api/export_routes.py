@@ -627,6 +627,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
         "created_at": run.created_at.isoformat(),
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "cleanup": run.cleanup,
+        "can_retry_failed": recovery.can_retry(run) and any(snap["totals"][s] for s in recovery.FAILED),
         "replaygain": run.replaygain_report,
         "media_servers": run.media_report,
         "hooks": run.hook_report,
@@ -636,7 +637,7 @@ def run_view(session: Session, run: ExportRun, exporter: ExportManager, with_err
     if with_errors:
         errs = session.exec(
             select(ExportItem)
-            .where(ExportItem.run_id == run.id, col(ExportItem.status).in_(("error", "verify_failed")))
+            .where(ExportItem.run_id == run.id, col(ExportItem.status).in_(recovery.FAILED))
             .order_by(col(ExportItem.id))
             .limit(200)
         ).all()
@@ -693,18 +694,7 @@ def start_run(
     exporter: ExportManager = Depends(exporter_dep),
 ) -> dict[str, Any]:
     with JOB_SLOT, overlay.mutation(session):  # check-and-start is one step (see core/jobslot.py)
-        if request.app.state.player_copy.is_running():
-            raise fail(409, "player_copy.busy")
-        if exporter.is_running():
-            raise fail(409, "export.running")
-        check = getattr(request.app.state, "folder_check", None)
-        if check is not None and check.is_running():
-            raise fail(409, "export.folder_check_running")
-        moving = getattr(request.app.state, "restructure", None)
-        if moving is not None and moving.is_running():
-            raise fail(409, "export.restructure_running")
-        if request.app.state.cleanup.is_running():
-            raise fail(409, "export.cleanup_running")
+        _check_export_slot(request, exporter)
         plan, profile = _plan(session, ws, settings, body)
         if plan.token != body.token:
             raise fail(409, "export.plan_changed")
@@ -712,7 +702,7 @@ def start_run(
             raise fail(400, "export.plan_errors", n=plan.error_count)
         if plan.existing_count and body.conflict is None:
             raise fail(400, "export.existing_files", n=plan.existing_count)
-        confirmed = None
+        review = None
         if body.recovery_run_id is not None:
             previous = _run(session, body.recovery_run_id)
             if previous.workspace_id != ws.id or body.conflict != "skip":
@@ -720,17 +710,36 @@ def start_run(
             review = recovery.inspect(session, previous, plan)
             if review.conflicts or not review.missing:
                 raise fail(409, "export.recovery_review")
-            confirmed = review.confirmed
-        enc = None
-        if "mp3" in plan.destinations:
-            enc = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
-        try:
-            run = exporter.start(
-                session, ws, plan, profile, body.conflict or "skip", enc, confirmed,
-            )
-        except ExportBusy as exc:
-            raise HTTPException(409, detail(exc)) from exc
+        run = _launch_export(session, exporter, ws, plan, profile, body.conflict or "skip", review)
     return run_view(session, run, exporter)
+
+
+def _check_export_slot(request: Request, exporter: ExportManager) -> None:
+    if request.app.state.player_copy.is_running():
+        raise fail(409, "player_copy.busy")
+    if exporter.is_running():
+        raise fail(409, "export.running")
+    check = getattr(request.app.state, "folder_check", None)
+    if check is not None and check.is_running():
+        raise fail(409, "export.folder_check_running")
+    moving = getattr(request.app.state, "restructure", None)
+    if moving is not None and moving.is_running():
+        raise fail(409, "export.restructure_running")
+    if request.app.state.cleanup.is_running():
+        raise fail(409, "export.cleanup_running")
+
+
+def _launch_export(
+    session: Session, exporter: ExportManager, ws: Workspace, plan: planner.ExportPlan,
+    profile: ExportProfile, policy: str, review: recovery.Recovery | None,
+) -> ExportRun:
+    encoder = None
+    if "mp3" in plan.destinations:
+        encoder = session.get(EncoderProfile, profile.mp3.get("encoder_profile_id"))
+    try:
+        return exporter.start(session, ws, plan, profile, policy, encoder, review)
+    except ExportBusy as exc:
+        raise HTTPException(409, detail(exc)) from exc
 
 
 @router.get("/export/runs")
@@ -775,6 +784,27 @@ def preview_recovery(
         "conflicts": review.conflicts,
         "request": {**inputs.model_dump(), "token": plan.token, "conflict": "skip", "recovery_run_id": run_id},
     }
+
+
+@router.post("/export/runs/{run_id}/retry", status_code=202)
+def retry_failed(
+    request: Request,
+    run_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    exporter: ExportManager = Depends(exporter_dep),
+) -> dict[str, Any]:
+    with JOB_SLOT, overlay.mutation(session):
+        _check_export_slot(request, exporter)
+        previous = _run(session, run_id)
+        if previous.workspace_id != ws.id or not recovery.can_retry(previous):
+            raise fail(409, "export.recovery_unavailable")
+        inputs = PlanRequest(**previous.recovery_inputs, destinations=previous.destinations)
+        plan, profile = _plan(session, ws, settings, inputs)
+        review = recovery.inspect(session, previous, plan, failed_only=True)
+        run = _launch_export(session, exporter, ws, plan, profile, "skip", review)
+    return run_view(session, run, exporter)
 
 
 @router.get("/export/runs/{run_id}/items")

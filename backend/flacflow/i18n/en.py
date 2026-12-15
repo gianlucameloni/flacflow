@@ -440,6 +440,8 @@ EN: dict[str, Any] = {
     "export.recovery_review": "Existing files need review, or no outputs remain to recover. Refresh the recovery preview.",
     "export.recovery_arrived": "An existing file appeared during recovery. It was kept.",
     "export.recovery_kept": "Kept the confirmed output of the previous run.",
+    "export.retry_existing": "A file already occupies “{path}”. Review it before retrying.",
+    "export.retry_untouched": "Left unchanged by the retry.",
     "audition.large": "Preview exceeds the 96 MiB memory limit.",
     "audition.failed": "Could not encode the preview. Check the source file and the selected encoder.",
     "audition.unavailable": "Choose a playable track in the current export preview.",
