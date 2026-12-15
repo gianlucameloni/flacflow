@@ -28,13 +28,14 @@ from .. import sources
 from .. import tags as T
 from ..events import EventBus
 from ..export import destinations as dst
+from ..export.artist_tags import destination_tags
 from ..export.flac_writer import Cancelled, PictureSpec, write_flac
 from ..export.images import CoverOptions, prepare
 from ..export.lossy_encoder import write_lossy
 from ..export.mp3_encoder import ProcessRegistry, write_mp3
 from ..export.profiles import DestinationConfig, Mp3Config, OpusConfig, get_intl_format
 from ..export.verify import VerifyCancelled, _decoded_pcm_hash
-from ..intl_compose import OriginalTagConflict, export_tags
+from ..intl_compose import OriginalTagConflict
 from ..paths import UnsafePathError
 from ..procgate import ProcessGate
 from ..summary import album_summary
@@ -611,7 +612,7 @@ class CompareManager:
 
     def _compare_one(self, s, ref: Ref, t: Track, dcfg: DestinationConfig, enc, pics, rgres, intl_format: str) -> dict[str, Any]:  # noqa: ANN001
         src = sources.resolve_source(self.settings, t.rel_path)
-        tags = export_tags(t.current_tags, dcfg.intl_titles, intl_format)
+        tags = destination_tags(t.current_tags, dcfg, intl_format, enc.id3_version if enc else "2.4")
         if dcfg.replaygain != "off":
             res = rgres.get(t.album_id)
             if res is None:

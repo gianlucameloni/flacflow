@@ -1,0 +1,81 @@
+import pytest
+from test_export_opus_aac_playlists import put_profile
+
+from flacflow.core import artist_credits, tag_schema
+from flacflow.core.export.artist_tags import destination_tags
+from flacflow.core.export.profiles import FlacConfig, Mp3Config
+from flacflow.core.intl_compose import DEFAULT_FORMAT, source_names
+
+
+@pytest.mark.parametrize(("intl_mode", "credit", "names"), [
+    ("off_both", "Duo, Inc. & 雪 feat. 風", ["Duo, Inc.", "雪", "風"]),
+    ("intl_both", "Duo, Inc. & Yuki feat. 風", ["Duo, Inc.", "Yuki", "風"]),
+    ("compose_both", "Duo, Inc. & 雪 (Yuki) feat. 風", ["Duo, Inc.", "雪 (Yuki)", "風"]),
+])
+def test_confirmed_boundaries_preserve_the_credit_and_project_names(intl_mode, credit, names):
+    original = "Duo, Inc. & 雪 feat. 風"
+    layout = artist_credits.Credit(original, [3, 5], ["", "Yuki", ""])
+    result = destination_tags({
+        "ARTIST": [original], "ARTIST_INTL": [layout.alternate],
+        artist_credits.layout_key("ARTIST"): [layout.serialized()],
+    }, FlacConfig(intl_titles=intl_mode), DEFAULT_FORMAT)
+    assert result["ARTIST"] == [credit] and result["ARTISTS"] == names
+    assert result["ARTIST_ORIGINAL"] == [original] and result["ARTIST_INTL"] == [layout.alternate]
+
+
+def test_punctuation_and_whole_translation_cannot_supply_artist_names():
+    original = "雪 & 風"
+    tags = {"ARTIST": [original], "ARTIST_INTL": ["One Duo"]}
+    cfg = FlacConfig(intl_titles="intl")
+    assert destination_tags(tags, cfg, DEFAULT_FORMAT) == {"ARTIST": ["One Duo"]}
+
+    # Confirming the original split does not automatically split up a separately stored whole-credit translation.
+    layout = artist_credits.Credit(original, [1], ["", ""])
+    tags[artist_credits.layout_key("ARTIST")] = [layout.serialized()]
+    assert destination_tags(tags, cfg, DEFAULT_FORMAT) == {"ARTIST": ["One Duo"], "ARTISTS": ["雪", "風"]}
+
+    tags.pop("ARTIST_INTL")
+    assert destination_tags(tags, cfg, DEFAULT_FORMAT) == {"ARTIST": [original], "ARTISTS": ["雪", "風"]}
+
+
+def test_existing_split_feat_artist_lists_keep_their_membership_order_and_known_names():
+    tags = {"ARTIST": ["雪"], "ARTIST_INTL": ["Yuki"], "ARTISTS": ["雪", "Duo, Inc."]}
+    assert "ARTISTS" in tag_schema.whitelist_tags(tag_schema.default_schema())
+    assert "ALBUMARTISTS" in tag_schema.whitelist_tags(tag_schema.default_schema())
+    assert destination_tags(tags, FlacConfig(intl_titles="intl"), DEFAULT_FORMAT) == {
+        "ARTIST": ["Yuki"], "ARTISTS": ["Yuki", "Duo, Inc."],
+    }
+    assert destination_tags(tags, FlacConfig(artist_mode="keep", intl_titles="off"), DEFAULT_FORMAT) == {
+        "ARTIST": ["雪"], "ARTISTS": ["雪", "Duo, Inc."],
+    }
+
+
+@pytest.mark.parametrize("cfg", [FlacConfig(artist_mode="credit_only"), Mp3Config()])
+def test_artist_credit_remains_when_only_a_list_was_present_and_no_list_is_written(cfg):
+    tags = {"ARTISTS": ["Duo, Inc.", "雪"], "ALBUMARTISTS": ["Hana", "Yuki"]}
+    result = destination_tags(tags, cfg, DEFAULT_FORMAT, "2.3")
+    assert result == {"ARTIST": ["Duo, Inc., 雪"], "ALBUMARTIST": ["Hana, Yuki"]}
+
+
+def test_source_name_recovery_uses_the_exported_plural_as_evidence():
+    tags = {"ARTIST": ["雪", "風"], "ARTIST_INTL": ["Yuki", "Wind"]}
+    fmt = DEFAULT_FORMAT
+    written = destination_tags(tags, FlacConfig(intl_titles="intl_keep"), fmt)
+    assert written == {"ARTIST": ["Yuki, Wind"], "ARTISTS": ["Yuki", "Wind"], "ARTIST_ORIGINAL": ["雪", "風"]}
+    recovered = source_names(written, "intl_keep", fmt)
+    assert recovered["ARTIST"] == recovered["ARTISTS"] == tags["ARTIST"]
+    assert recovered["ARTIST_INTL"] == tags["ARTIST_INTL"]
+
+
+def test_artist_settings_round_trip_and_separator_validation(client):
+    profile = put_profile(client, flac={"artist_mode": "keep"}, mp3={"artist_mode": "credit_only", "artist_separator": " | "})
+    document = client.get("/api/settings/file").json()
+    put_profile(client, flac={"artist_mode": "credit_list"}, mp3={"artist_separator": ""})
+    imported = client.post("/api/settings/file/import", json={"document": document, "mode": "merge"})
+    assert imported.is_success, imported.text
+    restored = client.get("/api/export-profiles").json()[0]
+    assert restored["flac"]["artist_mode"] == "keep"
+    assert restored["mp3"]["artist_mode"] == "credit_only" and restored["mp3"]["artist_separator"] == " | "
+    for bad in ("x" * 33, "\n", "\x00"):
+        bad_profile = {**profile, "mp3": {**profile["mp3"], "artist_separator": bad}}
+        assert not client.put(f"/api/export-profiles/{profile['id']}", json=bad_profile).is_success

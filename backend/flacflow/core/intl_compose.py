@@ -155,9 +155,16 @@ def source_names(tags: T.Tags, mode: IntlMode, fmt: str) -> T.Tags:
             continue
         intl_key = base + T.INTL_SUFFIX
         international = T.get_values(tags, intl_key)
-        candidate = {base: originals, intl_key: international or tags[key]}
-        if (international or mode == "intl_keep") and primary_tags(candidate, mode, fmt)[base] == tags[key]:
+        artist = base in T.INTL_ARTIST_BASES
+        names = T.get_values(tags, base + "S") if artist else []
+        list_credit = len(names) == len(originals) > 1 and tags[key] == [T.artist_credit(names)]
+        candidate = {base: originals, intl_key: international or (names if list_credit else tags[key])}
+        primary = primary_tags(candidate, mode, fmt)[base]
+        joined = artist and len(primary) > 1 and tags[key] == [T.artist_credit(primary)]
+        if (international or mode == "intl_keep") and (primary == tags[key] or joined):
             restored[key] = originals
             if not international:
-                restored[intl_key] = tags[key]
+                restored[intl_key] = candidate[intl_key]
+            if list_credit and primary == names:
+                restored[T.find_key(tags, base + "S") or base + "S"] = originals
     return restored if restored != tags else tags

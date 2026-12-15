@@ -488,13 +488,18 @@ def preview_tags(
     cfg = prof.load_configs(profile)[body.destination]
     enc_id = profile.mp3.get("encoder_profile_id")
     enc = session.get(EncoderProfile, enc_id) if enc_id and body.destination == "mp3" else None
+    id3_version = enc.id3_version if enc else "2.4"
     try:
         values, pending, scrobble = tag_preview.planned_tags(
-            track, body.destination, cfg, prof.get_intl_format(session), enc.id3_version if enc else "2.4",
+            track, body.destination, cfg, prof.get_intl_format(session), id3_version,
         )
     except OriginalTagConflict as exc:
         raise fail(409, error_msg(exc)) from exc
-    return {"tags": values, "gain_pending": pending, "scrobble": scrobble}
+    return {
+        "tags": values, "gain_pending": pending, "scrobble": scrobble,
+        "artist_mode": cfg.artist_mode, "artist_separator": cfg.artist_separator,
+        "id3_version": id3_version if body.destination == "mp3" else None,
+    }
 
 
 @router.post("/export/plan/audio")

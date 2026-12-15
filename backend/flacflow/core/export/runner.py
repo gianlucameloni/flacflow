@@ -39,7 +39,6 @@ from .. import overlay, sources
 from .. import replaygain as rgm
 from .. import tags as T
 from ..events import EventBus
-from ..intl_compose import export_tags
 from ..paths import UnsafePathError, resolve_inside, split_zip_rel
 from ..procgate import ProcessGate
 from ..providers import load_book
@@ -48,6 +47,7 @@ from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
 from . import playlists as pl
+from .artist_tags import destination_tags
 from .flac_lite import decide as lite_decide
 from .flac_lite import write_flac_lite
 from .flac_writer import (
@@ -546,7 +546,7 @@ class ExportManager:
                     src_path,
                     resolve_inside(root, it.path),
                     it.path,
-                    lossy_tags(t, cfgs[it.destination], intl_format),
+                    lossy_tags(t, cfgs[it.destination], intl_format, encoder.id3_version if encoder else "2.4"),
                     refs(t),
                     t.sample_rate,
                     t.channels,
@@ -1585,9 +1585,9 @@ class ExportManager:
         return "written", None
 
 
-def lossy_tags(t: Track, cfg: DestinationConfig, intl_format: str) -> T.Tags:
+def lossy_tags(t: Track, cfg: DestinationConfig, intl_format: str, id3_version: str = "2.4") -> T.Tags:
     """Prepare the overlay for the destination. A lossy copy keeps source gain when ReplayGain is enabled."""
-    tags = export_tags(t.current_tags, cfg.intl_titles, intl_format)
+    tags = destination_tags(t.current_tags, cfg, intl_format, id3_version)
     return strip_gain_tags(tags) if t.lossy and cfg.replaygain == "off" else tags
 
 

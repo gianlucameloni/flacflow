@@ -72,8 +72,8 @@ def _aligned(originals: list[str], variants: list[str]) -> bool:
     )
 
 
-def _propose(row: FieldPreview, fmt: str) -> str | None:
-    primary, original, international = row.primary, row.original, row.international
+def _propose(row: FieldPreview, primary: list[str], fmt: str) -> str | None:
+    original, international = row.original, row.international
     if not primary or not original or not all(v.strip() for v in primary + original):
         return "missing"
     if (
@@ -126,10 +126,13 @@ def make_plan(tracks: list[Track], fmt: str, *, cue: bool = False, skipped_only:
                 track.id, track.rel_path, base, current.get(primary_key, []),
                 source[orig_key], current.get(alternate_key, []), [],
             )
+            members = current.get(primary_key + "s", []) if base in T.INTL_ARTIST_BASES else []
+            list_credit = len(members) == len(row.original) > 1 and row.primary == [T.artist_credit(members)]
             if (
                 source.get(primary_key) != current.get(primary_key)
                 or source[orig_key] != current.get(orig_key)
                 or (alternate_key in source and source[alternate_key] != current.get(alternate_key))
+                or (list_credit and members != source.get(primary_key + "s"))
                 or (
                     base in T.INTL_ARTIST_BASES
                     and T.find_key(track.current_tags, artist_credits.layout_key(base)) is not None
@@ -144,11 +147,13 @@ def make_plan(tracks: list[Track], fmt: str, *, cue: bool = False, skipped_only:
                 # values taken from the sheet need an explicit alternate to corroborate them.
                 row.reason = "cue"
             else:
-                row.reason = _propose(row, fmt)
+                row.reason = _propose(row, members if list_credit else row.primary, fmt)
             if row.reason or not skipped_only:
                 rows.append(row)
             if not row.reason and not skipped_only:
                 after = T.set_values(after, base, row.original)
+                if list_credit:
+                    after = T.set_values(after, base + "S", row.original)
                 after = T.set_values(after, intl_key, row.restored_intl)
                 after = T.remove_key(after, original_key)
         if not overlay.tags_equal(after, track.current_tags):
