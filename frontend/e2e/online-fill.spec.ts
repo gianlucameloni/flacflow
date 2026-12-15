@@ -14,7 +14,7 @@ const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, m
 const release = (source: string, id: string, confidence: string, tracks: number) => ({
   source, id: `${source}:${id}`, title: "Night Signals", artist: "Aria Nova", date: "2026-12-01", tracks, confidence, detail: msg(source),
   country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null,
-  provides: null, date_checked: true,
+  provides: null, date_checked: true, date_matches: true,
 });
 
 async function album(api: Api) {

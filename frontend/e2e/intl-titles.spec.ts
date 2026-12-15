@@ -15,7 +15,7 @@ const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, m
 /** The disambiguation fields of a release the API sends (all unknown by default). */
 const relBase = {
   country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null,
-  provides: null as unknown, date_checked: true,
+  provides: null as unknown, date_checked: true, date_matches: true,
 };
 
 /** The "Night Signals" sample album with a Japanese album name and three Japanese titles (RADWIMPS-like case). */
@@ -494,7 +494,7 @@ test("editions that look alike show what tells them apart, and what each one pro
   expect(labels[3]).toContain("brani ?"); // MusicBrainz: tracklist not read until picked
   // the matched-release header shows the same facts
   await expect(panel.getByTestId("intl-release")).toContainText("United States");
-  await expect(panel.getByTestId("intl-provides")).toHaveText("album ✓ · artista ✗ · brani 3/6");
+  await expect(panel.getByTestId("intl-provides")).toHaveText("Nomi internazionali disponibili · album ✓ · artista ✗ · brani 3/6");
 });
 
 test("picking a Discogs release puts its values first, preselected, and keeps the others as other names", async ({ page, api }) => {
@@ -551,7 +551,7 @@ test("a release without Latin track titles says so once instead of a column of e
   await expect(panel.getByTestId("intl-no-latin-tracks")).toHaveText(
     "Questa uscita non ha titoli dei brani in caratteri latini (fonte: Discogs). Scegli un'altra uscita o inseriscili a mano.",
   );
-  await expect(panel.getByTestId("intl-provides")).toHaveText("album ✓ · artista ✓ · brani 0/6");
+  await expect(panel.getByTestId("intl-provides")).toHaveText("Nomi internazionali disponibili · album ✓ · artista ✓ · brani 0/6");
   await expect(panel.getByTestId("intl-row").first()).toBeHidden(); // folded: not a column of empty suggestions
   await panel.getByTestId("intl-track-details").locator("summary").click();
   await expect(panel.getByTestId("intl-row").first()).toBeVisible(); // but still there to type into
@@ -571,6 +571,24 @@ test("an album without DATE: the matched release says the date was not checked",
   await expect(box.getByTestId("intl-date-unchecked")).toHaveText("data di uscita: non verificata (nessun tag DATE)");
   await expect(box.getByTestId("intl-release").locator('[data-ok="0"]')).toHaveCount(0);
   await expect(box.getByTestId("intl-release").locator('[data-ok="1"]')).toHaveCount(1); // the track count
+});
+
+test("tracklist evidence keeps a date mismatch visible on a confirmed release", async ({ page, api }) => {
+  const { album, ids } = await japaneseAlbum(api);
+  const seen = { gets: [] as string[], posts: [] as unknown[] };
+  const release = {
+    ...editions(ids)[0], id: "itunes:12345", source: "itunes", date_matches: false, tracklist_matches: true,
+  };
+  await mockLookup(page, {
+    release_candidates: [release], chosen: release.id,
+    fields: [fld("ALBUM", ids, "君の名は。", [cand("Your Name.", "itunes", "official")], 0)],
+    errors: [], sources: { discogs: "not_configured", itunes: "ok" },
+  }, seen);
+  const panel = await openReviewFromNote(page, album.id);
+  const evidence = panel.getByTestId("intl-confidence");
+  await expect(evidence.locator('[data-ok="0"]')).toHaveText("data di uscita");
+  await expect(evidence.locator('[data-ok="1"]')).toHaveText(["numero di tracce", "posizione e durata delle tracce"]);
+  await expect(panel.getByTestId("intl-check").first()).toBeChecked();
 });
 
 /** toe «For Long Tomorrow»: the album is already Latin, only the tracks are Japanese. */

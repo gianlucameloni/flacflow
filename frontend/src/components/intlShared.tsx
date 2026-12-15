@@ -116,7 +116,7 @@ export function releaseFacts(r: IntlRelease): string[] {
   ].filter(Boolean);
 }
 
-/** «album ✓ · artist ✗ · tracks 0/8»: what the release gives for this album (tracks ? while the tracklist is unread). */
+/** Coverage of the international names offered by the release. */
 export function providesText(r: IntlRelease): string {
   const p = r.provides;
   if (!p) return "";
@@ -139,12 +139,11 @@ export function releaseLabel(r: IntlRelease, withSource: boolean): string {
     .join(" · ");
 }
 
-/** The matched release: source, title, artist · year · tracks · facts, what it provides and the two confidence checks. */
+/** The matched release, available international names, and the evidence used to identify it. */
 export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | undefined; trackCount: number }) {
   const t = useT();
   if (!chosen) return <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("intlReview.noRelease")}</p>;
   const tracksOk = chosen.tracks !== null && chosen.tracks === trackCount;
-  const dateOk = chosen.confidence === "full" || !tracksOk;
   const mark = (ok: boolean, label: string) => (
     <span className={ok ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"} data-ok={ok ? "1" : "0"}>
       {ok ? <Check size={12} className="inline" aria-hidden /> : <X size={12} className="inline" aria-hidden />} {label}
@@ -164,15 +163,16 @@ export function ReleaseSummary({ chosen, trackCount }: { chosen: IntlRelease | u
           {providesText(chosen)}
         </div>
       )}
-      <div className="flex gap-3 text-xs" data-testid="intl-confidence">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-testid="intl-confidence">
         {chosen.date_checked ? (
-          mark(dateOk, t("intlReview.dateMatches"))
+          mark(chosen.date_matches, t("intlReview.dateMatches"))
         ) : (
           <span className="text-zinc-500 dark:text-zinc-400" data-ok="n/a" data-testid="intl-date-unchecked">
             {t("intlReview.dateNotChecked")}
           </span>
         )}
         {mark(tracksOk, t("intlReview.tracksMatch"))}
+        {chosen.tracklist_matches !== undefined && mark(chosen.tracklist_matches, t("intlReview.tracklistMatches"))}
       </div>
     </div>
   );
