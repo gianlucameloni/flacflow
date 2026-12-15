@@ -105,6 +105,17 @@ Open a workspace folder that contains both editions as separate albums. In one a
 
 FlacFlow first pairs unique tracks that share a title and disc and track numbers. It then tries a unique title, then a unique position. The table shows which information each pair shares and leaves tracks without a unique pairing unpaired. Check the titles and listen before drawing conclusions about a recording or its mastering, especially for tracks paired by position alone.
 
+### Read rip logs and pre-emphasis flags
+
+When you open *Album quality report*, *Rip file declarations* lists recognised extraction logs and CUE pre-emphasis flags. The HTML download includes the same notes. FlacFlow reads the album and track folders locally, including extracted ZIP contents. Opening a CUE directly checks that sheet and neighbouring logs. Only filenames relative to the album and recognised claims appear in the report.
+
+- A `.log` needs a recognisable EAC, XLD, whipper or dBpoweramp header and a second format marker. Support covers selected English messages. For example, a log can report a clean extraction while also saying some tracks could not be confirmed. *No recognised result* means FlacFlow identified the format but could not read a supported outcome.
+- `FLAGS PRE` marks pre-emphasis in the CUE. The numbers refer to indexed audio tracks in that sheet. For a neighbouring sheet the referenced filename must match a track in the same folder. FlacFlow does not apply de-emphasis or change the audio.
+
+A nearby log may concern a different disc. FlacFlow does not authenticate these files, compare their claims to the audio, or contact a service. They have no effect on integrity results or permission to delete originals. The separate AccurateRip check below requires a reference file.
+
+The scan covers up to 16 folders, 4,096 directory entries and eight candidate files of up to 1 MiB each. A partial result indicates a scan limit or an unreadable or unsafe file or folder. Unrecognised logs and sheets without a supported PRE flag are omitted.
+
 ### Check a CD rip against an AccurateRip reference
 
 This experimental check is off by default. If you have a local AccurateRip reference file, open **Settings › System › Experimental features**, enable **AccurateRip** and save. This applies to everyone using the same server. FlacFlow does not contact the AccurateRip database. You can import and split FLAC images with CUE sheets while the check is off.

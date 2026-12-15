@@ -10,6 +10,7 @@ import type {
   VersionReviewRequest,
   VersionIntegrationInput,
   VersionIntegrationPreview,
+  RipNotes,
   TagCoverage,
   ReviewCorrection,
   AutoOptions,
@@ -564,6 +565,8 @@ export const api = {
   integrityCheck: (b: { all?: boolean; album_ids?: number[]; track_ids?: number[] }) =>
     request<{ queued: number; matched: number }>("api/integrity/check", { method: "POST", ...json(b) }),
   analysis: () => request<AnalysisState>("api/analysis"),
+  ripNotes: (albumId: number, signal: AbortSignal) =>
+    request<RipNotes>(`api/albums/${albumId}/rip-notes`, { signal }),
   accurateRipDisc: (albumId: number) => request<{ filename: string }>(`api/albums/${albumId}/accuraterip`),
   accurateRipCheck: (albumId: number, file: File) =>
     request<{ version: number | null; confidence: number[] }>(`api/albums/${albumId}/accuraterip`, {

@@ -10,12 +10,12 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from ..core import sources, spectrogram
+from ..core import rip_notes, sources, spectrogram
 from ..core.analysis_job import AnalysisManager, album_analysis
 from ..core.audio_window import WINDOW_SECONDS, read_audio_window
 from ..core.export.mp3_encoder import ProcessRegistry
 from ..core.paths import UnsafePathError
-from ..db.models import Track, Workspace
+from ..db.models import Album, Track, Workspace
 from ..i18n import detail, error_msg, fail
 from ..settings import Settings
 from .deps import get_session, get_settings_dep, require_workspace
@@ -34,6 +34,22 @@ class RunRequest(BaseModel):
     album_ids: list[int] = Field(default_factory=list)
     track_ids: list[int] = Field(default_factory=list)
     force: bool = True
+
+
+@router.get("/albums/{album_id}/rip-notes")
+def album_rip_notes(
+    album_id: int,
+    ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> rip_notes.Report:
+    album = session.exec(select(Album).where(Album.id == album_id, Album.workspace_id == ws.id)).first()
+    if album is None:
+        raise fail(404, "album.not_found")
+    paths = session.exec(
+        select(Track.rel_path).where(Track.workspace_id == ws.id, Track.album_id == album_id)
+    ).all()
+    return rip_notes.collect(settings, ws, album.folder_rel, paths)
 
 
 @router.get("/analysis")

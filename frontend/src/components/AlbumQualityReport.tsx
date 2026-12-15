@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useRef } from "react";
-import type { AlbumSummary, TrackView } from "../api/types";
+import { api } from "../api/client";
+import type { AlbumSummary, RipNotes, TrackView } from "../api/types";
 import { lookup } from "../grid/tags";
 import { fmtDateTime, fmtNumber, formatKhz, type TFn, useT } from "../i18n";
 import { albumTitle, ANALYSIS_STATUS_LABEL, INTEGRITY_LABEL } from "../lib";
@@ -13,7 +15,7 @@ import { Dialog } from "./ui/Dialog";
 // i18n-ignore (offline report stylesheet)
 const REPORT_STYLE = `
   body { margin: 2rem auto; max-width: 90rem; padding: 0 1rem; color: #18181b; font: 1rem/1.5 system-ui, sans-serif; }
-  h2, p, th, td { overflow-wrap: anywhere; }
+  h2, p, li, th, td { overflow-wrap: anywhere; }
   table { width: 100%; min-width: 42rem; table-layout: fixed; border-collapse: collapse; font-size: .875rem; }
   caption { text-align: left; font-weight: bold; margin-bottom: .5rem; }
   th, td { padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d4d4d8; }
@@ -68,9 +70,50 @@ function downloadReport(report: HTMLElement, filename: string, t: TFn) {
 const cell = "px-3 py-2 align-top";
 const detail = "block break-all text-xs font-normal text-zinc-600 dark:text-zinc-400";
 
+function RipDeclarations({ notes }: { notes: RipNotes }) {
+  const t = useT();
+  if (!notes.partial && !notes.logs.length && !notes.cues.length) return null;
+  return (
+    <section aria-labelledby="rip-notes-heading" className="space-y-2 wrap-anywhere rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+      <h3 id="rip-notes-heading" className="font-semibold">{t("ripNotes.title")}</h3>
+      <p>{t("ripNotes.limits")}</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {notes.logs.map((log) => {
+          const claims = [
+            log.errors && t("ripNotes.errors"),
+            log.no_errors && t("ripNotes.clean"),
+            log.accurate && t("ripNotes.accurate"),
+            log.unverified && t("ripNotes.unverified"),
+          ].filter(Boolean);
+          return (
+            <li key={log.file}>
+              <bdi>{log.file}</bdi> ({log.tool}) · {claims.join(" · ") || t("ripNotes.unknown")}
+            </li>
+          );
+        })}
+        {notes.cues.map((cue) => (
+          <li key={cue.file}>
+            <bdi>{cue.file}</bdi> · {t("ripNotes.pre", { tracks: cue.pre.join(", ") })}
+          </li>
+        ))}
+      </ul>
+      {notes.cues.length > 0 && <p>{t("ripNotes.preHelp")}</p>}
+      {notes.partial && <p>{t("ripNotes.partial")}</p>}
+    </section>
+  );
+}
+
 export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClose }: { showAccurateRip: boolean; album: AlbumSummary; tracks: TrackView[]; open: boolean; onClose: () => void }) {
   const t = useT();
   const report = useRef<HTMLDivElement>(null);
+  const notes = useQuery({
+    queryKey: ["rip-notes", album.id],
+    queryFn: ({ signal }) => api.ripNotes(album.id, signal),
+    enabled: open,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
   const checked = tracks.filter(({ integrity }) => ["ok", "corrupt", "unverifiable"].includes(integrity.status)).length;
   const eligible = tracks.filter((track) => !track.lossy).length;
   const analysed = tracks.filter(({ analysis }) => analysis.status === "done" && analysis.data).length;
@@ -89,7 +132,7 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
       footer={
         <>
           <Button onClick={onClose}>{t("common.close")}</Button>
-          <Button variant="primary" icon={Download} onClick={() => report.current && downloadReport(report.current, reportFilename(album), t)}>
+          <Button variant="primary" icon={Download} disabled={notes.isFetching} onClick={() => report.current && downloadReport(report.current, reportFilename(album), t)}>
             {t("qualityReport.download")}
           </Button>
         </>
@@ -109,6 +152,9 @@ export function AlbumQualityReport({ album, tracks, showAccurateRip, open, onClo
               <span className="block">{t("qualityReport.howToMeasure", { menu: t("workspace.more"), action: t("common.startAnalysis") })}</span>
             )}
           </p>
+          {notes.isFetching ? <p role="status">{t("common.loading")}</p>
+            : notes.isError ? <p>{t("ripNotes.failed")}</p>
+            : notes.data && <RipDeclarations notes={notes.data} />}
           <div role="region" aria-label={t("qualityReport.measurements")} tabIndex={0} className="overflow-x-auto rounded-md border border-zinc-200 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
             <table className="w-full min-w-[42rem] text-left text-sm">
               <caption className="sr-only">{t("qualityReport.measurements")}</caption>
