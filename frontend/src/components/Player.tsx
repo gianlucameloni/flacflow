@@ -67,6 +67,7 @@ export const albumQueue = (all: readonly TrackRow[], track: TrackRow, albumName?
 
 interface PlayerState {
   prepareAudio: () => void;
+  holdForComparison: (interrupt: () => void) => () => void;
   repeat: ReturnType<typeof useAbRepeat>["controls"];
   current: PlayItem | null;
   playing: boolean;
@@ -176,6 +177,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const position = useRef(0);
   const startAt = useRef<number | null>(null);
   const wantPlay = useRef(false);
+  const comparison = useRef<(() => void) | null>(null);
   const heard = useRef<number | null>(null);
   const errorTimer = useRef<number | undefined>(undefined);
   const wsId = useRef<number | undefined>(undefined);
@@ -216,14 +218,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     saveLibrary(q, position.current);
   }, [saveLibrary]);
 
+  const interruptComparison = useCallback(() => {
+    const interrupt = comparison.current;
+    comparison.current = null;
+    interrupt?.();
+  }, []);
+
   const pause = useCallback(() => {
+    interruptComparison();
     wantPlay.current = false;
     window.clearTimeout(errorTimer.current);
     audio.current?.pause();
     persistPosition();
-  }, [persistPosition]);
+  }, [interruptComparison, persistPosition]);
 
   const resume = useCallback(() => {
+    interruptComparison();
     const a = audio.current;
     if (!a?.getAttribute("src")) return;
     window.clearTimeout(errorTimer.current);
@@ -234,9 +244,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     resumeAudio();
     void a.play().catch(() => undefined); // Replacing a source can abort an in-flight play call.
-  }, [resumeAudio]);
+  }, [interruptComparison, resumeAudio]);
+
+  const holdForComparison = useCallback((interrupt: () => void) => {
+    const resumeAfter = wantPlay.current;
+    const entry = queueRef.current.active;
+    pause();
+    comparison.current = interrupt;
+    return () => {
+      if (comparison.current !== interrupt) return;
+      comparison.current = null;
+      if (resumeAfter && queueRef.current.active === entry) resume();
+    };
+  }, [pause, resume]);
 
   const load = useCallback((entry: QueueEntry, at = 0, autoplay = true) => {
+    interruptComparison();
     let a = audio.current;
     if (!a) return;
     window.clearTimeout(errorTimer.current);
@@ -272,9 +295,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!reused) a.src = src;
     if (ready) a.currentTime = Math.min(time, duration || time);
     if (autoplay) resume();
-  }, [clearRepeat, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
+  }, [clearRepeat, interruptComparison, qc, resume, saveLibrary, setListenMode, setPlaybackGain, setQueue]);
 
   const close = useCallback(() => {
+    interruptComparison();
     const q = queueRef.current;
     if (q.entries.some((entry) => entry.item.libraryId)) {
       library.current = null;
@@ -292,7 +316,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     startAt.current = null;
     position.current = 0;
     setClock({ time: 0, duration: 0 });
-  }, [clearRepeat, setListenMode, setQueue]);
+  }, [clearRepeat, interruptComparison, setListenMode, setQueue]);
 
   const seek = useCallback((sec: number) => {
     const a = audio.current;
@@ -541,6 +565,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hasTrack) return;
     const onKey = (e: KeyboardEvent) => {
+      if (comparison.current) return;
       if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (isTextEntry(el) || el?.closest("button, a, input, select, summary, [role=button], [role=menuitem], [role=option]")) return;
@@ -557,12 +582,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const hasNext = !!following;
   useMediaSession({ current, playing, playbackRate, ...clock, resume, pause, seek, now, prev, next, hasPrev, hasNext });
   const state = useMemo<PlayerState>(
-    () => ({ prepareAudio: resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+    () => ({ prepareAudio: resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,
       detailsOpen, openDetails, closeDetails }),
-    [resumeAudio, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
+    [resumeAudio, holdForComparison, repeat, current, playing, hasPrev, hasNext, play, toggle, seek, next, prev, close, now,
       eqSettings, setEqSettings, listenMode, setListenMode, sampleRate, playbackRate, monitorOutput, appliedReplayGain, replayGainPeak,
       audioReady, audioUnavailable, volume, setVolume, queue, playNow, playNext, append, playEntry, moveEntry, removeEntry,
       shuffle, setShuffle, repeatMode, setRepeatMode, replayGain, setReplayGain, hasLibraryQueue, restoreLibraryQueue,

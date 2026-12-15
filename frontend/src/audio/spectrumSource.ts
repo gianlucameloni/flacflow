@@ -54,7 +54,7 @@ export function spectrumWindow(at: number, duration: number, rate: number, chann
 
 // Web Audio decode and render cannot be interrupted. Finish the current one before allocating another.
 let audioQueue = Promise.resolve();
-function audioWork<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+export function audioWork<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
   const result = audioQueue.then(async () => {
     signal.throwIfAborted();
     const value = await task();
@@ -69,6 +69,10 @@ async function download(url: string, limit: number, signal: AbortSignal): Promis
   const parsed = new URL(url, document.baseURI);
   const headers = /^https?:$/.test(parsed.protocol) && parsed.origin === location.origin ? apiHeaders() : undefined;
   const response = await fetch(parsed, { signal, headers });
+  return readBoundedAudio(response, limit);
+}
+
+export async function readBoundedAudio(response: Response, limit: number): Promise<ArrayBuffer> {
   if (!response.ok || !response.body) throw new Error(String(response.status));
   const length = Number(response.headers.get("Content-Length"));
   if (length > limit) {

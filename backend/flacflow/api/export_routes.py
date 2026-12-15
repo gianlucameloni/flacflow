@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..core import cleanup as cleanup_mod
 from ..core import dest_check, overlay, sources, tiers, versions
+from ..core.audio_window import WINDOW_SECONDS, pcm_window
 from ..core.cleanup_job import CleanupManager
 from ..core.events import EventBus
 from ..core.export import audit, audition, conflicts, planner, recovery, tag_preview
@@ -446,6 +447,16 @@ class PlanTrackRequest(ConflictRequest):
     destination: Literal["flac", "mp3", "opus", "flac_lite"]
 
 
+class AuditionWindow(BaseModel):
+    start: float = Field(ge=0, le=172800)
+    length: float = Field(ge=0.1, le=WINDOW_SECONDS)
+    rate: int = Field(ge=8000, le=192000)
+
+
+class AuditionRequest(PlanTrackRequest):
+    window: AuditionWindow | None = None
+
+
 def _plan_track(
     session: Session, ws: Workspace, settings: Settings, body: PlanTrackRequest,
 ) -> tuple[Track, ExportProfile, planner.PlanItem]:
@@ -481,7 +492,7 @@ def preview_tags(
 
 @router.post("/export/plan/audio")
 async def audition_track(
-    body: PlanTrackRequest,
+    body: AuditionRequest,
     request: Request,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
@@ -519,8 +530,16 @@ async def audition_track(
             if not preview.commands:
                 # The audio is unchanged. Let the browser use the existing range endpoint.
                 return Response(status_code=204, headers=headers)
-            data = audition.render(preview.commands, cancel)
             headers["X-Audio-Codec"] = preview.codec
+            if window := body.window:
+                if window.start >= track.duration:
+                    raise fail(422, "audition.window_range")
+                channels = max(1, min(8, channels or 2))
+                data = audition.render_window(preview, window.start, window.length, window.rate, channels, cancel)
+                response = pcm_window(data, window.start, window.rate, channels)
+                response.headers["X-Audio-Codec"] = preview.codec
+                return response
+            data = audition.render(preview.playback_commands, cancel)
             if rate := preview.sample_rate(data):
                 headers["X-Audio-Sample-Rate"] = str(rate)
             return Response(data, media_type=preview.mime, headers=headers)

@@ -1,6 +1,7 @@
 import subprocess
 import threading
 
+import numpy as np
 import pytest
 from conftest import hash_tree
 from fastapi import HTTPException
@@ -52,4 +53,50 @@ def test_preview_is_bounded(monkeypatch):
     monkeypatch.setattr(audition, "MAX_BYTES", 20)
     with pytest.raises(HTTPException) as exc:
         audition.render([["ffmpeg", "-version"]], threading.Event())
+    assert exc.value.status_code == 413
+
+
+@pytest.mark.parametrize("codec", ["mp3", "aac", "opus", "alac"])
+def test_window_has_aligned_audio_and_no_export(client, settings, codec):
+    if codec != "mp3" and lossy_encoder.encoder_missing(codec):
+        pytest.skip("codec unavailable")
+    track = settings.source / "Acquisti" / "Impulses" / "01 - Marker.flac"
+    track.parent.mkdir(parents=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi",
+         "-i", r"aevalsrc=if(eq(n\,57000)\,0.9\,0):s=48000:d=5.1",
+         "-metadata", "ALBUM=Impulses", "-metadata", "ARTIST=Test", "-metadata", "TITLE=Marker",
+         "-metadata", "TRACKNUMBER=1", "-c:a", "flac", str(track)],
+        check=True,
+    )
+    open_ws(client)
+    destination = "mp3" if codec == "mp3" else "opus"
+    profile = put_profile(client, opus={"enabled": True, "codec": codec}) if destination == "opus" else None
+    pl = plan(client, [destination], profile=profile)
+    body = request_for(pl, destination)
+    assert pl["items"][0]["audition_encoded"]
+    window = {"start": 1.0, "length": 0.6, "rate": 48000}
+    encoded = client.post("/api/export/plan/audio", json={**body, "window": window})
+    assert encoded.status_code == 200, encoded.text[:300] if not encoded.is_success else ""
+    original = client.get(f"/api/tracks/{body['track_id']}/audio", params={
+        "window_start": 1, "window_rate": 48000, "window_length": 0.6,
+    })
+    assert original.status_code == 200
+    for data in (original, encoded):
+        assert data.headers["content-type"] == "audio/wav"
+        assert data.headers["X-Audio-Window-Start"] == "1.000000"
+    src = np.frombuffer(original.content, dtype="<f4", offset=56)
+    dst = np.frombuffer(encoded.content, dtype="<f4", offset=56)
+    assert len(src) == len(dst) == 28800
+    assert src.argmax() == 9000
+    assert abs(int(dst.argmax()) - 9000) <= 2
+    assert not hist_rows(client)
+    assert not settings.export_mp3.exists() or not list(settings.export_mp3.rglob("*.mp3"))
+
+
+def test_rejects_comparison_window_above_pcm_limit(monkeypatch):
+    monkeypatch.setattr(audition, "MAX_PCM_BYTES", 100)
+    preview = audition.Preview([["ffmpeg", "-i", "test.flac"]], "FLAC", "FLAC")
+    with pytest.raises(HTTPException) as exc:
+        audition.render_window(preview, 0, 1, 48000, 2, threading.Event())
     assert exc.value.status_code == 413

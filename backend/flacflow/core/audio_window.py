@@ -16,12 +16,12 @@ MAX_PCM_BYTES = 32 * 1024 * 1024
 
 
 def read_audio_window(
-    path: Path, start: float, rate: int, *, channels: int = 2, gate: ProcessGate,
+    path: Path, start: float, rate: int, *, channels: int = 2, gate: ProcessGate, length: float = WINDOW_SECONDS,
 ) -> Response:
     """Decode from the requested media time. Playback-only routes resolve and authorize the file."""
     channels = max(1, min(8, channels or 2))
     stride = channels * 4
-    seconds = min(WINDOW_SECONDS, MAX_PCM_BYTES // (rate * stride))
+    seconds = min(length, MAX_PCM_BYTES // (rate * stride))
     # Seeking directly into a short FLAC without a seek table can yield an
     # empty stream on FFmpeg 7. Decode the first seconds normally. For later
     # windows keep the fast demuxer seek and trim the final second after decode.
@@ -29,7 +29,7 @@ def read_audio_window(
     seek = ["-ss", f"{coarse:.6f}"] if coarse else []
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error", *seek, "-i", str(path), "-ss", f"{start - coarse:.6f}",
-        "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(seconds), "-ar", str(rate),
+        "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", f"{seconds:.6f}", "-ar", str(rate),
         "-ac", str(channels), "-f", "f32le", "-c:a", "pcm_f32le", "-",
     ]
     with gate.slot(timeout=0.1) as available:
@@ -39,6 +39,11 @@ def read_audio_window(
             decoded = subprocess.run(cmd, capture_output=True, timeout=15, check=True).stdout
         except (OSError, subprocess.SubprocessError) as exc:
             raise fail(422, "player_spectrum.window_failed") from exc
+    return pcm_window(decoded, start, rate, channels)
+
+
+def pcm_window(decoded: bytes, start: float, rate: int, channels: int) -> Response:
+    stride = channels * 4
     if not decoded or len(decoded) > MAX_PCM_BYTES or len(decoded) % stride:
         raise fail(422, "player_spectrum.window_failed")
 

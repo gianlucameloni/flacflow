@@ -1,11 +1,13 @@
 import { SimilarMusic } from "./SimilarMusic";
 import { ArrowDown, ArrowUp, ChartNoAxesCombined, Disc3, ListMusic, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
+import { MIN_PASSAGE_SECONDS } from "../audio/comparePlayback";
 import type { RepeatMode, ShuffleMode } from "../audio/playQueue";
 import type { ReplayGainMode } from "../audio/replayGain";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib";
 import { playItemAudioUrl, usePlayer, usePlayerClock } from "./Player";
+import { AudioComparison } from "./AudioComparison";
 import { PlayerLyrics } from "./PlayerLyrics";
 import { PlayerSignalPath } from "./PlayerSignalPath";
 import { PlayerCollections, PlayerFavoriteButton } from "./PlayerCollections";
@@ -18,11 +20,13 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
   const { time, duration } = usePlayerClock();
   const [lyrics, setLyrics] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
+  const [comparisonUrl, setComparisonUrl] = useState<string | null>(null);
   const [failedCover, setFailedCover] = useState<string>();
   const libraryActive = !!p.current?.libraryId;
   const cover = p.current?.coverUrl;
+  const url = p.current ? playItemAudioUrl(p.current) : null;
 
-  return <Dialog open size="lg" title={t("player.nowPlaying")} onClose={p.closeDetails} testId="player-details"
+  return <><Dialog open size="lg" title={t("player.nowPlaying")} onClose={p.closeDetails} testId="player-details"
     footer={<Button onClick={p.closeDetails}>{t("common.close")}</Button>}>
     {p.current && <>
       <div className="flex items-center gap-4">
@@ -37,6 +41,8 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
             <Button icon={SlidersHorizontal} size="sm" aria-haspopup="dialog" onClick={openEq}>{t("player.eqTitle")}</Button>
             <Button icon={ChartNoAxesCombined} size="sm" aria-haspopup="dialog" onClick={openSpectrum}>{t("spectrum.compare")}</Button>
             <Button size="sm" aria-expanded={signalOpen} onClick={() => setSignalOpen(!signalOpen)}>{t("signal.title")}</Button>
+            {!p.current.previewKey && duration >= MIN_PASSAGE_SECONDS && !p.audioUnavailable &&
+              <Button size="sm" aria-haspopup="dialog" onClick={() => setComparisonUrl(url)}>{t("comparison.eq")}</Button>}
             {p.current.libraryId && <PlayerFavoriteButton item={p.current} />}
           </div>
         </div>
@@ -112,5 +118,9 @@ export function PlayerDetails({ openEq, openSpectrum }: { openEq: () => void; op
       </ol> : <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("player.queueEmpty")}</p>}
     </section>
     <PlayerCollections />
-  </Dialog>;
+  </Dialog>
+    {p.current && comparisonUrl && comparisonUrl === url &&
+      <AudioComparison url={comparisonUrl} title={p.current.title} duration={duration} channels={p.current.channels ?? 0}
+        initialStart={p.now()} source={{ eq: p.eqSettings }} onClose={() => setComparisonUrl(null)} />}
+  </>;
 }

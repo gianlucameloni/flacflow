@@ -444,6 +444,8 @@ EN: dict[str, Any] = {
     "audition.failed": "Could not encode the preview. Check the source file and the selected encoder.",
     "audition.unavailable": "Choose a playable track in the current export preview.",
     "audition.busy": "All encoders are busy. Try again shortly.",
+    "audition.window_large": "This comparison passage exceeds the audio memory limit. Choose a shorter passage.",
+    "audition.window_range": "Choose a passage within this track.",
     "export.plan_changed": "The state changed after the preview: regenerate the preview.",
     "export.plan_errors": {"one": "The plan has {n} blocking error", "other": "The plan has {n} blocking errors"},
     "export.existing_files": {"one": "{n} file already exists at the destination: choose skip or overwrite", "other": "{n} files already exist at the destination: choose skip or overwrite"},

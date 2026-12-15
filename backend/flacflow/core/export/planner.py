@@ -29,10 +29,10 @@ from ..paths import UnsafePathError, resolve_inside
 from ..providers import load_book
 from ..scan import SOURCE_EXTS
 from ..summary import album_summary, source_kind, source_summary
+from . import audition, flac_lite
 from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
-from . import flac_lite
 from . import lossy_encoder as lossy
 from .lrc import lrc_text
 from .profiles import (
@@ -74,6 +74,9 @@ class PlanItem:
     integrity: str = "ok"  # effective integrity status of the source track
     forced: bool = False  # corrupt source exported on explicit request
     lossy: bool = False  # a lossy source copied as it is, tags and cover rewritten (DESIGN 18.15)
+    duration: float = 0
+    channels: int = 0
+    audition_encoded: bool = False
 
     def view(self) -> dict[str, Any]:
         return {
@@ -88,6 +91,9 @@ class PlanItem:
             "errors": self.errors,
             "warnings": self.warnings,
             "exists": self.exists,
+            "duration": self.duration,
+            "channels": self.channels,
+            "audition_encoded": self.audition_encoded,
         }
 
 
@@ -918,6 +924,7 @@ def make_plan(
                 item = PlanItem(
                     t.id, album.id, d, t.rel_path, path, errors, warnings,  # type: ignore[arg-type]
                     integrity=integ, forced=is_forced, lossy=t.lossy,
+                    duration=t.duration, channels=t.channels, audition_encoded=audition.uses_encoder(t, d, cfgs),
                 )
                 if path and d in bases:
                     if not errors:
