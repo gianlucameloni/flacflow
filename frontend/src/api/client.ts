@@ -1,7 +1,7 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
 import type { WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
-  LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
+  UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
   LibraryArtistRole, LibraryDirectory, LibraryGroup, LibraryTagField,
   ListeningDashboard, ListeningOptions, ListeningReport,
@@ -607,7 +607,7 @@ export const api = {
   exportPlan: (b: ExportPlanInput) =>
     request<ExportPlan>("api/export/plan", { method: "POST", ...json(b) }),
   exportPlanTags: (b: ExportPlanInput & { token: string; track_id: number; destination: Destination }, signal?: AbortSignal) =>
-    request<ArtistOutput & { tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
+    request<ArtistOutput & { tags: Tags; gain_pending: boolean; scrobble: ScrobbleCheck; usb?: UsbPreview }>("api/export/plan/tags", { method: "POST", ...json(b), signal }),
   recoveryPreview: (id: number) => request<{
     confirmed: number; missing: Record<string, number>; conflicts: { destination: string; path: string }[];
     request: { profile_id: number; destinations: string[]; album_ids: number[]; force_tracks: number[]; album_folder_suffixes?: Record<number, string>; token: string; conflict: "skip"; recovery_run_id: number };

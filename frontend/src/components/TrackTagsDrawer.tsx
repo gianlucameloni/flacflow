@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import type { ArtistOutput, ScrobbleCheck, Tags } from "../api/types";
+import type { ArtistOutput, ScrobbleCheck, Tags, UsbPreview } from "../api/types";
 import { useT } from "../i18n";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -10,7 +10,7 @@ import { Spinner } from "./ui/Spinner";
 export const TRACK_TAGS_DRAWER_ID = "export-track-tags";
 export type TrackTagsSide = "source" | "destination";
 
-export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, scrobble, artistOutput, onClose }: {
+export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainPending, scrobble, artistOutput, usb, onClose }: {
   side: TrackTagsSide;
   label: string | undefined;
   path: string;
@@ -19,6 +19,7 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
   error: string | undefined;
   gainPending?: boolean;
   scrobble?: ScrobbleCheck;
+  usb?: UsbPreview;
   artistOutput?: ArtistOutput;
   onClose: () => void;
 }) {
@@ -60,6 +61,15 @@ export function TrackTagsDrawer({ side, label, path, tags, loading, error, gainP
         ) : tags ? (
           <>
             {gainPending && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">{t("export.destinationTagsGainPending")}</p>}
+            {usb && (
+              <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="target-preview">
+                <h3 className="font-semibold">{t("usb.preview")}</h3>
+                {!usb.images.length && <p>{t("usb.none")}</p>}
+                {usb.images.map((image, i) => <p key={i}>{t("usb.embedded", { width: image.width, height: image.height, size: image.bytes })}</p>)}
+                <p>{t(usb.verify ? "usb.verified" : "usb.unverified")}</p>
+                <p className="text-zinc-500 dark:text-zinc-400">{t("usb.helpPreview")}</p>
+              </section>
+            )}
             {artistOutput?.artist_mode && (
               <section className="mb-3 space-y-1 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="artist-output-summary">
                 <h3 className="font-semibold">{t("artistOut.title")}{artistOutput.id3_version && t("artistOut.idVersion", { version: artistOutput.id3_version })}</h3>

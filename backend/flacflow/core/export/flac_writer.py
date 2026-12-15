@@ -67,14 +67,14 @@ def tmp_path_for(dest: Path) -> Path:
 def prepare_pictures(
     pictures: list[PictureSpec], cover: CoverOptions
 ) -> list[tuple[PictureSpec, PreparedImage]]:
-    """The pictures as they are embedded (only the front cover goes through the cover options)."""
+    """The pictures as they are embedded (USB applies a separate byte limit to every image)."""
     return [
         (
             spec,
             prepare(
                 spec.data,
                 spec.mime,
-                cover if spec.pic_type == T.FRONT_COVER else CoverOptions("source"),
+                cover if spec.pic_type == T.FRONT_COVER or cover.mode == "usb" else CoverOptions("source"),
                 spec.cache_key,
             ),
         )

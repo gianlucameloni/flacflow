@@ -34,6 +34,7 @@ from . import checksums as cks
 from . import destinations as dst
 from . import extras as ex
 from . import lossy_encoder as lossy
+from . import targets as portable
 from .lrc import lrc_text
 from .profiles import (
     DESTINATIONS,
@@ -77,6 +78,7 @@ class PlanItem:
     duration: float = 0
     channels: int = 0
     audition_encoded: bool = False
+    usb: dict[str, Any] | None = None
 
     def view(self) -> dict[str, Any]:
         return {
@@ -94,6 +96,7 @@ class PlanItem:
             "duration": self.duration,
             "channels": self.channels,
             "audition_encoded": self.audition_encoded,
+            **({"usb": self.usb} if self.usb is not None else {}),
         }
 
 
@@ -106,6 +109,7 @@ class CoverItem:
     exists: bool = False
     # another destination writes this very cover.jpg (same folder): written once, by that one
     shared: bool = False
+    artwork: dict[str, Any] | None = None
 
     def view(self) -> dict[str, Any]:
         return {
@@ -115,6 +119,7 @@ class CoverItem:
             "errors": self.errors,
             "exists": self.exists,
             "shared": self.shared,
+            **({"artwork": self.artwork} if self.artwork is not None else {}),
         }
 
 
@@ -728,6 +733,7 @@ def make_plan(
     }
     cfg = sanitize_config(session)
     intl_format = get_intl_format(session)
+    target_preview = portable.TargetPreview(session, settings)
     plan_errors: list[str] = []
     plan_warnings: list[str] = []
     ws_dir = sources.guard_dir(settings, ws) or settings.source
@@ -956,6 +962,14 @@ def make_plan(
                         album_folders.setdefault(_norm_key(str(resolved)), (resolved, set()))[1].add(item.album_id)
                         if suffix:
                             edition_paths.setdefault(item.album_id, {}).setdefault(d, set()).add(str(folder))
+                if cfgs[d].usb is not None and not item.errors:
+                    try:
+                        item.usb, issues = target_preview.embedded(t, d, cfgs[d])
+                        issues.extend(portable.path_issues(item.path, cfgs[d].usb))
+                        item.warnings.extend(issues)
+                        target_preview.record(d, item.path, issues)
+                    except portable.IMAGE_ERRORS:
+                        item.errors.append(Msg("plan.usb_invalid"))
                 items.append(item)
         for d in active:
             sp = detect_split(
@@ -987,6 +1001,13 @@ def make_plan(
                         ci.exists = not caches[d].is_dir(ci.path)
                         if not ci.exists:
                             ci.errors.append(Msg("plan.cover_dir_exists"))
+                if not ci.errors and (cfgs[d].usb or cfgs[d].folder_cover):
+                    try:
+                        ci.artwork = target_preview.folder(album, tracks, cfgs[d])
+                        if ci.artwork is None:
+                            target_preview.record(d, ci.path, [Msg("plan.folder_missing")])
+                    except portable.IMAGE_ERRORS:
+                        ci.errors.append(Msg("plan.usb_invalid"))
                 covers.append(ci)
 
         # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
@@ -1174,6 +1195,10 @@ def make_plan(
         if len({c.album_id for c in group}) > 1:
             for c in group:
                 c.errors.append(Msg("plan.cover_multi_album"))
+        elif (any(cfgs[c.destination].usb or cfgs[c.destination].folder_cover for c in group)
+              and len({cfgs[c.destination].folder_options() for c in group}) > 1):
+            for c in group:
+                c.errors.append(Msg("plan.folder_conflict"))
         else:  # the same album asked by both destinations: written once, by the first
             for c in group[1:]:
                 c.shared = True
@@ -1260,6 +1285,14 @@ def make_plan(
     if n := len({i.track_id for i in items if i.forced}):
         plan_warnings.append(Msg("plan.forced_n", n=n))
 
+    for auxiliary in [*covers, *extra_items, *manifest_items, *playlist_items, *checksum_items, *lrc_items]:
+        if (usb := cfgs[auxiliary.destination].usb) and auxiliary.path:
+            target_preview.record(auxiliary.destination, auxiliary.path, portable.path_issues(auxiliary.path, usb))
+    plan_warnings.extend(target_preview.warnings(labels))
+    for d in destinations:
+        if cfgs[d].usb and not cfgs[d].verify:
+            plan_warnings.append(Msg("plan.usb_unverified", label=labels[d]))
+
     recovery_signature = _digest(
         {
             "profile": [profile.id, profile.flac, profile.mp3, profile.opus, profile.flac_lite],
@@ -1273,6 +1306,8 @@ def make_plan(
             "bases": {d: str(b) for d, b in bases.items()},
             "albums": [a.id for a in albums],
             "tracks": state,
+            **({"artwork": [[i.usb for i in items], [c.artwork for c in covers]]}
+               if any(cfgs[d].usb or cfgs[d].folder_cover for d in destinations) else {}),
             "items": [[i.track_id, i.destination, i.path, i.errors] for i in items],
             "covers": [[c.album_id, c.destination, c.path, c.errors, c.shared] for c in covers],
             "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.errors]

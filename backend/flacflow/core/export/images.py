@@ -8,17 +8,16 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageOps
 
+from ...i18n import LocalizedValueError, Msg
 from ..tags import MIME_EXT
 
 
 @dataclass(frozen=True)
 class CoverOptions:
-    mode: str = "source"  # source | max
+    mode: str = "source"  # source | max | usb
     max_px: int = 1000
     jpeg_quality: int = 90
-
-    def key(self) -> tuple[str, int, int]:
-        return (self.mode, self.max_px, self.jpeg_quality)
+    max_kib: int = 0
 
 
 @dataclass(frozen=True)
@@ -30,7 +29,7 @@ class PreparedImage:
     depth: int = 24
 
 
-_cache: dict[tuple[str, tuple[str, int, int]], PreparedImage] = {}
+_cache: dict[tuple[str, CoverOptions], PreparedImage] = {}
 _cache_lock = threading.Lock()
 
 
@@ -47,20 +46,46 @@ def _to_jpeg(im: Image.Image, quality: int) -> bytes:
     elif im.mode != "RGB":
         im = im.convert("RGB")
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=quality, optimize=True)
+    im.save(buf, "JPEG", quality=quality, optimize=True, progressive=False)
     return buf.getvalue()
+
+
+def _portable(data: bytes, opts: CoverOptions) -> PreparedImage:
+    """Encode an RGB baseline JPEG. Prefer resolution, then reduce the side if needed."""
+    with Image.open(io.BytesIO(data)) as original:
+        original.load()
+        im = ImageOps.exif_transpose(original)
+    im.thumbnail((opts.max_px, opts.max_px), Image.Resampling.LANCZOS)
+    limit = opts.max_kib * 1024
+    while True:
+        quality = opts.jpeg_quality
+        while True:
+            payload = _to_jpeg(im, quality)
+            if len(payload) <= limit:
+                return PreparedImage(payload, "image/jpeg", *im.size)
+            if quality <= 55:
+                break
+            quality = max(55, quality - 10)
+        side = max(im.size)
+        if side <= 1:
+            raise LocalizedValueError(Msg("plan.usb_invalid"))
+        # Use the measured byte ratio and guarantee progress even on noisy images.
+        side = max(1, int(side * (limit / len(payload)) ** 0.5 * 0.95))
+        im.thumbnail((side, side), Image.Resampling.LANCZOS)
 
 
 def prepare(data: bytes, mime: str, opts: CoverOptions, cache_key: str | None = None) -> PreparedImage:
     """Return the image to embed. ``source`` keeps the bytes; ``max`` shrinks (never enlarges)
     pictures whose longest side exceeds ``max_px`` and re-encodes them as JPEG."""
-    ck = (cache_key, opts.key()) if cache_key else None
+    ck = (cache_key, opts) if cache_key else None
     if ck is not None:
         with _cache_lock:
             hit = _cache.get(ck)
         if hit is not None:
             return hit
-    if opts.mode != "max":
+    if opts.mode == "usb":
+        out = _portable(data, opts)
+    elif opts.mode != "max":
         # pass-through: the bytes are embedded untouched; Pillow only reads the header (no pixel
         # decoding) for the dimensions, and a picture it cannot parse is still passed through
         try:

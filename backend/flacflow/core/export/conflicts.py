@@ -19,7 +19,7 @@ from ..paths import resolve_inside
 from . import verify
 from .flac_lite import decide
 from .flac_writer import PictureSpec
-from .images import CoverOptions, prepare
+from .images import prepare
 from .lossy_encoder import alac_decision
 from .mp3_encoder import ProcessRegistry
 from .planner import PlanItem
@@ -37,7 +37,7 @@ def compare(session, settings, base: Path, item: PlanItem, cfg, intl, encoder_id
     src = sources.resolve_source(settings, track.rel_path)
     if not dest.is_file() or (src.stat().st_size, src.stat().st_mtime_ns) != (track.size, track.mtime_ns):
         return "unknown", None
-    opts = CoverOptions(cfg.cover_mode, cfg.cover_max_px, cfg.jpeg_quality)
+    opts = cfg.embedded_options()
     specs = []
     for ref in track.current_pictures:
         pic = session.get(Picture, ref["hash"])

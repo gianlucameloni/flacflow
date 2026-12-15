@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { hasAnyIntl } from "../grid/intl";
 import { DESTINATIONS, destLabel, type Destination } from "../api/types";
 import { TRACK_TAGS_DRAWER_ID, TrackTagsDrawer, type TrackTagsSide } from "../components/TrackTagsDrawer";
-import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, RunAlbum } from "../api/types";
+import type { AlbumSummary, ExportRun, Tier, DestAlbumCheck, DestCheckState, ExportPlan, PlanItem, ProjectedImage, RunAlbum } from "../api/types";
 import { AlbumFolderSuffix } from "../components/AlbumFolderSuffix";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SourceBadge } from "../components/SourceBadge";
@@ -411,7 +411,7 @@ function PlanTable({
     const items = plan.items.map((i) => ({ ...i, kind: "track" as const, shared: false }));
     const aux = <K extends "cover" | "extra" | "manifest" | "playlist" | "checksum" | "lrc">(
       kind: K,
-      list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean }[],
+      list: { album_id: number; destination: Destination; path: string; errors: MsgText[]; exists: boolean; src_rel?: string; shared?: boolean; artwork?: ProjectedImage }[],
       label: string,
     ) =>
       list.map((c) => ({
@@ -427,6 +427,7 @@ function PlanTable({
         forced: false,
         kind,
         shared: c.shared ?? false,
+        artwork: c.artwork,
       }));
     const covers = aux("cover", plan.covers, t("tools.cover"));
     const extras = aux("extra", plan.extras ?? [], t("tools.extra"));
@@ -551,6 +552,16 @@ function PlanTable({
                       </td>
                       <td className="wrap-anywhere px-2 py-1 font-mono">
                         {r.kind === "track" ? <div className="flex items-start gap-1">{listen(r)}{destinationPath}</div> : destinationPath}
+                        {r.kind === "track" && r.usb?.images.map((image, i) => (
+                          <p key={i} className="font-sans text-xs text-zinc-500 dark:text-zinc-400">
+                            {t("usb.embedded", { width: image.width, height: image.height, size: image.bytes })}
+                          </p>
+                        ))}
+                        {r.kind === "cover" && r.artwork && (
+                          <p className="font-sans text-xs text-zinc-500 dark:text-zinc-400">
+                            {t("usb.external", { width: r.artwork.width, height: r.artwork.height, size: r.artwork.bytes })}
+                          </p>
+                        )}
                         {r.errors.map((e, i) => (
                           <PlanMessage key={i} msg={e} tone="error" />
                         ))}
@@ -1402,6 +1413,7 @@ function Setup({ workspaceId, search, onStarted, onShowReport }: { workspaceId: 
           loading={openTags.side === "source" ? allTracks.isPending : destinationTags.isPending}
           error={openTags.side === "source" ? allTracks.error?.message : destinationTags.error?.message}
           gainPending={openTags.side === "destination" && destinationTags.data?.gain_pending}
+          usb={openTags.side === "destination" ? destinationTags.data?.usb : undefined}
           artistOutput={openTags.side === "destination" ? destinationTags.data : undefined}
           scrobble={openTags.side === "destination" ? destinationTags.data?.scrobble : undefined}
           onClose={closeTags}

@@ -943,7 +943,31 @@ export interface ArtistOutput {
   id3_version: "2.3" | "2.4" | null;
 }
 
+export interface UsbTarget {
+  max_px: number;
+  max_kib: number;
+  path_bytes: number;
+  depth: number;
+}
+export interface FolderCover {
+  mode: "source" | "max";
+  max_px: number;
+  jpeg_quality: number;
+}
+export interface ProjectedImage {
+  width: number;
+  height: number;
+  bytes: number;
+  sha256: string;
+}
+export interface UsbPreview {
+  images: ProjectedImage[];
+  verify: boolean;
+}
+
 export interface DestinationConfig {
+  usb?: UsbTarget | null;
+  folder_cover?: FolderCover | null;
   artist_mode?: ArtistMode;
   artist_separator?: string;
   enabled: boolean;
@@ -1087,6 +1111,7 @@ export interface FolderListing {
 }
 
 export interface PlanItem {
+  usb?: UsbPreview;
   track_id: number;
   album_id: number;
   destination: Destination;
@@ -1110,6 +1135,7 @@ export interface PlanLossyAlbum {
   skipped: Destination[];
 }
 export interface PlanCover {
+  artwork?: ProjectedImage;
   album_id: number;
   destination: Destination;
   path: string;
