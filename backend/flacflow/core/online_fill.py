@@ -133,6 +133,7 @@ def identify(
             checked = ident.has_date(album)
             for r in found:
                 r.date_checked = checked
+                r.date_matches = ident.date_matches(album.date, r.date)
             return ident.IdentityResult(picked or found[0], found, by_source, errors), True
     res = ident.find_release(
         album, tuple(s for s in ident.SOURCES if s != "discogs" or token), release, query, token=token, ua=ua, itunes=itunes,

@@ -371,8 +371,8 @@ Notes that offer something you can act on (international titles, a better cover)
 The suggestion *Titles in original script* has the inline *Look up* and the *Review…* button; it opens the review panel (`#/album/<id>?review=intl_titles`), which is wider than the cover panel. The lookup runs when the panel opens
 and takes a few seconds (MusicBrainz is asked at most once per second), so the panel shows *Looking the names up…* first. From top to bottom:
 
-- **Matched release.** The source (MusicBrainz or Discogs), title, artist, year and number of tracks of the release the names come from, and two checks: *release date* and *number of tracks*. Both
-  must agree for the names to be preselected. A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
+- **Matched release.** The review shows the source, title, artist, year, track count and coverage of international names. When release dates differ, matching artist credits and a complete set of matching track positions and durations can still confirm the names.
+  A menu lists the other releases found (choosing one asks again with it), and a field *Search with another artist name* with *Search again* repeats the lookup with that
   artist. A source that failed is a small note; without a Discogs token the panel says *Discogs not configured (Settings › Albums and tags › Online services)* with a link.
 
 - **Artist credits.** Choose *Individual artists* and mark the separators between people. Leave a comma inside a band name unmarked. Enter `Kazuma Jinnouchi` once for `陣内一真` to use it across this album, including solo tracks and collaborations. With the default format, `陣内一真, RADWIMPS` becomes `陣内一真 (Kazuma Jinnouchi), RADWIMPS`. Choose *Original* with *Alternative* in the destination profile to keep the original credit in `ARTIST` and write `Kazuma Jinnouchi, RADWIMPS` in `ARTIST_INTL`. Use *Whole credits* to edit a credit as one name.

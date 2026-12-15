@@ -97,6 +97,9 @@ class Release:
     info: dict[str, Any] = field(default_factory=dict)
     provides: dict[str, Any] | None = None
     date_checked: bool = True
+    date_matches: bool = False
+    tracklist: list[RemoteTrack] | None = None
+    tracklist_matches: bool | None = None
 
     @property
     def ref(self) -> str:
@@ -113,7 +116,8 @@ class Release:
             "barcode": i.get("barcode") or None,
             "discogs_id": i.get("discogs_id") or None,
             **({"store": i["store"]} if self.source == "itunes" and i.get("store") else {}),
-            "provides": self.provides, "date_checked": self.date_checked,
+            "provides": self.provides, "date_checked": self.date_checked, "date_matches": self.date_matches,
+            **({"tracklist_matches": self.tracklist_matches} if self.tracklist_matches is not None else {}),
         }
 
 
@@ -232,6 +236,24 @@ def match_tracks(local: list[TrackIn], remote: list[RemoteTrack]) -> dict[int, R
             out[t.id] = near[0]
             used.add(id(near[0]))
     return out
+
+
+def positioned_durations(tracks: Sequence[TrackIn | RemoteTrack]) -> dict[tuple[int, int], float]:
+    """Durations by disc and track number, requiring a unique position and duration for every track."""
+    positions = {
+        (t.disc or 1, t.number): t.duration
+        for t in tracks
+        if type(t.number) is int and t.number > 0 and t.duration is not None and t.duration > 0
+        and (t.disc is None or type(t.disc) is int and t.disc > 0)
+    }
+    return positions if len(positions) == len(tracks) and len(positions) >= 2 else {}
+
+
+def track_durations_match(local: dict[tuple[int, int], float], remote: Sequence[RemoteTrack]) -> bool | None:
+    lengths = positioned_durations(remote)
+    if not local or lengths.keys() != local.keys():
+        return None
+    return all(abs(duration - lengths[position]) <= DURATION_TOLERANCE for position, duration in local.items())
 
 
 def _clean(value: Any) -> str:
@@ -456,6 +478,7 @@ def find_release(
     ua: str | None = None,
     itunes: bool = False,
     extra_artist_names: Sequence[str] = (),
+    verify_itunes_tracks: bool = False,
     on_source: Callable[[str, list[Release], Release | None], None] | None = None,
 ) -> IdentityResult:
     """The shared "which release is this album" service: ask the sources (one after the other) which of their
@@ -468,6 +491,8 @@ def find_release(
     Without ``release`` the chosen release of a source is its best one (full confidence first, then Western
     editions, then the earliest date) and "the" match is the first full-confidence chosen release in source
     order, else the first chosen release. A failing source only adds an entry to ``errors``.
+
+    ``verify_itunes_tracks`` lets international-title lookups use matching tracklists to confirm the same work.
 
     ``on_source(source, found, chosen)`` is called for each source that found something, right after its
     search, and may read more from the source (a failure is recorded as that source's error): it lets a feature
@@ -505,12 +530,20 @@ def find_release(
     if itunes:
         from . import itunes as store
 
-        names = [query.strip()] if query and query.strip() else [*album.artist_names(), *extra_artist_names]
-        pick("itunes", attempt("itunes", lambda: store.releases(album, names, ua)) or [])
+        known_names = [*album.artist_names(), *extra_artist_names]
+        names = [query.strip()] if query and query.strip() else known_names
+        found = attempt("itunes", lambda: store.releases(album, names, ua)) or []
+        if verify_itunes_tracks:
+            def read_tracks(r: Release) -> list[RemoteTrack] | None:
+                return attempt("itunes", lambda: store.tracks(r.id, ua, r.info["store"]))
+
+            store.verify_tracklists(album, found, known_names, read_tracks, release)
+        pick("itunes", found)
 
     checked = has_date(album)
     for r in releases:
         r.date_checked = checked
+        r.date_matches = date_matches(album.date, r.date)
 
     ordered = [r for s in SOURCE_NAMES for r in releases if r.source == s]
     main = next((r for r in ordered if r.ref == release), None) or next(

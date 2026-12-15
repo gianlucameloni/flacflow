@@ -673,10 +673,10 @@ def test_api_lookup_returns_the_documented_shape(client, library, monkeypatch):
     rel = body["release_candidates"][0]
     assert set(rel) - {"store"} == {
         "source", "id", "title", "artist", "date", "tracks", "confidence", "detail", "country", "formats", "label",
-        "catno", "barcode", "discogs_id", "provides", "date_checked",
+        "catno", "barcode", "discogs_id", "provides", "date_checked", "date_matches",
     }
     assert rel["confidence"] == "full" and rel["formats"] == []
-    assert rel["date_checked"] is True
+    assert rel["date_checked"] is True and rel["date_matches"] is True
     rows = body["fields"]
     assert [f["tag"] for f in rows] == ["ARTIST", "ALBUM", "TITLE", "TITLE", "TITLE", "TITLE"]  # ALBUMARTIST: none tagged
     title = next(f for f in rows if f["current"] == "三")
@@ -1375,6 +1375,31 @@ def test_no_date_discogs_release_is_full_and_says_the_date_was_not_checked(monke
     assert rel["confidence"] == "full" and rel["date_checked"] is False
     t1 = field(res, "TITLE", "春の歌")
     assert t1["recommended"] == 0 and t1["candidates"][0]["value"] == "Spring Song"
+
+
+@pytest.mark.parametrize("source", ["discogs", "musicbrainz"])
+def test_selected_release_with_another_date_can_be_confirmed_by_tracks(monkeypatch, source):
+    album, tags = jyocho_album("2018")
+    translations = ["Spring Song", "Window at Night", "Morning of the End"]
+    for track, duration in zip(album.tracks, [200.0, 130.0, 345.0], strict=True):
+        track.duration = duration
+    if source == "discogs":
+        release = _rel(7001, "US", "CD", "L", "C", translations)
+        for track, duration in zip(release["tracklist"], ["3:20", "2:10", "5:45"], strict=True):
+            track["duration"] = duration
+        use(monkeypatch, empty_mb, jyocho({7001: release}))
+    else:
+        release = mb_release(88, "Happy Becoming", [list(enumerate(translations, 1))], date="2016-05-01")
+        release["artist-credit"] = [{"name": "Jyocho"}]
+        for track, duration in zip(release["media"][0]["tracks"], [200000, 130000, 345000], strict=True):
+            track["length"] = duration
+        use(monkeypatch, mb_releases([release]))
+    res = go(album, tags, token="T" if source == "discogs" else "")
+    rel = res["release_candidates"][0]
+    assert rel["source"] == source and rel["confidence"] == "full"
+    assert rel["tracklist_matches"] is True and rel["date_matches"] is False
+    title = field(res, "TITLE", JY_TRACKS[0])
+    assert title["candidates"][title["recommended"]]["value"] == "Spring Song"
 
 
 def test_toe_latin_album_with_japanese_tracks_recommends_every_track(monkeypatch):

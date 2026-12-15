@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from ..intl_compose import same
@@ -12,6 +13,7 @@ from . import identity as ident
 ID = re.compile(r"[1-9][0-9]{0,19}")
 STORES = {"US": None, "JP": "en_us"}
 MAX_ARTISTS = 3
+MAX_TRACKLIST_CHECKS = 4
 
 
 def _records(ua: str, **params: Any) -> list[dict[str, Any]]:
@@ -75,6 +77,38 @@ def releases(album: ident.AlbumIn, names: list[str], ua: str) -> list[ident.Rele
                 if release := _release(album, record, store, artist_match=any(same(artist, name) for name in names)):
                     found.setdefault(release.id, release)
     return sorted(found.values(), key=ident._release_order)[:ident.MAX_RELEASES]
+
+
+def verify_tracklists(
+    album: ident.AlbumIn,
+    releases: list[ident.Release],
+    names: list[str],
+    read_tracks: Callable[[ident.Release], list[ident.RemoteTrack] | None],
+    picked: str | None,
+) -> None:
+    """For international names, the same work can have a different release date in another store or edition."""
+    local = ident.positioned_durations(album.tracks)
+    if not local:
+        return
+    candidates = [
+        r for r in releases
+        if (not picked or r.ref == picked) and r.tracks == len(local)
+        and (r.confidence == "full" or any(same(r.artist, name) for name in names))
+    ]
+    year = int(ident._year(album.date) or 0)
+    if year:
+        candidates.sort(key=lambda r: (r.confidence != "full", abs(int(ident._year(r.date) or 0) - year)))
+
+    verified = False
+    for r in candidates[:MAX_TRACKLIST_CHECKS]:
+        if verified and r.confidence == "low":
+            break
+        r.tracklist = read_tracks(r)
+        r.tracklist_matches = ident.track_durations_match(local, r.tracklist or [])
+        if r.tracklist_matches is not None:
+            verified |= r.tracklist_matches
+            r.confidence = "full" if r.tracklist_matches else "low"
+    releases.sort(key=lambda r: (r.tracklist_matches is not True, *ident._release_order(r)))
 
 
 def barcode_releases(album: ident.AlbumIn, barcode: str, ua: str) -> list[ident.Release]:

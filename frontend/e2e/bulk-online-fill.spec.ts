@@ -12,7 +12,7 @@ interface Trk {
 const msg = (where: string) => ({ code: "intl.detail_bare", params: { where }, message: where });
 const release = (tracks: number) => ({
   source: "musicbrainz", id: "musicbrainz:11", title: "Night Signals", artist: "Aria Nova", date: "2026-12-01", tracks, confidence: "full", detail: msg("musicbrainz"),
-  country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null, provides: null, date_checked: true,
+  country: null, formats: [], label: null, catno: null, barcode: null, discogs_id: null, provides: null, date_checked: true, date_matches: true,
 });
 
 function jobState(state: "idle" | "running" | "done", items: unknown[], total: number) {
