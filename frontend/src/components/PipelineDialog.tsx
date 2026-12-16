@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
+import { totals } from "./pipelineDiff";
 import { DiffView } from "./DiffView";
 import { Alert } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -29,11 +30,8 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
   // the provider chosen per album in this dialog; the others run with their effective one (assigned, else suggested)
   const [choices, setChoices] = useState<Record<number, number | null>>({});
   const [trace, setTrace] = useState(false);
-  useEffect(() => {
-    setChoices({});
-    setTrace(false);
-  }, [request]);
-  const full: PipelineRequest | null = request && Object.keys(choices).length > 0 ? { ...request, providers: choices } : request;
+  const full: PipelineRequest | null =
+    request && Object.keys(choices).length > 0 ? { ...request, providers: { ...request.providers, ...choices } } : request;
 
   const preview = useQuery({
     queryKey: ["pipeline-preview", full, trace],
@@ -52,8 +50,15 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       onClose();
     },
   });
+  const resetApply = apply.reset;
+  useEffect(() => {
+    setChoices({});
+    setTrace(false);
+    resetApply();
+  }, [request, resetApply]);
   const stale = apply.error instanceof ApiError && apply.error.status === 409;
   const data = preview.data;
+  const { tags, pictures, profiles } = totals(data?.albums ?? []);
 
   return (
     <Dialog
@@ -62,14 +67,38 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       title={title ?? t("common.runRules")}
       subtitle={
         data
-          ? t("workspace.rulesSummary", { tracks: t("count.track", { n: data.changed_tracks }), albums: t("count.album", { n: data.albums.length }), warnings: data.decision_count > 0 ? t("status.decide", { n: data.decision_count }) : t("status.nothingToDecide") })
+          ? t("workspace.rulesSummary", {
+              tracks: t("count.track", { n: data.changed_tracks }),
+              albums: t("count.album", { n: data.albums.length }),
+              warnings: data.decision_count > 0 ? t("status.decide", { n: data.decision_count }) : t("status.nothingToDecide"),
+            })
           : undefined
       }
-      size="lg"
+      size="full"
+      testId="pipeline-dialog"
+      className="!max-w-[min(96vw,72rem)] [overflow-wrap:anywhere] [&_[data-dialog-footer]]:flex-wrap max-sm:[&_[data-dialog-body]]:px-3 max-sm:[&_[data-dialog-footer]]:px-3"
       busy={apply.isPending}
       footer={
         <>
-          <Link to="/settings" search={{ tab: "albums", section: "rules" }} className="link mr-auto self-center text-sm" onClick={onClose} data-testid="pipeline-edit-rules">
+          {data && data.changed_tracks > 0 && (
+            <div className="mr-auto min-w-0 text-xs sm:flex-1" data-testid="pipeline-total">
+              <strong>
+                {t("pipeDiff.total")} · {t("count.track", { n: data.changed_tracks })}
+                {tags > 0 && " · " + t("pipeDiff.tags", { n: tags })}
+                {pictures > 0 && " · " + t("pipeDiff.images", { n: pictures })}
+                {profiles > 0 && " · " + t("pipeDiff.profiles", { n: profiles })}
+              </strong>
+              <p className="text-zinc-600 dark:text-zinc-400">{t("pipeDiff.hint")}</p>
+            </div>
+          )}
+          <Link
+            to="/settings"
+            search={{ tab: "albums", section: "rules" }}
+            className="link mr-auto self-center text-sm"
+            disabled={apply.isPending}
+            onClick={onClose}
+            data-testid="pipeline-edit-rules"
+          >
             {t("settingsSec.editRules")}
           </Link>
           <Button onClick={onClose} disabled={apply.isPending}>
@@ -77,7 +106,15 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
           </Button>
           <Button
             variant="primary"
-            disabled={!data || data.changed_tracks === 0 || apply.isPending || preview.isFetching}
+            disabled={
+              !data ||
+              data.changed_tracks === 0 ||
+              apply.isPending ||
+              preview.isFetching ||
+              preview.isPlaceholderData ||
+              preview.isError ||
+              stale
+            }
             onClick={() => apply.mutate()}
           >
             {t("common.apply")}
@@ -90,7 +127,14 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
           <Spinner /> {t("export.computingThePreview")}
         </p>
       )}
-      {preview.error && <Alert tone="error">{preview.error.message}</Alert>}
+      {preview.error && (
+        <Alert tone="error">
+          {preview.error.message}{" "}
+          <button className="link" disabled={preview.isFetching} onClick={() => void preview.refetch()}>
+            {t("export.regeneratePreview")}
+          </button>
+        </Alert>
+      )}
       {apply.error && (
         <Alert tone="error">
           {apply.error.message}{" "}
@@ -109,10 +153,16 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
       )}
       {data && (
         <>
-          <Button size="sm" aria-pressed={trace} data-testid="pipeline-trace-toggle" onClick={() => setTrace(!trace)}>
+          <Button
+            size="sm"
+            disabled={apply.isPending}
+            aria-pressed={trace}
+            data-testid="pipeline-trace-toggle"
+            onClick={() => setTrace(!trace)}
+          >
             {t(trace ? "rules.hideTrace" : "rules.showTrace")}
           </Button>
-          {trace && preview.isFetching && (
+          {preview.isFetching && (
             <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400" role="status">
               <Spinner /> {t("common.loading")}
             </p>
@@ -120,7 +170,14 @@ export function PipelineDialog({ request, title, onClose, onApplied }: Props) {
           <DiffView
             albums={data.albums}
             showTrace={trace && !preview.isPlaceholderData}
-            providers={{ list: providers.data?.providers ?? [], onChange: (albumId, pid) => setChoices({ ...choices, [albumId]: pid }) }}
+            providers={{
+              disabled: apply.isPending || preview.isPlaceholderData,
+              list: providers.data?.providers ?? [],
+              onChange: (albumId, pid) => {
+                apply.reset();
+                setChoices({ ...choices, [albumId]: pid });
+              },
+            }}
           />
         </>
       )}

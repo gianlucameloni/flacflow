@@ -44,7 +44,8 @@ test("album header: title, meta line, Regole, Applica regole, Export; no status 
   await expect(header.getByRole("heading", { level: 1 })).toContainText("Night Signals");
   await expect(header.getByTestId("album-meta")).toContainText("Yuki Tanaka");
   await expect(header.getByTestId("album-meta")).toContainText("FLAC");
-  await expect(header.getByTestId("provider-select")).toBeVisible();
+  await expect(header.getByTestId("more-button")).toBeVisible();
+  await expect(header.getByTestId("normalize-album")).toBeVisible();
   await expect(header.getByTestId("run-pipeline")).toContainText("Applica regole…");
   await expect(header.getByTestId("go-export")).toBeVisible();
   await expect(header.getByTestId("details-toggle")).toContainText("Info album");

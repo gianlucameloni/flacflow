@@ -62,6 +62,8 @@ export function BulkDialog({
   spec,
   selectedIds,
   visibleIds,
+  hiddenTrackIds,
+  wholeWorkspace,
   keys,
   actions,
   onClose,
@@ -69,6 +71,8 @@ export function BulkDialog({
   spec: BulkSpec | null;
   selectedIds: number[];
   visibleIds: number[];
+  hiddenTrackIds?: ReadonlySet<number>;
+  wholeWorkspace?: boolean;
   keys: string[];
   actions: TrackActions;
   onClose: () => void;
@@ -97,6 +101,10 @@ export function BulkDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec]);
 
+  const hiddenLabel = (rows: number[]) => {
+    const n = hiddenTrackIds?.size ? rows.filter(id => hiddenTrackIds.has(id)).length : 0;
+    return n ? " · " + t("advanced.hidden", { n }) : "";
+  };
   const ids = scope === "selected" ? selectedIds : visibleIds;
   const set = (patch: P) => setP((prev) => ({ ...prev, ...patch }));
   const action = spec?.action;
@@ -374,11 +382,11 @@ export function BulkDialog({
       <fieldset className="flex flex-wrap gap-4 text-sm" aria-label={t("workspace.rows")}>
         <label className="flex items-center gap-1.5">
           <input type="radio" checked={scope === "selected"} disabled={selectedIds.length === 0} onChange={() => setScope("selected")} />
-          {t("workspace.selectedRows", { n: selectedIds.length })}
+          {t("workspace.selectedRows", { n: selectedIds.length })}{hiddenLabel(selectedIds)}
         </label>
         <label className="flex items-center gap-1.5">
-          <input type="radio" checked={scope === "visible"} onChange={() => setScope("visible")} />
-          {t("workspace.allVisibleRows", { n: visibleIds.length })}
+          <input type="radio" checked={scope === "visible"} disabled={visibleIds.length === 0} onChange={() => setScope("visible")} />
+          {t(wholeWorkspace ? "advanced.workspaceTracks" : "workspace.allVisibleRows", { n: visibleIds.length })}{hiddenLabel(visibleIds)}
         </label>
       </fieldset>
       {form}

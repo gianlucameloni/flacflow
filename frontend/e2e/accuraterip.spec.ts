@@ -34,7 +34,9 @@ test("AccurateRip is off by default, verifies local references when enabled, and
     const [album] = await api.albums();
     const openReport = async () => {
       await page.goto(`/#/album/${album!.id}`);
-      await page.getByRole("button", { name: "Report qualità album" }).click();
+      await page.getByTestId("more-button").click();
+      await page.getByTestId("advanced-check").click();
+      await page.getByRole("menuitem", { name: "Report qualità album" }).click();
       await expect(report.getByText("Confronta edizioni", { exact: true })).toBeVisible();
     };
     await openReport();

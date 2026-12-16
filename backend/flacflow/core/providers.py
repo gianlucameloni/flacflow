@@ -278,10 +278,13 @@ class PipelineBook:
     rules: dict[int, list[RuleSpec]]
     common: list[RuleSpec]
 
+    def uses_common(self, provider_id: int | None) -> bool:
+        return provider_id is None or provider_id not in self.providers or self.providers[provider_id].use_common
+
     def pipeline_for(self, provider_id: int | None) -> list[RuleSpec]:
         prov = self.providers.get(provider_id) if provider_id is not None else None
         out = list(self.rules.get(prov.id, [])) if prov and prov.id is not None else []
-        if prov is None or prov.use_common:
+        if self.uses_common(provider_id):
             out += self.common
         return out
 

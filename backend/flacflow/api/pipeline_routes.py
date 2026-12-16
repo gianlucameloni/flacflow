@@ -426,6 +426,7 @@ def plan_album_view(session: Session, ap: AlbumPlan, only_selected: bool = True)
         "provider_id": ap.provider_id,
         "provider_name": ap.provider_name,
         "provider_source": ap.provider_source,
+        **ap.impact,
         "assigned_provider_id": ap.album.provider_id,
         "suggested_provider_id": ap.suggested_provider_id,
         "suggestion_reason": ap.suggested_reason,
@@ -488,7 +489,7 @@ def preview_pipeline(
         _require_review(session, ws, body)
         return plan_view(
             session,
-            make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True, trace=body.trace),
+            make_plan(session, ws, body.album_ids, body.track_ids, body.providers, effective=True, trace=body.trace, impact=True),
         )
 
 

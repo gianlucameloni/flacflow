@@ -14,7 +14,7 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   await page.getByRole("tab", { name: "Per album" }).click();
   const bar = page.getByTestId("action-bar");
   await expect(bar).toBeVisible();
-  for (const id of ["tools-button", "more-button"]) await expect(bar.getByTestId(id)).toBeVisible();
+  for (const id of ["more-button"]) await expect(bar.getByTestId(id)).toBeVisible();
   for (const id of ["run-pipeline", "go-export"]) {
     await expect(page.getByTestId(id)).toBeVisible();
     await expect(bar.getByTestId(id)).toHaveCount(0);
@@ -33,7 +33,7 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 
-  // "Cerca i testi…" is reachable from ⋯ (and there is no separate button)
+  // "Cerca i testi…" is reachable from Advanced tools (and there is no separate button)
   await expect(page.getByTestId("lyrics-button")).toHaveCount(0);
   await bar.getByTestId("more-button").click();
   await page.getByRole("menuitem", { name: "Cerca i testi…" }).click();
@@ -51,7 +51,7 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   // tracks view: same toolbar, the flow buttons in the same place
   await page.getByRole("tab", { name: "Tutte le tracce" }).click();
   const tracksBar = page.locator("[role=tabpanel]:visible").getByTestId("action-bar");
-  for (const id of ["tools-button", "more-button", "columns-button", "group-button"]) await expect(tracksBar.getByTestId(id)).toBeVisible();
+  for (const id of ["more-button", "columns-button", "group-button"]) await expect(tracksBar.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId("go-export")).toBeVisible();
   await expect(page.getByTestId("run-pipeline")).toBeVisible();
   await expect(page.getByTestId("view-button")).toHaveCount(0);
@@ -60,7 +60,8 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   await page.goto(`/#/album/${first}`);
   const albumBar = page.getByTestId("action-bar");
   await expect(albumBar).toBeVisible();
-  for (const id of ["tools-button", "more-button", "columns-button", "panel-toggle"]) await expect(albumBar.getByTestId(id)).toBeVisible();
+  await expect(page.getByTestId("more-button")).toBeVisible();
+  for (const id of ["columns-button", "panel-toggle"]) await expect(albumBar.getByTestId(id)).toBeVisible();
   await expect(albumBar.getByTestId("group-button")).toHaveCount(0);
   await expect(page.getByTestId("run-pipeline")).toBeVisible();
   await expect(page.getByTestId("go-export")).toBeVisible();

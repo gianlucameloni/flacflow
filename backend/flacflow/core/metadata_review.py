@@ -20,28 +20,53 @@ def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, default=str, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def snapshot(session: Session, album: Album, tracks: list[Track], *, draft: bool = False) -> dict[str, Any]:
-    """Capture all decision inputs before leaving for the network, including adjacent tracks."""
-    saved = session.exec(select(AlbumRelease.release).where(AlbumRelease.album_id == album.id)).first()
-    config = [
+def track_versions(tracks: list[Track]) -> dict[str, str]:
+    return {str(t.id): digest([t.duration, t.suggested_disc, overlay.track_digest(t)]) for t in tracks}
+
+
+def decision_config(session: Session) -> list[Any]:
+    return [
         tag_schema.get_schema(session), tag_formats.get_date_precision(session),
         general.get_intl_preference(session), general.get_intl_format(session),
         general.itunes_metadata(session), general.itunes_covers(session),
         general.discogs_token(session)[1], general.fanart_key(session)[1],
     ]
-    for model in (Rule, Provider):
-        config.append([row.model_dump() for row in session.exec(select(model).order_by(model.id))])
-    base = digest([
+
+
+def decision_revision(album: Album, saved: str | None, config: list[Any], versions: dict[str, str]) -> str:
+    # Providers' rules run separately. Refresh the simulation on edits to them,
+    # preserving decisions while still requiring new server-side catalog offers.
+    return digest([album.workspace_id, album.id, album.provider_id, saved, config, versions])
+
+
+def review_config(session: Session, config: list[Any]) -> list[Any]:
+    return [*config, *[
+        [row.model_dump() for row in session.exec(select(model).order_by(model.id))]
+        for model in (Rule, Provider)
+    ]]
+
+
+def review_base(album: Album, saved: str | None, config: list[Any], tracks: list[Track]) -> str:
+    return digest([
         album.workspace_id, album.id, album.provider_id, saved, config,
         [(t.id, t.duration, t.suggested_disc, overlay.track_digest(t)) for t in sorted(tracks, key=lambda row: row.id or 0)],
     ])
+
+
+def snapshot(session: Session, album: Album, tracks: list[Track], *, draft: bool = False) -> dict[str, Any]:
+    """Capture all decision inputs before leaving for the network, including adjacent tracks."""
+    saved = session.exec(select(AlbumRelease.release).where(AlbumRelease.album_id == album.id)).first()
+    config = decision_config(session)
+    base = review_base(album, saved, review_config(session, config), tracks)
     profiles = [
         [row.model_dump() for row in session.exec(select(model).order_by(model.id))]
         for model in (ExportProfile, EncoderProfile)
     ]
     snapshot_data = {"review_revision": digest([base, profiles]), "saved_release": saved}
     if draft:
-        snapshot_data["decision_revision"] = base
+        snapshot_data["decision_revision"] = decision_revision(album, saved, config, track_versions(tracks))
+        if album.normalization_draft and "fields" not in album.normalization_draft:
+            snapshot_data["legacy_decision_revision"] = base
     return snapshot_data
 
 

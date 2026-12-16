@@ -38,7 +38,7 @@ test("editing screens, block A: editable headers, modified marker, hint bar, pan
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("changed-legend")).toHaveText("1 modificati");
 
-  // the hint bar: dismiss persists across reloads, "Come si modifica" in ⋯ brings it back
+  // the hint bar: dismiss persists across reloads, "Come si modifica" in Advanced tools brings it back
   const hint = page.getByTestId("edit-hint");
   await expect(hint).toContainText("Doppio clic su una cella");
   await page.getByTestId("edit-hint-dismiss").click();
@@ -47,6 +47,7 @@ test("editing screens, block A: editable headers, modified marker, hint bar, pan
   await expect(page.getByTestId("track-grid")).toBeVisible();
   await expect(hint).toHaveCount(0);
   await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-help").click();
   await page.getByRole("menuitem", { name: "Come si modifica" }).click();
   await expect(hint).toBeVisible();
 });
@@ -62,31 +63,32 @@ test("editing screens, block A: selection bar, Esc, menus, keyboard", async ({ p
   await openAlbumPage(page, api);
   const bar = page.getByTestId("action-bar");
 
-  // nothing selected: no count / deselect, the tag tools and ⋯ are on the right
+  // nothing selected: no count / deselect or quick transform
   await expect(bar.getByTestId("selection-count")).toHaveCount(0);
   await expect(bar.getByTestId("deselect")).toHaveCount(0);
   const heightIdle = (await bar.boundingBox())!.height;
 
-  // Strumenti tag
-  await bar.getByTestId("tools-button").click();
+  await expect(bar.getByTestId("tools-button")).toHaveCount(0);
+  await page.getByTestId("more-button").press("Enter");
+  await expect(page.getByTestId("advanced-tags")).toBeFocused();
+  await page.keyboard.press("Enter");
   for (const name of ["Rinumera tracce…", "Tag da nome file…", "Maiuscole/minuscole…", "Calcola totali…", "Trova e sostituisci…", "Imposta un valore…"])
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 
-  // ⋯
-  await bar.getByTestId("more-button").click();
-  for (const name of [
-    "Avvia verifica integrità",
-    "Avvia analisi spettrale",
-    "Unisci album…",
-    "Sposta tracce…",
-    "Cerca i testi…",
-    "Apri il pannello alla selezione",
-    "Come si modifica",
-    "Scorciatoie da tastiera",
-  ])
-    await expect(page.getByRole("menuitem", { name })).toBeVisible();
+  await expect(page.getByTestId("more-button")).toBeFocused();
+  await page.getByTestId("more-button").click();
+  await expect(page.getByRole("menuitem", { name: "Cerca i testi…" })).toBeVisible();
+  for (const [section, entries] of [
+    ["check", ["Avvia verifica integrità", "Avvia analisi spettrale"]],
+    ["structure", ["Unisci album…", "Sposta tracce…"]],
+    ["help", ["Apri il pannello alla selezione", "Come si modifica", "Scorciatoie da tastiera"]],
+  ] as const) {
+    await page.getByTestId("advanced-" + section).click();
+    for (const name of entries) await expect(page.getByRole("menuitem", { name })).toBeVisible();
+    await page.getByTestId("advanced-back").click();
+  }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 

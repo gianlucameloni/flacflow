@@ -4,7 +4,6 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
-import { AlbumStatus } from "../components/AlbumStatus";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
 import { Normalization } from "../components/normalize/Normalization";
 import { AlbumHeader } from "../components/AlbumHeader";
@@ -110,8 +109,6 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
     if (versionStatus === "pending") setComparing(true);
     else if (versionStatus !== "excluded") setRequest(ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] });
   };
-  const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRules");
-
   const order = (albums.data??[]).filter(a=>!a.version_status).map(a=>a.id);
   let sequence = order;
   if (review==="normalize") {
@@ -125,16 +122,15 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
 
   return (
     <div className="space-y-4">
-      {review==="normalize"&&<Normalization key={albumId} data={q.data!} close={closeReview} nextId={sequence.includes(albumId)?sequence[sequence.indexOf(albumId)+1]:undefined} start={field}/>}
+      {review==="normalize"&&<Normalization key={albumId} data={q.data!} close={closeReview} nextId={sequence.includes(albumId)?sequence[sequence.indexOf(albumId)+1]:undefined} start={field} onRules={versionStatus ? undefined : () => { closeReview(); runRules([]); }}/>}
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} field={field} mode={mode} />}
       <AlbumHeader
-        album={album}
+        album={{ ...album, version_status: versionStatus }}
         tracks={tracks ?? []}
         exportAction={returnToExport}
-        onRun={() => runRules([...selection])}
-        runTitle={rulesTitle}
+        onRun={() => runRules([])}
+        selectionActive={selection.size > 0}
         onFocusTag={askFocus}
-        onQualityReport={() => setReportAlbumId(album.id)}
         onSpectrogram={() => {
           const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
           if (sus) setSpectroId(sus.id);
@@ -159,7 +155,6 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
       {versionStatus === "pending" && comparing && versionData && comparison >= 0 && (
         <VersionComparison albums={albums.data ?? []} data={versionData} initial={comparison} onClose={() => setComparing(false)} />
       )}
-      <AlbumStatus album={album} density="strip" onFocusTag={askFocus} selectionActive={selection.size > 0} />
 
       {album.track_count === 0 ? (
         <EmptyState title={t("workspace.thisAlbumIs")}>
@@ -173,6 +168,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           tracks={visible}
           allTracks={tracks ?? []}
           mode="album"
+          onQualityReport={() => setReportAlbumId(album.id)}
           selection={selection}
           onSelectionChange={setSelection}
           filter={

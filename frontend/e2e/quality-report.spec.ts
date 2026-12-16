@@ -26,11 +26,12 @@ test("quality report shows measured and pending tracks and downloads an offline 
   });
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(`/#/album/${album!.id}`);
-  const opener = page.getByRole("button", { name: "Report qualità album" });
-  await opener.focus();
-  await page.keyboard.press("Enter");
+  const opener = page.getByTestId("more-button");
+  await opener.press("Enter");
+  await page.getByTestId("advanced-check").press("Enter");
+  await page.getByRole("menuitem", { name: "Report qualità album" }).press("Enter");
   const report = page.getByRole("dialog", { name: "Report qualità album" });
-  await expect(report).toContainText("Altro › Avvia analisi spettrale");
+  await expect(report).toContainText("Strumenti avanzati › Analisi e integrità › Avvia analisi spettrale");
   const table = report.getByRole("table", { name: "Misure di qualità per traccia" });
   const heading = report.getByRole("heading", { name: longName, exact: true });
   const region = report.getByRole("region", { name: "Misure di qualità per traccia" });
@@ -93,7 +94,9 @@ test("the English report shows that lossy tracks have no spectral or level measu
   await page.goto("/#/settings?tab=system&section=language");
   await page.getByTestId("language-select").selectOption("en");
   await page.goto(`/#/album/${album!.id}`);
-  await page.getByRole("button", { name: "Album quality report" }).click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-check").click();
+  await page.getByRole("menuitem", { name: "Album quality report" }).click();
   const report = page.getByRole("dialog", { name: "Album quality report" });
   const row = report.getByRole("row", { name: /Folded/ });
   await expect(row).toContainText("MP3 320 kbps CBR · 44.1 kHz");
@@ -113,8 +116,12 @@ test("rip declarations stay distinct from measurements in the dialog and offline
   const [album] = await api.albums();
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(`/#/album/${album!.id}`);
-  const opener = page.getByRole("button", { name: "Report qualità album" });
-  await opener.click();
+  const openReport = async () => {
+    await page.getByTestId("more-button").click();
+    await page.getByTestId("advanced-check").click();
+    await page.getByRole("menuitem", { name: "Report qualità album" }).click();
+  };
+  await openReport();
   const report = page.getByTestId("album-quality-report");
   const title = "Dichiarazioni dei file di rip";
   const declarations = report.getByRole("region", { name: title });
@@ -136,7 +143,7 @@ test("rip declarations stay distinct from measurements in the dialog and offline
   expect(fs.readFileSync(html, "utf8")).not.toContain("PRIVATE LOG BODY");
   await page.keyboard.press("Escape");
   fs.unlinkSync(log);
-  await opener.click();
+  await openReport();
   await expect(declarations).toContainText("FLAGS PRE");
   await expect(declarations).not.toContainText("EAC");
   await api.closeWorkspace();

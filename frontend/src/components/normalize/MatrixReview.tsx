@@ -9,7 +9,7 @@ import { Dialog } from "../ui/Dialog";
 
 type Destination = Matrix["destinations"][number];
 type Output = Destination["outputs"][number];
-type Row = { track: TrackView; before: Tags; after: Tags; rules?: Tags; output?: Output };
+type Row = { track: TrackView; before: Tags; after: Tags; output?: Output };
 const clean = (tags: Tags) => Object.fromEntries(Object.entries(tags).map(([k, v]) => [k.toUpperCase(), v]));
 const equal = (a?: string[], b?: string[]) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 const differs = (row: Row, key: string) => !equal(row.before[key], row.after[key]);
@@ -25,6 +25,14 @@ const first = [
   "ALBUMARTISTS",
   "DATE",
 ];
+export function ruleImpact(data: Matrix) {
+  return data.tracks.flatMap(({ id, before, after, rules }) => {
+    const current = clean(before), draft = clean(after), next = clean(rules);
+    return [...new Set([...Object.keys(next), ...Object.keys(draft)])]
+      .filter(key => !equal(draft[key], next[key]))
+      .map(key => ({ id, key, draft: draft[key], next: next[key], overlap: !equal(current[key], draft[key]) }));
+  });
+}
 function byTrack(dest?: Destination) {
   const result = new Map<number, Output>();
   for (const output of dest?.outputs ?? []) for (const id of output.track_ids) result.set(id, output);
@@ -150,7 +158,6 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
           before: clean(dest ? (before.get(track.id)?.tags ?? {}) : source.before),
           after: clean(dest ? (output?.tags ?? {}) : source.after),
           output,
-          rules: dest ? undefined : clean(source.rules),
         },
       ];
     });
@@ -183,13 +190,9 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
   const index = list.findIndex((r) => r.track.id === detail);
   const selected = list[index];
   const head = rows[0];
-  const rules = rows.flatMap((r) =>
-    r.rules
-      ? [...new Set([...Object.keys(r.rules), ...Object.keys(r.after)])]
-          .filter((k) => !equal(r.after[k], r.rules?.[k]))
-          .map((k) => ({ r, k }))
-      : [],
-  );
+  const rules = useMemo(() => ruleImpact(data), [data]);
+  const overlap = [...new Set(rules.filter(change => change.overlap).map(change => change.key))];
+  const numbers = new Map(tracks.map(track => [track.id, numberOf(track)]));
   const label = (d: Destination) => d.profile + " · " + t.msg(d.label);
   return (
     <section className="space-y-4" data-testid="norm-matrix">
@@ -220,6 +223,26 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
           </div>
         )}
       </div>
+      {!dest && !!rules.length && (
+        <div className="space-y-1 rounded-lg border border-zinc-500/30 p-3 text-sm" data-testid="norm-rule-impact">
+          {!!overlap.length && <p className="font-semibold text-amber-800 dark:text-amber-300">{t("guide.overlap", { tags: overlap.join(", ") })}</p>}
+          <details>
+            <summary className="cursor-pointer">
+              {t("guide.preview")} · {[data.rules_provider?.name, data.rules_provider?.use_common && t("be.label.pipeline_common")].filter(Boolean).join(" + ")}
+              {data.rules_provider?.source === "suggested" && ` · ${t("guide.suggested")}`} ({rules.length})
+            </summary>
+            <p className="my-2">{t("norm.rulesHint")}</p>
+            <div className="max-h-64 overflow-auto">
+              {rules.map(({ id, key, draft, next }) => (
+                <div className="grid grid-cols-[4em_1fr_2fr_auto_2fr] gap-2 border-t border-zinc-500/20 py-1 [overflow-wrap:anywhere]" key={id + ":" + key}>
+                  <span>{numbers.get(id)}</span><strong>{key}</strong>
+                  <span><Values values={draft} /></span> → <span><Values values={next} /></span>
+                </div>
+              ))}
+            </div>
+          </details>
+        </div>
+      )}
       {dest && !dest.outputs.length ? (
         <p role="alert">{t("reviewPlan.incompatible")}</p>
       ) : (
@@ -300,19 +323,6 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
             <p>{t("norm.empty")}</p>
           )}
           <p className="text-xs">{t("norm.inspectHint")}</p>
-          {!!rules.length && (
-            <details>
-              <summary className="cursor-pointer">
-                {t("norm.rules")} ({rules.length})
-              </summary>
-              <p>{t("norm.rulesHint")}</p>
-              {rules.map(({ r, k }) => (
-                <p key={r.track.id + k}>
-                  {numberOf(r.track)} · {k}　<Values values={r.after[k]} /> → <Values values={r.rules?.[k]} />
-                </p>
-              ))}
-            </details>
-          )}
           <Dialog
             open={!!selected}
             onClose={() => setDetail(undefined)}

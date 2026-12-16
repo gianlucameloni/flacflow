@@ -1,43 +1,44 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
-import { AlbumInfo } from "./AlbumStatus";
+import { AlbumStatus, AlbumInfo } from "./AlbumStatus";
 import { Cover } from "./Cover";
 import { SourceBadge } from "./SourceBadge";
 import { FlowSteps } from "./FlowSteps";
-import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
-import { SettingsLink } from "./SettingsLink";
 import { UndoRedo } from "./UndoRedo";
-import { WorkflowButtons } from "./WorkflowButtons";
+import { albumStatus } from "./statusModel";
+import { Button } from "./ui/Button";
+import { Badge } from "./ui/Badge";
 
-/**
- * The compact header of the album page (DESIGN 18.12): breadcrumb with Undo/Redo, the flow steps, then one block with
- * the 64 px cover, the title, one meta line with «Album info», and on the right the rules (provider, «Apply rules…»)
- * and «Export →». What used to be a status card is the «To review» strip under it.
- */
 export function AlbumHeader({
   album,
   tracks,
   onRun,
-  runTitle,
+  selectionActive,
   exportAction,
   onSpectrogram,
-  onQualityReport,
   onFocusTag,
 }: {
   album: AlbumSummary;
   tracks: TrackRow[];
   onRun: () => void;
-  runTitle: string;
+  selectionActive: boolean;
   exportAction?: ReactNode;
   onSpectrogram: () => void;
-  onQualityReport: () => void;
   onFocusTag: (tag: string) => void;
 }) {
   const t = useT();
+  const draft = album.normalization_status;
+  const model = albumStatus(album);
+  const provider = album.provider_name ?? album.suggested_provider_name;
+  const filled = album.rules_fill ?? [];
+  const missing = [...new Set(album.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
+    .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag)))];
+  const pendingOnly = model.level === "pending" && !model.decision.length && !model.suggestions.length;
+  const needsGuide = !!draft || !!missing.length || !!model.decision.length;
   const first = tracks[0];
   const cover = first?.pictures[0];
   const coverInfo = cover ? t("workspace.embeddedCoverInfo", { width: cover.width, height: cover.height, mime: cover.mime ?? "", size: Math.round(cover.size / 1024) }) : undefined;
@@ -76,21 +77,43 @@ export function AlbumHeader({
             <span>{meta.join(" · ")}</span>
             <SourceBadge kind={album.source_kind} summary={album.source_summary} />
             <AlbumInfo album={album} coverInfo={coverInfo} onSpectrogram={onSpectrogram} onFocusTag={onFocusTag} />
-            {tracks.length > 0 && <button className="link" type="button" aria-haspopup="dialog" onClick={onQualityReport}>{t("qualityReport.title")}</button>}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link className="btn btn-primary" data-testid="normalize-album" to="/album/$albumId" params={{ albumId: String(album.id) }} search={{review:"normalize"}}>{t("norm.title")}</Link>
-          <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.rulesLabel")}</span>
-          <ProviderPicker album={album} hideEdit />
-          {ruleProviderOf(album) !== null && (
-            <SettingsLink button search={{ tab: "albums", section: "rules", provider: String(ruleProviderOf(album)) }} data-testid="provider-rules-link">
-              {t("settingsSec.editRules")}
-            </SettingsLink>
-          )}
-          <WorkflowButtons onRun={onRun} title={runTitle} albumId={album.id} exportAction={exportAction} />
-        </div>
+        <div id="album-advanced-slot" />
+        {!album.version_status && (exportAction ?? <Link to="/export" search={{ only: String(album.id) }}
+          className={`btn ${!needsGuide && model.level === "ready" ? "btn-primary" : ""}`}
+          data-testid="go-export" title={t("workspace.exportThisAlbum")}>
+          {t("workspace.goToExport")} <ArrowRight size={16} aria-hidden />
+        </Link>)}
       </div>
+      {tracks.length > 0 && <section className="rounded-xl border border-zinc-500/30" data-testid="flow-buttons">
+        <div className="flex flex-wrap items-center gap-3 p-3">
+          <div className="min-w-0 flex-1 basis-96 space-y-2">
+            <h2 className="text-sm font-semibold">{t("guide.heading")}</h2>
+            {pendingOnly ? (!missing.length && <p className="text-sm">{t("guide.optional")}</p>) :
+              <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
+            {album.pipeline_pending && !!missing.length && <p className="text-sm">{t("guide.missing", { tags: missing.join(", ") })}</p>}
+          </div>
+          <Link className={`btn ${needsGuide ? "btn-primary" : ""}`} data-testid="normalize-album" to="/album/$albumId"
+            params={{ albumId: String(album.id) }} search={{review:"normalize"}}>
+            {draft ? t(draft.stale ? "guide.compare" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
+          </Link>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-500/20 px-3 py-2 text-sm">
+          <span className="font-medium">{t("workspace.rulesLabel")} · {[provider, album.rules_use_common && t("be.label.pipeline_common")].filter(Boolean).join(" + ")}</span>
+          {provider && !album.provider_name && <Badge>{t("guide.suggested")}</Badge>}
+          {album.pipeline_pending && <Badge tone="warn" data-testid="pipeline-pending">{t("workspace.pendingThisAlbum")}</Badge>}
+          <div className="min-w-0 flex-1 basis-64 text-xs text-zinc-600 dark:text-zinc-400">
+            {t(draft ? "guide.savedOnly" : "guide.scope")}
+            {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
+          </div>
+          {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
+          <Button className="ml-auto" title={t("workspace.runTheRules")} size="sm" variant={album.pipeline_pending ? (needsGuide ? "secondary" : "primary") : "ghost"} data-testid="run-pipeline"
+            disabled={album.version_status === "excluded"} onClick={onRun} aria-haspopup="dialog">
+            {t("common.runRules2")}
+          </Button>
+        </div>
+      </section>}
     </div>
   );
 }

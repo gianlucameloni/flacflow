@@ -455,6 +455,10 @@ Editable cells expose their original values, and a marker identifies fields chan
 
 ### 18.12 Album details
 
+Guided review owns a single draft per album. By album and album detail show its saved step or the need to compare it again. All tracks keeps selection and filtering as the main interaction. Advanced tools expose explicit operation scopes. The album rules row always targets the entire album. Selection shortcuts target the selected tracks, including any hidden ones.
+
+The summary simulates the effective provider pipeline on proposed values. Applying rules requires a separate preview of confirmed workspace values and a separate undo step. Preview filters never narrow the write scope. The draft participates in preview freshness checks. For drafts with field fingerprints, recovery after tag edits can keep independent manual decisions. Artwork and track structure changes require conservative recovery.
+
 With no tracks selected, the album edit panel displays the ordered album-wide tags from the schema. An edit applies to the album's tracks. The review strip shows actionable findings and suggestions. *Album info* provides stream details, notes and dismissed findings, including the option to restore a decision.
 
 ### 18.13 All tracks and grouping

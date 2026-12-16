@@ -223,3 +223,115 @@ def test_draft_recovery_detects_changed_tracks_and_undo(client, draft):
     restored = client.get(context).json(raw=True)
     assert restored["changed_tracks"] == []
     assert restored["decision_revision"] == restored["draft"]["decision_revision"]
+
+
+def _date_rule(client, aid, provider="OTOTOY"):
+    from flacflow.db.models import Album, Provider, Rule
+
+    with Session(client.app.state.engine) as s:
+        album = s.get(Album, aid)
+        album.provider_id = None
+        pid = s.exec(select(Provider.id).where(Provider.name == provider)).one()
+        s.add(Rule(provider_id=pid, type="tag_set", params={"tag": "DATE", "value": "2021", "mode": "overwrite"}))
+        s.commit()
+
+
+def test_draft_status_and_rule_impact_are_scoped_and_reversible(client, draft, night_album):
+    import json
+
+    _, _, ids = draft
+    _date_rule(client, night_album)
+    url = f"/api/albums/{night_album}"
+    context = url + "/normalization"
+    base = client.get(context).json(raw=True)
+    target = {"album_ids": [night_album]}
+    preview = "/api/pipeline/preview"
+    old = client.post(preview, json=target).json()
+    assert client.get(url).json()["normalization_status"] is None
+    choices = {
+        f"DATE:fill:{tid}": {"value": value, "checked": i != 2, "manual": True}
+        for i, (tid, value) in enumerate(zip(ids, ["2022", "2021", "2023", "2022"], strict=True))
+    }
+    save = {
+        "version": base["version"], "revision": base["review_revision"],
+        "decisions": json.dumps({"format": 1, "step": 3, "reference": "none", "credits": [],
+                                 "choices": choices, "visited": []}),
+    }
+    assert client.put(context, json=save).is_success
+    assert client.post("/api/pipeline/apply", json={**target, "token": old["token"]}).status_code == 409
+    summary = next(a for a in client.get("/api/albums").json() if a["id"] == night_album)
+    status = {"step": 3, "stale": False, "changed_tracks": []}
+    assert summary["normalization_status"] == status
+    for view in (summary, client.get(url + "/tracks").json()["album"], client.post(preview, json=target).json()["albums"][0]):
+        assert view["rule_conflicts"] == 2 and view["rule_conflict_fields"] == ["DATE"]
+        assert "choices" not in str(view) and "2022" not in str(view)
+    chosen = client.post(preview, json={"track_ids": ids[:2], "trace": True}).json()["albums"][0]
+    assert chosen["rule_conflicts"] == 1
+    common = client.post(preview, json={**target, "providers": {str(night_album): None}}).json()["albums"][0]
+    assert common["rule_conflicts"] == 0
+    edit(client, ids[0], [{"op": "set", "key": "GENRE", "values": ["Rock"]}])
+    assert client.get(url).json()["normalization_status"] == {**status, "stale": True, "changed_tracks": [ids[0]]}
+    changed = client.get(context).json(raw=True)
+    assert changed["changed_fields"] == {str(ids[0]): ["GENRE"]}
+    assert "fields" not in changed["draft"]
+    assert client.post("/api/workspace/undo").is_success
+    assert client.get(url).json()["normalization_status"] == status
+    _date_rule(client, night_album, "Qobuz")
+    assert client.get(url).json()["normalization_status"] == status
+    assert client.get(context).json(raw=True)["review_revision"] != base["review_revision"]
+
+
+def test_suggested_pipeline_in_matrix_and_latest_confirmed_fields_follow_undo(client, draft, night_album):
+    url, _, ids = draft
+    _date_rule(client, night_album)
+    album = f"/api/albums/{night_album}"
+    base = client.get(album + "/normalization").json(raw=True)
+    body = {
+        "revision": base["review_revision"], "matrix": True, "draft_version": base["version"],
+        "local_edits": [{"tag": "DATE", "value": "2022", "source": "manual", "track_ids": ids[:2]}],
+    }
+    matrix = client.post(url + "/preview", json=body).json(raw=True)
+    assert matrix["rules_provider"] == {"name": "OTOTOY", "source": "suggested", "use_common": True}
+    assert all(t["rules"]["DATE"] == ["2021"] for t in matrix["tracks"])
+    assert client.get(album).json()["provider_id"] is None
+    assert client.post(url + "/apply", json=body).is_success
+    assert client.get(album).json()["rule_conflicts"] == 2
+    selected = client.post("/api/pipeline/preview", json={"track_ids": [ids[0]]}).json()["albums"][0]
+    assert selected["rule_conflicts"] == 1 and selected["rule_conflict_fields"] == ["DATE"]
+    edit(client, ids[0], [{"op": "set", "key": "DATE", "values": ["2024"]}])
+    assert client.get(album).json()["rule_conflicts"] == 1
+    for op, count in (("undo", 2), ("undo", 0), ("redo", 2)):
+        assert client.post("/api/workspace/" + op).is_success
+        assert client.get(album).json()["rule_conflicts"] == count
+
+
+def test_legacy_draft_remains_resumable_and_uses_conservative_recovery(client, draft, night_album):
+    from flacflow.core import metadata_review
+    from flacflow.db.models import Album
+
+    path = f"/api/albums/{night_album}"
+    url = path + "/normalization"
+    _, _, ids = draft
+    with Session(client.app.state.engine) as s:
+        album = s.get(Album, night_album)
+        tracks = list(s.exec(select(Track).where(Track.album_id == night_album)))
+        config = metadata_review.review_config(s, metadata_review.decision_config(s))
+        album.normalization_draft = {
+            "tracks": metadata_review.track_versions(tracks),
+            "revision": metadata_review.snapshot(s, album, tracks)["review_revision"],
+            "decision_revision": metadata_review.review_base(album, None, config, tracks),
+            "decisions": '{"format":1,"step":1,"reference":"none","credits":[],"choices":{},"visited":[]}',
+        }
+        s.commit()
+    assert not client.get(path).json()["normalization_status"]["stale"]
+    edit(client, ids[0], [{"op": "set", "key": "GENRE", "values": ["Rock"]}])
+    changed = client.get(url).json(raw=True)
+    assert changed["changed_tracks"] == [ids[0]] and changed["changed_fields"] == {}
+    saved = client.put(url, json={
+        "version": changed["version"], "revision": changed["review_revision"],
+        "decisions": changed["draft"]["decisions"],
+    })
+    assert saved.is_success
+    assert not client.get(path).json()["normalization_status"]["stale"]
+    current = client.get(url).json(raw=True)
+    assert current["decision_revision"] == current["draft"]["decision_revision"]
