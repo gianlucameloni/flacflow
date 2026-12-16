@@ -194,7 +194,7 @@ export function WorkspaceActionBar({
   );
   const moreButton = (
     <Button icon={Wrench} title={t("workspace.more")} aria-label={t("workspace.more")} data-testid="more-button" aria-haspopup="menu" aria-expanded={menu?.kind === "more"} onClick={menuAt("more")}>
-      <span className={mode === "all" && selecting ? "max-xl:hidden" : ""}>{t("workspace.more")}</span> <ChevronDown size={14} aria-hidden />
+      <span className={mode === "all" && selecting ? "max-2xl:hidden" : ""}>{t("workspace.more")}</span> <ChevronDown size={14} aria-hidden />
     </Button>
   );
 
@@ -203,7 +203,6 @@ export function WorkspaceActionBar({
       <div ref={bar} style={selecting ? { minHeight: "var(--idle-height, 3rem)" } : undefined} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2" data-testid="action-bar" data-selecting={selecting ? "1" : undefined}>
         {selecting ? (
           <div
-            style={hasGrid ? { maxHeight: "var(--idle-height)", overflowY: "auto" } : undefined}
             className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-2 rounded-lg bg-indigo-50 px-2 py-1 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900"
             data-zone="selection"
           >
@@ -227,7 +226,7 @@ export function WorkspaceActionBar({
             {toolsButton}
             {selectionExtra}
             {/* Move is also in Advanced tools. Avoid wrapping between the two clicks of a cell edit. */}
-            <Button size="sm" className={onOpenPanel ? "max-xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
+            <Button size="sm" className={mode === "all" ? "max-2xl:!hidden" : onOpenPanel ? "max-xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
               {t("workspace.moveToAlbum")}
             </Button>
             <Button size="sm" icon={Play} data-testid="selection-rules" disabled={!rules.length} onClick={onRunPipeline}>

@@ -62,10 +62,12 @@ test("show all tags temporarily reveals a hidden column without changing the sav
 });
 
 test("all tracks opens the selected album without offering normalization", async ({ api, page }) => {
+  await page.setViewportSize({ width: 1450, height: 910 });
   await api.openWorkspace("Acquisti");
   await page.goto("/#/");
   await page.getByRole("tab", { name: "Tutte le tracce" }).click();
   await page.locator("[data-row-id] input[type=checkbox]").first().check();
+  await expect(page.getByTestId("selection-rules")).toBeInViewport({ ratio: 1 });
   await page.getByTestId("more-button").click();
   await expect(page.getByTestId("advanced-tags")).toBeVisible();
   await expect(page.getByTestId("advanced-direct")).toHaveCount(0);
