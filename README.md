@@ -41,7 +41,7 @@ Save this example as `compose.yaml`. The [full Compose file](compose.yaml) also 
 ```yaml
 services:
   flacflow:
-    image: ghcr.io/gianlucameloni/flacflow:0.165.0
+    image: ghcr.io/gianlucameloni/flacflow:0.167.0
     container_name: flacflow
     restart: unless-stopped
     ports:
@@ -104,4 +104,4 @@ The interface is available in Italian and English, chosen under *Settings › Sy
 
 ## Versions and images
 
-Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.165.0`) and update it after reading the release notes. The tags `0.165`, `0` and `latest` are also published. Open [Settings › System › Info](docs/guide/settings.md#check-for-updates) to check for a release on GitHub. See [Deploy](docs/guide/deploy.md#image-and-versions) for image details.
+Images are published to GHCR on every release, for `linux/amd64` and `linux/arm64`. Pin an exact version in deployments (for example `ghcr.io/gianlucameloni/flacflow:0.167.0`) and update it after reading the release notes. The tags `0.167`, `0` and `latest` are also published. Open [Settings › System › Info](docs/guide/settings.md#check-for-updates) to check for a release on GitHub. See [Deploy](docs/guide/deploy.md#image-and-versions) for image details.
