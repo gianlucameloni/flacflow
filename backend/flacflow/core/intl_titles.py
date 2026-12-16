@@ -102,6 +102,7 @@ class Cand:
     track_date: str = ""
     collection_date: str = ""
     style_only: bool = False
+    artist_ref: str = ""
 
     def view(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -115,6 +116,8 @@ class Cand:
         for key in ("market", "language", "track_ref", "track_date", "collection_date", "style_only"):
             if value := getattr(self, key):
                 out[key] = value
+        if self.artist_ref:
+            out["artist_ref"] = self.artist_ref
         if self.note is not None:
             out["note"] = self.note
         if self.confirmed:
@@ -285,10 +288,10 @@ def _mb_artist_cands(album: AlbumIn, names: list[str], ua: str) -> list[Cand]:
 @dataclass
 class _MBTrack(RemoteTrack):
     recording_id: str = ""
-    artist_aliases: tuple[tuple[str, str], ...] = ()
+    artist_aliases: tuple[tuple[str, str, str], ...] = ()
 
 
-def _track_aliases(track: dict[str, Any], recording: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+def _track_aliases(track: dict[str, Any], recording: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
     """Only pair a credited name with aliases of the very same artist."""
     out = []
     for credit in track.get("artist-credit") or recording.get("artist-credit") or []:
@@ -297,7 +300,7 @@ def _track_aliases(track: dict[str, Any], recording: dict[str, Any]) -> tuple[tu
         artist = credit.get("artist") or {}
         for original in (_clean(credit.get("name")), _clean(artist.get("name"))):
             if original and original.casefold() not in ("various", "various artists"):
-                out.extend((original, name) for name in _en_aliases(artist))
+                out.extend((original, name, _mb_id(artist.get("id"))) for name in _en_aliases(artist))
     return tuple(out)
 
 
@@ -400,9 +403,10 @@ def _mb_release_cands(
     matched = {tid: cast(_MBTrack, t) for tid, t in match_tracks(album.tracks, remote).items()}
     for tid, r in matched.items():
         cands.extend(Cand("TITLE", v, "musicbrainz", "alias", rel.confidence, detail, track_id=tid, release=rel.ref, language="en") for v in r.aliases)
-        for original, value in r.artist_aliases:
+        for original, value, artist_id in r.artist_aliases:
             cands.append(Cand("ARTIST", value, "musicbrainz", "alias", rel.confidence, detail,
-                              track_id=tid, names=(original,), release=rel.ref, language="en"))
+                              track_id=tid, names=(original,), release=rel.ref, language="en",
+                              artist_ref=f"musicbrainz:{artist_id}" if artist_id else ""))
 
     # Same title and position but a different duration can explain an alias. It
     # must not validate the recording or transfer titles through sibling editions.

@@ -55,9 +55,17 @@ class Credit:
     original: str
     separators: list[int]
     international: list[str]
+    # Version 2 preserves even user-defined join phrases. Only repeated equal
+    # primary values require an occurrence index. Old three-item layouts remain valid.
+    segments: list[str] | None = None
+    occurrence: int | None = None
+
+    @property
+    def parts(self) -> list[str]:
+        return list(self.segments) if self.segments else divide(choices(self.original), self.separators)
 
     def render(self, render_name: Callable[[str, str], str]) -> str:
-        parts = divide(choices(self.original), self.separators)
+        parts = self.parts
         for i, international in enumerate(self.international):
             parts[2 * i] = replace_name(parts[2 * i], international, render_name)
         return "".join(parts)
@@ -67,6 +75,9 @@ class Credit:
         return self.render(lambda _, international: international)
 
     def serialized(self) -> str:
+        if self.segments is not None:
+            return json.dumps({"v": 2, "parts": self.segments, "intl": self.international,
+                               "occurrence": self.occurrence}, ensure_ascii=False)
         return json.dumps([self.original, self.separators, self.international], ensure_ascii=False)
 
     def matches(self, international: str) -> bool:
@@ -77,11 +88,53 @@ def layouts(tags: T.Tags, base: str) -> dict[str, Credit]:
     return decode_layouts(T.get_values(tags, layout_key(base)))
 
 
+def _occurrence_key(original: str, index: int) -> str:
+    return f"{index}\0{original}"
+
+
+def occurrence(saved: dict[str, Credit], original: str, index: int) -> Credit | None:
+    return saved.get(_occurrence_key(original, index), saved.get(original))
+
+
+def manual(parts: list[str], variants: list[str], index: int | None = None) -> Credit:
+    original = "".join(parts)
+    # Keep offsets in the legacy tokenization wherever it represents the split.
+    tokens = choices(original)
+    offsets = {}
+    end = 0
+    for i, part in enumerate(tokens):
+        if i % 2:
+            offsets[end, part] = i
+        end += len(part)
+    boundaries = []
+    end = 0
+    for i, part in enumerate(parts):
+        if i % 2 and (end, part) in offsets:
+            boundaries.append(offsets[end, part])
+        end += len(part)
+    if divide(tokens, boundaries) != parts:
+        boundaries = []
+    return Credit(original, boundaries, variants, parts, index)
+
+
 def decode_layouts(values: list[str]) -> dict[str, Credit]:
     out = {}
     for value in values:
         try:
-            original, separators, international = json.loads(value)
+            raw = json.loads(value)
+            if isinstance(raw, dict):
+                parts, variants, index = raw.get("parts"), raw.get("intl"), raw.get("occurrence")
+                if (
+                    raw.get("v") == 2 and isinstance(parts, list) and isinstance(variants, list)
+                    and len(parts) == len(variants) * 2 - 1 and len(variants) <= 128
+                    and all(isinstance(part, str) and part for part in parts)
+                    and all(part.strip() for part in parts[::2]) and all(isinstance(v, str) for v in variants)
+                    and (index is None or (type(index) is int and index >= 0))
+                ):
+                    item = manual(parts, variants, index)
+                    out[item.original if index is None else _occurrence_key(item.original, index)] = item
+                continue
+            original, separators, international = raw
         except (ValueError, TypeError):
             continue
         if (
@@ -126,7 +179,7 @@ def workspace_credit(tags: T.Tags, base: str) -> tuple[bool, str | None]:
     original = originals[0]
     saved = layouts(tags, base).get(original)
     if saved is not None:
-        return bool(saved.separators) or multiple_names, None
+        return len(saved.parts) > 1 or multiple_names, None
     if _name(original) in names or (multiple_names and _structured_match(original, names)):
         return multiple_names, None
     parts = choices(original)
@@ -166,8 +219,8 @@ def review_rows(tags_by_track: dict[int, T.Tags]) -> list[dict[str, Any]]:
                 if not original.strip():
                     continue
                 intl = international[i] if i < len(international) else ""
-                layout = saved.get(original)
-                if layout and layout.matches(intl):
+                layout = occurrence(saved, original, i)
+                if layout and layout.matches(intl) and len(layout.international) == len(layout.separators) + 1:
                     separators, values = layout.separators, layout.international
                 else:
                     separators, values = [], [intl if intl.strip() != original.strip() else ""]
@@ -196,6 +249,11 @@ def realign(before: T.Tags, after: T.Tags) -> T.Tags:
         alternatives = T.get_values(before, key)
         if old == new or alternatives != T.get_values(after, key):
             continue
+        # A simultaneous explicit correction can keep an unchanged translation.
+        # Its new confirmed layout already describes the corrected primary.
+        if (base in T.INTL_ARTIST_BASES and T.get_values(before, layout_key(base)) != T.get_values(after, layout_key(base))
+                and any(c.segments for c in layouts(after, base).values())):
+            continue
         saved = layouts(before, base) if base in T.INTL_ARTIST_BASES else {}
         if not alternatives and not saved:
             continue
@@ -206,7 +264,11 @@ def realign(before: T.Tags, after: T.Tags) -> T.Tags:
             index = known.get(normalized)
             alt = alternatives[index] if index is not None and index < len(alternatives) else ""
             layout = saved.get(old[index]) if index is not None else None
-            if layout and valid_separators(choices(original), layout.separators):
+            if layout and layout.original == original:
+                updated.append(layout.serialized())
+            elif layout and len(layout.international) == len(layout.separators) + 1 and valid_separators(
+                choices(original), layout.separators,
+            ):
                 mapped = Credit(original, layout.separators, layout.international)
                 updated.append(mapped.serialized())
                 if layout.matches(alt) and alt:

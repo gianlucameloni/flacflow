@@ -437,6 +437,12 @@ Han, Kana or Hangul text in artist, album or title fields can prompt a lookup fo
 
 Each destination selects the original, international or composed form for tags and filenames and can include separate `*_ORIGINAL` and `*_INTL` tags. The default composition format is `{original} ({international})`. Templates also expose separate original and international variables. The review’s export preview projects selected edits through the saved profile settings.
 
+#### Album artist credits
+
+The local artist editor reads `GET /api/albums/{id}/metadata-review/credits` without contacting catalogs. Each occurrence identifies the tag, original value, value index and affected tracks. Confirmed boundaries preserve the order and literal join phrases of each credit. A name can therefore appear first in one track and last on its album. Repeated names and conflicting aliases or artist IDs require separate choices. An existing plural list keeps its membership and order unless the user explicitly replaces it.
+
+The review sends `credit_edits` through the same preview and apply endpoints as other album changes. A revision check prevents applying a draft to changed tracks. Provider suggestions carry a server-issued reference scoped to the name and occurrence. History records the verified evidence alongside the changes. The overlay reads legacy layouts and stores manually confirmed segments in version 2 of the existing private layout field. This needs no database migration. Public tags and lists use the destination’s selected language, and private layout fields are excluded from files.
+
 ### 18.11 Editing and selection
 
 Editable cells expose their original values, and a marker identifies fields changed in the overlay. Selecting rows changes the toolbar scope. The edit panel can assign one field to all selected tracks, show differing values or remove a tag. *Apply rules* remains a previewable operation on that selection.
