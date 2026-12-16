@@ -4,18 +4,19 @@ import type { ReactNode } from "react";
 import type { AlbumSummary, TrackRow } from "../api/types";
 import { albumTitle, formatDuration } from "../lib";
 import { useT } from "../i18n";
-import { AlbumStatus, AlbumInfo } from "./AlbumStatus";
+import { AlbumInfo } from "./AlbumStatus";
 import { Cover } from "./Cover";
 import { SourceBadge } from "./SourceBadge";
 import { FlowSteps } from "./FlowSteps";
 import { UndoRedo } from "./UndoRedo";
-import { albumStatus } from "./statusModel";
-import { Badge } from "./ui/Badge";
+import { AlbumGuide, guideState } from "./AlbumGuide";
 
 export function AlbumHeader({
   album,
   tracks,
   selectionActive,
+  hiddenTracks,
+  onRules,
   exportAction,
   onSpectrogram,
   onFocusTag,
@@ -23,20 +24,14 @@ export function AlbumHeader({
   album: AlbumSummary;
   tracks: TrackRow[];
   selectionActive: boolean;
+  hiddenTracks: number;
+  onRules: () => void;
   exportAction?: ReactNode;
   onSpectrogram: () => void;
   onFocusTag: (tag: string) => void;
 }) {
   const t = useT();
-  const draft = album.normalization_status;
-  const model = albumStatus(album);
-  const provider = album.provider_name ?? album.suggested_provider_name;
-  const rulesIncluded = album.pipeline_pending && (!draft || draft.include_rules);
-  const filled = rulesIncluded ? album.rules_fill ?? [] : [];
-  const missing = [...new Set(album.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
-    .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag)))];
-  const pendingOnly = model.level === "pending" && !model.decision.length && !model.suggestions.length;
-  const needsGuide = !!draft || !!missing.length || !!model.decision.length || album.pipeline_pending;
+  const state = guideState(album);
   const first = tracks[0];
   const cover = first?.pictures[0];
   const coverInfo = cover ? t("workspace.embeddedCoverInfo", { width: cover.width, height: cover.height, mime: cover.mime ?? "", size: Math.round(cover.size / 1024) }) : undefined;
@@ -77,35 +72,14 @@ export function AlbumHeader({
             <AlbumInfo album={album} coverInfo={coverInfo} onSpectrogram={onSpectrogram} onFocusTag={onFocusTag} />
           </p>
         </div>
-        <div id="album-advanced-slot" />
         {!album.version_status && (exportAction ?? <Link to="/export" search={{ only: String(album.id) }}
-          className={`btn ${!needsGuide && model.level === "ready" ? "btn-primary" : ""}`}
+          className={`btn ${state.ready ? "btn-primary" : ""}`}
           data-testid="go-export" title={t("workspace.exportThisAlbum")}>
           {t("workspace.goToExport")} <ArrowRight size={16} aria-hidden />
         </Link>)}
       </div>
-      {tracks.length > 0 && <section className="space-y-3 rounded-xl border border-zinc-500/30 p-3" data-testid="flow-buttons">
-        <div className="flex flex-wrap items-center gap-3" data-testid="guided-summary">
-          <div className="min-w-0 flex-1 basis-96 space-y-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-              {t("guide.heading")}
-              {album.pipeline_pending && <Badge>{t(draft && !draft.include_rules ? "norm.rulesOut" : "guide.preparation")}</Badge>}
-            </h2>
-            {!!missing.length && <p className="text-sm">{t("guide.missing", { tags: missing.join(", ") })}</p>}
-            {rulesIncluded && <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              {[provider, album.rules_use_common && t("be.label.pipeline_common")].filter(Boolean).join(" + ")}
-              {provider && !album.provider_name && ` (${t("guide.suggested")})`}
-              {" · "}{filled.length ? t("guide.filled", { tags: filled.join(", ") }) : t("guide.scope")}
-            </p>}
-            {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
-          </div>
-          <Link className={`btn ${needsGuide ? "btn-primary" : ""}`} data-testid="normalize-album" to="/album/$albumId"
-            params={{ albumId: String(album.id) }} search={{review:"normalize"}}>
-            {draft ? t(draft.stale ? "guide.compare" : draft.step < 0 ? "guide.resumeStart" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
-          </Link>
-        </div>
-        {!pendingOnly && <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
-      </section>}
+      {tracks.length > 0 && <AlbumGuide album={album} state={state} selectionActive={selectionActive}
+        hiddenTracks={hiddenTracks} onFocusTag={onFocusTag} onRules={onRules} />}
     </div>
   );
 }

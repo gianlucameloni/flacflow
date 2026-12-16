@@ -24,9 +24,10 @@ import { RuleBaseline } from "./RuleBaseline";
 import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { type Choices, compile, propose, selection } from "./decisions";
+import { guideStages } from "./stages";
 import "./normalize.css";
 
-const stages = ["metadata.identity", "norm.artists", "norm.album", "norm.tracks", "metadata.art", "norm.summary"] as const;
+const stages = guideStages.map(([, label]) => label);
 interface Draft {
   format: 1;
   step: number;
@@ -46,7 +47,7 @@ interface Props {
   onRules?: () => void;
 }
 function restore(ctx: AlbumContext, start?: string): Draft {
-  const requested = ["identity", "artists", "fields", "names", "art", "summary"].indexOf(start ?? "");
+  const requested = guideStages.findIndex(([field]) => field === start);
   const fallback: Draft = {
     format: 1,
     step: requested < 0 && ctx.rule_preview?.plan.tracks.length ? -1 : Math.max(0, requested),
@@ -111,7 +112,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
   const preview = base.rule_preview;
   const hasRules = !!preview?.plan.tracks.length;
   const [includeRules, setIncludeRules] = useState(() =>
-    !!preview && (base.draft ? !!base.draft.include_rules : hasRules && !start),
+    !!preview && (base.draft ? !!base.draft.include_rules : hasRules),
   );
   const ctx: AlbumContext = includeRules && preview ? { ...base, ...preview } : base;
   const data = includeRules ? {
@@ -362,6 +363,20 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     scroll();
   };
   const [target, setTarget] = useState(1);
+  // A direct link can skip Identification. Check only gaps still present in the final preview.
+  const finalGaps = () => {
+    const after = new Map(matrix.data?.tracks.map(track => [track.id, track.after]));
+    return requiredOnlineTags({
+      ...data,
+      tracks: data.tracks.map(track => ({ ...track, tags: after.get(track.id) ?? track.tags })),
+    }, required);
+  };
+  const confirmApply = () => {
+    if (!remote && !draft.visited.includes(0) && shouldConfirmLocal(finalGaps(), draft.local_confirmed, found)) {
+      setTarget(5);
+      setModal("local");
+    } else setModal("apply");
+  };
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
     if (step === 0 && next > 0 && selected === "none" && reference === "none" &&
@@ -431,7 +446,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         data-testid="norm-next"
         variant="primary"
         disabled={step === 5 ? !canApply : invalid || editing || locked || !!parts.cover?.nested || !!parts.cover?.busy}
-        onClick={() => (step === 5 ? setModal("apply") : move(step + 1))}
+        onClick={() => (step === 5 ? confirmApply() : move(step + 1))}
       >
         {step === 5
           ? t("norm.apply")
@@ -703,8 +718,12 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
           )}
         </div>
       </div>
-      {modal === "local" && <LocalConfirmation fields={localFields}
-        onBack={() => setModal(null)} onContinue={() => change(target, "none", true)} />}
+      {modal === "local" && <LocalConfirmation fields={step === 5 ? finalGaps() : localFields}
+        onBack={() => step === 5 ? change(0) : setModal(null)}
+        onContinue={() => {
+          change(target, "none", true);
+          if (step === 5) setModal("apply");
+        }} />}
       <Dialog
         open={!!modal && modal !== "local"}
         onClose={() => setModal(null)}

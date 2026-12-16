@@ -16,9 +16,8 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await expect(header).toContainText("Use the guide to complete DATE.");
   await expect(header).toContainText("Rules would fill ALBUMARTIST");
   const preview = page.waitForRequest(r => r.url().endsWith("/api/pipeline/preview"));
-  await page.getByTestId("more-button").click();
-  await page.getByTestId("advanced-rules").click();
-  await page.getByTestId("advanced-run").click();
+  await page.getByTestId("album-guide-options").click();
+  await page.getByTestId("album-rules-only").click();
   expect((await preview).postDataJSON()).toMatchObject({ album_ids: [id] });
   await page.keyboard.press("Escape");
   const open = header.getByTestId("normalize-album");
@@ -38,6 +37,10 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await page.getByTestId("norm-step-5").click();
   await expect(page.getByTestId("norm-rule-impact")).toBeVisible();
   await page.getByTestId("norm-next").click();
+  // A direct jump skipped identification. Only the unresolved field needs confirmation.
+  await expect(page.getByTestId("norm-local-confirm")).toContainText("ALBUMARTIST");
+  await expect(page.getByTestId("norm-local-confirm")).not.toContainText("DATE");
+  await page.getByTestId("norm-local-continue").click();
   await page.getByTestId("norm-confirm-ok").click();
   const review = page.waitForRequest(r => r.url().endsWith("/api/pipeline/preview"));
   await page.getByTestId("norm-review-rules").click();
@@ -114,4 +117,60 @@ test("partial search keeps results and exposes only sanitized details on request
   await alert.locator("summary").click();
   await expect(alert.getByText(/503/)).toBeVisible();
   await expect(alert).not.toContainText("internal diagnostic");
+});
+
+test("album menu previews the whole album with a selection and opens the same draft at a requested step", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const id = album!.id;
+  await page.goto("/#/album/" + id);
+  const options = page.getByTestId("album-guide-options");
+  await page.locator("[data-row-id] input[type=checkbox]").first().check();
+  await options.press("ArrowDown");
+  await expect(page.getByTestId("album-rules-only")).toBeFocused();
+  const preview = page.waitForRequest(request => request.url().endsWith("/api/pipeline/preview"));
+  await page.keyboard.press("Enter");
+  const request = (await preview).postDataJSON();
+  expect(request.album_ids).toEqual([id]);
+  expect(request.track_ids).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("selection-count")).toBeVisible();
+
+  await options.click();
+  await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(6);
+  await page.getByTestId("guide-step-fields").click();
+  const dialog = page.getByTestId("normalization");
+  await expect(dialog).toContainText("Rules included");
+  const label = dialog.getByRole("row").filter({ hasText: "LABEL" }).first().locator("input.input");
+  await label.fill("Independent Label");
+  await page.getByTestId("norm-save").click();
+  await expect(dialog).toContainText("Draft saved");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  await options.click();
+  await page.getByTestId("guide-step-summary").click();
+  await expect(page.getByTestId("norm-matrix")).toContainText("Independent Label");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByTestId("normalize-album").click();
+  await expect(label).toHaveValue("Independent Label");
+});
+
+test("ready albums keep one export action and a compact accessible guide at 390px", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/HDtracks/Aria Nova - Spectrum");
+  await api.applyPipeline();
+  const [album] = await api.albums();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/album/" + album!.id);
+  const header = page.getByTestId("album-header");
+  await expect(header.getByTestId("go-export")).toHaveClass(/btn-primary/);
+  const guide = header.getByTestId("guided-summary");
+  await expect(guide.getByTestId("normalize-album")).toHaveText("Riapri guida");
+  await expect(guide.getByTestId("review-ok")).toHaveAttribute("data-status", "ready");
+  expect(await guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByTestId("album-guide-options").press("ArrowDown");
+  await expect(page.getByTestId("guide-step-summary")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("album-guide-options")).toBeFocused();
+  await expect(page.getByTestId("track-grid")).toBeVisible();
 });

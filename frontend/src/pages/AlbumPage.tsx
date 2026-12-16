@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
@@ -129,6 +129,8 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
         tracks={tracks ?? []}
         exportAction={returnToExport}
         selectionActive={selection.size > 0}
+        hiddenTracks={(tracks?.length ?? 0) - visible.length}
+        onRules={() => runRules([])}
         onFocusTag={askFocus}
         onSpectrogram={() => {
           const sus = (tracks ?? []).find((x) => x.analysis.data && ["upsampled", "lossy_source", "fake_24bit"].includes(x.analysis.data.verdict)) ?? (tracks ?? []).find((x) => x.analysis.data);
@@ -163,6 +165,14 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           </Link>
         </EmptyState>
       ) : (
+        <section aria-labelledby="manual-edit-heading" className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+            <h2 id="manual-edit-heading" className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
+              <SlidersHorizontal size={13} aria-hidden />{t("detail.manual")}
+            </h2>
+            <span>{t("detail.manualHint")}</span>
+            <span className="h-px flex-1 bg-zinc-500/25" />
+          </div>
         <TrackWorkbench
           tracks={visible}
           allTracks={tracks ?? []}
@@ -181,6 +191,7 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { album_ids: [album.id] })}
           focusRequest={focusReq}
         />
+        </section>
       )}
       <AlbumQualityReport showAccurateRip={ws.data?.source_kind === "cue" && general.data?.accuraterip_enabled === true} album={album} tracks={tracks ?? []} open={reportAlbumId === album.id} onClose={() => setReportAlbumId(null)} />
       <SpectrogramDialog track={(tracks ?? []).find((x) => x.id === spectroId) ?? null} onClose={() => setSpectroId(null)} />
