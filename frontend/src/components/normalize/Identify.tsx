@@ -1,73 +1,283 @@
-import { useState } from "react";
-import type { AlbumTracks, OnlineFill } from "../../api/types";
-import { albumTitle } from "../../lib";
+import { useEffect, useRef, useState } from "react";
+import type { AlbumTracks, IntlRelease, OnlineFill, TrackView } from "../../api/types";
+import { lookup } from "../../grid/tags";
 import { useT } from "../../i18n";
-import { EditionMatch,type EditionComparison } from "../EditionMatch";
-import { releaseFacts, MatchReasons, SOURCE_NAME } from "../intlShared";
+import { albumTitle } from "../../lib";
+import { EditionMatch, type EditionComparison } from "../EditionMatch";
+import { MatchReasons, releaseFacts, releaseLabel, SOURCE_NAME } from "../intlShared";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 
-interface Props{
-  album:AlbumTracks;
-  result?:OnlineFill;
-  busy:boolean;
-  selected:string;
-  select:(ref:string)=>void;
-  search:(term:string)=>void;
+interface Props {
+  album: AlbumTracks;
+  result?: OnlineFill;
+  busy: boolean;
+  selected: string;
+  select: (ref: string) => void;
+  search: (term: string) => void;
 }
-export function Identify({album,result,busy,selected,select,search}:Props){
-  const t=useT();
-  const [comparison,setComparison]=useState<EditionComparison>();
-  const [query,setQuery]=useState({artist:"",album:"",tracks:"",id:""});
-  const [invalid,setInvalid]=useState(false);
-  const options=result?.release_candidates??[];
-  const matched=options.find(r=>r.id===selected);
-  const a=album.album;
-  const count=result?.observed_tracks??a.track_count;
-  if(comparison&&options.length)return <EditionMatch albumId={a.id} comparison={comparison} candidates={options} matched={matched}
-    confirmed={!!matched&&matched.id===result?.chosen&&result?.confirmed===true} workspace={album} workspaceError={undefined}
-    onChoose={id=>{select(id);setComparison(undefined)}} onClose={()=>setComparison(undefined)}/>;
+
+const warning = "text-amber-800 dark:text-amber-300";
+const fields = {
+  artist: "metadata.artist", album: "metadata.titleQuery", tracks: "metadata.trackCount", id: "metadata.identifier",
+} as const;
+
+// Convert supported URLs locally. Neither a signed query nor a private URL belongs in a lookup request.
+export function identifier(input: string): string | null {
+  const value = input.trim();
+  if (!value) return "";
+  if (/^(musicbrainz:)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) return value.toLowerCase();
+  if (/^(discogs|itunes):[1-9]\d{0,19}$/i.test(value)) return value.toLowerCase();
+  try {
+    const u = new URL(value);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+    if (u.hostname === "musicbrainz.org") {
+      const match = u.pathname.match(/^\/release\/([a-f\d-]{36})\/?$/i);
+      if (match) return identifier(match[1]!);
+    }
+    if (["discogs.com", "www.discogs.com"].includes(u.hostname)) {
+      const match = u.pathname.match(/^\/release\/([1-9]\d{0,19})(?:-[^/]+)?\/?$/);
+      if (match) return `discogs:${match[1]}`;
+    }
+    if (["music.apple.com", "itunes.apple.com"].includes(u.hostname)) {
+      const match = u.pathname.match(/^\/(?:[a-z]{2}\/)?album\/(?:[^/]+\/)?(?:id)?([1-9]\d{0,19})\/?$/);
+      if (match) return `itunes:${match[1]}`;
+    }
+  } catch { return null; }
+  return null;
+}
+
+function values(track: TrackView, tag: string) {
+  return (lookup(track.tags, tag) ?? lookup(track.original_tags, tag) ?? []).map(v => v.trim()).filter(Boolean);
+}
+
+// Offline display only. Never infer a declared total from the number of files.
+export function declaredTotal(tracks: TrackView[]): number | null {
+  const totals = new Map<number, Set<number>>();
+  const discs = new Set<number>();
+  for (const track of tracks) {
+    const disc = track.disc ?? track.suggested_disc ?? 1;
+    const counts = totals.get(disc) ?? new Set<number>();
+    totals.set(disc, counts);
+    for (const [prefix, set] of [["DISC", discs], ["TRACK", counts]] as const) {
+      const raw = [...values(track, prefix + "TOTAL"), ...values(track, "TOTAL" + prefix + "S"),
+        ...values(track, prefix + "NUMBER").map(v => v.split("/")[1] ?? "")];
+      for (const value of raw) if (/^\d{1,4}$/.test(value) && Number(value)) set.add(Number(value));
+    }
+  }
+  if (!totals.size || discs.size > 1 || (discs.size && !discs.has(totals.size))) return null;
+  let total = 0;
+  for (let disc = 1; disc <= totals.size; disc++) {
+    const counts = totals.get(disc);
+    if (counts?.size !== 1) return null;
+    total += [...counts][0]!;
+  }
+  return total;
+}
+
+export function automaticReference(result: OnlineFill, count: number): string | null {
+  if (!count || result.saved_release || result.unavailable_release || result.errors.length || !result.confirmed) return null;
+  if (result.observed_tracks !== count || (result.declared_tracks != null && result.declared_tracks !== count)) return null;
+  const full = result.release_candidates.filter(r => r.confidence === "full");
+  const candidate = full[0];
+  if (!candidate || full.length !== 1 || candidate.id !== result.chosen || candidate.tracks !== count ||
+      candidate.verified_tracks !== count || candidate.aligned_tracks !== count) return null;
+  if (candidate.reasons?.some(reason => reason.endsWith("_conflict") || reason === "ambiguous_edition")) return null;
+  return candidate.id;
+}
+
+function ManualSearch({ search, busy }: Pick<Props, "search" | "busy">) {
+  const t = useT();
+  const [query, setQuery] = useState({ artist: "", album: "", tracks: "", id: "" });
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <details>
+      <summary>{t("metadata.extended")}</summary>
+      <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={e => {
+        e.preventDefault();
+        const id = identifier(query.id);
+        if (id == null) return setInvalid(true);
+        setInvalid(false);
+        search(Object.entries({ ...query, id }).filter(([, v]) => v.trim())
+          .map(([k, v]) => k + ":" + v.trim().replaceAll("|", " ")).join("|"));
+      }}>
+        {(Object.keys(fields) as (keyof typeof fields)[]).map(k => (
+          <label className="min-w-32 flex-1" key={k}>
+            {t(fields[k])}
+            <input className="input w-full" type={k === "tracks" ? "number" : "text"}
+              min={k === "tracks" ? 1 : undefined} max={k === "tracks" ? 9999 : undefined}
+              aria-invalid={k === "id" && invalid} value={query[k]} onChange={e => {
+                if (k === "id") setInvalid(false);
+                setQuery({ ...query, [k]: e.target.value });
+              }} />
+          </label>
+        ))}
+        <Button type="submit" disabled={busy}>{t("metadata.lookup")}</Button>
+        {invalid && <p role="alert">{t("be.edition.invalid_release")}</p>}
+      </form>
+    </details>
+  );
+}
+
+function Comparison({ album, declared, first, options, open }: {
+  album: AlbumTracks;
+  declared: number | null;
+  first: IntlRelease;
+  options: IntlRelease[];
+  open: (mode: EditionComparison, other?: string) => void;
+}) {
+  const t = useT();
+  const [second, setSecond] = useState("");
+  const other = options.find(r => r.id === second && r.id !== first.id);
+  const releases = other ? [first, other] : [first];
+  const local = (tag: string) => [...new Set(album.tracks.flatMap(track => values(track, tag)))].join(" / ");
+  const rows: [string, string | null, (r: IntlRelease) => string | null][] = [
+    [t("metadata.titleQuery"), albumTitle(album.album), r => r.title],
+    [t("metadata.artist"), album.album.artist, r => r.artist],
+    [t("edition.releaseDate"), local("DATE") || local("YEAR"), r => r.date],
+    [t("norm.declared"), declared == null ? null : String(declared), r => r.tracks == null ? null : String(r.tracks)],
+    [t("edition.factLabel"), local("LABEL"), r => r.label],
+    [t("edition.factCatalogNumber"), local("CATALOGNUMBER"), r => r.catno],
+    [t("edition.factBarcode"), local("BARCODE"), r => r.barcode],
+  ];
+  return (
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3>{t("norm.compare")}</h3>
+        {options.length > 1 && <select className="select max-w-full sm:max-w-80" aria-label={t("edition.second")}
+          value={other?.id ?? ""} onChange={e => setSecond(e.target.value)}>
+          <option value="">{t("norm.compareTwo")}</option>
+          {options.filter(r => r.id !== first.id).map(r =>
+            <option key={r.id} value={r.id}>{releaseLabel(r, true)} · {r.id}</option>)}
+        </select>}
+      </div>
+      <div className="norm-table" role="region" aria-label={t("edition.details")} tabIndex={0}>
+        <table data-testid="norm-comparison">
+          <thead><tr>
+            <th scope="col">{t("norm.field")}</th>
+            <th scope="col">{t("norm.purchase")}</th>
+            {releases.map(r => <th scope="col" key={r.id}>{SOURCE_NAME[r.source]}<small>{r.id.split(":")[1]}</small></th>)}
+          </tr></thead>
+          <tbody>{rows.map(([name, value, get]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{value || "—"}</td>
+              {releases.map(r => {
+                const remote = get(r);
+                const same = value && remote && value.normalize() === remote.normalize();
+                return <td key={r.id} className={same ? "norm-ok" : ""}>{remote || "—"}{same && " ✓"}</td>;
+              })}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {releases.some(r => r.source === "itunes") && <small>{t("norm.regional")}</small>}
+      <Button size="sm" onClick={() => open("workspace")}>{t("edition.tracklist")}</Button>
+      {other && <Button className="ml-2" size="sm" onClick={() => open("online", other.id)}>{t("norm.compareTwo")}</Button>}
+    </section>
+  );
+}
+
+export function Identify({ album, result, busy, selected, select, search }: Props) {
+  const t = useT();
+  const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
+  const opener = useRef<HTMLElement | null>(null);
+  const explicit = useRef(false);
+  const automatic = useRef(false);
+  const options = result?.release_candidates ?? [];
+  const matched = options.find(r => r.id === selected);
+  const a = album.album;
+  const count = album.tracks.length;
+  const declared = result ? result.declared_tracks ?? null : declaredTotal(album.tracks);
+  const partial = declared != null && declared !== count;
+  const single = count === 1 ? album.tracks[0] : undefined;
+  const proposed = options.find(r => r.id === result?.chosen && r.confidence === "full");
+  // Only a user-initiated automatic lookup can suggest a default. Explicit choices win over late results.
+  useEffect(() => {
+    if (!automatic.current || busy || !result) return;
+    automatic.current = false;
+    if (explicit.current || selected !== "none") return;
+    const candidate = automaticReference(result, count);
+    if (candidate) select(candidate);
+  }, [busy, count, result, select, selected]);
+
+  const choose = (ref: string) => {
+    explicit.current = true;
+    select(ref);
+  };
+  const open = (mode: EditionComparison, other?: string) => {
+    opener.current = document.activeElement as HTMLElement;
+    setComparison({ mode, other });
+  };
+  const close = () => {
+    setComparison(undefined);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  const purchase = (
+    <div className="norm-card space-y-1" data-active={selected === "none"}>
+      <small>{[t("norm.purchase"), a.provider_name, t.msg(a.source_summary)].filter(Boolean).join(" · ")}</small>
+      <strong>{albumTitle(a)}</strong>
+      <span>{[a.artist, a.year].filter(Boolean).map(v => " · " + v).join("")}</span>
+      <p>{declared == null ? t("edition.localTracks", { n: count }) : t("metadata.counts", { observed: count, declared })}</p>
+      {single && <small>{[values(single, "TRACKNUMBER")[0], values(single, "TITLE")[0], values(single, "ISRC")[0]].filter(Boolean).join(" · ")}</small>}
+      {result?.barcode && <small>{t("intlReview.barcode", { code: result.barcode })}</small>}
+      {partial && <p className={warning}>{t("norm.partial", { count, total: declared })}</p>}
+    </div>
+  );
+
+  const other = options.find(r => r.id === comparison?.other);
+  const candidates = matched && other ? [matched, other, ...options.filter(r => r !== matched && r !== other)] : options;
   return <>
-    <div className="norm-card">
-      <small>{t("norm.purchase")} · {a.provider_name}</small>
-      <strong>{albumTitle(a)}</strong> · {a.artist} · {a.year} · {t("count.track",{n:count})} · {t.msg(a.source_summary)}
-      {result?.barcode&&<small>{t("intlReview.barcode",{code:result.barcode})}</small>}
-      {result?.declared_tracks&&result.declared_tracks!==count?<p className="text-amber-600">{t("norm.partial",{count,total:result.declared_tracks})}</p>:null}
-    </div>
+    {purchase}
+    {comparison && options.length > 0 && <EditionMatch albumId={a.id} comparison={comparison.mode} candidates={candidates}
+      matched={matched ?? proposed} confirmed={!!matched && matched.id === result?.saved_release}
+      workspace={album} workspaceError={undefined} onChoose={id => { choose(id); close(); }} onClose={close} />}
+    <div hidden={!!comparison && options.length > 0} className="space-y-4">
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="primary" data-testid="norm-lookup" disabled={busy} onClick={()=>search("")}>{t("metadata.lookup")}</Button>
-      <Button aria-pressed={selected==="none"} onClick={()=>select("none")}>{selected==="none"?"✓ ":""}{t("norm.local")}</Button>
-      {!!options.length&&<Button onClick={()=>setComparison("workspace")}>{t("norm.compare")}</Button>}
-      {options.length>1&&<Button onClick={()=>setComparison("online")}>{t("norm.compareTwo")}</Button>}
+      <Button variant="primary" data-testid="norm-lookup" disabled={busy} onClick={() => {
+        automatic.current = !result;
+        search("");
+      }}>{t("metadata.lookup")}</Button>
+      <Button aria-pressed={selected === "none"} onClick={() => choose("none")}>{selected === "none" ? "✓ " : ""}{t("norm.local")}</Button>
+      {!!options.length && <Button onClick={() => open("workspace")}>{t("norm.compare")}</Button>}
+      {options.length > 1 && <Button onClick={() => open("online")}>{t("norm.compareTwo")}</Button>}
     </div>
-    <details><summary>{t("metadata.extended")}</summary><form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={e=>{
-      e.preventDefault();
-      const fields={...query,id:query.id.trim()};
-      if(/^https?:/i.test(fields.id)){
-        try{const u=new URL(fields.id);if(u.username||u.password||u.protocol!=="https:")throw new Error();fields.id=u.origin+u.pathname}
-        catch{setInvalid(true);return}
-      }
-      setInvalid(false);
-      search(Object.entries(fields).filter(([,v])=>v.trim()).map(([k,v])=>k+":"+v.trim().replaceAll("|"," ")).join("|"));
-    }}>
-      {(["artist","album","tracks","id"] as const).map((k,i)=><label className="min-w-32 flex-1" key={k}>
-        {t((["metadata.artist","metadata.titleQuery","metadata.trackCount","metadata.identifier"] as const)[i]!)}
-        <input className="input w-full" type={k==="tracks"?"number":"text"} value={query[k]} onChange={e=>setQuery({...query,[k]:e.target.value})}/></label>)}
-      <Button type="submit" disabled={busy}>{t("metadata.lookup")}</Button>{invalid&&<p role="alert">{t("be.edition.invalid_release")}</p>}
-    </form></details>
-    {result&&!options.length&&!busy&&<p role="status">{t("norm.noMatch")}</p>}
+    <ManualSearch busy={busy} search={term => { automatic.current = false; search(term); }} />
+    {result?.asked?.length ? <small>{t("norm.source")} · {result.asked.join(" · ")}</small> : null}
+    {result && !options.length && !busy && <p role="status">{t("norm.noMatch")}</p>}
+    {result && !busy && selected !== "none" && !matched && <p className={warning} role="status">
+      {t("metadata.draft")} · {selected} · {t("edition.chosenUnavailable")}
+    </p>}
+    {matched && <Comparison album={album} declared={declared} first={matched} options={options} open={open} />}
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {options.map(r=><div key={r.id} className="norm-card space-y-2" data-active={r.id===selected}>
-        <button className="block w-full text-left" aria-pressed={r.id===selected} onClick={()=>select(r.id)} data-testid="norm-candidate">
-          <small>{r.id===selected?"◉ ":"○ "}{SOURCE_NAME[r.source]} · {r.date||"—"}</small>
-          <strong>{r.title}</strong><small>{r.artist}</small>
-          {r.tracks!=null&&<span className={count===r.tracks?"norm-ok":"text-amber-600"}>{t("count.track",{n:r.tracks})}</span>}
-          <small>{releaseFacts(r).join(" · ")}</small>
-          {r.aligned_tracks!=null&&<small>{t("norm.aligned",{n:r.aligned_tracks,total:count})}</small>}
-          {r.date_checked&&!r.date_matches&&<small className="text-amber-600">{t("norm.dateConflict")}</small>}
-          <small>{r.confidence==="full"?t("norm.compatible"):t("norm.check")}</small>
-        </button>
-        <MatchReasons reasons={r.reasons}/>
-      </div>)}
+      {options.map(r => {
+        const active = r.id === selected;
+        const suggested = r === proposed && !partial;
+        return (
+          <div key={r.id} className="norm-card space-y-2" data-active={active}>
+            <button type="button" className="block w-full text-left" aria-pressed={active} onClick={() => choose(r.id)} data-testid="norm-candidate">
+              <span className="flex flex-wrap items-center justify-between gap-1">
+                <span>{active ? "◉ " : "○ "}{SOURCE_NAME[r.source]}</span>
+                {active && <Badge tone="accent">{t(r.id === result?.saved_release ? "metadata.saved" : "metadata.draft")}</Badge>}
+                {suggested && <Badge tone="info">{t("metadata.identified")}</Badge>}
+              </span>
+              <strong className="mt-2 block">{r.title}</strong>
+              <small>{[r.artist, r.date].filter(Boolean).join(" · ")}</small>
+              {r.tracks == null ? <small>{t("intlReview.trackCountUnknown")}</small> :
+                <span className={count === r.tracks && !partial ? "norm-ok" : warning}>{t("count.track", { n: r.tracks })}</span>}
+              <small>{releaseFacts(r).join(" · ")}</small>
+              {r.aligned_tracks != null && <small>{r.verified_tracks == null
+                ? t("norm.aligned", { n: r.aligned_tracks, total: count })
+                : t("metadata.verified", { aligned: r.aligned_tracks, verified: r.verified_tracks })}</small>}
+              {r.date && r.date_checked && !r.date_matches && <small className={warning}>{t("norm.dateConflict")}</small>}
+              <small className={suggested ? "norm-ok" : warning}>{t(suggested ? "norm.compatible" : "norm.check")}</small>
+              {r.source !== "discogs" && <small>{t("edition.releaseId")} · {r.id.split(":")[1]}</small>}
+            </button>
+            <MatchReasons reasons={r.reasons} />
+          </div>
+        );
+      })}
+    </div>
     </div>
   </>;
 }
