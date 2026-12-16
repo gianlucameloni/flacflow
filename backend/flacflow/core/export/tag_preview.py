@@ -9,7 +9,7 @@ from mutagen.id3 import ID3
 from ...db.models import Track
 from .. import replaygain, tags
 from ..convert import _finish
-from ..intl_compose import COMPOSE_MODES, primary_tags
+from ..intl_compose import COMPOSE_MODES, primary_tags, same
 from ..lossy import _id3_tags
 from .artist_tags import project_artists
 from .id3 import build_id3
@@ -40,8 +40,17 @@ def planned_tags(
         # in source tags don't look like names composed by the export.
         source = {k: v for k, v in track.current_tags.items() if k.upper() in (*SCROBBLE_KEYS, "ARTISTS")}
         original = _project(project_artists(source, source, cfg, intl_format, id3_version), codec, id3_version)
-        composed = [key for key in SCROBBLE_KEYS if key not in missing
-                    and tags.get_values(projected, key) != tags.get_values(original, key)]
+        for key in SCROBBLE_KEYS:
+            if key in missing:
+                continue
+            before, after = tags.get_values(original, key), tags.get_values(projected, key)
+            # A chosen capitalization renders a single title even in compose mode.
+            if key == "TITLE" and len(before) == len(after) and all(
+                same(a, b) for a, b in zip(before, after, strict=True)
+            ):
+                continue
+            if before != after:
+                composed.append(key)
     elif cfg.compose_work_title and "TITLE" not in missing:
         without_work = cfg.model_copy(update={"compose_work_title": False})
         original = _project(lossy_tags(track, without_work, intl_format, id3_version), codec, id3_version)

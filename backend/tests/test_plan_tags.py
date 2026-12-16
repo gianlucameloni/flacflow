@@ -75,6 +75,7 @@ def test_scrobble_check_reports_missing_artist_and_ignores_ordinary_parentheses(
     result = client.post(URL, json={**body, "token": current_plan["token"]})
     assert result.status_code == 200, result.text
     assert result.json()["scrobble"] == {"missing": ["ARTIST"], "composed": []}
+    assert {k.upper(): v for k, v in result.json()["tags"].items()}["TITLE"] == ["wind (live)"]
 
 
 @pytest.mark.parametrize("codec", ["flac", "mp3", "aac", "alac", "opus"])
