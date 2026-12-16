@@ -5,9 +5,9 @@ import { api } from "../api/client";
 import type { CoverCandidate, CoverSearchResult, PreparedCover } from "../api/types";
 import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { toastUndoable } from "../hooks/useHistory";
-import { fmtSize, tMsg, translate, useT } from "../i18n";
+import { fmtSize, translate, useT } from "../i18n";
 import { toast } from "./Toast";
-import { Alert } from "./ui/Alert";
+import { ProviderIssues } from "./normalize/ReviewAlerts";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
@@ -26,7 +26,7 @@ const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || 
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
  * Only local previews of complete, verified originals can be selected.
  */
-export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyProps) {
+export function CoverReview({ albumId, onClose, release, setParts, includeRules }: ReviewBodyProps & { includeRules?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const [previous, setPrevious] = useState(release);
@@ -69,8 +69,8 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
     setComparing(false);
   }
   const q = useQuery({
-    queryKey: ["cover-search", albumId, submitted, release],
-    queryFn: () => api.coverSearch(albumId, submitted, release),
+    queryKey: ["cover-search", albumId, submitted, release, includeRules],
+    queryFn: () => api.coverSearch(albumId, submitted, release, includeRules),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -139,10 +139,8 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
     if (!real) return (
       <div key={c.candidate_id} className="min-w-0 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="cover-pending">
         <div className="mb-1 grid aspect-square place-content-center rounded bg-zinc-100 p-2 text-center dark:bg-zinc-800">
-          {task?.error ? <>
-            <span className="mb-2 text-red-600">{task.error.message}</span>
-            <Button size="sm" onClick={() => void task.refetch()}>{t("common.retry")}</Button>
-          </> : <span>{t("coverSearch.preparing")}</span>}
+          {task?.error ? <ProviderIssues image testId="cover-image-error" errors={[task.error]}
+            busy={task.isFetching} retry={()=>void task.refetch()} /> : <span>{t("coverSearch.preparing")}</span>}
         </div>
         <Badge>{providerName(c.provider)}</Badge>
         <div className="truncate">{c.title}</div>
@@ -241,15 +239,9 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
             <Spinner /> {t("coverSearch.searching")}
           </p>
         )}
-        {q.error && <Alert tone="error">{q.error.message}</Alert>}
-        {data && !busy && data.errors.length > 0 && (
-          <ul className="text-xs text-amber-700 dark:text-amber-400" data-testid="cover-search-errors">
-            {data.errors.map((e) => (
-              <li key={e.provider}>{t("coverSearch.providerError", { provider: providerName(e.provider), error: tMsg(e.error) })}</li>
-            ))}
-          </ul>
-        )}
-        {data && !busy && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}
+        <ProviderIssues testId="cover-search-errors" partial={!!data?.candidates.length} busy={busy}
+          retry={()=>void q.refetch()} errors={[q.error]} issues={data?.errors.map(e=>({source:e.provider,error:e.error}))}/>
+        {data && !busy && !q.error && !data.errors.length && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}
         {data && !busy && (
           <>
             {visible.length > 0 && <p role="status" className="text-xs tabular-nums">{t("coverSearch.progress", { n: prepared.filter((p) => p.data).length, total: visible.length })}</p>}
