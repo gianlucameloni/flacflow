@@ -36,7 +36,7 @@ uv run --project backend pytest backend/tests
 npm --prefix frontend run build
 ```
 
-The frontend build checks the translation catalogs, runs TypeScript and builds the Vite assets.
+Add `-n 4` to spread the backend tests over four processes. CI also deals the test files round-robin to three jobs. The frontend build checks the translation catalogs, runs TypeScript and builds the Vite assets.
 
 ### Run the browser tests
 
@@ -46,7 +46,7 @@ npm --prefix frontend run build
 npm --prefix frontend run e2e
 ```
 
-The Playwright suite runs in Chromium against the built frontend and a real backend, with `ffmpeg`, `flac` and `lame`. It creates a temporary sample library, a small MP3 reference set and a fresh database. A local stub serves lyrics and the browser can only reach the test app. Your `dev/` folder stays untouched. Set `FLACFLOW_E2E_KEEP=1` to keep the temporary files after the run. The tests run serially because the app has one workspace and shared job slots. CI splits the spec files across three jobs, each with its own backend. To run one part locally, add `-- --shard=1/3`.
+The Playwright suite runs in Chromium against the built frontend and a real backend, with `ffmpeg`, `flac` and `lame`. It creates a temporary sample library, a small MP3 reference set and a fresh database. A local stub serves lyrics and the browser can only reach the test app. Your `dev/` folder stays untouched. Set `FLACFLOW_E2E_KEEP=1` to keep the temporary files after the run. The tests run serially because the app has one workspace and shared job slots. CI splits the spec files across four jobs, each with its own backend. To run one part locally, add `-- --shard=1/4`.
 
 After a failure, look in `frontend/test-results/`. To open a trace, run `npx playwright show-trace path/to/trace.zip` from `frontend/`, substituting the path to the saved trace.
 

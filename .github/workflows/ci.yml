@@ -55,10 +55,16 @@ jobs:
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
 
-  backend:
-    name: Backend (ruff + pytest)
+  # pytest saturates the runner's 4 cores for about 6 minutes, spread evenly over ~2000 tests: the test files are
+  # dealt round-robin to three jobs (about the same time each). `backend` below keeps the required check's name.
+  backend-shards:
+    name: Backend (pytest ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
     # Debian (trixie: ffmpeg 7.1 like the image) instead of the runner's Ubuntu apt mirrors, which
     # served the ffmpeg packages at a few kB/s and timed the job out. Pulled through Google's Docker Hub
@@ -86,12 +92,30 @@ jobs:
           mkdir -p "$UV_CACHE_DIR" && chown ci:ci "$UV_CACHE_DIR"
       - name: ruff + pytest
         working-directory: backend
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             uv sync --frozen
-            uv run ruff check
-            uv run pytest -o addopts="" -q -n 4
+            if [ "$SHARD" = 1 ]; then uv run ruff check; fi
+            files="$(ls tests/test_*.py | LC_ALL=C sort | awk -v n=3 -v i="$SHARD" "(NR - 1) % n == i - 1")"
+            echo "$(echo "$files" | wc -l) test files in this shard"
+            uv run pytest -o addopts="" -q -n 4 $files
           '
+
+  # The required status check: passes when every shard passed, or when there was no code to test.
+  backend:
+    name: Backend (ruff + pytest)
+    needs: [changes, backend-shards]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          SHARDS: ${{ needs.backend-shards.result }}
+        run: |
+          echo "changes: $CHANGES, shards: $SHARDS"
+          [ "$CHANGES" = success ] && { [ "$SHARDS" = success ] || [ "$SHARDS" = skipped ]; }
 
   frontend:
     name: Frontend (tsc + vite build)
@@ -224,13 +248,13 @@ jobs:
   # file across jobs instead: each shard starts its own backend on its own temp folder. Every test leaves a clean
   # slate (the cleanSlate fixture), so a file does not depend on the ones that ran before it.
   e2e:
-    name: End-to-end (Playwright ${{ matrix.shard }}/3)
+    name: End-to-end (Playwright ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     # same Debian container as the backend job (the runner's Ubuntu apt mirrors are too slow)
     container: mirror.gcr.io/library/python:3.12-trixie
@@ -275,7 +299,7 @@ jobs:
         run: |
           setpriv --reuid=1001 --regid=1001 --init-groups env HOME=/home/ci sh -euc '
             npm run build
-            npm run e2e -- --shard=${{ matrix.shard }}/3
+            npm run e2e -- --shard=${{ matrix.shard }}/4
           '
       - name: Playwright report and traces
         if: failure()
