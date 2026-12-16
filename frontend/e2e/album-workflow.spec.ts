@@ -30,3 +30,33 @@ test("By album resumes the saved draft first and limits the guide and rules to s
   await expect(page).toHaveURL(new RegExp(`/album/${first!.id}\\?.*review=normalize`));
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("ff-normalize-order")!).ids)).toEqual([first!.id]);
 });
+
+test("the guide separates the album identity from the action and queue count", async ({ api, page }) => {
+  await api.openWorkspace("Acquisti");
+  const [first, second] = await api.albums();
+  const name = "碧い家で僕ら暮らす ".repeat(9).trim();
+  const artist = "RADWIMPS, Kazuma Jinnouchi, Toko Miura";
+  await page.route("**/api/albums", async route => {
+    const response = await route.fetch();
+    const albums = await response.json();
+    Object.assign(albums[0], { name, artist, year: "2022" });
+    Object.assign(albums[1], { name: "Loop Lullaby", artist: "Daijiro Nakagawa", year: null });
+    await route.fulfill({ response, json: albums });
+  });
+  await page.goto("/#/");
+  const guide = page.getByTestId("workspace-guide-next");
+  const badge = guide.getByTestId("guide-album-badge");
+  await expect(guide).toHaveAttribute("href", new RegExp(`/album/${first!.id}\\?`));
+  await expect(badge).toHaveAttribute("title", [name, artist, "2022"].join(" · "));
+  await expect(badge).toContainText(name);
+  await expect(badge).toContainText(artist);
+  await expect(badge).toContainText("2022");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByTestId("workspace-guide-menu")).toBeInViewport();
+    expect(await guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await page.locator(`tr[data-album-id="${second!.id}"]`).getByRole("checkbox").check();
+  await expect(badge).toHaveAttribute("title", "Loop Lullaby · Daijiro Nakagawa");
+  await expect(badge).not.toContainText("2022");
+});

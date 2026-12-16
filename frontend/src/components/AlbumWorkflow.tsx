@@ -45,6 +45,23 @@ function guideLabel(a: AlbumSummary, t: ReturnType<typeof useT>) {
   return draft.step < 0 ? t("workspace.resume") : t("workspace.resumeStep", { n: draft.step + 1 });
 }
 
+function GuideAlbumBadge({ album }: { album: AlbumSummary }) {
+  const title = albumTitle(album);
+  const { artist, year } = album;
+  return (
+    <span data-testid="guide-album-badge" title={[title, artist, year].filter(Boolean).join(" · ")}
+      className="min-w-0 rounded-full bg-indigo-950/60 px-4 py-1 text-center shadow-inner ring-1 ring-inset ring-white/20 max-sm:order-last max-sm:w-full sm:max-w-64">
+      <span className="block truncate text-sm font-semibold leading-4 text-white">{title}</span>
+      {(artist || year) && (
+        <span className="flex items-baseline justify-center gap-1 text-xs leading-4 text-indigo-100">
+          {artist && <span className="truncate">{artist}</span>}
+          {year && <span className="shrink-0 tabular-nums">{artist && "· "}{year}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function AlbumNextStep({ album, remember }: { album: AlbumSummary; remember: () => void }) {
   const t = useT();
   const params = { albumId: String(album.id) };
@@ -90,10 +107,12 @@ export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, com
         <GuideSplit primary testId="workspace-guide-menu" label={t("workspace.guideActions")}
           action={
             <Link to="/album/$albumId" params={{ albumId: String(next.id) }} search={{ review: "normalize" }}
-              onClick={() => remember(workspaceId, queue)} className="btn btn-primary min-w-0" data-testid="workspace-guide-next">
-              <Sparkles size={15} aria-hidden className="shrink-0" />
-              <span className="max-w-72 truncate" title={albumTitle(next)}>{guideLabel(next, t)} {albumTitle(next)}</span>
-              <Badge tone="warn">{t(selected ? "workspace.reviewSelected" : "workspace.reviewCount", { n: queue.length })}</Badge>
+              onClick={() => remember(workspaceId, queue)} className="btn btn-primary min-w-0 gap-2 py-1 max-sm:flex-wrap" data-testid="workspace-guide-next">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles size={15} aria-hidden className="shrink-0" />{guideLabel(next, t)}
+              </span>
+              <GuideAlbumBadge album={next} />
+              <Badge tone="warn" className="max-sm:whitespace-normal">{t(selected ? "workspace.reviewSelected" : "workspace.reviewCount", { n: queue.length })}</Badge>
             </Link>
           }>
           {close => <>
