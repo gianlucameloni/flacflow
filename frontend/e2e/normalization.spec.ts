@@ -39,3 +39,36 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await dialog.getByRole("button",{name:"Undo changes"}).click();
   await expect.poll(labels).toEqual(before);
 });
+
+test("offline review retains a manual field when a saved cover has expired and refuses stale draft writes", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id + "/normalization";
+  const revision = await api.json<{version:string;review_revision:string}>("get",url);
+  const draft = {
+    format: 1, step: 4, reference: "none", choices: {}, credits: [], visited: [0],
+    cover: {candidate_id:"expired",sha256:"f".repeat(64),provider:"caa"},
+  };
+  const save = {revision:revision.review_revision,version:revision.version,decisions:JSON.stringify(draft)};
+  const first = await api.json<{version:string}>("put",url,save);
+  const requests:string[]=[];
+  page.on("request",r=>{if(/\/(online-fill|intl-titles|cover-search)(\?|$)/.test(r.url()))requests.push(r.url())});
+  await page.goto("/#/album/"+album!.id+"?review=normalize");
+  const dialog=page.getByTestId("normalization");
+  await expect(dialog).toContainText("Cover unavailable");
+  await dialog.getByRole("button",{name:"Keep current artwork"}).click();
+  await page.getByTestId("norm-step-2").click();
+  const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
+  await label.fill("Written locally");
+  await page.getByTestId("norm-step-5").click();
+  await expect(page.getByTestId("norm-matrix")).toContainText("Written locally");
+  await page.getByTestId("norm-step-2").click();
+  await expect(label).toHaveValue("Written locally");
+  await api.json("put",url,{...save,version:first.version,decisions:JSON.stringify({...draft,step:1})});
+  const response=page.waitForResponse(r=>r.url().endsWith(url)&&r.request().method()==="PUT");
+  await page.getByTestId("norm-save").click();
+  expect((await response).status()).toBe(409);
+  await expect(label).toHaveValue("Written locally");
+  expect(requests).toEqual([]);
+});
