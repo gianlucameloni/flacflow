@@ -46,15 +46,7 @@ class CueSheet:
     encoding_guess: str | None = None
 
 
-def inspect_sheet(path: Path) -> CueSheet:
-    """Read a bounded sheet and validate every meaningful boundary."""
-    try:
-        with path.open("rb") as f:
-            raw = f.read(MAX_SHEET_BYTES + 1)
-    except OSError as exc:
-        raise CueError(Msg("cue.invalid")) from exc
-    if len(raw) > MAX_SHEET_BYTES:
-        raise CueError(Msg("cue.invalid"))
+def decode_sheet(raw: bytes) -> tuple[str, str | None]:
     encoding_guess = None
     utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
     try:
@@ -75,6 +67,19 @@ def inspect_sheet(path: Path) -> CueSheet:
             raise CueError(Msg("cue.invalid")) from exc
     if "\x00" in data:
         raise CueError(Msg("cue.invalid"))
+    return data, encoding_guess
+
+
+def inspect_sheet(path: Path) -> CueSheet:
+    """Read a bounded sheet and validate every meaningful boundary."""
+    try:
+        with path.open("rb") as f:
+            raw = f.read(MAX_SHEET_BYTES + 1)
+    except OSError as exc:
+        raise CueError(Msg("cue.invalid")) from exc
+    if len(raw) > MAX_SHEET_BYTES:
+        raise CueError(Msg("cue.invalid"))
+    data, encoding_guess = decode_sheet(raw)
     metadata = {}
     album_title = performer = None
     sheet: CueSheet | None = None

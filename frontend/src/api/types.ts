@@ -2445,3 +2445,9 @@ export interface SharedFavoriteStatus {
   starred: boolean;
   available: boolean;
 }
+
+export interface RipNotes {
+  logs: { file: string; tool: string; errors: boolean; no_errors: boolean; accurate: boolean; unverified: boolean }[];
+  cues: { file: string; pre: number[] }[];
+  partial: boolean;
+}
