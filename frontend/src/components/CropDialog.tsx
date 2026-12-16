@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Crop } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useDecodedPictures } from "./useArtwork";
 import { api } from "../api/client";
 import type { PictureInfo } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
@@ -46,6 +47,7 @@ export function CropDialog({
 }) {
   const t = useT();
   const qc = useQueryClient();
+  const ready = useDecodedPictures([pic.hash])(pic.hash);
   const w = pic.width;
   const h = pic.height;
   const scale = VIEW / Math.max(w, h, 1);
@@ -123,7 +125,7 @@ export function CropDialog({
           <Button onClick={onClose} disabled={apply.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" icon={Crop} disabled={!outOk || apply.isPending} onClick={() => apply.mutate()} data-testid="crop-apply">
+          <Button variant="primary" icon={Crop} disabled={!outOk || apply.isPending || !ready?.data} onClick={() => apply.mutate()} data-testid="crop-apply">
             {t("crop.apply")}
           </Button>
         </>
@@ -133,7 +135,7 @@ export function CropDialog({
         <p className="text-sm text-zinc-600 dark:text-zinc-300">{t("crop.help")}</p>
         <div className="flex justify-center">
           <div className="relative select-none overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800" style={{ width: view.w, height: view.h }}>
-            <img src={api.pictureUrl(pic.hash, 0)} alt="" draggable={false} className="block h-full w-full" />
+            <img src={ready?.data} alt="" draggable={false} className="block h-full w-full" />
             <div
               role="group"
               tabIndex={0}

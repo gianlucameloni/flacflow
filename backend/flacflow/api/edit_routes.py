@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import Session
@@ -153,6 +154,7 @@ def _picture_view(pic: Any) -> dict[str, Any]:
 
 class ImportRequest(BaseModel):
     path: str
+    sha256: str | None = None
 
 
 @router.post("/pictures/import", status_code=201)
@@ -166,7 +168,10 @@ def import_picture(
     try:
         path = covers.safe_source_image(settings.source, ws, body.path)
         with path.open("rb") as stream:
-            pic = covers.ingest_image(session, settings.pictures_dir, stream.read(covers.MAX_IMAGE_BYTES + 1))
+            data = stream.read(covers.MAX_IMAGE_BYTES + 1)
+        if body.sha256 and hashlib.sha256(data).hexdigest() != body.sha256:
+            raise fail(409, "cover_search.expired")
+        pic = covers.ingest_image(session, settings.pictures_dir, data)
     except covers.CoverError as exc:
         raise HTTPException(422, detail(exc)) from exc
     return _picture_view(pic)
@@ -187,11 +192,19 @@ def album_images(
 def source_image(
     path: str,
     size: int = 128,
+    verified: bool = False,
     ws: Workspace = Depends(require_workspace),
     settings: Settings = Depends(get_settings_dep),
-) -> FileResponse:
+) -> Response:
     try:
         p = covers.safe_source_image(settings.source, ws, path)
+        if verified:
+            with p.open("rb") as stream:
+                data = stream.read(covers.MAX_IMAGE_BYTES + 1)
+            info = covers.inspect_image(data, max_pixels=32_000_000)
+            return Response(data, media_type=info.mime, headers={
+                "Cache-Control": "no-store", "X-Image-SHA256": hashlib.sha256(data).hexdigest(),
+            })
     except covers.CoverError as exc:
         raise HTTPException(404, detail(exc)) from exc
     headers = {"Cache-Control": "private, max-age=60"}
