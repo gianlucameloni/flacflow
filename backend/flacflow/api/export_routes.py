@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -25,10 +26,12 @@ from ..core.export import profiles as prof
 from ..core.export.runner import ExportBusy, ExportManager, summarize
 from ..core.intl_compose import OriginalTagConflict
 from ..core.jobslot import JOB_SLOT
+from ..core.online import bandcamp
 from ..core.providers import auto_of
 from ..core.template import DEFAULT_REPLACEMENTS
 from ..core.workspace import WorkspaceManager
 from ..db.models import (
+    Album,
     EncoderProfile,
     ExportItem,
     ExportProfile,
@@ -370,6 +373,64 @@ def _guard(
 
 
 # ------------------------------------------------------------------ plan / runs
+
+
+class BandcampPage(BaseModel):
+    url: str = Field(max_length=500)
+
+
+@router.post("/albums/{album_id}/liner-notes/bandcamp")
+def preview_bandcamp(
+    album_id: int, body: BandcampPage, ws: Workspace = Depends(require_workspace),
+    session: Session = Depends(get_session),
+) -> dict[str, str]:
+    _album(session, ws, album_id)
+    session.rollback()  # No SQLite transaction during the request.
+    try:
+        return bandcamp.preview(body.url.strip())
+    except TimeoutError as exc:
+        raise fail(429, "notes.wait") from exc
+    except ValueError as exc:
+        raise fail(422, "notes.unavailable") from exc
+
+
+class LinerNotes(BaseModel):
+    text: str = Field(max_length=64000, pattern=r"^[^\x00]*$")
+    source: str = Field(max_length=500, pattern=r"^[^\x00\r\n]*$")
+    revision: str | None = None
+
+
+def _album(session: Session, ws: Workspace, album_id: int) -> Album:
+    album = session.get(Album, album_id)
+    if album is None or album.workspace_id != ws.id:
+        raise fail(409, "export.plan_changed")
+    return album
+
+
+@router.get("/albums/{album_id}/liner-notes")
+def get_liner_notes(
+    album_id: int, ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session),
+) -> dict[str, str | None]:
+    return _album(session, ws, album_id).liner_notes or {"text": "", "source": "", "revision": None}
+
+
+@router.put("/albums/{album_id}/liner-notes")
+def save_liner_notes(
+    request: Request, album_id: int, body: LinerNotes, session: Session = Depends(get_session),
+    manager: WorkspaceManager = Depends(get_manager), exporter: ExportManager = Depends(exporter_dep),
+) -> dict[str, bool]:
+    with JOB_SLOT, overlay.mutation(session):
+        _check_export_slot(request, exporter)
+        album = _album(session, require_workspace(session, manager), album_id)
+        if (album.liner_notes or {}).get("revision") != body.revision:
+            raise fail(409, "export.plan_changed")
+        text = body.text.replace("\r\n", "\n").replace("\r", "\n")
+        album.liner_notes = {
+            "text": text.rstrip("\n") + "\n", "source": body.source.strip(),
+            "revision": datetime.now(UTC).isoformat(),
+        } if text.strip() else None
+        session.commit()
+        return {"saved": bool(text.strip())}
 
 
 class PlanRequest(BaseModel):

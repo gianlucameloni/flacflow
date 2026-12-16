@@ -26,9 +26,10 @@ def test_ddl_rolls_back_and_retries_with_a_populated_workspace(tmp_path, monkeyp
             "INSERT INTO workspace (id,root_rel,name,status,warnings,created_at,track_count,album_count,"
             "undo_cursor,source_kind,automatic) VALUES (9,'a','a','loaded','[]','2026-01-01',1,1,0,'folder',0)"
         )
+        conn.exec_driver_sql(
+            "INSERT INTO album (id,workspace_id,folder_rel,position) VALUES (3,9,'a',0)"
+        )
     with Session(engine) as session:
-        session.add(Album(id=3, workspace_id=9, folder_rel="a"))
-        session.commit()
         session.add(Track(id=7, workspace_id=9, album_id=3, rel_path="a/1.flac", size=8, mtime_ns=42))
         session.commit()
 
@@ -49,6 +50,7 @@ def test_ddl_rolls_back_and_retries_with_a_populated_workspace(tmp_path, monkeyp
     with Session(engine) as session:
         assert session.get(Track, 7).album_id == 3
         assert session.get(Album, 3).workspace_id == 9
+        assert session.get(Album, 3).liner_notes is None
         assert session.get(Workspace, 9).name == "a"
     with engine.connect() as conn:
         assert not conn.exec_driver_sql("PRAGMA foreign_key_check").all()

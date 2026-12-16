@@ -130,12 +130,13 @@ class ExtraItem:
     album_id: int
     destination: str
     src_rel: str  # identity of the source file
-    src: Path
+    src: Path | None
     size: int
     mtime_ns: int
     path: str  # relative to the destination base path
     errors: list[str] = field(default_factory=list)
     exists: bool = False
+    notes: dict[str, str] | None = None
 
     def view(self) -> dict[str, Any]:
         return {
@@ -1013,7 +1014,7 @@ def make_plan(
         # extra files and manifest next to the FLAC album (DESIGN 13.7, 13.8)
         fcfg = cfgs["flac"]
         assert isinstance(fcfg, FlacConfig)
-        if "flac" in active and (fcfg.extra_ext_set() or fcfg.manifest):
+        if "flac" in active and (fcfg.extra_ext_set() or fcfg.manifest or album.liner_notes):
             fpaths = [i.path for i in items[first_item:] if i.destination == "flac" and i.path]
             ffolders = [posixpath.dirname(p) for p in fpaths]
             fcommon = posixpath.commonpath(ffolders) if ffolders else ""
@@ -1025,6 +1026,8 @@ def make_plan(
             found, warns = ex.collect(settings, album, tracks, fcfg.extra_ext_set(), skip_files)
             plan_warnings.extend(Msg("plan.album_prefix", album=album_names[album.id], warning=w) for w in warns)  # type: ignore[index]
 
+            if notes := album.liner_notes:
+                found.append(ex.SourceExtra("liner-notes.txt", None, "", len(notes["text"].encode()), 0, notes))
             for folder in ftargets or [""]:
                 if not folder:
                     if found:
@@ -1043,7 +1046,7 @@ def make_plan(
                     rel, err = ex.dest_name(x.sub, cfg)
                     it = ExtraItem(
                         album.id, "flac", x.src_rel, x.src, x.size, x.mtime_ns,  # type: ignore[arg-type]
-                        posixpath.join(folder, rel) if rel else "",
+                        posixpath.join(folder, rel) if rel else "", notes=x.notes,
                     )
                     if err:
                         it.errors.append(err)
@@ -1310,7 +1313,7 @@ def make_plan(
                if any(cfgs[d].usb or cfgs[d].folder_cover for d in destinations) else {}),
             "items": [[i.track_id, i.destination, i.path, i.errors] for i in items],
             "covers": [[c.album_id, c.destination, c.path, c.errors, c.shared] for c in covers],
-            "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.errors]
+            "extras": [[e.album_id, e.src_rel, e.size, e.mtime_ns, e.path, e.errors, *([_digest(e.notes)] if e.notes else [])]
                        for e in extra_items],
             "manifests": [[m.album_id, m.path, m.errors] for m in manifest_items],
             "playlists": [[m.album_id, m.destination, m.path, m.errors] for m in playlist_items],

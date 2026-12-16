@@ -86,6 +86,7 @@ class Album(SQLModel, table=True):
     workspace_id: int = Field(foreign_key="workspace.id", index=True)
     folder_rel: str  # relative to FLACFLOW_SOURCE
     position: int = 0
+    liner_notes: dict[str, str] | None = Field(default=None, sa_column=Column(JSON))
     cover_file: str | None = None  # folder image (cover.jpg...) relative to FLACFLOW_SOURCE
     provider_id: int | None = Field(default=None, foreign_key="provider.id")
     # why the provider was assigned automatically (DESIGN 14.10); None = chosen by the user

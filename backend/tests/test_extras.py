@@ -434,3 +434,73 @@ def test_failed_extra_keeps_the_originals_safe(client, library, settings, monkey
     blue = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Blue")
     assert blue not in pv["album_ids"] and len(pv["album_ids"]) == 2
     assert "Blue" in str(pv["blocked"])
+
+
+def test_liner_notes_are_verified_and_bound_to_preview(client, library, settings):
+    open_ws(client)
+    album = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Blue")
+    url = f"/api/albums/{album}/liner-notes"
+    prof = profile(client, extra_exts=[], manifest=True)
+    data = {"source": "Booklet", "text": "東京\r\nPiano"}
+    assert client.put(url, json=data).status_code == 200
+    assert client.put(url, json=data).status_code == 409
+    old = plan(client, ("flac",), [album], profile=prof)
+    notes = client.get(url).json()
+    assert notes["text"] == "東京\nPiano\n"
+    assert client.put(url, json={**notes, "text": "東京\nOrgan"}).status_code == 200
+    pl, run = go(client, prof, names=["Blue"])
+    assert old["token"] != pl["token"]
+    assert run["totals"]["verified"] == run["totals"]["total"]
+    out = flac_root(settings) / "Rina/Blue/liner-notes.txt"
+    assert out.read_bytes() == "東京\nOrgan\n".encode()
+    doc = json.loads((out.parent / "flacflow.json").read_bytes())
+    entry = next(f for f in doc["files"] if f["path"] == out.name)
+    assert entry["sha256"] == sha(out) and entry["liner_notes"]["source"] == "Booklet"
+    assert entry["liner_notes"]["saved_at"] == client.get(url).json()["revision"]
+    assert client.put(url, json={**client.get(url).json(), "text": ""}).status_code == 200
+    assert not plan(client, ("flac",), [album], profile=prof)["extras"]
+
+
+def test_liner_notes_collision(client, library, settings):
+    path = settings.source / "Acquisti/Nested/Rina/Blue/liner-notes.txt"
+    path.write_text("original")
+    open_ws(client)
+    album = next(a["id"] for a in client.get("/api/albums").json() if a["name"] == "Blue")
+    url = f"/api/albums/{album}/liner-notes"
+    assert client.put(url, json={"text": "other", "source": ""}).status_code == 200
+    pl = plan(client, ("flac",), [album], profile=profile(client, extra_exts=["txt"]))
+    assert not pl["ok"] and path.read_text() == "original"
+    assert not plan(client, ("mp3",), [album])["extras"]
+
+
+def test_bandcamp_preview_is_explicit_bounded_and_read_only(client, library, monkeypatch):
+    from email.message import Message
+    from io import BytesIO
+
+    from flacflow.core.online import bandcamp
+
+    open_ws(client)
+    album = client.get("/api/albums").json()[0]["id"]
+    url = f"/api/albums/{album}/liner-notes"
+    calls = []
+
+    def fetch(req, timeout):
+        calls.append(req.full_url)
+        result = BytesIO(b'<script type="application/ld+json">{"@type":"MusicAlbum","name":"Blue"}</script>'
+                         b'<div data-tralbum="{&quot;current&quot;:{&quot;credits&quot;:&quot;Piano&quot;}}"></div>')
+        result.headers = Message()
+        result.headers["Content-Type"] = "text/html"
+        return result
+
+    monkeypatch.setattr(bandcamp.OPENER, "open", fetch)
+    monkeypatch.setattr(bandcamp, "_next", 0)
+    for bad in ["http://artist.bandcamp.com/album/a", "https://artist.bandcamp.com.evil.example/album/a",
+                "https://artist.bandcamp.com/album/a?email=private", "https://artist.bandcamp.com@localhost/album/a"]:
+        assert client.post(url + "/bandcamp", json={"url": bad}).status_code == 422
+    good = "https://artist.bandcamp.com/album/a"
+    assert client.post(url + "/bandcamp", json={"url": good}).json() == {
+        "source": good, "text": "Piano", "title": "Blue",
+    }
+    assert client.post(url + "/bandcamp", json={"url": good}).status_code == 429
+    assert not client.get(url).json()["text"]
+    assert calls == [good]

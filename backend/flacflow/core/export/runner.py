@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import os
 import posixpath
 import threading
@@ -171,7 +172,7 @@ class ExtraJob:
     item_id: int
     album_id: int
     destination: str
-    src: Path
+    src: Path | None
     dest: Path
     path: str
     src_rel: str
@@ -181,6 +182,7 @@ class ExtraJob:
     fp: tuple[int, int, str] | None = None
     status: str = ""
     message: str | None = None
+    notes: dict[str, str] | None = None
 
 
 @dataclass
@@ -629,7 +631,7 @@ class ExportManager:
                 src_rel=e.src_rel,
                 path=e.path,
                 base_path=str(plan.bases[e.destination]),
-                verify_enabled=cfgs[e.destination].verify,
+                verify_enabled=bool(e.notes) or cfgs[e.destination].verify,
                 src_size=e.size,
                 src_mtime_ns=e.mtime_ns,
             )
@@ -646,7 +648,7 @@ class ExportManager:
                     e.src_rel,
                     e.size,
                     e.mtime_ns,
-                    album_refs[e.album_id],
+                    album_refs[e.album_id], notes=e.notes,
                 )
             )
             rows[row.id] = (e.album_id, name, e.destination, "extra", "pending")  # type: ignore[index]
@@ -1136,7 +1138,8 @@ class ExportManager:
         fp: tuple[int, int, str] | None = None
         # All verified overwrites, including sidecars, target a private sibling until reread.
         original = job
-        staged = cfg.policy == "overwrite" and cfg.cfgs[job.destination].verify and not cfg.recovering
+        verify = cfg.cfgs[job.destination].verify or (isinstance(job, ExtraJob) and job.notes is not None)
+        staged = cfg.policy == "overwrite" and verify and not cfg.recovering
         if staged:
             job = replace(original, dest=tmp_path_for(original.dest))
             self._reg(job.dest)
@@ -1426,18 +1429,25 @@ class ExportManager:
     def _export_extra(self, job: ExtraJob, cfg: RunConfig) -> tuple[str, str | None]:
         """Copy the file (temp + atomic replace) and verify size and sha256 against the source."""
         dcfg = cfg.cfgs[job.destination]
-        try:
-            st = job.src.stat()
-        except OSError:
-            return "error", Msg("plan.source_missing")
-        if st.st_size != job.src_size or st.st_mtime_ns != job.src_mtime_ns:
-            return "error", Msg("export.src_changed_preview")
+        if job.notes is None:
+            assert job.src is not None
+            try:
+                st = job.src.stat()
+            except OSError:
+                return "error", Msg("plan.source_missing")
+            if st.st_size != job.src_size or st.st_mtime_ns != job.src_mtime_ns:
+                return "error", Msg("export.src_changed_preview")
         job.dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = tmp_path_for(job.dest)
         self._reg(tmp)
         digest = hashlib.sha256()
         try:
-            with open(job.src, "rb") as fin, open(tmp, "wb") as fout:
+            if job.notes is None:
+                assert job.src is not None
+                stream = job.src.open("rb")
+            else:
+                stream = io.BytesIO(job.notes["text"].encode())
+            with stream as fin, open(tmp, "xb") as fout:
                 while chunk := fin.read(1 << 20):
                     digest.update(chunk)
                     fout.write(chunk)
@@ -1448,7 +1458,7 @@ class ExportManager:
             raise
         finally:
             self._unreg(tmp)
-        if not dcfg.verify:
+        if not dcfg.verify and not job.notes:
             return "written", None
         job.fp = hist.fingerprint(job.dest)
         if job.fp[0] == job.src_size and job.fp[2] == digest.hexdigest():
@@ -1582,6 +1592,8 @@ class ExportManager:
             }
             if kind == "track":
                 entry["audio_md5"] = hist.streaminfo_md5(m.dest)
+            if isinstance(m, ExtraJob) and m.notes:
+                entry["liner_notes"] = {"source": m.notes["source"], "saved_at": m.notes["revision"]}
             files.append(entry)
         meta = job.meta
         data = ex.build_manifest(
