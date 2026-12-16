@@ -42,6 +42,11 @@ def planned_tags(
         original = _project(project_artists(source, source, cfg, intl_format, id3_version), codec, id3_version)
         composed = [key for key in SCROBBLE_KEYS if key not in missing
                     and tags.get_values(projected, key) != tags.get_values(original, key)]
+    elif cfg.compose_work_title and "TITLE" not in missing:
+        without_work = cfg.model_copy(update={"compose_work_title": False})
+        original = _project(lossy_tags(track, without_work, intl_format, id3_version), codec, id3_version)
+        if tags.get_values(projected, "TITLE") != tags.get_values(original, "TITLE"):
+            composed = ["TITLE"]
     return projected, pending, {"missing": missing, "composed": composed}
 
 

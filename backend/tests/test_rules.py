@@ -50,7 +50,7 @@ def test_registry_has_all_types_and_schemas():
         "canonicalize_genres",
         "tag_from_path", "normalize_keys", "split_total", "strip_patterns", "tag_whitelist",
         "tag_blacklist", "tag_replace", "tag_case", "tag_set", "compute_totals", "pad_numbers",
-        "picture_policy", "check_required", "check_numbering", "normalize_unicode",
+        "picture_policy", "check_required", "check_numbering", "normalize_unicode", "parse_work_movement",
         "check_consistency", "split_feat", "sort_tags", "compilation", "normalize_date",
     }  # fmt: skip
     assert set(REGISTRY) == expected

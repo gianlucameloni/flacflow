@@ -67,6 +67,18 @@ of type `playlist`.
 Each destination (FLAC, MP3, Phone, Reduced FLAC) has the option *Write .lrc files (synced lyrics)*, on by default: next to each track with synced lyrics it writes
 `<track file name>.lrc`. See [Export](export.md#lyrics-lrc-files).
 
+## Works, movements and score cues
+
+In the destination’s *Advanced* settings, enable *Compose TITLE from work and movement* for a portable player that displays only the track title. Leave it off on the master destination. The option is off by default for every format.
+
+For example, a track with `TITLE=Adagio`, `WORK=Suite`, `MOVEMENTNUMBER=II`, `MOVEMENT=Adagio` and `GROUPING=Score` keeps its title on the master. The player gets `TITLE=Suite: II. Adagio`. Both files retain the separate fields. With no movement number, the player gets `Suite: Adagio`. No total is inferred. If the work or movement is missing or ambiguous, the ordinary title is used. A movement already numbered as `II. Adagio` keeps its prefix.
+
+The composed title takes precedence over international title formatting for that destination. The filename still follows the path template. Select a destination file in the export plan to check its tags before writing. The workspace and source files stay unchanged.
+
+**Before applying rules**, add `WORK`, `MOVEMENT`, `MOVEMENTNUMBER`, `MOVEMENTTOTAL` and `GROUPING` to *Settings › Albums and tags › Tags › Keep* if you use the default whitelist. Add any other fields you want to retain, such as `COMPOSER` or `CONDUCTOR`. The [optional extraction rule](rules.md#extract-work-and-movement) can fill missing fields.
+
+FLAC keeps separate Vorbis comments. MP3 stores grouping in `TIT1`, work in `TXXX:WORK` and movement details in `MVNM` and `MVIN`. When reading a file with both `GRP1` and `TIT1`, FlacFlow reads them as grouping and work respectively. AAC and ALAC use `©grp`, `©wrk`, `©mvn`, `©mvi` and an explicitly supplied `©mvc`. Roman and zero-padded movement numbers use freeform MP4 fields to preserve their spelling.
+
 ## Reduced FLAC
 
 The fourth destination, `flac_lite`, is off by default: a FLAC with a cap on frequency and depth, for devices that cannot

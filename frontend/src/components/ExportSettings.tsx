@@ -347,6 +347,14 @@ function DestinationEditor<T extends DestinationConfig>({
               <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.lrcHint")}</span>
             </span>
           </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" data-testid={`work-title-${ext}`} checked={value.compose_work_title ?? false}
+              onChange={(e) => set({ compose_work_title: e.target.checked })} />
+            <span>
+              {t("exportSettings.workTitle")}
+              <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("exportSettings.workHelp")}</span>
+            </span>
+          </label>
           <ArtistOutputField ext={ext} config={value} onChange={set} id3Version={id3Version} />
           <IntlNamesField mode={intlTitles} onChange={(intl_titles) => set({ intl_titles })} ext={ext} template={value.template} open={advOpen} intlFormat={intlFormat} />
           <p className="-mt-1 text-xs">
