@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Play, Sparkles, Table2 } from "lucide-react";
+import { ArrowRight, GitCompare, Play, Sparkles, Table2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
@@ -65,9 +65,9 @@ export function AlbumNextStep({ album, remember }: { album: AlbumSummary; rememb
   );
 }
 
-export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, runRules, rulesDisabled }: {
+export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, compareFirst, runRules, rulesDisabled }: {
   slot: HTMLElement | null; flow: Flow; workspaceId: number | undefined;
-  selected: number; filtered: boolean; runRules: () => void; rulesDisabled: boolean;
+  selected: number; filtered: boolean; compareFirst: boolean; runRules: () => void; rulesDisabled: boolean;
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -76,9 +76,10 @@ export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, run
   const next = queue[0];
   if (selected && !next) return null; // selection actions already offer both rules and export
   const pending = eligible.filter(a => a.pipeline_pending).length;
-  const rules = t("workspace.onlyRules", { n: eligible.length });
+  const RuleIcon = compareFirst ? GitCompare : Play;
+  const rules = compareFirst ? t("versions.compare") : t("workspace.onlyRules", { n: eligible.length });
   const exportLabel = ready.length ? t("workspace.readyExport", { n: ready.length }) : t("workspace.goToExport");
-  const rulesHint = filtered && !selected ? rules : t("workspace.runRulesOnAlbumsN", { n: selected });
+  const rulesHint = compareFirst ? rules : filtered && !selected ? rules : t("workspace.runRulesOnAlbumsN", { n: selected });
   const normalize = (a: AlbumSummary) => {
     remember(workspaceId, [a, ...queue.filter(item => item.id !== a.id)]);
     void navigate({ to: "/album/$albumId", params: { albumId: String(a.id) }, search: { review: "normalize" } });
@@ -99,10 +100,10 @@ export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, run
             <MenuHeading>{selected ? t("workspace.onAlbumsSelectedN", { n: selected }) :
               filtered ? t("workspace.visibleAlbums") : t("common.workspace")}</MenuHeading>
             <MenuItem data-testid="run-pipeline" disabled={rulesDisabled} onClick={() => { close(); runRules(); }}>
-              <Play size={14} aria-hidden />
+              <RuleIcon size={14} aria-hidden />
               <span>{rules}
-                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.reviewRules")}</span>
-                {pending > 0 && <Badge tone="warn" data-testid="pipeline-pending">{t("workspace.pendingBadgeAlbums", { n: pending })}</Badge>}
+                {!compareFirst && <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.reviewRules")}</span>}
+                {!compareFirst && pending > 0 && <Badge tone="warn" data-testid="pipeline-pending">{t("workspace.pendingBadgeAlbums", { n: pending })}</Badge>}
               </span>
             </MenuItem>
             <MenuSep />
@@ -120,7 +121,7 @@ export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, run
           </>}
         </GuideSplit>
       ) : (
-        <Button icon={Play} onClick={runRules} data-testid="run-pipeline" title={rulesHint} disabled={rulesDisabled}>
+        <Button icon={RuleIcon} onClick={runRules} data-testid="run-pipeline" title={rulesHint} disabled={rulesDisabled}>
           {rules}
         </Button>
       )}

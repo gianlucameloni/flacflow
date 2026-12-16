@@ -32,7 +32,7 @@ test("preview tag grouping, apply it, then undo", async ({ page, api }) => {
   await apply.click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId("album-count")).toHaveText("2 albums");
-  await expect(page.getByRole("link", { name: "Alternate edition" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Alternate edition", exact: true })).toBeVisible();
   await page.getByTitle(/^Undo: Group albums by tags/).click();
   await expect(page.getByTestId("album-count")).toHaveText("1 album");
 });

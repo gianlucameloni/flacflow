@@ -314,7 +314,7 @@ Prepared images are temporary and private to your workspace. Closing the workspa
 
 ### Toolbar and selection bar
 
-In **All tracks**, select tracks from a single album to open its detail page. **Review** groups the issues that need attention across albums.
+In **All tracks**, select tracks from a single album to open its detail page. **Review** groups the issues that need attention across albums. While rules are pending, a separate list shows the fields that preparation would leave blank. Open the guide from that list. These gaps do not count as additional decisions until rules have run.
 
 - In **By album**, the selection limits the guided queue, the rules preview and the export shortcut. The export page lets you inspect the selection before writing files.
 - Keep filtering, columns and editing close to the grid. Use **Advanced tools** for less frequent operations. In **Columns**, temporarily show all populated tags and restore your column layout afterwards.

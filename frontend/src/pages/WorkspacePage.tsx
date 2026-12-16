@@ -199,8 +199,9 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const ruleAlbums = flow.eligible;
   const ruleIds = new Set(ruleAlbums.map(album => album.id));
   const albumToReview = targets.find(a => compare.has(a.id));
+  const compareFirst = !!albumToReview && (picked.size > 0 || ruleAlbums.length === 0);
   const runRules = () => {
-    if (albumToReview && (picked.size > 0 || ruleAlbums.length === 0)) compare.get(albumToReview.id)?.();
+    if (compareFirst) compare.get(albumToReview.id)?.();
     else if (ruleAlbums.length > 0) setRequest({ album_ids: ruleAlbums.map((a) => a.id) });
   };
   return (
@@ -246,10 +247,10 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
         checkRequest={() => scope}
         lyrics={{ albumIds: scope.album_ids ?? [] }}
         onRunPipeline={runRules}
-        rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
+        rulesLabel={compareFirst ? t("versions.compare") : t("workspace.applyRulesToN", { n: ruleAlbums.length })}
       />}
       {targets.length > 0 && <AlbumWorkflow slot={flowSlot} flow={flow} workspaceId={workspaceId} selected={picked.size}
-        filtered={!!todo} runRules={runRules} rulesDisabled={!ruleAlbums.length && !albumToReview} />}
+        filtered={!!todo} compareFirst={compareFirst} runRules={runRules} rulesDisabled={!ruleAlbums.length && !albumToReview} />}
       {missing && todo && (
         <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
           <span className="flex flex-wrap items-center justify-between gap-2">
