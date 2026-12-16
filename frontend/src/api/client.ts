@@ -1,5 +1,5 @@
 import type { PresetCollection } from "../hooks/useEqPresets";
-import type { WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
+import type { AlbumCredits, WorkspaceArtistCredits, WorkspaceArtistDecision } from "./artistCredits";
 import type {
   UsbPreview, LibraryFolder, LibraryScan, LibraryAlbum, LibraryTrack, LibraryMatches, LibraryTrackAvailability,
   LibraryAlbumResult, LibraryTrackResult, LibraryFacet, LibraryFacetValue, LibraryQueueQuery,
@@ -403,6 +403,7 @@ export const api = {
   },
   importPicture: (path: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
+  albumCredits: (albumId: number) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits`),
   metadataPreview: (albumId: number, body: ReviewCommit, signal: AbortSignal) =>
     request<IntlExportProjection & { fronts: number; rows: { track_id: number; position: number; tag: string; before: string[]; draft: string[]; rules: string[] }[] }>(
       `api/albums/${albumId}/metadata-review/preview`, { method: "POST", ...json(body), signal }),

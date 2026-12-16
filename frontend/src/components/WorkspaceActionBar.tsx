@@ -319,15 +319,21 @@ export function WorkspaceActionBar({
           {(() => {
             const id = onlineAlbumId();
             return id === null ? null : (
-              <MenuItem
-                data-testid="online-validate-menu"
-                onClick={() => {
+              <>
+                <MenuItem data-testid="album-artists-menu" onClick={() => {
                   setMenu(null);
-                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "online_fill", mode: "validate" } });
-                }}
-              >
-                <CloudDownload size={14} aria-hidden /> {t("onlineFill.validateMenu")}
-              </MenuItem>
+                  void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "artists" } });
+                }}>{t("credits.menu")}</MenuItem>
+                <MenuItem
+                  data-testid="online-validate-menu"
+                  onClick={() => {
+                    setMenu(null);
+                    void navigate({ to: "/album/$albumId", params: { albumId: String(id) }, search: { review: "online_fill", mode: "validate" } });
+                  }}
+                >
+                  <CloudDownload size={14} aria-hidden /> {t("onlineFill.validateMenu")}
+                </MenuItem>
+              </>
             );
           })()}
           <MenuItem

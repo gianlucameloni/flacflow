@@ -1,9 +1,9 @@
 import { useLayoutEffect, type Dispatch, type SetStateAction } from "react";
-import type { ReviewCommit, ReviewContext } from "../api/types";
+import type { IntlArtistCredit, ReviewCommit, ReviewContext } from "../api/types";
 
-export const sections = ["online_fill", "intl_titles", "cover"] as const;
+export const sections = ["online_fill", "intl_titles", "cover", "artists"] as const;
 export type ReviewKind = typeof sections[number];
-export type ReviewFilter = "identity" | "missing" | "conflicts" | "international" | "art" | "all";
+export type ReviewFilter = "identity" | "missing" | "conflicts" | "international" | "artists" | "art" | "all";
 
 export interface DraftPart extends ReviewContext {
   chosen?: string | null;
@@ -12,6 +12,7 @@ export interface DraftPart extends ReviewContext {
   edited?: boolean;
   edits?: ReviewCommit["edits"];
   intl_edits?: ReviewCommit["intl_edits"];
+  artistSuggestions?: IntlArtistCredit[];
   cover?: ReviewCommit["cover"];
   replacements?: number;
   hidden?: number;

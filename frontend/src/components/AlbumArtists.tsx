@@ -1,0 +1,229 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, Check, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { CreditEdit } from "../api/artistCredits";
+import { api } from "../api/client";
+import type { IntlArtistCredit, ReviewContext } from "../api/types";
+import { lookup } from "../grid/tags";
+import { useT } from "../i18n";
+import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
+import { chipText } from "./intlShared";
+import { Alert } from "./ui/Alert";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Spinner } from "./ui/Spinner";
+
+interface Props {
+  albumId: number;
+  edits: CreditEdit[];
+  onChange: (edits: CreditEdit[]) => void;
+  onEditingChange?: (editing: boolean) => void;
+  onContext?: (context: ReviewContext) => void;
+  suggestions?: IntlArtistCredit[];
+  disabled?: boolean;
+}
+
+const modes = ["boundaries", "separator", "manual"] as const;
+const muted = "text-xs text-zinc-600 dark:text-zinc-400";
+const card = "divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-zinc-50 px-4 dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50";
+
+function Names({ names }: { names: string[] }) {
+  return <div className="flex flex-wrap gap-1">{names.map((name, i) =>
+    <Badge key={i} tone="accent" className="max-w-full !whitespace-normal wrap-anywhere">{name}</Badge>)}</div>;
+}
+
+function EditCredit({ group, label, onConfirm, onCancel }: {
+  group: Occurrence[];
+  label: (row: Occurrence) => string;
+  onConfirm: (selected: Set<string>, layout: Layout, replace: boolean) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const { base, current, edited } = group[0]!;
+  const [mode, setMode] = useState<typeof modes[number]>(edited || base.confirmed ? "manual" : "boundaries");
+  const [separator, setSeparator] = useState(",");
+  const [marks, setMarks] = useState(() => base.separators.length || base.confirmed ? base.separators :
+    base.parts.flatMap((_, i) => i % 2 && base.parts[i - 1]?.trim() && base.parts[i + 1]?.trim() ? [i] : []));
+  const [manualChanged, setManualChanged] = useState(false);
+  const [manual, setManual] = useState<Layout>({ names: current.names, joins: current.joins });
+  const [selected, setSelected] = useState(() => new Set(group.map((row) => row.key)));
+  const [replace, setReplace] = useState(!!current.replace_plural);
+  const layout = mode === "separator" ? splitOn(base.original, separator) : mode === "manual" ? manual : divide(base.parts, marks);
+  const valid = selected.size && layout.names.length <= 128 && layout.names.every((name) => name.trim()) && layout.joins.every((join) => join.length) && (mode !== "separator" || separator.length);
+  const displaysWarning = base.plural.length && !replace && base.plural.join("\0") !== layout.names.join("\0");
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    editor.current?.focus();
+    editor.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  const changeManual = (next: Layout) => {
+    setManualChanged(true);
+    setManual(next);
+  };
+  const move = (from: number, to: number) => {
+    const names = [...manual.names];
+    [names[from], names[to]] = [names[to]!, names[from]!];
+    changeManual({ ...manual, names });
+  };
+  return <div tabIndex={-1} ref={editor} data-testid="credit-editor" className="mt-3 space-y-4 rounded-lg border border-indigo-300 bg-white p-3 text-sm focus:outline-none dark:border-indigo-800 dark:bg-zinc-900">
+    <div className="flex flex-wrap gap-1">
+      {modes.map((item) => <Button key={item} size="sm" aria-pressed={mode === item} variant={mode === item ? "secondary" : "ghost"}
+        data-testid={`credit-${item}`} onClick={() => {
+          if (item === "manual" && mode !== "manual" && !manualChanged) setManual(layout);
+          setMode(item);
+        }}>{t(`credits.${item}`)}</Button>)}
+    </div>
+    {mode === "boundaries" && <>
+      <p className={muted}>{t("credits.markHelp")}</p>
+      <div className="whitespace-pre-wrap text-base">{base.parts.map((part, i) => i % 2 ?
+        <Button key={i} aria-pressed={marks.includes(i)} data-testid="credit-mark" variant={marks.includes(i) ? "primary" : "secondary"}
+          icon={marks.includes(i) ? Check : Plus} className="mx-1" size="sm"
+          aria-label={t("intlReview.artistBoundary", { mark: part.trim(), n: (i+1)/2, credit: base.original })}
+          onClick={() => setMarks(marks.includes(i) ? marks.filter((index) => index !== i) : [...marks, i])}>{part.trim()}</Button> : part)}</div>
+    </>}
+    {mode === "separator" && <div className="flex flex-wrap items-center gap-2">
+      <label>{t("credits.splitOn")} <input className="input !w-24" value={separator} onChange={(e) => setSeparator(e.target.value)} /></label>
+      {[",", "&", ";", "×", "、", "feat."].map((s) => <Button size="sm" key={s} onClick={() => setSeparator(s)}>{s}</Button>)}
+    </div>}
+    {mode === "manual" && <div className="space-y-2">
+      {manual.names.map((name, i) => <div key={i} className="flex flex-wrap items-center gap-1">
+        {i > 0 && <input className="input !w-24" aria-label={t("credits.join", { n: i })} data-testid="credit-join" value={manual.joins[i-1]}
+          onChange={(e) => changeManual({ ...manual, joins: manual.joins.map((join, index) => index === i - 1 ? e.target.value : join) })} />}
+        <input aria-label={t("credits.artist", { n: i+1 })} data-testid="credit-name" className="input min-w-0 flex-1 basis-36" value={name}
+          onChange={(e) => changeManual({ ...manual, names: manual.names.map((v, index) => index === i ? e.target.value : v) })} />
+        <Button iconOnly icon={ArrowUp} size="sm" data-testid="credit-up" label={t("credits.up", { n: i+1 })} disabled={!i} onClick={() => move(i,i-1)} />
+        <Button iconOnly icon={ArrowDown} size="sm" label={t("credits.down", { n: i+1 })} disabled={i === manual.names.length-1} onClick={() => move(i,i+1)} />
+        <Button iconOnly icon={X} size="sm" label={t("credits.delete", { n: i+1 })} disabled={manual.names.length === 1}
+          onClick={() => changeManual({ names: manual.names.filter((_, index) => index !== i), joins: manual.joins.filter((_, index) => index !== Math.max(0,i-1)) })} />
+      </div>)}
+      <Button icon={Plus} size="sm" onClick={() => changeManual({ names: [...manual.names, ""], joins: [...manual.joins, ", "] })}>{t("credits.add")}</Button>
+    </div>}
+    <div aria-live="polite" className="space-y-1">
+      <span className={muted}>{t("credits.preview")}</span>
+      <Names names={layout.names} />
+      <p className="whitespace-pre-wrap" data-testid="credit-composition">{compose(layout)}</p>
+    </div>
+    <details>
+      <summary className="cursor-pointer">{t("artistCredits.affectedTracks")} · {selected.size}/{group.length}</summary>
+      <div className="max-h-44 overflow-y-auto">{group.map((row) => <label key={row.key} className="flex items-start gap-2 py-1">
+        <input type="checkbox" checked={selected.has(row.key)} data-testid="credit-scope" onChange={() => {
+          const next = new Set(selected);
+          if (next.has(row.key)) next.delete(row.key); else next.add(row.key);
+          setSelected(next);
+        }} />{label(row)}
+      </label>)}</div>
+    </details>
+    {!!displaysWarning && <Alert tone="warn">{t("credits.pluralConflict")}</Alert>}
+    {base.plural.length > 0 && <label className="flex items-start gap-2">
+      <input type="checkbox" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+      {t("credits.replacePlural")} · {base.plural.join(" / ")}
+    </label>}
+    <div className="flex flex-wrap gap-2">
+      <Button variant="ghost" className="mr-auto" onClick={onCancel} data-testid="credit-cancel">{t("common.cancel")}</Button>
+      <Button data-testid="credit-one" disabled={!selected.size} onClick={() => onConfirm(selected, { names:[base.original], joins:[] }, replace)}>{t("credits.one")}</Button>
+      <Button variant="primary" data-testid="credit-confirm" disabled={!valid} onClick={() => onConfirm(selected, { ...layout, names: layout.names.map((name) => name.trim()) }, replace)}>{t("credits.confirm")}</Button>
+    </div>
+  </div>;
+}
+
+export function AlbumArtists({ albumId, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
+  const t = useT();
+  const query = useQuery({ queryKey: ["album-credits", albumId], queryFn: () => api.albumCredits(albumId), gcTime: 0, staleTime: Infinity, retry: false });
+  const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
+  const [open, setOpen] = useState<string>();
+  const [aliases, setAliases] = useState(false);
+  const contextCallback = useRef(onContext);
+  contextCallback.current = onContext;
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (query.data) contextCallback.current?.({ review_revision: query.data.review_revision, saved_release: query.data.saved_release });
+  }, [query.data]);
+  const editing = (key?: string) => {
+    setOpen(key);
+    onEditingChange?.(key !== undefined);
+    if (!key) requestAnimationFrame(() => opener.current?.focus());
+  };
+  if (query.error) return <Alert tone="error">{query.error.message}</Alert>;
+  if (!query.data) return <Spinner />;
+  const trackNames = new Map(tracks.data?.tracks.map((track) => [track.id, [track.disc, lookup(track.tags, "TRACKNUMBER")?.[0], lookup(track.tags, "TITLE")?.[0] || track.filename].filter(Boolean).join(" · ")]));
+  const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
+  const rows = occurrences(query.data.credits, edits);
+  const groups = distinctCredits(rows);
+  const identities = people(rows);
+  const available = (row: Occurrence, name: string) => suggestions?.flatMap((credit) =>
+    !credit.ambiguous && row.base.tag === credit.tag && row.base.original === credit.original && credit.track_ids.includes(row.track)
+      ? credit.suggestions?.[name] ?? [] : []) ?? [];
+  const variants = identities.map((person) => {
+    const candidates = person.ambiguous ? [] : person.positions.flatMap(({ row }) => available(row, person.name));
+    const choices = [...new Map(candidates.filter((c) => c.value !== person.name).map((c) => [c.value, c])).values()];
+    const source = candidates.find((candidate) => candidate.proposal_id && person.positions.some(({ row, index }) => row.current.variant_sources?.[index] === candidate.proposal_id));
+    return { person, choices, source };
+  }).filter(({person, choices}) => aliases || choices.length || person.value && person.value !== person.name || /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(person.name));
+  return <fieldset disabled={disabled} data-testid="album-artists" className="mx-auto min-w-0 max-w-5xl space-y-4 wrap-anywhere">
+    <div>
+      <h3 className="text-xl font-semibold">{t("credits.title")}</h3>
+      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{t("credits.help")}</p>
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{t("credits.distinct")}</h4><Badge tone="accent">{t("credits.scope")}</Badge></div>
+    {!groups.length && <p>{t("credits.empty")}</p>}
+    <div className={card}>
+      {groups.map((group) => {
+        const first = group[0]!;
+        const { key, current, base, edited } = first;
+        const pending = !resolved(first);
+        const tags = [...new Set(group.map((row) => row.base.tag))];
+        return <div className="space-y-2 py-4" key={key} data-testid="album-credit" data-original={base.original}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 basis-48">
+              <strong>{compose(current)}</strong>
+              {(base.source_text || base.original) !== compose(current) && <p className={muted}>{t("credits.before")} · {base.source_text || base.original}</p>}
+              <p className={muted}>{tags.join(" · ")} · {t("count.track", { n: new Set(group.map((row) => row.track)).size })}</p>
+            </div>
+            <Badge tone={pending ? "warn" : "ok"}>{t(pending ? "credits.pending" : "credits.resolved")}</Badge>
+            {edited && <Button size="sm" variant="ghost" disabled={!!open} onClick={() => onChange(updateCredits(rows, new Map(group.map((row) => [row.key, null]))))}>{t("credits.reset")}</Button>}
+            <Button size="sm" data-testid="credit-edit" disabled={!!open} onClick={(event) => { opener.current = event.currentTarget; editing(key); }}>
+              {t(pending ? "credits.review" : "credits.edit")}
+            </Button>
+          </div>
+          {base.plural.length > 0 && (base.plural_conflict || edited && current.names.join("\0") !== base.plural.join("\0")) && !current.replace_plural && <Alert tone="warn">{t("credits.pluralConflict")} · {base.plural.join(" / ")}</Alert>}
+          {base.whole_alternate && <p className={muted}>{t("credits.before")} · {base.whole_alternate}</p>}
+          {base.ambiguous && <Alert tone="warn">{t("metadata.loss.ambiguous_credit")}</Alert>}
+          {open === key ? <EditCredit group={group} label={label} onCancel={() => editing()} onConfirm={(selected, layout, replace) => {
+            onChange(confirmLayout(rows, selected, layout, replace));
+            editing();
+          }} /> : !pending && current.names.length > 1 && <Names names={current.names} />}
+        </div>;
+      })}
+    </div>
+    {!!identities.length && <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="font-semibold">{t("credits.variants")}</h4>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={aliases} onChange={() => setAliases(!aliases)} />{t("credits.aliases")}</label>
+    </div>}
+    {variants.length > 0 && <>
+      <div className={card}>
+        {variants.map(({ person, choices, source }) => {
+          const updated = person.positions.some(({ row, index }) => row.edited && (row.base.international[row.base.names.indexOf(row.current.names[index]!)] ?? "") !== person.value);
+          return <div key={person.key} className="grid items-center gap-2 py-3 text-sm sm:grid-cols-[1fr_2fr_1fr]">
+            <div>{person.name}{person.ambiguous && <small className="block">{label(person.positions[0]!.row)}</small>}</div>
+            <div className="space-y-1">
+              <input aria-label={t("intlReview.resultFor", { name: person.name })} data-testid="credit-variant" disabled={!!open} className="input w-full" value={person.value}
+                placeholder={t("credits.fallback")} onChange={(event) => onChange(setVariant(rows, person, event.target.value))} />
+              {person.value && person.positions.some(({ row, index }) => !row.current.international[index]) &&
+                <button type="button" disabled={!!open} className="link text-xs" onClick={() => onChange(setVariant(rows, person, person.value))}>{t("credits.reuse")}</button>}
+              {choices.map((candidate) => <button key={candidate.value} type="button" className="link text-xs" disabled={!!open}
+                onClick={() => onChange(setVariant(rows, person, candidate.value, (row) =>
+                  available(row, person.name).find((item) => item.value === candidate.value && item.source === candidate.source)?.proposal_id))}>{candidate.value} · {chipText(candidate)}{candidate.confidence === "low" && ` · ${t("intlReview.low")}`}</button>)}
+            </div>
+            <span className={muted}>{source ? chipText(source) : t(updated ? "credits.changed" : person.value ? "credits.local" : "credits.fallback")}</span>
+          </div>;
+        })}
+      </div>
+      <h4 className="font-semibold">{t("credits.previewIntl")}</h4>
+      <div className={card} data-testid="credit-composed">
+        {groups.map(([row]) => row && <div key={row.key} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+          <span>{compose(row.current)}</span><strong>{resolved(row) ? compose(row.current, row.current.international) : t("credits.pending")}</strong>
+        </div>)}
+      </div>
+    </>}
+  </fieldset>;
+}

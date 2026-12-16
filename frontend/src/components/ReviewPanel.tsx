@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "../api/client";
-import type { ReviewCommit } from "../api/types";
+import type { CreditEdit } from "../api/artistCredits";
+import type { ReviewCommit, ReviewContext } from "../api/types";
 import { toastUndoable } from "../hooks/useHistory";
 import { useT } from "../i18n";
 import { albumTitle } from "../lib";
 import { MetadataPreview } from "./MetadataPreview";
+import { AlbumArtists } from "./AlbumArtists";
+import { compose } from "./albumCreditDraft";
 import { CoverReview } from "./CoverReview";
 import { IntlTitlesReview } from "./IntlTitlesReview";
 import { OnlineFillReview } from "./OnlineFillReview";
@@ -16,9 +19,9 @@ import { Dialog } from "./ui/Dialog";
 
 export type { ReviewKind } from "./reviewDraft";
 export const isReviewKind = (k: unknown): k is ReviewKind => sections.some((kind) => kind === k);
-const filters = ["identity", "missing", "conflicts", "international", "art", "all"] as const;
+const filters = ["identity", "artists", "missing", "conflicts", "international", "art", "all"] as const;
 const bodies = { online_fill: OnlineFillReview, intl_titles: IntlTitlesReview, cover: CoverReview };
-const sectionOf = (filter: ReviewFilter) => filter === "international" ? "intl_titles" : filter === "art" ? "cover" : "online_fill";
+const sectionOf = (filter: ReviewFilter) => filter === "artists" ? "artists" : filter === "international" ? "intl_titles" : filter === "art" ? "cover" : "online_fill";
 
 interface Props {
   albumId: number;
@@ -38,14 +41,17 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   const qc = useQueryClient();
   const album = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
   const runs = useQuery({ queryKey: ["export-runs"], queryFn: api.exportRuns, refetchInterval: 1500 });
-  const [filter, setFilter] = useState<ReviewFilter>(kind === "cover" ? "art" : kind === "intl_titles" ? "international" : mode === "validate" ? "conflicts" : "missing");
+  const [filter, setFilter] = useState<ReviewFilter>(kind === "artists" ? "artists" : kind === "cover" ? "art" : kind === "intl_titles" ? "international" : mode === "validate" ? "conflicts" : "missing");
   const [loaded, setLoaded] = useState<ReviewKind[]>([kind]);
   const [parts, setParts] = useState<Parts>({});
   const [release, setRelease] = useState(initialRelease ?? "");
   const [changed, setChanged] = useState(false);
   const [confirm, setConfirm] = useState<"apply" | "identity" | "discard" | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const first = parts[kind];
+  const [creditEdits, setCreditEdits] = useState<CreditEdit[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [creditContext, setCreditContext] = useState<ReviewContext>();
+  const first = kind === "artists" ? creditContext : parts[kind];
   const [revision, setRevision] = useState<string>();
   if (!revision && first?.review_revision) setRevision(first.review_revision);
   const saved = first?.saved_release;
@@ -56,15 +62,17 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
   const reference = explicit ?? online?.chosen ?? undefined;
   const edits = online?.edits ?? [];
   const names = intl?.intl_edits ?? [];
-  const count = edits.length + names.length + Number(!!cover);
-  const affected = cover ? album.data?.tracks.length ?? 0 : new Set([...edits, ...names].flatMap((edit) => edit.track_ids)).size;
-  const hidden = filter === "all" ? intl?.hidden ?? 0 : count - (filter === "art" ? Number(!!cover) : filter === "international" ? names.length - (intl?.hidden ?? 0)
+  const overlap = creditEdits.some((credit) => [...edits, ...names].some((edit) =>
+    credit.tag === edit.tag && credit.track_ids.some((id) => edit.track_ids.includes(id))));
+  const count = edits.length + names.length + creditEdits.length + Number(!!cover);
+  const affected = cover ? album.data?.tracks.length ?? 0 : new Set([...edits, ...names, ...creditEdits].flatMap((edit) => edit.track_ids)).size;
+  const hidden = filter === "all" ? intl?.hidden ?? 0 : count - (filter === "artists" ? creditEdits.length : filter === "art" ? Number(!!cover) : filter === "international" ? names.length - (intl?.hidden ?? 0)
     : filter === "identity" ? 0 : edits.filter((edit) => !!edit.replace === (filter === "conflicts")).length);
   const values = Object.values(parts);
-  const stale = values.some((p) => p.review_revision && p.review_revision !== revision);
+  const stale = !!(creditContext && creditContext.review_revision !== revision) || values.some((p) => p.review_revision && p.review_revision !== revision);
   const mismatch = !!(reference && names.length && intl?.chosen && intl.chosen !== reference);
-  const reviewFirst = !!(hidden || edits.some((edit) => edit.replace) || intl?.replacements || cover);
-  const dirty = values.some((part) => part.edited);
+  const reviewFirst = !!(hidden || creditEdits.length || edits.some((edit) => edit.replace) || intl?.replacements || cover);
+  const dirty = editing || !!creditEdits.length || values.some((part) => part.edited);
   const unavailable = values.some((p) => p.unavailable_release) ||
     (!!explicit && !values.some((p) => p.chosen === explicit) && !values.some((p) => p.busy));
   const nested = values.some((p) => p.nested);
@@ -77,8 +85,8 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
       onClose();
     },
   });
-  const blocked = !revision || stale || unavailable || save.isPending || exporting || !runs.isSuccess ||
-    loaded.some((k) => !parts[k] || parts[k]?.busy);
+  const blocked = !revision || editing || overlap || stale || unavailable || save.isPending || exporting || !runs.isSuccess ||
+    loaded.some((k) => k === "artists" ? !creditContext : !parts[k] || parts[k]?.busy);
   const choose = (id: string) => {
     if (release !== id) {
       setChanged(true);
@@ -86,7 +94,7 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
       save.reset();
     }
   };
-  const body: ReviewCommit = { revision: revision ?? "", release: reference, save_identity: !!explicit, edits, intl_edits: names, cover };
+  const body: ReviewCommit = { revision: revision ?? "", release: reference, save_identity: !!explicit, edits, intl_edits: names, cover, credit_edits: creditEdits.length ? creditEdits : undefined };
   const submit = (identity: boolean) => {
     if (blocked || !revision || (!identity && mismatch)) return;
     save.mutate(identity ? { revision, release: reference, save_identity: true, edits: [], intl_edits: [] } : body);
@@ -120,25 +128,33 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
       size="full" className="intl-name-dialog" testId="review-panel" dataKind={kind}
       headerAside={!nested && <nav aria-label={t("metadata.title")} className="flex max-w-full flex-wrap gap-1">
         {filters.map((tab) => <Button key={tab} size="sm" variant={filter === tab ? "secondary" : "ghost"} aria-pressed={filter === tab}
-          data-testid={`review-${tab}`} disabled={save.isPending} onClick={() => {
+          data-testid={`review-${tab}`} disabled={save.isPending || editing} onClick={() => {
+            if ((tab === "artists" || tab === "all") && !loaded.includes("artists")) setLoaded((previous) => [...previous, "artists"]);
             setFilter(tab);
             root.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
           }}>{t(`metadata.${tab}`)}</Button>)}
       </nav>}
       footer={!nested && footer}>
       <div ref={root} className="space-y-4" inert={save.isPending}>
+        {editing && <p className="text-sm" role="status">{t("credits.open")}</p>}
+        {overlap && <Alert tone="warn">{t("credits.overlap")}</Alert>}
         {stale && <Alert tone="error">{t("metadata.stale")}</Alert>}
         {unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
         {mismatch && <Alert tone="warn">{t("metadata.different")}</Alert>}
         {changed && revision && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t("metadata.changed")}</p>}
         {revision && !nested && count > 0 && <MetadataPreview albumId={albumId} body={body} />}
         {sections.map((key) => {
+          if (key === "artists") return loaded.includes(key) || filter === "all" ? (
+            <div key={key} hidden={nested || (filter !== "artists" && filter !== "all")}>
+              <AlbumArtists albumId={albumId} edits={creditEdits} onChange={setCreditEdits} onEditingChange={setEditing} onContext={setCreditContext} suggestions={intl?.artistSuggestions} disabled={save.isPending} />
+            </div>
+          ) : null;
           const Body = bodies[key];
           const visible = filter === "all" || sectionOf(filter) === key;
           const ready = loaded.includes(key);
-          return <div key={key} hidden={!visible || (nested && !parts[key]?.nested)}>
+          return <div key={key} inert={editing} hidden={!visible || (nested && !parts[key]?.nested)}>
             {ready ? <Body albumId={albumId} onClose={onClose} mode={mode} field={field} release={release} choose={choose}
-              setParts={setParts} changed={changed} filter={filter} otherEdits={values.some((part) => part !== parts[key] && (part.edited || part.edits?.length || part.cover))} />
+              setParts={setParts} changed={changed} filter={filter} otherEdits={!!creditEdits.length || values.some((part) => part !== parts[key] && (part.edited || part.edits?.length || part.cover))} />
               : <div className="space-y-2 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-700">
                 <p>{t("metadata.load")}</p>
                 <Button data-testid={`review-load-${key}`} onClick={() => setLoaded((prev) => [...prev, key])}>
@@ -162,6 +178,11 @@ function AlbumDraft({ albumId, kind, onClose, release: initialRelease, field, mo
               <strong>{e.tag}{i >= edits.length ? "_INTL" : ""}</strong> · {t("count.track", { n: e.track_ids.length })} · {Array.isArray(e.value) ? e.value.join(" / ") : e.value}
               {"replace" in e && e.replace && <span> · {t("metadata.replace")}</span>}
               {"source" in e && e.source && <span> · {e.source}</span>}
+            </li>)}
+            {creditEdits.map((edit, i) => <li key={i} className="py-2 wrap-anywhere">
+              <strong>{edit.tag}</strong> · {t("count.track", { n: edit.track_ids.length })} · {edit.original} → {compose(edit)}
+              {edit.international.some(Boolean) && <div>{compose(edit, edit.international)}</div>}
+              {edit.replace_plural && <div>{t("credits.replacePlural")}</div>}
             </li>)}
             {cover && <li className="py-2">{t("metadata.summaryCover")} · {cover.provider}</li>}
           </ul>
