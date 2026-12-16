@@ -122,7 +122,7 @@ export const en: Record<MessageKey, Message> = {
   "norm.albumHint": "Review shared values. Suggestions use your configured formats.",
   "norm.trackHint": "Check track titles and exceptions. Language variants preserve the originals.",
   "norm.artHint": "Keep the current cover or find artwork for the selected edition.",
-  "norm.summaryHint": "Changes will be applied to the workspace in one undoable step. Files will be created during export.",
+  "norm.summaryHint": "Changes will be applied to the workspace in one undoable step.\nFiles will be created during export.",
   "norm.editing": "Confirm or cancel the open credit before continuing.",
   "norm.restart": "Discard outdated draft and restart",
   "norm.suspended": "Some selected offers are no longer available. Retry the search or discard them.",

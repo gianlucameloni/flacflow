@@ -122,7 +122,7 @@ export const it = {
   "norm.albumHint": "Controlla i valori comuni. Le proposte seguono il formato configurato nelle impostazioni.",
   "norm.trackHint": "Verifica i titoli e le eccezioni. Le varianti linguistiche mantengono gli originali.",
   "norm.artHint": "Mantieni la copertina attuale oppure cerca un’immagine per l’edizione scelta.",
-  "norm.summaryHint": "Le modifiche saranno applicate al workspace in un’unica operazione annullabile. I file verranno creati durante l’export.",
+  "norm.summaryHint": "Le modifiche saranno applicate al workspace in un’unica operazione annullabile.\nI file verranno creati durante l’export.",
   "norm.editing": "Conferma o annulla il credito aperto prima di proseguire.",
   "norm.restart": "Scarta la bozza superata e ricomincia",
   "norm.suspended": "Alcune proposte selezionate non sono più disponibili. Riprova la ricerca o scartale.",

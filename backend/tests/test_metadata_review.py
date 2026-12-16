@@ -462,3 +462,15 @@ def test_guided_rule_only_and_read_only_lookups_share_a_single_base(client, draf
     assert all(tags_of(client, i)["DATE"] == ["2021"] for i in ids)
     assert client.post("/api/workspace/undo").is_success
     assert "DATE" not in tags_of(client, ids[0])
+
+
+def test_normalization_current_artwork(client, night_album, library):
+    for album in (night_album, test_online_fill.album_id(client, "Blue")):
+        url = f"/api/albums/{album}"
+        original = client.get(url + "/cover?size=0").content
+        with Image.open(BytesIO(original)) as image:
+            expected = {"width": image.width, "height": image.height, "size": len(original)}
+        assert client.get(url + "/normalization").json()["current_cover"] == expected
+
+    (library / "Nested" / "Rina" / "Blue" / "cover.jpg").write_bytes(b"broken")
+    assert client.get(url + "/normalization").json()["current_cover"] is None

@@ -27,6 +27,11 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   expect(await labels()).toEqual(before);
   await page.getByTestId("normalize-album").click();
   await expect(label.getByRole("checkbox")).toBeChecked();
+  const searches:string[]=[];
+  page.on("request",r=>{if(r.url().includes("/cover-search"))searches.push(r.url())});
+  await page.getByTestId("norm-step-4").click();
+  await expect(page.getByTestId("norm-current-cover")).toContainText(/Current cover.*\d+×\d+ · .+ [kM]B/);
+  expect(searches).toEqual([]);
   await page.getByTestId("norm-step-5").click();
   const matrix=page.getByTestId("norm-matrix");
   await expect(matrix).toContainText("Aurora Records");
@@ -36,6 +41,9 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await page.keyboard.press("Escape");
   expect(await labels()).toEqual(before);
   await next.click();
+  const confirm=page.getByTestId("norm-confirm");
+  await expect(confirm).toBeVisible();
+  expect(await confirm.evaluate(el=>el.clientWidth)).toBeGreaterThan(700);
   await page.getByTestId("norm-confirm-ok").click();
   await expect.poll(labels).toEqual(Array(6).fill(["Aurora Records"]));
   await dialog.getByRole("button",{name:"Undo changes"}).click();

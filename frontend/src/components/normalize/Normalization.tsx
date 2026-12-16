@@ -7,7 +7,7 @@ import type { AlbumContext, Decision } from "../../api/normalization";
 import type { AlbumTracks, ReviewCommit } from "../../api/types";
 import { applyHistoryResult } from "../../hooks/useHistory";
 import { refreshAfterHistory } from "../../api/historyQueue";
-import { useT } from "../../i18n";
+import { fmtSize, useT } from "../../i18n";
 import { albumTitle } from "../../lib";
 import { AlbumArtists } from "../AlbumArtists";
 import { Cover } from "../Cover";
@@ -655,9 +655,18 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 4 && !art && (
                     <div className="norm-card space-y-3">
-                      {includeRules && preview?.plan.tracks.some(track => track.pictures) ?
-                        <p>{t("norm.pictureImpact", { n: preview.plan.tracks.filter(track => track.pictures).length })}</p> :
-                        <Cover albumId={id} has={!!data.album.cover} size={256} px={180} />}
+                      <div className="flex flex-wrap items-center gap-4" data-testid="norm-current-cover">
+                        <Cover albumId={id} has={!!input.album.cover} size={256} px={180} />
+                        <div>
+                          <strong>{t(input.album.cover ? "coverSearch.current" : "coverSearch.currentNone")}</strong>
+                          {base.current_cover && (
+                            <p>{base.current_cover.width}×{base.current_cover.height} · {fmtSize(base.current_cover.size)}</p>
+                          )}
+                        </div>
+                      </div>
+                      {includeRules && preview?.plan.tracks.some(track => track.pictures) && (
+                        <p>{t("norm.pictureImpact", { n: preview.plan.tracks.filter(track => track.pictures).length })}</p>
+                      )}
                       <Button
                         onClick={() => {
                           setArt(true);
@@ -670,6 +679,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   {art && (
                     <div hidden={step !== 4}>
                       <CoverReview includeRules={includeRules}
+                        folderCover={input.album.cover === "file" ? base.current_cover : null}
                         albumId={id}
                         release={reference}
                         filter="art"
@@ -728,6 +738,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         open={!!modal && modal !== "local"}
         onClose={() => setModal(null)}
         busy={locked}
+        size={modal === "apply" ? "lg" : "md"}
         testId="norm-confirm"
         title={t(
           modal === "baseline" ? "norm.switchRules" : modal === "restart"
@@ -769,7 +780,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
           </>
         }
       >
-        <p>
+        <p className="whitespace-pre-line">
           {t(
             modal === "baseline" ? "norm.switchHint" : modal === "restart"
               ? "norm.resetHint"
@@ -803,7 +814,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         {modal === "apply" && (
           <p>
             {includeRules && <strong className="block">{t("norm.combined")}</strong>}
-            {summaryCount} · {reference === "none" ? t("norm.local") : reference}
+            {summaryCount} · <span className="inline-block max-w-full [overflow-wrap:anywhere]">{reference === "none" ? t("norm.local") : reference}</span>
           </p>
         )}
         {error && <Alert tone="error">{error.message}</Alert>}

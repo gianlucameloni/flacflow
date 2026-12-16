@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Sequence
 from datetime import UTC
 from pathlib import Path
 from typing import Any
@@ -811,17 +812,25 @@ def album_cover(
     tracks = session.exec(
         select(Track).where(Track.album_id == album_id).order_by(col(Track.position))
     ).all()
+    path, pic = _cover_source(session, settings, album, tracks)
+    return _serve_image(path, size, settings, key=pic.hash if pic else None, immutable=False)
+
+
+def _cover_source(
+    session: Session, settings: Settings, album: Album, tracks: Sequence[Track],
+) -> tuple[Path, Picture | None]:
+    """Resolve the original behind the album thumbnail, including folder fallback."""
     refs = [r for t in tracks for r in t.current_pictures]
     ref = next((r for r in refs if r.get("type") == T.FRONT_COVER), refs[0] if refs else None)
     if ref is not None:
         pic = session.get(Picture, ref["hash"])
         path = settings.pictures_dir / f"{pic.hash}.{pic.ext}" if pic else None
         if pic is not None and path is not None and path.is_file():
-            return _serve_image(path, size, settings, key=pic.hash, immutable=False)
+            return path, pic
     if album.cover_file:
         path = _safe_src(settings, album.cover_file)
         if path.is_file():
-            return _serve_image(path, size, settings, immutable=False)
+            return path, None
     raise fail(404, "cover.none")
 
 

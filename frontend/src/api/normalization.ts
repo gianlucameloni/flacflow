@@ -12,6 +12,7 @@ export interface RulePreview {
 }
 
 export interface AlbumContext {
+  current_cover?: { width: number; height: number; size: number } | null;
   rule_preview?: RulePreview | null;
   online_fillable?: string[];
   review_revision: string;
