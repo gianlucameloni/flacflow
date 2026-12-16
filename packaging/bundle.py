@@ -11,7 +11,8 @@ if not (dist / "index.html").is_file():
 version = sys.argv[1]
 sources = subprocess.check_output(
     ["git", "ls-files", "-z", "--", "backend/flacflow", "backend/pyproject.toml",
-     "backend/uv.lock", "backend/alembic.ini", "scripts/make_samples.py", "LICENSE"],
+     "backend/uv.lock", "backend/alembic.ini", "scripts/make_samples.py",
+     "packaging/window/window.cc", "LICENSE"],
     cwd=root,
 ).decode().split("\0")
 with zipfile.ZipFile("flacflow.zip", "w", zipfile.ZIP_DEFLATED) as archive:

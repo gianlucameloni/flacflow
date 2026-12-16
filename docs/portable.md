@@ -24,7 +24,7 @@ Inside the extracted `FlacFlow` folder, open the launcher for your system.
 | Windows | Double-click **Open FlacFlow.cmd** in Explorer. |
 | Linux | Open **FlacFlow.desktop** in your file manager. If prompted to trust the extracted launcher, review it and choose **Allow Launching** or **Trust and Launch**. |
 
-A terminal opens. Type **D** and press **Enter** to try the sample albums. For your regular library, press **Enter** at the prompt. Your regular library opens at `http://127.0.0.1:8080`. The demo chooses a free local port. Both print the URL and open your browser. Keep the terminal open while you work and press **Ctrl+C** there to stop. A normal shutdown removes the demo collection.
+A terminal opens. Type **D** and press **Enter** to try the sample albums. For your regular library, press **Enter** at the prompt. Your regular library opens at `http://127.0.0.1:8441`. The demo chooses a free local port. Both print the URL and open your browser. Keep the terminal open while you work and press **Ctrl+C** there to stop. A normal shutdown removes the demo collection.
 
 The regular library's `source` folder lives under `~/Library/Application Support/FlacFlow` on macOS, `%LOCALAPPDATA%\FlacFlow` on Windows, or `$XDG_DATA_HOME/flacflow` on Linux (usually `~/.local/share/flacflow`). Place each purchase in its own subfolder inside `source`. The `export` and `config` folders sit alongside it.
 
@@ -44,7 +44,7 @@ sh flacflow.sh --source "$HOME/Music/Purchases" --export "$HOME/Music/FlacFlow E
 .\flacflow.cmd --source "$HOME\Music\Purchases" --export "$HOME\Music\FlacFlow Exports"
 ```
 
-If port 8080 is in use, close the other FlacFlow session or add `--port 8081` to the command. Use the same port on subsequent runs to keep your browser preferences.
+If port 8441 is in use, close the other FlacFlow session or add `--port 8442` to the command. Use the same port on subsequent runs to keep your browser preferences.
 
 If the launcher reports a missing tool, confirm that you installed it and that its folder is on `PATH`. For example, to use MSYS2 tools for the current PowerShell session, run `$env:Path = "C:\msys64\ucrt64\bin;$env:Path"` before the command. On macOS or Linux, `sh FlacFlow.command` opens the menu if the extractor discarded executable permissions.
 

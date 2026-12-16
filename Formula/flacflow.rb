@@ -18,6 +18,11 @@ class Flacflow < Formula
   depends_on "python@3.12"
   depends_on "uv"
 
+  resource "webview" do
+    url "https://codeload.github.com/webview/webview/tar.gz/refs/tags/0.12.0"
+    sha256 "e2c8d0bed3fcd13e624074448b7d3b1d0b0d03546a15839f17ee0013f2cba1db"
+  end
+
   allow_network_access! [:build, :test]
 
   def install
@@ -32,6 +37,17 @@ class Flacflow < Formula
     (libexec/"backend").install "backend/flacflow", "backend/pyproject.toml", "backend/uv.lock"
     (libexec/"scripts").install "scripts/make_samples.py"
 
+    if File.exist?("packaging/window/window.cc")
+      (libexec/"desktop").mkpath
+      resource("webview").stage do
+        (libexec/"desktop").install "LICENSE" => "LICENSE.webview"
+        system ENV.cxx, "-std=c++17", "-O2", "-I", "core/include",
+               buildpath/"packaging/window/window.cc",
+               "-o", libexec/"desktop/flacflow-window",
+               "-framework", "WebKit"
+      end
+    end
+
     media_path = %w[ffmpeg flac lame].map { |name| formula_opt_bin(name) }.join(":")
     uv = formula_opt_bin("uv")/"uv"
     python = formula_opt_bin("python@3.12")/"python3.12"
@@ -42,6 +58,7 @@ class Flacflow < Formula
       export PATH="#{media_path}:$PATH"
       export FLACFLOW_STATIC="#{libexec}/frontend/dist"
       export FLACFLOW_SAMPLE_SCRIPT="#{libexec}/scripts/make_samples.py"
+      export FLACFLOW_WINDOW_HELPER="#{libexec}/desktop/flacflow-window"
       export FLACFLOW_VERSION="#{version}"
       ff_cache="${XDG_CACHE_HOME:-$HOME/Library/Caches}/FlacFlow"
       export UV_CACHE_DIR="$ff_cache/uv"
@@ -56,5 +73,8 @@ class Flacflow < Formula
     ENV["XDG_CACHE_HOME"] = testpath/"cache"
     assert_match "--demo", shell_output("#{bin}/flacflow --help")
     assert_match "FlacFlow", shell_output("#{bin}/flacflow --version")
+    if (libexec/"desktop/flacflow-window").exist?
+      assert_predicate libexec/"desktop/flacflow-window", :executable?
+    end
   end
 end

@@ -10,7 +10,7 @@ Download the matching `.sha256` file from the same release. On macOS, run `shasu
 
 Extract the entire ZIP into a user-owned folder. Open your system's launcher and press **D** to try a temporary sample library or **Enter** to open your library. Keep the terminal open while you work and press **Ctrl+C** there to stop the server. Your browser connects to the server on your own computer.
 
-The launchers are unsigned. If your desktop declines to open a launcher, open a terminal in the extracted `FlacFlow` folder. Run `sh flacflow.sh --demo --port 0` on macOS and Linux or `.\flacflow.cmd --demo --port 0` in Windows PowerShell. Use `--help` for source and export locations and other options. The normal server uses port 8080. Choose a consistent alternative with `--port` to keep browser preferences between sessions.
+The launchers are unsigned. If your desktop declines to open a launcher, open a terminal in the extracted `FlacFlow` folder. Run `sh flacflow.sh --demo --port 0` on macOS and Linux or `.\flacflow.cmd --demo --port 0` in Windows PowerShell. Use `--help` for source and export locations and other options. The normal server uses port 8441. Choose a consistent alternative with `--port` to keep browser preferences between sessions.
 
 ## Use a dedicated window
 

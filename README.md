@@ -10,7 +10,7 @@ Edits stay in a local database. You can compare the original filenames with the 
 
 [Install standalone FlacFlow](docs/standalone.md) to try it on your computer. The standalone downloads include Python and the audio tools. Open the ZIP launcher and enter `D` for the demo, or pass `--demo --port 0` to a command-line launcher. Press Ctrl+C in the terminal to stop the demo and discard its sample library and exports.
 
-To open a dedicated desktop window, enter `W` in the standalone ZIP launcher or pass `--window`. Closing the window stops FlacFlow.
+To open a dedicated desktop window, enter `W` in the standalone ZIP launcher or pass `--window` (available in standalone downloads and Homebrew). Closing the window stops FlacFlow.
 
 | Where you want to run it | How to get started |
 | --- | --- |
