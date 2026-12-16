@@ -9,6 +9,7 @@ export interface PickValue {
   checked: boolean;
   manual?: boolean;
   sourceId?: string;
+  candidate?: number;
 }
 export interface Proposal {
   key: string;
@@ -23,6 +24,9 @@ export interface Proposal {
   replace?: boolean;
   intl?: IntlField;
   consensus?: boolean;
+  safe?: boolean;
+  conflict?: boolean;
+  present?: string[];
   original?: string;
 }
 export type Choices = Record<string, PickValue>;
@@ -31,96 +35,237 @@ const idOf = (tag: string, ids: number[], replace = false) => [tag, replace ? "r
 export function selection(p: Proposal, choices: Choices): PickValue {
   const prior = choices[p.key];
   if (prior && (prior.manual || prior.sourceId === sourceOf(p))) return prior;
-  return { checked: !prior && p.selected, value: p.value, sourceId: sourceOf(p) };
+  return {
+    checked: !prior && p.selected,
+    value: p.value,
+    sourceId: sourceOf(p),
+    candidate: p.intl && recommendation(p.intl) ? (p.intl.recommended ?? undefined) : undefined,
+  };
 }
 export function sourceOf(p: Proposal) {
-  return JSON.stringify([p.online?.release, p.value, p.intl?.candidates.map(c=>[c.release,c.value,c.source,c.kind])]);
+  return JSON.stringify([
+    p.online?.release,
+    p.value,
+    p.safe,
+    p.selected,
+    p.intl?.candidates.map((c) => [c.release, c.value, c.source, c.kind, c.market, c.track_ref]),
+  ]);
+}
+
+export function optionalOffers(rows: Proposal[], choices: Choices) {
+  return rows.filter((p) => p.safe && !p.required && !choices[p.key]);
+}
+
+// Only reduce calendar-valid dates. In particular, never make 2023-02-29 look valid by slicing it.
+export function plainDate(value: string, precision: string): string | undefined {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value.trim());
+  if (!match || match[1] === "0000" || (precision === "full" && match[2] && !match[3])) return;
+  const full = match[1] + "-" + (match[2] ?? "01") + "-" + (match[3] ?? "01");
+  const parsed = new Date(full + "T00:00:00Z");
+  if (Number.isNaN(parsed.getTime()) || !parsed.toISOString().startsWith(full)) return;
+  return precision === "year" ? match[1] : match[0];
+}
+
+function commonValue(tag: string, value: string, precision: string) {
+  switch (tag) {
+    case "DATE":
+      return plainDate(value, precision);
+    case "DISCTOTAL":
+      return /^\d+$/.test(value) && Number(value) > 0 ? value : undefined;
+    case "BARCODE": {
+      const code = value.replace(/[\s-]/g, "");
+      if (!/^\d{12,13}$/.test(code)) return;
+      const sum = Array.from(code.padStart(13, "0")).reduce((n, c, i) => n + Number(c) * (i % 2 ? 3 : 1), 0);
+      return sum % 10 === 0 ? code : undefined;
+    }
+    case "ALBUM":
+    case "ALBUMARTIST":
+    case "LABEL":
+      return value;
+  }
 }
 
 export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineFill, intl?: IntlTitles) {
   const rows: Proposal[] = [];
-  const {required, recommended, album} = ctx.schema;
-  const keys = new Set([...required,...recommended]);
+  const { required, recommended, album } = ctx.schema;
+  const keys = new Set([...required, ...recommended]);
   const values = (id: number, k: string) => lookup(ctx.tags[id] ?? {}, k) ?? [];
-  const all = tracks.map(t=>t.id);
+  const all = tracks.map((t) => t.id);
   const added = new Set<string>();
-  const add = (p: Proposal) => {if(!added.has(p.key)){rows.push(p);added.add(p.key)}};
-  const shared = new Set([...album,"ALBUM","DATE","ALBUMARTIST","LABEL","CATALOGNUMBER","BARCODE","PUBLISHER","DISCTOTAL"]);
+  const add = (p: Proposal) => {
+    if (!added.has(p.key)) {
+      rows.push(p);
+      added.add(p.key);
+    }
+  };
+  const shared = new Set([...album, "ALBUM", "DATE", "ALBUMARTIST", "LABEL", "CATALOGNUMBER", "BARCODE", "PUBLISHER", "DISCTOTAL"]);
+  const removed = (ids: number[], tag: string) => ids.some((id) => ctx.removed?.[id]?.includes(tag));
+  const filled = (id: number, tag: string) => values(id, tag).some((v) => v.trim());
+  const offered = new Map<string, Set<number>>();
+  for (const f of [...(remote?.fields ?? []), ...(remote?.differs ?? [])]) {
+    const replace = "severity" in f;
+    if (!keys.has(f.tag)) continue;
+    // Provider proofs bind the whole group. Never narrow a stale offer to a subset of tracks.
+    const targets = new Set(f.track_ids);
+    const ids = all.filter((id) => targets.has(id));
+    if (!ids.length || ids.length !== f.track_ids.length || ids.some((id) => filled(id, f.tag) !== replace)) continue;
+    const conflict = f.current.some((v) => v.trim() !== f.value);
+    const safe =
+      !replace &&
+      !conflict &&
+      !!f.value.trim() &&
+      f.ticked &&
+      f.level !== "hint" &&
+      !!remote?.confirmed &&
+      remote.chosen === f.release &&
+      !removed(ids, f.tag);
+    add({
+      key: idOf(f.tag, ids, replace),
+      tag: f.tag,
+      ids,
+      current: replace ? f.current.join(" / ") : "",
+      value: f.value,
+      required: required.includes(f.tag),
+      selected: safe && required.includes(f.tag),
+      safe,
+      conflict,
+      scope: shared.has(f.tag) ? "album" : "track",
+      online: f,
+      replace,
+    });
+    if (!replace) offered.set(f.tag, targets);
+  }
   for (const tag of keys) {
     if (!shared.has(tag) || tag.endsWith("_INTL")) continue;
-    const present = [...new Set(all.flatMap(id=>values(id,tag)).map(v=>v.trim()).filter(Boolean))];
-    const missing = all.filter(id=>!values(id,tag).some(v=>v.trim()));
-    const common = present.length===1 ? present[0]! : "";
-    const consensus = common && ["DATE","ALBUM","LABEL","BARCODE","DISCTOTAL","ALBUMARTIST"].includes(tag)
-      && !all.some(id=>values(id,tag).length>1) && !(tag==="DATE" && ctx.precision==="year" && common.length!==4);
-    if (missing.length && consensus && !remote?.fields.some(f=>f.tag===tag&&f.value!==common)) {
-      add({key:idOf(tag,missing),tag,ids:missing,current:"",value:common,required:required.includes(tag),selected:required.includes(tag),scope:"album",consensus:true});
-    }
-  }
-  for(const f of [...(remote?.fields??[]),...(remote?.differs??[])]) {
-    const replace="severity" in f;
-    if(!keys.has(f.tag))continue;
-    const ids=all.filter(id=>f.track_ids.includes(id));
-    if(!ids.length)continue;
-    const conflict = f.current.some(v=>v.trim()!==f.value);
-    add({key:idOf(f.tag,ids,replace),tag:f.tag,ids,current:replace?f.current.join(" / "):"",value:f.value,required:required.includes(f.tag),
-      selected:!replace&&!conflict&&required.includes(f.tag)&&f.ticked&&!!remote?.confirmed,scope:"album",online:f,replace});
-  }
-  for(const tag of keys){
-    if (!shared.has(tag)||tag.endsWith("_INTL"))continue;
-    const ids=all.filter(id=>!values(id,tag).some(v=>v.trim()));
-    const present=[...new Set(all.flatMap(id=>values(id,tag)))];
-    if(!ids.length&&rows.some(r=>r.tag===tag))continue;
-    if(!ids.length&&!required.includes(tag))continue;
-    const key=idOf(tag,ids);
-    add({key,tag,ids,current:ids.length?"":present.join(" / "),value:ids.length?"":present.join(" / "),required:required.includes(tag),selected:false,scope:"album"});
+    const ids = all.filter((id) => !filled(id, tag) && !offered.get(tag)?.has(id));
+    const present = [
+      ...new Set(
+        all
+          .flatMap((id) => values(id, tag))
+          .map((v) => v.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const groups = new Set(
+      all
+        .map((id) =>
+          values(id, tag)
+            .map((v) => v.trim())
+            .filter(Boolean),
+        )
+        .filter((group) => group.length)
+        .map((group) => JSON.stringify(group)),
+    );
+    const conflict = groups.size > 1;
+    if (!ids.length && (rows.some((r) => r.tag === tag) || (!required.includes(tag) && !conflict))) continue;
+    const common =
+      ids.length &&
+      present.length === 1 &&
+      !all.some((id) => values(id, tag).length > 1) &&
+      !removed(ids, tag) &&
+      !rows.some((r) => r.tag === tag)
+        ? commonValue(tag, present[0]!, ctx.precision)
+        : undefined;
+    const current = ids.length ? "" : present.join(" / ");
+    add({
+      key: idOf(tag, ids),
+      tag,
+      ids,
+      current,
+      value: common ?? current,
+      required: required.includes(tag),
+      conflict,
+      present: ids.length ? present : undefined,
+      selected: !!common && required.includes(tag),
+      safe: !!common,
+      scope: "album",
+      consensus: !!common,
+    });
   }
   // Fill missing per-track fields individually. Never infer disc totals from a partial purchase.
-  for(const id of all){
-    for(const tag of keys){
-      if(shared.has(tag)||tag.endsWith("_INTL")||values(id,tag).some(v=>v.trim())||!required.includes(tag))continue;
-      if(rows.some(r=>r.tag===tag&&r.ids.includes(id)))continue;
-      add({key:idOf(tag,[id]),tag,ids:[id],current:"",value:"",required:true,selected:false,scope:"track"});
+  for (const id of all) {
+    for (const tag of keys) {
+      if (shared.has(tag) || tag.endsWith("_INTL") || values(id, tag).some((v) => v.trim()) || !required.includes(tag)) continue;
+      if (offered.get(tag)?.has(id)) continue;
+      add({ key: idOf(tag, [id]), tag, ids: [id], current: "", value: "", required: true, selected: false, scope: "track" });
     }
   }
   const offer = (f: IntlField) => {
-    if(f.ambiguous||!["TITLE","ALBUM"].includes(f.tag)||!keys.has(f.tag))return;
-    if(!hasCjk(f.current)&&!f.existing&&!f.candidates.some(c=>!c.style_only))return;
-    const rec=recommendation(f);
-    const value=rec?.value??f.existing??f.candidates[0]?.value??"";
-    add({key:idOf(f.intl_tag,f.track_ids),tag:f.intl_tag,ids:f.track_ids,current:f.existing??"",original:f.current,value,
-      required:required.includes(f.intl_tag),selected:!f.existing&&!!rec&&rec.kind==="official"&&!!intl?.chosen&&rec.value.trim()!==f.current.trim(),
-      scope:f.tag==="ALBUM"?"album":"track",intl:f});
+    if (f.ambiguous || !["TITLE", "ALBUM"].includes(f.tag) || !keys.has(f.tag)) return;
+    if (!hasCjk(f.current) && !f.existing && !f.candidates.some((c) => !c.style_only)) return;
+    if (
+      !f.track_ids.length ||
+      f.track_ids.some((id) => !ctx.tags[id] || values(id, f.tag).length !== 1 || values(id, f.intl_tag).length > 1)
+    )
+      return;
+    const rec = recommendation(f);
+    const value = rec?.value ?? f.existing ?? f.candidates[0]?.value ?? "";
+    add({
+      key: idOf(f.intl_tag, f.track_ids),
+      tag: f.intl_tag,
+      ids: f.track_ids,
+      current: f.existing ?? "",
+      original: f.current,
+      value,
+      required: required.includes(f.intl_tag),
+      selected:
+        !f.existing &&
+        !!rec &&
+        rec.kind === "official" &&
+        !!intl?.chosen &&
+        (!rec.release || rec.release === intl.chosen) &&
+        rec.value.trim() !== f.current.trim() &&
+        !removed(f.track_ids, f.intl_tag) &&
+        !f.track_ids.some((id) => filled(id, f.intl_tag)),
+      scope: f.tag === "ALBUM" ? "album" : "track",
+      intl: f,
+    });
   };
-  intl?.fields.forEach(offer);
+  const intlCovered = new Set<string>();
+  intl?.fields.forEach((f) => {
+    for (const id of f.track_ids) intlCovered.add(f.tag + ":" + id);
+    offer(f);
+  });
   // Preserve the ability to type a missing translation without a network connection.
-  for(const tag of ["TITLE","ALBUM"] as const){
-    const groups=new Map<string,number[]>();
-    for(const id of all){
-      const original=values(id,tag)[0];
-      if(!original||!hasCjk(original)||values(id,tag+"_INTL").some(Boolean)||intl?.fields.some(f=>f.tag===tag&&f.track_ids.includes(id)))continue;
-      const key=tag==="TITLE"?String(id):original;
-      if(!groups.has(key))groups.set(key,[]);
+  for (const tag of ["TITLE", "ALBUM"] as const) {
+    const groups = new Map<string, number[]>();
+    for (const id of all) {
+      const original = values(id, tag)[0];
+      if (!original || !hasCjk(original) || filled(id, tag + "_INTL") || intlCovered.has(tag + ":" + id)) continue;
+      const key = tag === "TITLE" ? String(id) : original;
+      if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(id);
     }
-    for(const group of groups.values())offer({tag,intl_tag:tag+"_INTL",current:values(group[0]!,tag)[0]!,existing:null,candidates:[],recommended:null,track_ids:group});
+    for (const group of groups.values())
+      offer({
+        tag,
+        intl_tag: tag + "_INTL",
+        current: values(group[0]!, tag)[0]!,
+        existing: null,
+        candidates: [],
+        recommended: null,
+        track_ids: group,
+      });
   }
   return rows;
 }
 
-export function compile(rows: Proposal[], choices: Choices){
-  const out: Pick<Decision,"edits"|"intl_edits"|"local_edits">={edits:[],intl_edits:[],local_edits:[]};
-  for(const p of rows){
-    const choice=selection(p,choices),value=choice.value.trim();
-    if(!choice.checked||!value||value===p.current||!p.ids.length)continue;
-    if(p.intl){
-      const edit=choice.manual?{tag:p.intl.tag,track_ids:p.ids,value}:toEdit(p.intl,value);
+export function compile(rows: Proposal[], choices: Choices) {
+  const out: Pick<Decision, "edits" | "intl_edits" | "local_edits"> = { edits: [], intl_edits: [], local_edits: [] };
+  for (const p of rows) {
+    const choice = selection(p, choices),
+      value = choice.value.trim();
+    if (!choice.checked || !value || value === p.current || !p.ids.length) continue;
+    if (p.intl) {
+      const edit = choice.manual
+        ? { tag: p.intl.tag, track_ids: p.ids, value }
+        : toEdit(p.intl, value, choice.candidate === undefined ? undefined : p.intl.candidates[choice.candidate]);
       out.intl_edits.push(edit);
-    }else if(p.online&&!choice.manual){
-      const {expected,source,release,proposal_id}=p.online;
-      out.edits.push({tag:p.tag,track_ids:p.ids,value,expected,source,release,proposal_id,replace:p.replace});
-    }else{
-      out.local_edits.push({tag:p.tag,track_ids:p.ids,value,source:p.consensus&&!choice.manual?"consensus":"manual"});
+    } else if (p.online && !choice.manual) {
+      const { expected, source, release, proposal_id } = p.online;
+      out.edits.push({ tag: p.tag, track_ids: p.ids, value, expected, source, release, proposal_id, replace: p.replace });
+    } else {
+      out.local_edits.push({ tag: p.tag, track_ids: p.ids, value, source: p.consensus && !choice.manual ? "consensus" : "manual" });
     }
   }
   return out;
