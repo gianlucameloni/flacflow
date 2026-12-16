@@ -66,6 +66,10 @@ def guard(album: Album, expected: str) -> None:
         raise fail(409, "edition.preview_changed")
 
 
+def track_versions(tracks: list[Track]) -> dict[str, str]:
+    return {str(t.id): metadata_review.digest([t.duration, t.suggested_disc, overlay.track_digest(t)]) for t in tracks}
+
+
 def removed(track: Track) -> list[str]:
     return sorted({key.upper() for key in track.original_tags
                    if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
@@ -77,7 +81,10 @@ def context(
 ) -> dict[str, Any]:
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
+    previous = (album.normalization_draft or {}).get("tracks", {})
+    current = track_versions(tracks) if album.normalization_draft else {}
     return {
+        "changed_tracks": sorted(int(k) for k in current.keys() | previous.keys() if previous.get(k) != current.get(k)),
         **metadata_review.snapshot(session, album, tracks, draft=True),
         "removed": {t.id: removed(t) for t in tracks},
         "version": version(album), "draft": album.normalization_draft,
@@ -105,6 +112,7 @@ def save(
             except (ValueError, RecursionError) as exc:
                 raise fail(422, "edition.preview_changed") from exc
             album.normalization_draft = {
+                "tracks": track_versions(tracks),
                 "revision": body.revision, "decisions": body.decisions, "decision_revision": snapshot["decision_revision"],
             }
         else:

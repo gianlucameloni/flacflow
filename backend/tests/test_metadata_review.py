@@ -204,3 +204,22 @@ def test_draft_migration_round_trip_on_populated_copy(tmp_path, client, night_al
         command.upgrade(cfg, "head")
         assert conn.execute(query).all() == before
         assert conn.execute(text("SELECT normalization_draft FROM album WHERE id = :id"), {"id": night_album}).one() == (None,)
+
+
+def test_draft_recovery_detects_changed_tracks_and_undo(client, draft):
+    url, _, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    base = client.get(context).json(raw=True)
+    save = {
+        "version": base["version"], "revision": base["review_revision"],
+        "decisions": '{"format":1,"step":2,"reference":"none","credits":[],"choices":{},"visited":[]}',
+    }
+    assert client.put(context, json=save).is_success
+    edit(client, ids[-1], [{"op": "set", "key": "GENRE", "values": ["New"]}])
+    changed = client.get(context).json(raw=True)
+    assert changed["changed_tracks"] == [ids[-1]]
+    assert changed["decision_revision"] != changed["draft"]["decision_revision"]
+    assert client.post("/api/workspace/undo").is_success
+    restored = client.get(context).json(raw=True)
+    assert restored["changed_tracks"] == []
+    assert restored["decision_revision"] == restored["draft"]["decision_revision"]

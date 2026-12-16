@@ -295,6 +295,22 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
     setModal(null);
     scroll();
   };
+  const changedTracks = new Set(ctx.changed_tracks ?? []);
+  const recover = () => {
+    // Restore only edits whose local inputs are intact. No old offer or artwork token is reused.
+    const intact = (id: number) => !changedTracks.has(id) && !!ctx.tags[id];
+    const fields = Object.entries(choices).filter(([key, choice]) => {
+      const ids = key.split(":").slice(2).map(Number);
+      return (choice.manual || !choice.checked) && ids.length > 0 && ids.every(intact);
+    });
+    const retained = credits.filter((c) => !c.variant_sources?.some(Boolean) && c.track_ids.every(intact));
+    const next = restore({ ...ctx, draft: null });
+    setDraft({ ...next, choices: Object.fromEntries(fields), credits: retained });
+    setSelected(next.reference);
+    setInvalid(false);
+    setDirty(true);
+    scroll();
+  };
   const [target, setTarget] = useState(1);
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
@@ -447,7 +463,15 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
               {exporting && <Alert tone="warn">{t("onlineFill.exportRunning")}</Alert>}
               {invalid && (
                 <Alert tone="warn">
-                  {t("metadata.stale")} <Button onClick={() => setModal("restart")}>{t("norm.restart")}</Button>
+                  <p>{t("norm.recoverHint")}</p>
+                  <p>{t("norm.changedTracks", { n: changedTracks.size })}</p>
+                  {data.tracks
+                    .filter((tr) => changedTracks.has(tr.id))
+                    .map((tr) => (
+                      <p key={tr.id}>{tr.filename}</p>
+                    ))}
+                  <Button onClick={recover}>{t("norm.recover")}</Button>{" "}
+                  <Button onClick={() => setModal("restart")}>{t("norm.restart")}</Button>
                 </Alert>
               )}
               {stale && <Alert tone="warn">{t("metadata.stale")}</Alert>}
@@ -456,11 +480,11 @@ function Session({ data, nextId, close, context, start }: Props & { context: Alb
                   <Spinner /> {t("common.loading")}
                 </div>
               )}
-              {unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
+              {!invalid && unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
               {remote && names.data?.chosen && names.data.chosen !== reference && (
                 <Alert tone="warn">{t("metadata.different")}</Alert>
               )}
-              {!!unresolved.length && !busy && (
+              {!invalid && !!unresolved.length && !busy && (
                 <Alert tone="warn">
                   {t("norm.suspended")}{" "}
                   {unresolved.map((k) => (

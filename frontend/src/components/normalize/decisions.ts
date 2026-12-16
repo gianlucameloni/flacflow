@@ -45,6 +45,7 @@ export function selection(p: Proposal, choices: Choices): PickValue {
 export function sourceOf(p: Proposal) {
   return JSON.stringify([
     p.online?.release,
+    p.online?.source,
     p.value,
     p.safe,
     p.selected,

@@ -72,3 +72,29 @@ test("offline review retains a manual field when a saved cover has expired and r
   await expect(label).toHaveValue("Written locally");
   expect(requests).toEqual([]);
 });
+
+test("settings drift allows explicit recovery without rewriting the draft on open",async({page,api})=>{
+  await page.addInitScript(()=>localStorage.setItem("flacflow.lang","en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album]=await api.albums();
+  const url="/api/albums/"+album!.id+"/normalization";
+  const version=async()=>(await api.json<{version:string}>("get",url)).version;
+  await page.goto("/#/album/"+album!.id+"?review=normalize&field=fields");
+  const dialog=page.getByTestId("normalization");
+  const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
+  await label.fill("A personal correction");
+  await page.getByTestId("norm-save").click();
+  await expect(dialog).toContainText("Draft saved");
+  const before=await version();
+  const original=(await api.json<{precision:string}>("get",url)).precision;
+  try {
+    await api.json("put","/api/settings/general",{date_precision:original==="keep"?"year":"keep"});
+    await page.reload();
+    await dialog.getByRole("button",{name:"Recover compatible edits"}).click();
+    await page.getByTestId("norm-step-2").click();
+    await expect(label).toHaveValue("A personal correction");
+    expect(await version()).toEqual(before);
+  } finally {
+    await api.json("put","/api/settings/general",{date_precision:original});
+  }
+});

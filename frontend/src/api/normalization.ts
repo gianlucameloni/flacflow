@@ -3,6 +3,7 @@ import type { IntlExportProjection, ReviewCommit, Tags } from "./types";
 export interface AlbumContext {
   review_revision: string;
   decision_revision?: string;
+  changed_tracks?: number[];
   removed?: Record<number, string[]>;
   saved_release: string | null;
   schema: { required: string[]; recommended: string[]; album: string[] };

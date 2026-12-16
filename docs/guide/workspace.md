@@ -230,7 +230,7 @@ Select **Normalize album** in the workspace or in the album header. You can move
 5. **Cover** keeps the existing artwork unless you select another. Start a search to prepare full images. A saved choice can expire. Prepare it again or keep the current cover.
 6. **Summary** opens on Workspace. Compare shared fields, inspect individual tracks and switch between destination previews. The preview shows what each export profile would write. Switching views does not edit the profile or the draft.
 
-**Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the saved values before discarding it. Export profile changes alone refresh the previews on reopening.
+**Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged tracks, or discard the draft. Export profile changes alone refresh the previews on reopening.
 
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
 
