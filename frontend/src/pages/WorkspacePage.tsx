@@ -65,8 +65,8 @@ function LoadingView({ progress }: { progress?: LoadProgress | null }) {
   );
 }
 
-function AlbumRow({ a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
-  onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
+function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArtist, reviewCredits }: {
+  remember: () => void; onListen: () => void; compare?: () => void; a: AlbumSummary; checked: boolean; onToggle: () => void;
   multiArtist: boolean; reviewCredits?: () => void;
 }) {
   const t = useT();
@@ -92,13 +92,18 @@ function AlbumRow({ a, checked, onToggle, compare, onListen, multiArtist, review
         </button>
       </td>
       <td className="min-w-0 px-3 py-2">
-        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium">
+        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium" onClick={remember}>
           {albumTitle(a)}
         </Link>
         {compare && <button className="ml-2" onClick={compare} data-testid="version-badge"><Badge tone="info">{t("versions.badge")}</Badge></button>}
         {a.version_status === "excluded" && <Badge className="ml-2">{t("versions.excludedBadge")}</Badge>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
+        </div>
+        <div className="mt-1 text-xs">
+          <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{review:"normalize"}} className="link" onClick={remember}>
+            {t("norm.title")}
+          </Link>
         </div>
         {(multiArtist || reviewCredits) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -281,6 +286,9 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
           <tbody>
             {list.map((a) => (
               <AlbumRow
+                remember={() => {
+                  try { sessionStorage.setItem("ff-normalize-order",JSON.stringify({workspaceId,ids:list.map(item=>item.id)})); } catch { /* use workspace order */ }
+                }}
                 key={a.id}
                 a={a}
                 checked={picked.has(a.id)}

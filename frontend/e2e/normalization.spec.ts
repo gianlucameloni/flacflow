@@ -1,0 +1,100 @@
+import { expect,test } from "./fixtures";
+
+test("guided normalization saves a draft, previews all tracks and writes only on final confirmation",async({page,api})=>{
+  await page.addInitScript(()=>localStorage.setItem("flacflow.lang","en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album]=await api.albums();
+  const url="/api/albums/"+album!.id;
+  const labels=async()=> (await api.json<{tracks:{tags:Record<string,string[]>}[]}>("get",url+"/tracks")).tracks.map(t=>t.tags.LABEL);
+  const before=await labels();
+  await page.goto("/#/album/"+album!.id);
+  await page.getByTestId("normalize-album").click();
+  const dialog=page.getByTestId("normalization");
+  const next=page.getByTestId("norm-next");
+  await page.getByTestId("norm-lookup").click();
+  await page.getByTestId("norm-candidate").first().click();
+  await next.click();
+  await page.getByTestId("norm-step-2").click();
+  const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first();
+  await expect(label.locator("input.input")).toHaveValue("Aurora Records");
+  await expect(label.getByRole("checkbox")).not.toBeChecked();
+  await label.getByRole("checkbox").check();
+  await page.getByTestId("norm-save").click();
+  await expect(dialog).toContainText("Draft saved");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  expect(await labels()).toEqual(before);
+  await page.getByTestId("normalize-album").click();
+  await expect(label.getByRole("checkbox")).toBeChecked();
+  await page.getByTestId("norm-step-5").click();
+  const matrix=page.getByTestId("norm-matrix");
+  await expect(matrix).toContainText("Aurora Records");
+  await expect(matrix.locator(".norm-scroll tbody tr")).toHaveCount(6);
+  await matrix.locator(".norm-scroll tbody button").first().click();
+  await expect(page.getByTestId("norm-detail")).toContainText("Aurora Records");
+  await page.keyboard.press("Escape");
+  expect(await labels()).toEqual(before);
+  await next.click();
+  await page.getByTestId("norm-confirm-ok").click();
+  await expect.poll(labels).toEqual(Array(6).fill(["Aurora Records"]));
+  await dialog.getByRole("button",{name:"Undo changes"}).click();
+  await expect.poll(labels).toEqual(before);
+});
+
+test("offline review retains a manual field when a saved cover has expired and refuses stale draft writes", async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem("flacflow.lang", "en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const url = "/api/albums/" + album!.id + "/normalization";
+  const revision = await api.json<{version:string;review_revision:string}>("get",url);
+  const draft = {
+    format: 1, step: 4, reference: "none", choices: {}, credits: [], visited: [0],
+    cover: {candidate_id:"expired",sha256:"f".repeat(64),provider:"caa"},
+  };
+  const save = {revision:revision.review_revision,version:revision.version,decisions:JSON.stringify(draft)};
+  const first = await api.json<{version:string}>("put",url,save);
+  const requests:string[]=[];
+  page.on("request",r=>{if(/\/(online-fill|intl-titles|cover-search)(\?|$)/.test(r.url()))requests.push(r.url())});
+  await page.goto("/#/album/"+album!.id+"?review=normalize");
+  const dialog=page.getByTestId("normalization");
+  await expect(dialog).toContainText("Cover unavailable");
+  await dialog.getByRole("button",{name:"Keep current artwork"}).click();
+  await page.getByTestId("norm-step-2").click();
+  const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
+  await label.fill("Written locally");
+  await page.getByTestId("norm-step-5").click();
+  await expect(page.getByTestId("norm-matrix")).toContainText("Written locally");
+  await page.getByTestId("norm-step-2").click();
+  await expect(label).toHaveValue("Written locally");
+  await api.json("put",url,{...save,version:first.version,decisions:JSON.stringify({...draft,step:1})});
+  const response=page.waitForResponse(r=>r.url().endsWith(url)&&r.request().method()==="PUT");
+  await page.getByTestId("norm-save").click();
+  expect((await response).status()).toBe(409);
+  await expect(label).toHaveValue("Written locally");
+  expect(requests).toEqual([]);
+});
+
+test("settings drift allows explicit recovery without rewriting the draft on open",async({page,api})=>{
+  await page.addInitScript(()=>localStorage.setItem("flacflow.lang","en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album]=await api.albums();
+  const url="/api/albums/"+album!.id+"/normalization";
+  const version=async()=>(await api.json<{version:string}>("get",url)).version;
+  await page.goto("/#/album/"+album!.id+"?review=normalize&field=fields");
+  const dialog=page.getByTestId("normalization");
+  const label=dialog.getByRole("row").filter({hasText:"LABEL"}).first().locator("input.input");
+  await label.fill("A personal correction");
+  await page.getByTestId("norm-save").click();
+  await expect(dialog).toContainText("Draft saved");
+  const before=await version();
+  const original=(await api.json<{precision:string}>("get",url)).precision;
+  try {
+    await api.json("put","/api/settings/general",{date_precision:original==="keep"?"year":"keep"});
+    await page.reload();
+    await dialog.getByRole("button",{name:"Recover compatible edits"}).click();
+    await page.getByTestId("norm-step-2").click();
+    await expect(label).toHaveValue("A personal correction");
+    expect(await version()).toEqual(before);
+  } finally {
+    await api.json("put","/api/settings/general",{date_precision:original});
+  }
+});

@@ -1,0 +1,92 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+
+// Load the real shared TSX helpers without a browser, a network listener or dependency scanning.
+const server = await createServer({
+  configFile:false, server:{middlewareMode:true,watch:null,ws:false}, optimizeDeps:{noDiscovery:true},
+});
+const { propose, compile, selection, optionalOffers, plainDate } = await server.ssrLoadModule("/src/components/normalize/decisions.ts");
+const { trackRows } = await server.ssrLoadModule("/src/components/normalize/FieldReview.tsx");
+await server.close();
+
+const schema = { required:["DATE"], recommended:["LABEL","GENRE"], album:["DATE","LABEL","GENRE"] };
+const tracks = [{id:1},{id:2}];
+const ctx = { schema, precision:"year", tags:{1:{DATE:["2003-03-11"]},2:{}} };
+const release = "musicbrainz:edition";
+const field = { tag:"LABEL", value:"Aurora", release, source:"musicbrainz", track_ids:[1,2], current:[], ticked:true, level:"edition" };
+const online = (...fields)=>({chosen:release, confirmed:true, fields, differs:[]});
+
+test("consensus requires one distinct, valid date before applying precision only to the gaps",()=>{
+  assert.deepEqual(compile(propose(ctx,tracks),{}).local_edits,[{tag:"DATE",track_ids:[2],value:"2003",source:"consensus"}]);
+  for(const date of ["2003-02-29","0000","DATE","2003-12-32"])assert.equal(plainDate(date,"year"),undefined);
+  assert.equal(plainDate("2004-02-29","full"),"2004-02-29");
+  assert.equal(plainDate("2003-04","full"),undefined);
+  assert.equal(plainDate("2003-04","keep"),"2003-04");
+  const mixed = {...ctx,tags:{...ctx.tags,3:{DATE:["2003-03-10"]}}};
+  assert.deepEqual(compile(propose(mixed,[...tracks,{id:3}]),{}).local_edits,[]);
+  assert.deepEqual(compile(propose({...ctx,removed:{2:["DATE"]}},tracks),{}).local_edits,[]);
+});
+
+test("a local match cannot bypass an unsafe online proposal or restore a removed value",()=>{
+  const base={...ctx,tags:{1:{DATE:["2003"]},2:{}}};
+  const date={...field,tag:"DATE",value:"2003",track_ids:[2],current:["2003"]};
+  for(const remote of [online({...date,ticked:false}),online({...date,release:"other"}), {...online(date),confirmed:false}]){
+    const changes=compile(propose(base,tracks,remote),{});
+    assert.deepEqual(changes.edits,[]);
+    assert.deepEqual(changes.local_edits,[]);
+  }
+  assert.equal(compile(propose(base,tracks,online(date)),{}).edits.length,1);
+  assert.equal(compile(propose({...base,removed:{2:["DATE"]}},tracks,online(date)),{}).edits.length,0);
+});
+
+test("optional selection excludes hints, conflicts, low confidence, stale groups and explicit decisions",()=>{
+  const remote=online(field,{...field,tag:"GENRE",level:"hint"});
+  const rows=propose(ctx,tracks,remote);
+  const optional=optionalOffers(rows,{});
+  assert.deepEqual(optional.map(p=>p.tag),["LABEL"]);
+  for(const patch of [{ticked:false},{current:["Other"]},{track_ids:[1,99]},{release:"other"}]){
+    assert.deepEqual(optionalOffers(propose(ctx,tracks,online({...field,...patch})),{}),[]);
+  }
+  const label=optional[0];
+  const manual={[label.key]:{value:"My label",checked:true,manual:true}};
+  assert.deepEqual(optionalOffers(rows,manual),[]);
+  const updated=propose(ctx,tracks,online({...field,value:"New Label"}));
+  assert.equal(compile(updated,manual).local_edits.find(e=>e.tag==="LABEL").value,"My label");
+  assert.deepEqual(optionalOffers(updated,{[label.key]:{...selection(label,{}),checked:false}}),[]);
+});
+
+test("international variants retain the evidence for the selected market even with equal text",()=>{
+  const base={...ctx,schema:{...schema,required:["TITLE"]},tags:{1:{TITLE:["夜"]},2:{TITLE:["雨"]}}};
+  const candidate={release,source:"itunes",kind:"official",value:"Night",confidence:"full"};
+  const title={tag:"TITLE",intl_tag:"TITLE_INTL",track_ids:[1],current:"夜",existing:null,recommended:1,
+    candidates:[{...candidate,market:"GB"},{...candidate,market:"US"}]};
+  const rows=propose(base,tracks,undefined,{chosen:release,fields:[title]});
+  assert.equal(compile(rows,{}).intl_edits[0].evidence.market,"US");
+  const row=rows.find(p=>p.intl===title);
+  assert.equal(compile(rows,{[row.key]:{...selection(row,{}),candidate:0}}).intl_edits[0].evidence.market,"GB");
+  for(const extra of [{ambiguous:true},{existing:"Evening"},{candidates:[candidate,{...candidate,release:"other"}]}]){
+    assert.deepEqual(compile(propose(base,tracks,undefined,{chosen:release,fields:[{...title,...extra}]}),{}).intl_edits,[]);
+  }
+});
+
+test("track rows keep disc order, group fields per track and never split an online proof",()=>{
+  const all=[{id:3},{id:2},{id:1},{id:4}];
+  const base={...ctx,schema:{...schema,required:["TITLE","TRACKTOTAL"]},tags:{
+    3:{TITLE:["Intro"],TRACKTOTAL:["4"]},2:{TITLE:["夜"],TRACKTOTAL:["2"]},1:{TRACKTOTAL:["2"]},4:{TITLE:["雨"],TRACKTOTAL:["4"]},
+  }};
+  const diff={...field,tag:"TRACKTOTAL",severity:"warn",current:["2"],value:"4",ticked:false};
+  const rows=propose(base,all,{...online(),differs:[diff]}).filter(p=>p.scope==="track");
+  assert.deepEqual(trackRows(all,rows,false).map(r=>r.id??r.key),[3,"TRACKTOTAL:replace:2:1","TITLE_INTL:fill:2","TITLE:fill:1","TITLE_INTL:fill:4"]);
+  assert.deepEqual(compile(rows,{}).edits,[]);
+});
+
+test("restoring a saved automatic decision requires the same reliability on refresh",()=>{
+  const base={...ctx,tags:{1:{},2:{}}};
+  const date={...field,tag:"DATE",value:"2003"};
+  const [row]=propose(base,tracks,online(date));
+  const saved={[row.key]:selection(row,{})};
+  assert.equal(saved[row.key].checked,true);
+  const updated=propose(base,tracks,online({...date,ticked:false}));
+  assert.deepEqual(compile(updated,saved).edits,[]);
+});

@@ -402,6 +402,11 @@ export const api = {
     }
     return (await res.json()) as UploadedPicture;
   },
+  normalization: (id: number) => request<import("./normalization").AlbumContext>(`api/albums/${id}/normalization`),
+  saveNormalization: (id: number, version: string, revision: string, decisions: string | null) =>
+    request<{ version: string }>(`api/albums/${id}/normalization`, { method: "PUT", ...json({ version, revision, decisions }) }),
+  normalizationMatrix: (id: number, body: import("./normalization").Decision, signal: AbortSignal) =>
+    request<import("./normalization").Matrix>(`api/albums/${id}/metadata-review/preview`, { method: "POST", ...json({ ...body, matrix: true }), signal }),
   albumCredits: (albumId: number) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits`),
   importPicture: (path: string, sha256?: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path, sha256 }) }),

@@ -219,6 +219,21 @@ For disc totals, inconsistent values of the same tag, or formatting findings on 
 
 The album page starts with a compact header: the breadcrumb (*Workspace › album*) with *Undo* and *Redo*, the three flow steps, then one block with the 64 px cover, the title, one meta line (artist · year · tracks · format · duration, and *n to export* when tags changed since the last export) with **ⓘ Album info**, and on the right *Rules* (the provider select), *Apply rules…* (the selected tracks, else the whole album) and *Export →*.
 
+### Normalize album
+
+Select **Normalize album** in the workspace or in the album header. You can move between six steps, go back or open the summary at any time.
+
+1. **Identification** compares the purchase with catalog editions. Search by metadata or paste a supported release link. Compare track order, durations, dates and identifiers. A recognized track can also appear on a compilation. Check the full edition before taking its label or release date. You can continue with local data alone.
+2. **Artists** separates names and join phrases. Confirm the boundaries or enter individual names. Keep the order of each credit, including reversed track credits. Review international names where applicable.
+3. **Album** shows shared fields under the active tag schema. Safe missing required values and verified missing language variants can be selected in advance. Review replacements individually. DATE follows your precision setting. ORIGINALDATE keeps its own precision.
+4. **Tracks** covers titles, language variants and other track fields. Filter pending items without losing your edits.
+5. **Cover** keeps the existing artwork unless you select another. Start a search to prepare full images. A saved choice can expire. Prepare it again or keep the current cover.
+6. **Summary** opens on Workspace. Compare shared fields, inspect individual tracks and switch between destination previews. The preview shows what each export profile would write. Switching views does not edit the profile or the draft.
+
+**Save draft** stores the decisions for this album in the workspace. Reopen Normalize album to resume. Changing the edition clears dependent catalog choices and artwork after confirmation. A changed workspace can make a draft obsolete. Review the affected tracks and recover manual corrections and rejections on unchanged tracks, or discard the draft. Export profile changes alone refresh the previews on reopening.
+
+**Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
+
 ### To review
 
 Under the header a strip lists what the album asks of you, in one list: blocks (red) and decisions (amber) first, then suggestions (labelled *· suggestion*). The header *TO REVIEW (n)* counts only blocks and decisions; suggestions are never counted. At most three lines are shown, then *+N more*. *hide* collapses the strip to one summary line (*show* brings it back; the choice is remembered for you, not per album), and selecting tracks in the grid collapses it too. With nothing to review the strip is one green line, *Ready to export*, or the blue *Rules not applied* with its hint.

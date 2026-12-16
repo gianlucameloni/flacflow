@@ -212,7 +212,7 @@ class ExportPreviewRequest(BaseModel):
 
 
 def _project_tags(
-    tracks: list[Track], keys: tuple[str, ...], dest: str, cfg: profiles.DestinationConfig, fmt: str,
+    tracks: list[Track], keys: tuple[str, ...] | None, dest: str, cfg: profiles.DestinationConfig, fmt: str,
     encoder: EncoderProfile | None,
 ) -> list[dict[str, Any]]:
     outputs: list[dict[str, Any]] = []
@@ -226,10 +226,12 @@ def _project_tags(
             try:
                 projected, _, report = tag_preview.planned_tags(track, dest, cfg, fmt, encoder.id3_version if encoder else "2.4")
                 losses = report.get("loss_codes", [])
-                tags = {key: values for key in keys if (values := T.get_values(projected, key))}
+                tags = T.writable(projected) if keys is None else {
+                    key: values for key in keys if (values := T.get_values(projected, key))
+                }
             except OriginalTagConflict as exc:
                 error = error_msg(exc)
-        group = next((out for out in outputs if out["tags"] == tags and out["error"] == error
+        group = None if keys is None else next((out for out in outputs if out["tags"] == tags and out["error"] == error
                       and out.get("loss_codes", []) == losses), None)
         if group is None:
             group = {"tags": tags, "error": error, "track_ids": []}
@@ -270,12 +272,14 @@ def export_preview(
 
 
 def _destinations(
-    session: Session, projected: list[Track], keys: tuple[str, ...], lossy_tracks: list[Track],
+    session: Session, projected: list[Track], keys: tuple[str, ...] | None, lossy_tracks: list[Track],
 ) -> dict[str, Any]:
     fmt = profiles.get_intl_format(session)
     destinations: list[dict[str, Any]] = []
     for profile in session.exec(select(ExportProfile).order_by(col(ExportProfile.id))):
         for dest, cfg in profiles.load_configs(profile).items():
+            if keys is None and not cfg.enabled:
+                continue
             codec = cfg.codec if isinstance(cfg, profiles.OpusConfig) else None
             compatible = all(lossy.destination_ok(track.codec, dest, codec) for track in lossy_tracks)
             encoder_id = cfg.encoder_profile_id if isinstance(cfg, profiles.Mp3Config) else None
