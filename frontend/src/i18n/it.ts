@@ -3,6 +3,14 @@ import type { Message } from "./core";
 /** Italian catalog: the source of truth (today's wording). Keys are typed from this object. */
 export const it = {
   "metadata.title": "Revisione metadati",
+  "matchReason.artist_conflict": "Artista discordante",
+  "matchReason.title_unverified": "Titolo non verificato",
+  "matchReason.barcode_unverified": "Codice a barre non verificato",
+  "norm.declared": "Tracce dichiarate",
+  "norm.regional": "Le varianti linguistiche con lo stesso ID nello stesso catalogo sono raggruppate.",
+  "norm.resetHint": "La bozza salvata verrà eliminata. I tag del workspace resteranno invariati.",
+  "norm.expired": "Copertina non disponibile. Preparala di nuovo oppure mantieni quella attuale.",
+  "norm.reviewAgain": "Ricontrolla le varianti degli artisti dalla nuova edizione.",
   "norm.title": "Normalizza album",
   "norm.artists": "Artisti",
   "norm.album": "Album",

@@ -121,7 +121,11 @@ def test_saved_draft_is_versioned_and_matrix_never_changes_history(client, draft
     url, body, ids = draft
     context = url.replace("metadata-review", "normalization")
     base = client.get(context).json(raw=True)
-    save = {"version": base["version"], "revision": base["review_revision"], "decisions": '{"format":1,"step":2}'}
+    save = {
+        "version": base["version"], "revision": base["review_revision"],
+        "decisions": '{"format":1,"step":2,"reference":"none","credits":[],"choices":{},"visited":[]}',
+    }
+    assert client.put(context, json={**save, "decisions": '{"format":1,"step":9}'}).status_code == 422
     result = client.put(context, json=save)
     assert result.is_success, result.text
     version = result.json()["version"]
@@ -153,3 +157,50 @@ def test_manual_edits_are_constrained_by_album_and_schema(client, draft):
         body["local_edits"] = [{"tag": tag, "value": "Override", "source": source, "track_ids": [tid]}]
         assert client.post(url + "/apply", json=body).status_code == (400 if tag == "FAKE" else 409)
         assert reference(client) is None
+
+
+def test_profile_change_preserves_draft_but_requires_fresh_projection(client, draft):
+    from flacflow.db.models import ExportProfile
+
+    url, body, _ = draft
+    context = url.replace("metadata-review", "normalization")
+    base = client.get(context).json(raw=True)
+    save = {
+        "version": base["version"], "revision": base["review_revision"],
+        "decisions": '{"format":1,"step":2,"reference":"none","credits":[],"choices":{},"visited":[]}',
+    }
+    assert client.put(context, json=save).is_success
+    with Session(client.app.state.engine) as s:
+        profile = s.exec(select(ExportProfile)).first()
+        profile.name = "Renamed"
+        s.add(profile)
+        s.commit()
+    after = client.get(context).json(raw=True)
+    assert after["draft"]["decision_revision"] == after["decision_revision"] == base["decision_revision"]
+    assert after["review_revision"] != base["review_revision"]
+    assert client.post(url + "/preview", json=body).status_code == 409
+
+
+def test_draft_migration_round_trip_on_populated_copy(tmp_path, client, night_album):
+    import sqlite3
+
+    from alembic import command
+    from sqlalchemy import inspect, text
+
+    from flacflow.db.session import alembic_config, make_engine
+
+    path = tmp_path / "normalization.db"
+    with client.app.state.engine.connect() as src, sqlite3.connect(path) as dst:
+        src.connection.driver_connection.backup(dst)
+    engine = make_engine(path)
+    cfg = alembic_config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        query = text("SELECT album_id, current_tags FROM track ORDER BY id")
+        before = conn.execute(query).all()
+        assert before
+        command.downgrade(cfg, "0046")
+        assert "normalization_draft" not in {col["name"] for col in inspect(conn).get_columns("album")}
+        command.upgrade(cfg, "head")
+        assert conn.execute(query).all() == before
+        assert conn.execute(text("SELECT normalization_draft FROM album WHERE id = :id"), {"id": night_album}).one() == (None,)

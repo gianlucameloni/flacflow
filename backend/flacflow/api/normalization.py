@@ -1,14 +1,13 @@
 """Workspace-only normalization. Saved decisions have no authority as catalog offers."""
 from __future__ import annotations
 
-import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from ..core import metadata_review, online_fill, overlay, tag_formats, tag_schema
+from ..core import album_credits, metadata_review, online_fill, overlay, tag_formats, tag_schema
 from ..core import tags as T
 from ..db.models import Album, Track, Workspace
 from ..i18n import Msg, fail
@@ -24,6 +23,31 @@ class LocalEdit(BaseModel):
     value: str = Field(max_length=8192)
     track_ids: list[int] = Field(min_length=1)
     source: Literal["manual", "consensus"]
+
+
+class Choice(BaseModel, extra="forbid"):
+    value: str
+    checked: bool
+    manual: bool = False
+    sourceId: str | None = None
+    candidate: int | None = Field(default=None, ge=0)
+
+
+class CoverChoice(BaseModel, extra="forbid"):
+    candidate_id: str
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    provider: str
+
+
+class Decisions(BaseModel, extra="forbid"):
+    format: Literal[1]
+    step: int = Field(ge=0, le=5)
+    reference: str
+    visited: list[int]
+    choices: dict[str, Choice]
+    credits: list[album_credits.CreditEdit]
+    cover: CoverChoice | None = None
+    reviewNames: bool = False
 
 
 class Draft(BaseModel):
@@ -42,6 +66,11 @@ def guard(album: Album, expected: str) -> None:
         raise fail(409, "edition.preview_changed")
 
 
+def removed(track: Track) -> list[str]:
+    return sorted({key.upper() for key in track.original_tags
+                   if not online_fill.blank(track.original_tags, key) and online_fill.blank(track.current_tags, key)})
+
+
 @router.get("")
 def context(
     album_id: int, ws: Workspace = Depends(require_workspace), session: Session = Depends(get_session),
@@ -49,7 +78,8 @@ def context(
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
     return {
-        **metadata_review.snapshot(session, album, tracks),
+        **metadata_review.snapshot(session, album, tracks, draft=True),
+        "removed": {t.id: removed(t) for t in tracks},
         "version": version(album), "draft": album.normalization_draft,
         "schema": tag_schema.get_schema(session), "precision": tag_formats.get_date_precision(session),
         "tags": {t.id: T.writable(t.current_tags) for t in tracks},
@@ -65,15 +95,18 @@ def save(
         guard(album, body.version)
         if body.decisions is not None:
             tracks = intl_routes._tracks(session, album_id)
-            if metadata_review.snapshot(session, album, tracks)["review_revision"] != body.revision:
+            snapshot = metadata_review.snapshot(session, album, tracks, draft=True)
+            if snapshot["review_revision"] != body.revision:
                 raise fail(409, "edition.preview_changed")
             try:
-                payload = json.loads(body.decisions)
-                if not isinstance(payload, dict) or payload.get("format") != 1:
+                payload = Decisions.model_validate_json(body.decisions, strict=True)
+                if payload.reference != "none" and not online_fill.valid_ref(payload.reference, itunes=True):
                     raise ValueError
             except (ValueError, RecursionError) as exc:
                 raise fail(422, "edition.preview_changed") from exc
-            album.normalization_draft = {"revision": body.revision, "decisions": body.decisions}
+            album.normalization_draft = {
+                "revision": body.revision, "decisions": body.decisions, "decision_revision": snapshot["decision_revision"],
+            }
         else:
             album.normalization_draft = None
         session.add(album)
@@ -93,15 +126,18 @@ def append_local(
         if not value:
             raise overlay.OverlayError(Msg("online_fill.value_invalid", tag=tag, value=edit.value))
         if edit.source == "consensus":
-            values = {v.strip() for tr in mine.values() for v in T.get_values(tr.current_tags, tag) if v.strip()}
-            if values != {value}:
+            groups = [[v.strip() for v in T.get_values(tr.current_tags, tag) if v.strip()] for tr in mine.values()]
+            values = {v for group in groups for v in group}
+            if (tag not in {"ALBUM", "ALBUMARTIST", "DATE", "LABEL", "BARCODE", "DISCTOTAL"}
+                    or any(len(group) > 1 for group in groups) or len(values) != 1
+                    or tag_formats.canonical(tag, next(iter(values)), precision) != value):
                 raise fail(409, "edition.preview_changed")
         edit.value = value
         for tid in edit.track_ids:
             if tid not in mine or (tid, tag) in seen:
                 raise fail(409, "edition.preview_changed")
             tags = mine[tid].current_tags
-            if edit.source == "consensus" and not online_fill.blank(tags, tag):
+            if edit.source == "consensus" and (not online_fill.blank(tags, tag) or tag in removed(mine[tid])):
                 raise fail(409, "edition.preview_changed")
             seen.add((tid, tag))
             ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(tags, tag) or tag, [value]))

@@ -3,6 +3,14 @@ import type { Message, MessageKey } from "./core";
 /** English catalog: a missing or extra key is a type error. */
 export const en: Record<MessageKey, Message> = {
   "metadata.title": "Metadata review",
+  "matchReason.artist_conflict": "Artist differs",
+  "matchReason.title_unverified": "Title unverified",
+  "matchReason.barcode_unverified": "Barcode unverified",
+  "norm.declared": "Declared tracks",
+  "norm.regional": "Language variants sharing one ID in the same catalog are grouped.",
+  "norm.resetHint": "The saved draft will be deleted. Workspace tags will stay unchanged.",
+  "norm.expired": "Cover unavailable. Prepare it again or keep the current cover.",
+  "norm.reviewAgain": "Review the artist variants from the new edition.",
   "norm.title": "Normalize album",
   "norm.artists": "Artists",
   "norm.album": "Album",

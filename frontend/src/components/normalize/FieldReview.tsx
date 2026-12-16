@@ -55,7 +55,10 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
           <Button
             size="sm"
             onClick={() =>
-              setChoices({ ...choices, ...Object.fromEntries(optional.map((p) => [p.key, { ...selection(p, choices), checked: true }])) })
+              setChoices({
+                ...choices,
+                ...Object.fromEntries(optional.map((p) => [p.key, { ...selection(p, choices), checked: true }])),
+              })
             }
           >
             {t("norm.optional", { n: optional.length })}
@@ -98,7 +101,13 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                 const label = p.tag + " " + pos;
                 const editable = p.ids.length > 0;
                 const update = (v: string, manual: boolean, candidate?: number) =>
-                  set(p, { value: v, manual, candidate, sourceId: sourceOf(p), checked: !!v.trim() && p.current !== v.trim() });
+                  set(p, {
+                    value: v,
+                    manual,
+                    candidate,
+                    sourceId: sourceOf(p),
+                    checked: !!v.trim() && p.current !== v.trim(),
+                  });
                 return (
                   <tr
                     key={p.key}

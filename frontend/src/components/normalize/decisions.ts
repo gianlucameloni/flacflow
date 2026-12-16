@@ -98,7 +98,17 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
       added.add(p.key);
     }
   };
-  const shared = new Set([...album, "ALBUM", "DATE", "ALBUMARTIST", "LABEL", "CATALOGNUMBER", "BARCODE", "PUBLISHER", "DISCTOTAL"]);
+  const shared = new Set([
+    ...album,
+    "ALBUM",
+    "DATE",
+    "ALBUMARTIST",
+    "LABEL",
+    "CATALOGNUMBER",
+    "BARCODE",
+    "PUBLISHER",
+    "DISCTOTAL",
+  ]);
   const removed = (ids: number[], tag: string) => ids.some((id) => ctx.removed?.[id]?.includes(tag));
   const filled = (id: number, tag: string) => values(id, tag).some((v) => v.trim());
   const offered = new Map<string, Set<number>>();
@@ -185,7 +195,8 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
   // Fill missing per-track fields individually. Never infer disc totals from a partial purchase.
   for (const id of all) {
     for (const tag of keys) {
-      if (shared.has(tag) || tag.endsWith("_INTL") || values(id, tag).some((v) => v.trim()) || !required.includes(tag)) continue;
+      if (shared.has(tag) || tag.endsWith("_INTL") || values(id, tag).some((v) => v.trim()) || !required.includes(tag))
+        continue;
       if (offered.get(tag)?.has(id)) continue;
       add({ key: idOf(tag, [id]), tag, ids: [id], current: "", value: "", required: true, selected: false, scope: "track" });
     }
@@ -265,7 +276,12 @@ export function compile(rows: Proposal[], choices: Choices) {
       const { expected, source, release, proposal_id } = p.online;
       out.edits.push({ tag: p.tag, track_ids: p.ids, value, expected, source, release, proposal_id, replace: p.replace });
     } else {
-      out.local_edits.push({ tag: p.tag, track_ids: p.ids, value, source: p.consensus && !choice.manual ? "consensus" : "manual" });
+      out.local_edits.push({
+        tag: p.tag,
+        track_ids: p.ids,
+        value,
+        source: p.consensus && !choice.manual ? "consensus" : "manual",
+      });
     }
   }
   return out;

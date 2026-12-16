@@ -77,11 +77,13 @@ export function Dialog({ open, onClose, title, subtitle, headerAside, size = "md
       data-testid={testId}
       data-kind={dataKind}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         // Keep React in sync with Esc before any shortcut can reopen the dialog.
         e.preventDefault();
         if (!busy) onClose();
       }}
       onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
         // A delayed close event from a previous opening must not dismiss a reopened dialog.
         if (openRef.current && !e.currentTarget.open) onClose();
       }}

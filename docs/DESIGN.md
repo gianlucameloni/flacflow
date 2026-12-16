@@ -46,6 +46,12 @@ A folder containing audio files normally becomes an album. Disc folders such as 
 
 For each track, the database holds its source identity, original tags and picture references, and the values used for export. The overlay records a changeset with before and after values for an edit. A bulk edit is one undo step. The timeline has a cursor, so making a new edit after Undo replaces the available redo steps. Reverting a track restores its original metadata. Export and source cleanup have their own run records and filesystem effects.
 
+### Guided album normalization
+
+The browser compiles choices into the same metadata review request for preview and apply. The optional JSON draft belongs to the album. Saving or discarding it checks its version under the overlay mutation lock and leaves history untouched. The decision digest covers track state, edition, schema, precision, rules and providers. The full review digest adds export and encoder profiles. Reopening after a profile change keeps the decisions and computes a fresh projection. Catalog evidence is verified against the full digest on the server. A saved draft cannot authorize an expired offer.
+
+The matrix projects the current and proposed workspace through the export planner, with a separate view of rule effects. Applying checks the history head, album revision, draft version, artwork digest and catalog offers, then records one changeset and clears the draft in the same transaction. Source files are read-only throughout the review.
+
 ## 4. Providers and rules
 
 ### 4.1 Model

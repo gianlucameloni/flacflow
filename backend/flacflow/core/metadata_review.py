@@ -20,7 +20,7 @@ def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, default=str, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def snapshot(session: Session, album: Album, tracks: list[Track]) -> dict[str, Any]:
+def snapshot(session: Session, album: Album, tracks: list[Track], *, draft: bool = False) -> dict[str, Any]:
     """Capture all decision inputs before leaving for the network, including adjacent tracks."""
     saved = session.exec(select(AlbumRelease.release).where(AlbumRelease.album_id == album.id)).first()
     config = [
@@ -29,13 +29,20 @@ def snapshot(session: Session, album: Album, tracks: list[Track]) -> dict[str, A
         general.itunes_metadata(session), general.itunes_covers(session),
         general.discogs_token(session)[1], general.fanart_key(session)[1],
     ]
-    for model in (Rule, Provider, ExportProfile, EncoderProfile):
+    for model in (Rule, Provider):
         config.append([row.model_dump() for row in session.exec(select(model).order_by(model.id))])
-    revision = digest([
+    base = digest([
         album.workspace_id, album.id, album.provider_id, saved, config,
         [(t.id, t.duration, t.suggested_disc, overlay.track_digest(t)) for t in sorted(tracks, key=lambda row: row.id or 0)],
     ])
-    return {"review_revision": revision, "saved_release": saved}
+    profiles = [
+        [row.model_dump() for row in session.exec(select(model).order_by(model.id))]
+        for model in (ExportProfile, EncoderProfile)
+    ]
+    snapshot_data = {"review_revision": digest([base, profiles]), "saved_release": saved}
+    if draft:
+        snapshot_data["decision_revision"] = base
+    return snapshot_data
 
 
 def identities(album_id: int, before: str | None, after: str | None) -> dict[str, Any]:
@@ -101,7 +108,8 @@ class Offers:
                     evidence = {k: candidate[k] for k in (*self._EVIDENCE, "source", "confidence", "artist_ref")
                                 if k in candidate}
                     evidence["anchor"] = result.get("chosen")
-                    proposal = digest([revision, name, candidate["value"], evidence])
+                    # Stable across export settings. The offers cache still verifies the full revision.
+                    proposal = digest([name, candidate["value"], evidence])
                     candidate["proposal_id"] = proposal
                     for tid in credit["track_ids"]:
                         k = self._variant_key(proposal, credit["tag"], tid, credit["original"], name, candidate["value"])

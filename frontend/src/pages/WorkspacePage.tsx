@@ -100,6 +100,11 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
         </div>
+        <div className="mt-1 text-xs">
+          <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{review:"normalize"}} className="link" onClick={remember}>
+            {t("norm.title")}
+          </Link>
+        </div>
         {(multiArtist || reviewCredits) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
             {multiArtist && <Badge tone="info" data-testid="workspace-multi-artist">{t("artistCredits.multiple")}</Badge>}
