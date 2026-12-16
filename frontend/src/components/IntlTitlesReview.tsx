@@ -110,6 +110,7 @@ export function IntlTitlesReview({ albumId, onClose, release, choose: setRelease
   useDraftPart(setParts, "intl_titles", {
     hidden: discFilter ? selected.filter((field) => field.tag === "TITLE" && discOf(field) !== discFilter).length : 0,
     review_revision: data?.review_revision, saved_release: data?.saved_release, chosen: data?.chosen, unavailable_release: data?.unavailable_release,
+    artistSuggestions: q.isPlaceholderData ? [] : data?.artist_credits?.filter((credit) => credit.suggestions),
     intl_edits: edits, edited: !!Object.keys(rows).length || !!creditReview.edits.length, busy: q.isFetching,
     replacements: selected.filter((field) => field.existing).length + artistEdits.length,
   });

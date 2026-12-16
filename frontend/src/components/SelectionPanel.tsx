@@ -385,6 +385,7 @@ export function SelectionPanel({
   const t = useT();
   const selected = useMemo(() => tracks.filter((t) => selection.has(t.id)), [tracks, selection]);
   const albumMode = !!albumView && selected.length === 0 && tracks.length > 0;
+  const albumReview = useReview(tracks[0]?.album_id ?? 0);
   const target = albumMode ? tracks : selected; // the tracks the fields read and write
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
@@ -498,6 +499,7 @@ export function SelectionPanel({
         <div className="text-sm font-medium" data-testid="panel-title">
           {t("panel.albumTitle", { n: tracks.length })}
         </div>
+        <button type="button" className="link text-sm" data-testid="panel-artists" onClick={() => albumReview("artists")}>{t("credits.menu")}</button>
         <div className="space-y-3" key={sigOf(albumFields)} data-testid="album-fields">
           {albumFields.map(row)}
         </div>

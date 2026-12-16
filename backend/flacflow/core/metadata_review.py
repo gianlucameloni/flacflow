@@ -72,12 +72,40 @@ class Offers:
         if edit.get("source") or edit.get("evidence"):
             self.verify(revision, self._intl_key(edit, anchor))
 
+    @staticmethod
+    def _variant_key(proposal: str, tag: str, tid: int, original: str, name: str, variant: str) -> str:
+        return digest(["credit", proposal, tag, tid, original, name.strip(), variant.strip()])
+
+    def verify_variant(
+        self, revision: str, proposal: str, tag: str, tid: int, original: str, name: str, variant: str, anchor: str | None,
+    ) -> dict[str, str]:
+        encoded = self.verify(revision, self._variant_key(proposal, tag, tid, original, name, variant))
+        if not encoded:
+            raise fail(409, "edition.preview_changed")
+        evidence = json.loads(encoded)
+        if anchor and evidence["anchor"] != anchor:
+            raise fail(409, "edition.preview_changed")
+        return evidence
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: OrderedDict[tuple[str, str], tuple[float, str | None]] = OrderedDict()
 
     def remember(self, revision: str, result: dict[str, Any]) -> None:
         keys = {r["id"]: r["id"] for r in result["release_candidates"]}
+        for credit in result.get("artist_credits", []):
+            if credit.get("ambiguous"):
+                continue
+            for name, candidates in credit.get("suggestions", {}).items():
+                for candidate in candidates:
+                    evidence = {k: candidate[k] for k in (*self._EVIDENCE, "source", "confidence", "artist_ref")
+                                if k in candidate}
+                    evidence["anchor"] = result.get("chosen")
+                    proposal = digest([revision, name, candidate["value"], evidence])
+                    candidate["proposal_id"] = proposal
+                    for tid in credit["track_ids"]:
+                        k = self._variant_key(proposal, credit["tag"], tid, credit["original"], name, candidate["value"])
+                        keys[k] = json.dumps(evidence)
         for kind in ("fields", "differs"):
             for f in result.get(kind, []):
                 if "value" in f and "track_ids" in f:

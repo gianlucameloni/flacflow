@@ -94,7 +94,7 @@ def compose_tags(tags: T.Tags, mode: IntlMode, fmt: str = DEFAULT_FORMAT) -> T.T
         values = []
         for i, original in enumerate(out[bk]):
             value = intl[i] if i < len(intl) else ""
-            layout = layouts.get(original)
+            layout = credits.occurrence(layouts, original, i)
             if layout and layout.matches(value):
                 values.append(layout.render(lambda name, translation: _compose_value(name, translation, fmt)))
             else:

@@ -33,11 +33,11 @@ def _name_pairs(tags: T.Tags, base: str) -> list[tuple[str, str]]:
         if not original.strip():
             continue
         alternative = alternatives[i] if i < len(alternatives) else ""
-        layout = layouts.get(original)
-        if not layout or not layout.separators:
+        layout = credits.occurrence(layouts, original, i)
+        if not layout or len(layout.parts) == 1:
             out.append((original, alternative))
             continue
-        names = credits.divide(credits.choices(original), layout.separators)[::2]
+        names = layout.parts[::2]
         translations = layout.international if layout.matches(alternative) else [""] * len(names)
         out.extend((name.strip(), value) for name, value in zip(names, translations, strict=True))
     return out
@@ -60,13 +60,15 @@ def _list_values(tags: T.Tags, base: str, mode: IntlMode, fmt: str) -> list[str]
 def project_artists(
     source: T.Tags, projected: T.Tags, cfg: DestinationConfig, fmt: str, id3_version: str = "2.4",
 ) -> T.Tags:
-    if cfg.artist_mode == "keep":
-        return projected
-
     out = dict(projected)
     v23 = isinstance(cfg, Mp3Config) and id3_version == "2.3"
     for base in T.INTL_ARTIST_BASES:
         plural = base + "S"
+        if cfg.artist_mode == "keep":
+            # Keep list membership and order. The language still follows this destination.
+            if T.get_values(source, plural):
+                out = T.set_values(out, plural, _list_values(source, base, cfg.intl_titles, fmt))
+            continue
         credit = [value for value in T.get_values(out, base) if value.strip()]
         if not credit:
             credit = [value for value in T.get_values(source, plural) if value.strip()]

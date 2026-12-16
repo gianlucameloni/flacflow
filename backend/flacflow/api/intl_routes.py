@@ -149,7 +149,11 @@ def _update_credit(
                 continue
             value = translated[i] if i < len(translated) else ""
             if not layout.matches(value):
-                layouts[original] = credits.confirmed_credit(original, layout.separators, value)
+                if layout.segments and len(layout.international) != len(layout.separators) + 1:
+                    # An older whole-credit editor cannot infer an arbitrary join phrase.
+                    layouts[original] = credits.manual(layout.parts, [""] * len(layout.international))
+                else:
+                    layouts[original] = credits.confirmed_credit(original, layout.separators, value)
         return translated
 
     original = edit.original

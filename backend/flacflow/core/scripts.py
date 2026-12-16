@@ -63,9 +63,9 @@ def intl_finding(album_tracks: Iterable[Any]) -> dict[str, Any] | None:
                 if not has_cjk(v):
                     continue
                 alternate = alternatives[i] if i < len(alternatives) else ""
-                layout = layouts.get(v)
-                if layout and layout.matches(alternate) and layout.separators:
-                    names = artist_credits.divide(artist_credits.choices(v), layout.separators)[::2]
+                layout = artist_credits.occurrence(layouts, v, i)
+                if layout and layout.matches(alternate) and len(layout.parts) > 1:
+                    names = layout.parts[::2]
                     if all(not has_cjk(name) or alt.strip() for name, alt in zip(names, layout.international, strict=True)):
                         continue
                 elif alternate.strip() and artist_credits.association_key(v) != artist_credits.association_key(alternate):
