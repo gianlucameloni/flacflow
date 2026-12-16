@@ -48,8 +48,9 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     # Debian (trixie: ffmpeg 7.1 like the image) instead of the runner's Ubuntu apt mirrors, which
-    # served the ffmpeg packages at a few kB/s and timed the job out
-    container: python:3.12-trixie
+    # served the ffmpeg packages at a few kB/s and timed the job out. Pulled through Google's Docker Hub
+    # mirror: anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests".
+    container: mirror.gcr.io/library/python:3.12-trixie
     timeout-minutes: 30
     env:
       UV_CACHE_DIR: /tmp/uv-cache
@@ -207,7 +208,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     # same Debian container as the backend job (the runner's Ubuntu apt mirrors are too slow)
-    container: python:3.12-trixie
+    container: mirror.gcr.io/library/python:3.12-trixie
     timeout-minutes: 25
     env:
       UV_CACHE_DIR: /tmp/uv-cache
@@ -272,6 +273,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@v3
+        # BuildKit and the Containerfile's docker.io bases come through Google's Docker Hub mirror (falls back to
+        # docker.io): anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests"
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -336,6 +344,13 @@ jobs:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@v3
+        # BuildKit and the Containerfile's docker.io bases come through Google's Docker Hub mirror (falls back to
+        # docker.io): anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests"
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -383,6 +398,13 @@ jobs:
           pattern: digests-*
           merge-multiple: true
       - uses: docker/setup-buildx-action@v3
+        # BuildKit and the Containerfile's docker.io bases come through Google's Docker Hub mirror (falls back to
+        # docker.io): anonymous Docker Hub pulls from the shared runner IPs hit "toomanyrequests"
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
