@@ -25,6 +25,7 @@ import { useWorkspaceLoaded } from "../hooks/useWorkspaceLoaded";
 import { useReview } from "./FindingAction";
 import { formatDuration, formatKhz } from "../lib";
 import { AnalysisCell } from "./AnalysisBadge";
+import { GenreSuggestions } from "./GenreSuggestions";
 import { CoverPanel } from "./CoverPanel";
 import { usePlayer } from "./Player";
 import { MultiValueEditor } from "./MultiValueEditor";
@@ -261,6 +262,7 @@ function FieldRow({
           />
         )}
       </div>
+      {field.key.toUpperCase() === "GENRE" && !touched && <GenreSuggestions selected={selected} actions={actions} />}
       {intl && intl.values.length > 0 && (
         <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300" data-testid="intl-stored">
           <span className="min-w-0 truncate">{t("intlReview.sideValue", { value: intl.values.join(" / ") })}</span>

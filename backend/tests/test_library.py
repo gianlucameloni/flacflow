@@ -408,3 +408,14 @@ def test_refresh_reuses_facets_but_reindexes_changed_artwork(client, settings, m
     (root / "Album" / "cover.jpg").write_bytes(jpeg_bytes())
     assert refresh(client, folder_id)["status"] == "done"
     assert len(indexed) == 1
+
+
+def test_genre_spellings_count_distinct_indexed_albums(client, settings, make_flac):
+    root = settings.export_flac / "Collection"
+    for folder, genre in (("A", "Hip-Hop"), ("B", "Hip-Hop"), ("C", "hip-hop")):
+        tagged(make_flac, root / folder / "1.flac", album=folder, GENRE=genre)
+        tagged(make_flac, root / folder / "2.flac", album=folder, GENRE=genre)
+    folder_id = add(client, root)
+    assert client.get("/api/library/genres").json() == [{"value": "Hip-Hop", "albums": 2}, {"value": "hip-hop", "albums": 1}]
+    assert client.delete(f"/api/library/folders/{folder_id}").status_code == 204
+    assert client.get("/api/library/genres").json() == []

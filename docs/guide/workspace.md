@@ -313,6 +313,12 @@ Use *Edit* on the right of the toolbar to toggle the side panel. From 1280 px it
 
 With **nothing selected** on the album page the panel is in *album mode* (*Album · all n tracks*): the album-level fields (by default `ALBUM, ALBUMARTIST, DATE, GENRE, DISCTOTAL, LABEL, COMPILATION`; see [Settings › Albums and tags › Album fields](settings.md)), written to every track of the album with the same *different values* logic as a selection of all the tracks, then the cover (for the whole album), *Add tag*, and a footer: *Select one or more tracks to edit TITLE, ARTIST, numbers…* and *Customize fields…*, which opens that setting. A required field that is empty is highlighted and a field with an open *missing tag* finding says so inline (*DATE ⚠ missing on 4 tracks*); *Fill DATE →* in the *To review* strip puts the cursor in it. With **tracks selected** the panel shows *Track fields* first (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, lyrics, other tags), then a collapsed *Album fields (shared) · n*, *Add tag*, the stream and the covers. In the *All tracks* view the panel is in album mode when the selection is all the tracks of one album (for example from the checkbox of its group header); with any other selection it shows the single list of fields.
 
+### Genre suggestions
+
+When a GENRE value differs in case, spaces or hyphens from a spelling in your local Library, the side panel offers the spelling used by the most indexed albums. The button shows the change, how many selected tracks it affects and how many albums use that spelling. Each indexed album counts once per spelling, regardless of its track count. Refresh Library folders after editing their files to update the counts.
+
+Choose the suggestion to update just the matching values in the workspace. Other genres on those tracks stay intact. One *Undo* reverses the correction. A new genre raises no warning. For repeatable corrections across imports, configure [Standardise genres](rules.md#standardise-genres).
+
 ### Multi-value tags, merges and paste
 
 - Multi-value tags are displayed and typed as `a; b` (separator `; `). A value that contains

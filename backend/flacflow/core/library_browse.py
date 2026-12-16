@@ -67,6 +67,20 @@ class Queue(Browse):
     scope: Literal["matches", "albums"] = "matches"
 
 
+def genre_spellings(session: Session) -> list[dict[str, Any]]:
+    """Count indexed albums per spelling, keeping case variants separate unlike the browse facets."""
+    value = LibraryTrackValue
+    count = func.count(col(LibraryTrack.album_id).distinct())
+    query = (
+        select(value.value, count)
+        .join(LibraryTrack, col(LibraryTrack.id) == col(value.track_id))
+        .where(value.field == "genre")
+        .group_by(col(value.value))
+        .order_by(count.desc(), col(value.value))
+    )
+    return [{"value": name, "albums": albums} for name, albums in session.exec(query)]
+
+
 def _conditions(session: Session, query: Browse) -> list:
     conditions = [
         or_(col(LibraryAlbum.search_text).contains(term, autoescape=True),

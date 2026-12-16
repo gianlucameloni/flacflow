@@ -232,6 +232,8 @@ export const api = {
       albums: number; tracks: number; artists: number; seconds: number; files: number; bytes: number; legacy: number;
       groups: Record<string, { metric: string; label: string; count: number; bytes: number }[]>;
     }>("api/library/statistics", { signal }),
+  libraryGenres: (signal: AbortSignal) =>
+    request<{ value: string; albums: number }[]>("api/library/genres", { signal }),
   libraryFacets: (signal: AbortSignal) =>
     request<{ facets: Record<LibraryFacet, LibraryFacetValue[]>; legacy_tracks: number }>("api/library/facets", { signal }),
   libraryArtists: (role: LibraryArtistRole, query: URLSearchParams, signal: AbortSignal) =>
