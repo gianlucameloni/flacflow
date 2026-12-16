@@ -10,21 +10,59 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 
 // Reuse active review actions so schema exclusions and "Keep as is" carry over.
-export function missingOnlineTags(album: AlbumTracks) {
-  const tags = new Set<string>();
+export function missingOnlineTags(album: AlbumTracks, required: string[] = []) {
+  const tags = new Set(required);
+  const dismissed = new Set<string>();
   for (const finding of album.album.findings) {
-    if (finding.dismissed || !finding.key.startsWith("tag_missing:")) continue;
+    if (!finding.key.startsWith("tag_missing:")) continue;
+    if (finding.dismissed) {
+      dismissed.add(finding.key.slice("tag_missing:".length));
+      continue;
+    }
     for (const action of finding.action?.secondary ?? []) {
       if (action.type === "review" && action.review_kind === "online_fill" && action.tag) tags.add(action.tag);
     }
   }
   return [...tags].flatMap((tag) => {
+    if (dismissed.has(tag)) return [];
     const n = album.tracks.filter((track) => !lookup(track.tags, tag)?.some((v) => v.trim())).length;
     return n ? [{ tag, n }] : [];
   });
 }
 
+// The parent supplies the schema/online-fill intersection and the effective preview tags.
+// A rule may introduce a new gap that did not have a finding in the original workspace.
+export function requiredOnlineTags(album: AlbumTracks, required: string[]) {
+  return missingOnlineTags(album, required).filter(({ tag }) => required.includes(tag));
+}
+
+export function shouldConfirmLocal(
+  fields: { tag: string; n: number }[],
+  accepted: boolean | undefined,
+  result?: OnlineFill,
+  offline = false,
+) {
+  if (accepted || offline || (typeof navigator !== "undefined" && navigator.onLine === false)) return false;
+  if (result && (!result.release_candidates.length || result.asked?.length === 0)) return false;
+  return fields.some((field) => field.n > 0);
+}
+
+export function purchaseDate(album: AlbumTracks) {
+  for (const tag of ["DATE", "YEAR"]) {
+    const values = new Set(
+      album.tracks
+        .flatMap((tr) => lookup(tr.tags, tag) ?? [])
+        .map((v) => v.trim())
+        .filter(Boolean),
+    );
+    if (values.size) return (tag === "YEAR" ? tag + " · " : "") + [...values].join(" / ");
+  }
+  return "";
+}
+
 interface Props {
+  required?: string[];
+  includeRules?: boolean;
   album: AlbumTracks;
   result?: OnlineFill;
   busy: boolean;
@@ -189,7 +227,7 @@ function Comparison({
   const rows: [string, string | null, (r: IntlRelease) => string | null][] = [
     [t("metadata.titleQuery"), albumTitle(album.album), (r) => r.title],
     [t("metadata.artist"), album.album.artist, (r) => r.artist],
-    [t("edition.releaseDate"), local("DATE") || local("YEAR"), (r) => r.date],
+    [t("edition.releaseDate"), purchaseDate(album), (r) => r.date],
     [t("norm.declared"), declared == null ? null : String(declared), (r) => (r.tracks == null ? null : String(r.tracks))],
     [t("edition.factLabel"), local("LABEL"), (r) => r.label],
     [t("edition.factCatalogNumber"), local("CATALOGNUMBER"), (r) => r.catno],
@@ -264,7 +302,7 @@ function Comparison({
   );
 }
 
-export function Identify({ album, result, busy, selected, select, search }: Props) {
+export function Identify({ album, result, busy, selected, select, search, required, includeRules }: Props) {
   const t = useT();
   const [comparison, setComparison] = useState<{ mode: EditionComparison; other?: string }>();
   const opener = useRef<HTMLElement | null>(null);
@@ -272,7 +310,7 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
   const automatic = useRef(false);
   const options = result?.release_candidates ?? [];
   const matched = options.find((r) => r.id === selected);
-  const missing = !result && !busy && selected === "none" ? missingOnlineTags(album) : [];
+  const missing = !result && !busy && selected === "none" ? missingOnlineTags(album, required) : [];
   const a = album.album;
   const count = album.tracks.length;
   const declared = result ? (result.declared_tracks ?? null) : declaredTotal(album.tracks);
@@ -305,14 +343,12 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
       <small>{[t("norm.purchase"), a.provider_name, t.msg(a.source_summary)].filter(Boolean).join(" · ")}</small>
       <strong>{albumTitle(a)}</strong>
       <span>
-        {[a.artist, a.year]
+        {[a.artist, purchaseDate(album)]
           .filter(Boolean)
           .map((v) => " · " + v)
           .join("")}
       </span>
-      <p>
-        {declared == null ? t("edition.localTracks", { n: count }) : t("metadata.counts", { observed: count, declared })}
-      </p>
+      <p>{declared == null ? t("edition.localTracks", { n: count }) : t("metadata.counts", { observed: count, declared })}</p>
       {single && (
         <small>
           {[values(single, "TRACKNUMBER")[0], values(single, "TITLE")[0], values(single, "ISRC")[0]]
@@ -332,6 +368,7 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
       {purchase}
       {comparison && options.length > 0 && (
         <EditionMatch
+          includeRules={includeRules}
           albumId={a.id}
           comparison={comparison.mode}
           candidates={candidates}
@@ -391,7 +428,7 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
             {t("norm.source")} · {result.asked.join(" · ")}
           </small>
         ) : null}
-        {result && !options.length && !busy && <p role="status">{t("norm.noMatch")}</p>}
+        {result && !options.length && !busy && !result.errors.length && <p role="status">{t("norm.noMatch")}</p>}
         {result && !busy && selected !== "none" && !matched && (
           <p className={warning} role="status">
             {t("metadata.draft")} · {selected} · {t("edition.chosenUnavailable")}
@@ -438,12 +475,8 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
                         : t("metadata.verified", { aligned: r.aligned_tracks, verified: r.verified_tracks })}
                     </small>
                   )}
-                  {r.date && r.date_checked && !r.date_matches && (
-                    <small className={warning}>{t("norm.dateConflict")}</small>
-                  )}
-                  <small className={suggested ? "norm-ok" : warning}>
-                    {t(suggested ? "norm.compatible" : "norm.check")}
-                  </small>
+                  {r.date && r.date_checked && !r.date_matches && <small className={warning}>{t("norm.dateConflict")}</small>}
+                  <small className={suggested ? "norm-ok" : warning}>{t(suggested ? "norm.compatible" : "norm.check")}</small>
                   {r.source !== "discogs" && (
                     <small>
                       {t("edition.releaseId")} · {r.id.split(":")[1]}

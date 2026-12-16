@@ -20,6 +20,7 @@ export interface Proposal {
   required: boolean;
   selected: boolean;
   scope: "album" | "track";
+  disc?: number;
   online?: OnlineFillField;
   replace?: boolean;
   intl?: IntlField;
@@ -193,12 +194,31 @@ export function propose(ctx: AlbumContext, tracks: TrackView[], remote?: OnlineF
       consensus: !!common,
     });
   }
+  // A total belongs to a disc. Only group tracks with a known disc and never infer
+  // a declared count from the number of purchased files.
+  const grouped = new Set<number>();
+  if (required.includes("TRACKTOTAL") && !shared.has("TRACKTOTAL")) {
+    const discs = new Map<number, number[]>();
+    for (const track of tracks) {
+      if (filled(track.id, "TRACKTOTAL") || offered.get("TRACKTOTAL")?.has(track.id)) continue;
+      const number = values(track.id, "DISCNUMBER")[0]?.split("/")[0]?.trim();
+      const disc = number ? Number(number) : track.disc ?? track.suggested_disc;
+      if (!disc || !Number.isSafeInteger(disc) || disc < 1) continue;
+      if (!discs.has(disc)) discs.set(disc, []);
+      discs.get(disc)!.push(track.id);
+      grouped.add(track.id);
+    }
+    for (const [disc, ids] of discs) {
+      add({ key: idOf("TRACKTOTAL", ids), tag: "TRACKTOTAL", disc, ids, current: "", value: "",
+        required: true, selected: false, scope: "album" });
+    }
+  }
   // Fill missing per-track fields individually. Never infer disc totals from a partial purchase.
   for (const id of all) {
     for (const tag of keys) {
       if (shared.has(tag) || tag.endsWith("_INTL") || values(id, tag).some((v) => v.trim()) || !required.includes(tag))
         continue;
-      if (offered.get(tag)?.has(id)) continue;
+      if (offered.get(tag)?.has(id) || (tag === "TRACKTOTAL" && grouped.has(id))) continue;
       add({ key: idOf(tag, [id]), tag, ids: [id], current: "", value: "", required: true, selected: false, scope: "track" });
     }
   }

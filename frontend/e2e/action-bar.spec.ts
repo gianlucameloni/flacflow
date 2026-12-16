@@ -63,7 +63,8 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   await expect(page.getByTestId("more-button")).toBeVisible();
   for (const id of ["columns-button", "panel-toggle"]) await expect(albumBar.getByTestId(id)).toBeVisible();
   await expect(albumBar.getByTestId("group-button")).toHaveCount(0);
-  await expect(page.getByTestId("run-pipeline")).toBeVisible();
+  await expect(page.getByTestId("run-pipeline")).toHaveCount(0);
+  await expect(page.getByTestId("normalize-album")).toBeVisible();
   await expect(page.getByTestId("go-export")).toBeVisible();
 });
 

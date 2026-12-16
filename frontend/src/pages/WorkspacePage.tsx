@@ -102,7 +102,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         </div>
         <div className="mt-1 text-xs">
           <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{review:"normalize"}} className="link" onClick={remember}>
-            {a.normalization_status ? t(a.normalization_status.stale ? "guide.compare" : "guide.resume", { n: a.normalization_status.step + 1 }) : t("norm.title")}
+            {a.normalization_status ? t(a.normalization_status.stale ? "guide.compare" : a.normalization_status.step < 0 ? "guide.resumeStart" : "guide.resume", { n: a.normalization_status.step + 1 }) : t("norm.title")}
           </Link>
         </div>
         {(multiArtist || reviewCredits) && (

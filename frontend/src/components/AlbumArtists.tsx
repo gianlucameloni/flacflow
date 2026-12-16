@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Check, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CreditEdit } from "../api/artistCredits";
 import { api } from "../api/client";
-import type { IntlArtistCredit, ReviewContext } from "../api/types";
+import type { IntlArtistCredit, ReviewContext, TrackView } from "../api/types";
 import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { type Layout, type Occurrence, compose, confirmLayout, distinctCredits, divide, occurrences, people, resolved, setVariant, splitOn, updateCredits } from "./albumCreditDraft";
@@ -14,6 +14,8 @@ import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 
 interface Props {
+  includeRules?: boolean;
+  simulatedTracks?: TrackView[];
   albumId: number;
   edits: CreditEdit[];
   onChange: (edits: CreditEdit[]) => void;
@@ -126,9 +128,9 @@ function EditCredit({ group, label, onConfirm, onCancel }: {
   </div>;
 }
 
-export function AlbumArtists({ albumId, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
+export function AlbumArtists({ albumId, includeRules, simulatedTracks, edits, onChange, onContext, onEditingChange, suggestions, disabled }: Props) {
   const t = useT();
-  const query = useQuery({ queryKey: ["album-credits", albumId], queryFn: () => api.albumCredits(albumId), gcTime: 0, staleTime: Infinity, retry: false });
+  const query = useQuery({ queryKey: ["album-credits", albumId, !!includeRules], queryFn: () => api.albumCredits(albumId, includeRules), gcTime: 0, staleTime: Infinity, retry: false });
   const tracks = useQuery({ queryKey: ["album-tracks", albumId], queryFn: () => api.albumTracks(albumId), staleTime: Infinity });
   const [open, setOpen] = useState<string>();
   const [aliases, setAliases] = useState(false);
@@ -145,7 +147,7 @@ export function AlbumArtists({ albumId, edits, onChange, onContext, onEditingCha
   };
   if (query.error) return <Alert tone="error">{query.error.message}</Alert>;
   if (!query.data) return <Spinner />;
-  const trackNames = new Map(tracks.data?.tracks.map((track) => [track.id, [track.disc, lookup(track.tags, "TRACKNUMBER")?.[0], lookup(track.tags, "TITLE")?.[0] || track.filename].filter(Boolean).join(" · ")]));
+  const trackNames = new Map((simulatedTracks ?? tracks.data?.tracks)?.map((track) => [track.id, [track.disc, lookup(track.tags, "TRACKNUMBER")?.[0], lookup(track.tags, "TITLE")?.[0] || track.filename].filter(Boolean).join(" · ")]));
   const label = (row: Occurrence) => row.base.tag + " · " + (trackNames.get(row.track) ?? row.track);
   const rows = occurrences(query.data.credits, edits);
   const groups = distinctCredits(rows);

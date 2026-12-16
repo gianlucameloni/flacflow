@@ -12,6 +12,7 @@ from ..core import (
     cover_search,
     covers,
     general,
+    guided,
     metadata_review,
     online_fill,
     overlay,
@@ -22,7 +23,7 @@ from ..core import tags as T
 from ..core.events import EventBus
 from ..core.jobslot import JOB_SLOT
 from ..core.workspace import WorkspaceManager
-from ..db.models import Changeset, Track, Workspace
+from ..db.models import Changeset, Workspace
 from ..i18n import Msg, detail, fail
 from ..settings import Settings
 from . import intl_routes, normalization
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/api/albums/{album_id}/metadata-review")
 
 
 class Review(BaseModel):
+    include_rules: bool = False
     revision: str
     draft_version: str | None = None
     local_edits: list[normalization.LocalEdit] = Field(default_factory=list)
@@ -52,24 +54,26 @@ class Review(BaseModel):
 @router.get("/credits")
 def credits(
     album_id: int,
+    include_rules: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     """Read the local album. No provider lookup or implicit confirmation."""
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
+    base = guided.review(session, ws, album, tracks, include_rules)
     return {
-        **metadata_review.snapshot(session, album, tracks),
-        "credits": album_credits.review(album_id, tracks),
+        **base.snapshot,
+        "credits": album_credits.review(album_id, base.tracks),
     }
 
 
 def _changes(
-    session: Session, ws: Workspace, tracks: list[Track], body: Review, offers: metadata_review.Offers,
+    session: Session, input_base: guided.Base, body: Review, offers: metadata_review.Offers,
 ) -> list[overlay.TrackChange]:
     schema = tag_schema.get_schema(session)
     precision = tag_formats.get_date_precision(session)
-    mine = {t.id: t for t in tracks if t.id is not None}
+    mine = {t.id: t for t in input_base.tracks if t.id is not None}
     ops: dict[int, list[overlay.TagOp]] = {}
     seen: set[tuple[int, str]] = set()
     for e in body.edits:
@@ -117,20 +121,26 @@ def _changes(
                     )
     for tid, edits in album_credits.edit_ops(projected, body.credit_edits, seen).items():
         ops.setdefault(tid, []).extend(edits)
-    return overlay.tag_changes(session, ws, list(ops.items()))
+    return guided.changes(input_base, ops)
 
 
-def _merge_cover(changes: list[overlay.TrackChange], tracks: list[Track], image_hash: str) -> None:
+def _merge_cover(changes: list[overlay.TrackChange], base: guided.Base, image_hash: str) -> None:
     by_track = {change.track_id: change for change in changes}
-    for track in tracks:
+    for actual, track in zip(base.actual, base.tracks, strict=True):
         delta = covers._picture_change(track, "set_front", image_hash, T.FRONT_COVER, "")
-        if delta is not None:
-            current = by_track.get(delta.track_id)
-            if current is None:
-                changes.append(delta)
-            else:
-                current.before.update(delta.before)
-                current.after.update(delta.after)
+        if delta is None:
+            continue
+        change = by_track.get(track.id)
+        if change is None:
+            change = overlay.TrackChange(track.id, {}, {})
+            changes.append(change)
+        if actual.current_pictures == delta.after["pictures"]:
+            change.before.pop("pictures", None)
+            change.after.pop("pictures", None)
+        else:
+            change.before["pictures"] = actual.current_pictures
+            change.after["pictures"] = delta.after["pictures"]
+    changes[:] = [c for c in changes if c.after]
 
 
 @router.post("/apply")
@@ -156,10 +166,10 @@ def apply(
             return {**_history_result(head, session, ws, bus, manager), "tags_written": head.review["tags_written"]}
         if body.release:
             offers.verify(body.revision, body.release)
-        if body.cover and metadata_review.snapshot(session, album, intl_routes._tracks(session, album_id))[
-            "review_revision"
-        ] != body.revision:
-            raise fail(409, "edition.preview_changed")
+        if body.cover:
+            check = guided.review(session, ws, album, intl_routes._tracks(session, album_id), body.include_rules)
+            if check.snapshot["review_revision"] != body.revision:
+                raise fail(409, "edition.preview_changed")
         # No network access inside the mutation lock.
         data = selected_bytes(body.cover, request, ws.id, album_id, session, settings) if body.cover else None
         with JOB_SLOT, overlay.mutation(session):
@@ -167,7 +177,8 @@ def apply(
                 raise fail(409, "online_fill.export_running")
             album = _get_album(session, ws, album_id)
             tracks = intl_routes._tracks(session, album_id)
-            state = metadata_review.snapshot(session, album, tracks)
+            base = guided.review(session, ws, album, tracks, body.include_rules)
+            state = base.snapshot
             if not tracks or body.revision != state["review_revision"]:
                 raise fail(409, "edition.preview_changed")
             if body.draft_version is not None:
@@ -179,12 +190,14 @@ def apply(
                 raise fail(422, "edition.invalid_release")
             if body.release and saved and saved != body.release and not body.save_identity:
                 raise fail(409, "edition.preview_changed")
-            changes = _changes(session, ws, tracks, body, offers)
-            count = sum(len(overlay.modified_keys(c.before["tags"], c.after["tags"])) for c in changes)
+            changes = _changes(session, base, body, offers)
+            count = sum(len(overlay.modified_keys(c.before["tags"], c.after["tags"])) for c in changes if "tags" in c.after)
             if data is not None:
                 pic = covers.ingest_image(session, settings.pictures_dir, data, commit=False)
-                _merge_cover(changes, tracks, pic.hash)
+                _merge_cover(changes, base, pic.hash)
             decision = {
+                **({"include_rules": True, "rules_provider": base.provider, "rule_types": base.plan.rule_types}
+                   if base.plan else {}),
                 "local_edits": [e.model_dump() for e in body.local_edits],
                 "album_id": album_id, "operation": operation, "tags_written": count,
                 "identities": metadata_review.identities(album_id, saved, body.release) if body.save_identity else {},
@@ -196,6 +209,9 @@ def apply(
             cs = overlay.record_changeset(
                 session, ws, Msg("cs.metadata_review", album=album.folder_rel), changes, kind="bulk", review=decision,
             )
+            if cs is None and body.draft_version is not None:
+                # A choice can exactly undo a simulated effect. No empty undo step.
+                session.commit()
     except cover_search.CoverSearchError as exc:
         raise HTTPException(exc.status, detail(exc)) from exc
     except covers.CoverError as exc:
@@ -220,32 +236,48 @@ def preview(
 
     album = _get_album(session, ws, album_id)
     tracks = intl_routes._tracks(session, album_id)
-    if body.revision != metadata_review.snapshot(session, album, tracks)["review_revision"]:
+    input_base = guided.review(session, ws, album, tracks, body.include_rules)
+    if body.revision != input_base.snapshot["review_revision"]:
         raise fail(409, "edition.preview_changed")
+    if body.draft_version is not None:
+        normalization.guard(album, body.draft_version)
     try:
-        changes = _changes(session, ws, tracks, body, request.app.state.review_offers)
+        changes = _changes(session, input_base, body, request.app.state.review_offers)
     except overlay.OverlayError as exc:
         raise _bad_request(exc) from exc
-    edits = {c.track_id: overlay.align_alternatives(c.before["tags"], c.after["tags"]) for c in changes}
+    edits = {c.track_id: overlay.align_alternatives(c.before["tags"], c.after["tags"]) for c in changes if "tags" in c.after}
     proposed = [t.model_copy(update={"current_tags": edits.get(t.id, t.current_tags)}) for t in tracks]
-    book = load_book(session)
-    ctx = album_context(album, proposed, book)
-    suggestion = detect(ctx, book, *get_detect_params(session))
-    pid, source = effective_provider(album, ctx, book, suggestion.provider_id)
-    result = run_pipeline(
-        ctx, book.pipeline_for(pid),
-        protect_originals=ws.intl_import_status != "done",
-    )
-    by_id = {t.id: t.tags for t in result.tracks}
+    if input_base.plan:
+        # The rules column represents the intermediate stage. Never run rules over
+        # manual overrides or over an explicitly accepted catalog offer.
+        provider = input_base.provider
+        by_id = {t.id: t.current_tags for t in input_base.tracks}
+    else:
+        book = load_book(session)
+        ctx = album_context(album, proposed, book)
+        suggestion = detect(ctx, book, *get_detect_params(session))
+        pid, source = effective_provider(album, ctx, book, suggestion.provider_id)
+        result = run_pipeline(
+            ctx, book.pipeline_for(pid),
+            protect_originals=ws.intl_import_status != "done",
+        )
+        provider = {"name": ctx.provider_name, "source": source, "use_common": book.uses_common(pid)}
+        by_id = {t.id: overlay.align_alternatives(p.current_tags, t.tags)
+                 for p, t in zip(proposed, result.tracks, strict=True)}
     if body.matrix:
+        # Project the selected image hash only. Content verification and ingest happen at apply time.
+        if body.cover and body.cover.sha256:
+            _merge_cover(changes, input_base, body.cover.sha256)
         lossy = [t for t in tracks if t.lossy]
         return {
-            "rules_provider": {"name": ctx.provider_name, "source": source, "use_common": book.uses_common(pid)},
+            "rules_provider": provider,
+            "changed_tracks": len(changes),
+            "picture_changes": sum("pictures" in c.after for c in changes),
             "tracks": [{
                 "id": t.id,
                 "before": T.writable(t.current_tags),
                 "after": T.writable(p.current_tags),
-                "rules": T.writable(overlay.align_alternatives(p.current_tags, by_id[t.id])),
+                "rules": T.writable(by_id[t.id]),
             } for t, p in zip(tracks, proposed, strict=True)],
             "before": intl_routes._destinations(session, tracks, None, lossy)["destinations"],
             **intl_routes._destinations(session, proposed, None, lossy),
@@ -263,7 +295,7 @@ def preview(
     for track, draft in zip(tracks, proposed, strict=True):
         if track.id not in edits:
             continue
-        after = overlay.align_alternatives(draft.current_tags, by_id[track.id])
+        after = by_id[track.id]
         changed = overlay.modified_keys(track.current_tags, draft.current_tags)
         # A boundary confirmation is an effective change even if the primary text is identical.
         for base in T.INTL_ARTIST_BASES:

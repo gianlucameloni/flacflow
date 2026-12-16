@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from ..core import cover_search as cs_
-from ..core import covers, fanart, general, metadata_review, overlay
+from ..core import covers, fanart, general, guided, overlay
 from ..core import tags as T
 from ..core.artwork import Artwork, Ticket
 from ..core.events import EventBus
@@ -46,6 +46,7 @@ def cover_search(
     request: Request,
     q: str = "",
     release: str = "",
+    include_rules: bool = False,
     ws: Workspace = Depends(require_workspace),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -53,7 +54,8 @@ def cover_search(
     """Cover Art Archive candidates found through MusicBrainz (the server asks, nothing is stored)."""
     album = _get_album(session, ws, album_id)
     tracks = _album_tracks(session, album.id)  # type: ignore[arg-type]
-    snapshot = metadata_review.snapshot(session, album, tracks)
+    base = guided.review(session, ws, album, tracks, include_rules)
+    tracks, snapshot = base.tracks, base.snapshot
     query = _default_query(tracks)
     query.reference = (release or snapshot["saved_release"]) if release != "none" else None
     if q.strip():

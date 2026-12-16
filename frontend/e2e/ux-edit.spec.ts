@@ -145,10 +145,12 @@ test("editing screens, block A: selection bar, Esc, menus, keyboard", async ({ p
 test("editing screens, block A: 'Applica regole…' and 'Vai all'export' at page level on the album page", async ({ page, api }) => {
   await openAlbumPage(page, api);
   const bar = page.getByTestId("action-bar");
-  await expect(page.getByTestId("run-pipeline")).toContainText("Applica regole…");
+  await expect(page.getByTestId("normalize-album")).toBeVisible();
   await expect(bar.getByTestId("run-pipeline")).toHaveCount(0);
   await expect(bar.getByTestId("go-export")).toHaveCount(0);
-  await page.getByTestId("run-pipeline").click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-rules").click();
+  await page.getByTestId("advanced-run").click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: /^Applica regole — / })).toBeVisible();
 });
 

@@ -9,7 +9,9 @@ test("the pipeline preview can show the tag changes made by each rule", async ({
   });
 
   await page.goto(`/#/album/${album!.id}`);
-  await page.getByTestId("run-pipeline").click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-rules").click();
+  await page.getByTestId("advanced-run").click();
   const toggle = page.getByTestId("pipeline-trace-toggle");
   const trace = page.getByTestId("pipeline-rule-trace");
   await expect(toggle).toHaveAttribute("aria-pressed", "false");

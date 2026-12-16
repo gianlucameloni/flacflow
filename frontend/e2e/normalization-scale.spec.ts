@@ -30,13 +30,14 @@ test("300-track compilation keeps disc boundaries and keyboard navigation at 390
   };
   await page.route("**" + url + "/tracks", route => route.fulfill({ json: { ...source, tracks } }));
   await page.route("**" + url + "/normalization", route => route.fulfill({ json: {
-    ...context, tags: Object.fromEntries(tracks.map(track => [track.id, track.tags])),
+    ...context, rule_preview: null, tags: Object.fromEntries(tracks.map(track => [track.id, track.tags])),
   } }));
   await page.route("**" + url + "/metadata-review/preview", route => route.fulfill({ json: matrix }));
   await page.goto("/#/album/" + album!.id);
   await page.getByTestId("normalize-album").press("Enter");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("norm-step-5").press("Enter");
+  await page.getByTestId("norm-local-continue").press("Enter");
 
   const review = page.getByTestId("norm-matrix");
   const table = review.locator("table[aria-rowcount]");

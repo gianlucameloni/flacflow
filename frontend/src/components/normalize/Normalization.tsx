@@ -12,14 +12,16 @@ import { albumTitle } from "../../lib";
 import { AlbumArtists } from "../AlbumArtists";
 import { Cover } from "../Cover";
 import { CoverReview } from "../CoverReview";
-import { SOURCE_NAME } from "../intlShared";
 import type { Parts } from "../reviewDraft";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { FieldReview } from "./FieldReview";
-import { Identify } from "./Identify";
+import { Identify, requiredOnlineTags, shouldConfirmLocal } from "./Identify";
+import { LocalConfirmation, ProviderIssues } from "./ReviewAlerts";
+import { RuleBaseline } from "./RuleBaseline";
+import { lookup as tagValues } from "../../grid/tags";
 import { MatrixReview, ruleImpact } from "./MatrixReview";
 import { type Choices, compile, propose, selection } from "./decisions";
 import "./normalize.css";
@@ -28,6 +30,7 @@ const stages = ["metadata.identity", "norm.artists", "norm.album", "norm.tracks"
 interface Draft {
   format: 1;
   step: number;
+  local_confirmed?: boolean;
   reference: string;
   choices: Choices;
   credits: CreditEdit[];
@@ -46,7 +49,7 @@ function restore(ctx: AlbumContext, start?: string): Draft {
   const requested = ["identity", "artists", "fields", "names", "art", "summary"].indexOf(start ?? "");
   const fallback: Draft = {
     format: 1,
-    step: Math.max(0, requested),
+    step: requested < 0 && ctx.rule_preview?.plan.tracks.length ? -1 : Math.max(0, requested),
     reference: ctx.saved_release ?? "none",
     choices: {},
     credits: [],
@@ -58,13 +61,13 @@ function restore(ctx: AlbumContext, start?: string): Draft {
       if (
         value.format === 1 &&
         Number.isInteger(value.step) &&
-        stages[value.step] &&
+        (value.step === -1 || stages[value.step]) &&
         typeof value.reference === "string" &&
         Array.isArray(value.credits) &&
         Array.isArray(value.visited) &&
         value.choices
       )
-        return requested < 0 ? value : { ...value, step: requested };
+        return { ...value, step: requested >= 0 ? requested : Math.max(value.step, fallback.step) };
     } catch {
       /* Incompatible drafts can be discarded. */
     }
@@ -97,13 +100,30 @@ export function Normalization(props: Props) {
   return <Session {...props} context={context.data} />;
 }
 
-function Session({ data, nextId, close, context, start, onRules }: Props & { context: AlbumContext }) {
+function Session({ data: input, nextId, close, context, start, onRules }: Props & { context: AlbumContext }) {
   const t = useT(),
     qc = useQueryClient(),
     navigate = useNavigate();
-  const id = data.album.id;
+  const id = input.album.id;
   // Freeze the input for this session. A background refetch must not silently rebase a decision.
-  const [ctx] = useState(context);
+  const [base] = useState(context);
+  const [source] = useState(input);
+  const preview = base.rule_preview;
+  const hasRules = !!preview?.plan.tracks.length;
+  const [includeRules, setIncludeRules] = useState(() =>
+    !!preview && (base.draft ? !!base.draft.include_rules : hasRules && !start),
+  );
+  const ctx: AlbumContext = includeRules && preview ? { ...base, ...preview } : base;
+  const data = includeRules ? {
+    ...source, tracks: source.tracks.map(track => {
+      const tags = ctx.tags[track.id] ?? track.tags;
+      const disc = parseInt(tagValues(tags, "DISCNUMBER")?.[0] ?? "", 10);
+      return { ...track, tags, disc: Number.isFinite(disc) ? disc : track.disc };
+    }),
+  } : source;
+  const ruleCount = includeRules && preview ? preview.plan.tracks.reduce(
+    (n, track) => n + track.tags.length + Number(!!track.pictures), 0,
+  ) : 0;
   const [draft, setDraft] = useState(() => restore(ctx, start));
   const [version, setVersion] = useState(ctx.version);
   const [saved, setSaved] = useState(!!ctx.draft);
@@ -113,7 +133,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
       ctx.review_revision !== ctx.draft.revision &&
       (!ctx.decision_revision || ctx.decision_revision !== ctx.draft.decision_revision),
   );
-  const [modal, setModal] = useState<"change" | "close" | "apply" | "restart" | null>(null);
+  const [modal, setModal] = useState<"baseline" | "local" | "change" | "close" | "apply" | "restart" | null>(null);
   const [search, setSearch] = useState<string>();
   const [selected, setSelected] = useState(draft.reference);
   const [editing, setEditing] = useState(false);
@@ -125,13 +145,15 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
   const root = useRef<HTMLDivElement>(null);
   const { step, reference, credits, choices } = draft;
   const remote = reference !== "none";
+  const required = ctx.schema.required.filter(key => ctx.online_fillable?.includes(key));
+  const localFields = requiredOnlineTags(data, required);
   const update = (patch: Partial<Draft>) => {
     setDraft((prev) => ({ ...prev, ...patch, visited: prev.visited.filter((i) => i < prev.step) }));
     setDirty(true);
   };
   const lookup = useQuery({
     queryKey: ["normalize-search", id, ctx.review_revision, search, refresh],
-    queryFn: () => api.onlineFill(id, search ?? "", "none", "validate"),
+    queryFn: () => api.onlineFill(id, search ?? "", "none", "validate", includeRules),
     enabled: search !== undefined && !revision,
     ...keep,
   });
@@ -139,15 +161,15 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
   const sameMatch = found?.chosen === reference && found.confirmed;
   const fill = useQuery({
     queryKey: ["normalize-release", id, ctx.review_revision, reference, refresh],
-    queryFn: () => api.onlineFill(id, "", reference, "validate"),
-    enabled: remote && !sameMatch && !revision && !invalid,
+    queryFn: () => api.onlineFill(id, "", reference, "validate", includeRules),
+    enabled: step >= 0 && remote && !sameMatch && !revision && !invalid,
     ...keep,
   });
   const album = sameMatch ? found : fill.data;
   const names = useQuery({
     queryKey: ["normalize-intl", id, ctx.review_revision, reference, refresh],
-    queryFn: () => api.intlTitles(id, "", reference),
-    enabled: remote && !revision && !invalid,
+    queryFn: () => api.intlTitles(id, "", reference, includeRules),
+    enabled: step >= 0 && remote && !revision && !invalid,
     ...keep,
   });
   const lang = names.data?.chosen === reference ? names.data : undefined;
@@ -166,6 +188,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
   const changes = compile(proposals, choices);
   const body: Decision = {
     ...changes,
+    include_rules: includeRules,
     revision: ctx.review_revision,
     release: remote ? reference : null,
     save_identity: draft.visited.includes(0) && reference !== (ctx.saved_release ?? "none"),
@@ -174,6 +197,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
     cover,
   };
   const total =
+    ruleCount +
     changes.edits.length +
     changes.local_edits.length +
     changes.intl_edits.length +
@@ -208,6 +232,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
         version,
         ctx.review_revision,
         action === "discard" || action === "restart" ? null : JSON.stringify(state),
+        includeRules,
       ),
     onSuccess: (result, action) => {
       void qc.invalidateQueries({ queryKey: ["albums"] });
@@ -236,7 +261,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
     onSuccess: (result) => {
       setModal(null);
       if (!result.changeset) return;
-      setPendingRules(!!matrix.data && ruleImpact(matrix.data).length > 0);
+      setPendingRules(!includeRules && !!matrix.data && ruleImpact(matrix.data).length > 0);
       setRevision(result.changeset.revision);
       setDirty(false);
       applyHistoryResult(qc, result);
@@ -254,9 +279,11 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
     },
   });
   const locked = save.isPending || apply.isPending || undo.isPending;
+  const finalCount = step === 5 && !matrix.isFetching ? matrix.data?.changed_tracks : undefined;
+  const summaryCount = finalCount != null ? t("norm.affected", { n: finalCount }) : t("norm.count", { n: total });
   const canApply =
     !coverExpired &&
-    total > 0 &&
+    total > 0 && (finalCount !== 0 || body.save_identity) &&
     !!matrix.data &&
     !matrix.error &&
     !busy &&
@@ -269,7 +296,20 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
     !unavailable &&
     !unresolved.length;
   const scroll = () => root.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
-  const change = (next: number, ref = reference) => {
+  const switchRules = () => {
+    const next = restore({ ...base, draft: null });
+    setIncludeRules(!includeRules);
+    setDraft(next);
+    setSelected(next.reference);
+    setSearch(undefined);
+    setParts({});
+    setArt(false);
+    setExpired(undefined);
+    setModal(null);
+    setDirty(true);
+    scroll();
+  };
+  const change = (next: number, ref = reference, acceptLocal = false) => {
     const replaced = ref !== reference;
     if (replaced) {
       setArt(false);
@@ -280,6 +320,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
       ...prev,
       step: next,
       reference: ref,
+      local_confirmed: acceptLocal || (!replaced && prev.local_confirmed),
       visited: replaced ? [0] : [...new Set([...prev.visited, step])],
       ...(replaced
         ? {
@@ -323,8 +364,14 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
   const [target, setTarget] = useState(1);
   const move = (next: number) => {
     if (editing || locked || revision || invalid) return;
-    if (step === 0 && selected !== reference) {
-      if (draft.visited.length || dirty || cover || saved) {
+    if (step === 0 && next > 0 && selected === "none" && reference === "none" &&
+        shouldConfirmLocal(localFields, !!draft.local_confirmed, found, !!lookup.error || lookup.isPaused || lookup.isFetching)) {
+      setTarget(next);
+      setModal("local");
+      return;
+    }
+    if (step === 0 && selected !== reference && next >= 0) {
+      if (draft.visited.some(i => i > 0) || credits.length || Object.keys(choices).length || cover || saved) {
         setTarget(next);
         setModal("change");
         return;
@@ -375,7 +422,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
       <Button onClick={() => save.mutate("save")} disabled={saveDisabled} data-testid="norm-save">
         {t("norm.save")}
       </Button>
-      {step > 0 && (
+      {step > (hasRules ? -1 : 0) && (
         <Button disabled={editing || locked || invalid} onClick={() => move(step - 1)}>
           ← {t("norm.back")}
         </Button>
@@ -413,7 +460,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
               ? t("norm.done")
               : saved && !dirty && cover?.candidate_id === draft.cover?.candidate_id
                 ? t("norm.saved")
-                : t("norm.count", { n: total })}
+                : summaryCount}
           </div>
           {footer}
         </div>
@@ -430,6 +477,12 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
             </small>
           </div>
           <nav aria-label={t("norm.title")}>
+            {hasRules && <button
+              disabled={invalid || editing || !!revision || !!parts.cover?.nested}
+              aria-current={step === -1 ? "step" : undefined}
+              data-testid="norm-prepare" onClick={() => move(-1)}>
+              <span>{step !== -1 && includeRules ? "✓" : "·"}</span>{t("norm.prepare")}
+            </button>}
             {stages.map((k, i) => (
               <button
                 disabled={invalid || editing || !!revision || !!parts.cover?.nested}
@@ -446,18 +499,19 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
         </div>
         <div className="min-w-0 space-y-4">
           <small>
-            {t("norm.stage", { n: step + 1 })} · {remote ? reference : t("norm.local")}
+            {step < 0 ? t("norm.start") : <>{t("norm.stage", { n: step + 1 })} · {remote ? reference : t("norm.local")}
+              {hasRules && <> · {t(includeRules ? "norm.rulesIn" : "norm.rulesOut")}</>}</>}
           </small>
-          <h2>{t(stages[step]!)}</h2>
+          <h2>{t(step < 0 ? "norm.prepare" : stages[step]!)}</h2>
           <p>
-            {t(
+            {t(step < 0 ? "norm.prepareHint" :
               (
                 [
                   "norm.identityHint",
                   "norm.artistHint",
                   "norm.albumHint",
                   "norm.trackHint",
-                  "norm.artHint",
+                  includeRules && preview?.plan.tracks.some(track => track.pictures) ? "norm.artRules" : "norm.artHint",
                   "norm.summaryHint",
                 ] as const
               )[step]!,
@@ -494,11 +548,11 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                   <Spinner /> {t("common.loading")}
                 </div>
               )}
-              {!invalid && unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
+              {step >= 0 && !invalid && unavailable && <Alert tone="warn">{t("metadata.unavailable")}</Alert>}
               {remote && names.data?.chosen && names.data.chosen !== reference && (
                 <Alert tone="warn">{t("metadata.different")}</Alert>
               )}
-              {!invalid && !!unresolved.length && !busy && (
+              {step >= 0 && !invalid && !!unresolved.length && !busy && (
                 <Alert tone="warn">
                   {t("norm.suspended")}{" "}
                   {unresolved.map((k) => (
@@ -518,29 +572,12 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                   ))}
                 </Alert>
               )}
-              {issues.length > 0 && (
-                <details>
-                  <summary>
-                    {t("norm.providerIssues")} ({issues.length})
-                  </summary>
-                  {issues.map((v, i) => (
-                    <p key={i}>
-                      {SOURCE_NAME[v.source as keyof typeof SOURCE_NAME] ?? v.source} · {t.msg(v.error)}
-                    </p>
-                  ))}
-                </details>
-              )}
-              {(lookup.error || fill.error || names.error || matrix.error) && (
+              {step >= 0 && <ProviderIssues issues={issues} errors={[lookup.error, fill.error, names.error]}
+                partial={!!(found?.release_candidates.length || active || lang?.fields.length)}
+                busy={busy} retry={() => setRefresh(v => v + 1)} />}
+              {matrix.error && step === 5 && (
                 <Alert tone="error">
-                  {(lookup.error ?? fill.error ?? names.error ?? matrix.error)?.message}{" "}
-                  <Button
-                    onClick={() => {
-                      setRefresh((v) => v + 1);
-                      apply.reset();
-                    }}
-                  >
-                    {t("norm.retry")}
-                  </Button>
+                  {matrix.error.message} <Button onClick={() => void matrix.refetch()}>{t("norm.retry")}</Button>
                 </Alert>
               )}
               {invalid ? (
@@ -559,8 +596,16 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
               ) : (
                 <>
                   {draft.reviewNames && <Alert tone="warn">{t("norm.reviewAgain")}</Alert>}
+                  {step === -1 && preview && (
+                    <RuleBaseline preview={preview} includeRules={includeRules} disabled={locked}
+                      onChange={() => {
+                        if (credits.length || cover || Object.keys(choices).length || reference !== (base.saved_release ?? "none"))
+                          setModal("baseline");
+                        else switchRules();
+                      }} />
+                  )}
                   {step === 0 && (
-                    <Identify
+                    <Identify includeRules={includeRules} required={required}
                       album={data}
                       busy={busy}
                       result={found ?? album}
@@ -573,7 +618,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                     />
                   )}
                   {step === 1 && (
-                    <AlbumArtists
+                    <AlbumArtists includeRules={includeRules} simulatedTracks={data.tracks}
                       albumId={id}
                       edits={credits}
                       onChange={(v) => update({ credits: v, reviewNames: false })}
@@ -595,7 +640,9 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                   )}
                   {step === 4 && !art && (
                     <div className="norm-card space-y-3">
-                      <Cover albumId={id} has={!!data.album.cover} size={256} px={180} />
+                      {includeRules && preview?.plan.tracks.some(track => track.pictures) ?
+                        <p>{t("norm.pictureImpact", { n: preview.plan.tracks.filter(track => track.pictures).length })}</p> :
+                        <Cover albumId={id} has={!!data.album.cover} size={256} px={180} />}
                       <Button
                         onClick={() => {
                           setArt(true);
@@ -607,7 +654,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                   )}
                   {art && (
                     <div hidden={step !== 4}>
-                      <CoverReview
+                      <CoverReview includeRules={includeRules}
                         albumId={id}
                         release={reference}
                         filter="art"
@@ -645,7 +692,10 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                   )}
                   {step === 5 && matrix.isFetching && <Spinner />}
                   {step === 5 && matrix.data && (
-                    <MatrixReview data={matrix.data} tracks={data.tracks} albumKeys={ctx.schema.album} />
+                    <>
+                      {!!matrix.data.picture_changes && <Alert tone="info">{t("norm.pictureImpact", { n: matrix.data.picture_changes })}</Alert>}
+                      <MatrixReview includeRules={includeRules} data={matrix.data} tracks={data.tracks} albumKeys={ctx.schema.album} />
+                    </>
                   )}
                 </>
               )}
@@ -653,13 +703,15 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
           )}
         </div>
       </div>
+      {modal === "local" && <LocalConfirmation fields={localFields}
+        onBack={() => setModal(null)} onContinue={() => change(target, "none", true)} />}
       <Dialog
-        open={!!modal}
+        open={!!modal && modal !== "local"}
         onClose={() => setModal(null)}
         busy={locked}
         testId="norm-confirm"
         title={t(
-          modal === "restart"
+          modal === "baseline" ? "norm.switchRules" : modal === "restart"
             ? "norm.restart"
             : modal === "apply"
               ? "norm.apply"
@@ -685,14 +737,14 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
                 data-testid="norm-confirm-ok"
                 disabled={locked || (modal === "apply" && !canApply)}
                 onClick={() =>
-                  modal === "restart"
+                  modal === "baseline" ? switchRules() : modal === "restart"
                     ? save.mutate("restart")
                     : modal === "apply"
                       ? apply.mutate()
-                      : change(target, selected)
+                      : change(target, selected, selected === "none")
                 }
               >
-                {t(modal === "restart" ? "norm.restart" : modal === "apply" ? "norm.apply" : "norm.change")}
+                {t(modal === "baseline" ? "norm.switchRules" : modal === "restart" ? "norm.restart" : modal === "apply" ? "norm.apply" : "norm.change")}
               </Button>
             )}
           </>
@@ -700,7 +752,7 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
       >
         <p>
           {t(
-            modal === "restart"
+            modal === "baseline" ? "norm.switchHint" : modal === "restart"
               ? "norm.resetHint"
               : modal === "apply"
                 ? "norm.summaryHint"
@@ -731,7 +783,8 @@ function Session({ data, nextId, close, context, start, onRules }: Props & { con
         )}
         {modal === "apply" && (
           <p>
-            {t("norm.count", { n: total })} · {reference === "none" ? t("norm.local") : reference}
+            {includeRules && <strong className="block">{t("norm.combined")}</strong>}
+            {summaryCount} · {reference === "none" ? t("norm.local") : reference}
           </p>
         )}
         {error && <Alert tone="error">{error.message}</Alert>}

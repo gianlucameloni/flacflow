@@ -128,7 +128,6 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
         album={{ ...album, version_status: versionStatus }}
         tracks={tracks ?? []}
         exportAction={returnToExport}
-        onRun={() => runRules([])}
         selectionActive={selection.size > 0}
         onFocusTag={askFocus}
         onSpectrogram={() => {

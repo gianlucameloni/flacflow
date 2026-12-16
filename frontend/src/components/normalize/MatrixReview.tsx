@@ -33,6 +33,16 @@ export function ruleImpact(data: Matrix) {
       .map(key => ({ id, key, draft: draft[key], next: next[key], overlap: !equal(current[key], draft[key]) }));
   });
 }
+// Included rules form the baseline. Only fields touched by both stages are overrides.
+// Include a guide choice returning to the workspace value, even when the net diff is empty.
+function overrides(data: Matrix) {
+  return data.tracks.flatMap(({ id, before, rules, after }) => {
+    const current = clean(before), baseline = clean(rules), final = clean(after);
+    return [...new Set([...Object.keys(current), ...Object.keys(baseline)])]
+      .filter(key => !equal(current[key], baseline[key]) && !equal(baseline[key], final[key]))
+      .map(key => ({ id, key, baseline: baseline[key], final: final[key] }));
+  });
+}
 function byTrack(dest?: Destination) {
   const result = new Map<number, Output>();
   for (const output of dest?.outputs ?? []) for (const id of output.track_ids) result.set(id, output);
@@ -136,7 +146,11 @@ function Rows({ rows, keys, inspect }: { rows: Row[]; keys: string[]; inspect: (
   );
 }
 
-export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks: TrackView[]; albumKeys: string[] }) {
+export function MatrixReview({
+  data, tracks, albumKeys, includeRules = false,
+}: {
+  data: Matrix; tracks: TrackView[]; albumKeys: string[]; includeRules?: boolean;
+}) {
   const t = useT();
   const [view, setView] = useState(-1);
   const [disc, setDisc] = useState("");
@@ -190,7 +204,8 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
   const index = list.findIndex((r) => r.track.id === detail);
   const selected = list[index];
   const head = rows[0];
-  const rules = useMemo(() => ruleImpact(data), [data]);
+  const rules = useMemo(() => includeRules ? [] : ruleImpact(data), [data, includeRules]);
+  const changes = useMemo(() => includeRules ? overrides(data) : [], [data, includeRules]);
   const overlap = [...new Set(rules.filter(change => change.overlap).map(change => change.key))];
   const numbers = new Map(tracks.map(track => [track.id, numberOf(track)]));
   const label = (d: Destination) => d.profile + " · " + t.msg(d.label);
@@ -223,6 +238,36 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
           </div>
         )}
       </div>
+      {!dest && includeRules && (
+        <div className="norm-card space-y-2 text-sm" data-testid="norm-combined">
+          <p>{t("norm.combined")}</p>
+          {!!changes.length && (
+            <details data-testid="norm-rule-overrides">
+              <summary className="font-medium">
+                {t("norm.overrides")} · {[...new Set(changes.map(change => change.key))].join(", ")} ({changes.length})
+              </summary>
+              <div className="norm-table mt-2 max-h-64">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>{t("norm.field")}</th><th>{t("norm.fromRules")}</th><th>{t("norm.finalValue")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {changes.map(({ id, key, baseline, final }) => (
+                      <tr key={id + ":" + key}>
+                        <td>{numbers.get(id)}</td><th scope="row">{key}</th>
+                        <td><Values values={baseline} /></td>
+                        <td className="norm-delta"><Values values={final} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+        </div>
+      )}
       {!dest && !!rules.length && (
         <div className="space-y-1 rounded-lg border border-zinc-500/30 p-3 text-sm" data-testid="norm-rule-impact">
           {!!overlap.length && <p className="font-semibold text-amber-800 dark:text-amber-300">{t("guide.overlap", { tags: overlap.join(", ") })}</p>}
@@ -247,7 +292,7 @@ export function MatrixReview({ data, tracks, albumKeys }: { data: Matrix; tracks
         <p role="alert">{t("reviewPlan.incompatible")}</p>
       ) : (
         <>
-          {dest && <p>{t("norm.simulated")}</p>}
+          {dest && <p>{t(includeRules ? "norm.combinedExport" : "norm.simulated")}</p>}
           {rows.some((r) => r.output?.error || r.output?.loss_codes?.length) && <p role="status">{t("norm.loss")}</p>}
           {head && !!shared.length && (
             <>

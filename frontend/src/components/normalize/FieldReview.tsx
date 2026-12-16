@@ -138,6 +138,7 @@ export function FieldReview({ tracks, scope, proposals, choices, setChoices, pre
                     <td>
                       {!album && <small>{pos}</small>}
                       <strong>{p.tag}</strong>
+                      {p.disc && <small>{t("norm.forDisc", { disc: p.disc, n: p.ids.length })}</small>}
                       {p.required && <small className="norm-required">{t("norm.required")}</small>}
                       {(p.conflict || (p.current && editable && p.current !== pick.value)) && (
                         <small className="text-amber-600">{t("metadata.conflicts")}</small>

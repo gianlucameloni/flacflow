@@ -10,13 +10,11 @@ import { SourceBadge } from "./SourceBadge";
 import { FlowSteps } from "./FlowSteps";
 import { UndoRedo } from "./UndoRedo";
 import { albumStatus } from "./statusModel";
-import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
 
 export function AlbumHeader({
   album,
   tracks,
-  onRun,
   selectionActive,
   exportAction,
   onSpectrogram,
@@ -24,7 +22,6 @@ export function AlbumHeader({
 }: {
   album: AlbumSummary;
   tracks: TrackRow[];
-  onRun: () => void;
   selectionActive: boolean;
   exportAction?: ReactNode;
   onSpectrogram: () => void;
@@ -34,11 +31,12 @@ export function AlbumHeader({
   const draft = album.normalization_status;
   const model = albumStatus(album);
   const provider = album.provider_name ?? album.suggested_provider_name;
-  const filled = album.rules_fill ?? [];
+  const rulesIncluded = album.pipeline_pending && (!draft || draft.include_rules);
+  const filled = rulesIncluded ? album.rules_fill ?? [] : [];
   const missing = [...new Set(album.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
     .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag)))];
   const pendingOnly = model.level === "pending" && !model.decision.length && !model.suggestions.length;
-  const needsGuide = !!draft || !!missing.length || !!model.decision.length;
+  const needsGuide = !!draft || !!missing.length || !!model.decision.length || album.pipeline_pending;
   const first = tracks[0];
   const cover = first?.pictures[0];
   const coverInfo = cover ? t("workspace.embeddedCoverInfo", { width: cover.width, height: cover.height, mime: cover.mime ?? "", size: Math.round(cover.size / 1024) }) : undefined;
@@ -86,33 +84,27 @@ export function AlbumHeader({
           {t("workspace.goToExport")} <ArrowRight size={16} aria-hidden />
         </Link>)}
       </div>
-      {tracks.length > 0 && <section className="rounded-xl border border-zinc-500/30" data-testid="flow-buttons">
-        <div className="flex flex-wrap items-center gap-3 p-3">
-          <div className="min-w-0 flex-1 basis-96 space-y-2">
-            <h2 className="text-sm font-semibold">{t("guide.heading")}</h2>
-            {pendingOnly ? (!missing.length && <p className="text-sm">{t("guide.optional")}</p>) :
-              <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
-            {album.pipeline_pending && !!missing.length && <p className="text-sm">{t("guide.missing", { tags: missing.join(", ") })}</p>}
+      {tracks.length > 0 && <section className="space-y-3 rounded-xl border border-zinc-500/30 p-3" data-testid="flow-buttons">
+        <div className="flex flex-wrap items-center gap-3" data-testid="guided-summary">
+          <div className="min-w-0 flex-1 basis-96 space-y-1">
+            <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              {t("guide.heading")}
+              {album.pipeline_pending && <Badge>{t(draft && !draft.include_rules ? "norm.rulesOut" : "guide.preparation")}</Badge>}
+            </h2>
+            {!!missing.length && <p className="text-sm">{t("guide.missing", { tags: missing.join(", ") })}</p>}
+            {rulesIncluded && <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              {[provider, album.rules_use_common && t("be.label.pipeline_common")].filter(Boolean).join(" + ")}
+              {provider && !album.provider_name && ` (${t("guide.suggested")})`}
+              {" · "}{filled.length ? t("guide.filled", { tags: filled.join(", ") }) : t("guide.scope")}
+            </p>}
+            {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
           </div>
           <Link className={`btn ${needsGuide ? "btn-primary" : ""}`} data-testid="normalize-album" to="/album/$albumId"
             params={{ albumId: String(album.id) }} search={{review:"normalize"}}>
-            {draft ? t(draft.stale ? "guide.compare" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
+            {draft ? t(draft.stale ? "guide.compare" : draft.step < 0 ? "guide.resumeStart" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
           </Link>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-500/20 px-3 py-2 text-sm">
-          <span className="font-medium">{t("workspace.rulesLabel")} · {[provider, album.rules_use_common && t("be.label.pipeline_common")].filter(Boolean).join(" + ")}</span>
-          {provider && !album.provider_name && <Badge>{t("guide.suggested")}</Badge>}
-          {album.pipeline_pending && <Badge tone="warn" data-testid="pipeline-pending">{t("workspace.pendingThisAlbum")}</Badge>}
-          <div className="min-w-0 flex-1 basis-64 text-xs text-zinc-600 dark:text-zinc-400">
-            {t(draft ? "guide.savedOnly" : "guide.scope")}
-            {!!filled.length && <p>{t("guide.filled", { tags: filled.join(", ") })}</p>}
-          </div>
-          {!!album.rule_conflicts && <Badge tone="warn">{t("guide.overlap", { tags: album.rule_conflict_fields?.join(", ") ?? "" })}</Badge>}
-          <Button className="ml-auto" title={t("workspace.runTheRules")} size="sm" variant={album.pipeline_pending ? (needsGuide ? "secondary" : "primary") : "ghost"} data-testid="run-pipeline"
-            disabled={album.version_status === "excluded"} onClick={onRun} aria-haspopup="dialog">
-            {t("common.runRules2")}
-          </Button>
-        </div>
+        {!pendingOnly && <AlbumStatus album={album} density="strip" onFocusTag={onFocusTag} selectionActive={selectionActive} />}
       </section>}
     </div>
   );
