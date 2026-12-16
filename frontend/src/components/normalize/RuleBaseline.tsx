@@ -39,8 +39,8 @@ export function RuleBaseline({ preview, includeRules, onChange, disabled }: Prop
   const { plan, provider } = preview;
   const { keys, lost, pictures, totals } = useMemo(() => summarize(plan), [plan]);
   const profile = [
-    provider.use_common && t("be.label.pipeline_common"),
     provider.name,
+    provider.use_common && t("be.label.pipeline_common"),
   ].filter(Boolean).join(" + ");
   if (!plan.tracks.length) return null;
   return (

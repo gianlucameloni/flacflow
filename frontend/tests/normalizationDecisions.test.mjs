@@ -90,3 +90,15 @@ test("restoring a saved automatic decision requires the same reliability on refr
   const updated=propose(base,tracks,online({...date,ticked:false}));
   assert.deepEqual(compile(updated,saved).edits,[]);
 });
+
+test("missing track totals group by known disc and never assume the purchase is complete",()=>{
+  const context={...ctx,schema:{required:["TRACKTOTAL"],album:[],recommended:[]},tags:{
+    1:{DISCNUMBER:["1/2"]},2:{DISCNUMBER:["1"]},3:{DISCNUMBER:["2"]},4:{},5:{DISCNUMBER:["2"],TRACKTOTAL:["9"]},
+  }};
+  const rows=propose(context,[1,2,3,4,5].map(id=>({id})));
+  assert.deepEqual(rows.map(p=>[p.disc,p.ids,p.value,p.selected]),[
+    [1,[1,2],"",false],[2,[3],"",false],[undefined,[4],"",false],
+  ]);
+  assert.deepEqual(compile(rows,{[rows[0].key]:{value:"12",checked:true,manual:true}}).local_edits,
+    [{tag:"TRACKTOTAL",track_ids:[1,2],value:"12",source:"manual"}]);
+});

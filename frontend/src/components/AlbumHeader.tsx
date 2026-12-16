@@ -96,7 +96,7 @@ export function AlbumHeader({
           </div>
           <Link className={`btn ${needsGuide ? "btn-primary" : ""}`} data-testid="normalize-album" to="/album/$albumId"
             params={{ albumId: String(album.id) }} search={{review:"normalize"}}>
-            {draft ? t(draft.stale ? "guide.compare" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
+            {draft ? t(draft.stale ? "guide.compare" : draft.step < 0 ? "guide.resumeStart" : "guide.resume", { n: draft.step + 1 }) : t("norm.title")}
           </Link>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-zinc-500/20 px-3 py-2 text-sm">

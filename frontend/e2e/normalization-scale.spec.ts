@@ -30,7 +30,7 @@ test("300-track compilation keeps disc boundaries and keyboard navigation at 390
   };
   await page.route("**" + url + "/tracks", route => route.fulfill({ json: { ...source, tracks } }));
   await page.route("**" + url + "/normalization", route => route.fulfill({ json: {
-    ...context, tags: Object.fromEntries(tracks.map(track => [track.id, track.tags])),
+    ...context, rule_preview: null, tags: Object.fromEntries(tracks.map(track => [track.id, track.tags])),
   } }));
   await page.route("**" + url + "/metadata-review/preview", route => route.fulfill({ json: matrix }));
   await page.goto("/#/album/" + album!.id);

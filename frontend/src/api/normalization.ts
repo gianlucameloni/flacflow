@@ -1,6 +1,19 @@
-import type { IntlExportProjection, ReviewCommit, Tags } from "./types";
+import type { AlbumDiff, IntlExportProjection, ReviewCommit, Tags } from "./types";
+
+export interface RulePreview {
+  review_revision: string;
+  decision_revision: string;
+  tags: Record<number, Tags>;
+  removed: Record<number, string[]>;
+  provider: { name: string | null; source: "assigned" | "suggested" | "none"; use_common: boolean };
+  plan: AlbumDiff;
+  changed_tracks: number[];
+  changed_fields: Record<string, string[]>;
+}
 
 export interface AlbumContext {
+  rule_preview?: RulePreview | null;
+  online_fillable?: string[];
   review_revision: string;
   decision_revision?: string;
   changed_fields?: Record<string, string[]>;
@@ -11,11 +24,12 @@ export interface AlbumContext {
   precision: "year" | "full" | "keep";
   tags: Record<number, Tags>;
   version: string;
-  draft: { decision_revision?: string; revision: string; decisions: string } | null;
+  draft: { include_rules?: boolean; decision_revision?: string; revision: string; decisions: string } | null;
 }
 
 export type Decision = ReviewCommit & {
   draft_version: string;
+  include_rules?: boolean;
   local_edits: { tag: string; value: string; track_ids: number[]; source: "manual" | "consensus" }[];
 };
 

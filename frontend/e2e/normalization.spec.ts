@@ -11,6 +11,8 @@ test("guided normalization saves a draft, previews all tracks and writes only on
   await page.getByTestId("normalize-album").click();
   const dialog=page.getByTestId("normalization");
   const next=page.getByTestId("norm-next");
+  await expect(page.getByTestId("norm-include-rules")).toBeChecked();
+  await next.click();
   await page.getByTestId("norm-lookup").click();
   await page.getByTestId("norm-candidate").first().click();
   await next.click();
@@ -109,7 +111,11 @@ test("identification recommends online lookup for missing dates without starting
   page.on("request",r=>{if(/\/(online-fill|intl-titles)(\?|$)/.test(r.url()))requests.push(r.url())});
   await page.emulateMedia({colorScheme:"dark"});
   await page.goto("/#/album/"+album!.id+"?review=normalize");
+  await page.getByTestId("norm-next").click();
   await expect(page.getByTestId("norm-missing")).toContainText("DATE (6 tracks)");
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-local-continue").click();
+  await page.getByTestId("norm-step-0").click();
   await page.getByTestId("norm-next").click();
   await page.getByTestId("norm-step-5").click();
   const table=page.getByTestId("norm-matrix").locator(".norm-scroll");

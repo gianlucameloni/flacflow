@@ -22,6 +22,7 @@ test("the album guide resumes the same draft and opens a separate whole-album ru
   await page.keyboard.press("Escape");
   const open = header.getByTestId("normalize-album");
   await open.click();
+  await page.getByTestId("norm-include-rules").uncheck();
   const dialog = page.getByTestId("normalization");
   await page.getByTestId("norm-step-2").click();
   const date = dialog.getByRole("textbox", { name: /^DATE / });
