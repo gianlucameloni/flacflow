@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PipelineRequest, TrackRow } from "../api/types";
@@ -85,16 +85,22 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   // scope of "Applica regole": the selected tracks, else every album
   const ruleAlbums = (albumsQ.data ?? []).filter((a) => !a.version_status).map((a) => a.id);
   const ruleIds = new Set(ruleAlbums);
-  const runRules = (ids: number[]) => {
-    const selected = new Set(ids);
-    const readyTracks = (all ?? []).filter((track) => selected.has(track.id) && ruleIds.has(track.album_id)).map((track) => track.id);
-    if (ids.length > 0) {
-      if (readyTracks.length > 0) setRequest({ track_ids: readyTracks });
-    } else if (ruleAlbums.length > 0) {
+  const selectedIds = (all ?? []).filter(track => selection.has(track.id) && ruleIds.has(track.album_id)).map(track => track.id);
+  const selecting = selection.size > 0;
+  const runRules = () => {
+    if (selecting) {
+      // An ineligible selection must never fall back to all albums.
+      if (selectedIds.length) setRequest({ track_ids: selectedIds });
+    } else if (ruleAlbums.length) {
       setRequest({ album_ids: ruleAlbums });
     }
   };
-  const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRulesOnAll");
+  const skipped = selection.size - selectedIds.length;
+  const rulesTitle = selecting
+    ? skipped ? t("workspaceReview.eligibleSelection", { selected: selection.size, n: selectedIds.length })
+      : t("workspace.runRulesOnN", { n: selectedIds.length })
+    : ruleAlbums.length === albumsQ.data?.length ? t("workspace.runTheRulesOnAll")
+      : t("workspaceReview.eligibleAlbums", { n: ruleAlbums.length });
 
   const textFilter = (
     <div className="relative">
@@ -152,7 +158,20 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
   return (
     <div className="space-y-3">
       {/* the flow buttons come from the albums query: they are there before the tracks have loaded */}
-      <WorkflowButtons slot={flowSlot} onRun={() => runRules([...selection])} title={rulesTitle} runDisabled={ruleAlbums.length === 0} />
+      <WorkflowButtons
+        slot={flowSlot} onRun={runRules} title={rulesTitle}
+        selectedTracks={selecting ? selectedIds.length : undefined}
+        runDisabled={selecting ? !selectedIds.length : !ruleAlbums.length}
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <h2 className="flex items-center gap-1.5 font-semibold uppercase tracking-wide">
+          <SlidersHorizontal size={14} aria-hidden />{t("workspaceReview.manual")}
+        </h2>
+        <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-700" aria-hidden />
+        <span data-testid="tracks-scope">
+          {rulesTitle} · {t("workspaceReview.exportScope")}
+        </span>
+      </div>
       {loading ?? (
         <TrackWorkbench
           tracks={filtered}
@@ -171,7 +190,7 @@ export function AllTracksView({ flowSlot }: { flowSlot?: HTMLElement | null }) {
           checkRequest={(ids) => (ids.length > 0 ? { track_ids: ids } : { all: true })}
         />
       )}
-      <PipelineDialog request={request} title={t("common.runRules")} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={rulesTitle} onClose={() => setRequest(null)} />
     </div>
   );
 }
