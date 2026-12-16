@@ -38,19 +38,37 @@ def reference(client):
         return s.exec(select(AlbumRelease.release)).first()
 
 
-def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, night_album, settings):
+def test_explicit_title_spelling_from_guided_preview_to_file(client, draft, night_album, settings, monkeypatch):
     from test_export import plan, run_export
     from test_export_opus_aac_playlists import put_profile
     from test_intl_titles import STD, flac_of
 
+    from flacflow.core import intl_titles as it
+
     url, _, ids = draft
+    assert client.put("/api/settings/general", json={"itunes_metadata": True}).is_success
     tid = ids[0]
     edit(client, tid, [{"op": "set", "key": "TITLE", "values": ["pure circle"]}])
     profile = put_profile(client, flac={"template": STD, "intl_titles": "intl_keep"})
     state = client.get(f"/api/albums/{night_album}/normalization").json(raw=True)
+    ref = "itunes:12345"
+
+    def result(*args, **kwargs):
+        rows = [{"tag": "TITLE", "track_ids": [tid], "current": "pure circle", "existing": None}]
+        candidate = it.Cand("TITLE", "Pure Circle", "itunes", "official", "full", it.Msg("intl.detail_bare"),
+                            track_id=tid, confirmed=True, release=ref, market="US", track_ref="456")
+        return {"chosen": ref, "release_candidates": [{"id": ref}], "fields": it.build_fields(rows, [candidate])}
+
+    monkeypatch.setattr(it, "search", result)
+    offers = client.get(f"/api/albums/{night_album}/intl-titles", params={"release": ref}).json(raw=True)
+    field = offers["fields"][0]
+    assert field["recommended"] is None and field["candidates"][0]["style_only"]
     body = {
         "revision": state["review_revision"], "matrix": True, "draft_version": state["version"],
-        "intl_edits": [{"tag": "TITLE", "track_ids": [tid], "original": "pure circle", "value": "Pure Circle"}],
+        "release": ref, "save_identity": True,
+        "intl_edits": [{"tag": "TITLE", "track_ids": [tid], "source": "itunes", "value": "Pure Circle",
+                        "evidence": {"release": ref, "market": "US", "track_ref": "456", "kind": "official",
+                                     "script": "Latn", "status": "commercial", "subject": "track"}}],
     }
     preview = client.post(url + "/preview", json=body)
     assert preview.is_success, preview.text

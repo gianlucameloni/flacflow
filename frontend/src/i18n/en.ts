@@ -82,6 +82,8 @@ export const en: Record<MessageKey, Message> = {
   "norm.back": "Back",
   "norm.next": "Next",
   "norm.pending": "Needs review only",
+  "norm.caseHint": "Capitalization changes are optional. Select them to use the edition’s spelling in TITLE_INTL and keep TITLE unchanged.",
+  "norm.useCase": "Use edition capitalization ({n})",
   "norm.optional": "Select optional values too ({n})",
   "norm.defaults": "Missing required fields with reliable suggestions and verified official variants are preselected.",
   "norm.use": "Use",
