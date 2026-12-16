@@ -220,3 +220,11 @@ def test_compatible_thirteen_track_edition_preferred_to_deluxe(monkeypatch):
     result, _ = online_fill.identify(local, None, None, None, "", "")
     assert result.chosen.ref == MB_REF and result.chosen.info["verified_tracks"] == 13
     assert result.releases[1].confidence == "low"
+
+
+def test_direct_manual_link_extracts_only_product_id(monkeypatch):
+    net = use(monkeypatch, mb_night())
+    for identifier in (f"https://musicbrainz.org/release/{MB_ID}?private=1", MB_ID):
+        result, _ = online_fill.identify(night(), None, None, f"id:{identifier}", "", "")
+        assert result.chosen.ref == MB_REF
+    assert net.calls and all("private" not in url for url in net.calls)

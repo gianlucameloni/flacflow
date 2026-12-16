@@ -900,7 +900,7 @@ test("a low-confidence release offers explicit choices during export and saves o
     confidence: "low", date: "2018-12-05", date_matches: false, store: "US", provides: provides(true, false, 4, 4), detail: msg("iTunes") };
   const second = { ...first, id: "itunes:102", title: "Guide and Devote EP", confidence: "full", date: "2024-12-18", date_matches: true };
   const seen = { gets: [] as string[], posts: [] as unknown[] };
-  await mockLookup(page, (release) => {
+  await mockLookup(page, (release: string | null) => {
     const picked = release === second.id;
     const field = (tag: string, trackIds: number[], original: string, suggestion: string, existing: string) => ({
       ...fld(tag, trackIds, original, [cand(picked ? existing : suggestion, "itunes", "official", { confidence: picked ? "full" : "low", release: picked ? second.id : first.id })], picked ? 0 : null),
@@ -916,7 +916,7 @@ test("a low-confidence release offers explicit choices during export and saves o
   }, seen);
   let exporting = true;
   const run: ExportRun = {
-    id: 1, status: "running", error: null, profile_name: profile.name, destinations: ["flac", "mp3"], policy: "skip",
+    id: 1, status: "running", can_retry_failed: false, error: null, profile_name: profile.name, destinations: ["flac", "mp3"], policy: "skip",
     created_at: "2026-01-01T10:00:00Z", finished_at: null, cleanup: null, replaygain: null,
     totals: { total: 4, done: 0, pending: 3, running: 1, written: 0, verified: 0, verify_failed: 0, skipped: 0, error: 0, cancelled: 0 },
     by_destination: {}, albums: [], current: [], eta_seconds: null,

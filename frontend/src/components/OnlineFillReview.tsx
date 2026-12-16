@@ -105,8 +105,22 @@ export function OnlineFillReview({ albumId, onClose, release, field, mode, choos
 
   const submitSearch = (e: FormEvent) => {
     e.preventDefault();
-    const query = albumQuery || countQuery || idQuery
-      ? [["artist", qText], ["album", albumQuery], ["tracks", countQuery], ["id", idQuery]].filter(([, value]) => value?.trim()).map(([key, value]) => key + ":" + value?.trim().replaceAll("|", " ")).join("|")
+    // Keep tracking parameters and user information out of workspace request logs.
+    let product = idQuery.trim();
+    if (/^https?:/i.test(product)) {
+      try {
+        const link = new URL(product);
+        product = link.username || link.password ? "" : link.origin + link.pathname;
+      } catch {
+        product = "";
+      }
+      if (!product) {
+        toast(t("be.edition.invalid_release"), "error");
+        return;
+      }
+    }
+    const query = albumQuery || countQuery || product
+      ? [["artist", qText], ["album", albumQuery], ["tracks", countQuery], ["id", product]].filter(([, value]) => value?.trim()).map(([key, value]) => key + ":" + value?.trim().replaceAll("|", " ")).join("|")
       : qText.trim();
     setRejected(undefined);
     setEditionRef("");

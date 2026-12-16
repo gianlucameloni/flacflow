@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .. import cover_search, tag_formats
+from .. import album_context, cover_search, tag_formats
 from . import edition, http, itunes
 from . import identity as ident
 
@@ -89,7 +89,10 @@ def discover(
             errors.append({"source": source, "error": cover_search.provider_error(exc)})
 
     manual = ident.filters(query)
-    refs = [release, manual.get("id")]
+    identifier = manual.get("id", "")
+    if edition._MB_ID.fullmatch(identifier):
+        identifier = "musicbrainz:" + identifier.lower()
+    refs = [release, album_context.product_ref(identifier) or identifier]
     if not query:
         refs.append(album.identifiers.get("product"))
         if mid := album.identifiers.get("MUSICBRAINZ_ALBUMID"):
