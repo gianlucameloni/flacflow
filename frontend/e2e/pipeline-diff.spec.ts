@@ -24,7 +24,9 @@ test("mobile review groups exact changes, expands with the keyboard and keeps fi
   });
   await page.route("**/api/pipeline/apply",route=>route.fulfill({status:409,json:{detail:"Stale preview"}}));
   await page.goto("/#/album/"+id);
-  await page.getByTestId("run-pipeline").click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-rules").click();
+  await page.getByTestId("advanced-run").click();
   const dialog=page.getByTestId("pipeline-dialog");
   const rows=dialog.getByTestId("pipeline-change");
   await expect(rows).toHaveCount(4);
@@ -55,7 +57,9 @@ test("choosing a different rules profile refreshes the comparison and discloses 
   const [album] = await api.albums();
   const id = album!.id;
   await page.goto("/#/album/"+id);
-  await page.getByTestId("run-pipeline").click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-rules").click();
+  await page.getByTestId("advanced-run").click();
   const dialog=page.getByTestId("pipeline-dialog");
   const provider=dialog.getByTestId("pipeline-provider");
   await expect(provider).toBeEnabled();
@@ -69,6 +73,8 @@ test("choosing a different rules profile refreshes the comparison and discloses 
   await expect(dialog.getByText(/La conferma aggiorna il profilo/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await page.getByTestId("run-pipeline").click();
+  await page.getByTestId("more-button").click();
+  await page.getByTestId("advanced-rules").click();
+  await page.getByTestId("advanced-run").click();
   await expect(provider).toHaveValue(current);
 });

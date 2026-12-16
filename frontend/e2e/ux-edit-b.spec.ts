@@ -46,7 +46,7 @@ test("album header: title, meta line, Regole, Applica regole, Export; no status 
   await expect(header.getByTestId("album-meta")).toContainText("FLAC");
   await expect(header.getByTestId("more-button")).toBeVisible();
   await expect(header.getByTestId("normalize-album")).toBeVisible();
-  await expect(header.getByTestId("run-pipeline")).toContainText("Applica regole…");
+  await expect(header.getByTestId("run-pipeline")).toHaveCount(0);
   await expect(header.getByTestId("go-export")).toBeVisible();
   await expect(header.getByTestId("details-toggle")).toContainText("Info album");
   await expect(page.getByTestId("status-pill")).toHaveCount(0);
@@ -72,11 +72,15 @@ test("To review strip: a decision and a suggestion, only the decision counts; hi
   const order = await strip.locator("li[data-testid=status-item], li[data-testid=suggestion-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
   expect(order.lastIndexOf("status-item")).toBeLessThan(order.indexOf("suggestion-item"));
 
+  const action = page.getByTestId("normalize-album");
+  const top = () => action.evaluate((el) => el.getBoundingClientRect().top);
+  const expandedTop = await top();
   // hide: one summary line, remembered for the user across reloads
   await page.getByTestId("strip-toggle").click();
   await expect(strip).toHaveAttribute("data-collapsed", "1");
   await expect(page.getByTestId("strip-summary")).toContainText("DISCTOTAL dice 2 dischi");
   await expect(strip.getByTestId("suggestion-item")).toHaveCount(0);
+  expect(Math.abs((await top()) - expandedTop)).toBeLessThan(1);
   await page.reload();
   await expect(page.getByTestId("review-strip")).toHaveAttribute("data-collapsed", "1");
   await page.getByTestId("strip-toggle").click();

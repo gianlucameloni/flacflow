@@ -103,6 +103,7 @@ export function AdvancedTools(props: Props) {
         </>}
         {section === "rules" && <>
           <MenuHeading>{props.rulesScope}</MenuHeading>
+          {album?.normalization_status && <p className="px-3 py-1 text-xs">{t("guide.savedOnly")}</p>}
           {action(t("advanced.preview"), props.run, "advanced-run")}
           <MenuSep />
           {album && <>

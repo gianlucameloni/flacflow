@@ -219,13 +219,16 @@ For disc totals, inconsistent values of the same tag, or formatting findings on 
 
 The album header keeps the purchase, history, **Album info**, **Advanced tools** and export together. The **Guided review** card pairs decisions and optional suggestions with **Normalize album**. Open an existing draft from here or from its row in **By album**. In **All tracks**, select tracks from a single album to open its detail page.
 
-The rules row identifies the effective profile, including a suggested profile and any shared rules. **Apply rules…** here previews the entire album even when the grid has a filter or selection. For a subset use the selection bar. You can run rules before or after normalization. They read confirmed workspace values. An unfinished draft stays separate.
+The summary distinguishes fields the rules can fill from gaps that still need your attention. Suggestions expand below the summary. To run rules independently, choose **Advanced tools → Rules → Preview and apply…**. This uses confirmed workspace values for the selected tracks or the whole album with no selection. Batch actions remain available in **By album**.
 
 ### Normalize album
 
-Select **Normalize album** in the workspace or in the album header. You can move between six steps, go back or open the summary at any time.
+Select **Normalize album**. When the effective provider or shared rules would change the album, **Prepare album** shows a local simulation before identification. Inspect additions, replacements, deletions and artwork. Check disc totals carefully for partial purchases. Clear **Include rules in the draft** to work from the existing values. A suggested profile stays unassigned. Direct shortcuts to individual steps start from the workspace for new drafts. Saved drafts remember their choice.
+
+You can navigate the six review steps in either direction. Returning to preparation and switching the starting values asks before resetting dependent edits. Closing without saving or applying leaves the workspace unchanged.
 
 1. **Identification** compares the purchase with catalog editions. Search by metadata or paste a supported release link. Compare track order, durations, dates and identifiers. A recognized track can also appear on a compilation. Check the full edition before taking its label or release date. You can continue with local data alone.
+   If required fields could still be found online, confirm once to proceed locally. A partial lookup leaves available results usable. Expand the details or retry if a catalog is unavailable.
 2. **Artists** separates names and join phrases. Confirm the boundaries or enter individual names. Keep the order of each credit, including reversed track credits. Review international names where applicable.
 3. **Album** shows shared fields under the active tag schema. Safe missing required values and verified missing language variants can be selected in advance. Review replacements individually. DATE follows your precision setting. ORIGINALDATE keeps its own precision.
 4. **Tracks** covers titles, language variants and other track fields. Filter pending items without losing your edits.
@@ -236,7 +239,7 @@ Select **Normalize album** in the workspace or in the album header. You can move
 
 **Apply to workspace** confirms the edition and selected changes together. One Undo restores the previous state. Run **Export** separately when you are ready to create files. The individual review tools and bulk operations remain available.
 
-In the Workspace summary, expand the rules preview to compare the proposed values with the effect of running the rules separately. Check warnings about fields that would change again. After confirmation, **Review rules…** opens a fresh preview when rules would still change the album. Applying rules creates its own undo step.
+When preparation is included, the summary compares the original workspace with the combined result. Explicit edits take precedence over the simulated rules. Confirmation applies both in a single undoable operation. When rules are excluded, you can inspect their possible effects separately and preview them after confirmation.
 
 In a rules preview, compare before and after values. Expand grouped changes to see the affected files. Filters only change what you see. **Apply** covers the full preview, including hidden rows. Cancel and change the selection to change the scope.
 
@@ -311,7 +314,7 @@ Prepared images are temporary and private to your workspace. Closing the workspa
 
 The album list, the *All tracks* view and the album page share one toolbar row under the content header, in the same place.
 
-- In the workspace, **Apply rules…** acts on the selection or the eligible albums in the workspace. **Go to export** starts with ready albums selected. The album detail page has its own whole-album rules row and export link.
+- In the workspace, **Apply rules…** acts on the selection or the eligible albums in the workspace. **Go to export** starts with ready albums selected. The album page keeps its export link and offers independent rules through **Advanced tools**.
 - Keep filtering, columns and editing close to the grid. Use **Advanced tools** for less frequent operations. In **Columns**, temporarily show all populated tags and restore your column layout afterwards.
 
   In *All tracks*, **Album: all ▾** limits the grid to one album and **Show: All ▾** narrows it down: *All (n)*, *Modified (n)* (tracks with at least one changed tag), *Missing required (n)* (a track without one of ALBUMARTIST, ALBUM, DATE, DISCTOTAL, TRACKTOTAL, the tags the *check required* rule checks), *Integrity problems (n)* and *Suspects (n)* (the last two turn their column on while they are active). An option with no tracks is disabled. The choice lasts for the session: it survives the switch to *By album* and back, and is reset when the workspace changes. With grouping on, each album header shows its cover, name, artist and track count, the status pill (click it for the items to fix, like in *By album*) and the suggestion badges; the ▾/▸ chevron collapses the album, and its checkbox selects the album's tracks: when the selection is exactly all the tracks of one album, the side panel switches to *album mode* and writes the album fields to that album only.

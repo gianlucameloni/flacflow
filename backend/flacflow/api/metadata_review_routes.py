@@ -265,9 +265,14 @@ def preview(
         by_id = {t.id: overlay.align_alternatives(p.current_tags, t.tags)
                  for p, t in zip(proposed, result.tracks, strict=True)}
     if body.matrix:
+        # Project the selected image hash only. Content verification and ingest happen at apply time.
+        if body.cover and body.cover.sha256:
+            _merge_cover(changes, input_base, body.cover.sha256)
         lossy = [t for t in tracks if t.lossy]
         return {
             "rules_provider": provider,
+            "changed_tracks": len(changes),
+            "picture_changes": sum("pictures" in c.after for c in changes),
             "tracks": [{
                 "id": t.id,
                 "before": T.writable(t.current_tags),

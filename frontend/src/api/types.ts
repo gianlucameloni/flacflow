@@ -205,7 +205,7 @@ export type SourceKind = "lossless" | "lossy" | "mixed";
 export interface AlbumSummary {
   rules_fill?: string[];
   rules_use_common?: boolean;
-  normalization_status?: { step: number; stale: boolean; changed_tracks: number[] } | null;
+  normalization_status?: { include_rules?: boolean; step: number; stale: boolean; changed_tracks: number[] } | null;
   rule_conflicts?: number;
   rule_conflict_fields?: string[];
   has_liner_notes?: boolean;

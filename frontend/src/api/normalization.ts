@@ -34,6 +34,8 @@ export type Decision = ReviewCommit & {
 };
 
 export type Matrix = IntlExportProjection & {
+  changed_tracks?: number;
+  picture_changes?: number;
   rules_provider?: { use_common: boolean; name: string | null; source: "assigned" | "suggested" | "none" };
   tracks: { id: number; before: Tags; after: Tags; rules: Tags }[];
   before: IntlExportProjection["destinations"];

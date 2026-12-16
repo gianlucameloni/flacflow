@@ -12,7 +12,6 @@ import { albumTitle } from "../../lib";
 import { AlbumArtists } from "../AlbumArtists";
 import { Cover } from "../Cover";
 import { CoverReview } from "../CoverReview";
-import { SOURCE_NAME } from "../intlShared";
 import type { Parts } from "../reviewDraft";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -280,9 +279,11 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
     },
   });
   const locked = save.isPending || apply.isPending || undo.isPending;
+  const finalCount = step === 5 && !matrix.isFetching ? matrix.data?.changed_tracks : undefined;
+  const summaryCount = finalCount != null ? t("norm.affected", { n: finalCount }) : t("norm.count", { n: total });
   const canApply =
     !coverExpired &&
-    total > 0 &&
+    total > 0 && (finalCount !== 0 || body.save_identity) &&
     !!matrix.data &&
     !matrix.error &&
     !busy &&
@@ -459,7 +460,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
               ? t("norm.done")
               : saved && !dirty && cover?.candidate_id === draft.cover?.candidate_id
                 ? t("norm.saved")
-                : t("norm.count", { n: total })}
+                : summaryCount}
           </div>
           {footer}
         </div>
@@ -510,7 +511,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   "norm.artistHint",
                   "norm.albumHint",
                   "norm.trackHint",
-                  "norm.artHint",
+                  includeRules && preview?.plan.tracks.some(track => track.pictures) ? "norm.artRules" : "norm.artHint",
                   "norm.summaryHint",
                 ] as const
               )[step]!,
@@ -639,7 +640,9 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 4 && !art && (
                     <div className="norm-card space-y-3">
-                      <Cover albumId={id} has={!!data.album.cover} size={256} px={180} />
+                      {includeRules && preview?.plan.tracks.some(track => track.pictures) ?
+                        <p>{t("norm.pictureImpact", { n: preview.plan.tracks.filter(track => track.pictures).length })}</p> :
+                        <Cover albumId={id} has={!!data.album.cover} size={256} px={180} />}
                       <Button
                         onClick={() => {
                           setArt(true);
@@ -689,7 +692,10 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
                   )}
                   {step === 5 && matrix.isFetching && <Spinner />}
                   {step === 5 && matrix.data && (
-                    <MatrixReview includeRules={includeRules} data={matrix.data} tracks={data.tracks} albumKeys={ctx.schema.album} />
+                    <>
+                      {!!matrix.data.picture_changes && <Alert tone="info">{t("norm.pictureImpact", { n: matrix.data.picture_changes })}</Alert>}
+                      <MatrixReview includeRules={includeRules} data={matrix.data} tracks={data.tracks} albumKeys={ctx.schema.album} />
+                    </>
                   )}
                 </>
               )}
@@ -778,7 +784,7 @@ function Session({ data: input, nextId, close, context, start, onRules }: Props 
         {modal === "apply" && (
           <p>
             {includeRules && <strong className="block">{t("norm.combined")}</strong>}
-            {t("norm.count", { n: total })} · {reference === "none" ? t("norm.local") : reference}
+            {summaryCount} · {reference === "none" ? t("norm.local") : reference}
           </p>
         )}
         {error && <Alert tone="error">{error.message}</Alert>}
