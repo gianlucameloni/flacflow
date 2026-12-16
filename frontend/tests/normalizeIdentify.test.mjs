@@ -7,7 +7,7 @@ const server = await createServer({
   configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true }, logLevel: "silent",
 });
-const { automaticReference, declaredTotal, identifier } = await server
+const { automaticReference, declaredTotal, identifier, missingOnlineTags } = await server
   .ssrLoadModule("/src/components/normalize/Identify.tsx").finally(() => server.close());
 
 test("a single observed file cannot stand for a declared album", () => {
@@ -46,4 +46,16 @@ test("automatic selection requires a unique verified edition and respects saved 
     { release_candidates: [{ ...candidate, verified_tracks: 1 }] },
     { release_candidates: [{ ...candidate, reasons: ["date_conflict"] }] },
   ]) assert.equal(automaticReference({ ...lookup, ...patch }, 13), null);
+});
+
+test("lookup advice counts only outstanding gaps with an online action", () => {
+  const missing = (tag) => ({ key: "tag_missing:" + tag,
+    action: { secondary: [{ type: "review", review_kind: "online_fill", tag }] } });
+  const album = {findings: [
+    missing("DATE"), missing("DATE"), { ...missing("GENRE"), dismissed: true },
+    {key:"tag_missing:TRACKNUMBER"}, missing("LABEL"),
+  ]};
+  const tracks = [{tags:{DATE:["2019"], LABEL:["Studio"]}}, {tags:{DATE:[" "], LABEL:["Studio"]}}];
+  assert.deepEqual(missingOnlineTags({album,tracks}), [{tag:"DATE",n:1}]);
+  assert.deepEqual(missingOnlineTags({album,tracks:tracks.slice(0,1)}), []);
 });

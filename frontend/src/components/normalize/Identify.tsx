@@ -5,8 +5,24 @@ import { useT } from "../../i18n";
 import { albumTitle } from "../../lib";
 import { EditionMatch, type EditionComparison } from "../EditionMatch";
 import { MatchReasons, releaseFacts, releaseLabel, SOURCE_NAME } from "../intlShared";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+
+// Reuse active review actions so schema exclusions and "Keep as is" carry over.
+export function missingOnlineTags(album: AlbumTracks) {
+  const tags = new Set<string>();
+  for (const finding of album.album.findings) {
+    if (finding.dismissed || !finding.key.startsWith("tag_missing:")) continue;
+    for (const action of finding.action?.secondary ?? []) {
+      if (action.type === "review" && action.review_kind === "online_fill" && action.tag) tags.add(action.tag);
+    }
+  }
+  return [...tags].flatMap((tag) => {
+    const n = album.tracks.filter((track) => !lookup(track.tags, tag)?.some((v) => v.trim())).length;
+    return n ? [{ tag, n }] : [];
+  });
+}
 
 interface Props {
   album: AlbumTracks;
@@ -256,6 +272,7 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
   const automatic = useRef(false);
   const options = result?.release_candidates ?? [];
   const matched = options.find((r) => r.id === selected);
+  const missing = !result && !busy && selected === "none" ? missingOnlineTags(album) : [];
   const a = album.album;
   const count = album.tracks.length;
   const declared = result ? (result.declared_tracks ?? null) : declaredTotal(album.tracks);
@@ -330,9 +347,22 @@ export function Identify({ album, result, busy, selected, select, search }: Prop
         />
       )}
       <div hidden={!!comparison && options.length > 0} className="space-y-4">
+        {missing.length > 0 && (
+          <Alert
+            tone="warn"
+            data-testid="norm-missing"
+            id="norm-missing"
+            title={t("norm.missingOnline", {
+              fields: missing.map(({ tag, n }) => tag + " (" + t("count.track", { n }) + ")").join(" · "),
+            })}
+          >
+            {t("norm.suggestLookup")}
+          </Alert>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="primary"
+            aria-describedby={missing.length ? "norm-missing" : undefined}
             data-testid="norm-lookup"
             disabled={busy}
             onClick={() => {
