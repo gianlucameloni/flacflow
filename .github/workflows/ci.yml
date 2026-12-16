@@ -2,6 +2,8 @@ name: CI & release
 
 on:
   pull_request:
+    # `labeled`: adding the full-ci label reruns the suite with the macOS build
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
 
@@ -16,11 +18,15 @@ jobs:
   # Docs-only changes (markdown, docs/, compose.yaml) skip the test jobs. A skipped job counts as passed for the
   # required status checks, so such a PR can merge without running the suite (a path filter on the trigger would
   # leave the required checks pending forever).
+  #
+  # macOS runners are few and shared, and their queue held whole runs for up to an hour: a pull request builds the
+  # macOS bundle only when it touches packaging or dependencies, or carries the full-ci label; main always does.
   changes:
     name: Detect code changes
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,14 +38,21 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL_CI: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "macos=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if git diff --name-only "$BASE" "$GITHUB_SHA" | grep -qvE '^(docs/|.*\.md$|compose\.yaml$)'; then
+          files="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          if grep -qvE '^(docs/|.*\.md$|compose\.yaml$)' <<< "$files"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$FULL_CI" = true ] || grep -qE '^(packaging/|backend/(pyproject\.toml|uv\.lock|flacflow/__main__\.py)$|frontend/package(-lock)?\.json$|scripts/make_samples\.py$|\.github/workflows/(ci|standalone)\.yml$)' <<< "$files"; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
 
   backend:
@@ -149,12 +162,17 @@ jobs:
       - run: python packaging/smoke.py
 
   standalone:
-    needs: frontend
+    needs: [changes, frontend]
     uses: ./.github/workflows/standalone.yml
+    with:
+      macos: ${{ needs.changes.outputs.macos == 'true' }}
 
+  # Runs once the native bundles are ready, after the release: the tag and the image no longer wait for the macOS
+  # queue. If a bundle fails, the version stays without archives and the stable channels on the previous one:
+  # "Re-run failed jobs" on this run (artifacts last a day) attaches them.
   attach-archive:
     name: Attach local build to release
-    needs: release
+    needs: [release, standalone]
     if: needs.release.outputs.published == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -297,7 +315,7 @@ jobs:
   release:
     name: Release (semantic-release)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, container, e2e, local, standalone]
+    needs: [backend, frontend, container, e2e, local]
     runs-on: ubuntu-24.04   # pinned: the 26.04 image hit a very slow apt mirror
     permissions:
       contents: write        # tags + GitHub Releases
