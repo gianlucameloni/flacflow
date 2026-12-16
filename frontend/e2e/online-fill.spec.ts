@@ -186,7 +186,6 @@ test("«Check against online databases»: a row that looks different is never ti
   await page.goto(`/#/album/${a.id}`);
   expect(seen.gets).toHaveLength(0); // no permanent finding, nothing asked until the user asks
   await page.getByTestId("more-button").click();
-  await page.getByTestId("advanced-direct").click();
   await page.getByTestId("online-validate-menu").click();
   await expect(page).toHaveURL(/review=online_fill/);
   await expect(page).toHaveURL(/mode=validate/);

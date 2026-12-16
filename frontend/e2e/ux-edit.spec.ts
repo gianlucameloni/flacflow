@@ -148,9 +148,8 @@ test("editing screens, block A: 'Applica regole…' and 'Vai all'export' at page
   await expect(page.getByTestId("normalize-album")).toBeVisible();
   await expect(bar.getByTestId("run-pipeline")).toHaveCount(0);
   await expect(bar.getByTestId("go-export")).toHaveCount(0);
-  await page.getByTestId("more-button").click();
-  await page.getByTestId("advanced-rules").click();
-  await page.getByTestId("advanced-run").click();
+  await page.getByTestId("album-guide-options").click();
+  await page.getByTestId("album-rules-only").click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: /^Applica regole — / })).toBeVisible();
 });
 

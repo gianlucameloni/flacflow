@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronDown, PanelRight, Play, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -128,11 +127,6 @@ export function WorkspaceActionBar({
   ) ? singleAlbum : null;
   // Keep the command palette's existing standalone reviews available for one album.
   useWorkspaceCommands(onRunPipeline, singleAlbum, intl);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const target = mode === "album" ? document.getElementById("album-advanced-slot") : null;
-    if (target !== slot) setSlot(target);
-  });
   const selected = selectedTrackIds();
   const hidden = (ids: number[]) => hiddenTrackIds?.size ? ids.filter(id => hiddenTrackIds.has(id)).length : 0;
   const selectedHidden = hidden(selected);
@@ -226,10 +220,11 @@ export function WorkspaceActionBar({
             {toolsButton}
             {selectionExtra}
             {/* Move is also in Advanced tools. Avoid wrapping between the two clicks of a cell edit. */}
-            <Button size="sm" className={mode === "all" ? "max-2xl:!hidden" : onOpenPanel ? "max-xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
+            <Button size="sm" className={onOpenPanel ? "max-2xl:!hidden" : ""} data-testid="selection-move" onClick={() => setMoveIds(selectedTrackIds())}>
               {t("workspace.moveToAlbum")}
             </Button>
-            <Button size="sm" icon={Play} data-testid="selection-rules" disabled={!rules.length} onClick={onRunPipeline}>
+            <Button size="sm" icon={Play} data-testid="selection-rules" disabled={!rules.length || album?.version_status === "excluded"}
+              title={describe(rules.length < full.length ? t("advanced.eligible") : controlsHeading, rules)} onClick={onRunPipeline}>
               {rulesLabel}
             </Button>
           </div>
@@ -239,7 +234,7 @@ export function WorkspaceActionBar({
           </div>
         )}
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-2" data-zone="trailing">
-          {slot ? createPortal(moreButton, slot) : moreButton}
+          {moreButton}
           {trailing}
         </div>
       </div>
@@ -247,13 +242,11 @@ export function WorkspaceActionBar({
       {menu && (
         <AdvancedTools
           anchor={menu.anchor} quick={menu.kind === "tools"} close={() => setMenu(null)}
-          album={album} albumId={reviewAlbum}
+          albumId={reviewAlbum}
           albumScope={t("workspace.onThisAlbum") + " · " + scope(allTracks.filter(track => track.album_id === reviewAlbum).map(track => track.id))}
           tagsScope={describe(actionsHeading, transform)}
           controlsScope={describe(controlsHeading, full)}
-          rulesScope={describe(rules.length < full.length ? t("advanced.eligible") : controlsHeading, rules)}
           canTransform={tracksReady && transform.length > 0}
-          run={rules.length ? onRunPipeline : undefined}
           bulk={openBulk}
           check={() => integrity.mutate(checkRequest())}
           analyze={() => analysis.mutate(checkRequest())}
