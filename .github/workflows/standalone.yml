@@ -17,7 +17,7 @@ jobs:
           - {runner: windows-2022, label: windows-x64}
           - {runner: ubuntu-24.04, label: linux-x64}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.label == 'macos-arm64' && 60 || 45 }}
     env:
       PYTHONUTF8: '1'
     steps:
@@ -62,6 +62,16 @@ jobs:
       - run: python packaging/standalone/build.py
       - name: Launch and export from the extracted archive
         run: python packaging/smoke.py standalone-artifacts/flacflow-${{ matrix.label }}.zip
+      # Exercise the portable ZIP after the standalone smoke test so the extra
+      # Homebrew tools cannot mask a missing codec in the standalone package.
+      - name: Local demo (macOS, portable ZIP)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew install ffmpeg flac lame
+          python packaging/smoke.py
       - if: runner.os == 'Linux'
         name: Open and close the native desktop window
         run: xvfb-run -a sh -ec 'openbox >/dev/null 2>&1 & python3 packaging/window/smoke.py standalone-artifacts/flacflow-linux-x64.zip'
