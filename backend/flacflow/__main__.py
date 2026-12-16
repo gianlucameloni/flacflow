@@ -39,7 +39,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--reference", type=Path, help="existing read-only comparison root")
     p.add_argument("--config", type=Path, help="folder for the database, settings and cache")
     p.add_argument("--demo", action="store_true", help="try synthetic purchases in a disposable library")
-    p.add_argument("--port", type=int, default=8080, help="local HTTP port (default: 8080)")
+    p.add_argument("--port", type=int, default=8441, help="local HTTP port (default: 8441)")
     display = p.add_mutually_exclusive_group()
     display.add_argument("--no-browser", dest="display", action="store_const", const="headless",
                          help="print the URL without opening a browser")
@@ -112,6 +112,8 @@ def lock_config(lock) -> None:
 
 
 def window_helper() -> Path:
+    if override := os.getenv("FLACFLOW_WINDOW_HELPER"):
+        return Path(override).expanduser().resolve()
     return REPO / "desktop" / ("flacflow-window.exe" if os.name == "nt" else "flacflow-window")
 
 

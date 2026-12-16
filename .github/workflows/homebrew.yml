@@ -10,6 +10,7 @@ on:
       - backend/uv.lock
       - frontend/package.json
       - frontend/package-lock.json
+      - packaging/window/window.cc
       - scripts/make_samples.py
   workflow_dispatch:
 
@@ -45,6 +46,7 @@ jobs:
           fi
           if [ "${{ matrix.channel }}" = head ]; then
             brew install --HEAD flacflow-ci/flacflow/flacflow
+            test -x "$(brew --prefix flacflow)/libexec/desktop/flacflow-window"
           else
             brew install flacflow-ci/flacflow/flacflow
             version="$(awk -F'"' '/^  version / {print $2}' Formula/flacflow.rb)"

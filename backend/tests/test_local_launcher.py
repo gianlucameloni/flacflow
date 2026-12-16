@@ -226,6 +226,7 @@ def test_extra_folder_must_exist_and_be_separate(tmp_path):
 
 def test_window_option_requires_helper_before_demo(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(launcher, "REPO", tmp_path)
+    monkeypatch.delenv("FLACFLOW_WINDOW_HELPER", raising=False)
     monkeypatch.setenv("FLACFLOW_STATIC", str(tmp_path))
     (tmp_path / "index.html").touch()
     with pytest.raises(SystemExit) as exc:
@@ -236,6 +237,16 @@ def test_window_option_requires_helper_before_demo(tmp_path, monkeypatch, capsys
     with pytest.raises(SystemExit) as exc:
         launcher.parser().parse_args(["--no-browser", "--window"])
     assert exc.value.code == 2
+
+
+def test_default_port_and_window_helper_override(tmp_path, monkeypatch):
+    assert launcher.parser().parse_args([]).port == 8441
+    monkeypatch.setattr(launcher, "REPO", tmp_path)
+    monkeypatch.setenv("FLACFLOW_WINDOW_HELPER", "")
+    assert launcher.window_helper().parent == tmp_path / "desktop"
+    custom = tmp_path / "custom-helper"
+    monkeypatch.setenv("FLACFLOW_WINDOW_HELPER", str(custom))
+    assert launcher.window_helper() == custom.resolve()
 
 
 def test_optional_native_roots_are_tied_to_original_directories(tmp_path):

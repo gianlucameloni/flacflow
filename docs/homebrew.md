@@ -26,7 +26,7 @@ Point FlacFlow at the folder where you keep your purchases and a separate folder
 flacflow --source "$HOME/Music/Purchases" --export "$HOME/Music/FlacFlow Exports"
 ```
 
-The source folder must already exist. By default FlacFlow serves the interface at `http://127.0.0.1:8080`. Use `--port 8081` to choose another port or `--no-browser` to open the URL yourself. Your settings and workspace database live under `~/Library/Application Support/FlacFlow/config`. Use `flacflow --help` for all launcher options.
+The source folder must already exist. By default FlacFlow serves the interface at `http://127.0.0.1:8441`. Use `--port 8442` to choose another port or `--no-browser` to open the URL yourself. Pass `--window` to open a dedicated macOS WebKit desktop window instead of a browser tab (closing the window stops FlacFlow; see [Use a dedicated window](standalone.md#use-a-dedicated-window)). Your settings and workspace database live under `~/Library/Application Support/FlacFlow/config`. Use `flacflow --help` for all launcher options.
 
 ## Updates
 
