@@ -2,6 +2,11 @@ name: Standalone builds
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        description: Build the macOS bundle too (its runners queue for long)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,10 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-15, label: macos-arm64}
-          - {runner: windows-2022, label: windows-x64}
-          - {runner: ubuntu-24.04, label: linux-x64}
+        include: ${{ fromJSON(inputs.macos
+          && '[{"runner":"macos-15","label":"macos-arm64"},{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]'
+          || '[{"runner":"windows-2022","label":"windows-x64"},{"runner":"ubuntu-24.04","label":"linux-x64"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.label == 'macos-arm64' && 60 || 45 }}
     env:

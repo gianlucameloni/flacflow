@@ -17,12 +17,54 @@ on:
 permissions:
   contents: read
 
+# a newer push to the same PR supersedes the macOS jobs still queued for the older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # macOS runners are scarce: run only the channel a change can affect. `stable` installs the published release
+  # archive with this checkout's formula, so only the formula matters to it; `head` builds this checkout.
+  channels:
+    name: Pick the channels to test
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo 'list=["stable","head"]' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          stable=false; head=false
+          if grep -qxE '\.github/workflows/homebrew\.yml|Formula/flacflow\.rb' <<< "$files"; then stable=true; fi
+          # the build inputs among the trigger paths (a stable-pin PR also touches README, compose, docs: not these)
+          if grep -qxE '\.github/workflows/homebrew\.yml|backend/flacflow/__main__\.py|backend/(pyproject\.toml|uv\.lock)|frontend/package(-lock)?\.json|packaging/window/window\.cc|scripts/make_samples\.py' <<< "$files"; then
+            head=true
+          fi
+          # a formula change beyond the top-level release pin (url, version, sha256) also changes the HEAD install
+          if git diff -U0 "$BASE" "$GITHUB_SHA" -- Formula/flacflow.rb | grep -E '^[-+] ' \
+              | grep -qvE '^[-+]  (url|version|sha256) '; then
+            head=true
+          fi
+          list="$(jq -cn --argjson s "$stable" --argjson h "$head" '[if $s then "stable" else empty end, if $h then "head" else empty end]')"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "Channels: $list"
+
   install:
+    needs: channels
+    if: needs.channels.outputs.list != '[]'
     runs-on: macos-15
     strategy:
       matrix:
-        channel: [stable, head]
+        channel: ${{ fromJSON(needs.channels.outputs.list) }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
