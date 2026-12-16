@@ -35,7 +35,7 @@ jobs:
           tap="$(mktemp -d "$RUNNER_TEMP/flacflow-tap.XXXXXX")"
           mkdir "$tap/Formula"
           git branch homebrew-smoke
-          sed "s@^    url .*@    url \"file://$GITHUB_WORKSPACE\", using: :git, branch: \"homebrew-smoke\"@" \
+          sed "s@^    url \"https://github\.com/gianlucameloni/flacflow\.git\".*@    url \"file://$GITHUB_WORKSPACE\", using: :git, branch: \"homebrew-smoke\"@" \
             Formula/flacflow.rb > "$tap/Formula/flacflow.rb"
           git -C "$tap" init -b main
           git -C "$tap" add Formula/flacflow.rb
