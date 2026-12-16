@@ -19,7 +19,7 @@ import { TagCoverageDialog } from "../components/TagCoverageDialog";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { ProviderPicker, useProviders } from "../components/ProviderPicker";
 import { UndoRedo } from "../components/UndoRedo";
-import { WorkflowButtons } from "../components/WorkflowButtons";
+import { AlbumNextStep, AlbumWorkflow, albumFlow, rememberAlbumOrder } from "../components/AlbumWorkflow";
 import { LibraryNotice } from "../components/LibraryNotice";
 import { IntlImportReview } from "../components/IntlImportReview";
 import { AlbumGroupingDialog } from "../components/AlbumGroupingDialog";
@@ -70,6 +70,9 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   multiArtist: boolean; reviewCredits?: () => void;
 }) {
   const t = useT();
+  const filled = a.pipeline_pending && (!a.normalization_status || a.normalization_status.include_rules) ? a.rules_fill ?? [] : [];
+  const missing = a.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
+    .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag));
   const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
     a.artist ?? t("workspace.unknownArtist"),
@@ -80,7 +83,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
     a.unexported_changes > 0 ? t("status.unexportedChanges", { n: a.unexported_changes }) : null,
   ].filter(Boolean);
   return (
-    <tr className="border-t border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50" data-album-id={a.id}>
+    <tr className={`border-t border-zinc-100 dark:border-zinc-800 ${checked ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`} data-album-id={a.id}>
       <td className="px-3 py-2">
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={t("tools.selectNamed", { name: albumTitle(a) })} />
       </td>
@@ -92,18 +95,13 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         </button>
       </td>
       <td className="min-w-0 px-3 py-2">
-        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-medium" onClick={remember}>
+        <Link to="/album/$albumId" params={{ albumId: String(a.id) }} className="link font-semibold [overflow-wrap:anywhere]" onClick={remember}>
           {albumTitle(a)}
         </Link>
         {compare && <button className="ml-2" onClick={compare} data-testid="version-badge"><Badge tone="info">{t("versions.badge")}</Badge></button>}
         {a.version_status === "excluded" && <Badge className="ml-2">{t("versions.excludedBadge")}</Badge>}
         <div className="text-xs text-zinc-500 dark:text-zinc-400" data-testid="album-subtitle">
           {subtitle.join(" · ")}
-        </div>
-        <div className="mt-1 text-xs">
-          <Link to="/album/$albumId" params={{ albumId: String(a.id) }} search={{review:"normalize"}} className="link" onClick={remember}>
-            {a.normalization_status ? t(a.normalization_status.stale ? "guide.compare" : a.normalization_status.step < 0 ? "guide.resumeStart" : "guide.resume", { n: a.normalization_status.step + 1 }) : t("norm.title")}
-          </Link>
         </div>
         {(multiArtist || reviewCredits) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -118,10 +116,18 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
         <SourceBadge kind={a.source_kind} summary={a.source_summary} />
       </td>
       <td className="px-3 py-2">
-        <ProviderPicker album={a} />
+        <ProviderPicker album={a} compact />
       </td>
       <td className="px-3 py-2">
         <AlbumStatus album={a} density="cell" />
+        {a.pipeline_pending && missing.length > 0 && (
+          <div className="mt-1 text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">
+            {t("workspace.stillMissing", { tags: missing.join(", ") })}
+          </div>
+        )}
+      </td>
+      <td className="px-3 py-2">
+        <AlbumNextStep album={a} remember={remember} />
       </td>
     </tr>
   );
@@ -148,7 +154,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
       if (queue[0]) player.play(queue[0], queue, 0);
     },
   });
-  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [selection, setPicked] = useState<Set<number>>(new Set());
   const [grouping, setGrouping] = useState(false);
   const [assignMenu, setAssignMenu] = useState<Anchor | null>(null);
   const assign = useMutation({
@@ -176,23 +182,28 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
   const list = todo ? all.filter((a) => todo.has(a.id)) : all;
   const multiple = new Set(artistCredits?.multiple_album_ids);
   const toReview = new Set(artistCredits?.pending.flatMap((credit) => credit.tracks.map((track) => track.album_id)));
-  // scope everywhere = the picked albums, else every album (DESIGN 18.5)
-  const scope = picked.size > 0 ? { album_ids: [...picked] } : { all: true };
+  // Explicit selections may span the filter. With no selection, act on the displayed albums.
+  const selected = all.filter(a => selection.has(a.id));
+  const picked = new Set(selected.map(a => a.id));
+  const targets = picked.size ? selected : list;
+  const scoped = !!todo || picked.size > 0;
+  const scope = scoped ? { album_ids: targets.map(a => a.id) } : { all: true };
+  const flow = albumFlow(targets, workspaceId, scoped);
   const tracks = allTracks.data?.tracks ?? [];
-  const blocked = list.filter(isBlocked);
-  const stage: "pipeline" | "export" = list.some((a) => a.pipeline_pending) ? "pipeline" : "export";
-  const allPicked = list.length > 0 && list.every((a) => picked.has(a.id));
-  // scope of "Applica regole": the picked albums, else every album
-  const ruleAlbums = all.filter((a) => !a.version_status && (picked.size === 0 || picked.has(a.id)));
+  const visible = todo ? tracks.filter(track => todo.has(track.album_id)) : tracks;
+  const blocked = targets.filter(isBlocked);
+  const stage = targets.some(a => a.pipeline_pending) ? "pipeline" : "export";
+  const allPicked = list.length > 0 && list.every(a => picked.has(a.id));
+  const ruleAlbums = flow.eligible;
   const ruleIds = new Set(ruleAlbums.map(album => album.id));
-  const albumToReview = all.find((a) => compare.has(a.id) && (picked.size === 0 || picked.has(a.id)));
+  const albumToReview = targets.find(a => compare.has(a.id));
   const runRules = () => {
     if (albumToReview && (picked.size > 0 || ruleAlbums.length === 0)) compare.get(albumToReview.id)?.();
     else if (ruleAlbums.length > 0) setRequest({ album_ids: ruleAlbums.map((a) => a.id) });
   };
   return (
     <div className="space-y-3">
-      <WorkspaceActionBar
+      {targets.length > 0 && <WorkspaceActionBar
         hiddenTrackIds={todo ? new Set(tracks.filter(track => !todo.has(track.album_id)).map(track => track.id)) : undefined}
         onVisibleOnly={() => setPicked(new Set(list.filter(album => picked.has(album.id)).map(album => album.id)))}
         rulesTrackIds={tracks.filter(track => ruleIds.has(track.album_id)).map(track => track.id)}
@@ -201,7 +212,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
             <span className="text-sm text-zinc-500 dark:text-zinc-400" data-testid="album-count">
               {t("count.album", { n: list.length })}
             </span>
-            <ChangedLegend n={new Set(tracks.filter((x) => x.modified_keys.length > 0).map((x) => x.album_id)).size} />
+            <ChangedLegend n={new Set(visible.filter((x) => x.modified_keys.length > 0).map((x) => x.album_id)).size} />
           </>
         }
         selectionLabel={t("workspace.albumsSelectedN", { n: picked.size })}
@@ -217,26 +228,26 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
                 {t("workspace.exportSelected", { n: picked.size })} <ArrowRight size={14} aria-hidden />
               </Link>
             )}
-            {workspaceId != null && <RemoveAlbums workspaceId={workspaceId} selected={all.filter((a) => picked.has(a.id))}
+            {workspaceId != null && <RemoveAlbums workspaceId={workspaceId} selected={selected}
               tracks={tracks} onDone={() => setPicked(new Set())} />}
           </>
         }
-        allTracks={tracks}
+        allTracks={picked.size ? tracks : visible}
         tracksReady={allTracks.isSuccess}
         selectedTrackIds={() => tracks.filter((x) => picked.has(x.album_id)).map((x) => x.id)}
-        visibleTrackIds={() => tracks.map((x) => x.id)}
+        visibleTrackIds={() => visible.map((x) => x.id)}
         selectedAlbumIds={() => [...picked]}
         onMergeDone={() => setPicked(new Set())}
         onGroupAlbums={() => setGrouping(true)}
-        actionsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllTracks")}
-        controlsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t("workspace.onAllAlbums")}
+        actionsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t(todo ? "workspace.visibleAlbums" : "workspace.onAllTracks")}
+        controlsHeading={picked.size > 0 ? t("workspace.onAlbumsSelectedN", { n: picked.size }) : t(todo ? "workspace.visibleAlbums" : "workspace.onAllAlbums")}
         checkRequest={() => scope}
-        lyrics={{ albumIds: [...picked] }}
+        lyrics={{ albumIds: scope.album_ids ?? [] }}
         onRunPipeline={runRules}
         rulesLabel={t("workspace.applyRulesToN", { n: picked.size })}
-      />
-      <WorkflowButtons slot={flowSlot} onRun={runRules} title={t("workspace.runRulesOnAlbumsN", { n: picked.size })}
-        runDisabled={ruleAlbums.length === 0 && !albumToReview} />
+      />}
+      {targets.length > 0 && <AlbumWorkflow slot={flowSlot} flow={flow} workspaceId={workspaceId} selected={picked.size}
+        filtered={!!todo} runRules={runRules} rulesDisabled={!ruleAlbums.length && !albumToReview} />}
       {missing && todo && (
         <Alert tone="info" data-testid="missing-banner" data-tag={missing}>
           <span className="flex flex-wrap items-center justify-between gap-2">
@@ -264,14 +275,15 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
         </Popover>
       )}
       <div className="card relative max-w-full overflow-x-auto">
-        <table className="w-full min-w-[62rem] table-fixed text-left text-sm">
+        <table className="w-full min-w-[65rem] table-fixed text-left text-sm">
           <colgroup>
             <col className="w-10" />
             <col className="w-20" />
             <col />
+            <col className="w-36 xl:w-44" />
+            <col className="w-44" />
+            <col className="w-44 xl:w-48" />
             <col className="w-48" />
-            <col className="w-52" />
-            <col className="w-56" />
           </colgroup>
           <thead className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <tr>
@@ -285,14 +297,13 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
               <th className="px-3 py-2 font-medium">{t("source.column")}</th>
               <th className="px-3 py-2 font-medium">{t("workspace.rulesLabel")}</th>
               <th className="px-3 py-2 font-medium">{t("status.column")}</th>
+              <th className="px-3 py-2 text-right font-medium">{t("workspace.nextStep")}</th>
             </tr>
           </thead>
           <tbody>
             {list.map((a) => (
               <AlbumRow
-                remember={() => {
-                  try { sessionStorage.setItem("ff-normalize-order",JSON.stringify({workspaceId,ids:list.map(item=>item.id)})); } catch { /* use workspace order */ }
-                }}
+                remember={() => rememberAlbumOrder(workspaceId, picked.size && !picked.has(a.id) ? [a] : targets)}
                 key={a.id}
                 a={a}
                 checked={picked.has(a.id)}
@@ -314,7 +325,7 @@ function AlbumList({ workspaceId, flowSlot, missing, onClearMissing, compare, ar
           </tbody>
         </table>
       </div>
-      <PipelineDialog request={request} title={t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
+      <PipelineDialog request={request} title={scoped ? t("workspace.onlyRules", { n: request?.album_ids?.length ?? ruleAlbums.length }) : t("workspace.runRulesOnAllAlbums")} onClose={() => setRequest(null)} />
       {grouping && (
         <AlbumGroupingDialog
           onClose={() => setGrouping(false)}
@@ -518,7 +529,7 @@ export function WorkspacePage() {
             { value: "review", label: reviewCount > 0 ? t("workspaceReview.tabWithCount", { n: reviewCount }) : t("workspaceReview.tab") },
           ]}
         />
-        <div ref={setFlowSlot} />
+        <div className="min-w-0 max-w-full" ref={setFlowSlot} />
       </div>
       <TabPanel idPrefix="ws-view" value="albums" active={view === "albums"}>
         <AlbumList key={w.id} workspaceId={w.id} compare={compare} flowSlot={flowSlot} missing={search.missing}

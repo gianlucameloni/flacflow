@@ -1,0 +1,135 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowRight, Play, Sparkles, Table2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import type { AlbumSummary } from "../api/types";
+import { useT } from "../i18n";
+import { albumTitle } from "../lib";
+import { GuideSplit } from "./GuideSplit";
+import { MenuHeading, MenuItem, MenuSep } from "./Popover";
+import { albumStatus } from "./statusModel";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+
+function needsGuide(a: AlbumSummary) {
+  return !!a.normalization_status || a.pipeline_pending || albumStatus(a).decision.length > 0 ||
+    a.findings.some(f => !f.dismissed && f.key.startsWith("tag_missing:"));
+}
+
+/** Keep the displayed order within each priority and never widen a filtered selection. */
+export function albumFlow(scope: AlbumSummary[], workspaceId: number | undefined, scoped: boolean) {
+  const eligible = scope.filter(a => !a.version_status);
+  const todo = eligible.filter(needsGuide);
+  const queue = [...todo.filter(a => a.normalization_status), ...todo.filter(a => !a.normalization_status)];
+  const ready = eligible.filter(a => albumStatus(a).level === "ready");
+  const readyIds = new Set(ready.map(a => a.id));
+  const exclude = eligible.filter(a => !readyIds.has(a.id)).map(a => a.id).join(",");
+  const search = {
+    ...(scoped && workspaceId != null ? { selection: `${workspaceId}:${scope.map(a => a.id).join(",")}` } : {}),
+    ...(exclude ? { exclude } : {}),
+  };
+  return { eligible, queue, ready, search };
+}
+
+type Flow = ReturnType<typeof albumFlow>;
+
+function remember(workspaceId: number | undefined, albums: AlbumSummary[]) {
+  try {
+    sessionStorage.setItem("ff-normalize-order", JSON.stringify({ workspaceId, ids: albums.map(a => a.id) }));
+  } catch { /* use workspace order when private storage is unavailable */ }
+}
+
+function guideLabel(a: AlbumSummary, t: ReturnType<typeof useT>) {
+  const draft = a.normalization_status;
+  if (!draft) return t(needsGuide(a) ? "workspace.normalize" : "workspace.revisit");
+  if (draft.stale) return t("workspace.compareDraft");
+  return draft.step < 0 ? t("workspace.resume") : t("workspace.resumeStep", { n: draft.step + 1 });
+}
+
+export function AlbumNextStep({ album, remember }: { album: AlbumSummary; remember: () => void }) {
+  const t = useT();
+  const params = { albumId: String(album.id) };
+  const manual = t("workspace.manualNamed", { name: albumTitle(album) });
+  const action = guideLabel(album, t);
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <Link to="/album/$albumId" params={params} search={{ review: "normalize" }} data-testid="workspace-guide-row"
+        aria-label={`${action} · ${albumTitle(album)}`} onClick={remember}
+        className={`btn btn-sm min-h-7 ${needsGuide(album) ? "border-indigo-200 bg-indigo-50 text-indigo-800 shadow-none hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900" : "btn-ghost"}`}>
+        <Sparkles size={13} aria-hidden />{action}
+      </Link>
+      <Link to="/album/$albumId" params={params} data-testid="workspace-manual-row" className="btn btn-sm btn-ghost btn-icon"
+        title={manual} aria-label={manual} onClick={remember}>
+        <Table2 size={15} aria-hidden />
+      </Link>
+    </div>
+  );
+}
+
+export function AlbumWorkflow({ slot, flow, workspaceId, selected, filtered, runRules, rulesDisabled }: {
+  slot: HTMLElement | null; flow: Flow; workspaceId: number | undefined;
+  selected: number; filtered: boolean; runRules: () => void; rulesDisabled: boolean;
+}) {
+  const t = useT();
+  const navigate = useNavigate();
+  if (!slot) return null;
+  const { queue, ready, eligible, search } = flow;
+  const next = queue[0];
+  if (selected && !next) return null; // selection actions already offer both rules and export
+  const pending = eligible.filter(a => a.pipeline_pending).length;
+  const rules = t("workspace.onlyRules", { n: eligible.length });
+  const exportLabel = ready.length ? t("workspace.readyExport", { n: ready.length }) : t("workspace.goToExport");
+  const rulesHint = filtered && !selected ? rules : t("workspace.runRulesOnAlbumsN", { n: selected });
+  const normalize = (a: AlbumSummary) => {
+    remember(workspaceId, [a, ...queue.filter(item => item.id !== a.id)]);
+    void navigate({ to: "/album/$albumId", params: { albumId: String(a.id) }, search: { review: "normalize" } });
+  };
+  return createPortal(
+    <div className="flex max-w-full flex-wrap items-center gap-2" data-testid="flow-buttons">
+      {next ? (
+        <GuideSplit primary testId="workspace-guide-menu" label={t("workspace.guideActions")}
+          action={
+            <Link to="/album/$albumId" params={{ albumId: String(next.id) }} search={{ review: "normalize" }}
+              onClick={() => remember(workspaceId, queue)} className="btn btn-primary min-w-0" data-testid="workspace-guide-next">
+              <Sparkles size={15} aria-hidden className="shrink-0" />
+              <span className="max-w-72 truncate" title={albumTitle(next)}>{guideLabel(next, t)} {albumTitle(next)}</span>
+              <Badge tone="warn">{t(selected ? "workspace.reviewSelected" : "workspace.reviewCount", { n: queue.length })}</Badge>
+            </Link>
+          }>
+          {close => <>
+            <MenuHeading>{selected ? t("workspace.onAlbumsSelectedN", { n: selected }) :
+              filtered ? t("workspace.visibleAlbums") : t("common.workspace")}</MenuHeading>
+            <MenuItem data-testid="run-pipeline" disabled={rulesDisabled} onClick={() => { close(); runRules(); }}>
+              <Play size={14} aria-hidden />
+              <span>{rules}
+                <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t("workspace.reviewRules")}</span>
+                {pending > 0 && <Badge tone="warn" data-testid="pipeline-pending">{t("workspace.pendingBadgeAlbums", { n: pending })}</Badge>}
+              </span>
+            </MenuItem>
+            <MenuSep />
+            <MenuHeading>{t("workspace.singleGuide")}</MenuHeading>
+            {eligible.map(a => (
+              <MenuItem key={a.id} onClick={() => { close(); normalize(a); }}>
+                <Sparkles size={14} aria-hidden className="shrink-0" />
+                <span className="[overflow-wrap:anywhere]">{albumTitle(a)}
+                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    {a.normalization_status ? guideLabel(a, t) : albumStatus(a).pill}
+                  </span>
+                </span>
+              </MenuItem>
+            ))}
+          </>}
+        </GuideSplit>
+      ) : (
+        <Button icon={Play} onClick={runRules} data-testid="run-pipeline" title={rulesHint} disabled={rulesDisabled}>
+          {rules}
+        </Button>
+      )}
+      {!selected && <Link to="/export" search={search} data-testid="go-export" title={t(ready.some(a => a.normalization_status) ? "guide.savedOnly" : "workspace.nextStepWrite")}
+        className={`btn ${!next && ready.length ? "btn-primary" : ""}`}>
+        {exportLabel} <ArrowRight size={15} aria-hidden />
+      </Link>}
+    </div>, slot,
+  );
+}
+
+export { remember as rememberAlbumOrder };

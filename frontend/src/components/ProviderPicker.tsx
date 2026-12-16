@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { api } from "../api/client";
 import type { AlbumSummary } from "../api/types";
 import { useT } from "../i18n";
@@ -25,7 +26,7 @@ const SUGGESTED = "suggested";
  */
 export const ruleProviderOf = (album: AlbumSummary) => album.provider_id ?? album.suggested_provider_id;
 
-export function ProviderPicker({ album, hideEdit }: { album: AlbumSummary; hideEdit?: boolean }) {
+export function ProviderPicker({ album, hideEdit, compact }: { album: AlbumSummary; hideEdit?: boolean; compact?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const providers = useProviders();
@@ -37,14 +38,19 @@ export function ProviderPicker({ album, hideEdit }: { album: AlbumSummary; hideE
   const suggested = album.provider_id === null && album.suggested_provider_id !== null;
   const ruleProvider = ruleProviderOf(album);
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex max-w-full items-center gap-1">
+    <span className="relative min-w-0">
     <select
-      className="select w-full max-w-[12rem]"
+      className={compact
+        ? `w-full max-w-36 cursor-pointer appearance-none truncate rounded-full border py-1 pr-6 pl-2 text-xs font-medium ${suggested
+            ? "border-dashed border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200"
+            : "border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800"}`
+        : "select w-full max-w-[12rem]"}
       value={suggested ? SUGGESTED : (album.provider_id ?? "")}
       disabled={assign.isPending}
-      title={providerEvidence(album, t)}
+      title={compact ? [album.provider_name ?? album.suggested_provider_name, providerEvidence(album, t)].filter(Boolean).join(" · ") : providerEvidence(album, t)}
       onChange={(e) => assign.mutate(e.target.value === "" ? null : e.target.value === SUGGESTED ? album.suggested_provider_id : Number(e.target.value))}
-      aria-label={t("workspace.rulesLabel")}
+      aria-label={compact ? t("workspace.profileNamed", { name: album.name ?? album.folder_name }) : t("workspace.rulesLabel")}
       data-testid="provider-select"
     >
       {suggested ? (
@@ -59,10 +65,13 @@ export function ProviderPicker({ album, hideEdit }: { album: AlbumSummary; hideE
         </option>
       ))}
     </select>
+    {compact && <ChevronDown size={13} aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2" />}
+    </span>
     {ruleProvider !== null && !hideEdit && (
       <SettingsLink
         button
         iconOnly
+        className={compact ? "btn-ghost" : undefined}
         search={{ tab: "albums", section: "rules", provider: String(ruleProvider) }}
         data-testid="provider-rules-link"
       >
