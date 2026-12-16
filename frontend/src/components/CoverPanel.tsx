@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Crop, Folder, ImageUp, Star, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
-import type { PictureInfo, TrackRow } from "../api/types";
+import { useDecodedPictures, useSourceImage } from "./useArtwork";
+import type { FolderImage, PictureInfo, TrackRow } from "../api/types";
 import type { TrackActions } from "../hooks/useTrackActions";
 import { formatBytes, pictureTypeName } from "../grid/tags";
 import { toastUndoable } from "../hooks/useHistory";
@@ -51,6 +52,7 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
       groups.set(k, g);
     }
   }
+  const decoded = useDecodedPictures([...groups.values()].map((g) => g.pic.hash));
   const firstAlbum = selected[0]?.album_id;
   const albumSize = albumTracks?.length;
 
@@ -101,11 +103,12 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
       {[...groups.values()].map((g) => (
         <div key={`${g.pic.hash}:${g.pic.type}`} className="flex gap-2" data-testid="cover-item">
           <img
-            src={api.pictureUrl(g.pic.hash, 128)}
+            src={decoded(g.pic.hash)?.data}
             alt=""
             className="h-16 w-16 shrink-0 rounded object-cover"
           />
           <div className="min-w-0 flex-1 text-xs">
+            {decoded(g.pic.hash)?.error && <span>{t("coverSearch.imageUnavailable")}</span>}
             <div className="font-medium">{pictureTypeName(g.pic.type)}</div>
             <div className="text-zinc-500 dark:text-zinc-400">
               {g.pic.width}×{g.pic.height} · {formatBytes(g.pic.size)} · {g.pic.mime}
@@ -121,6 +124,7 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
               {!(g.pic.type === 3 && !wholeAlbum && g.ids.length === selected.length) && (
                 <Button
                   size="sm"
+                  disabled={!decoded(g.pic.hash)?.data}
                   icon={Check}
                   onClick={() => void applyHash(g.pic.hash)}
                   title={wholeAlbum ? t("workspace.setAsCover") : t("workspace.setAsCoverOfThe")}
@@ -129,11 +133,11 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
                 </Button>
               )}
               {!wholeAlbum && g.pic.type === 3 && albumTracks?.some((track) => !track.pictures.some((pic) => pic.type === 3 && pic.hash === g.pic.hash)) && (
-                <Button size="sm" icon={Check} data-testid="cover-extend" onClick={() => void applyHash(g.pic.hash, true)}>
+                <Button disabled={!decoded(g.pic.hash)?.data} size="sm" icon={Check} data-testid="cover-extend" onClick={() => void applyHash(g.pic.hash, true)}>
                   {t("workspace.extendCover")}
                 </Button>
               )}
-              <Button size="sm" icon={Crop} onClick={() => setCrop(g)} title={t("crop.titleHint")} data-testid="crop-open">
+              <Button disabled={!decoded(g.pic.hash)?.data} size="sm" icon={Crop} onClick={() => setCrop(g)} title={t("crop.titleHint")} data-testid="crop-open">
                 {t("crop.button")}
               </Button>
               <Button size="sm" variant="danger-ghost" icon={Trash2} onClick={() => void removeCovers("remove", g.pic.hash)}>
@@ -186,10 +190,10 @@ export function CoverPanel({ selected, actions, albumTracks }: { albumTracks?: T
         <FolderImages
           albumId={firstAlbum}
           onClose={() => setFolder(false)}
-          onPick={async (path) => {
+          onPick={async (path, hash) => {
             setFolder(false);
             try {
-              const pic = await api.importPicture(path);
+              const pic = await api.importPicture(path, hash);
               await applyHash(pic.hash);
             } catch (e) {
               toast(e instanceof Error ? e.message : String(e), "error");
@@ -208,7 +212,7 @@ function FolderImages({
 }: {
   albumId: number;
   onClose: () => void;
-  onPick: (path: string) => void;
+  onPick: (path: string, hash: string) => void;
 }) {
   const t = useT();
   const q = useQuery({ queryKey: ["album-images", albumId], queryFn: () => api.albumImages(albumId) });
@@ -223,14 +227,27 @@ function FolderImages({
       {q.data && q.data.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.noJpegPng")}</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {(q.data ?? []).map((img) => (
+          <FolderCard key={img.path} img={img} onPick={onPick} />
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+
+function FolderCard({ img, onPick }: { img: FolderImage; onPick: (path: string, hash: string) => void }) {
+  const t = useT();
+  const source = useSourceImage(img.path);
+  return (
           <button
-            key={img.path}
+            disabled={!source?.hash}
             className="rounded-md border border-zinc-200 p-2 text-left text-xs hover:border-indigo-500 dark:border-zinc-700"
-            onClick={() => onPick(img.path)}
+            onClick={() => source?.hash && onPick(img.path, source.hash)}
             data-testid="folder-image"
             title={img.path}
           >
-            <img src={api.sourceImageUrl(img.path, 256)} alt="" className="mb-1 aspect-square w-full rounded object-cover" />
+            <img src={source?.url} alt="" className="mb-1 aspect-square w-full rounded object-cover" />
+            {source?.error && <span>{t("coverSearch.imageUnavailable")}</span>}
             <div className="flex items-center gap-1 truncate font-medium">
               <span className="truncate">{img.name}</span>
               {img.preferred && <Star size={12} aria-label={t("workspace.suggestedImage")} className="shrink-0 fill-current text-indigo-600 dark:text-indigo-400" />}
@@ -240,8 +257,5 @@ function FolderImages({
             </div>
             <div className="truncate text-zinc-500 dark:text-zinc-400">{img.folder}</div>
           </button>
-        ))}
-      </div>
-    </Dialog>
   );
 }

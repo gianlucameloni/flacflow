@@ -689,7 +689,16 @@ export interface UploadedPicture {
   size: number;
 }
 
+export interface PreparedCover {
+  width: number;
+  height: number;
+  bytes: number;
+  format: string;
+  sha256: string;
+}
+
 export interface CoverCandidate {
+  candidate_id: string;
   reference_match?: boolean;
   id: string;
   provider: "caa" | "fanart" | "itunes";
@@ -812,7 +821,7 @@ export interface ReviewCommit {
   save_identity: boolean;
   edits: OnlineFillEdit[];
   intl_edits: (IntlEdit | IntlCreditEdit)[];
-  cover?: Pick<CoverCandidate, "full_url" | "provider">;
+  cover?: Pick<CoverCandidate, "candidate_id" | "provider"> & { sha256: string };
 }
 
 export interface IntlTitles extends ReviewContext {

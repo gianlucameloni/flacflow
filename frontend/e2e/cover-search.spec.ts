@@ -1,13 +1,26 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-// 1x1 PNG served for the candidate thumbnails
+// Local images are served only after preparation of the original.
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+const HASH = "a".repeat(64);
+async function artwork(page: Page, prepare: (id: string) => Promise<unknown>) {
+  await page.route("**/api/albums/*/cover-search/candidates/*/prepare", async route => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-2)!);
+    const result = await prepare(id);
+    return route.fulfill({ json: { sha256: HASH, bytes: 80000, format: "jpg", ...(result as object) } });
+  });
+  await page.route("**/api/albums/*/cover-search/candidates/*/image?*", route =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }));
+  await page.route("**/api/albums/*/cover-search/candidates/*/pin?*", route => route.fulfill({ json: { ok: true } }));
+}
 
 const CANDIDATES = [
   { id: "caa:release:1", provider: "caa", scope: "release", title: "Night Signals", artist: "Yuki Tanaka", year: "2026", tracks: 6, thumb_url: "https://covers.invalid/release/thumb.png", full_url: "https://covers.invalid/release/full.jpg", width: 1400, height: 1400, exact: false, tracks_mismatch: false, unrelated: false },
   { id: "caa:release:2", provider: "caa", scope: "release", title: "Night Signals (Deluxe)", artist: "Yuki Tanaka", year: "2026", tracks: 12, thumb_url: "https://covers.invalid/caa/thumb.png", full_url: "https://covers.invalid/caa/full.jpg", width: 1200, height: 1200, exact: true, tracks_mismatch: true, unrelated: false },
   { id: "caa:release-group:3", provider: "caa", scope: "release-group", title: "Night Signals", artist: "Yuki Tanaka", year: "2020", tracks: null, thumb_url: "https://covers.invalid/release-group/thumb.png", full_url: "https://covers.invalid/release-group/full.jpg", width: null, height: null, exact: false, tracks_mismatch: false, unrelated: false },
-];
+].map(c => ({ ...c, candidate_id: c.id }));
 
 test("cover search (mocked API): a small cover offers 'Find a better cover', the candidate is applied", async ({ page, api }) => {
   // 600 px covers count as small with a 1000 px minimum
@@ -24,10 +37,9 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
       searchQuery = new URL(route.request().url()).searchParams.get("q");
       return route.fulfill({ json: { candidates: CANDIDATES, errors: [], query: "Yuki Tanaka Night Signals", current: null, album_tracks: 6 } });
     });
-    // the probe fails: the cards keep the provider's own size label
-    await page.route("**/api/cover-search/probe", (route) =>
-      route.fulfill({ json: { results: CANDIDATES.map((c) => ({ full_url: c.full_url, error: { code: "cover_search.probe_failed", params: {} } })) } }),
-    );
+    // The full image is measured independently of the provider
+    await artwork(page, async id => id === CANDIDATES[0]!.id
+      ? { width: 1400, height: 1400 } : { width: 1200, height: 1200 });
     await page.route("**/api/albums/*/cover-search/apply", (route) => {
       applyBody = route.request().postDataJSON();
       return route.fulfill({ json: { changeset: null, workspace: {}, picture: { hash: "0".repeat(64), mime: "image/jpeg", width: 1400, height: 1400, size: 1000 } } });
@@ -50,7 +62,7 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     expect(searchQuery).not.toBeNull();
     await expect(cards.nth(0)).toContainText("Cover Art Archive");
     await expect(cards.nth(0)).toContainText("Edizione");
-    await expect(cards.nth(0)).toContainText("fino a 1400×1400");
+    await expect(cards.nth(0)).toContainText("1400×1400");
     await expect(cards.nth(1)).toContainText("Cover Art Archive");
     await expect(cards.nth(1)).toContainText("1200×1200");
     await expect(cards.nth(1)).toContainText("12 tracce (l'album ne ha 6)");
@@ -62,19 +74,19 @@ test("cover search (mocked API): a small cover offers 'Find a better cover', the
     await expect(cards.nth(0)).toHaveAttribute("aria-pressed", "true");
     await use.click();
 
-    expect(applyBody).toEqual({ full_url: "https://covers.invalid/release/full.jpg", provider: "caa" });
+    expect(applyBody).toEqual({ candidate_id: CANDIDATES[0]!.id, sha256: HASH, provider: "caa" });
     await expect(page.getByText("Copertina da Cover Art Archive applicata")).toBeVisible();
     await expect(panel).toBeHidden();
   }
 });
 
-test("cover search probe shows measured sizes, preserves distinct artwork and flags other results", async ({ page, api }) => {
+test("cover search progressively unlocks verified images, preserves distinct artwork and flags other results", async ({ page, api }) => {
   await api.json("put", "/api/settings/general", { cover_min_side: 1000 });
   await api.openWorkspace("Acquisti/2026-12 OTOTOY");
   const [album] = await api.albums();
 
   const cand = (id: string, title: string, artist: string, extra: Record<string, unknown> = {}) => ({
-    id, provider: "caa", scope: "release", title, artist, year: "2008", tracks: 6,
+    id, candidate_id: id, provider: "caa", scope: "release", title, artist, year: "2008", tracks: 6,
     thumb_url: `https://covers.invalid/${id}/thumb.png`, full_url: `https://covers.invalid/${id}/full.jpg`,
     width: null, height: null, exact: false, tracks_mismatch: false, unrelated: false, ...extra,
   });
@@ -92,8 +104,7 @@ test("cover search probe shows measured sizes, preserves distinct artwork and fl
     "caa:4": { width: 1200, height: 1000, bytes: 400_000, format: "jpeg" },
     "caa:9": { width: 3000, height: 3000, bytes: 5_000_000, format: "jpeg" },
   };
-  let probeBody: { items: { provider: string; full_url: string }[] } | null = null;
-  let probeCalls = 0;
+  const calls: string[] = [];
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   await page.route("**/covers.invalid/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
@@ -101,11 +112,10 @@ test("cover search probe shows measured sizes, preserves distinct artwork and fl
     if (route.request().method() !== "GET") return route.fallback();
     return route.fulfill({ json: { candidates: list, errors: [], query: "Motion City Soundtrack I Am The Movie", current: { hash: "0".repeat(64), mime: "image/jpeg", width: 600, height: 600, size: 90_000 }, album_tracks: 6 } });
   });
-  await page.route("**/api/cover-search/probe", async (route) => {
-    probeCalls += 1;
-    probeBody = route.request().postDataJSON();
-    await gate;
-    return route.fulfill({ json: { results: probeBody!.items.map((i) => ({ full_url: i.full_url, ...(real[i.full_url.split("/")[3]!] as object) })) } });
+  await artwork(page, async id => {
+    calls.push(id);
+    if (id === "caa:1") await gate;
+    return real[id];
   });
 
   await page.goto(`/#/album/${album!.id}`);
@@ -115,17 +125,15 @@ test("cover search probe shows measured sizes, preserves distinct artwork and fl
   const main = dialog.locator('[data-testid="cover-candidate"][data-section="main"]');
   const others = dialog.locator('[data-testid="cover-candidate"][data-section="others"]');
 
-  // while the probe is pending every card says "measuring…" (before: the provider's own label where it has one)
-  await expect(main).toHaveCount(4);
-  await expect(main.getByTestId("cover-size").filter({ hasText: "misurazione…" })).toHaveCount(4);
-  await expect(dialog.getByTestId("cover-largest")).toHaveCount(0);
+  await expect(main).toHaveCount(3);
+  await expect(dialog.getByTestId("cover-pending")).toHaveCount(1);
+  await expect(dialog.getByRole("status")).toContainText("3 pronte su 4");
+  await main.first().click();
+  expect(calls.sort()).toEqual(["caa:1", "caa:2", "caa:3", "caa:4"]);
   release();
-
-  // one request, all candidates
+  await expect(main).toHaveCount(4);
+  await expect(main.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(main.nth(0).getByTestId("cover-size")).toContainText("1425×1425 · 1,2 MB");
-  expect(probeCalls).toBe(1);
-  expect(probeBody!.items).toHaveLength(5);
-  expect(probeBody!.items[0]).toEqual({ provider: "caa", full_url: "https://covers.invalid/caa:1/full.jpg" });
 
   // Distinct images can have identical dimensions and file size.
   await expect(main).toHaveCount(4);
@@ -149,8 +157,7 @@ test("cover search probe shows measured sizes, preserves distinct artwork and fl
   // unrelated results: collapsed section, same kind of card
   const section = dialog.getByTestId("cover-others");
   await expect(section).toContainText("Altri risultati (1)");
-  await expect(others).toHaveCount(1);
-  await expect(others.first()).toBeHidden();
+  await expect(others).toHaveCount(0);
   await section.locator("summary").click();
   await expect(others.first()).toBeVisible();
   await expect(others.first().getByTestId("cover-size")).toContainText("3000×3000 · 5,0 MB");
@@ -170,9 +177,7 @@ test("cover comparison shows both sources and zooms them together before applyin
     candidates: [candidate], errors: [], query: "Night Signals", album_tracks: 6,
     current: { hash, mime: "image/png", width: 600, height: 600, size: 90000 },
   } }));
-  await page.route("**/api/cover-search/probe", (route) => route.fulfill({ json: {
-    results: [{ full_url: candidate.full_url, width: 1200, height: 1000, bytes: 280000, format: "jpeg" }],
-  } }));
+  await artwork(page, async () => ({ width: 1200, height: 1000, bytes: 280000 }));
   let applied = false;
   await page.route("**/cover-search/apply", (route) => {
     applied = true;
@@ -209,7 +214,7 @@ test("cover search shows fanart.tv provenance and applies the selected release-g
   const [album] = await api.albums();
   const fanart = {
     ...CANDIDATES[2]!,
-    id: "fanart:release-group:3",
+    id: "fanart:release-group:3", candidate_id: "fanart:release-group:3",
     provider: "fanart",
     thumb_url: "https://covers.invalid/fanart/thumb.png",
     full_url: "https://covers.invalid/fanart/full.jpg",
@@ -222,9 +227,7 @@ test("cover search shows fanart.tv provenance and applies the selected release-g
   await page.route(`${searchUrl}?*`, (route) => route.fulfill({
     json: { candidates, errors: [], query: "Night Signals", current: null, album_tracks: 6 },
   }));
-  await page.route("**/api/cover-search/probe", (route) => route.fulfill({
-    json: { results: candidates.map((c) => ({ full_url: c.full_url, width: 1000, height: 1000, bytes: 80000, format: "jpeg" })) },
-  }));
+  await artwork(page, async () => ({ width: 1000, height: 1000 }));
   await page.route(applyUrl, (route) => route.fulfill({
     json: { changeset: null, workspace: {}, picture: { hash: "0".repeat(64), mime: "image/jpeg", width: 1000, height: 1000, size: 80000 } },
   }));
@@ -241,7 +244,7 @@ test("cover search shows fanart.tv provenance and applies the selected release-g
     page.waitForRequest(applyUrl),
     page.getByTestId("cover-search-apply").click(),
   ]);
-  expect(request.postDataJSON()).toEqual({ full_url: fanart.full_url, provider: "fanart" });
+  expect(request.postDataJSON()).toEqual({ candidate_id: fanart.candidate_id, sha256: HASH, provider: "fanart" });
   await expect(page.getByText("Copertina da fanart.tv applicata")).toBeVisible();
 });
 

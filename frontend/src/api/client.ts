@@ -108,6 +108,7 @@ import type {
   EditItem,
   FolderImage,
   CoverProbe,
+  PreparedCover,
   CoverSearchResult,
   HistoryResult,
   EditTimelineState,
@@ -401,14 +402,14 @@ export const api = {
     }
     return (await res.json()) as UploadedPicture;
   },
-  importPicture: (path: string) =>
-    request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
   normalization: (id: number) => request<import("./normalization").AlbumContext>(`api/albums/${id}/normalization`),
   saveNormalization: (id: number, version: string, revision: string, decisions: string | null) =>
     request<{ version: string }>(`api/albums/${id}/normalization`, { method: "PUT", ...json({ version, revision, decisions }) }),
   normalizationMatrix: (id: number, body: import("./normalization").Decision, signal: AbortSignal) =>
     request<import("./normalization").Matrix>(`api/albums/${id}/metadata-review/preview`, { method: "POST", ...json({ ...body, matrix: true }), signal }),
   albumCredits: (albumId: number) => request<AlbumCredits>(`api/albums/${albumId}/metadata-review/credits`),
+  importPicture: (path: string, sha256?: string) =>
+    request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path, sha256 }) }),
   metadataPreview: (albumId: number, body: ReviewCommit, signal: AbortSignal) =>
     request<IntlExportProjection & { fronts: number; rows: { track_id: number; position: number; tag: string; before: string[]; draft: string[]; rules: string[] }[] }>(
       `api/albums/${albumId}/metadata-review/preview`, { method: "POST", ...json(body), signal }),
@@ -416,6 +417,12 @@ export const api = {
     writeHistory<HistoryResult & { tags_written: number }>(`api/albums/${albumId}/metadata-review/apply`, { method: "POST", ...json(body) }),
   coverSearch: (albumId: number, q: string, release = "") =>
     request<CoverSearchResult>(`api/albums/${albumId}/cover-search?q=${encodeURIComponent(q)}${release ? `&release=${encodeURIComponent(release)}` : ""}`),
+  prepareCover: (album: number, id: string, signal: AbortSignal) =>
+    request<PreparedCover>(`api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/prepare`, { method: "POST", signal }),
+  preparedUrl: (album: number, id: string, sha256: string, preview = false) =>
+    `api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/image?sha256=${sha256}&preview=${preview}`,
+  pinCover: (album: number, id: string, hash = "") =>
+    request(`api/albums/${album}/cover-search/candidates/${encodeURIComponent(id)}/pin?sha256=${hash}`, { method: "POST" }),
   coverProbe: (items: { provider: string; full_url: string }[]) =>
     request<{ results: CoverProbe[] }>("api/cover-search/probe", { method: "POST", ...json({ items }) }),
   intlTitles: (albumId: number, q: string, release: string) =>
@@ -436,7 +443,7 @@ export const api = {
   bulkFillCancel: () => request<unknown>("api/online-fill/job/cancel", { method: "POST" }),
   bulkFillApply: (edits: BulkFillEdit[]) =>
     writeHistory<HistoryResult & { tags_written: number; skipped: number }>("api/online-fill/job/apply", { method: "POST", ...json({ edits }) }),
-  coverSearchApply: (albumId: number, body: { full_url: string; provider: string }) =>
+  coverSearchApply: (albumId: number, body: NonNullable<ReviewCommit["cover"]>) =>
     writeHistory<HistoryResult & { picture: UploadedPicture }>(`api/albums/${albumId}/cover-search/apply`, { method: "POST", ...json(body) }),
   albumImages: (albumId: number) => request<FolderImage[]>(`api/albums/${albumId}/images`),
   editPictures: (body: {
