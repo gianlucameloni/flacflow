@@ -13,7 +13,7 @@ test("export selected keeps the chosen albums through preview and start", async 
   await expect(exportSelected).toHaveCount(0);
   for (const id of ids) await page.locator(`tr[data-album-id="${id}"]`).getByRole("checkbox").check();
   await expect(exportSelected).toHaveText("Esporta selezionati (2)");
-  await expect(page.getByTestId("go-export")).toBeVisible();
+  await expect(page.getByTestId("go-export")).toHaveCount(0);
   const preview = page.waitForRequest("**/api/export/plan");
   await exportSelected.click();
   expect((await preview).postDataJSON()).toMatchObject({ workspace_id: workspace.id, album_ids: ids });
