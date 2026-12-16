@@ -13,6 +13,7 @@ test("main path: purchase -> pipeline -> export -> clean up (Italian UI)", async
   await expect(row.getByTestId("status-pill")).toHaveText("Regole da applicare");
 
   // run the pipeline and apply it
+  await page.getByTestId("workspace-guide-menu").click();
   await page.getByTestId("run-pipeline").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Applica regole a tutti gli album" })).toBeVisible();

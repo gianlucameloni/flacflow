@@ -11,7 +11,9 @@ test("English UI: switch language in Settings > System > Language and back", asy
   await expect(page.getByRole("heading", { name: "Workspace" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Close workspace" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Go to export/ })).toBeVisible();
-  await expect(page.getByTestId("run-pipeline")).toContainText("Apply rules");
+  await page.getByTestId("workspace-guide-menu").click();
+  await expect(page.getByTestId("run-pipeline")).toContainText(/rules/i);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 

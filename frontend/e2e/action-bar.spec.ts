@@ -15,12 +15,18 @@ test("toolbar and flow buttons: same menus in the album view, the tracks view an
   const bar = page.getByTestId("action-bar");
   await expect(bar).toBeVisible();
   for (const id of ["more-button"]) await expect(bar.getByTestId(id)).toBeVisible();
-  for (const id of ["run-pipeline", "go-export"]) {
+  for (const id of ["workspace-guide-next", "go-export"]) {
     await expect(page.getByTestId(id)).toBeVisible();
     await expect(bar.getByTestId(id)).toHaveCount(0);
   }
+  const trigger = page.getByTestId("workspace-guide-menu");
+  await trigger.press("ArrowDown");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
   await expect(page.getByTestId("pipeline-pending")).toBeVisible();
-  await expect(page.getByTestId("run-pipeline")).toContainText("Applica regole…");
+  await expect(page.getByTestId("run-pipeline")).toContainText(/regole/i);
   // nothing selected: no "0 selected / Deselect"
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
   await expect(page.getByTestId("deselect")).toHaveCount(0);
