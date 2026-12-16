@@ -25,7 +25,7 @@ from ..core.workspace import WorkspaceManager
 from ..db.models import Changeset, Track, Workspace
 from ..i18n import Msg, detail, fail
 from ..settings import Settings
-from . import intl_routes
+from . import intl_routes, normalization
 from .cover_search_routes import ApplyRequest as Artwork
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 from .edit_routes import _bad_request
@@ -37,6 +37,9 @@ router = APIRouter(prefix="/api/albums/{album_id}/metadata-review")
 
 class Review(BaseModel):
     revision: str
+    draft_version: str | None = None
+    local_edits: list[normalization.LocalEdit] = Field(default_factory=list)
+    matrix: bool = False
     release: str | None = None
     save_identity: bool = False
     edits: list[Edit] = Field(default_factory=list)
@@ -82,6 +85,7 @@ def _changes(
             if not e.replace and not online_fill.blank(t.current_tags, tag):
                 raise fail(409, "edition.preview_changed")
             ops.setdefault(tid, []).append(overlay.TagOp("set", T.find_key(t.current_tags, tag) or tag, [value]))
+    normalization.append_local(body.local_edits, mine, schema, precision, ops, seen)
     # An edited credit must still point at an actual person on the proposed base.
     projected = {
         tid: t.model_copy(update={"current_tags": overlay.apply_ops(t.current_tags, ops[tid])}) if tid in ops else t
@@ -150,6 +154,10 @@ def apply(
             state = metadata_review.snapshot(session, album, tracks)
             if not tracks or body.revision != state["review_revision"]:
                 raise fail(409, "edition.preview_changed")
+            if body.draft_version is not None:
+                normalization.guard(album, body.draft_version)
+                album.normalization_draft = None
+                session.add(album)
             saved = state["saved_release"]
             if body.release and not online_fill.valid_ref(body.release, itunes=general.itunes_metadata(session)):
                 raise fail(422, "edition.invalid_release")
@@ -161,6 +169,7 @@ def apply(
                 pic = covers.ingest_image(session, settings.pictures_dir, data, commit=False)
                 _merge_cover(changes, tracks, pic.hash)
             decision = {
+                "local_edits": [e.model_dump() for e in body.local_edits],
                 "album_id": album_id, "operation": operation, "tags_written": count,
                 "identities": metadata_review.identities(album_id, saved, body.release) if body.save_identity else {},
                 "reference": body.release, "cover_provider": body.cover.provider if body.cover else None,
@@ -208,6 +217,18 @@ def preview(
         protect_originals=ws.intl_import_status != "done",
     )
     by_id = {t.id: t.tags for t in result.tracks}
+    if body.matrix:
+        lossy = [t for t in tracks if t.lossy]
+        return {
+            "tracks": [{
+                "id": t.id,
+                "before": T.writable(t.current_tags),
+                "after": T.writable(p.current_tags),
+                "rules": T.writable(overlay.align_alternatives(p.current_tags, by_id[t.id])),
+            } for t, p in zip(tracks, proposed, strict=True)],
+            "before": intl_routes._destinations(session, tracks, None, lossy)["destinations"],
+            **intl_routes._destinations(session, proposed, None, lossy),
+        }
     names = {e.tag.upper() for e in body.edits}
     for e in body.intl_edits:
         base = intl_routes._base_tag(e.tag)

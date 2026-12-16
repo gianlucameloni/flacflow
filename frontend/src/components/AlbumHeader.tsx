@@ -80,6 +80,7 @@ export function AlbumHeader({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link className="btn btn-primary" data-testid="normalize-album" to="/album/$albumId" params={{ albumId: String(album.id) }} search={{review:"normalize"}}>{t("norm.title")}</Link>
           <span className="text-sm text-zinc-500 dark:text-zinc-400">{t("workspace.rulesLabel")}</span>
           <ProviderPicker album={album} hideEdit />
           {ruleProviderOf(album) !== null && (

@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { PipelineRequest } from "../api/types";
 import { AlbumStatus } from "../components/AlbumStatus";
 import { SpectrogramDialog } from "../components/SpectrogramDialog";
+import { Normalization } from "../components/normalize/Normalization";
 import { AlbumHeader } from "../components/AlbumHeader";
 import { AlbumQualityReport } from "../components/AlbumQualityReport";
 import { PipelineDialog } from "../components/PipelineDialog";
@@ -111,11 +112,20 @@ export function AlbumPage({ albumId, focusTag, review, release, field, mode }: {
   };
   const rulesTitle = selection.size > 0 ? t("workspace.runRulesOnN", { n: selection.size }) : t("workspace.runTheRules");
 
+  const order = (albums.data??[]).filter(a=>!a.version_status).map(a=>a.id);
+  let sequence = order;
+  if (review==="normalize") {
+    try {
+      const previous = JSON.parse(sessionStorage.getItem("ff-normalize-order")??"null");
+      if (previous?.workspaceId===ws.data?.id && previous.ids.includes(albumId)) sequence=previous.ids.filter((id:number)=>order.includes(id));
+    } catch { /* use workspace order */ }
+  }
   const reviewKind = isReviewKind(review) ? review : null;
   const closeReview = () => void navigate({ to: "/album/$albumId", params: { albumId: String(albumId) }, search: focusTag ? { focus: focusTag } : {}, replace: true });
 
   return (
     <div className="space-y-4">
+      {review==="normalize"&&<Normalization key={albumId} data={q.data!} close={closeReview} nextId={sequence.includes(albumId)?sequence[sequence.indexOf(albumId)+1]:undefined} start={field}/>}
       {reviewKind && <ReviewPanel albumId={albumId} kind={reviewKind} onClose={closeReview} release={release} field={field} mode={mode} />}
       <AlbumHeader
         album={album}

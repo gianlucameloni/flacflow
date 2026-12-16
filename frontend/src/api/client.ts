@@ -403,6 +403,11 @@ export const api = {
   },
   importPicture: (path: string) =>
     request<UploadedPicture>("api/pictures/import", { method: "POST", ...json({ path }) }),
+  normalization: (id: number) => request<import("./normalization").AlbumContext>(`api/albums/${id}/normalization`),
+  saveNormalization: (id: number, version: string, revision: string, decisions: string | null) =>
+    request<{ version: string }>(`api/albums/${id}/normalization`, { method: "PUT", ...json({ version, revision, decisions }) }),
+  normalizationMatrix: (id: number, body: import("./normalization").Decision, signal: AbortSignal) =>
+    request<import("./normalization").Matrix>(`api/albums/${id}/metadata-review/preview`, { method: "POST", ...json({ ...body, matrix: true }), signal }),
   metadataPreview: (albumId: number, body: ReviewCommit, signal: AbortSignal) =>
     request<IntlExportProjection & { fronts: number; rows: { track_id: number; position: number; tag: string; before: string[]; draft: string[]; rules: string[] }[] }>(
       `api/albums/${albumId}/metadata-review/preview`, { method: "POST", ...json(body), signal }),

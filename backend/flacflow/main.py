@@ -39,6 +39,7 @@ from .api.library_shared_routes import router as library_shared_router
 from .api.lyrics_routes import router as lyrics_router
 from .api.media_routes import router as media_router
 from .api.metadata_review_routes import router as metadata_review_router
+from .api.normalization import router as normalization_router
 from .api.notify_routes import router as notify_router
 from .api.online_fill_job_routes import router as online_fill_job_router
 from .api.online_fill_routes import router as online_fill_router
@@ -377,6 +378,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(artist_credit_router)
     app.state.review_offers = Offers()
     app.include_router(metadata_review_router)
+    app.include_router(normalization_router)
     app.include_router(online_fill_router)
     app.include_router(online_fill_job_router)
     app.include_router(settings_router)

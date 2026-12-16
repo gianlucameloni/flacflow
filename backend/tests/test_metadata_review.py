@@ -115,3 +115,41 @@ def test_same_value_keeps_both_editions_distinct(client, draft):
     assert client.post(url + "/preview", json={**body, "edits": [other]}).status_code == 409
     assert client.post(url + "/preview", json=body).is_success
     assert client.post(url + "/apply", json=body).is_success
+
+
+def test_saved_draft_is_versioned_and_matrix_never_changes_history(client, draft):
+    url, body, ids = draft
+    context = url.replace("metadata-review", "normalization")
+    base = client.get(context).json(raw=True)
+    save = {"version": base["version"], "revision": base["review_revision"], "decisions": '{"format":1,"step":2}'}
+    result = client.put(context, json=save)
+    assert result.is_success, result.text
+    version = result.json()["version"]
+    assert client.put(context, json=save).status_code == 409
+    assert client.get(context).json(raw=True)["draft"]["decisions"] == save["decisions"]
+    body.update(draft_version=version, matrix=True, local_edits=[
+        {"tag": "TITLE", "value": "Manual name", "source": "manual", "track_ids": [ids[-1]]},
+    ])
+    view = client.post(url + "/preview", json=body)
+    assert view.is_success, view.text
+    preview = view.json(raw=True)
+    assert len(preview["tracks"]) == len(ids)
+    assert preview["tracks"][-1]["after"]["TITLE"] == ["Manual name"]
+    assert preview["before"] and len(preview["before"]) == len(preview["destinations"])
+    assert "LABEL" not in tags_of(client, ids[0])
+    assert reference(client) is None
+    assert client.post(url + "/apply", json={**body, "draft_version": save["version"]}).status_code == 409
+    assert client.post(url + "/apply", json=body).is_success
+    assert client.get(context).json(raw=True)["draft"] is None
+    assert tags_of(client, ids[-1])["TITLE"] == ["Manual name"]
+    assert client.post("/api/workspace/undo").is_success
+    assert tags_of(client, ids[-1])["TITLE"] == base["tags"][str(ids[-1])]["TITLE"]
+    assert reference(client) is None
+
+
+def test_manual_edits_are_constrained_by_album_and_schema(client, draft):
+    url, body, ids = draft
+    for tag, tid, source in [("FAKE", ids[0], "manual"), ("TITLE", -1, "manual"), ("TITLE", ids[0], "consensus")]:
+        body["local_edits"] = [{"tag": tag, "value": "Override", "source": source, "track_ids": [tid]}]
+        assert client.post(url + "/apply", json=body).status_code == (400 if tag == "FAKE" else 409)
+        assert reference(client) is None
