@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImageUp, Search, ZoomIn } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { CoverCandidate, CoverProbe, CoverSearchResult } from "../api/types";
+import type { CoverCandidate, CoverSearchResult, PreparedCover } from "../api/types";
 import { type ReviewBodyProps, useDraftPart } from "./reviewDraft";
 import { toastUndoable } from "../hooks/useHistory";
 import { fmtSize, tMsg, translate, useT } from "../i18n";
@@ -13,19 +13,18 @@ import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
 import { Spinner } from "./ui/Spinner";
 
-type Real = { width: number; height: number; bytes: number | null };
+type Real = PreparedCover;
+const PAGE = 8;
 
 const providerName = (p: CoverSearchResult["errors"][number]["provider"]) => translate(`coverSearch.provider.${p}`);
 const scopeName = (c: CoverCandidate) => translate(`coverSearch.scope.${c.scope}`);
-
-const realOf = (p: CoverProbe | undefined): Real | null => (p && "width" in p ? { width: p.width, height: p.height, bytes: p.bytes } : null);
 
 const bigger = (a: Real, b: Real) => a.width * a.height - b.width * b.height || (a.bytes ?? 0) - (b.bytes ?? 0);
 
 /**
  * Body of the `cover` review (DESIGN 18.2, 18.9): search Cover Art Archive for specific editions and release groups
  * and pick one: it becomes the front cover of the whole album through the overlay, as one undoable change.
- * Thumbnails load straight from the providers' CDNs.
+ * Only local previews of complete, verified originals can be selected.
  */
 export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyProps) {
   const t = useT();
@@ -33,10 +32,39 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
   const [previous, setPrevious] = useState(release);
   const [submitted, setSubmitted] = useState("");
   const [text, setText] = useState<string | null>(null);
-  const [picked, setPicked] = useState<CoverCandidate | null>(null);
+  const [picked, setPicked] = useState<(CoverCandidate & Real) | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  const [extra, setExtra] = useState(0);
+  const [pinning, setPinning] = useState(false);
+  useEffect(() => {
+    if (!picked) return;
+    let active = true;
+    const renew = () => {
+      void api.pinCover(albumId, picked.candidate_id, picked.sha256).then(() => {
+        if (active) setPinning(false);
+      }).catch(() => {
+        if (!active) return;
+        setPicked(null);
+        setComparing(false);
+        setPinning(false);
+        toast(translate("coverSearch.expired"), "error");
+        void qc.invalidateQueries({ queryKey: ["artwork", albumId, picked.candidate_id] });
+      });
+    };
+    renew();
+    const timer = window.setInterval(renew, 300000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      void api.pinCover(albumId, picked.candidate_id).catch(() => {});
+    };
+  }, [albumId, picked, qc]);
   const [comparing, setComparing] = useState(false);
   if (previous !== release) {
     setPrevious(release);
+    setLimit(PAGE);
+    setExtra(0);
+    setPinning(false);
     setPicked(null);
     setComparing(false);
   }
@@ -49,40 +77,42 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
   });
   const data = q.data;
   const busy = q.isFetching;
-  // the real size of every candidate, read by the server from the start of each image (one request)
-  const probeItems = (data?.candidates ?? []).map((c) => ({ provider: c.provider, full_url: c.full_url }));
-  const probe = useQuery({
-    queryKey: ["cover-probe", probeItems.map((i) => i.full_url)],
-    queryFn: async () => {
-      // The server accepts at most 30 images per probe. Measure the remaining variants too.
-      const results: CoverProbe[] = [];
-      for (let i = 0; i < probeItems.length; i += 30) {
-        const batch = await api.coverProbe(probeItems.slice(i, i + 30));
-        results.push(...batch.results);
-      }
-      return { results };
-    },
-    enabled: !!data && !busy && probeItems.length > 0,
-    retry: false,
-    gcTime: 0,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  });
-  const measuring = !!data && !busy && probeItems.length > 0 && probe.isPending;
-  const realByUrl = new Map((probe.data?.results ?? []).map((r) => [r.full_url, realOf(r)] as const));
-  const realOfCand = (c: CoverCandidate) => realByUrl.get(c.full_url) ?? null;
-  const main = (data?.candidates ?? []).filter((c) => !c.unrelated);
+  const allMain = (data?.candidates ?? []).filter((c) => !c.unrelated);
   const others = (data?.candidates ?? []).filter((c) => c.unrelated);
+  const main = allMain.slice(0, limit);
+  const visible = busy ? [] : [...main, ...others.slice(0, extra)];
+  const prepared = useQueries({
+    queries: visible.map((c) => ({
+      queryKey: ["artwork", albumId, c.candidate_id],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const result = await api.prepareCover(albumId, c.candidate_id, signal);
+        const image = new Image();
+        image.src = api.preparedUrl(albumId, c.candidate_id, result.sha256, true);
+        try {
+          await image.decode();
+        } catch {
+          throw new Error(translate("coverSearch.imageUnavailable"));
+        }
+        return result;
+      },
+      retry: false,
+      staleTime: Infinity,
+      gcTime: 0,
+    })),
+  });
+  const resultFor = (c: CoverCandidate) => prepared[visible.indexOf(c)];
+  const realOfCand = (c: CoverCandidate) => resultFor(c)?.data ?? null;
   const measured = main.map(realOfCand).filter((r) => r !== null);
   const best = measured.reduce<Real | null>((m, r) => (m && bigger(m, r) >= 0 ? m : r), null);
   const isLargest = (r: Real | null) => measured.length > 1 && !!r && !!best && bigger(r, best) === 0;
 
+  const selection = picked && !pinning ? { provider: picked.provider, candidate_id: picked.candidate_id, sha256: picked.sha256 } : undefined;
   useDraftPart(setParts, "cover", {
-    review_revision: data?.review_revision, saved_release: data?.saved_release, busy, nested: comparing, edited: !!picked,
-    cover: picked ? { provider: picked.provider, full_url: picked.full_url } : undefined,
+    review_revision: data?.review_revision, saved_release: data?.saved_release, busy: busy || pinning, nested: comparing, edited: !!picked,
+    cover: selection,
   });
   const apply = useMutation({
-    mutationFn: (c: CoverCandidate) => api.coverSearchApply(albumId, { full_url: c.full_url, provider: c.provider }),
+    mutationFn: (c: CoverCandidate & Real) => api.coverSearchApply(albumId, { candidate_id: c.candidate_id, sha256: c.sha256, provider: c.provider }),
     onSuccess: (r, c) => {
       void qc.invalidateQueries();
       toastUndoable(qc, r, translate("coverSearch.applied", { provider: providerName(c.provider) }));
@@ -95,30 +125,45 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
     e.preventDefault();
     const next = (text ?? data?.query ?? "").trim();
     setPicked(null);
+    setPinning(false);
+    setLimit(PAGE);
+    setExtra(0);
     if (next === submitted) void q.refetch();
     else setSubmitted(next);
   };
 
-  const upTo = (c: CoverCandidate) =>
-    c.width && c.height ? (c.exact ? `${c.width}×${c.height}` : t("coverSearch.upTo", { w: c.width, h: c.height })) : "";
   const realLabel = (r: Real) => `${r.width}×${r.height}${r.bytes ? ` · ${fmtSize(r.bytes)}` : ""}`;
-  const sizeLine = (c: CoverCandidate, r: Real | null) =>
-    r ? realLabel(r) : measuring ? t("coverSearch.measuring") : upTo(c) || t("coverSearch.sizeUnknown");
-
   const renderCard = (c: CoverCandidate, i: number, section: string) => {
     const real = realOfCand(c);
+    const task = resultFor(c);
+    if (!real) return (
+      <div key={c.candidate_id} className="min-w-0 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="cover-pending">
+        <div className="mb-1 grid aspect-square place-content-center rounded bg-zinc-100 p-2 text-center dark:bg-zinc-800">
+          {task?.error ? <>
+            <span className="mb-2 text-red-600">{task.error.message}</span>
+            <Button size="sm" onClick={() => void task.refetch()}>{t("common.retry")}</Button>
+          </> : <span>{t("coverSearch.preparing")}</span>}
+        </div>
+        <Badge>{providerName(c.provider)}</Badge>
+        <div className="truncate">{c.title}</div>
+      </div>
+    );
     return (
-      <div key={c.id} className="flex min-w-0 flex-col gap-1">
+      <div key={c.candidate_id} className="flex min-w-0 flex-col gap-1">
       <button
         type="button"
-        aria-pressed={picked?.id === c.id}
-        className={`rounded-md border p-2 text-left text-xs hover:border-indigo-500 ${picked?.id === c.id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
-        onClick={() => setPicked(picked?.id === c.id ? null : c)}
+        aria-pressed={picked?.candidate_id === c.candidate_id}
+        className={`rounded-md border p-2 text-left text-xs hover:border-indigo-500 ${picked?.candidate_id === c.candidate_id ? "border-indigo-600 ring-2 ring-indigo-400" : "border-zinc-200 dark:border-zinc-700"}`}
+        onClick={() => {
+          const deselect = picked?.candidate_id === c.candidate_id;
+          setPinning(!deselect);
+          setPicked(deselect ? null : { ...c, ...real });
+        }}
         data-testid="cover-candidate"
         data-section={section}
         data-index={i}
       >
-        <img src={c.thumb_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="mb-1 aspect-square w-full rounded bg-zinc-200 object-cover dark:bg-zinc-800" />
+        <img src={api.preparedUrl(albumId, c.candidate_id, real.sha256, true)} alt="" referrerPolicy="no-referrer" className="mb-1 aspect-square w-full rounded bg-zinc-200 object-cover dark:bg-zinc-800" />
         <div className="mb-1 flex flex-wrap items-center gap-1">
           <Badge tone="info">{providerName(c.provider)}</Badge>
           <Badge>{scopeName(c)}</Badge>
@@ -130,7 +175,7 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
           )}
         </div>
         <div className="mb-1 flex flex-wrap items-center gap-1" data-testid="cover-size">
-          <span className="tabular-nums text-zinc-600 dark:text-zinc-300">{sizeLine(c, real)}</span>
+          <span className="tabular-nums text-zinc-600 dark:text-zinc-300">{realLabel(real)} · {real.format.toUpperCase()}</span>
           {real && real.width !== real.height && <Badge tone="warn">{t("coverSearch.notSquare")}</Badge>}
         </div>
         <div className="truncate font-medium" title={c.title}>
@@ -159,8 +204,7 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
         albumId={albumId}
         current={data?.current ?? null}
         candidate={picked}
-        candidateSize={sizeLine(picked, realOfCand(picked))}
-        measured={realOfCand(picked) !== null}
+        candidateSize={realLabel(picked)}
         onClose={() => setComparing(false)}
       />
     );
@@ -207,23 +251,28 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
         )}
         {data && !busy && data.candidates.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("coverSearch.empty")}</p>}
         {data && !busy && (
-          <div className="grid grid-cols-2 gap-3">{main.map((c, i) => renderCard(c, i, "main"))}</div>
+          <>
+            {visible.length > 0 && <p role="status" className="text-xs tabular-nums">{t("coverSearch.progress", { n: prepared.filter((p) => p.data).length, total: visible.length })}</p>}
+            <div className="grid grid-cols-2 gap-3">{main.map((c, i) => renderCard(c, i, "main"))}</div>
+            {limit < allMain.length && <Button onClick={() => setLimit(limit + PAGE)}>{t("coverSearch.more")}</Button>}
+          </>
         )}
         {data && !busy && others.length > 0 && (
-          <details className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700" data-testid="cover-others">
+          <details className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700" data-testid="cover-others" onToggle={(e) => { if (e.currentTarget.open && !extra) setExtra(PAGE); }}>
             <summary className="cursor-pointer text-sm text-zinc-600 dark:text-zinc-300" title={t("coverSearch.othersHint")}>
               {t("coverSearch.others", { n: others.length })}
             </summary>
-            <div className="mt-2 grid grid-cols-2 gap-3">{others.map((c, i) => renderCard(c, i, "others"))}</div>
+            <div className="mt-2 grid grid-cols-2 gap-3">{others.slice(0, extra).map((c, i) => renderCard(c, i, "others"))}</div>
+            {extra > 0 && extra < others.length && <Button onClick={() => setExtra(extra + PAGE)}>{t("coverSearch.more")}</Button>}
           </details>
         )}
       </div>
       <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 flex flex-wrap justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
-        <Button icon={ZoomIn} disabled={!picked || apply.isPending} onClick={() => setComparing(true)} data-testid="cover-compare-open">
+        <Button icon={ZoomIn} disabled={!selection || apply.isPending} onClick={() => setComparing(true)} data-testid="cover-compare-open">
           {t("coverSearch.compare")}
         </Button>
-        {data?.review_revision && picked && <Button onClick={() => setPicked(null)}>{t("metadata.clear")}</Button>}
-        {!data?.review_revision && <Button variant="primary" icon={ImageUp} disabled={!picked || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
+        {picked && <Button onClick={() => { setPicked(null); setPinning(false); }}>{t("coverSearch.keep")}</Button>}
+        {!data?.review_revision && <Button variant="primary" icon={ImageUp} disabled={!selection || apply.isPending} onClick={() => picked && apply.mutate(picked)} data-testid="cover-search-apply">
           {t("coverSearch.apply")}
         </Button>}
       </div>
@@ -231,12 +280,11 @@ export function CoverReview({ albumId, onClose, release, setParts }: ReviewBodyP
   );
 }
 
-function CoverComparison({ albumId, current, candidate, candidateSize, measured, onClose }: {
+function CoverComparison({ albumId, current, candidate, candidateSize, onClose }: {
   albumId: number;
   current: CoverSearchResult["current"];
-  candidate: CoverCandidate;
+  candidate: CoverCandidate & Real;
   candidateSize: string;
-  measured: boolean;
   onClose: () => void;
 }) {
   const t = useT();
@@ -280,9 +328,7 @@ function CoverComparison({ albumId, current, candidate, candidateSize, measured,
           title={candidate.title}
           source={`${providerName(candidate.provider)} · ${scopeName(candidate)}`}
           size={candidateSize}
-          useNaturalSize={!measured}
-          url={candidate.full_url}
-          fallback={candidate.thumb_url}
+          url={api.preparedUrl(albumId, candidate.candidate_id, candidate.sha256)}
           zoom={zoom}
         />
       </div>
@@ -290,23 +336,19 @@ function CoverComparison({ albumId, current, candidate, candidateSize, measured,
   );
 }
 
-function ComparisonImage({ title, source, size, useNaturalSize, url, fallback, zoom, empty }: {
+function ComparisonImage({ title, source, size, url, zoom, empty }: {
   title: string;
   source?: string;
   size?: string;
-  useNaturalSize?: boolean;
   url?: string;
-  fallback?: string;
   zoom: number;
   empty?: string;
 }) {
   const t = useT();
-  const [fullFailed, setFullFailed] = useState(false);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
   const [naturalSize, setNaturalSize] = useState<string>();
-  const usingFallback = fullFailed && !fallbackFailed && !!fallback && fallback !== url;
-  const src = usingFallback ? fallback : fullFailed ? undefined : url;
-
+  const src = failed === url ? undefined : url;
   return (
     <figure className="min-w-0 space-y-1">
       <div className="relative grid aspect-square place-items-center overflow-hidden rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
@@ -318,15 +360,15 @@ function ComparisonImage({ title, source, size, useNaturalSize, url, fallback, z
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-contain"
             style={{ transform: `scale(${zoom / 100})` }}
+            hidden={loaded !== src}
             onLoad={(e) => {
-              if ((!size || useNaturalSize) && !usingFallback) {
-                setNaturalSize(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`);
-              }
+              const image = e.currentTarget;
+              void image.decode().then(() => {
+                if (!size) setNaturalSize(`${image.naturalWidth}×${image.naturalHeight}`);
+                setLoaded(src);
+              }).catch(() => setFailed(src));
             }}
-            onError={() => {
-              if (usingFallback) setFallbackFailed(true);
-              else setFullFailed(true);
-            }}
+            onError={() => setFailed(src)}
             data-testid="cover-comparison-image"
           />
         ) : <p className="px-2 text-center text-sm text-zinc-500">{empty ?? t("coverSearch.imageUnavailable")}</p>}
@@ -336,7 +378,6 @@ function ComparisonImage({ title, source, size, useNaturalSize, url, fallback, z
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           {[source, naturalSize ?? size].filter(Boolean).join(" · ")}
         </p>
-        {usingFallback && src && <p className="text-xs text-zinc-500">{t("coverSearch.thumbnailOnly")}</p>}
       </figcaption>
     </figure>
   );

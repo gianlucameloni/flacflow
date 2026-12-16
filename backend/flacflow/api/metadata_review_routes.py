@@ -11,7 +11,6 @@ from ..core import (
     album_credits,
     cover_search,
     covers,
-    fanart,
     general,
     metadata_review,
     online_fill,
@@ -28,6 +27,7 @@ from ..i18n import Msg, detail, fail
 from ..settings import Settings
 from . import intl_routes
 from .cover_search_routes import ApplyRequest as Artwork
+from .cover_search_routes import selected_bytes
 from .deps import get_bus, get_manager, get_session, get_settings_dep, require_workspace
 from .edit_routes import _bad_request
 from .online_fill_routes import Edit
@@ -59,18 +59,6 @@ def credits(
         **metadata_review.snapshot(session, album, tracks),
         "credits": album_credits.review(album_id, tracks),
     }
-
-
-def _download(art: Artwork, session: Session, settings: Settings) -> bytes:
-    if art.provider == "itunes" and not general.itunes_covers(session):
-        raise fail(422, "cover_search.unknown_provider")
-    if art.provider == "fanart" and not fanart.authorized(
-        general.fanart_key(session)[0], cover_search.user_agent(settings.version)
-    ):
-        raise fail(403, "fanart.unavailable")
-    data = cover_search.download(art.provider, art.full_url, settings.version, covers.MAX_IMAGE_BYTES)
-    covers.inspect_image(data)
-    return data
 
 
 def _changes(
@@ -169,7 +157,7 @@ def apply(
         ] != body.revision:
             raise fail(409, "edition.preview_changed")
         # No network access inside the mutation lock.
-        data = _download(body.cover, session, settings) if body.cover else None
+        data = selected_bytes(body.cover, request, ws.id, album_id, session, settings) if body.cover else None
         with JOB_SLOT, overlay.mutation(session):
             if request.app.state.exporter.is_running() or request.app.state.cleanup.is_running():
                 raise fail(409, "online_fill.export_running")

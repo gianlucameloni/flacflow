@@ -282,6 +282,10 @@ The side panel's cover area has *Upload*, *Choose from folder…*, *Crop* and *F
 (the server makes the requests, sending `User-Agent: FlacFlow/<version> ( https://github.com/gianlucameloni/flacflow )`) and applies the cover you pick to the whole album
 as one change you can undo. See [Quality](quality.md#find-a-better-cover).
 
+The search prepares eight full-size images at a time, with up to three downloads in parallel. Each card becomes selectable as soon as its original has been downloaded and checked. *Show more covers* and *Other results* request additional images. You can retry an individual failure or keep the current cover. Comparing and applying use the same verified file. If it expires or changes, repeat the search and confirm your choice again.
+
+Prepared images are temporary and private to your workspace. Closing the workspace clears the cache. Only applying the selection adds a permanent picture to your workspace. The original music files stay untouched.
+
 ### Toolbar and selection bar
 
 The album list, the *All tracks* view and the album page share one toolbar row under the content header, in the same place.

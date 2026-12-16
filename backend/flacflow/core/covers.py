@@ -46,7 +46,7 @@ class ImageInfo:
     height: int
 
 
-def inspect_image(data: bytes) -> ImageInfo:
+def inspect_image(data: bytes, *, max_pixels: int | None = None) -> ImageInfo:
     """Validate with Pillow; only JPEG and PNG are accepted."""
     if not data:
         raise CoverError(Msg("cover.empty_file"))
@@ -57,6 +57,11 @@ def inspect_image(data: bytes) -> ImageInfo:
             fmt = im.format or ""
             if fmt not in _FORMATS:
                 raise CoverError(Msg("cover.format"))
+            if max_pixels and (im.width * im.height > max_pixels or getattr(im, "is_animated", False)):
+                raise CoverError(Msg("cover_search.pixel_limit"))
+            if max_pixels and fmt == "PNG":
+                with Image.open(io.BytesIO(data)) as check:
+                    check.verify()
             im.load()  # decode fully: catches truncated files
             width, height = im.size
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useDecodedPictures, useSourceImage } from "../components/useArtwork";
 import { api } from "../api/client";
 import { refreshAfterHistory } from "../api/historyQueue";
 import type { AlbumSummary, IntegrationTrack, VersionIntegrationInput, VersionIntegrationPreview } from "../api/types";
@@ -111,6 +112,11 @@ export function VersionIntegration({ workspaceId, group, audio, alternatives, on
     retry: false,
   });
   const result = query.data;
+  const file = useSourceImage(result?.cover?.file);
+  const pictures = useDecodedPictures(result?.cover && !result.cover.file ? [result.cover.hash] : []);
+  const coverUrl = result?.cover && (result.cover.file
+    ? file?.hash === result.cover.hash ? file?.url : undefined
+    : pictures(result.cover.hash)?.data);
   const apply = useMutation({
     mutationFn: (token: string) => api.applyVersionIntegration({ ...input, token }),
     onSuccess: (res) => {
@@ -130,7 +136,7 @@ export function VersionIntegration({ workspaceId, group, audio, alternatives, on
       footer={<>
         <Button disabled={apply.isPending} onClick={onBack}>{t("versionIntegration.back")}</Button>
         <Button variant="primary" data-testid="apply-version-integration"
-          disabled={!result?.ready || query.isFetching || query.isPlaceholderData || apply.isPending}
+          disabled={(takeCover && !coverUrl) || !result?.ready || query.isFetching || query.isPlaceholderData || apply.isPending}
           onClick={() => result && apply.mutate(result.token)}>{t("versionIntegration.apply")}</Button>
       </>}>
       <fieldset disabled={apply.isPending} className="space-y-4">
@@ -154,10 +160,10 @@ export function VersionIntegration({ workspaceId, group, audio, alternatives, on
         {result && <>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             {result.cover ? <>
-              <img src={result.cover.file ? api.sourceImageUrl(result.cover.file) : api.pictureUrl(result.cover.hash, 128)}
+              <img src={coverUrl ?? undefined}
                 alt={t("versionIntegration.donorCover")} className="h-14 w-14 rounded object-contain" />
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={takeCover} onChange={(e) => setTakeCover(e.target.checked)} />
+                <input type="checkbox" disabled={!coverUrl && !takeCover} checked={takeCover} onChange={(e) => setTakeCover(e.target.checked)} />
                 {t("versionIntegration.takeCover")} · {result.cover.width} × {result.cover.height}
               </label>
               {takeCover && <Badge tone="info">{t("versionIntegration.coverPreview", { n: result.tracks.filter((track) => track.cover_changed).length })}</Badge>}
