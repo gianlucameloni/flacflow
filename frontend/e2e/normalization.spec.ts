@@ -98,3 +98,27 @@ test("settings drift allows explicit recovery without rewriting the draft on ope
     await api.json("put","/api/settings/general",{date_precision:original});
   }
 });
+
+test("identification recommends online lookup for missing dates without starting it and summary follows system theme",async({page,api})=>{
+  await page.addInitScript(()=>localStorage.setItem("flacflow.lang","en"));
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album]=await api.albums();
+  const {tracks}=await api.json<{tracks:{id:number}[]}>("get","/api/albums/"+album!.id+"/tracks");
+  await api.json("post","/api/tracks/edit",{items:tracks.map(t=>({track_id:t.id,ops:[{op:"remove",key:"DATE"},{op:"remove",key:"YEAR"}]}))});
+  const requests:string[]=[];
+  page.on("request",r=>{if(/\/(online-fill|intl-titles)(\?|$)/.test(r.url()))requests.push(r.url())});
+  await page.emulateMedia({colorScheme:"dark"});
+  await page.goto("/#/album/"+album!.id+"?review=normalize");
+  await expect(page.getByTestId("norm-missing")).toContainText("DATE (6 tracks)");
+  await page.getByTestId("norm-next").click();
+  await page.getByTestId("norm-step-5").click();
+  const table=page.getByTestId("norm-matrix").locator(".norm-scroll");
+  for(const scheme of ["dark","light"] as const){
+    await page.emulateMedia({colorScheme:scheme});
+    const bg=scheme==="dark"?"rgb(39, 39, 42)":"rgb(238, 238, 245)";
+    await expect(table.locator("thead th").first()).toHaveCSS("background-color",bg);
+    await expect(table.locator("tbody td").first()).toHaveCSS("background-color",bg);
+    await expect(table.getByRole("button").first()).toHaveCSS("color",scheme==="dark"?"rgb(199, 210, 254)":"rgb(67, 56, 202)");
+  }
+  expect(requests).toEqual([]);
+});

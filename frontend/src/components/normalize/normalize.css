@@ -23,7 +23,6 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
 .norm-table :is(th,td){padding:11px 14px;max-width:340px;overflow-wrap:anywhere;vertical-align:middle;border-bottom:1px solid #8883}
 .norm-table th{font-weight:550;font-size:12px}
 .norm-table thead,.norm-table thead th{background:#eeeef5;color:#464657}
-.dark .norm-table thead,.dark .norm-table thead th{background:#282832;color:#c5c6d3}
 .norm-table tbody tr:last-child>*{border-bottom:0}
 .norm-table .input{font-size:13px}
 .norm-scroll{max-height:48dvh}
@@ -32,24 +31,32 @@ dialog.norm-dialog {width:min(97vw,1580px); max-width:none; height:94dvh; max-he
 .norm-scroll th:first-child{width:84px}
 .norm-scroll thead th{position:sticky;top:0;z-index:2}
 .norm-scroll td:first-child,.norm-scroll th:first-child{position:sticky;left:0;background:#eeeef5}
-.dark .norm-scroll td:first-child,.dark .norm-scroll th:first-child{background:#282832}
 .norm-scroll th:first-child{z-index:3}
+.norm-scroll td:first-child .link{color:#4338ca}
 .norm-delta{background:#10b98110}
-.norm-delta,.norm-ok{color:#067558}
-.dark :is(.norm-delta,.norm-ok){color:#70e1c4}
-.norm-required{color:#7050ed}
-.dark .norm-required{color:#b4a7ff}
+.norm-delta,.norm-ok{color:#056347}
+.norm-required{color:#5836c4}
 dialog.norm-drawer{margin:0 0 0 auto;height:100dvh;max-height:100dvh;border-radius:0}
 @media(max-height:820px){.norm-album img,.norm-album>div:first-child{display:none}.norm-nav nav button{padding:7px}}
 @media(max-width:850px){
   dialog.norm-dialog{height:100dvh;max-height:100dvh;width:100vw;border-radius:0}
   .norm-layout{display:block;padding:0 12px}
   .norm-nav{z-index:4;padding:7px 0;background:white;border-bottom:1px solid #8883;border-right:none}
-  .dark .norm-nav{background:#18181b}
+  @media (prefers-color-scheme: dark){.norm-nav{background:#18181b}}
   .norm-album{display:none}
   .norm-nav nav{display:flex;overflow:auto;gap:6px}
   .norm-nav nav button{width:auto;white-space:nowrap;padding:6px}
   .norm-dialog>[data-dialog-footer]{padding:8px}
   .norm-dialog>[data-dialog-footer] button{font-size:12px;padding:6px}
   .norm-table :is(td,th){padding:8px;min-width:74px}
+}
+
+/* Follow the same system preference as the Tailwind dark variants. */
+@media (prefers-color-scheme: dark){
+  .norm-table thead,.norm-table thead th{background:#27272a;color:#e4e4e7}
+  .norm-scroll td:first-child,.norm-scroll th:first-child{background:#27272a}
+  :is(.norm-delta,.norm-ok){color:#70e1c4}
+  .norm-required{color:#b4a7ff}
+  .norm-scroll td:first-child .link{color:#c7d2fe}
+  .norm-delta{background:#10b9811a}
 }

@@ -69,6 +69,8 @@ export const it = {
   "norm.apply": "Applica al workspace",
   "norm.useEdition": "Usa questa edizione",
   "norm.stage": "Passaggio {n} di 6",
+  "norm.missingOnline": "Tag mancanti · {fields}",
+  "norm.suggestLookup": "Ti consigliamo di cercare online un’edizione corrispondente per recuperare questi valori. Puoi anche proseguire e inserirli a mano.",
   "norm.identityHint": "Scegli il riferimento per la bozza. La ricerca online è facoltativa. Puoi cambiare edizione prima della conferma.",
   "norm.artistHint": "Conferma i confini tra gli artisti e controlla i nomi condivisi nei crediti dell’album.",
   "norm.albumHint": "Controlla i valori comuni. Le proposte seguono il formato configurato nelle impostazioni.",

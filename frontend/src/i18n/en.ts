@@ -69,6 +69,8 @@ export const en: Record<MessageKey, Message> = {
   "norm.apply": "Apply to workspace",
   "norm.useEdition": "Use this edition",
   "norm.stage": "Step {n} of 6",
+  "norm.missingOnline": "Missing tags · {fields}",
+  "norm.suggestLookup": "We recommend searching online for a matching edition to fill these gaps. You can also continue and enter the values manually.",
   "norm.identityHint": "Choose a reference for the draft. Online search is optional. You can switch editions before applying.",
   "norm.artistHint": "Confirm artist boundaries and review shared names across album credits.",
   "norm.albumHint": "Review shared values. Suggestions use your configured formats.",
