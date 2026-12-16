@@ -78,7 +78,6 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
     a.artist ?? t("workspace.unknownArtist"),
     a.year,
     t("count.track", { n: a.track_count }) + (a.disc_count > 1 ? ` · ${t("workspace.discsN", { n: a.disc_count })}` : ""),
-    t.msg(a.format) + (sourceFormats.length > 0 ? ` (${t("status.fromFormat", { format: sourceFormats.join(", ") })})` : ""),
     formatDuration(a.duration),
     a.unexported_changes > 0 ? t("status.unexportedChanges", { n: a.unexported_changes }) : null,
   ].filter(Boolean);
@@ -114,6 +113,11 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
       </td>
       <td className="px-3 py-2">
         <SourceBadge kind={a.source_kind} summary={a.source_summary} />
+        {sourceFormats.length > 0 && a.source_formats.length > 1 && (
+          <div className="text-xs text-zinc-600 dark:text-zinc-400">
+            {t("status.fromFormat", { format: sourceFormats.join(", ") })}
+          </div>
+        )}
       </td>
       <td className="px-3 py-2">
         <ProviderPicker album={a} compact />

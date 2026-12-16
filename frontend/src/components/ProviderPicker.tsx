@@ -37,6 +37,9 @@ export function ProviderPicker({ album, hideEdit, compact }: { album: AlbumSumma
   const list = providers.data?.providers ?? [];
   const suggested = album.provider_id === null && album.suggested_provider_id !== null;
   const ruleProvider = ruleProviderOf(album);
+  const suggestion = t("rules.suggestedName", { name: album.suggested_provider_name ?? "" });
+  const evidence = providerEvidence(album, t);
+  const profile = t("workspace.profileNamed", { name: album.name ?? album.folder_name });
   return (
     <span className="inline-flex max-w-full items-center gap-1">
     <span className="relative min-w-0">
@@ -48,19 +51,19 @@ export function ProviderPicker({ album, hideEdit, compact }: { album: AlbumSumma
         : "select w-full max-w-[12rem]"}
       value={suggested ? SUGGESTED : (album.provider_id ?? "")}
       disabled={assign.isPending}
-      title={compact ? [album.provider_name ?? album.suggested_provider_name, providerEvidence(album, t)].filter(Boolean).join(" · ") : providerEvidence(album, t)}
+      title={compact ? [suggested ? suggestion : album.provider_name, evidence].filter(Boolean).join(" · ") : evidence}
       onChange={(e) => assign.mutate(e.target.value === "" ? null : e.target.value === SUGGESTED ? album.suggested_provider_id : Number(e.target.value))}
-      aria-label={compact ? t("workspace.profileNamed", { name: album.name ?? album.folder_name }) : t("workspace.rulesLabel")}
+      aria-label={compact ? (suggested ? `${profile} · ${suggestion}` : profile) : t("workspace.rulesLabel")}
       data-testid="provider-select"
     >
       {suggested ? (
-        <option value={SUGGESTED}>{t("rules.suggestedName", { name: album.suggested_provider_name ?? "" })}</option>
+        <option value={SUGGESTED} hidden={compact}>{compact ? album.suggested_provider_name : suggestion}</option>
       ) : (
         <option value="">{t("common.none")}</option>
       )}
       {suggested && <option value="">{t("common.none")}</option>}
       {list.map((p) => (
-        <option key={p.id} value={p.id} hidden={suggested && p.id === album.suggested_provider_id}>
+        <option key={p.id} value={p.id} hidden={!compact && suggested && p.id === album.suggested_provider_id}>
           {p.name}
         </option>
       ))}
