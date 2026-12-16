@@ -7,16 +7,13 @@ import { GuideSplit } from "./GuideSplit";
 import { MenuHeading, MenuItem, MenuSep } from "./Popover";
 import { ProviderPicker, ruleProviderOf } from "./ProviderPicker";
 import { guideStages, tagStage } from "./normalize/stages";
-import { albumStatus } from "./statusModel";
+import { preparationFields, albumStatus } from "./statusModel";
 import { Badge } from "./ui/Badge";
 
 export function guideState(album: AlbumSummary) {
   const model = albumStatus(album);
   const draft = album.normalization_status;
-  const included = album.pipeline_pending && (!draft || draft.include_rules);
-  const filled = included ? album.rules_fill ?? [] : [];
-  const missing = [...new Set(album.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
-    .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag)))];
+  const { included, filled, missing } = preparationFields(album);
   const ready = !album.version_status && !draft && !missing.length && !album.rule_conflicts && model.level === "ready";
   return { model, draft, included, filled, missing, ready };
 }

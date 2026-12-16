@@ -106,3 +106,20 @@ test("global Go to export selects only the albums that are really ready (rules a
   // only the album whose rules were applied (and that nothing blocks) is selected
   await expect(rows.locator("input[type=checkbox]:checked")).toHaveCount(1);
 });
+
+test("Review surfaces the same remaining gaps as the album guide before applying rules", async ({ page, api }) => {
+  await api.openWorkspace("Acquisti/2026-12 OTOTOY");
+  const [album] = await api.albums();
+  const { tracks } = await api.json<{ tracks: { id: number }[] }>("get", `/api/albums/${album!.id}/tracks`);
+  await api.json("post", "/api/tracks/edit", {
+    items: tracks.map(track => ({ track_id: track.id, ops: [{ op: "remove", key: "DATE" }, { op: "remove", key: "YEAR" }] })),
+  });
+  await page.goto("/#/");
+  await page.getByRole("tab", { name: /^Revisione/ }).click();
+  const gaps = page.getByTestId("preparation-gaps");
+  await expect(gaps).toContainText("DATE");
+  await expect(gaps).not.toContainText("TRACKTOTAL");
+  await gaps.getByTestId("review-normalize-album").click();
+  await expect(page.getByTestId("norm-rule-baseline")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/album/${album!.id}\\?.*review=normalize`));
+});

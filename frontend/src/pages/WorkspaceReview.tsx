@@ -7,7 +7,7 @@ import { Badge } from "../components/ui/Badge";
 import { FindingLine } from "../components/AlbumStatus";
 import { PipelineDialog } from "../components/PipelineDialog";
 import { SuggestionLine } from "../components/Suggestions";
-import { albumStatus, type StatusItem } from "../components/statusModel";
+import { preparationFields, albumStatus, type StatusItem } from "../components/statusModel";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { WorkflowButtons } from "../components/WorkflowButtons";
@@ -231,6 +231,9 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review, version
   const [bulk, setBulk] = useState<{ key: string; entries: ReviewItem[] } | null>(null);
   const [request, setRequest] = useState<PipelineRequest | null>(null);
   const readyForRules = albums.filter((album) => !album.version_status);
+  const gaps = readyForRules.filter(album => album.pipeline_pending)
+    .map(album => ({ album, tags: preparationFields(album).missing }))
+    .filter(row => row.tags.length > 0);
   const pending = readyForRules.some((album) => album.pipeline_pending);
   const byId = new Map(albums.map((album) => [album.id, album]));
   const [session, setSession] = usePersistentState<ReviewSession | null>("flacflow.review.session", null);
@@ -322,7 +325,21 @@ export function WorkspaceReview({ workspaceId, flowSlot, albums, review, version
           <FindingGroups groups={decisions} onBulk={(key, entries) => setBulk({ key, entries })} />
         </section>
       )}
-      {!active && entries.length === 0 && versions.length === 0 && (
+      {!active && gaps.length > 0 && (
+        <section className="space-y-2" aria-labelledby="preparation-gaps" data-testid="preparation-gaps">
+          <h2 id="preparation-gaps" className="text-sm font-semibold">{t("workspaceReview.unfilled")} · {t("count.album", { n: gaps.length })}</h2>
+          <ul className="card divide-y divide-zinc-200 px-3 dark:divide-zinc-700">
+            {gaps.map(({ album, tags }) => (
+              <li key={album.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                <Link className="link" to="/album/$albumId" params={{ albumId: String(album.id) }}>{albumTitle(album)}</Link>
+                <span className="mr-auto text-zinc-600 dark:text-zinc-300">{tags.join(", ")}</span>
+                <AlbumGuide album={album} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!active && !gaps.length && entries.length === 0 && versions.length === 0 && (
         <EmptyState title={t("workspaceReview.empty")}>{pending ? t("workspaceReview.pending") : undefined}</EmptyState>
       )}
       {review.suggestions.length > 0 && (

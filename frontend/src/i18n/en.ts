@@ -3066,6 +3066,7 @@ export const en: Record<MessageKey, Message> = {
   "workspaceReview.blockCount": { one: "{n} block", other: "{n} blocks" },
   "workspaceReview.decisionCount": { one: "{n} decision", other: "{n} decisions" },
   "workspaceReview.empty": "No blocks or decisions to review",
+  "workspaceReview.unfilled": "Fields still missing after preparation",
   "workspaceReview.pending": "Some albums still have rules to apply.",
   "workspaceReview.integrity": "File integrity",
   "workspaceReview.missingTags": "Missing tags",

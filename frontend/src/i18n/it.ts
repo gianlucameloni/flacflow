@@ -3066,6 +3066,7 @@ export const it = {
   "workspaceReview.blockCount": { one: "{n} blocco", other: "{n} blocchi" },
   "workspaceReview.decisionCount": { one: "{n} decisione", other: "{n} decisioni" },
   "workspaceReview.empty": "Nessun blocco o decisione da rivedere",
+  "workspaceReview.unfilled": "Campi da completare dopo la preparazione",
   "workspaceReview.pending": "Ci sono ancora album a cui applicare le regole.",
   "workspaceReview.integrity": "Integrità dei file",
   "workspaceReview.missingTags": "Tag mancanti",

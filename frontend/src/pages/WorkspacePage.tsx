@@ -34,7 +34,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { FlowSteps } from "../components/FlowSteps";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Progress } from "../components/ui/Progress";
-import { isBlocked } from "../components/statusModel";
+import { preparationFields, isBlocked } from "../components/statusModel";
 import { Spinner } from "../components/ui/Spinner";
 import { Segmented, TabPanel } from "../components/ui/Tabs";
 import { WorkspaceReview, workspaceReviewItems } from "./WorkspaceReview";
@@ -70,9 +70,7 @@ function AlbumRow({ remember, a, checked, onToggle, compare, onListen, multiArti
   multiArtist: boolean; reviewCredits?: () => void;
 }) {
   const t = useT();
-  const filled = a.pipeline_pending && (!a.normalization_status || a.normalization_status.include_rules) ? a.rules_fill ?? [] : [];
-  const missing = a.findings.filter(f => !f.dismissed && f.key.startsWith("tag_missing:"))
-    .map(f => f.key.split(":")[1]!).filter(tag => !filled.includes(tag));
+  const { missing } = preparationFields(a);
   const sourceFormats = a.source_kind === "lossless" ? a.source_formats.filter((f) => f !== "FLAC") : [];
   const subtitle = [
     a.artist ?? t("workspace.unknownArtist"),
