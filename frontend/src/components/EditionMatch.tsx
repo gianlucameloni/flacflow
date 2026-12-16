@@ -7,6 +7,7 @@ import { lookup } from "../grid/tags";
 import { useT } from "../i18n";
 import { albumTitle, formatDuration } from "../lib";
 import { reasonText, releaseFacts, releaseFormats, releaseLabel, SOURCE_NAME } from "./intlShared";
+import { ProviderIssues } from "./normalize/ReviewAlerts";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -83,12 +84,11 @@ function TrackCell({ track, other, right, unavailable, reason }: {
   );
 }
 
-function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined) {
-  const t = useT();
+function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined, includeRules?: boolean) {
   const candidateId = candidate?.id ?? "";
   const evidence = useQuery({
-    queryKey: ["edition-evidence", albumId, candidateId, candidate?.store],
-    queryFn: () => api.editionEvidence(albumId, candidateId, candidate?.store),
+    queryKey: ["edition-evidence", albumId, candidateId, candidate?.store, includeRules],
+    queryFn: () => api.editionEvidence(albumId, candidateId, candidate?.store, includeRules),
     enabled: !!candidate,
     retry: false,
     refetchOnWindowFocus: false,
@@ -104,7 +104,8 @@ function useEditionEvidence(albumId: number, candidate: IntlRelease | undefined)
     tracks: evidence.data?.tracks ?? [],
     alignment: evidence.data?.alignment,
     loading: evidence.isFetching,
-    error: evidence.error?.message ?? (evidence.data?.error ? t.msg(evidence.data.error) : null),
+    error: evidence.error ?? evidence.data?.error,
+    retry: () => void evidence.refetch(),
   };
 }
 
@@ -217,8 +218,9 @@ function TrackLists({ left, right, leftLabel, rightLabel, alignment }: {
   );
 }
 
-export function EditionMatch({ albumId, comparison, candidates, matched, confirmed, workspace, workspaceError, onChoose, onClose }: {
+export function EditionMatch({ albumId, includeRules, comparison, candidates, matched, confirmed, workspace, workspaceError, onChoose, onClose }: {
   albumId: number;
+  includeRules?: boolean;
   comparison: EditionComparison;
   candidates: IntlRelease[];
   matched: IntlRelease | undefined;
@@ -236,8 +238,8 @@ export function EditionMatch({ albumId, comparison, candidates, matched, confirm
   const [rightId, setRightId] = useState(() => onlinePair ? (candidates.find((release) => release.id !== defaultId)?.id ?? "") : defaultId);
   const leftRelease = onlinePair ? candidates.find((r) => r.id === leftId) : undefined;
   const rightRelease = candidates.find((r) => r.id === rightId);
-  const leftEvidence = useEditionEvidence(albumId, leftRelease);
-  const rightEvidence = useEditionEvidence(albumId, rightRelease);
+  const leftEvidence = useEditionEvidence(albumId, leftRelease, includeRules);
+  const rightEvidence = useEditionEvidence(albumId, rightRelease, includeRules);
   useEffect(() => { heading.current?.focus(); }, []);
 
   const leftDetails = leftRelease && releaseDetails(leftRelease);
@@ -307,8 +309,18 @@ export function EditionMatch({ albumId, comparison, candidates, matched, confirm
           </div>
           {waiting && <p className="flex items-center gap-2 text-sm" role="status"><Spinner /> {t("common.loading")}</p>}
           {!onlinePair && workspaceError && <Alert tone="warn">{workspaceError}</Alert>}
-          {leftEvidence.error && <Alert tone="warn">{leftLabel} · {leftEvidence.error}</Alert>}
-          {rightEvidence.error && <Alert tone="warn">{onlinePair ? `${rightLabel} · ` : ""}{rightEvidence.error}</Alert>}
+          {[leftEvidence, rightEvidence].map(({error, retry, loading},i) => {
+            if (!error) return null;
+            const source = (i ? rightRelease : leftRelease)?.source ?? "";
+            const label = i ? rightLabel : leftLabel;
+            // Older comparison responses can already carry a short, public catalog status.
+            if (typeof error==="object" && "code" in error && error.code==="intl.detail_bare"
+              && /^(MusicBrainz|Discogs|iTunes) (unavailable|non disponibile)$/.test(t.msg(error))) {
+              return <Alert key={i} tone="warn">{label} · {t.msg(error)}</Alert>;
+            }
+            return <ProviderIssues key={i} label={label} partial busy={loading} retry={retry}
+              issues={error instanceof Error ? [] : [{source,error}]} errors={error instanceof Error ? [error] : []}/>;
+          })}
           {leftRelease && !leftEvidence.loading && !leftEvidence.error && leftTracks.length === 0 && (
             <p className={MUTED}>{leftLabel} · {t("edition.noTracklist")}</p>
           )}
